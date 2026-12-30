@@ -1,20 +1,20 @@
 ﻿unit System.Script.QuickJS.Api;
 
 /// <summary>
-///   QuickJS DLL 바인딩 — low-level API
+///   QuickJS DLL binding: low-level API
 /// </summary>
 /// <remarks>
-///   quickjs-ng v0.18.0 헤더(quickjs.h)를 기반으로 작성.
-///   32비트(NAN boxing)와 64비트(구조체) JSValue를 조건부 컴파일로 처리.
-///   업스트림 버전을 올릴 때는 dll/quickjs/VENDOR.md 의 절차를 따르고
-///   이 유닛의 선언을 quickjs.h 와 전수 대조할 것.
+///   Written from the quickjs-ng v0.18.0 header (quickjs.h).
+///   Handles the 32-bit (NaN boxing) and 64-bit (struct) JSValue with conditional compilation.
+///   When raising the upstream version, follow the procedure in dll/quickjs/VENDOR.md and compare all declarations of
+///   this unit with quickjs.h.
 /// </remarks>
 
 interface
 
-{ delayed 는 Windows 전용 지시어라 W1002(Symbol 'DELAYED' is specific to a platform)가
-  선언마다 뜬다. 이 유닛은 <b>Windows 전용 DLL 바인딩</b> 자체이므로 경고에 뜻이 없다 —
-  유닛 범위로만 끈다(전역 억제 아님). }
+{ delayed is a Windows-only directive, so W1002 (Symbol 'DELAYED' is specific to a platform) appears on every
+  declaration. This unit is itself a Windows-only DLL binding, so the warning means nothing: turned off for the
+  unit only (not global suppression). }
 {$WARN SYMBOL_PLATFORM OFF}
 
 
@@ -25,14 +25,14 @@ uses
 {$ENDREGION}
 
 // ---------------------------------------------------------------------------
-//  DLL 이름
+//  DLL name
 // ---------------------------------------------------------------------------
 
 const
   QJS_LIB = 'lumiquickjs.dll';
 
 // ---------------------------------------------------------------------------
-//  Tag 상수
+//  Tag constants
 // ---------------------------------------------------------------------------
 
 const
@@ -195,7 +195,7 @@ type
   PJSModuleDef = Pointer;
 
 // ---------------------------------------------------------------------------
-//  JSValue — 핵심 타입 (32비트/64비트 분기)
+//  JSValue: core type (32-bit/64-bit branches)
 // ---------------------------------------------------------------------------
 
 type
@@ -221,28 +221,28 @@ type
   PJSValue = ^JSValue;
 
   /// <summary>
-  ///   JSValueConst와 JSValue는 동일 (Delphi에서는 구분 불필요)
+  ///   JSValueConst and JSValue are the same (no need to distinguish in Delphi)
   /// </summary>
   JSValueConst = JSValue;
   PJSValueConst = PJSValue;
 
   /// <summary>
-  ///   argv 배열 접근용 타입. 언제나 <c>PJSValueArray</c> 로 <b>가리켜서만</b> 쓴다 —
-  ///   실제 길이는 엔진이 넘긴 <c>argc</c> 이고 이 타입은 그것을 모른다.
+  ///   Type for accessing the argv array. Always used only by pointing with <c>PJSValueArray</c>: the real length
+  ///   is the <c>argc</c> passed by the engine and this type does not know it.
   /// </summary>
   /// <remarks>
-  ///   주의: 범위를 <c>0..0</c> 으로 두면 인자 <b>두 개 이상</b>을 읽는 네이티브 함수가
-  ///   전부 <c>W1012 Constant expression violates subrange bounds</c> 를 내고, 범위 검사를
-  ///   켠 구성(<c>{$R+}</c> — IDE 템플릿의 Debug 가 그렇다)에서는 <b>런타임에 터진다</b>.
-  ///   경고가 워낙 흔해져 아무도 읽지 않게 되는 것이 더 큰 문제다.
-  ///   <c>MaxInt</c> 로 넓히는 것은 RTL 의 <c>TByteArray</c> 류와 같은 관례다 — 실제 메모리를
-  ///   차지하지 않고, <c>argc</c> 를 넘겨 읽지 않을 책임은 그대로 부르는 쪽에 있다.
+  ///   Warning: with range <c>0..0</c>, native functions reading two or more arguments all give
+  ///   <c>W1012 Constant expression violates subrange bounds</c>, and in configurations with range checking on
+  ///   (<c>{$R+}</c>, as in the Debug of the IDE templates) they blow up at run time. A bigger problem is that
+  ///   the warning becomes so common that nobody reads it.
+  ///   Widening to <c>MaxInt</c> follows the convention of RTL <c>TByteArray</c> and such: it occupies no real memory,
+  ///   and the responsibility not to read past <c>argc</c> stays with the caller.
   /// </remarks>
   TJSValueArray = array[0..(MaxInt div SizeOf(JSValue)) - 1] of JSValue;
   PJSValueArray = ^TJSValueArray;
 
 // ---------------------------------------------------------------------------
-//  콜백 타입
+//  Callback types
 // ---------------------------------------------------------------------------
 
 type
@@ -250,17 +250,17 @@ type
   TJSCFunctionMagic = function(ctx: PJSContext; this_val: JSValueConst; argc: Integer; argv: PJSValueConst; magic: Integer): JSValue; cdecl;
 
   /// <summary>
-  ///   getter magic 콜백 시그니처 (JS_CFUNC_getter_magic)
+  ///   getter magic callback signature (JS_CFUNC_getter_magic)
   /// </summary>
   TJSGetterMagicFunc = function(ctx: PJSContext; this_val: JSValueConst; magic: Integer): JSValue; cdecl;
 
   /// <summary>
-  ///   setter magic 콜백 시그니처 (JS_CFUNC_setter_magic)
+  ///   setter magic callback signature (JS_CFUNC_setter_magic)
   /// </summary>
   TJSSetterMagicFunc = function(ctx: PJSContext; this_val: JSValueConst; val: JSValueConst; magic: Integer): JSValue; cdecl;
 
   /// <summary>
-  ///   constructor magic 콜백 시그니처 (JS_CFUNC_constructor_magic)
+  ///   constructor magic callback signature (JS_CFUNC_constructor_magic)
   /// </summary>
   TJSConstructorMagicFunc = function(ctx: PJSContext; new_target: JSValueConst; argc: Integer; argv: PJSValueConst; magic: Integer): JSValue; cdecl;
   TJSCFunctionData = function(ctx: PJSContext; this_val: JSValueConst; argc: Integer; argv: PJSValueConst; magic: Integer; func_data: PJSValueConst): JSValue; cdecl;
@@ -268,22 +268,22 @@ type
   TJSClassGCMark = procedure(rt: PJSRuntime; val: JSValueConst; mark_func: Pointer); cdecl;
   TJSClassCall = function(ctx: PJSContext; func_obj: JSValueConst; this_val: JSValueConst; argc: Integer; argv: PJSValueConst; flags: Integer): JSValue; cdecl;
   TJSModuleInitFunc = function(ctx: PJSContext; m: PJSModuleDef): Integer; cdecl;
-  // quickjs-ng 0.18: 첫 인자가 런타임이 아니라 컨텍스트다(JSInterruptHandler(JSContext*, void*)).
+  // quickjs-ng 0.18: the first argument is the context, not the runtime (JSInterruptHandler(JSContext*, void*)).
   TJSInterruptHandler = function(ctx: PJSContext; opaque: Pointer): Integer; cdecl;
-  { 주의: QuickJS 의 bool 은 C 의 stdbool(1바이트)이다 — 반환·인자 모두 Boolean 으로 받는다. LongBool(4바이트)로 받으면
-    반환 레지스터의 위 바이트가 쓰레기라 거짓이 참으로 읽혔다(JS_IsFunction·JS_HasException·JS_IsStrictEqual 등). }
+  { Warning: QuickJS bool is C stdbool (1 byte): receive both returns and arguments as Boolean. Received as LongBool
+    (4 bytes), the upper bytes of the return register are garbage, so false was read as true (JS_IsFunction,
+    JS_HasException, JS_IsStrictEqual etc.). }
   TJSHostPromiseRejectionTracker = procedure(ctx: PJSContext; promise: JSValueConst; reason: JSValueConst; is_handled: Boolean; opaque: Pointer); cdecl;
   TJSJobFunc = function(ctx: PJSContext; argc: Integer; argv: PJSValueConst): JSValue; cdecl;
   TJSRuntimeFinalizer = procedure(rt: PJSRuntime; arg: Pointer); cdecl;
 
   /// <summary>
-  ///   외부 메모리로 만든 ArrayBuffer 의 백킹 메모리를 관리하는 콜백
-  ///   (quickjs-ng v0.15 에서 JSFreeArrayBufferDataFunc 를 대체).
+  ///   Callback managing the backing memory of an ArrayBuffer made from external memory
+  ///   (replaces JSFreeArrayBufferDataFunc in quickjs-ng v0.15).
   /// </summary>
   /// <param name="size">
-  ///   0 이면 ptr 을 해제하고 nil 을 반환해야 합니다. 그 외에는 size 바이트로
-  ///   재할당한 새 포인터를 반환하고, 불가능하면 nil 을 반환합니다
-  ///   (이때 ptr 은 계속 유효해야 하며 ArrayBuffer 는 현재 크기를 유지합니다).
+  ///   If 0, free ptr and return nil. Otherwise return a new pointer reallocated to size bytes, and nil if impossible
+  ///   (ptr must then stay valid and the ArrayBuffer keeps its current size).
   /// </param>
   TJSReallocArrayBufferDataFunc = function(rt: PJSRuntime; opaque: Pointer; ptr: Pointer; size: NativeUInt): Pointer; cdecl;
   TJSModuleNormalizeFunc = function(ctx: PJSContext; module_base_name: PAnsiChar; module_name: PAnsiChar; opaque: Pointer): PAnsiChar; cdecl;
@@ -291,7 +291,7 @@ type
   TJSModuleLoaderFunc2 = function(ctx: PJSContext; module_name: PAnsiChar; opaque: Pointer; attributes: JSValueConst): PJSModuleDef; cdecl;
 
 // ---------------------------------------------------------------------------
-//  구조체
+//  Structures
 // ---------------------------------------------------------------------------
 
 type
@@ -325,9 +325,9 @@ type
   end;
   PJSMemoryUsage = ^JSMemoryUsage;
 
-  // C 원형은 `bool is_enumerable; JSAtom atom;` — bool 은 1바이트다.
-  // atom 이 4바이트 경계(오프셋 4)로 정렬되어 레코드 크기는 C 와 같은 8바이트가 된다.
-  // (JS_GetOwnPropertyNames 가 돌려주는 배열의 stride 가 이 크기에 의존한다)
+  // The C prototype is `bool is_enumerable; JSAtom atom;`: bool is 1 byte.
+  // atom is aligned on a 4-byte boundary (offset 4), so the record size is 8 bytes like in C.
+  // (The stride of the array JS_GetOwnPropertyNames returns depends on this size)
   JSPropertyEnum = record
     is_enumerable: Boolean;
     atom: JSAtom;
@@ -371,14 +371,14 @@ type
   end;
   PJSEvalOptions = ^JSEvalOptions;
 
-// C ABI 와의 크기 일치를 컴파일 타임에 못 박는다 — JS_GetOwnPropertyNames 가
-// 돌려주는 배열을 인덱싱할 때 stride 가 어긋나면 조용히 깨지기 때문이다.
+// Nails down the size match with the C ABI at compile time: if the stride is off when indexing the array
+// JS_GetOwnPropertyNames returns, it breaks silently.
 {$IF SizeOf(JSPropertyEnum) <> 8}
   {$MESSAGE Error 'JSPropertyEnum 크기가 C ABI(8바이트)와 다릅니다'}
 {$IFEND}
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — Runtime
+//  DLL function imports: Runtime
 // ---------------------------------------------------------------------------
 
 function  JS_NewRuntime: PJSRuntime; cdecl; external QJS_LIB delayed;
@@ -392,7 +392,7 @@ function  JS_GetGCThreshold(rt: PJSRuntime): NativeUInt; cdecl; external QJS_LIB
 procedure JS_SetGCThreshold(rt: PJSRuntime; gc_threshold: NativeUInt); cdecl; external QJS_LIB delayed;
 procedure JS_UpdateStackTop(rt: PJSRuntime); cdecl; external QJS_LIB delayed;
 procedure JS_RunGC(rt: PJSRuntime); cdecl; external QJS_LIB delayed;
-// gc_mark 콜백 안에서 보유 중인 JSValue 를 마킹할 때 사용. mark_func 는 콜백이 받은 포인터.
+// Used to mark held JSValues inside a gc_mark callback. mark_func is the pointer the callback received.
 procedure JS_MarkValue(rt: PJSRuntime; val: JSValueConst; mark_func: Pointer); cdecl; external QJS_LIB delayed;
 function  JS_IsLiveObject(rt: PJSRuntime; obj: JSValueConst): Boolean; cdecl; external QJS_LIB delayed;
 function  JS_GetRuntimeOpaque(rt: PJSRuntime): Pointer; cdecl; external QJS_LIB delayed;
@@ -404,7 +404,7 @@ procedure JS_SetHostPromiseRejectionTracker(rt: PJSRuntime; cb: TJSHostPromiseRe
 procedure JS_ComputeMemoryUsage(rt: PJSRuntime; s: PJSMemoryUsage); cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — Context
+//  DLL function imports: Context
 // ---------------------------------------------------------------------------
 
 function  JS_NewContext(rt: PJSRuntime): PJSContext; cdecl; external QJS_LIB delayed;
@@ -417,9 +417,9 @@ procedure JS_SetClassProto(ctx: PJSContext; class_id: JSClassID; obj: JSValue); 
 function  JS_GetClassProto(ctx: PJSContext; class_id: JSClassID): JSValue; cdecl; external QJS_LIB delayed;
 function  JS_GetFunctionProto(ctx: PJSContext): JSValue; cdecl; external QJS_LIB delayed;
 
-// Context — intrinsics
-// 주의: JS_AddIntrinsicRegExpCompiler 만 void 이고 나머지 intrinsic 등록 함수는
-// 모두 int 를 반환한다(0=성공, -1=실패). 반환값을 무시해도 되지만 선언은 맞춰 둔다.
+// Context: intrinsics
+// Warning: only JS_AddIntrinsicRegExpCompiler is void; the other intrinsic registration functions all return int
+// (0=success, -1=failure). The return value may be ignored, but the declarations are kept matching.
 function  JS_NewContextRaw(rt: PJSRuntime): PJSContext; cdecl; external QJS_LIB delayed;
 function  JS_AddIntrinsicBaseObjects(ctx: PJSContext): Integer; cdecl; external QJS_LIB delayed;
 function  JS_AddIntrinsicDate(ctx: PJSContext): Integer; cdecl; external QJS_LIB delayed;
@@ -436,7 +436,7 @@ function  JS_AddIntrinsicWeakRef(ctx: PJSContext): Integer; cdecl; external QJS_
 function  JS_AddPerformance(ctx: PJSContext): Integer; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — Value creation / conversion
+//  DLL function imports: Value creation / conversion
 // ---------------------------------------------------------------------------
 
 procedure JS_FreeValue(ctx: PJSContext; v: JSValue); cdecl; external QJS_LIB delayed;
@@ -457,7 +457,7 @@ function  JS_NewBigInt64(ctx: PJSContext; v: Int64): JSValue; cdecl; external QJ
 function  JS_NewBigUint64(ctx: PJSContext; v: UInt64): JSValue; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — String
+//  DLL function imports: String
 // ---------------------------------------------------------------------------
 
 function  JS_NewStringLen(ctx: PJSContext; str1: PAnsiChar; len1: NativeUInt): JSValue; cdecl; external QJS_LIB delayed;
@@ -469,7 +469,7 @@ procedure JS_FreeCString(ctx: PJSContext; ptr: PAnsiChar); cdecl; external QJS_L
 procedure JS_FreeCStringRT(rt: PJSRuntime; ptr: PAnsiChar); cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — Atom
+//  DLL function imports: Atom
 // ---------------------------------------------------------------------------
 
 function  JS_NewAtomLen(ctx: PJSContext; str: PAnsiChar; len: NativeUInt): JSAtom; cdecl; external QJS_LIB delayed;
@@ -482,7 +482,7 @@ function  JS_AtomToString(ctx: PJSContext; atom: JSAtom): JSValue; cdecl; extern
 function  JS_ValueToAtom(ctx: PJSContext; val: JSValueConst): JSAtom; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — Object
+//  DLL function imports: Object
 // ---------------------------------------------------------------------------
 
 function  JS_NewObject(ctx: PJSContext): JSValue; cdecl; external QJS_LIB delayed;
@@ -498,7 +498,7 @@ function  JS_IsError(val: JSValueConst): Boolean; cdecl; external QJS_LIB delaye
 function  JS_ToObject(ctx: PJSContext; val: JSValueConst): JSValue; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — Property
+//  DLL function imports: Property
 // ---------------------------------------------------------------------------
 
 function  JS_GetProperty(ctx: PJSContext; this_obj: JSValueConst; prop: JSAtom): JSValue; cdecl; external QJS_LIB delayed;
@@ -530,7 +530,7 @@ function  JS_GetOpaque(obj: JSValueConst; class_id: JSClassID): Pointer; cdecl; 
 function  JS_GetOpaque2(ctx: PJSContext; obj: JSValueConst; class_id: JSClassID): Pointer; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — Function / Call
+//  DLL function imports: Function / Call
 // ---------------------------------------------------------------------------
 
 function  JS_Call(ctx: PJSContext; func_obj, this_obj: JSValueConst; argc: Integer; argv: PJSValueConst): JSValue; cdecl; external QJS_LIB delayed;
@@ -542,7 +542,7 @@ function  JS_NewCFunctionData(ctx: PJSContext; func: TJSCFunctionData; length, m
 function  JS_SetConstructor(ctx: PJSContext; func_obj, proto: JSValueConst): Integer; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — Eval
+//  DLL function imports: Eval
 // ---------------------------------------------------------------------------
 
 function  JS_Eval(ctx: PJSContext; input: PAnsiChar; input_len: NativeUInt; filename: PAnsiChar; eval_flags: Integer): JSValue; cdecl; external QJS_LIB delayed;
@@ -554,14 +554,14 @@ function  JS_DetectModule(input: PAnsiChar; input_len: NativeUInt): Boolean; cde
 function  JS_ResolveModule(ctx: PJSContext; obj: JSValueConst): Integer; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — JSON
+//  DLL function imports: JSON
 // ---------------------------------------------------------------------------
 
 function  JS_ParseJSON(ctx: PJSContext; buf: PAnsiChar; buf_len: NativeUInt; filename: PAnsiChar): JSValue; cdecl; external QJS_LIB delayed;
 function  JS_JSONStringify(ctx: PJSContext; obj, replacer, space0: JSValueConst): JSValue; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — Error
+//  DLL function imports: Error
 // ---------------------------------------------------------------------------
 
 function  JS_Throw(ctx: PJSContext; obj: JSValue): JSValue; cdecl; external QJS_LIB delayed;
@@ -575,7 +575,7 @@ procedure JS_ResetUncatchableError(ctx: PJSContext); cdecl; external QJS_LIB del
 function  JS_IsUncatchableError(val: JSValueConst): Boolean; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — Class
+//  DLL function imports: Class
 // ---------------------------------------------------------------------------
 
 function  JS_NewClassID(rt: PJSRuntime; pclass_id: PJSClassID): JSClassID; cdecl; external QJS_LIB delayed;
@@ -584,7 +584,7 @@ function  JS_NewClass(rt: PJSRuntime; class_id: JSClassID; class_def: PJSClassDe
 function  JS_IsRegisteredClass(rt: PJSRuntime; class_id: JSClassID): Boolean; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — Module
+//  DLL function imports: Module
 // ---------------------------------------------------------------------------
 
 function  JS_NewCModule(ctx: PJSContext; name_str: PAnsiChar; func: TJSModuleInitFunc): PJSModuleDef; cdecl; external QJS_LIB delayed;
@@ -601,7 +601,7 @@ type
 procedure JS_SetModuleLoaderFunc2(rt: PJSRuntime; module_normalize: TJSModuleNormalizeFunc; module_loader: TJSModuleLoaderFunc2; module_check_attrs: TJSModuleCheckSupportedImportAttributes; opaque: Pointer); cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — quickjs-libc (QJS_BUILD_LIBC=ON 필요)
+//  DLL function imports: quickjs-libc (needs QJS_BUILD_LIBC=ON)
 // ---------------------------------------------------------------------------
 
 procedure js_std_init_handlers(rt: PJSRuntime); cdecl; external QJS_LIB delayed;
@@ -619,7 +619,7 @@ function  js_module_set_import_meta(ctx: PJSContext; func_val: JSValueConst; use
 function  js_module_check_attributes(ctx: PJSContext; opaque: Pointer; attributes: JSValueConst): Integer; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — Job / Promise
+//  DLL function imports: Job / Promise
 // ---------------------------------------------------------------------------
 
 function  JS_EnqueueJob(ctx: PJSContext; job_func: TJSJobFunc; argc: Integer; argv: PJSValueConst): Integer; cdecl; external QJS_LIB delayed;
@@ -631,7 +631,7 @@ function  JS_PromiseResult(ctx: PJSContext; promise: JSValueConst): JSValue; cde
 function  JS_IsPromise(val: JSValueConst): Boolean; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — 런타임 확장 (lumiquickjs runtime)
+//  DLL function imports: runtime extensions (lumiquickjs runtime)
 // ---------------------------------------------------------------------------
 
 const
@@ -643,7 +643,7 @@ const
   QJS_FEATURE_FETCH         = $0004;
   /// <summary>console.*</summary>
   QJS_FEATURE_CONSOLE       = $0008;
-  /// <summary>require() 와 (QJS_InstallRuntimeEx 에서는) ES 모듈 로더</summary>
+  /// <summary>require() and (in QJS_InstallRuntimeEx) the ES module loader</summary>
   QJS_FEATURE_MODULES       = $0010;
   /// <summary>path · os</summary>
   QJS_FEATURE_NODE_COMPAT   = $0020;
@@ -654,211 +654,211 @@ const
   /// <summary>child_process</summary>
   QJS_FEATURE_CHILD_PROCESS = $0100;
   /// <summary>
-  ///   Intl.NumberFormat · Intl.Collator · Intl.getCanonicalLocales 와
-  ///   Number/BigInt.prototype.toLocaleString · String.prototype.localeCompare.
-  ///   주의: 윈도우의 <c>icu.dll</c> 위에 얹습니다. ICU 가 없는 PC 에서는 내장 ko/en 폴백이
-  ///   답하지만 <c>Intl</c> 전역은 <b>어느 쪽이든 반드시 존재</b>합니다.
+  ///   Intl.NumberFormat, Intl.Collator, Intl.getCanonicalLocales and Number/BigInt.prototype.toLocaleString,
+  ///   String.prototype.localeCompare.
+  ///   Warning: built on the Windows <c>icu.dll</c>. On a PC without ICU the built-in ko/en fallback answers, but the
+  ///   <c>Intl</c> global always exists either way.
   /// </summary>
   QJS_FEATURE_INTL          = $0200;
-  /// <summary>위의 전부</summary>
+  /// <summary>All of the above</summary>
   QJS_FEATURE_ALL           = $03FF;
 
-  /// <summary>QJS_RunEventLoopEx: 더 할 일이 없어 끝났다</summary>
+  /// <summary>QJS_RunEventLoopEx: ended because there was nothing more to do</summary>
   QJS_LOOP_IDLE      = 0;
-  /// <summary>QJS_RunEventLoopEx: 제한 시간이 지났다</summary>
+  /// <summary>QJS_RunEventLoopEx: the time limit passed</summary>
   QJS_LOOP_TIMEOUT   = 1;
-  /// <summary>QJS_RunEventLoopEx: 취소 플래그가 섰다</summary>
+  /// <summary>QJS_RunEventLoopEx: the cancel flag was raised</summary>
   QJS_LOOP_CANCELLED = 2;
 
 type
   /// <summary>
-  ///   console 출력 콜백 (UTF-16)
+  ///   console output callback (UTF-16)
   /// </summary>
   TQJSConsoleCallback = procedure(ALevel: PWideChar; AText: PWideChar; AUserData: Pointer); stdcall;
 
   /// <summary>
-  ///   QJS_RunEventLoopEx 가 대기 중에 부르는 UI 메시지 펌프 콜백
+  ///   UI message pump callback that QJS_RunEventLoopEx calls while waiting
   /// </summary>
   TQJSPumpCallback = procedure(AUserData: Pointer); stdcall;
 
   /// <summary>
-  ///   QJS_InstallRuntimeEx 옵션. <c>Size</c> 는 반드시 <c>SizeOf(TQJSOptions)</c> 여야 하며
-  ///   DLL 이 이 값으로 버전을 판별합니다(다르면 -1 을 돌려줍니다).
+  ///   QJS_InstallRuntimeEx options. <c>Size</c> must be <c>SizeOf(TQJSOptions)</c>; the DLL uses it to identify the
+  ///   version (returns -1 if it differs).
   /// </summary>
   TQJSOptions = record
     /// <summary>SizeOf(TQJSOptions)</summary>
     Size: UInt32;
-    /// <summary>QJS_FEATURE_* 비트 조합</summary>
+    /// <summary>Combination of QJS_FEATURE_* bits</summary>
     Features: UInt32;
-    /// <summary>이 컨텍스트의 기준 디렉터리. nil 이면 QJS_SetScriptDir 의 값을 씁니다.</summary>
+    /// <summary>Base directory of this context. If nil, the value of QJS_SetScriptDir is used.</summary>
     ScriptDir: PWideChar;
-    /// <summary>이 컨텍스트의 console 콜백. nil 이면 QJS_SetConsoleCallback 의 값을 씁니다.</summary>
+    /// <summary>console callback of this context. If nil, the value of QJS_SetConsoleCallback is used.</summary>
     ConsoleCallback: TQJSConsoleCallback;
-    /// <summary>ConsoleCallback 에 그대로 전달되는 값</summary>
+    /// <summary>Value passed as is to ConsoleCallback</summary>
     UserData: Pointer;
   end;
   PQJSOptions = ^TQJSOptions;
 
 /// <summary>
-///   범용 런타임 API를 컨텍스트에 설치 (console, setTimeout, fetch)
+///   Installs the general runtime API into the context (console, setTimeout, fetch)
 /// </summary>
 /// <remarks>
-///   구버전 계약 그대로 전 기능을 설치하되 <b>ES 모듈 로더는 설치하지 않습니다</b> —
-///   필요하면 <c>QJS_InstallModuleLoader</c> 를 따로 부릅니다.
+///   Installs all features per the old contract, but does not install the ES module loader: call
+///   <c>QJS_InstallModuleLoader</c> separately if needed.
 /// </remarks>
 procedure QJS_InstallRuntime(ACtx: PJSContext); stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   선택한 기능만 설치합니다. AOptions 가 nil 이면 전 기능 + 기본값입니다.
+///   Installs only the selected features. All features plus defaults if AOptions is nil.
 /// </summary>
-/// <param name="ACtx">대상 컨텍스트</param>
-/// <param name="AOptions">기능 플래그·기준 디렉터리·console 콜백 (nil 가능)</param>
-/// <returns>성공 0, 실패 -1 (옵션의 Size 가 맞지 않으면 -1)</returns>
+/// <param name="ACtx">Target context</param>
+/// <param name="AOptions">Feature flags, base directory, console callback (may be nil)</param>
+/// <returns>0 on success, -1 on failure (-1 if the options' Size does not match)</returns>
 /// <remarks>
-///   <c>QJS_FEATURE_MODULES</c> 가 켜져 있으면 런타임에 ES 모듈 로더까지 함께 설치합니다.
+///   If <c>QJS_FEATURE_MODULES</c> is on, the ES module loader is installed into the runtime too.
 /// </remarks>
 function QJS_InstallRuntimeEx(ACtx: PJSContext; AOptions: PQJSOptions): Integer; stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   프로세스 <b>기본</b> console 출력 콜백. 자기 콜백이 없는 컨텍스트가 이 값을 씁니다.
-///   nil이면 stdout/stderr 출력.
+///   Process default console output callback. Contexts without their own callback use this value.
+///   Outputs to stdout/stderr if nil.
 /// </summary>
 procedure QJS_SetConsoleCallback(ACallback: TQJSConsoleCallback; AUserData: Pointer); stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   컨텍스트 전용 console 콜백. nil 이면 프로세스 기본값으로 되돌아갑니다.
+///   Context-specific console callback. nil returns to the process default.
 /// </summary>
 procedure QJS_SetContextConsoleCallback(ACtx: PJSContext; ACallback: TQJSConsoleCallback; AUserData: Pointer); stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   타이머 틱 (레거시, QJS_PollEvents 사용 권장)
+///   Timer tick (legacy, QJS_PollEvents recommended)
 /// </summary>
 function QJS_TimerTick(ACtx: PJSContext): Integer; stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   이 컨텍스트의 타이머·require 캐시·대기 중 fetch 를 해제합니다. JSContext 해제 전 호출.
+///   Releases this context's timers, require cache and pending fetches. Call before freeing the JSContext.
 /// </summary>
 /// <remarks>
-///   주의: 다른 컨텍스트의 상태는 건드리지 않습니다. 여러 번 불러도 안전합니다.
+///   Warning: does not touch the state of other contexts. Safe to call several times.
 /// </remarks>
 procedure QJS_Cleanup(ACtx: PJSContext); stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   이 컨텍스트의 완료된 fetch 와 기한이 지난 타이머를 처리합니다(비차단).
+///   Processes this context's completed fetches and expired timers (non-blocking).
 /// </summary>
 /// <returns>
-///   이 컨텍스트의 활성 타이머 수 + 진행 중 fetch 수 (0이면 할 일 없음)
+///   Number of active timers plus fetches in progress of this context (0 means nothing to do)
 /// </returns>
 function QJS_PollEvents(ACtx: PJSContext): Integer; stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   통합 이벤트 루프. PendingJob + libuv를 DLL 내부에서 처리.
+///   Unified event loop. Handles PendingJob plus libuv inside the DLL.
 /// </summary>
 /// <param name="ACtx">
-///   JSContext 핸들
+///   JSContext handle
 /// </param>
 /// <param name="AProcessMessages">
-///   UI 메시지 펌프 콜백 (nil 가능)
+///   UI message pump callback (may be nil)
 /// </param>
 /// <param name="ACancelFlag">
-///   0이 아닌 값으로 설정하면 루프 중단 (nil 가능)
+///   Setting a non-zero value stops the loop (may be nil)
 /// </param>
 procedure QJS_RunEventLoop(ACtx: PJSContext; AProcessMessages: Pointer; ACancelFlag: PInteger); stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   제한 시간과 메시지 펌프를 받는 이벤트 루프.
+///   Event loop taking a time limit and message pump.
 /// </summary>
-/// <param name="ACtx">JSContext 핸들</param>
-/// <param name="ATimeoutMs">제한 시간(밀리초). 음수면 무제한.</param>
-/// <param name="APump">대기 중에 부를 UI 펌프 (nil 가능). 지정하면 창 메시지가 도착할 때 깨어납니다.</param>
-/// <param name="APumpUserData">APump 에 전달할 값</param>
-/// <param name="ACancelFlag">0이 아닌 값으로 설정하면 루프 중단 (nil 가능)</param>
+/// <param name="ACtx">JSContext handle</param>
+/// <param name="ATimeoutMs">Time limit (ms). Negative means unlimited.</param>
+/// <param name="APump">UI pump called while waiting (may be nil). If given, it wakes when a window message arrives.</param>
+/// <param name="APumpUserData">Value passed to APump</param>
+/// <param name="ACancelFlag">Setting a non-zero value stops the loop (may be nil)</param>
 /// <returns>QJS_LOOP_IDLE / QJS_LOOP_TIMEOUT / QJS_LOOP_CANCELLED</returns>
 function QJS_RunEventLoopEx(ACtx: PJSContext; ATimeoutMs: Integer; APump: TQJSPumpCallback;
   APumpUserData: Pointer; ACancelFlag: PInteger): Integer; stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   프로세스 <b>기본</b> 모듈 검색 기준 디렉터리 (UTF-16)
+///   Process default base directory for module lookup (UTF-16)
 /// </summary>
 procedure QJS_SetScriptDir(ADir: PWideChar); stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   컨텍스트 전용 기준 디렉터리. nil 이면 프로세스 기본값으로 되돌아갑니다.
+///   Context-specific base directory. nil returns to the process default.
 /// </summary>
 procedure QJS_SetContextScriptDir(ACtx: PJSContext; ADir: PWideChar); stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   런타임에 ES module 로더를 등록합니다(normalize + loader + import attributes).
+///   Registers the ES module loader in the runtime (normalize + loader + import attributes).
 /// </summary>
 procedure QJS_InstallModuleLoader(ARuntime: PJSRuntime); stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   <c>JS_EVAL_TYPE_MODULE or JS_EVAL_FLAG_COMPILE_ONLY</c> 로 컴파일한 모듈의
-///   <c>import.meta</c>(url · filename · dirname · main · resolve)를 채웁니다.
+///   Fills <c>import.meta</c> (url, filename, dirname, main, resolve) of a module compiled with
+///   <c>JS_EVAL_TYPE_MODULE or JS_EVAL_FLAG_COMPILE_ONLY</c>.
 /// </summary>
-/// <param name="ACtx">컨텍스트</param>
-/// <param name="AModuleFunc">COMPILE_ONLY 평가가 돌려준 값</param>
-/// <param name="AIsMain">진입 모듈이면 1</param>
-/// <returns>성공 0, 실패 -1(예외가 설정됨)</returns>
+/// <param name="ACtx">Context</param>
+/// <param name="AModuleFunc">Value returned by the COMPILE_ONLY evaluation</param>
+/// <param name="AIsMain">1 if the entry module</param>
+/// <returns>0 on success, -1 on failure (an exception is set)</returns>
 /// <remarks>
-///   주의: 반드시 <b>평가 전</b>에 부릅니다. 평가한 뒤에 채우면 모듈 본문이 이미
-///   <c>import.meta.url</c> 을 undefined 로 읽은 뒤입니다.
+///   Warning: call it before evaluation. Filled afterwards, the module body has already read
+///   <c>import.meta.url</c> as undefined.
 /// </remarks>
 function QJS_SetImportMeta(ACtx: PJSContext; AModuleFunc: JSValueConst; AIsMain: Integer): Integer; stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   UTF-8 소스에 ES 모듈 구문(import/export)이 있으면 1.
+///   1 if the UTF-8 source has ES module syntax (import/export).
 /// </summary>
 function QJS_DetectModuleSyntax(ASource: PAnsiChar; ALength: NativeUInt): Integer; stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   이 컨텍스트의 fetch 기본 시간 제한(밀리초)을 정합니다.
+///   Sets the default fetch time limits (ms) of this context.
 /// </summary>
-/// <param name="ACtx">대상 컨텍스트</param>
-/// <param name="AConnectMs">주소 해석·연결 제한. 0 이하면 내장 기본값(10000)</param>
-/// <param name="AReceiveMs">송신·수신의 <b>무진척</b> 제한. 0 이하면 내장 기본값(30000)</param>
-/// <returns>0. 그 컨텍스트에 런타임이 설치돼 있지 않으면 -1</returns>
+/// <param name="ACtx">Target context</param>
+/// <param name="AConnectMs">Limit of name resolution and connect. 0 or less means the built-in default (10000)</param>
+/// <param name="AReceiveMs">Limit of no progress in sending and receiving. 0 or less means the built-in default
+/// (30000)</param>
+/// <returns>0. -1 if the runtime is not installed in that context</returns>
 /// <remarks>
-///   요청 하나만 다르게 하려면 JS 에서 <c>fetch(url, { connectTimeout, timeout, totalTimeout })</c>
-///   를 준다 — 그쪽이 이 기본값을 덮는다.
-///   <para>주의: <c>AReceiveMs</c>(=JS 의 <c>timeout</c>)는 <b>무진척 기한</b>이다 — 「이만큼 아무것도
-///   못 받으면 끊는다」. 느리지만 계속 오고 있는 전송은 아무리 오래 걸려도 끊기지 않는다.
-///   총 시간을 자르려면 요청별 <c>totalTimeout</c> 이나 표준 <c>AbortSignal.timeout(ms)</c> 을 쓴다.</para>
-///   <para>주의: 기한이 지나면 Promise 는 이름이 <c>TimeoutError</c> 인 Error 로 거절되고 전송이
-///   실제로 끊긴다. 사람이 끊은 것(<c>AbortError</c>)과 이름으로 구분된다.</para>
-///   <para>주의: WinHTTP 수신 제한에는 3~4초의 바닥이 있다(300ms 요청이 1.99초, 1000ms 가 4.0초에
-///   깨어난다). 그래서 컨텍스트마다 도는 기한 감시 스레드가 만료 시점에 전송을 끊는다 —
-///   300ms → 322ms, 1000ms → 1014ms, 3000ms → 3004ms. WinHttpSetTimeouts 는 최후 보루로 남는다.</para>
+///   To change only one request, give <c>fetch(url, { connectTimeout, timeout, totalTimeout })</c> in JS: that
+///   overrides this default.
+///   <para>Warning: <c>AReceiveMs</c> (= <c>timeout</c> in JS) is a no-progress deadline: "cut off if nothing is
+///   received for this long". A slow transfer that keeps arriving is not cut however long it takes. To limit total
+///   time, use the per-request <c>totalTimeout</c> or the standard <c>AbortSignal.timeout(ms)</c>.</para>
+///   <para>Warning: when the deadline passes, the Promise is rejected with an Error named <c>TimeoutError</c> and the
+///   transfer is actually cut. It is told apart from a user cancel (<c>AbortError</c>) by name.</para>
+///   <para>Warning: WinHTTP receive limits have a floor of a few seconds. So a deadline watchdog thread per context
+///   cuts the transfer at expiry. WinHttpSetTimeouts remains as a last resort.</para>
 /// </remarks>
 function QJS_SetFetchTimeouts(ACtx: PJSContext; AConnectMs, AReceiveMs: Integer): Integer; stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   이 컨텍스트에서 진행 중인 fetch 를 모두 끊습니다(연결을 실제로 닫습니다).
+///   Cuts all fetches in progress in this context (actually closes the connections).
 /// </summary>
-/// <param name="ACtx">대상 컨텍스트</param>
-/// <returns>끊긴 요청 수</returns>
+/// <param name="ACtx">Target context</param>
+/// <returns>Number of requests cut</returns>
 /// <remarks>
-///   끊긴 요청의 Promise 는 이름이 <c>AbortError</c> 인 Error 로 거절된다.
-///   컨텍스트를 해제할 때는 <c>QJS_Cleanup</c> 이 이미 같은 일을 하므로 따로 부를 필요가 없다.
+///   The Promise of a cut request is rejected with an Error named <c>AbortError</c>.
+///   When freeing a context, <c>QJS_Cleanup</c> already does the same, so there is no need to call it separately.
 /// </remarks>
 function QJS_AbortFetches(ACtx: PJSContext): Integer; stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   Intl 이 시스템 ICU 로 답하고 있는지, 아니면 내장 폴백으로 답하고 있는지 묻습니다.
+///   Asks whether Intl is answering with the system ICU or with the built-in fallback.
 /// </summary>
-/// <param name="AVersion">ICU 버전을 받을 버퍼(예: '72.1.0.4'). nil 이어도 됩니다</param>
-/// <param name="AVersionCap">AVersion 의 문자 수</param>
-/// <param name="ADll">실제로 연 DLL 이름을 받을 버퍼(예: 'icu.dll'). nil 이어도 됩니다</param>
-/// <param name="ADllCap">ADll 의 문자 수</param>
-/// <returns>시스템 ICU 를 쓰고 있으면 1, 내장 ko/en 폴백이면 0</returns>
+/// <param name="AVersion">Buffer receiving the ICU version (e.g. '72.1.0.4'). May be nil</param>
+/// <param name="AVersionCap">Number of characters of AVersion</param>
+/// <param name="ADll">Buffer receiving the name of the DLL actually opened (e.g. 'icu.dll'). May be nil</param>
+/// <param name="ADllCap">Number of characters of ADll</param>
+/// <returns>1 if the system ICU is used, 0 for the built-in ko/en fallback</returns>
 /// <remarks>
-///   주의: <b>폴백은 조용하다</b> — ICU 가 없는 PC(윈도우 10 1703 미만)에서도 <c>Intl</c> 은
-///   사라지지 않고 내장 표가 대신 답한다. 그래야 <c>typeof Intl</c> 로 갈래를 타는
-///   라이브러리들이 살지만, 대신 요청한 로케일이 아닌 ko/en 모양의 값이 나올 수 있다.
-///   <para>그래서 설치 검사나 진단 로그에 이 값을 한 줄 남겨 둔다 — 나중에 「그 PC 에서만
-///   숫자·날짜가 다르게 나온다」는 신고를 받았을 때 여기부터 본다.</para>
-///   <para>스크립트 쪽에서 같은 것을 보려면 <c>Intl.__sc</c>(비열거) 와
-///   <c>resolvedOptions().locale</c> 을 읽는다.</para>
+///   Warning: the fallback is silent: even on PCs without ICU (below Windows 10 1703) <c>Intl</c> does not
+///   disappear and built-in tables answer instead. That keeps alive libraries that branch on <c>typeof Intl</c>, but
+///   values may come out in ko/en shape rather than the requested locale.
+///   <para>So leave this value as one line in the install check or diagnostic log: when a report "numbers and dates come
+///   out differently only on that PC" arrives, look here first.</para>
+///   <para>To see the same from script, read <c>Intl.__sc</c> (non-enumerable) and
+///   <c>resolvedOptions().locale</c>.</para>
 /// </remarks>
 /// <example>
 ///   <code>
@@ -873,117 +873,118 @@ function QJS_GetIntlStatus(AVersion: PWideChar; AVersionCap: Integer;
   ADll: PWideChar; ADllCap: Integer): Integer; stdcall; external QJS_LIB delayed;
 
 const
-  /// <summary><c>QJS_GetFeatures</c> 비트 — fetch 의 <c>redirect: 'manual'</c> 을 지킨다.</summary>
+  /// <summary><c>QJS_GetFeatures</c> bit: honors <c>redirect: 'manual'</c> of fetch.</summary>
   QJS_CAP_FETCH_REDIRECT_MANUAL = $00000001;
 
 /// <summary>
-///   이 <c>lumiquickjs.dll</c> 이 지원하는 것의 비트 모음(<c>QJS_CAP_*</c>).
+///   Bit set of what this <c>lumiquickjs.dll</c> supports (<c>QJS_CAP_*</c>).
 /// </summary>
-/// <returns>지원 비트의 OR.</returns>
+/// <returns>OR of the supported bits.</returns>
 /// <remarks>
-///   주의: <b>옛 lumiquickjs.dll 은 fetch 의 <c>redirect: 'manual'</c> 을 조용히 무시한다</b> — 오류도 경고도 없이
-///   WinHTTP 가 리디렉션을 따라가, 붙인 <c>Authorization</c> 이 허용하지 않은 호스트로 샌다. 이 옵션에 보안을
-///   기대는 쪽(FBPlugin.Js)은 싣기 전에 <c>QJS_CAP_FETCH_REDIRECT_MANUAL</c> 비트를 확인해야 한다.
-///   <para>주의: 옛 DLL 에는 이 함수 자체가 없다 — <c>delayed</c> 라 <b>부르는 순간</b> 예외가 난다. 반드시
-///   <c>try..except</c> 로 감싸고, 예외도 「지원 안 함」으로 읽는다.</para>
+///   Warning: an old lumiquickjs.dll silently ignores <c>redirect: 'manual'</c> of fetch: with no error or
+///   warning WinHTTP follows the redirect and the attached <c>Authorization</c> leaks to a host not allowed. Code
+///   relying on this option for security (FBPlugin.Js) must check the <c>QJS_CAP_FETCH_REDIRECT_MANUAL</c> bit before
+///   loading.
+///   <para>Warning: an old DLL does not have this function at all: being <c>delayed</c>, an exception arises at the
+///   moment of the call. Always wrap with <c>try..except</c> and read the exception too as "not supported".</para>
 /// </remarks>
 function QJS_GetFeatures: Integer; stdcall; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — 디버거
+//  DLL function imports: debugger
 // ---------------------------------------------------------------------------
 
 type
   /// <summary>
-  ///   디버그 브레이크 콜백. 0=계속, 1=중단.
+  ///   Debug break callback. 0=continue, 1=stop.
   /// </summary>
   TQJSDebugBreakCallback = function(ALine: Integer; AFileName: PAnsiChar; AUserData: Pointer): Integer; stdcall;
 
 /// <summary>
-///   디버거를 컨텍스트에 설치합니다 (__dbg 전역 함수 등록).
+///   Installs the debugger in the context (registers the __dbg global function).
 /// </summary>
 procedure QJS_DebugInstall(ACtx: PJSContext); stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   디버그 브레이크 콜백 설정.
+///   Sets the debug break callback.
 /// </summary>
 procedure QJS_DebugSetCallback(ACallback: TQJSDebugBreakCallback; AUserData: Pointer); stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   브레이크포인트 설정/해제. ALine: 1-based.
+///   Sets or clears a breakpoint. ALine: 1-based.
 /// </summary>
 procedure QJS_DebugSetBreakpoint(ALine: Integer; AEnabled: Integer); stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   모든 브레이크포인트 해제.
+///   Clears all breakpoints.
 /// </summary>
 procedure QJS_DebugClearBreakpoints; stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   스텝 모드 설정. 0=Run, 1=StepOver, 2=StepInto, 3=StepOut.
+///   Sets the step mode. 0=Run, 1=StepOver, 2=StepInto, 3=StepOut.
 /// </summary>
 procedure QJS_DebugSetStepMode(AMode: Integer); stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   현재 스텝 모드 반환.
+///   Returns the current step mode.
 /// </summary>
 function QJS_DebugGetStepMode: Integer; stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   소스 코드에 __dbg(line) 호출을 삽입합니다.
+///   Inserts __dbg(line) calls into source code.
 /// </summary>
 /// <returns>
-///   malloc 문자열. QJS_DebugFreeString으로 해제.
+///   A malloc string. Free with QJS_DebugFreeString.
 /// </returns>
 function QJS_DebugInstrument(ASource, AFileName: PAnsiChar): PAnsiChar; stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   QJS_DebugInstrument가 반환한 문자열을 해제합니다.
+///   Frees the string returned by QJS_DebugInstrument.
 /// </summary>
 procedure QJS_DebugFreeString(AStr: PAnsiChar); stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   현재 스코프의 변수를 JSON으로 반환합니다.
+///   Returns the variables of the current scope as JSON.
 /// </summary>
 /// <returns>
-///   malloc 문자열. QJS_DebugFreeString으로 해제.
+///   A malloc string. Free with QJS_DebugFreeString.
 /// </returns>
 function QJS_DebugGetLocals(ACtx: PJSContext): PAnsiChar; stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   정지 지점 프레임의 <b>스코프에서</b> 식을 평가합니다.
+///   Evaluates an expression in the scope of the frame where execution is stopped.
 /// </summary>
-/// <param name="ACtx">정지 중인 컨텍스트.</param>
-/// <param name="AExpr">평가할 식(UTF-8).</param>
+/// <param name="ACtx">The stopped context.</param>
+/// <param name="AExpr">Expression to evaluate (UTF-8).</param>
 /// <returns>
-///   malloc 문자열 <c>{"ok":true,"text":"..."}</c> 또는 <c>{"ok":false,"text":"오류"}</c>.
-///   QJS_DebugFreeString 으로 해제.
+///   A malloc string <c>{"ok":true,"text":"..."}</c> or <c>{"ok":false,"text":"error"}</c>.
+///   Free with QJS_DebugFreeString.
 /// </returns>
-/// <remarks>주의: 전역 스코프로 평가하지 <b>않는다</b> — 그러면 사용자가 지금 보고 있는
-///   지역 변수가 <c>not defined</c> 로 나와 없느니만 못하다.</remarks>
+/// <remarks>Warning: it does not evaluate in global scope: then the local variables the user is looking at would
+///   show as <c>not defined</c>, which is worse than nothing.</remarks>
 function QJS_DebugEval(ACtx: PJSContext; AExpr: PAnsiChar): PAnsiChar; stdcall; external QJS_LIB delayed;
 
 /// <summary>
-///   스크립트를 한번에 실행합니다 (런타임 생성→실행→해제).
+///   Runs a script in one go (create runtime → run → free).
 /// </summary>
 /// <returns>
-///   0=성공, 1=에러
+///   0=success, 1=error
 /// </returns>
 function QJS_ExecScript(ACode: PWideChar; AFileName: PWideChar; AScriptDir: PWideChar; AConsoleCb: TQJSConsoleCallback; AUserData: Pointer): Integer; stdcall; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — ArrayBuffer / TypedArray
+//  DLL function imports: ArrayBuffer / TypedArray
 // ---------------------------------------------------------------------------
 
 /// <summary>
-///   buf 가 백킹하는 ArrayBuffer 를 만듭니다.
+///   Creates an ArrayBuffer backed by buf.
 /// </summary>
 /// <param name="max_len">
-///   0 이면 고정 길이 ArrayBuffer, 0 이 아니면 resizable 이며 maxByteLength 가 됩니다.
+///   0 gives a fixed length ArrayBuffer; non-zero makes it resizable and becomes maxByteLength.
 /// </param>
 /// <param name="realloc_func">
-///   nil 이면 quickjs 가 메모리를 전혀 관리하지 않습니다(resize·transfer 불가).
-///   resizable ArrayBuffer 에는 필수입니다(SharedArrayBuffer 제외).
+///   If nil, quickjs does not manage the memory at all (no resize or transfer).
+///   Required for resizable ArrayBuffers (except SharedArrayBuffer).
 /// </param>
 function  JS_NewArrayBuffer(ctx: PJSContext; buf: PByte; len: NativeUInt; max_len: NativeUInt; realloc_func: TJSReallocArrayBufferDataFunc; opaque: Pointer; is_shared: Boolean): JSValue; cdecl; external QJS_LIB delayed;
 function  JS_NewArrayBufferCopy(ctx: PJSContext; buf: PByte; len: NativeUInt): JSValue; cdecl; external QJS_LIB delayed;
@@ -993,14 +994,14 @@ function  JS_IsArrayBuffer(obj: JSValueConst): Boolean; cdecl; external QJS_LIB 
 function  JS_GetUint8Array(ctx: PJSContext; psize: PNativeUInt; obj: JSValueConst): PByte; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — Object serialization
+//  DLL function imports: Object serialization
 // ---------------------------------------------------------------------------
 
 function JS_WriteObject(ctx: PJSContext; psize: PNativeUInt; obj: JSValueConst; flags: Integer): PByte; cdecl; external QJS_LIB delayed;
 function JS_ReadObject(ctx: PJSContext; buf: PByte; buf_len: NativeUInt; flags: Integer): JSValue; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — Equality
+//  DLL function imports: Equality
 // ---------------------------------------------------------------------------
 
 function JS_IsEqual(ctx: PJSContext; op1, op2: JSValueConst): Integer; cdecl; external QJS_LIB delayed;
@@ -1008,7 +1009,7 @@ function JS_IsStrictEqual(ctx: PJSContext; op1, op2: JSValueConst): Boolean; cde
 function JS_IsSameValue(ctx: PJSContext; op1, op2: JSValueConst): Boolean; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — Misc
+//  DLL function imports: Misc
 // ---------------------------------------------------------------------------
 
 function JS_IsInstanceOf(ctx: PJSContext; val, obj: JSValueConst): Integer; cdecl; external QJS_LIB delayed;
@@ -1021,60 +1022,60 @@ function JS_SealObject(ctx: PJSContext; obj: JSValueConst): Integer; cdecl; exte
 function JS_FreezeObject(ctx: PJSContext; obj: JSValueConst): Integer; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  인라인 헬퍼 — JSValue 생성/검사
+//  Inline helpers: JSValue creation and checks
 // ---------------------------------------------------------------------------
 
 /// <summary>
-///   tag와 int32 값으로 JSValue를 생성합니다.
+///   Creates a JSValue from a tag and an int32 value.
 /// </summary>
 function JS_MKVAL(tag: Integer; val: Int32): JSValue; inline;
 
 /// <summary>
-///   tag와 포인터로 JSValue를 생성합니다.
+///   Creates a JSValue from a tag and a pointer.
 /// </summary>
 function JS_MKPTR(tag: Integer; ptr: Pointer): JSValue; inline;
 
 /// <summary>
-///   JSValue에서 tag를 추출합니다.
+///   Extracts the tag from a JSValue.
 /// </summary>
 function JS_VALUE_GET_TAG(v: JSValue): Integer; inline;
 
 /// <summary>
-///   JSValue에서 int32 값을 추출합니다.
+///   Extracts the int32 value from a JSValue.
 /// </summary>
 function JS_VALUE_GET_INT(v: JSValue): Int32; inline;
 
 /// <summary>
-///   JSValue에서 bool 값을 추출합니다.
+///   Extracts the bool value from a JSValue.
 /// </summary>
 function JS_VALUE_GET_BOOL(v: JSValue): Integer; inline;
 
 /// <summary>
-///   JSValue에서 float64 값을 추출합니다.
+///   Extracts the float64 value from a JSValue.
 /// </summary>
 function JS_VALUE_GET_FLOAT64(v: JSValue): Double; inline;
 
 /// <summary>
-///   JSValue에서 포인터를 추출합니다.
+///   Extracts the pointer from a JSValue.
 /// </summary>
 function JS_VALUE_GET_PTR(v: JSValue): Pointer; inline;
 
 /// <summary>
-///   tag가 FLOAT64인지 확인합니다.
+///   Checks whether the tag is FLOAT64.
 /// </summary>
 function JS_TAG_IS_FLOAT64(tag: Integer): Boolean; inline;
 
 /// <summary>
-///   정규화된 tag를 반환합니다 (NAN boxing 시 FLOAT64 통합).
+///   Returns the normalized tag (FLOAT64 unified under NaN boxing).
 /// </summary>
 function JS_VALUE_GET_NORM_TAG(v: JSValue): Integer; inline;
 
 /// <summary>
-///   참조 카운트 대상 여부를 확인합니다.
+///   Checks whether it is reference counted.
 /// </summary>
 function JS_VALUE_HAS_REF_COUNT(v: JSValue): Boolean; inline;
 
-// 특수값 생성
+// Special value creation
 function JS_NULL: JSValue; inline;
 function JS_UNDEFINED: JSValue; inline;
 function JS_FALSE: JSValue; inline;
@@ -1082,14 +1083,14 @@ function JS_TRUE: JSValue; inline;
 function JS_EXCEPTION: JSValue; inline;
 function JS_UNINITIALIZED: JSValue; inline;
 
-// 값 생성 헬퍼
+// Value creation helpers
 function JS_NewBool(ctx: PJSContext; val: Boolean): JSValue; inline;
 function JS_NewInt32(ctx: PJSContext; val: Int32): JSValue; inline;
 function JS_NewFloat64_(ctx: PJSContext; val: Double): JSValue; inline;
 function JS_NewInt64_(ctx: PJSContext; val: Int64): JSValue; inline;
 function JS_NewUint32_(ctx: PJSContext; val: UInt32): JSValue; inline;
 
-// 타입 검사 헬퍼
+// Type check helpers
 function JS_IsNumber(v: JSValueConst): Boolean; inline;
 function JS_IsBool(v: JSValueConst): Boolean; inline;
 function JS_IsNull_(v: JSValueConst): Boolean; inline;
@@ -1100,12 +1101,12 @@ function JS_IsString(v: JSValueConst): Boolean; inline;
 function JS_IsSymbol(v: JSValueConst): Boolean; inline;
 function JS_IsObject_(v: JSValueConst): Boolean; inline;
 
-// String 헬퍼
+// String helpers
 function JS_NewString(ctx: PJSContext; str: PAnsiChar): JSValue; inline;
 function JS_ToCStringLen(ctx: PJSContext; plen: PNativeUInt; val1: JSValueConst): PAnsiChar; inline;
 function JS_ToCString(ctx: PJSContext; val1: JSValueConst): PAnsiChar; inline;
 
-// CFunction 헬퍼
+// CFunction helpers
 function JS_NewCFunction(ctx: PJSContext; func: TJSCFunction; name: PAnsiChar; length: Integer): JSValue; inline;
 
 implementation

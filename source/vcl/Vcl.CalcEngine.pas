@@ -1,17 +1,18 @@
 ﻿/// <summary>
-///   계산기의 <b>셈만</b> 담은 상태 기계. 화면도 VCL 도 모른다.
+///   State machine holding only the arithmetic of a calculator. It knows neither the screen nor the VCL.
 /// </summary>
 /// <remarks>
-///   주의: <b>컨트롤과 가른 이유</b>: 계산기의 버그는 「7 을 눌렀는데 다른 수가 나온다」가 아니라
-///   <b>연산자를 잇달아 눌렀을 때·= 를 두 번 눌렀을 때·0 으로 나눈 뒤</b> 같은 <b>순서</b>에서
-///   난다. 그런 것은 화면으로 확인할 수 없고 눌러 본 사람만 안다 — 여기 있으면 시험할 수 있다.
+///   Warning: why it is separated from the control: calculator bugs are not "I pressed 7 and another number came
+///   out" but arise from order, such as pressing operators in succession, pressing = twice, or what happens after
+///   division by zero. Those cannot be checked on screen and are known only to someone who presses the keys; here
+///   they can be tested.
 ///
-///   주의: <b>0 으로 나누면 오류 상태로 들어간다.</b> 예외를 던지지 않는다 — 계산기는 사용자가
-///   실수하는 것이 정상인 물건이라, 오류마다 예외가 올라오면 앱이 그것을 삼키느라 바빠진다.
-///   <see cref="TCalcEngine.HasError"/> 로 묻고, 아무 숫자나 누르면 풀린다.
+///   Warning: division by zero enters an error state. It does not raise an exception: a calculator is something
+///   where users make mistakes as a matter of course, and if an exception rose for every error the app would be busy
+///   swallowing them. Ask with <see cref="TCalcEngine.HasError"/>; pressing any digit clears it.
 ///
-///   <para>셈은 십진수(<c>TDecimal</c>)로 한다. 0.1 을 열 번 더하면 정확히 1 이고, 19자리 정수나 큰 금액도 끝자리가
-///   틀리지 않는다.</para>
+///   <para>Arithmetic is decimal (<c>TDecimal</c>). Adding 0.1 ten times gives exactly 1, and 19-digit integers or
+///   large amounts do not have wrong trailing digits.</para>
 /// </remarks>
 unit Vcl.CalcEngine;
 
@@ -26,7 +27,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>계산기가 받는 입력.</summary>
+  /// <summary>Input the calculator accepts.</summary>
   TCalcKey = (
     ckNone,
     ck0,
@@ -39,49 +40,50 @@ type
     ck7,
     ck8,
     ck9,
-    /// <summary>소수점.</summary>
+    /// <summary>Decimal point.</summary>
     ckDot,
     ckAdd,
     ckSub,
     ckMul,
     ckDiv,
     ckEquals,
-    /// <summary>전부 지우기(C).</summary>
+    /// <summary>Clear all (C).</summary>
     ckClear,
-    /// <summary>지금 친 수만 지우기(CE).</summary>
+    /// <summary>Clear only the number being typed (CE).</summary>
     ckClearEntry,
-    /// <summary>부호 바꾸기(±).</summary>
+    /// <summary>Change sign (±).</summary>
     ckSign,
-    /// <summary>백분율(%).</summary>
+    /// <summary>Percent (%).</summary>
     ckPercent,
-    /// <summary>한 글자 지우기(⌫).</summary>
+    /// <summary>Delete one character (⌫).</summary>
     ckBack
   );
 
-  /// <summary>값을 어떤 수로 다룰지.</summary>
+  /// <summary>Which kind of number to treat the value as.</summary>
   TCalcValueKind = (
-    /// <summary>일반 수치 계산. 나누기는 유효 숫자 40자리까지 구합니다.</summary>
+    /// <summary>General numeric calculation. Division is computed to 40 significant digits.</summary>
     cvkFloat,
     /// <summary>
-    ///   통화(<c>Currency</c>). 연산마다 소수 넷째 자리로 맞춰 <b>오차가 쌓이지 않는다</b>.
+    ///   Currency (<c>Currency</c>). Rounded to the fourth decimal place at each operation, so errors do not
+    ///   accumulate.
     /// </summary>
     cvkCurrency
   );
 
-  /// <summary>계산에 쓰는 수의 종류를 화면에 표시할 때 쓰는 도우미.</summary>
+  /// <summary>Helper used to show the kind of number used in calculation on screen.</summary>
   TCalcValueKindHelper = record helper for TCalcValueKind
-    /// <summary><c>cvkCurrency</c>면 「통화」, 그 밖에는 「부동소수」를 돌려준다.</summary>
+    /// <summary>Returns "통화" (currency) for <c>cvkCurrency</c> and "부동소수" (floating point) otherwise.</summary>
     function ToString: string;
   end;
 
   /// <summary>
-  ///   계산기 상태 기계. <see cref="Press"/> 로 키를 넣고 <see cref="Display"/> 를 읽는다.
+  ///   Calculator state machine. Feed keys with <see cref="Press"/> and read <see cref="Display"/>.
   /// </summary>
   TCalcEngine = class
   private
     FCalculated: Boolean;
     FEntry: string;
-    { 치는 중이 아닐 때 FEntry 가 보이는 수. 글은 자릿수를 줄여 보일 수 있어, 셈은 이것으로 잇는다. }
+    { The number FEntry shows when not typing. The text may show fewer digits, so arithmetic continues with this. }
     FEntryNumber: TDecimal;
     FHasError: Boolean;
     FLastOp: TCalcKey;
@@ -95,12 +97,12 @@ type
     procedure Fail(const AMessage: string);
     function  GetValue: Double;
     procedure SetNumber(const AValue: TDecimal);
-    /// <summary>셈한 값을 화면에 놓는다.</summary>
+    /// <summary>Puts a computed value on the display.</summary>
     procedure ShowNumber(const AValue: TDecimal);
     function  EntryValue: TDecimal;
-    /// <summary>지금 값을 화면 문자열로.</summary>
+    /// <summary>The current value as a display string.</summary>
     function  Format(const AValue: TDecimal): string;
-    /// <summary>대기 중인 연산을 적용한다. 0 나눗셈이면 오류 상태로 들어간다.</summary>
+    /// <summary>Applies the pending operation. Division by zero enters an error state.</summary>
     procedure ApplyPending(const AOperand: TDecimal);
     procedure PressDigit(AKey: TCalcKey);
     procedure PressOperator(AKey: TCalcKey);
@@ -108,60 +110,63 @@ type
     procedure SetValue(const AValue: Double);
     procedure SetValueKind(const AValue: TCalcValueKind);
     /// <summary>
-    ///   통화 모드면 소수 넷째 자리로 맞춘다.
+    ///   In currency mode, rounds to the fourth decimal place.
     /// </summary>
     /// <remarks>
-    ///   <b>매 연산마다</b> 맞춘다. 화면에 보이는 수로 셈을 이어야 손으로 검산한 것과 같다. 딱 절반은 짝수 쪽으로
-    ///   보낸다(<c>Currency</c> 의 반올림과 같다).
+    ///   Rounded at each operation. Arithmetic must continue with the number shown on screen to equal a check done by
+    ///   hand. An exact half goes to the even side (the same as <c>Currency</c> rounding).
     /// </remarks>
     function  Snap(const AValue: TDecimal): TDecimal;
   public
     constructor Create;
 
-    /// <summary>키 하나를 넣습니다.</summary>
-    /// <param name="AKey">누른 키.</param>
+    /// <summary>Feeds one key.</summary>
+    /// <param name="AKey">The key pressed.</param>
     procedure Press(AKey: TCalcKey);
 
     /// <summary>
-    ///   글자 하나를 키로 바꿔 넣습니다(키보드 입력용).
+    ///   Converts one character into a key and feeds it (for keyboard input).
     /// </summary>
-    /// <param name="ACh">받은 글자.</param>
-    /// <returns>알아본 글자면 True. False 면 아무 일도 하지 않았습니다.</returns>
+    /// <param name="ACh">Received character.</param>
+    /// <returns>True if the character was recognized. If False, nothing was done.</returns>
     /// <remarks>
-    ///   <c>0~9</c> · <c>.</c> · <c>,</c> · <c>+ - * / =</c> · <c>Enter</c> · <c>Esc</c> ·
-    ///   <c>Backspace</c> · <c>%</c> 를 받습니다.
-    ///   주의: 소수점은 <b><c>.</c> 와 <c>,</c> 를 모두</b> 받는다 — 숫자 키패드의 소수점 키가
-    ///   지역 설정에 따라 <c>,</c> 를 내는 기계가 있다.
+    ///   Accepts <c>0~9</c>, <c>.</c>, <c>,</c>, <c>+ - * / =</c>, <c>Enter</c>, <c>Esc</c>, <c>Backspace</c> and
+    ///   <c>%</c>.
+    ///   Warning: both <c>.</c> and <c>,</c> are accepted as the decimal point: on some machines the decimal key of
+    ///   the numeric keypad produces <c>,</c> depending on the regional settings.
     /// </remarks>
     function  PressChar(ACh: Char): Boolean;
 
-    /// <summary>전부 지웁니다(C 와 같습니다).</summary>
+    /// <summary>Clears everything (the same as C).</summary>
     procedure Reset;
 
-    /// <summary><see cref="Number"/> 가 셈한 결과인지. 치기만 한 수에 <c>=</c> 를 누르면 False 입니다.</summary>
+    /// <summary>Whether <see cref="Number"/> is a computed result. Pressing <c>=</c> on a number that was only typed
+/// gives False.</summary>
     property Calculated: Boolean read FCalculated;
 
-    /// <summary>화면에 보일 문자열.</summary>
+    /// <summary>String to show on screen.</summary>
     property Display: string read FEntry;
 
-    /// <summary>0 으로 나누는 등으로 오류 상태인지. 숫자를 누르면 풀립니다.</summary>
+    /// <summary>Whether it is in an error state, for example from division by zero. Pressing a digit clears
+/// it.</summary>
     property HasError: Boolean read FHasError;
 
-    /// <summary>지금 값. 대입하면 입력 상태가 초기화됩니다.</summary>
-    /// <remarks>넣을 때는 유효 숫자 15자리로 읽습니다. 정확한 값은 <see cref="Number"/> 입니다.</remarks>
+    /// <summary>The current value. Assigning it resets the input state.</summary>
+    /// <remarks>Read with 15 significant digits when set. The exact value is <see cref="Number"/>.</remarks>
     property Value: Double read GetValue write SetValue;
 
-    /// <summary>지금 값, 정확히. 대입하면 입력 상태가 초기화됩니다.</summary>
+    /// <summary>The current value, exact. Assigning it resets the input state.</summary>
     property Number: TDecimal read FValue write SetNumber;
 
     /// <summary>
-    ///   더하기·빼기 뒤의 <c>%</c> 를 앞 수의 백분율로 볼지. 켜면 <c>1200 + 10 % =</c> 이 1320 이고, 끄면(기본) 친 수를
-    ///   100 으로 나누기만 해 1200.1 입니다. 곱하기·나누기 뒤에서는 언제나 100 으로 나눕니다.
+    ///   Whether <c>%</c> after addition or subtraction is taken as a percentage of the previous number. When on,
+    ///   <c>1200 + 10 % =</c> is 1320; when off (default) the typed number is only divided by 100, giving 1200.1.
+    ///   After multiplication and division it is always divided by 100.
     /// </summary>
     property PercentOfBase: Boolean read FPercentOfBase write FPercentOfBase;
 
     /// <summary>
-    ///   값을 어떤 수로 다룰지. 바꾸면 지금 값도 그 규칙으로 다시 맞춥니다.
+    ///   Which kind of number to treat the value as. Changing it fits the current value to the new rule too.
     /// </summary>
     property ValueKind: TCalcValueKind read FValueKind write SetValueKind;
   end;

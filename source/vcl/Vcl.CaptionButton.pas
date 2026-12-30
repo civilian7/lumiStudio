@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   캡션바용 커스텀 버튼 컨트롤. 최소/최대/닫기/테마 등 다양한 용도로 사용.
+///   Custom button control for caption bars. Used for minimize/maximize/close/theme and more.
 /// </summary>
 unit Vcl.CaptionButton;
 
@@ -14,7 +14,7 @@ uses
   System.Async,
   Vcl.WinControls,
   Vcl.WinForms,
-  Winapi.D2D1,      // ID2D1Bitmap — 앱 아이콘 캐시
+  Winapi.D2D1,      // ID2D1Bitmap: app icon cache
   Winapi.Messages,
   Winapi.Windows,
   Vcl.AnimTypes,
@@ -29,57 +29,61 @@ uses
 
 type
   /// <summary>
-  ///   캡션 버튼 종류
+  ///   Caption button kind
   /// </summary>
   TCaptionBarButtonKind = (
-    cbkMinimize,   /// 최소화
-    cbkMaximize,   /// 최대화/복원
-    cbkClose,      /// 닫기
-    cbkTheme,      /// 테마 토글
-    cbkMenu,       /// 햄버거 메뉴
-    cbkAppIcon,    /// 프로그램 아이콘 (SVG)
-    cbkCustom      /// 사용자 정의
+    cbkMinimize,   /// Minimize
+    cbkMaximize,   /// Maximize/restore
+    cbkClose,      /// Close
+    cbkTheme,      /// Theme toggle
+    cbkMenu,       /// Hamburger menu
+    cbkAppIcon,    /// Program icon (SVG)
+    cbkCustom      /// User defined
   );
 
   /// <summary>
-  ///   시스템 메뉴를 띄워 고른 명령을 받는 단계. 기본은 <c>TrackPopupMenu</c> 다(메뉴가 닫힐 때까지 돌아오지 않는다).
+  ///   Step that shows the system menu and receives the chosen command. By default <c>TrackPopupMenu</c> (it does not
+  ///   return until the menu closes).
   /// </summary>
-  /// <param name="AWindow">메뉴의 주인 창.</param>
-  /// <param name="AMenu">창의 시스템 메뉴. 항목은 창 상태에 맞춰 이미 켜고 꺼 두었다.</param>
-  /// <param name="AScreenPos">메뉴의 왼쪽 위, 화면 좌표.</param>
-  /// <returns>고른 명령(<c>SC_CLOSE</c> 등). 고르지 않았으면 0.</returns>
+  /// <param name="AWindow">Owner window of the menu.</param>
+  /// <param name="AMenu">System menu of the window. Items are already enabled or disabled per window state.</param>
+  /// <param name="AScreenPos">Top left of the menu, in screen coordinates.</param>
+  /// <returns>Chosen command (<c>SC_CLOSE</c> and so on). 0 if none was chosen.</returns>
   TSystemMenuPopupFunc = reference to function(AWindow: HWND; AMenu: HMENU; const AScreenPos: TPoint): Cardinal;
 
   /// <summary>
-  ///   캡션바 버튼. SVG 아이콘 또는 커스텀 드로잉을 지원합니다.
+  ///   Caption bar button. Supports SVG icons or custom drawing.
   /// </summary>
   /// <remarks>
-  ///   앱 아이콘 버튼(<c>cbkAppIcon</c>)은 Windows 의 창 아이콘처럼 군다 — 누르면(UIA Invoke 도) 버튼 아래에 창의 시스템 메뉴가
-  ///   뜨고, 두 번 누르면 창을 닫는다(<c>WM_SYSCOMMAND SC_CLOSE</c> — <c>OnCloseQuery</c> 가 돈다).
-  ///   닫기는 Windows 처럼 두 번째로 <b>누를 때</b> 간다(뗄 때가 아니다). 그 누름은 메뉴를 띄우지 않고, 첫 누름의 메뉴가
-  ///   아직 뜨지 않았으면 버리고, 떠 있으면 닫는다.
-  ///   <c>OnAction</c> 이나 <c>OnClick</c> 을 주면 그것이 대신한다.
+  ///   The app icon button (<c>cbkAppIcon</c>) behaves like the Windows window icon: pressing it (UIA Invoke too)
+  ///   opens the window's system menu below the button, and pressing twice closes the window
+  ///   (<c>WM_SYSCOMMAND SC_CLOSE</c>; <c>OnCloseQuery</c> runs).
+  ///   Closing happens on the second press, as in Windows (not on release). That press does not open a menu; if the
+  ///   menu of the first press has not appeared yet it is discarded, and if it is up it is closed.
+  ///   If <c>OnAction</c> or <c>OnClick</c> is given, that replaces it.
   /// </remarks>
   TCaptionBarButton = class(TCustomControl, IAccessibleControl)
   private
-    { 시스템 메뉴는 누른 뒤에 미뤄서 띄운다 — 그 사이 버튼이 해제되면 건너뛴다. }
+    { The system menu is shown deferred, after the press. If the button is freed in the meantime, it is skipped. }
     FAlive: IAliveToken;
-    { 앱 아이콘: 직전에 누른 때와 자리(두 번 누르기 판정) }
+    { App icon: time and place of the previous press (double press detection) }
     FLastDownTick: Cardinal;
     FLastDownPos: TPoint;
-    { 앱 아이콘: 시스템 메뉴가 닫힌 때. 메뉴를 닫은 바로 그 누름이면 다시 띄우지 않는다. }
+    { App icon: when the system menu closed. If it is the very press that closed the menu, it is not shown again. }
     FMenuClosedTick: Cardinal;
-    { 앱 아이콘: 이번 누름은 메뉴를 띄우지 않는다(두 번째 누름·메뉴를 닫은 누름). MouseDown 이 누름마다 정한다. }
+    { App icon: this press does not show the menu (second press, press that closed the menu). MouseDown decides it for
+  each press. }
     FSwallowClick: Boolean;
-    { 앱 아이콘: 지금 떼는 누름의 Click 은 메뉴를 띄우지 않는다 — MouseButtonUp 안에서만 선다.
-      주의: Click 은 MouseUp 이 끝난 <b>뒤</b>에 온다(MouseButtonUp). MouseUp 에서 FSwallowClick 을 내리면 Click 은 늘
-      꺼진 값을 본다 — 두 번째 누름과 메뉴를 닫은 누름이 메뉴를 다시 띄웠다. }
+    { App icon: the Click of the press being released now does not show the menu. It is set only inside MouseButtonUp.
+      Warning: Click comes after MouseUp has finished (MouseButtonUp). If FSwallowClick were lowered in MouseUp,
+      Click would always see it off: the second press and the press that closed the menu showed the menu again. }
     FClickSwallowed: Boolean;
-    { 앱 아이콘: 미뤄 둔 메뉴 띄우기의 차례 번호. 그 뒤에 닫기로 간 누름이나 더 새 요청이 있으면 옛 것은 건너뛴다. }
+    { App icon: sequence number of the deferred menu showing. If there is a later press that went to closing or a newer
+  request, the old one is skipped. }
     FMenuRequest: Cardinal;
-    { 앱 아이콘: 시스템 메뉴가 떠 있다(메뉴의 모달 루프 안). }
+    { App icon: the system menu is up (inside the menu's modal loop). }
     FMenuShowing: Boolean;
-    { 앱 아이콘: 떠 있는 메뉴가 닫히면 창을 닫는다(메뉴가 떠 있는 동안 온 두 번째 누름). }
+    { App icon: close the window when the open menu closes (a second press that came while the menu was up). }
     FCloseAfterMenu: Boolean;
     FAppIconBmp: ID2D1Bitmap;
     FAppIconHandle: HICON;
@@ -89,7 +93,8 @@ type
     FHover: Boolean;
     FInactive: Boolean;
     FKind: TCaptionBarButtonKind;
-    { 종류가 준 힌트(SyncKindHint 가 마지막으로 넣은 값) — Hint 가 이것과 다르면 앱이 바꾼 것이라 건드리지 않는다. }
+    { Hint given by the kind (the last value SyncKindHint put). If Hint differs from it, the app changed it and it is not
+  touched. }
     FKindHint: string;
     FLastDeviceGen: Cardinal;
     FMouseDownPos: TPoint;
@@ -99,26 +104,31 @@ type
     FOnAction: TProc;
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
 
-    /// <summary>폼/애플리케이션 아이콘을 그린다. 아이콘이 없거나 변환에 실패하면 False.</summary>
+    /// <summary>Draws the form/application icon. False if there is no icon or conversion fails.</summary>
     function  DrawAppIcon: Boolean;
     function  FindParentForm: TWinForm;
     function  GetCloseHoverColor: TColor;
     function  GetEffectiveIcon: string;
     function  GetHoverColor: TColor;
     function  GetIconColor: TColor;
-    /// <summary>종류가 정하는 이름(최소화·닫기 등)을 지금 언어로. 종류가 이름을 정하지 않으면(<c>cbkCustom</c>) 빈 문자열.</summary>
+    /// <summary>Name decided by the kind (Minimize, Close and so on) in the current language. An empty string if the
+/// kind decides no name (<c>cbkCustom</c>).</summary>
     function  KindName: string;
-    /// <summary>앱 아이콘 버튼이 창의 시스템 메뉴를 맡는가 — 앱이 <c>OnAction</c>·<c>OnClick</c> 을 주지 않았을 때.</summary>
+    /// <summary>Whether the app icon button handles the window's system menu: when the app gave no
+/// <c>OnAction</c> or <c>OnClick</c>.</summary>
     function  OpensSystemMenu: Boolean;
     /// <summary>
-    ///   앱 아이콘을 두 번 누른 때: 폼에 닫기를 청한다(<c>WM_SYSCOMMAND SC_CLOSE</c>). 미뤄 둔 메뉴는 버리고, 떠 있는
-    ///   메뉴는 닫은 뒤에 청한다. 시스템 메뉴가 없는 폼(<c>biSystemMenu</c> 없음)에는 청하지 않는다.
+    ///   On a double press of the app icon: asks the form to close (<c>WM_SYSCOMMAND SC_CLOSE</c>). A deferred menu
+    ///   is discarded, and an open menu is closed before asking. A form without a system menu (no
+    ///   <c>biSystemMenu</c>) is not asked.
     /// </summary>
     procedure RequestFormClose;
-    /// <summary>버튼 아래 왼쪽에 창의 시스템 메뉴를 띄운다. 지금 처리 중인 마우스·UIA 호출이 끝난 뒤에 뜬다.</summary>
+    /// <summary>Shows the window's system menu below the button at the left. It appears after the current mouse or UIA
+/// call is done.</summary>
     procedure PostSystemMenu;
     procedure SetKind(AValue: TCaptionBarButtonKind);
-    /// <summary>종류가 주는 힌트를 지금 상태(최대화 ↔ 이전 크기로 복원)와 언어에 맞춘다. 앱이 바꾼 힌트는 두고 간다.</summary>
+    /// <summary>Fits the hint given by the kind to the current state (Maximize ↔ Restore) and language. A hint the app
+/// changed is left alone.</summary>
     procedure SyncKindHint;
     procedure SetSvgIcon(const AValue: string);
   protected
@@ -132,9 +142,9 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
 
-    // IAccessibleControl — 폼 캡션 버튼(최소/최대/닫기/커스텀)을 UIA Button + Invoke 로 노출.
-    // 이름은 종류별 힌트(최소화/최대화/닫기 등) 또는 캡션. 각 버튼이 자체 HWND 컨트롤이므로
-    // 캡션바 트리에 개별 요소로 자동 노출된다.
+    // IAccessibleControl: exposes form caption buttons (minimize/maximize/close/custom) as UIA Button + Invoke.
+    // The name is the per-kind hint (Minimize/Maximize/Close and so on) or the caption. Each button is a control with
+    // its own HWND, so it is exposed automatically as a separate element in the caption bar tree.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -161,62 +171,67 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   아이콘(최소화·최대화·닫기 등의 글리프)을 그리는 자리, 버튼 안 좌표. 버튼 가운데에 놓인다.
+    ///   Where the icon (glyphs such as minimize, maximize and close) is drawn, in coordinates inside the button. It
+    ///   is placed at the center of the button.
     /// </summary>
     /// <remarks>
-    ///   주의: 크기는 버튼 높이를 따라 커지지 않는다 — 기본 캡션바 높이(34)에서의 크기(96 DPI 기준 17, 화면 배율만큼 커진다)로
-    ///   고정이고, 캡션바를 높여도(<c>CaptionBarHeight = 48</c>) 버튼 자리만 커진다. 버튼이 기본보다 낮으면(MDI 자식 창의 캡션)
-    ///   높이의 절반으로 줄어든다.
+    ///   Warning: its size does not grow with the button height: it is fixed at the size for the default caption bar
+    ///   height (34) (17 at 96 DPI, growing with the display scale), and raising the caption bar
+    ///   (<c>CaptionBarHeight = 48</c>) enlarges only the button area. When the button is lower than the default
+    ///   (the caption of an MDI child window), it shrinks to half the height.
     /// </remarks>
     function GlyphRect: TRect;
 
     /// <summary>
-    ///   버튼 캡션. 설정하면 텍스트를 렌더링합니다.
+    ///   Button caption. When set, the text is rendered.
     /// </summary>
     property Caption;
     /// <summary>
-    ///   True이면 우측에 드롭다운 화살표를 표시합니다.
+    ///   If True, shows a drop-down arrow on the right.
     /// </summary>
     property Dropdown: Boolean read FDropdown write FDropdown;
     /// <summary>
-    ///   비활성 상태. True이면 아이콘이 흐리게 표시됩니다.
+    ///   Inactive state. If True the icon is shown faded.
     /// </summary>
     property Inactive: Boolean read FInactive write FInactive;
     /// <summary>
-    ///   버튼 종류. 내장 아이콘과 호버 색상이 자동 결정됩니다.
+    ///   Button kind. The built-in icon and hover color are decided automatically.
     /// </summary>
     property Kind: TCaptionBarButtonKind read FKind write SetKind;
     /// <summary>
-    ///   SVG 아이콘 레지스트리 이름. 비어있으면 내장 드로잉을 사용합니다.
+    ///   SVG icon registry name. If empty, built-in drawing is used.
     /// </summary>
     property SvgIcon: string read FSvgIcon write SetSvgIcon;
 
     /// <summary>
-    ///   클로저 기반 클릭 핸들러. OnClick보다 우선 실행됩니다.
+    ///   Closure-based click handler. It takes precedence over OnClick.
     /// </summary>
     property OnAction: TProc read FOnAction write FOnAction;
     property OnClick;
   end;
 
 /// <summary>
-///   폼의 시스템 메뉴(복원·이동·크기 조정·최소화·최대화·닫기)를 화면의 한 자리에 띄우고, 고른 명령을 폼의 창에
-///   <c>WM_SYSCOMMAND</c> 로 보낸다. 캡션바의 앱 아이콘과 캡션바 오른쪽 누르기가 쓴다.
+///   Shows the form's system menu (restore, move, size, minimize, maximize, close) at a place on screen and sends the
+///   chosen command to the form's window as <c>WM_SYSCOMMAND</c>. Used by the caption bar app icon and by right
+///   clicking the caption bar.
 /// </summary>
 /// <remarks>
-///   항목은 띄우기 전에 창 상태와 스타일에 맞춘다 — 최대화한 창은 복원만, 보통 창은 최대화만, <c>BorderIcons</c> 에 없는
-///   최소화·최대화와 크기를 못 바꾸는 창의 크기 조정은 꺼진다. 닫기는 앱이 꺼 두었으면 그대로 둔다.
-///   <c>BorderIcons</c> 에 <c>biSystemMenu</c> 가 없는 폼과 창이 아직 없는 폼, 보이지 않는(닫힌) 폼과 해제 중인 폼에는
-///   아무 일도 하지 않는다.
-///   주의: 메뉴가 닫힐 때까지 돌아오지 않는다.
+///   Items are fitted to window state and style before showing: a maximized window has only restore, a normal window
+///   only maximize, and minimize/maximize not in <c>BorderIcons</c> and size on a non-resizable window are disabled.
+///   Close stays disabled if the app disabled it.
+///   Nothing happens for a form without <c>biSystemMenu</c> in <c>BorderIcons</c>, a form with no window yet, an
+///   invisible (closed) form or a form being freed.
+///   Warning: it does not return until the menu closes.
 /// </remarks>
-/// <param name="AForm">폼.</param>
-/// <param name="AScreenPos">메뉴의 왼쪽 위, 화면 좌표.</param>
+/// <param name="AForm">Form.</param>
+/// <param name="AScreenPos">Top left of the menu, in screen coordinates.</param>
 procedure PopupFormSystemMenu(AForm: TCustomWinForm; const AScreenPos: TPoint);
 
 var
   /// <summary>
-  ///   <see cref="PopupFormSystemMenu"/> 가 메뉴를 띄우는 단계를 바꾼다. 비어 있으면(기본) <c>TrackPopupMenu</c>.
-  ///   시험이 메뉴의 모달 루프에 갇히지 않고 항목 상태를 보고 명령을 고르려고 쓴다.
+  ///   Replaces the step in which <see cref="PopupFormSystemMenu"/> shows the menu. When empty (default),
+  ///   <c>TrackPopupMenu</c>. Tests use it to check item states and choose a command without being trapped in the
+  ///   menu's modal loop.
   /// </summary>
   SystemMenuPopupHook: TSystemMenuPopupFunc;
 

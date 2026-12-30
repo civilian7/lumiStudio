@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   TGrid 의 BLOB 셀 내용을 콘텐츠 종류(이미지/텍스트/바이너리)에 맞는 뷰어로
-///   모달 팝업 표시합니다. 부모 폼 중앙에 뜨며, 읽기전용 여부에 따라 텍스트 편집을
-///   허용/차단합니다.
+///   Shows the BLOB cell content of TGrid in a modal popup with a viewer matching the content kind
+///   (image/text/binary). Appears centered on the parent form, and allows or blocks text editing depending on
+///   read-only.
 /// </summary>
 unit Vcl.GridBlobViewer;
 
@@ -15,7 +15,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>BLOB 콘텐츠 종류.</summary>
+  /// <summary>BLOB content kind.</summary>
   TBlobKind = (
     bkEmpty,
     bkImage,
@@ -24,16 +24,15 @@ type
   );
 
 /// <summary>
-///   BLOB 데이터의 종류를 매직 바이트/텍스트 판정으로 추정합니다.
+///   Guesses the kind of BLOB data by magic bytes and text detection.
 /// </summary>
 function DetectBlobKind(const AData: TBytes): TBlobKind;
 
 /// <summary>
-///   BLOB 뷰어를 모달로 표시합니다. 텍스트이고 AReadOnly=False 이면 편집 후 확인 시
-///   AOutData 에 새 바이트(UTF-8)를 반환하고 True 를 돌려줍니다. 그 외(이미지/바이너리/
-///   취소/읽기전용)는 False.
+///   Shows the BLOB viewer modally. If it is text and AReadOnly=False, on OK after editing returns the new bytes
+///   (UTF-8) in AOutData and returns True. Otherwise (image/binary/cancel/read-only) False.
 /// </summary>
-/// <param name="AOwner">중앙 정렬 기준이 될 부모 폼(nil 이면 화면 중앙).</param>
+/// <param name="AOwner">Parent form to center on (screen center if nil).</param>
 function ShowBlobViewer(AOwner: TCustomWinForm; const ATitle: string; const AData: TBytes; AReadOnly: Boolean; out AOutData: TBytes): Boolean;
 
 implementation

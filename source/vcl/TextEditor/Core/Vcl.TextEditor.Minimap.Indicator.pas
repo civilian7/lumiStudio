@@ -23,7 +23,8 @@ type
   published
     property AlphaBlending: Byte read FAlphaBlending write SetAlphaBlending default 96;
     property Options: TTextEditorMinimapIndicatorOptions read FOptions write FOptions default [];
-    /// <summary>보이는 구간을 글자가 비치는 회색으로 또렷하게 칠합니다(VS Code 처럼). False 면 현재 줄 색으로 옅게 칠합니다.</summary>
+    /// <summary>Paints the visible section clearly in gray that lets the text show through (like VS Code). If False,
+///   it paints faintly in the current line color.</summary>
     property Shaded: Boolean read FShaded write SetShaded default True;
   end;
 

@@ -1,14 +1,14 @@
 ﻿/// <summary>
-///   바탕화면(셸)에 붙는 두 종류의 폼.
+///   Two kinds of forms that attach to the desktop (shell).
 /// </summary>
 /// <remarks>
-///   주의: <b>유닛 이름이 <c>SCDock.*</c> 가 아닌 이유</b>: 이 저장소의 <c>SCDock.*</c> 12유닛은
-///   <b>창 안쪽 도킹</b>(Visual Studio 식 패널·탭·자동숨김)이다. 여기서 다루는 것은
-///   <b>셸에 대한 도킹</b>이라 완전히 다른 물건이고, 같은 이름을 쓰면 둘을 구분할 수 없다.
+///   Warning: why the unit name is not <c>SCDock.*</c>: the 12 <c>SCDock.*</c> units of this repository are
+///   docking inside a window (Visual Studio style panels, tabs, auto hide). What is handled here is docking
+///   to the shell, a completely different thing, and with the same name the two could not be told apart.
 ///
-///   두 클래스는 <b>공통 조상을 두지 않는다</b>. <see cref="TAppBarForm"/> 는 작업영역을
-///   빼앗고 <see cref="TDesktopForm"/> 은 빼앗지 않는데, 그 하나가 정반대라 공통 클래스를
-///   만들면 프로퍼티의 절반이 한쪽에서 뜻을 잃는다. 모니터·DPI 환산만 유닛 내부에서 나눠 쓴다.
+///   The two classes have no common ancestor. <see cref="TAppBarForm"/> takes work area away and
+///   <see cref="TDesktopForm"/> does not, and that one thing is the exact opposite, so a common class would make half
+///   the properties meaningless on one side. Only monitor and DPI conversion is shared inside the unit.
 /// </remarks>
 unit Vcl.AppBar;
 
@@ -30,34 +30,34 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>셸이 AppBar 알림(ABN_*)을 실어 보내는 콜백 메시지.</summary>
+  /// <summary>Callback message by which the shell sends AppBar notifications (ABN_*).</summary>
   /// <remarks>
-  ///   주의: AppBar 폼은 <c>TFramelessForm</c> 파생이라 플랫폼의 메시지(WM_APP+1..15, Vcl.Base.Controls)와
-  ///   <c>Vcl.Forms</c> 의 <c>WM_STARTUP</c>(WM_APP+41)을 <b>같은 창</b>이 받는다 — 그것들과 겹치지 않게 둔다
-  ///   (WM_APP+2 였을 때 플랫폼의 WM_UI_CALL 과 겹쳤다).
+  ///   Warning: an AppBar form descends from <c>TFramelessForm</c>, so the same window receives the platform
+  ///   messages (WM_APP+1..15, Vcl.Base.Controls) and <c>WM_STARTUP</c> (WM_APP+41) of <c>Vcl.Forms</c>: keep it from
+  ///   overlapping with them (at WM_APP+2 it overlapped with the platform's WM_UI_CALL).
   /// </remarks>
   WM_APPBAR = WM_APP + 42;
 
-  /// <summary>모니터를 지정해 자동 숨김 막대를 등록/조회한다.</summary>
+  /// <summary>Registers/queries an auto hide bar specifying the monitor.</summary>
   /// <remarks>
-  ///   주의: RTL(<c>Winapi.ShellAPI</c>)에는 <c>ABM_SETAUTOHIDEBAR</c>(=8)까지만 선언돼 있다.
-  ///   그것은 <b>주 모니터 전용</b>이라 다중 모니터에서 엉뚱한 화면에 걸린다. 모니터를
-  ///   <c>rc</c> 로 지정하는 EX 판을 여기서 직접 선언한다.
+  ///   Warning: the RTL (<c>Winapi.ShellAPI</c>) declares only up to <c>ABM_SETAUTOHIDEBAR</c> (=8). That is for
+  ///   the primary monitor only, so on multiple monitors it lands on the wrong screen. The EX version that
+  ///   specifies the monitor with <c>rc</c> is declared here directly.
   /// </remarks>
   ABM_SETAUTOHIDEBAREX = $0000000B;
   ABM_GETAUTOHIDEBAREX = $0000000C;
 
   /// <summary>
-  ///   <see cref="TDesktopForm.Opacity"/> 의 기본값 — 80%(204/255).
+  ///   Default value of <see cref="TDesktopForm.Opacity"/>: 80% (204/255).
   /// </summary>
   /// <remarks>
-  ///   불투명하게 두면 바탕화면에 얹힌 것이 아니라 <b>창이 하나 더 떠 있는 것</b>으로
-  ///   보인다. 반대로 너무 옅으면 벽지 무늬에 글자가 묻힌다 — 80% 가 그 사이다.
+  ///   Left opaque it looks not like something laid on the desktop but like one more window floating. Too faint
+  ///   and the text is buried in the wallpaper pattern: 80% is in between.
   /// </remarks>
   DESKTOP_OPACITY_DEFAULT = 204;
 
 type
-  /// <summary>AppBar 가 붙을 화면 가장자리.</summary>
+  /// <summary>Screen edge the AppBar attaches to.</summary>
   TAppBarEdge = (
     abeLeft,
     abeTop,
@@ -65,84 +65,85 @@ type
     abeBottom
   );
 
-  /// <summary>AppBar 가 붙는 가장자리의 한글 이름과 셸의 ABE_* 값을 구하고, 가로 막대인지 판정한다.</summary>
+  /// <summary>Gets the Korean name of the edge the AppBar attaches to and the shell ABE_* value, and tests whether it
+///   is a horizontal bar.</summary>
   TAppBarEdgeHelper = record helper for TAppBarEdge
-    /// <summary>사람이 읽는 이름.</summary>
+    /// <summary>Human-readable name.</summary>
     function ToString: string;
-    /// <summary>셸의 ABE_* 값으로 변환합니다.</summary>
+    /// <summary>Converts to the shell ABE_* value.</summary>
     function ToABE: UINT;
-    /// <summary>가로 막대(위/아래)면 True. 세로 막대(좌/우)면 False.</summary>
+    /// <summary>True for a horizontal bar (top/bottom). False for a vertical bar (left/right).</summary>
     function IsHorizontal: Boolean;
   end;
 
-  /// <summary>바탕화면 폼이 놓일 층.</summary>
+  /// <summary>Layer where the desktop form is placed.</summary>
   /// <remarks>
-  ///   한 줄로 말하면 <b>아이콘이 폼을 가리느냐, 폼이 아이콘을 가리느냐</b>다.
-  ///   그런데 실제로 <c>dlBehindIcons</c> 를 쓰는 까닭은 그것이 아니라 <b>세 번째 항목</b>이다.
+  ///   In one line, it is whether icons cover the form or the form covers icons. But the actual reason to use
+  ///   <c>dlBehindIcons</c> is not that but the third item.
   ///
-  ///   | | dlBottomMost (기본) | dlBehindIcons |
+  ///   | | dlBottomMost (default) | dlBehindIcons |
   ///   |---|---|---|
-  ///   | 바탕화면 아이콘 | 폼이 **가린다** | 아이콘이 **위에** 보인다 |
-  ///   | 창 층 | 일반 창들의 맨 아래 | 벽지와 아이콘 **사이** |
-  ///   | 「바탕화면 보기」(Win+D) | 다른 창과 함께 **사라진다** | **남는다** — 바탕화면의 일부라서 |
-  ///   | 끌어서 옮기기 | 된다 | 안 된다(부모가 자리를 쥔다) |
-  ///   | 탐색기 재시작 | 영향 없음 | 부모가 사라져 **다시 붙여야 한다**(자동 처리) |
-  ///   | 신뢰성 | 공식 API 만 | **비공식 기법** — Windows 판에 따라 실패 |
+  ///   | Desktop icons | the form **covers** them | icons show **on top** |
+  ///   | Window layer | bottom of ordinary windows | **between** wallpaper and icons |
+  ///   | "Show desktop" (Win+D) | **disappears** with other windows | **stays**, being part of the desktop |
+  ///   | Moving by dragging | works | does not (the parent holds the position) |
+  ///   | Explorer restart | no effect | parent disappears, **must re-attach** (handled automatically) |
+  ///   | Reliability | official APIs only | **unofficial technique**: fails on some Windows versions |
   ///
-  ///   주의: <b>Win+D 에서 살아남을 필요가 없으면 <c>dlBottomMost</c> 로 충분하다.</b>
-  ///   시계·시스템 모니터처럼 늘 거기 있어야 하는 위젯이 아니라면, 창이 사라질 수 있는
-  ///   길을 굳이 갈 이유가 없다.
+  ///   Warning: if it need not survive Win+D, <c>dlBottomMost</c> is enough. Unless it is a widget that must
+  ///   always be there, like a clock or system monitor, there is no reason to take a path where the window can
+  ///   disappear.
   /// </remarks>
   TDesktopLayer = (
     /// <summary>
-    ///   항상 맨 뒤 z-order. 공식 API 만 쓴다. 바탕화면 아이콘을 가리고,
-    ///   「바탕화면 보기」를 하면 다른 창과 함께 숨는다.
+    ///   Always the backmost z-order. Uses official APIs only. Covers desktop icons, and hides with other windows on
+    ///   "show desktop".
     /// </summary>
     dlBottomMost,
     /// <summary>
-    ///   벽지 위·아이콘 뒤. 바탕화면의 일부가 되어 「바탕화면 보기」에도 남는다.
-    ///   주의: 비공식 WorkerW 기법이라 실패할 수 있고, 그때는 <c>dlBottomMost</c> 로 되돌아간다.
+    ///   Above the wallpaper, behind icons. Becomes part of the desktop and stays on "show desktop". Warning: it is
+    ///   the unofficial WorkerW technique and can fail, in which case it falls back to <c>dlBottomMost</c>.
     /// </summary>
     dlBehindIcons
   );
 
-  /// <summary>바탕화면 폼이 놓일 층을 한글 이름으로 표시하는 헬퍼.</summary>
+  /// <summary>Helper showing the layer of the desktop form as a Korean name.</summary>
   TDesktopLayerHelper = record helper for TDesktopLayer
-    /// <summary>맨 뒤 층이면 「항상 맨 뒤」, 아이콘 뒤 층이면 「아이콘 뒤」를 돌려준다.</summary>
+    /// <summary>Returns "항상 맨 뒤" for the backmost layer, "아이콘 뒤" for the behind-icons layer.</summary>
     function ToString: string;
   end;
 
-  /// <summary>사용자가 막대를 다른 가장자리로 옮겼을 때.</summary>
+  /// <summary>When the user moved the bar to another edge.</summary>
   TAppBarEdgeEvent = procedure(ASender: TObject; ANewEdge: TAppBarEdge) of object;
-  /// <summary>전체화면 앱이 나타나거나(True) 사라졌을 때(False).</summary>
+  /// <summary>When a full-screen app appeared (True) or disappeared (False).</summary>
   TAppBarFullScreenEvent = procedure(ASender: TObject; AActive: Boolean) of object;
-  /// <summary>요청한 층으로 갈 수 없어 되돌아갔을 때. AReason 은 한글 사유.</summary>
+  /// <summary>When it could not go to the requested layer and fell back. AReason is the reason in Korean.</summary>
   TDesktopFallbackEvent = procedure(ASender: TObject; const AReason: string) of object;
 
   /// <summary>
-  ///   화면 가장자리에 붙어 <b>작업영역을 자기 몫만큼 가져가는</b> 폼(셸 AppBar).
-  ///   다른 창을 최대화해도 이 폼을 덮지 않습니다 — 작업표시줄과 같은 부류입니다.
+  ///   Form that attaches to a screen edge and takes its share of the work area (shell AppBar). Maximizing
+  ///   another window does not cover this form: the same class as the taskbar.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>배치는 통보가 아니라 협상이다.</b> 원하는 사각형을 <c>ABM_QUERYPOS</c> 로 주면
-  ///   셸이 다른 AppBar(작업표시줄 등)를 피해 <b>고쳐서</b> 돌려준다. 돌려받은 사각형을
-  ///   <c>ABM_SETPOS</c> 에 넣고 <b>그 값으로</b> 창을 옮겨야 한다. 요청한 값으로 배치하면
-  ///   작업표시줄과 겹친다.
+  ///   Warning: placement is a negotiation, not a notification. Give the desired rectangle with
+  ///   <c>ABM_QUERYPOS</c> and the shell returns it adjusted to avoid other AppBars (the taskbar and so on).
+  ///   Put the returned rectangle into <c>ABM_SETPOS</c> and move the window with that value. Placing with the
+  ///   requested value overlaps the taskbar.
   ///
-  ///   주의: <b><c>ABM_REMOVE</c> 를 빠뜨리면 화면이 줄어든 채로 남는다.</b> 앱을 죽여도
-  ///   돌아오지 않아 재부팅해야 풀리는 것처럼 보인다. 소멸자만으로는 부족해서 —
-  ///   유닛 <c>finalization</c> 이 살아 있는 인스턴스를 걷고, <c>WM_ENDSESSION</c> 도 받는다.
+  ///   Warning: omitting <c>ABM_REMOVE</c> leaves the screen shrunk. It does not come back even if the app is
+  ///   killed, and it looks like only a reboot releases it. The destructor alone is not enough: the unit
+  ///   <c>finalization</c> cleans up live instances and <c>WM_ENDSESSION</c> is received too.
   ///
-  ///   주의: 셸이 다루는 사각형은 <b>물리 픽셀</b>이다. <see cref="DockSize"/> 는 96DPI 논리값이라
-  ///   <b>대상 모니터의</b> DPI 로 환산해 넘긴다 — 폼 자신의 DPI 로 환산하면 다른 DPI 의
-  ///   모니터에 붙일 때 두께가 어긋난다.
+  ///   Warning: the rectangles the shell deals with are physical pixels. <see cref="DockSize"/> is a 96 DPI
+  ///   logical value and is converted with the target monitor's DPI: converting with the form's own DPI gets
+  ///   the thickness wrong when attaching to a monitor of a different DPI.
   /// </remarks>
   /// <example>
   ///   <code>
   ///   LBar := TAppBarForm.Create(Application);
   ///   LBar.Edge := abeLeft;
-  ///   LBar.DockSize := 220;      // 96DPI 기준 논리 px
-  ///   LBar.Show;                 // 표시되는 순간 등록·협상한다
+  ///   LBar.DockSize := 220;      // logical px at 96 DPI
+  ///   LBar.Show;                 // registers and negotiates the moment it shows
   ///   </code>
   /// </example>
   TAppBarForm = class(TFramelessForm)
@@ -150,13 +151,13 @@ type
     FAutoHide: Boolean;
     FAutoHideRegistered: Boolean;
     /// <summary>
-    ///   등록할 때 쓴 창 핸들.
+    ///   Window handle used when registering.
     /// </summary>
     /// <remarks>
-    ///   주의: 해제할 때 <c>Handle</c> 프로퍼티를 읽으면 <b>이미 없어진 창이 되살아난다</b>
-    ///   (VCL 의 <c>Handle</c> 게터가 필요하면 만든다). 소멸·<c>finalization</c> 경로에서
-    ///   그러면 죽는 중인 폼에 창이 새로 붙고, 정작 <c>ABM_REMOVE</c> 는 <b>등록하지 않은
-    ///   핸들</b>로 나가 작업영역이 돌아오지 않는다. 등록 시점의 값을 들고 있는다.
+    ///   Warning: reading the <c>Handle</c> property when unregistering revives an already gone window (the VCL
+    ///   <c>Handle</c> getter creates it if needed). Then on the destruction and <c>finalization</c> paths a window is
+    ///   newly attached to a dying form, and <c>ABM_REMOVE</c> goes out with an unregistered handle so the
+    ///   work area does not come back. The value at registration time is held.
     /// </remarks>
     FBarHandle: HWND;
     FDockSize: Integer;
@@ -176,15 +177,16 @@ type
     FOnFullScreenApp: TAppBarFullScreenEvent;
     FOnAutoHideRejected: TNotifyEvent;
 
-    /// <summary>대상 모니터의 화면 사각형(물리 픽셀). TargetMonitor 가 범위 밖이면 주 모니터.</summary>
+    /// <summary>Screen rectangle of the target monitor (physical pixels). The primary monitor if TargetMonitor is out of
+///   range.</summary>
     function  TargetMonitorRect: TRect;
-    /// <summary>대상 모니터의 DPI. per-monitor 환경에서 폼 자신의 DPI 와 다를 수 있다.</summary>
+    /// <summary>DPI of the target monitor. In a per-monitor environment it can differ from the form's own DPI.</summary>
     function  TargetMonitorDpi: Integer;
-    /// <summary>DockSize(96DPI 논리값)를 대상 모니터의 물리 픽셀로 환산.</summary>
+    /// <summary>Converts DockSize (96 DPI logical value) to physical pixels of the target monitor.</summary>
     function  DockSizePx: Integer;
-    /// <summary>가장자리에 붙였을 때 차지하고 싶은 사각형(물리 픽셀).</summary>
+    /// <summary>Rectangle wanted when attached to the edge (physical pixels).</summary>
     function  DesiredRect: TRect;
-    /// <summary>커서 위치로 어느 가장자리에 놓으려는지 판정.</summary>
+    /// <summary>Judges from the cursor position which edge the bar is to be put on.</summary>
     function  EdgeAtCursor: TAppBarEdge;
 
     procedure SetAutoHide(const AValue: Boolean);
@@ -213,110 +215,109 @@ type
     procedure DoHide; override;
     procedure DoShow; override;
     /// <summary>
-    ///   기본값과 인스턴스 등록은 <b>여기서</b> 한다.
+    ///   Defaults and instance registration are done here.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>constructor Create</c> 에 두면 안 된다. <c>TCustomWinForm.CreateNew</c> 는
-    ///   <c>Create</c> 를 <b>거치지 않고</b> <c>TComponent.Create</c> + <c>InitializeNewForm</c>
-    ///   만 부른다 — DFM 없이 코드로 만든 막대는 두께가 0 이 되어 <b>보이지 않는다</b>.
-    ///   두 경로가 모두 지나는 곳은 이것뿐이다.
+    ///   Warning: must not be put in <c>constructor Create</c>. <c>TCustomWinForm.CreateNew</c> does not go
+    ///   through <c>Create</c> and calls only <c>TComponent.Create</c> + <c>InitializeNewForm</c>: a bar made in
+    ///   code without a DFM would have thickness 0 and be invisible. This is the only place both paths pass.
     /// </remarks>
     procedure InitializeNewForm; override;
   public
     destructor Destroy; override;
 
     /// <summary>
-    ///   셸에 AppBar 로 등록하고 자리를 협상해 배치합니다. 이미 등록돼 있으면 아무 일도
-    ///   하지 않습니다. 폼이 표시될 때 자동으로 호출되므로 보통 직접 부를 일은 없습니다.
+    ///   Registers with the shell as an AppBar, negotiates the place and positions it. Does nothing if already
+    ///   registered. Called automatically when the form is shown, so normally there is no need to call it.
     /// </summary>
-    /// <returns>등록에 성공했으면 True.</returns>
+    /// <returns>True if registration succeeded.</returns>
     function  RegisterBar: Boolean;
 
     /// <summary>
-    ///   현재 <see cref="Edge"/>·<see cref="DockSize"/> 로 자리를 <b>다시 협상</b>해
-    ///   배치합니다. 등록돼 있지 않으면 아무 일도 하지 않습니다.
+    ///   Renegotiates the place with the current <see cref="Edge"/> and <see cref="DockSize"/> and positions
+    ///   it. Does nothing if not registered.
     /// </summary>
     /// <remarks>
-    ///   화면 구성·DPI·다른 AppBar 가 바뀌면 내부에서 스스로 부릅니다.
+    ///   It calls itself internally when screen configuration, DPI or other AppBars change.
     /// </remarks>
     procedure Reposition;
 
     /// <summary>
-    ///   셸에서 등록을 해제해 <b>가져갔던 작업영역을 돌려줍니다</b>. 중복 호출은 안전합니다.
+    ///   Unregisters from the shell and gives back the work area taken. Calling it twice is safe.
     /// </summary>
     /// <remarks>
-    ///   주의: 이것을 부르지 않으면 다른 창들이 그만큼 못 쓰는 화면이 남는다.
+    ///   Warning: if this is not called, a screen area remains that other windows cannot use.
     /// </remarks>
     procedure UnregisterBar;
 
-    /// <summary>지금 셸에 등록돼 있는지.</summary>
+    /// <summary>Whether it is currently registered with the shell.</summary>
     property Registered: Boolean read FRegistered;
   published
     /// <summary>
-    ///   작업표시줄처럼 평소 숨었다가 커서가 가장자리에 닿으면 나옵니다.
+    ///   Stays hidden like the taskbar and appears when the cursor reaches the edge.
     /// </summary>
     /// <remarks>
-    ///   주의: 가장자리당 <b>하나만</b> 가능하다. 이미 다른 막대가 잡고 있으면 등록이 실패하고,
-    ///   그때는 이 값이 <b>False 로 되돌아가며</b> <see cref="OnAutoHideRejected"/> 가 뜬다 —
-    ///   설정만 남고 동작하지 않는 상태로 두지 않는다.
+    ///   Warning: only one per edge. If another bar already holds it, registration fails, and then this value
+    ///   goes back to False and <see cref="OnAutoHideRejected"/> fires: it is not left as a setting that
+    ///   remains without working.
     /// </remarks>
     property AutoHide: Boolean read FAutoHide write SetAutoHide default False;
 
     /// <summary>
-    ///   붙을 화면 가장자리. 바꾸면 즉시 다시 협상합니다.
+    ///   Screen edge to attach to. Changing it renegotiates at once.
     /// </summary>
     property Edge: TAppBarEdge read FEdge write SetEdge default abeLeft;
 
     /// <summary>
-    ///   막대의 두께 — 세로(좌·우)면 폭, 가로(위·아래)면 높이입니다.
-    ///   <b>96DPI 기준 논리값</b>이며 대상 모니터의 DPI 로 환산해 쓰입니다.
+    ///   Thickness of the bar: width if vertical (left/right), height if horizontal (top/bottom). A logical value
+    ///   at 96 DPI, converted with the target monitor's DPI when used.
     /// </summary>
     property DockSize: Integer read FDockSize write SetDockSize default 200;
 
-    /// <summary>캡션바를 끌어 다른 가장자리로 옮길 수 있게 합니다.</summary>
+    /// <summary>Allows dragging the caption bar to move it to another edge.</summary>
     property DragToEdge: Boolean read FDragToEdge write SetDragToEdge default True;
 
-    /// <summary>두께의 상한(96DPI 논리값). 0 이면 대상 모니터의 절반.</summary>
+    /// <summary>Maximum thickness (96 DPI logical value). 0 means half the target monitor.</summary>
     property MaxDockSize: Integer read FMaxDockSize write SetMaxDockSize default 0;
 
-    /// <summary>두께의 하한(96DPI 논리값).</summary>
+    /// <summary>Minimum thickness (96 DPI logical value).</summary>
     property MinDockSize: Integer read FMinDockSize write SetMinDockSize default 48;
 
     /// <summary>
-    ///   사용자가 두께를 끌어서 바꿀 수 있게 합니다.
+    ///   Lets the user change the thickness by dragging.
     /// </summary>
     /// <remarks>
-    ///   주의: 잡히는 변은 <b>도킹한 가장자리의 반대쪽 하나뿐</b>이다(왼쪽 도킹이면 오른쪽 변).
-    ///   나머지 변까지 잡히면 화면 밖으로 끌 수 있어 막대가 사라진 것처럼 보인다.
+    ///   Warning: only the one side opposite the docked edge can be grabbed (the right side when docked left).
+    ///   If the other sides could be grabbed, it could be dragged off screen and the bar would look gone.
     /// </remarks>
     property Resizable: Boolean read FResizable write SetResizable default True;
 
-    /// <summary>붙일 모니터의 인덱스. -1 이면 주 모니터입니다.</summary>
+    /// <summary>Index of the monitor to attach to. -1 is the primary monitor.</summary>
     property TargetMonitor: Integer read FTargetMonitor write SetTargetMonitor default -1;
 
-    /// <summary>자동 숨김 등록이 거부되어 <see cref="AutoHide"/> 가 False 로 되돌아갔습니다.</summary>
+    /// <summary>Auto hide registration was refused and <see cref="AutoHide"/> went back to False.</summary>
     property OnAutoHideRejected: TNotifyEvent read FOnAutoHideRejected write FOnAutoHideRejected;
-    /// <summary>사용자가 두께를 바꿨습니다.</summary>
+    /// <summary>The user changed the thickness.</summary>
     property OnDockSizeChanged: TNotifyEvent read FOnDockSizeChanged write FOnDockSizeChanged;
-    /// <summary>사용자가 막대를 다른 가장자리로 옮겼습니다.</summary>
+    /// <summary>The user moved the bar to another edge.</summary>
     property OnEdgeChanged: TAppBarEdgeEvent read FOnEdgeChanged write FOnEdgeChanged;
-    /// <summary>전체화면 앱이 나타나거나 사라졌습니다. 이때는 막대를 감추는 것이 관례입니다.</summary>
+    /// <summary>A full-screen app appeared or disappeared. It is customary to hide the bar then.</summary>
     property OnFullScreenApp: TAppBarFullScreenEvent read FOnFullScreenApp write FOnFullScreenApp;
   end;
 
   /// <summary>
-  ///   바탕화면 층에 붙어 있는 폼. 작업영역을 가져가지 <b>않고</b> 항상 뒤에 깔립니다
-  ///   (위젯·시계·모니터링 패널 부류).
+  ///   Form attached to the desktop layer. It does not take work area and always lies behind (widgets, clocks,
+  ///   monitoring panels and the like).
   /// </summary>
   /// <remarks>
-  ///   주의: <see cref="DesktopLayer"/> 가 <c>dlBehindIcons</c> 일 때 쓰는 WorkerW 기법은
-  ///   <b>문서화되지 않은 것</b>이라 Windows 판마다 다르게 동작한다. 실패하면 조용히
-  ///   <c>dlBottomMost</c> 로 떨어지고 <see cref="OnLayerFallback"/> 으로 알린다 —
-  ///   요청대로 안 됐는데 아무 말 없이 넘어가지 않는다.
+  ///   Warning: the WorkerW technique used when <see cref="DesktopLayer"/> is <c>dlBehindIcons</c> is
+  ///   undocumented and behaves differently across Windows versions. On failure it quietly falls back to
+  ///   <c>dlBottomMost</c> and reports through <see cref="OnLayerFallback"/>: it does not pass silently when the
+  ///   request was not met.
   ///
-  ///   주의: <b>탐색기가 재시작되면 부모 창이 사라져 이 폼도 함께 증발한다.</b> 이 기법의 가장
-  ///   흔한 실패 모양이다. 셸이 되살아날 때 뿌리는 <c>TaskbarCreated</c> 등록 메시지를 받아
-  ///   다시 붙인다.
+  ///   Warning: if Explorer restarts, the parent window disappears and this form evaporates with it. This is
+  ///   the most common failure shape of this technique. It receives the <c>TaskbarCreated</c> registered message the
+  ///   shell broadcasts when it comes back and re-attaches.
   /// </remarks>
   TDesktopForm = class(TFramelessForm)
   private
@@ -329,14 +330,14 @@ type
 
     FOnLayerFallback: TDesktopFallbackEvent;
 
-    /// <summary>벽지 위·아이콘 뒤에 있는 WorkerW 를 찾는다. 없으면 0.</summary>
+    /// <summary>Finds the WorkerW above the wallpaper and behind the icons. 0 if none.</summary>
     function  FindWallpaperWorkerW: HWND;
-    /// <summary>요청한 층으로 붙인다. dlBehindIcons 가 실패하면 dlBottomMost 로 되돌린다.</summary>
+    /// <summary>Attaches to the requested layer. If dlBehindIcons fails, falls back to dlBottomMost.</summary>
     procedure ApplyLayer;
-    /// <summary>지금 Opacity 를 창에 반영한다.</summary>
+    /// <summary>Applies the current Opacity to the window.</summary>
     procedure ApplyOpacity;
     /// <summary>
-    ///   바탕화면 부모에서 떼어 최상위 창으로 되돌리고 <c>AScreenRect</c> 자리에 놓는다.
+    ///   Detaches from the desktop parent back into a top-level window and puts it at <c>AScreenRect</c>.
     /// </summary>
     procedure DetachFromDesktop(const AScreenRect: TRect);
 
@@ -352,56 +353,55 @@ type
     procedure CreateWnd; override;
     procedure DoLayerFallback(const AReason: string); virtual;
     /// <summary>
-    ///   기본값 설정. 주의: <see cref="TAppBarForm.InitializeNewForm"/> 와 같은 이유로
-    ///   생성자가 아니라 여기다 — <c>CreateNew</c> 는 생성자를 거치지 않는다.
+    ///   Sets defaults. Warning: for the same reason as <see cref="TAppBarForm.InitializeNewForm"/>, here and not in
+    ///   the constructor: <c>CreateNew</c> does not go through the constructor.
     /// </summary>
     procedure InitializeNewForm; override;
     procedure WndProc(var AMessage: TMessage); override;
     function  ShowFlag: UINT;
   public
-    /// <summary>지금 층을 다시 적용합니다(탐색기 재시작·화면 구성 변경 뒤).</summary>
+    /// <summary>Applies the current layer again (after Explorer restart or screen configuration change).</summary>
     procedure Reattach;
 
     /// <summary>
-    ///   실제로 적용된 층. <see cref="DesktopLayer"/> 요청이 거부되면 이 값이 다릅니다.
+    ///   Layer actually applied. If the <see cref="DesktopLayer"/> request is refused, this value differs.
     /// </summary>
     property EffectiveLayer: TDesktopLayer read FEffectiveLayer;
   published
     /// <summary>
-    ///   True 면 마우스가 폼을 통과해 뒤쪽(바탕화면)으로 갑니다. 보기만 하는 위젯에 씁니다.
+    ///   If True, the mouse passes through the form to what is behind (the desktop). For view-only widgets.
     /// </summary>
     property ClickThrough: Boolean read FClickThrough write SetClickThrough default False;
 
     /// <summary>
-    ///   어느 층에 붙일지. 기본값 <c>dlBottomMost</c> 는 공식 API 만 써서 안전합니다.
+    ///   Which layer to attach to. The default <c>dlBottomMost</c> uses official APIs only and is safe.
     /// </summary>
     property DesktopLayer: TDesktopLayer read FDesktopLayer write SetDesktopLayer default dlBottomMost;
 
     /// <summary>
-    ///   창 전체의 불투명도. 0 이면 완전히 투명하고 255 면 불투명합니다.
-    ///   기본값 204(80%) — 바탕화면에 얹힌 것으로 보이려면 벽지가 조금 비쳐야 합니다.
+    ///   Opacity of the whole window. 0 is fully transparent, 255 opaque. Default 204 (80%): to look laid on the
+    ///   desktop the wallpaper has to show through a little.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>바탕화면이 비치게 하는 길은 이것 하나뿐이다.</b> D2D 로 <c>FillRoundRect</c>
-    ///   에 알파를 줘도 <b>폼 자신의 배경 위에서 섞일 뿐</b> 벽지와는 섞이지 않는다 —
-    ///   렌더 타깃 뒤에 있는 것은 창의 배경이지 바탕화면이 아니다. 그리기 알파만 낮춰
-    ///   놓고 「왜 안 비치지」 하기 쉬운 자리다.
+    ///   Warning: this is the only way to let the desktop show through. Giving alpha to <c>FillRoundRect</c> in
+    ///   D2D only mixes over the form's own background and does not mix with the wallpaper: what is behind the
+    ///   render target is the window background, not the desktop. It is an easy place to lower only the drawing alpha
+    ///   and wonder "why does it not show through".
     ///
-    ///   주의: <b>창 단위 균일 알파</b>다(픽셀별 알파가 아니다) — 배경과 글자가 <b>함께</b>
-    ///   옅어진다. 글자를 또렷하게 두면서 판만 비치게 할 수는 없다(그러려면
-    ///   <c>UpdateLayeredWindow</c> 로 픽셀별 알파를 넘겨야 하는데, 그리기 경로가 통째로
-    ///   달라진다). 그래서 <b>그릴 때는 알파를 1.0 으로</b> 두고 투명은 여기서만 준다 —
-    ///   양쪽에 걸면 두 번 옅어져 글자가 읽히지 않는다.
+    ///   Warning: it is uniform per-window alpha (not per-pixel): background and text fade together. You
+    ///   cannot keep text sharp while only the panel shows through (that would need per-pixel alpha passed with
+    ///   <c>UpdateLayeredWindow</c>, and the drawing path would change entirely). So draw with alpha 1.0 and
+    ///   give transparency only here: applying both fades twice and the text becomes unreadable.
     ///
-    ///   주의: 0 으로 두면 <b>보이지 않으면서 마우스는 받는다</b> — 클릭만 삼키는 유령 창이
-    ///   되므로, 감출 목적이라면 <c>Visible := False</c> 를 쓴다.
+    ///   Warning: at 0 it is invisible but still receives the mouse: a ghost window that only swallows clicks,
+    ///   so to hide it use <c>Visible := False</c>.
     /// </remarks>
     property Opacity: Byte read FOpacity write SetOpacity default DESKTOP_OPACITY_DEFAULT;
 
-    /// <summary>놓을 모니터의 인덱스. -1 이면 주 모니터입니다.</summary>
+    /// <summary>Index of the monitor to put it on. -1 is the primary monitor.</summary>
     property TargetMonitor: Integer read FTargetMonitor write SetTargetMonitor default -1;
 
-    /// <summary>요청한 층으로 갈 수 없어 되돌아갔습니다.</summary>
+    /// <summary>It could not go to the requested layer and fell back.</summary>
     property OnLayerFallback: TDesktopFallbackEvent read FOnLayerFallback write FOnLayerFallback;
   end;
 

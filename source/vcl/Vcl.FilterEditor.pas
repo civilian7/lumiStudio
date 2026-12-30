@@ -1,12 +1,12 @@
 ﻿/// <summary>
-///   폼에 <b>박아 두는</b> 필터 편집기 — 조건 트리를 보이고, 누르면 편집 창을 연다.
+///   Filter editor embedded in a form - shows the condition tree and opens the edit window when pressed.
 /// </summary>
 /// <remarks>
-///   필터 조건을 고르는 UI 는 이미 <c>EditFilterTree</c>(모달 다이얼로그)로 있었다. 없던 것은
-///   그것을 <b>화면 한켠에 상시로 두는</b> 형태다 — 조회 화면에서 "지금 걸린 조건"이 늘 보여야
-///   하는 자리가 그것이다.
-///   <para>주의: <b>편집 UI 를 다시 만들지 않는다.</b> 이 컨트롤은 조건 트리를 <b>읽어 보여 주고</b>
-///   편집은 검증된 다이얼로그에 위임한다 — 같은 편집 화면을 두 벌 두면 한쪽만 고쳐지는 날이 온다.</para>
+///   The UI for choosing filter conditions already existed as <c>EditFilterTree</c> (modal dialog). What was missing
+///   was the form that keeps it permanently on one side of the screen - the place in a query screen where "the
+///   condition currently applied" must always be visible.
+///   <para>Warning: the edit UI is not rebuilt. This control reads and shows the condition tree and delegates editing
+///   to the proven dialog - with two copies of the same edit screen, one day only one gets fixed.</para>
 /// </remarks>
 unit Vcl.FilterEditor;
 
@@ -22,33 +22,34 @@ uses
   Vcl.Direct2D,
   Vcl.GridFilterBuilder,
   Vcl.ScrollControl,
-  Vcl.UIAProvider;   { IAccessibleControl — 접근성 계약 }
+  Vcl.UIAProvider;   { IAccessibleControl: accessibility contract }
 {$ENDREGION}
 
 type
-  /// <summary>필터가 바뀌었을 때 발생하는 이벤트.</summary>
+  /// <summary>Event raised when the filter changed.</summary>
   TFilterChangeEvent = procedure(ASender: TObject) of object;
 
   /// <summary>
-  ///   컬럼 하나의 값 종류(글자·숫자·날짜)를 알려 주는 이벤트.
+  ///   Event that tells the value kind (text, number, date) of a column.
   /// </summary>
   /// <remarks>
-  ///   지정하지 않으면 모든 컬럼을 글자로 보아 숫자·날짜 컬럼에도 글자 연산자가 나온다.
-  ///   코드로 람다를 걸 때는 <see cref="MapEvent"/> 로 감싼다.
+  ///   If not set, every column is treated as text, so number and date columns also get text operators.
+  ///   Wrap it with <see cref="MapEvent"/> when hooking a lambda in code.
   /// </remarks>
   TFilterColumnKindEvent = procedure(ASender: TObject; ACol: Integer;
     var AKind: TFilterColumnKind) of object;
 
-  /// <summary><see cref="TFilterColumnKindEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
+  /// <summary>Anonymous method with the same arguments as <see cref="TFilterColumnKindEvent"/> - hook it with
+/// <see cref="MapEvent"/>.</summary>
   TFilterGetColumnKindProc = reference to procedure(ASender: TObject; ACol: Integer;
     var AKind: TFilterColumnKind);
 
-  /// <summary>폼에 두는 필터 편집기.</summary>
+  /// <summary>Filter editor placed on a form.</summary>
   /// <remarks>
-  ///   주의: <b>접근성</b>: 조건 트리를 <c>urTree</c> 로, 줄마다 <c>urTreeItem</c> 으로 낸다.
-  ///   이 컨트롤은 <b>직접 그리는</b> 것이라 자식 컨트롤이 없다 — 계약을 안 내면 낭독기에는
-  ///   <b>빈 사각형 하나</b>로만 보이고, <b>지금 무슨 조건이 걸려 있는지</b>를 알 길이 없다.
-  ///   그것이 이 컨트롤의 존재 이유 전부다.
+  ///   Warning: accessibility: the condition tree is exposed as <c>urTree</c> and each line as <c>urTreeItem</c>.
+  ///   This control draws itself, so it has no child controls - without the contract a screen reader sees only one
+  ///   empty rectangle and there is no way to know what conditions are applied now. That is the whole reason this
+  ///   control exists.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TFilterEditor = class(TScrollControl, IAccessibleControl)
@@ -64,14 +65,15 @@ type
     procedure SetRowHeight(AValue: Integer);
   protected
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
-    /// <summary>조건 트리를 한 줄씩 그린다(깊이만큼 들여쓴다).</summary>
+    /// <summary>Draws the condition tree line by line (indented by depth).</summary>
     procedure PaintNode(ANode: TFilterNode; ADepth: Integer; var AY: Integer);
-    /// <summary>트리의 줄 수 — 콘텐츠 높이 계산용.</summary>
+    /// <summary>Number of lines in the tree - for computing the content height.</summary>
     function  NodeLineCount(ANode: TFilterNode): Integer;
-    /// <summary>한 줄에 적히는 글 — <b>그리기와 낭독이 같은 것을 쓴다</b>.</summary>
-    /// <remarks>주의: 갈라 두면 화면과 낭독기가 <b>다른 조건</b>을 말하는 날이 온다.</remarks>
+    /// <summary>The text written on a line - drawing and reading aloud use the same one.</summary>
+    /// <remarks>Warning: if they were split, one day the screen and the screen reader would say different
+    /// conditions.</remarks>
     function  NodeText(ANode: TFilterNode): string;
-    /// <summary>필터가 바뀐 뒤 <see cref="OnFilterChange"/> 를 낸다.</summary>
+    /// <summary>Raises <see cref="OnFilterChange"/> after the filter changes.</summary>
     procedure DoFilterChange; virtual;
 
     procedure DblClick; override;
@@ -81,16 +83,16 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   편집 창을 연다(더블클릭과 같은 경로).
+    ///   Opens the edit window (the same path as double click).
     /// </summary>
-    /// <returns>사용자가 확인을 눌렀으면 True.</returns>
-    /// <remarks>주의: <see cref="OnGetColumnKind"/> 를 지정하지 않으면 모든 컬럼을 글자로 봅니다 —
-    ///   숫자·날짜 컬럼에 글자 연산자가 나옵니다.</remarks>
+    /// <returns>True if the user pressed OK.</returns>
+    /// <remarks>Warning: if <see cref="OnGetColumnKind"/> is not set, every column is treated as text - number and
+    ///   date columns get text operators.</remarks>
     function  EditFilter: Boolean;
-    /// <summary>조건을 모두 지운다.</summary>
+    /// <summary>Clears all conditions.</summary>
     procedure ClearFilter;
 
-    { IAccessibleControl — 조건 트리를 줄마다 낸다. }
+    { IAccessibleControl - exposes the condition tree line by line. }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -114,24 +116,24 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
     /// <summary>
-    ///   조건 트리의 뿌리. 컨트롤이 소유하므로 <b>해제하지 않는다</b>.
+    ///   Root of the condition tree. The control owns it, so do not free it.
     /// </summary>
-    /// <remarks>그리드의 <c>FilterTree</c> 를 여기에 그대로 넘겨 쓰지 말 것 — 소유가 겹쳐
-    ///   이중 해제가 난다. 값을 옮기려면 조건을 다시 만들어 넣는다.</remarks>
+    /// <remarks>Do not pass the grid's <c>FilterTree</c> in here as is - ownership overlaps and it is freed twice.
+    ///   To move values, create the conditions again and put them in.</remarks>
     property Root: TFilterNode read FRoot;
   published
-    /// <summary>컬럼 이름 — 한 줄에 하나. 조건이 가리키는 컬럼 번호를 이 이름으로 보인다.</summary>
+    /// <summary>Column names - one per line. The column numbers the conditions point to are shown with these names.</summary>
     property ColumnNames: TStringList read FColumnNames write SetColumnNames;
-    /// <summary>한 줄 높이(96DPI 논리값). 기본 22.</summary>
+    /// <summary>Height of one line (96 DPI logical value). Default 22.</summary>
     property RowHeight: Integer read FRowHeight write SetRowHeight default 22;
 
-    /// <summary>필터가 바뀌었을 때 발생합니다.</summary>
+    /// <summary>Raised when the filter changed.</summary>
     property OnFilterChange: TFilterChangeEvent read FOnFilterChange write FOnFilterChange;
     /// <summary>
-    ///   컬럼 하나의 값 종류(글자·숫자·날짜)를 알려 줍니다 — 디자이너에서 지정할 수 있습니다.
+    ///   Tells the value kind (text, number, date) of a column - can be set in the designer.
     /// </summary>
-    /// <remarks>지정하지 않으면 모든 컬럼을 글자로 보아 숫자·날짜 컬럼에도 글자 연산자가 나옵니다.
-    ///   람다로 주려면 <c>MapEvent</c> 로 감싼다.</remarks>
+    /// <remarks>If not set, every column is treated as text, so number and date columns also get text operators.
+    ///   To give a lambda, wrap it with <c>MapEvent</c>.</remarks>
     property OnGetColumnKind: TFilterColumnKindEvent read FOnGetColumnKind write FOnGetColumnKind;
 
     property Align;
@@ -145,10 +147,11 @@ type
     property Width;
   end;
 
-/// <summary>람다를 <see cref="TFilterColumnKindEvent"/>(<c>OnGetColumnKind</c>) 로 바꾼다.</summary>
-/// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 필터 편집기 자신. 주인이 해제될 때 람다도 풀린다.</param>
-/// <param name="AProc">부를 람다.</param>
-/// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
+/// <summary>Turns a lambda into a <see cref="TFilterColumnKindEvent"/> (<c>OnGetColumnKind</c>).</summary>
+/// <param name="AOwner">Owner of the adapter holding the lambda - usually the filter editor itself. The lambda is
+/// released when the owner is freed.</param>
+/// <param name="AProc">Lambda to call.</param>
+/// <returns>Method pointer to assign to the event property.</returns>
 function MapEvent(AOwner: TComponent; const AProc: TFilterGetColumnKindProc): TFilterColumnKindEvent; overload;
 
 implementation

@@ -2,15 +2,15 @@
 {                                                                              }
 {       Delphi network library                                                          }
 {                                                                              }
-{       DNS 메시지 코덱 (RFC 1035) — 인코딩/디코딩, 레코드 타입, name 압축         }
+{       DNS message codec (RFC 1035): encoding/decoding, record types, name compression         }
 {                                                                              }
 {******************************************************************************}
 unit Net.DnsTypes;
 
 {
-  DNS 메시지(헤더 12B + Question + RR)의 와이어 인코딩/디코딩.
-  모든 정수는 big-endian(network byte order). name 은 라벨 시퀀스(len+bytes, 0 종료)이며
-  파싱 시 압축 포인터(0xC0)를 따라간다(빌드는 압축하지 않음).
+  Wire encoding/decoding of DNS messages (12-byte header + Question + RR).
+  All integers are big-endian (network byte order). A name is a label sequence (len+bytes, 0-terminated), and
+  compression pointers (0xC0) are followed when parsing (building does not compress).
 }
 
 interface
@@ -24,7 +24,7 @@ uses
 {$ENDREGION}
 
 const
-  // 레코드 타입
+  // Record types
   DNS_TYPE_A     = Word(1);
   DNS_TYPE_NS    = Word(2);
   DNS_TYPE_CNAME = Word(5);
@@ -36,7 +36,7 @@ const
 
   DNS_CLASS_IN   = Word(1);
 
-  // 헤더 Flags 비트
+  // Header Flags bits
   DNS_FLAG_QR    = Word($8000);   // 0=query 1=response
   DNS_FLAG_AA    = Word($0400);   // authoritative answer
   DNS_FLAG_TC    = Word($0200);   // truncated
@@ -52,36 +52,36 @@ const
   DNS_RCODE_NOTIMP   = 4;
   DNS_RCODE_REFUSED  = 5;
 
-  // 파싱 새너티: 레코드 1개의 최소 와이어 크기(카운트 기반 과대 할당 방어)
-  DNS_MIN_QUESTION_SIZE = 5;    // 루트 name(1) + type(2) + class(2)
-  DNS_MIN_RR_SIZE       = 11;   // 루트 name(1) + type(2) + class(2) + ttl(4) + rdlen(2)
+  // Parse sanity: minimum wire size of one record (defense against count-based over-allocation)
+  DNS_MIN_QUESTION_SIZE = 5;    // root name(1) + type(2) + class(2)
+  DNS_MIN_RR_SIZE       = 11;   // root name(1) + type(2) + class(2) + ttl(4) + rdlen(2)
 
 type
-  /// <summary>DNS Question 항목(질의 이름·타입·클래스).</summary>
+  /// <summary>A DNS Question entry (query name, type, class).</summary>
   TDnsQuestion = record
     Name: string;
     RType: Word;
     RClass: Word;
   end;
 
-  /// <summary>DNS 리소스 레코드(Answer/Authority/Additional 항목).</summary>
+  /// <summary>A DNS resource record (Answer/Authority/Additional entry).</summary>
   TDnsResourceRecord = record
-    Name: string;        // [도메인 이름] 레코드가 속한 FQDN (예: "www.example.com" 또는 "@")
-    RType: Word;         // [레코드 타입] 데이터의 유형을 나타내는 16비트 정수 (1=A, 2=NS, 5=CNAME, 15=MX, 16=TXT, 28=AAAA 등)
-    RClass: Word;        // [클래스 유형] 네트워크/클래스 종류 (인터넷 표준은 항상 1 = IN, Internet)
-    TTL: Cardinal;       // [캐시 유효 시간] Time-To-Live (초 단위). 클라이언트/DNS가 이 레코드를 캐싱할 시간
-    Data: string;        // A/AAAA=IP, CNAME/NS/PTR=name, TXT=문자열들을 이어 붙인 텍스트, MX=exchange, SOA=mname
-    Preference: Word;    // MX preference(RType=MX 일 때만 유효)
-    /// <summary>TXT 의 character-string 하나하나(RFC 1035 §3.3.14). 받을 때 채운다.</summary>
+    Name: string;        // [Domain name] FQDN the record belongs to (e.g. "www.example.com" or "@")
+    RType: Word;         // [Record type] 16-bit integer giving the kind of data (1=A, 2=NS, 5=CNAME, 15=MX, 16=TXT, 28=AAAA etc.)
+    RClass: Word;        // [Class] network/class kind (the Internet standard is always 1 = IN, Internet)
+    TTL: Cardinal;       // [Cache lifetime] Time-To-Live (seconds). How long the client/DNS caches this record
+    Data: string;        // A/AAAA=IP, CNAME/NS/PTR=name, TXT=the strings concatenated, MX=exchange, SOA=mname
+    Preference: Word;    // MX preference (valid only when RType=MX)
+    /// <summary>Each character-string of a TXT (RFC 1035 §3.3.14). Filled on receive.</summary>
     /// <remarks>
-    ///   Data 는 이것들을 이어 붙인 값이다(RFC 7208 §3.3 — 255바이트를 넘는 SPF·DKIM 이 이렇게 나뉜다).
-    ///   DNS-SD(RFC 6763 §6)처럼 문자열마다 뜻이 있으면 이것을 본다.
-    ///   보낼 때 비어 있으면 Data 를 255바이트씩 나눠 싣는다.
+    ///   Data is these concatenated (RFC 7208 §3.3: SPF and DKIM over 255 bytes are split this way).
+    ///   Look here when each string has its own meaning, as in DNS-SD (RFC 6763 §6).
+    ///   If empty when sending, Data is split into 255-byte pieces.
     /// </remarks>
     Texts: TArray<string>;
   end;
 
-  /// <summary>DNS 메시지(헤더 + Question + Answer/Authority/Additional).</summary>
+  /// <summary>A DNS message (header + Question + Answer/Authority/Additional).</summary>
   TDnsMessage = record
     ID: Word;
     Flags: Word;
@@ -90,26 +90,26 @@ type
     Authorities: TArray<TDnsResourceRecord>;
     Additionals: TArray<TDnsResourceRecord>;
 
-    /// <summary>헤더 QR 비트. 응답 메시지이면 True.</summary>
+    /// <summary>Header QR bit. True for a response message.</summary>
     function IsResponse: Boolean;
-    /// <summary>헤더 하위 4비트 응답 코드(RCODE).</summary>
+    /// <summary>Response code (RCODE) in the low 4 bits of the header.</summary>
     function RCode: Byte;
-    /// <summary>와이어 바이트로 직렬화(빌드는 name 압축 안 함).</summary>
+    /// <summary>Serializes to wire bytes (building does not compress names).</summary>
     function ToBytes: TBytes;
-    /// <summary>헤더 TC 비트(메시지가 잘렸는지). 설정되었으면 True.</summary>
+    /// <summary>Header TC bit (whether the message was truncated). True if set.</summary>
     function Truncated: Boolean;
-    /// <summary>와이어 바이트 파싱(name 압축 포인터 해석). 실패 시 False.</summary>
+    /// <summary>Parses wire bytes (resolves name compression pointers). False on failure.</summary>
     class function TryParse(const ABytes: TBytes; out AMsg: TDnsMessage): Boolean; static;
   end;
 
-  /// <summary>이름의 유니코드 라벨을 A-label(RFC 5890 의 xn--)로 바꾼다. ASCII 라벨은 그대로 둔다.</summary>
+  /// <summary>Converts the Unicode labels of a name to A-labels (xn-- of RFC 5890). ASCII labels stay as they are.</summary>
   /// <remarks>
-  ///   유니캐스트 DNS 는 이름을 A-label 로 싣는다. mDNS(RFC 6762 §16)는 UTF-8 그대로 싣으므로 EncodeName 은 바꾸지 않는다.
-  ///   IDNA 가 거부하는 라벨은 그대로 둔다.
+  ///   Unicast DNS carries names as A-labels. mDNS (RFC 6762 §16) carries plain UTF-8, so EncodeName does not convert.
+  ///   Labels that IDNA rejects stay as they are.
   /// </remarks>
   function DnsNameToAscii(const AName: string): string;
 
-  /// <summary>표준 재귀 질의 메시지 생성(RD 세트, 단일 question).</summary>
+  /// <summary>Creates a standard recursive query message (RD set, single question).</summary>
   function DnsBuildQuery(const AID: Word; const AName: string; const AType: Word): TDnsMessage;
 
 implementation

@@ -21,7 +21,7 @@ uses
   System.UITypes,
   Vcl.Graphics,
   System.Types,
-  { TColor — 워터마크 색 }
+  { TColor: watermark color }
   Vcl.Canvas,
   Winapi.ActiveX,
   Winapi.D2D1,
@@ -120,294 +120,304 @@ function SetPrinter(ANewPrinter: TPrinter): TPrinter;
 
 
 const
-  /// <summary>인쇄 권한을 얻지 못했을 때 지면에 박히는 <b>고정</b> 문구.</summary>
+  /// <summary>The fixed text stamped on the page when print permission was not obtained.</summary>
   /// <remarks>
-  ///   주의: <b>번역 사전(<c>SLang</c>)을 태우지 않는다.</b> <c>.lang</c> 에 빈 값을 넣으면
-  ///   메시지가 소멸하는 함정이 있어(이 저장소 실측), 번역 파일 한 줄로 도장을 지울 수
-  ///   있게 된다 — 그러면 '고정' 이 아니다. 문구를 바꿔야 하면 이 상수를 고친다.
+  ///   Warning: it does not go through the translation dictionary (<c>SLang</c>). There is a trap where an empty
+  ///   value in <c>.lang</c> makes the message vanish, so one line in a translation file could erase the stamp,
+  ///   and then it is not 'fixed'. To change the wording, edit this constant.
   /// </remarks>
   PRINT_UNAUTHORIZED_MARK = '미인증 출력';
 
-  /// <summary>A4 용지 너비(mm).</summary>
+  /// <summary>Width of A4 paper (mm).</summary>
   /// <remarks>
-  ///   주의: <b>이것이 기본 용지다 — 「가정」이 아니라 <u>이름 있는 기본값</u>이다.</b>
-  ///   픽셀 상수(2480×3508)를 구현부에 박으면 그 숫자가 A4 라는 것도 <b>왜 그 값인지도</b>
-  ///   밖에서 알 수 없다. 문서가 제 용지를 아는 경우
-  ///   (<see cref="IPrintPaper"/>)에는 그쪽이 이긴다.
+  ///   Warning: this is the default paper, not an 'assumption' but a <u>named default</u>.
+  ///   Hard-coding pixel constants (2480x3508) in the implementation would leave outsiders unable to tell that
+  ///   the number is A4 or why it has that value. When a document knows its own paper
+  ///   (<see cref="IPrintPaper"/>), that wins.
   /// </remarks>
   PAPER_A4_WIDTH_MM = 210.0;
-  /// <summary>A4 용지 높이(mm).</summary>
+  /// <summary>Height of A4 paper (mm).</summary>
   PAPER_A4_HEIGHT_MM = 297.0;
 
 type
-  /// <summary>인쇄 권한 판정 결과.</summary>
+  /// <summary>Result of the print permission decision.</summary>
   TPrintGrant = record
-    /// <summary>인쇄해도 되는가.</summary>
+    /// <summary>Whether printing is allowed.</summary>
     Granted: Boolean;
-    /// <summary>거부 사유(로그용). 허용일 때는 뜻이 없다.</summary>
+    /// <summary>Reason for denial (for logs). Meaningless when allowed.</summary>
     Reason: string;
 
-    /// <summary>허용.</summary>
-    /// <returns><c>Granted = True</c> 인 결과.</returns>
+    /// <summary>Allowed.</summary>
+    /// <returns>A result with <c>Granted = True</c>.</returns>
     class function Allow: TPrintGrant; static;
-    /// <summary>거부.</summary>
-    /// <param name="AReason">거부 사유 — 로그에 남는다.</param>
-    /// <returns><c>Granted = False</c> 인 결과.</returns>
+    /// <summary>Denied.</summary>
+    /// <param name="AReason">Reason for denial; it goes to the log.</param>
+    /// <returns>A result with <c>Granted = False</c>.</returns>
     class function Deny(const AReason: string): TPrintGrant; static;
   end;
 
-  /// <summary>출력 직전에 <b>인쇄 권한</b>을 받아 오는 곳.</summary>
+  /// <summary>Where print permission is obtained right before output.</summary>
   /// <remarks>
-  ///   주의: <b>권한 검사는 옵트인이다</b>. 앱이 구현체를 등록하거나
-  ///   <see cref="TPrintJob.RequireAuthorization"/> 를 켠 경우에만 검사한다 — 아무것도
-  ///   지정하지 않은 앱의 종이에는 도장이 찍히지 않는다. 등록하지 않은 것을 거부로 치면
-  ///   권한 서버와 상관없는 앱(편집기 따위)의 모든 인쇄에 「미인증 출력」이 박힌다.
-  ///   주의: <b>검사를 켠 뒤로는 거부가 기본이다(fail-closed).</b> 권한을 못 얻은 출력에는 고정 문구
-  ///   (<see cref="PRINT_UNAUTHORIZED_MARK"/>)가 박힌다 — <b>인쇄 자체를 막지는 않는다.</b>
-  ///   막아 버리면 급할 때 아무것도 못 하고, 표시해 두면 그 종이가 어떤 경로로 나왔는지
-  ///   나중에도 남는다.
-  ///   주의: <b>라이선스·권한 서버 설정을 이 유닛이 알지 않는다.</b> 그 조건이 갖춰졌을 때만
-  ///   앱이 구현체를 <b>등록</b>하고, 아니면 등록하지 않는다. 컴포넌트에
-  ///   <c>LicenseValid</c> 같은 플래그를 두면 <b>그 플래그를 켜는 것만으로 우회</b>된다.
-  ///   주의: <b>싸게 만들거나 스스로 캐시하라.</b> 잡 실행기가 프로세스 단위로 한 번만 묻지만
-  ///   (<see cref="TPrintJob.ResetAuthorization"/> 로 다시 묻는다), 구현체가 원격 서버를
-  ///   부른다면 실패·지연을 스스로 다뤄야 한다 — 여기서 예외를 던지면 <b>거부로 처리</b>된다.
+  ///   Warning: permission checking is opt-in. It is checked only when the app registers an implementation or
+  ///   turns on <see cref="TPrintJob.RequireAuthorization"/>; paper from an app that specifies nothing gets no
+  ///   stamp. Treating no registration as denial would stamp "Unauthorized output" on every printout of apps
+  ///   unrelated to a permission server (editors and the like).
+  ///   Warning: once checking is on, denial is the default (fail-closed). Output that did not obtain permission is
+  ///   stamped with the fixed text (<see cref="PRINT_UNAUTHORIZED_MARK"/>), but printing itself is not blocked.
+  ///   Blocking would mean nothing can be done in an emergency, whereas marking leaves a later record of how that
+  ///   paper came out.
+  ///   Warning: this unit does not know the license or permission server settings. The app registers an
+  ///   implementation only when those conditions are met, otherwise it does not. A flag like <c>LicenseValid</c>
+  ///   on the component would be bypassed just by turning the flag on.
+  ///   Warning: make it cheap or cache it yourself. The job runner asks only once per process
+  ///   (<see cref="TPrintJob.ResetAuthorization"/> asks again), but an implementation that calls a remote server
+  ///   must handle failure and delay itself; raising an exception here is treated as denial.
   /// </remarks>
   IPrintAuthority = interface
     ['{3F5A9C21-7E64-4B08-A1D3-6C90E2B75418}']
-    /// <summary>이 출력을 해도 되는지 판정한다.</summary>
-    /// <param name="ATitle">문서 제목 — 감사 기록용.</param>
-    /// <returns>허용 여부와 거부 사유.</returns>
+    /// <summary>Decides whether this output is allowed.</summary>
+    /// <param name="ATitle">Document title, for the audit record.</param>
+    /// <returns>Whether allowed, and the reason if denied.</returns>
     function AcquirePrintGrant(const ATitle: string): TPrintGrant;
   end;
 
-  /// <summary>지면 위에 비스듬히 찍는 도장 문구('초안'·'대외비'·'사본' 따위).</summary>
+  /// <summary>A stamp text printed diagonally across the page (such as 'Draft', 'Confidential', 'Copy').</summary>
   /// <remarks>
-  ///   주의: <b>그리는 코드는 여기 하나뿐이다.</b> 인쇄 파이프라인
-  ///   (<see cref="TPrintJob.RenderPageToDC"/>)이 페이지를 그린 뒤 자동으로 부르고,
-  ///   자기 경로로 굽는 내보내기도 <see cref="Draw"/> 를 그대로 부르면 된다.
-  ///   파이프라인 안쪽에만 두면 <b>인쇄에는 찍히고 내보내기에는 안 찍히는</b> 비대칭이
-  ///   생긴다 — 같은 모양의 결함이 실제로 있었다(노드 크기가 지면 경로에만 없었다).
-  ///   주의: <b>문서가 아니라 출력에 붙는다.</b> 워터마크는 "이 종이가 어떤 성격인가"를 말하는
-  ///   것이라 저장되는 내용이 아니다. 문서에 남겨야 할 표시라면 문서 객체로 넣는다.
+  ///   Warning: this is the only drawing code. The print pipeline (<see cref="TPrintJob.RenderPageToDC"/>) calls
+  ///   it automatically after drawing the page, and an export that renders by its own path only has to call
+  ///   <see cref="Draw"/> as well. Keeping it only inside the pipeline creates the asymmetry of being stamped on
+  ///   printing but not on export; a defect of that same shape actually existed (node size was missing only on the
+  ///   page path).
+  ///   Warning: it attaches to the output, not the document. A watermark says what kind of paper this is and is
+  ///   not saved content. A mark that must stay in the document is added as a document object.
   /// </remarks>
   TPrintWatermark = record
-    /// <summary>찍을 문구. 빈 문자열이면 아무것도 그리지 않는다.</summary>
+    /// <summary>The text to stamp. Draws nothing if the string is empty.</summary>
     Text: string;
-    /// <summary>글자색. 기본 회색.</summary>
+    /// <summary>Text color. Gray by default.</summary>
     Color: TColor;
-    /// <summary>불투명도(0~1). 기본 0.12 — 본문을 읽는 데 방해되면 안 된다.</summary>
+    /// <summary>Opacity (0 to 1). Default 0.12: it must not get in the way of reading the body.</summary>
     Opacity: Single;
-    /// <summary>기울기(도). 기본 -45(왼쪽 아래에서 오른쪽 위로).</summary>
+    /// <summary>Angle (degrees). Default -45 (from bottom left to top right).</summary>
     Angle: Single;
-    /// <summary>글꼴 가족. 비우면 <c>맑은 고딕</c>.</summary>
+    /// <summary>Font family. If empty, <c>'맑은 고딕'</c> is used.</summary>
     FontFamily: string;
-    /// <summary>글자 크기(pt). <c>0</c> 이면 지면 대각선의 3/4 을 채우도록 자동으로 정한다.</summary>
+    /// <summary>Font size (pt). With <c>0</c> it is chosen automatically to fill 3/4 of the page diagonal.</summary>
     FontSize: Single;
-    /// <summary>굵게. 기본 <c>True</c>.</summary>
+    /// <summary>Bold. Default <c>True</c>.</summary>
     Bold: Boolean;
 
-    /// <summary>기본값(회색 · 12% · -45도 · 자동 크기 · 굵게)에 문구만 얹은 워터마크.</summary>
-    /// <param name="AText">찍을 문구.</param>
-    /// <returns>바로 쓸 수 있는 워터마크.</returns>
+    /// <summary>A watermark with only the text on top of the defaults (gray, 12%, -45 degrees, automatic size,
+/// bold).</summary>
+    /// <param name="AText">The text to stamp.</param>
+    /// <returns>A watermark ready to use.</returns>
     class function Make(const AText: string): TPrintWatermark; static;
-    /// <summary>찍을 것이 없는가(문구가 비었거나 완전히 투명한가).</summary>
-    /// <returns>그릴 필요가 없으면 <c>True</c>.</returns>
+    /// <summary>Whether there is nothing to stamp (empty text or fully transparent).</summary>
+    /// <returns><c>True</c> if nothing needs drawing.</returns>
     function  IsEmpty: Boolean;
-    /// <summary>지면 한가운데에 문구를 비스듬히 찍는다.</summary>
-    /// <param name="ACanvas">그릴 캔버스. 이미 <c>BeginDraw</c> 된 상태여야 한다.</param>
-    /// <param name="ARect">지면 사각(논리 좌표). 이 사각의 한가운데에 놓인다.</param>
+    /// <summary>Stamps the text diagonally in the middle of the page.</summary>
+    /// <param name="ACanvas">The canvas to draw on. <c>BeginDraw</c> must already have been called.</param>
+    /// <param name="ARect">Page rectangle (logical coordinates). Placed in the middle of this rectangle.</param>
     /// <remarks>
-    ///   주의: <c>DrawText</c> 의 회전은 <b>(AX, AY) 를 고정점</b>으로 삼고 <c>AY</c> 는
-    ///   <b>상단</b> 기준이다 — 글자 덩어리의 <b>가운데</b>가 지면 한가운데에 오게 하려면
-    ///   고정점을 회전한 만큼 되돌려 잡아야 한다. 그냥 가운데를 넘기면 기울인 글자가
-    ///   아래로 처진다.
+    ///   Warning: rotation in <c>DrawText</c> uses (AX, AY) as the fixed point and <c>AY</c> refers to the
+    ///   top. To put the center of the text block in the middle of the page, the fixed point must be
+    ///   moved back by the rotation; passing just the center makes the slanted text sag downward.
     /// </remarks>
     procedure Draw(ACanvas: TCanvasBase; const ARect: TRectF);
   end;
 
-  /// <summary>쪽을 어디에 쓰는가 — 종이, 미리보기 화면, 파일.</summary>
+  /// <summary>What the page is used for: paper, preview screen, file.</summary>
   TPrintPurpose = (ppPrint, ppPreview, ppExport);
 
-  /// <summary>한 페이지를 그리는 데 필요한 정보. 좌표는 96DPI 논리 단위다.</summary>
+  /// <summary>Information needed to draw one page. Coordinates are 96 DPI logical units.</summary>
   TPrintPageInfo = record
-    /// <summary>쪽을 어디에 쓰는가. 미리보기 창과 파일 내보내기가 채우고, 그 밖에는 인쇄다.</summary>
+    /// <summary>What the page is used for. The preview window and file export fill it in; otherwise it is
+/// printing.</summary>
     Purpose: TPrintPurpose;
-    /// <summary>1부터 시작하는 페이지 번호.</summary>
+    /// <summary>Page number starting at 1.</summary>
     PageIndex: Integer;
-    /// <summary>전체 페이지 수. <c>PreparePrint</c> 가 돌려준 값이 채워진다.</summary>
+    /// <summary>Total page count. Filled with the value returned by <c>PreparePrint</c>.</summary>
     PageCount: Integer;
-    /// <summary>종이 전체 영역(논리 단위). 왼쪽 위가 (0,0).</summary>
+    /// <summary>The whole paper area (logical units). Top left is (0,0).</summary>
     PageRect: TRectF;
-    /// <summary>여백을 뺀 인쇄 영역(논리 단위). 대부분의 컨트롤은 이 안에만 그리면 된다.</summary>
+    /// <summary>The print area without margins (logical units). Most controls only need to draw inside it.</summary>
     ContentRect: TRectF;
-    /// <summary>대상 장치 해상도(dpi). 물리 크기를 계산할 때만 쓴다 — 좌표 변환에는 쓰지 않는다.</summary>
+    /// <summary>Target device resolution (dpi). Used only to compute physical size, not for coordinate
+/// conversion.</summary>
     PPI: Integer;
-    /// <summary>문서 제목. 머리글에 쓸지는 컨트롤이 정한다.</summary>
+    /// <summary>Document title. The control decides whether to use it in a header.</summary>
     Title: string;
-    /// <summary>실제 종이의 폭(mm). 0 이면 모른다 — 그때는 <c>PageRect</c> 가 종이다.</summary>
+    /// <summary>Width of the actual paper (mm). 0 means unknown; then <c>PageRect</c> is the paper.</summary>
     /// <remarks>
-    ///   주의: 프린터에서 온 지면의 <c>PageRect</c> 는 종이가 아니라 <b>인쇄 가능 영역</b>이다(하드웨어 여백만큼 작다).
-    ///   용지 이름·실제 크기를 알려면 이 값을 본다.
+    ///   Warning: for a page from a printer, <c>PageRect</c> is not the paper but the printable area
+    ///   (smaller by the hardware margins). Look at this value to learn the paper name and actual size.
     /// </remarks>
     PaperWidthMM: Single;
-    /// <summary>실제 종이의 높이(mm). 0 이면 모른다.</summary>
+    /// <summary>Height of the actual paper (mm). 0 means unknown.</summary>
     PaperHeightMM: Single;
-    /// <summary>인쇄 농도(%). 0 과 100 은 그대로다. 파일로 내보낼 때는 쓰지 않는다.</summary>
+    /// <summary>Print density (%). 0 and 100 leave it as is. Not used when exporting to a file.</summary>
     InkLevel: Integer;
-    /// <summary>이 지면에 찍을 도장 문구. 잡 설정에서 그대로 실려 온다.</summary>
+    /// <summary>Stamp text to print on this page. Carried over from the job settings.</summary>
     /// <remarks>
-    ///   주의: <b>옵션이 아니라 지면 정보에 싣는다</b> — 페이지를 그리는
-    ///   <c>RenderPageToDC</c> 는 잡 설정을 받지 않는다. 지면 정보는 미리보기·인쇄가
-    ///   모두 들고 다니므로 여기에 실으면 두 경로가 저절로 같아진다.
+    ///   Warning: it is carried in the page information, not in the options: <c>RenderPageToDC</c>, which draws the
+    ///   page, does not receive the job settings. Preview and printing both carry the page information, so putting
+    ///   it here makes the two paths match by itself.
     /// </remarks>
     Watermark: TPrintWatermark;
   end;
 
   /// <summary>
-  ///   인쇄할 수 있는 것 — 컨트롤이 구현한다.
+  ///   Something that can be printed; implemented by controls.
   /// </summary>
   IPrintable = interface
     ['{6C1E3A94-5D72-4F18-9E30-7A5B2C8D4110}']
     /// <summary>
-    ///   주어진 지면에 맞춰 배치를 계산하고 <b>총 페이지 수</b>를 돌려준다.
+    ///   Calculates the layout for the given page and returns the total page count.
     /// </summary>
-    /// <param name="APage">지면 정보(<c>PageIndex</c>·<c>PageCount</c> 는 아직 의미 없음).</param>
-    /// <returns>총 페이지 수. 0 이면 인쇄할 것이 없다.</returns>
+    /// <param name="APage">Page information (<c>PageIndex</c> and <c>PageCount</c> are not meaningful yet).</param>
+    /// <returns>Total page count. 0 means there is nothing to print.</returns>
     /// <remarks>
-    ///   페이지마다 다시 계산하지 않도록 결과를 컨트롤이 들고 있어도 된다 —
-    ///   <c>PrintPage</c> 는 항상 이 호출 뒤에 온다.
+    ///   The control may keep the result so as not to recalculate per page;
+    ///   <c>PrintPage</c> always comes after this call.
     /// </remarks>
     function  PreparePrint(const APage: TPrintPageInfo): Integer;
 
-    /// <summary>한 페이지를 캔버스에 그린다.</summary>
-    /// <param name="ACanvas">그릴 캔버스. 이미 <c>BeginDraw</c> 된 상태다.</param>
-    /// <param name="APage">그릴 페이지 정보.</param>
+    /// <summary>Draws one page on the canvas.</summary>
+    /// <param name="ACanvas">The canvas to draw on. <c>BeginDraw</c> has already been called.</param>
+    /// <param name="APage">Information on the page to draw.</param>
     procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
   end;
 
   /// <summary>
-  ///   <b>제 용지를 아는</b> 문서가 함께 구현하는 선택 계약.
+  ///   Optional contract also implemented by a document that knows its own paper.
   /// </summary>
   /// <remarks>
-  ///   주의: <see cref="IPrintable"/> 만으로는 지면 크기를 부르는 쪽이 정한다 — 그리드·
-  ///   목록처럼 <b>아무 종이에나 흘러도 되는</b> 것에는 그게 맞다. 그런데 서식 문서는
-  ///   반대다: 용지가 <b>문서의 속성</b>이고 mm 단위로 설계된다. 그것을 부르는 쪽이
-  ///   정하게 두면 「A4 로 만든 양식을 A4 로 굽는」 것조차 우연이 된다.
-  ///   주의: <b>구현은 선택이다.</b> 구현하지 않으면 A4 가 쓰인다.
-  ///   주의: 프린터로 인쇄할 때(미리보기도) 종이 <b>크기</b>는 프린터에 든 것이 정하고, <b>방향</b>만
-  ///   이 문서를 따른다. 지면을 <b>우리가 짓는</b> 경로(파일 내보내기)는 이 용지를 그대로 쓴다.
+  ///   Warning: with <see cref="IPrintable"/> alone the caller decides the page size, which is right for things
+  ///   that may flow onto any paper such as grids and lists. Form documents are the opposite: the paper is a
+  ///   property of the document and designed in mm. Letting the caller decide makes even rendering an A4
+  ///   form on A4 a matter of chance.
+  ///   Warning: implementing it is optional. Without it, A4 is used.
+  ///   Warning: when printing on a printer (and in preview), the paper size is decided by what is loaded in
+  ///   the printer, and only the orientation follows this document. Paths where we build the page
+  ///   (file export) use this paper as is.
   /// </remarks>
   IPrintPaper = interface
     ['{2F5A7C31-9B44-4D6E-8A10-6C3D5E9F2B77}']
-    /// <summary>이 문서가 원하는 용지 크기(mm).</summary>
-    /// <param name="AWidthMM">용지 너비(mm).</param>
-    /// <param name="AHeightMM">용지 높이(mm).</param>
-    /// <returns>정해진 용지가 있으면 <c>True</c>. <c>False</c> 면 부르는 쪽이 정한다.</returns>
+    /// <summary>The paper size (mm) this document wants.</summary>
+    /// <param name="AWidthMM">Paper width (mm).</param>
+    /// <param name="AHeightMM">Paper height (mm).</param>
+    /// <returns><c>True</c> if a paper is set. If <c>False</c>, the caller decides.</returns>
     function GetPaperSizeMM(out AWidthMM, AHeightMM: Single): Boolean;
   end;
 
-  /// <summary>쪽마다 용지가 다를 수 있는 문서가 함께 구현하는 선택 계약.</summary>
+  /// <summary>Optional contract also implemented by a document whose paper can differ per page.</summary>
   /// <remarks>
-  ///   여러 서식을 묶은 문서에서 가로 쪽과 세로 쪽이 섞인다. 미리보기와 그림 내보내기는 그 쪽의 방향으로 지면을 돌린다
-  ///   (<see cref="TPrintJob.PageInfoForPage"/>). 종이로 인쇄할 때는 지면을 바꾸지 않으므로 문서가 돌려 그린다.
+  ///   Documents bundling several forms mix landscape and portrait pages. Preview and image export turn the page
+  ///   to that page's orientation (<see cref="TPrintJob.PageInfoForPage"/>). Printing to paper does not change the
+  ///   page, so the document draws it rotated.
   /// </remarks>
   IPrintPagePaper = interface
     ['{B1C7E0A4-3D58-4F2B-9A67-0E5C81D4F326}']
-    /// <summary>한 쪽의 용지 크기(mm).</summary>
-    /// <param name="APageNo">쪽 번호(1부터).</param>
+    /// <summary>Paper size (mm) of one page.</summary>
+    /// <param name="APageNo">Page number (from 1).</param>
     function GetPageSizeMM(APageNo: Integer; out AWidthMM, AHeightMM: Single): Boolean;
   end;
 
-  /// <summary>파일로 내보낼 때만 뜻이 있는 선택.</summary>
+  /// <summary>A choice that only has meaning when exporting to a file.</summary>
   TPrintExportOption = (
-    /// <summary>쪽을 글자·선이 아니라 <b>그림 한 장</b>으로 넣는다(PDF).</summary>
+    /// <summary>Puts the page in as one picture instead of text and lines (PDF).</summary>
     /// <remarks>
-    ///   주의: 기본은 벡터다 — 글자는 찾고 복사할 수 있고 선은 확대해도 선명하다. 그림 방식은 글자를 고를 수 없게
-    ///   하려는 경우나, 벡터로 옮긴 결과가 화면과 달라 보일 때의 비상구로만 쓴다.
+    ///   Warning: vector is the default: text can be searched and copied and lines stay sharp when zoomed. Use the
+    ///   picture method only to make text unselectable, or as an escape hatch when the vector result looks
+    ///   different from the screen.
     /// </remarks>
     peoRasterPages
   );
-  /// <summary>내보내기 선택의 집합. 비어 있으면 기본(벡터).</summary>
+  /// <summary>Set of export choices. Empty means the default (vector).</summary>
   TPrintExportOptions = set of TPrintExportOption;
 
-  /// <summary>범위 안에서 어느 페이지를 낼지.</summary>
+  /// <summary>Which pages to output within the range.</summary>
   TPrintPageSet = (
-    /// <summary>모든 페이지.</summary>
+    /// <summary>All pages.</summary>
     psAll,
-    /// <summary>홀수 페이지만(1, 3, 5 …).</summary>
+    /// <summary>Odd pages only (1, 3, 5 ...).</summary>
     psOdd,
-    /// <summary>짝수 페이지만(2, 4, 6 …).</summary>
+    /// <summary>Even pages only (2, 4, 6 ...).</summary>
     psEven
   );
 
-  /// <summary>인쇄 여백·제목 등 잡 설정.</summary>
+  /// <summary>Job settings such as print margins and title.</summary>
   TPrintOptions = record
-    /// <summary>사방 여백(mm). 기본 12.7mm(0.5인치).</summary>
+    /// <summary>Margin on all sides (mm). Default 12.7 mm (0.5 inch).</summary>
     MarginMM: Single;
-    /// <summary>문서 제목. 페이지 정보로 전달된다.</summary>
+    /// <summary>Document title. Passed on as page information.</summary>
     Title: string;
-    /// <summary>이번 출력의 <b>상태</b>를 나타내는 도장('초안'·'사본'·'무효').</summary>
+    /// <summary>A stamp showing the state of this output ('Draft', 'Copy', 'Void').</summary>
     /// <remarks>
-    ///   주의: <b>정책 도장은 여기 두지 않는다.</b> 이 값은 부르는 쪽이 매번 채워 넣는 것이라
-    ///   인쇄·미리보기·내보내기 중 <b>한 군데만 빠뜨리면 거기서 도장이 사라진다</b> —
-    ///   끌 수 있는 '대외비' 는 보호 장치가 아니다. 기관·프로그램이 강제하는 문구는
-    ///   <see cref="TPrintJob.PolicyWatermark"/> 에 세운다.
-    ///   주의: 둘 다 있으면 <b>정책이 이긴다</b> — 한 지면에 도장 둘을 겹치면 둘 다 못 읽는다.
+    ///   Warning: policy stamps do not go here. The caller fills this value in every time, so missing just one
+    ///   place among printing, preview and export makes the stamp disappear there; a 'Confidential' that can be
+    ///   turned off is no protection. Wording forced by the organization or program is set in
+    ///   <see cref="TPrintJob.PolicyWatermark"/>.
+    ///   Warning: when both exist, the policy wins; two stamps on one page make both unreadable.
     /// </remarks>
     Watermark: TPrintWatermark;
-    /// <summary>인쇄 전에 어느 프린터로 보낼지 물을지. 기본 <c>True</c>.</summary>
+    /// <summary>Whether to ask which printer to use before printing. Default <c>True</c>.</summary>
     /// <remarks>
-    ///   주의: <b>기본이 켜짐이다.</b> 끄면 <b>기본 프린터</b>로 곧장 나간다 — 기본이
-    ///   'Microsoft Print to PDF' 인 컴퓨터에서는 '인쇄' 가 조용히 PDF 저장 대화상자로
-    ///   바뀐다. 인쇄는 되돌릴 수 없는 바깥 동작이라 무엇으로 나가는지 확인할
-    ///   기회가 기본이어야 한다. 배치 출력처럼 물으면 안 되는 자리에서만 끈다.
-    ///   주의: <b>물어보는 자리는 <c>Print</c> 한 곳뿐이다.</b> 진입점마다(셸 메뉴·미리보기
-    ///   단추·그리드 인쇄) 각자 묻게 두면 한 곳만 고쳐져 <b>어떤 길로 갔느냐에 따라</b> 묻기도
-    ///   하고 안 묻기도 한다 — 실제로 셸 메뉴만 묻고 미리보기 단추는 묻지 않았다.
+    ///   Warning: on by default. If turned off, it goes straight to the default printer; on a
+    ///   computer whose default is 'Microsoft Print to PDF', 'Print' silently turns into a PDF save dialog.
+    ///   Printing is an irreversible outward action, so the chance to check where it goes must be the default.
+    ///   Turn it off only where asking is not allowed, such as batch output.
+    ///   Warning: <c>Print</c> is the only place that asks. If each entry point (shell menu, preview button, grid
+    ///   print) asked on its own, fixing only one would make it ask or not depending on the route taken;
+    ///   in fact only the shell menu asked and the preview button did not.
     /// </remarks>
     ConfirmPrinter: Boolean;
-    /// <summary>인쇄할 첫 쪽(1부터). 0 이면 처음부터.</summary>
+    /// <summary>First page to print (from 1). 0 means from the beginning.</summary>
     FromPage: Integer;
-    /// <summary>인쇄할 마지막 쪽. 0 이면 끝까지.</summary>
+    /// <summary>Last page to print. 0 means to the end.</summary>
     ToPage: Integer;
-    /// <summary>범위 안에서 홀수·짝수 쪽만 낼지(쪽 번호 기준). 기본은 모든 쪽. 파일 내보내기도 따른다.</summary>
+    /// <summary>Whether to output only odd or even pages within the range (by page number). All pages by default.
+/// File export follows it too.</summary>
     PageSet: TPrintPageSet;
-    /// <summary>지금 보고 있는 쪽(1부터). 인쇄 대화상자의 「현재 페이지」 가 이 쪽이다. 0 이면 고를 수 없다.</summary>
+    /// <summary>The page being viewed (from 1). This is the "Current page" of the print dialog. If 0 it cannot be
+/// chosen.</summary>
     CurrentPage: Integer;
-    /// <summary>매수. 1 이상.</summary>
+    /// <summary>Number of copies. At least 1.</summary>
     Copies: Integer;
-    /// <summary>한 부씩(1·2·3, 1·2·3) 인쇄할지. False 면 쪽마다 매수만큼(1·1, 2·2, 3·3).</summary>
+    /// <summary>Whether to print collated (1,2,3, 1,2,3). If False, each page as many times as copies
+/// (1,1, 2,2, 3,3).</summary>
     Collate: Boolean;
-    /// <summary>인쇄 농도(%), 50~150. 100 이 그대로이고 작으면 연하게, 크면 진하게 찍는다. 미리보기도 따른다.</summary>
+    /// <summary>Print density (%), 50 to 150. 100 is as is, smaller prints lighter, larger darker. The preview follows
+/// it too.</summary>
     InkLevel: Integer;
-    /// <summary>파일 내보내기의 선택. 기본은 빈 집합 — PDF 는 글자·선(벡터)으로 나간다.</summary>
+    /// <summary>File export choices. The default is the empty set: PDF comes out as text and lines (vector).</summary>
     ExportOptions: TPrintExportOptions;
-    /// <summary>쪽 번호가 <c>PageSet</c> 에 드는지. 범위(<c>FromPage</c>~<c>ToPage</c>)는 보지 않는다.</summary>
-    /// <param name="APageNo">쪽 번호(1부터).</param>
+    /// <summary>Whether a page number belongs to <c>PageSet</c>. The range (<c>FromPage</c> to <c>ToPage</c>) is not
+/// considered.</summary>
+    /// <param name="APageNo">Page number (from 1).</param>
     function InPageSet(APageNo: Integer): Boolean;
-    /// <summary>기본값을 채운 옵션.</summary>
+    /// <summary>Options filled with defaults.</summary>
     class function Default: TPrintOptions; static;
   end;
 
   /// <summary>
-  ///   인쇄 백엔드 — 문서를 통째로 인쇄하고 <b>실제로 출력한 페이지 수</b>를 돌려준다.
+  ///   Print backend: prints a whole document and returns the number of pages actually output.
   /// </summary>
-  /// <remarks>0 을 돌려주면 "아무것도 출력하지 않았다"는 뜻이며, 그때만 다음 백엔드로
-  ///   넘어간다. 한 장이라도 나갔으면 되돌릴 수 없으므로 재시도하지 않는다.</remarks>
+  /// <remarks>Returning 0 means "nothing was output", and only then does it move on to the next backend. If even
+  ///   one page went out it cannot be undone, so it is not retried.</remarks>
   TPrintBackend = function(const ADoc: IPrintable;
     const AOptions: TPrintOptions): Integer;
 
   /// <summary>
-  ///   인쇄 잡 실행기 — 프린터로 보내거나, 한 페이지를 비트맵으로 뽑는다.
+  ///   Print job runner: sends to a printer, or renders one page into a bitmap.
   /// </summary>
   TPrintJob = class
   strict private
     class function BuildPageInfo(APxW, APxH, APPI: Integer;
       const AOptions: TPrintOptions): TPrintPageInfo; static;
     class var FAuthority: IPrintAuthority;
-    /// 주의: 프로세스 단위 캐시 — 미리보기는 배율이 바뀔 때마다 지면 정보를 다시 만든다.
-    /// 캐시하지 않으면 확대할 때마다 권한 서버를 부르게 된다.
+    /// Warning: process-wide cache. The preview rebuilds the page information every time the zoom changes;
+    /// without caching, the permission server would be called on every zoom.
     class var FGrantChecked: Boolean;
     class var FGrantResult: Boolean;
     class var FPolicyWatermark: TPrintWatermark;
@@ -417,215 +427,224 @@ type
     class function GetPolicyWatermark: TPrintWatermark; static;
     class procedure SetPolicyWatermark(const AValue: TPrintWatermark); static;
   public
-    /// <summary>인쇄 권한을 받아 올 구현체를 등록합니다.</summary>
-    /// <param name="AAuthority">구현체. <c>nil</c> 이면 등록을 해제합니다(검사가 켜져 있으면 = 거부).</param>
+    /// <summary>Registers the implementation from which print permission is obtained.</summary>
+    /// <param name="AAuthority">The implementation. <c>nil</c> unregisters (= denied if checking is on).</param>
     /// <remarks>
-    ///   주의: <b>라이선스가 유효하고 권한 서버를 쓰기로 설정된 경우에만</b> 앱이 부른다.
-    ///   등록하지 않으면 <see cref="IsPrintAuthorized"/> 가 늘 <c>False</c> 다.
-    ///   주의: 구현체를 넘기면 <see cref="RequireAuthorization"/> 도 켜진다 — 등록이 곧 옵트인이다.
-    ///   <c>nil</c> 로 해제해도 <b>끄지는 않는다</b>: 해제는 「권한을 잃었다」이지 「검사를
-    ///   그만둔다」가 아니다.
-    ///   주의: 등록하면 캐시가 지워진다 — 다음 출력에서 새로 묻는다.
+    ///   Warning: the app calls it only when the license is valid and it is configured to use a permission
+    ///   server. Without registration, <see cref="IsPrintAuthorized"/> is always <c>False</c>.
+    ///   Warning: passing an implementation also turns on <see cref="RequireAuthorization"/>; registration is the
+    ///   opt-in. Unregistering with <c>nil</c> does not turn it off: it means "permission was lost", not
+    ///   "stop checking".
+    ///   Warning: registering clears the cache; the next output asks anew.
     /// </remarks>
     class procedure RegisterAuthority(const AAuthority: IPrintAuthority);
 
-    /// <summary>이번 프로세스에서 인쇄 권한을 얻었는가(한 번 묻고 기억한다).</summary>
-    /// <param name="ATitle">문서 제목 — 구현체에 그대로 넘긴다.</param>
-    /// <returns>허용이면 <c>True</c>. 구현체가 없으면 언제나 <c>False</c>.</returns>
+    /// <summary>Whether print permission was obtained in this process (asked once and remembered).</summary>
+    /// <param name="ATitle">Document title, passed to the implementation as is.</param>
+    /// <returns><c>True</c> if allowed. Always <c>False</c> if there is no implementation.</returns>
     /// <remarks>
-    ///   주의: 구현체가 예외를 던지면 <b>거부</b>로 본다 — 권한 서버가 죽었을 때 조용히
-    ///   통과시키면 그것이 곧 우회 수단이 된다.
+    ///   Warning: if the implementation raises an exception it counts as denial; letting it through
+    ///   silently when the permission server is down would become a way around it.
     /// </remarks>
     class function  IsPrintAuthorized(const ATitle: string): Boolean;
 
-    /// <summary>기억해 둔 권한 판정을 지웁니다 — 다음 출력에서 다시 묻습니다.</summary>
-    /// <remarks>로그인·라이선스 갱신처럼 판정이 달라질 만한 일이 생기면 부른다.</remarks>
+    /// <summary>Clears the remembered permission decision; the next output asks again.</summary>
+    /// <remarks>Call it when something that could change the decision happens, such as login or license
+    /// renewal.</remarks>
     class procedure ResetAuthorization;
 
     /// <summary>
-    ///   기관·프로그램이 <b>강제하는</b> 도장 문구('대외비'·기관명 따위). 프로세스 전체에
-    ///   적용되며, 인쇄·미리보기·내보내기 어느 경로에서도 빠지지 않는다.
+    ///   Stamp text forced by the organization or program ('Confidential', organization name and the like).
+    ///   Applies to the whole process and is not dropped on any path: printing, preview or export.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>잡 설정이 아니라 여기 둔다.</b> 옵션으로 두면 부르는 쪽이 매번 채워야 하고,
-    ///   진입점 하나만 빠뜨려도 그 길로는 도장 없이 나간다 — 실제로 같은 모양의 결함이
-    ///   둘 있었다(노드 크기가 지면 경로에만 없었고, 프린터 확인이 미리보기에만 없었다).
-    ///   주의: <b><see cref="TPrintOptions.Watermark"/> 를 이긴다.</b> 한 지면에 도장을 둘
-    ///   겹치면 둘 다 못 읽는다. 사용자가 고른 '초안' 이 밀려나면 그 사실을 로그로 남긴다.
-    ///   주의: <b>내보내기도 이것을 물어야 한다</b> — 인쇄만 막고 PNG 내보내기가 뚫려 있으면
-    ///   정책으로서 뜻이 없다. 자기 경로로 굽는 쪽은
-    ///   <see cref="EffectiveWatermark"/> 로 지금 찍어야 할 도장을 받는다.
-    ///   주의: 같은 프로세스 안의 코드는 이 값을 지울 수 있다 — 컴포넌트가 보장하는 것은
-    ///   "기본 경로가 옳게 동작한다" 까지다. 진짜 강제는 이 값을 <b>어디서 읽어 세우는가</b>
-    ///   (레지스트리·서명된 정책 파일)의 문제다.
+    ///   Warning: it is kept here, not in the job settings. As an option the caller would have to fill it
+    ///   every time, and missing a single entry point would let output go out unstamped that way; two defects of
+    ///   that shape actually existed (node size was missing only on the page path, and the printer check only in
+    ///   the preview).
+    ///   Warning: it beats <see cref="TPrintOptions.Watermark"/>. Two stamps on one page make both
+    ///   unreadable. If the user's 'Draft' is pushed out, that is written to the log.
+    ///   Warning: export must ask for this too; blocking only printing while PNG export is open is
+    ///   meaningless as a policy. A side that renders by its own path gets the stamp to print now from
+    ///   <see cref="EffectiveWatermark"/>.
+    ///   Warning: code in the same process can erase this value; what the component guarantees is only that "the
+    ///   default path works correctly". Real enforcement is a matter of where this value is read from to set
+    ///   it (registry, signed policy file).
     /// </remarks>
     class property PolicyWatermark: TPrintWatermark read GetPolicyWatermark
       write SetPolicyWatermark;
 
-    /// <summary>인쇄 권한을 검사해, 얻지 못한 출력에 「미인증 출력」을 찍을지. 기본 <c>False</c>.</summary>
+    /// <summary>Whether to check print permission and stamp "Unauthorized output" on output that did not get it.
+/// Default <c>False</c>.</summary>
     /// <remarks>
-    ///   주의: <b>옵트인이다.</b> 켜지 않으면 권한을 묻지 않고 도장도 찍지 않는다.
-    ///   <see cref="RegisterAuthority"/> 에 구현체를 넘기면 저절로 켜진다. 구현체 없이 켜면
-    ///   모든 출력이 미인증이다 — 「권한 서버를 쓰는 제품인데 아직 연결 전」을 표시할 때 쓴다.
+    ///   Warning: opt-in. If not turned on, permission is not asked and no stamp is printed.
+    ///   Passing an implementation to <see cref="RegisterAuthority"/> turns it on by itself. Turned on without an
+    ///   implementation, all output is unauthorized; use that to mark "a product that uses a permission server but
+    ///   is not connected yet".
     /// </remarks>
     class property RequireAuthorization: Boolean read FRequireAuthorization write FRequireAuthorization;
 
-    /// <summary>이 잡에 실제로 찍힐 도장을 돌려준다(정책이 있으면 정책).</summary>
-    /// <param name="AOptions">잡 설정.</param>
-    /// <returns>찍을 도장. 찍을 것이 없으면 <c>IsEmpty</c> 가 True 인 값.</returns>
+    /// <summary>Returns the stamp that will actually be printed for this job (the policy one if there is a
+/// policy).</summary>
+    /// <param name="AOptions">Job settings.</param>
+    /// <returns>The stamp to print. If there is none, a value whose <c>IsEmpty</c> is True.</returns>
     /// <remarks>
-    ///   주의: 자기 경로로 굽는 내보내기가 부른다 — 인쇄 파이프라인은 이미 이 규칙을 따른다.
+    ///   Warning: called by an export that renders by its own path; the print pipeline already follows this rule.
     /// </remarks>
     class function EffectiveWatermark(const AOptions: TPrintOptions): TPrintWatermark; static;
 
     /// <summary>
-    ///   벡터 인쇄 백엔드를 등록합니다. 등록되면 <see cref="Print"/> 가 이것을 먼저 시도합니다.
+    ///   Registers the vector print backend. When registered, <see cref="Print"/> tries it first.
     /// </summary>
-    /// <param name="ABackend">백엔드 함수. nil 이면 등록을 해제합니다.</param>
+    /// <param name="ABackend">The backend function. nil unregisters.</param>
     /// <remarks>
-    ///   주의: <c>Vcl.Printers</c> 가 자기 <c>initialization</c> 에서 등록한다 — 이 유닛이
-    ///   <c>Vcl.Printers</c> 를 <c>uses</c> 하면 순환이 되므로 방향을 뒤집은 것이다.
-    ///   등록하지 않으면 래스터 경로만 쓴다.
+    ///   Warning: <c>Vcl.Printers</c> registers it in its own <c>initialization</c>: this unit using
+    ///   <c>Vcl.Printers</c> would be circular, so the direction is reversed.
+    ///   Without registration only the raster path is used.
     /// </remarks>
     class procedure RegisterVectorBackend(ABackend: TPrintBackend);
 
     /// <summary>
-    ///   현재 기본 프린터의 지면으로 <see cref="TPrintPageInfo"/> 를 만든다.
+    ///   Makes a <see cref="TPrintPageInfo"/> from the page of the current default printer.
     /// </summary>
-    /// <param name="AOptions">여백·제목.</param>
-    /// <returns>페이지 정보(<c>PageIndex</c>=1, <c>PageCount</c>=0).</returns>
-    /// <remarks>프린터가 없으면 A4 300dpi 를 가정한다 — 미리보기만 보려는 경우를 막지 않는다.</remarks>
+    /// <param name="AOptions">Margins and title.</param>
+    /// <returns>Page information (<c>PageIndex</c>=1, <c>PageCount</c>=0).</returns>
+    /// <remarks>Without a printer, A4 at 300 dpi is assumed, so that just previewing is not blocked.</remarks>
     class function  PageInfoFromPrinter(const AOptions: TPrintOptions): TPrintPageInfo;
 
-    /// <summary>주어진 <b>장치 컨텍스트</b>의 지면으로 인쇄 정보를 만듭니다.</summary>
-    /// <param name="ADC">프린터 DC. 0 이면 가정 지면(A4 상당)을 씁니다.</param>
-    /// <param name="AOptions">여백·제목·워터마크 설정.</param>
-    /// <returns>그리는 쪽에 넘길 지면 정보.</returns>
+    /// <summary>Makes print information from the page of the given device context.</summary>
+    /// <param name="ADC">Printer DC. If 0, an assumed page (equivalent to A4) is used.</param>
+    /// <param name="AOptions">Margins, title and watermark settings.</param>
+    /// <returns>Page information to hand to the drawing side.</returns>
     /// <remarks>
-    ///   주의: <see cref="PageInfoFromPrinter"/> 는 <b>현재 선택된</b> 프린터를 읽는다.
-    ///   PDF 로 굽는 것처럼 자기 DC 를 직접 만들어 쓰는 경로는 그 DC 의 해상도·크기를
-    ///   따라야 하므로 이쪽을 쓴다.
+    ///   Warning: <see cref="PageInfoFromPrinter"/> reads the currently selected printer. A path that makes
+    ///   its own DC, such as rendering to PDF, must follow that DC's resolution and size, so it uses this one.
     /// </remarks>
     class function  PageInfoFromDC(ADC: HDC; const AOptions: TPrintOptions): TPrintPageInfo;
 
-    /// <summary><b>알고 있는 용지 크기(mm)</b>로 지면 정보를 만듭니다.</summary>
-    /// <param name="AWidthMM">용지 너비(mm). 0 이하면 A4.</param>
-    /// <param name="AHeightMM">용지 높이(mm). 0 이하면 A4.</param>
-    /// <param name="AOptions">여백·제목·워터마크 설정.</param>
-    /// <param name="APPI">환산에 쓸 해상도. 0(기본)이면 기본 인쇄 해상도를 씁니다.</param>
-    /// <returns>그리는 쪽에 넘길 지면 정보.</returns>
+    /// <summary>Makes page information from a known paper size (mm).</summary>
+    /// <param name="AWidthMM">Paper width (mm). A4 if 0 or less.</param>
+    /// <param name="AHeightMM">Paper height (mm). A4 if 0 or less.</param>
+    /// <param name="AOptions">Margins, title and watermark settings.</param>
+    /// <param name="APPI">Resolution used for conversion. If 0 (default), the default print resolution.</param>
+    /// <returns>Page information to hand to the drawing side.</returns>
     /// <remarks>
-    ///   주의: PDF·이미지처럼 <b>지면을 우리가 짓는</b> 경로용이다. 프린터로 보낼 때는
-    ///   종이를 프린터가 정하므로 <see cref="PageInfoFromPrinter"/> 를 쓴다.
-    ///   주의: 크기가 0 이하이면 A4 로 되돌린다 — 잘못된 값으로 0×0 지면을 만드는 것보다 낫다.
+    ///   Warning: for paths where we build the page, such as PDF and images. When sending to a printer the
+    ///   printer decides the paper, so use <see cref="PageInfoFromPrinter"/>.
+    ///   Warning: a size of 0 or less falls back to A4, which is better than making a 0x0 page from bad values.
     /// </remarks>
     class function  PageInfoFromPaperMM(AWidthMM, AHeightMM: Single;
       const AOptions: TPrintOptions; APPI: Integer = 0): TPrintPageInfo;
 
-    /// <summary>장치 픽셀·해상도로 지면 정보를 직접 만듭니다.</summary>
-    /// <param name="APxW">지면 너비(장치 픽셀).</param>
-    /// <param name="APxH">지면 높이(장치 픽셀).</param>
-    /// <param name="APPI">그 픽셀의 해상도(dpi).</param>
-    /// <param name="AOptions">여백·제목·워터마크 설정.</param>
-    /// <returns>그리는 쪽에 넘길 지면 정보.</returns>
-    /// <remarks>주의: 크기·해상도가 0 이하이면 A4 기본값으로 되돌린다.</remarks>
+    /// <summary>Makes page information directly from device pixels and resolution.</summary>
+    /// <param name="APxW">Page width (device pixels).</param>
+    /// <param name="APxH">Page height (device pixels).</param>
+    /// <param name="APPI">Resolution (dpi) of those pixels.</param>
+    /// <param name="AOptions">Margins, title and watermark settings.</param>
+    /// <returns>Page information to hand to the drawing side.</returns>
+    /// <remarks>Warning: if size or resolution is 0 or less, it falls back to the A4 defaults.</remarks>
     class function  PageInfoFromPixels(APxW, APxH, APPI: Integer;
       const AOptions: TPrintOptions): TPrintPageInfo;
 
-    /// <summary>문서에 맞는 지면 정보를 만듭니다 — <b>문서가 제 용지를 알면 그것을 씁니다</b>.</summary>
-    /// <param name="ADoc">그릴 문서.</param>
-    /// <param name="AOptions">여백·제목·워터마크 설정.</param>
-    /// <returns>지면 정보. 문서가 용지를 모르면 A4.</returns>
+    /// <summary>Makes page information that fits the document: if the document knows its own paper, it is
+/// used.</summary>
+    /// <param name="ADoc">The document to draw.</param>
+    /// <param name="AOptions">Margins, title and watermark settings.</param>
+    /// <returns>Page information. A4 if the document does not know its paper.</returns>
     /// <remarks>
-    ///   주의: <b>지면을 우리가 짓는 경로는 전부 이것을 부른다</b>(지금은 PDF 내보내기).
-    ///   진입점마다 각자 지면을 지으면 <b>같은 문서가 길에 따라 다른 크기로</b> 나온다.
-    ///   주의: 문서는 <see cref="IPrintPaper"/> 를 함께 구현해 용지를 알린다. 구현하지
-    ///   않으면 A4 다.
+    ///   Warning: every path where we build the page calls this (currently PDF export). If each entry point
+    ///   built its own page, the same document would come out at different sizes depending on the route.
+    ///   Warning: a document announces its paper by also implementing <see cref="IPrintPaper"/>. Without it, A4.
     /// </remarks>
     class function  PageInfoForDoc(const ADoc: IPrintable;
       const AOptions: TPrintOptions): TPrintPageInfo;
 
-    /// <summary>한 쪽의 지면. 문서가 <see cref="IPrintPagePaper"/> 를 구현하면 그 쪽의 용지를 따른다.</summary>
-    /// <remarks>미리보기는 프린터의 종이를 그 쪽의 방향으로 돌리고, 내보내기는 그 쪽의 크기를 그대로 쓴다.</remarks>
+    /// <summary>The page of one page number. If the document implements <see cref="IPrintPagePaper"/>, that page's
+/// paper is followed.</summary>
+    /// <remarks>Preview turns the printer's paper to that page's orientation; export uses that page's size as
+    /// is.</remarks>
     class function  PageInfoForPage(const ADoc: IPrintable; const APage: TPrintPageInfo; APageNo: Integer):
       TPrintPageInfo; static;
-    /// <summary>문서가 <see cref="IPrintPaper"/> 로 제 용지를 알리면 그 크기(mm).</summary>
+    /// <summary>The size (mm) if the document announces its own paper through <see cref="IPrintPaper"/>.</summary>
     class function  DocPaper(const ADoc: IPrintable; out AWidthMM, AHeightMM: Single): Boolean;
 
     /// <summary>
-    ///   인쇄할 지면 — 현재 프린터의 종이를 문서가 원하는 방향으로 둔 것이다. 프린터의 방향 설정은 그대로 남는다.
+    ///   The page to print on: the current printer's paper laid in the orientation the document wants. The
+    ///   printer's orientation setting stays as it is.
     /// </summary>
-    /// <remarks>프린터가 없으면 문서의 용지, 그것도 모르면 A4.</remarks>
+    /// <remarks>Without a printer, the document's paper, and A4 if that is unknown too.</remarks>
     class function  PageInfoForPrint(const ADoc: IPrintable;
       const AOptions: TPrintOptions): TPrintPageInfo;
 
     /// <summary>
-    ///   한 페이지를 D2D 오프스크린에 그려 GDI DC 로 blit 한다(인쇄·미리보기 공용).
+    ///   Draws one page on a D2D offscreen and blits it to a GDI DC (shared by printing and preview).
     /// </summary>
-    /// <param name="ADoc">그릴 문서.</param>
-    /// <param name="APage">페이지 정보.</param>
-    /// <param name="ADC">대상 GDI DC(프린터 DC 또는 화면/비트맵 DC).</param>
-    /// <returns>그려서 blit 했으면 True.</returns>
+    /// <param name="ADoc">The document to draw.</param>
+    /// <param name="APage">Page information.</param>
+    /// <param name="ADC">Target GDI DC (printer DC or screen/bitmap DC).</param>
+    /// <returns>True if drawn and blitted.</returns>
     class function  RenderPageToDC(const ADoc: IPrintable; const APage: TPrintPageInfo;
       ADC: HDC): Boolean; overload;
 
     /// <summary>
-    ///   한 페이지를 <b>지정한 해상도</b>로 그려 GDI DC 로 blit 한다.
+    ///   Draws one page at the given resolution and blits it to a GDI DC.
     /// </summary>
-    /// <param name="ADoc">그릴 문서.</param>
-    /// <param name="APage">페이지 정보.</param>
-    /// <param name="ADC">대상 GDI DC.</param>
-    /// <param name="ARenderPPI">렌더 해상도(DPI). <c>APage.PPI</c> 와 달라도 된다.</param>
-    /// <returns>그려서 blit 했으면 True.</returns>
+    /// <param name="ADoc">The document to draw.</param>
+    /// <param name="APage">Page information.</param>
+    /// <param name="ADC">Target GDI DC.</param>
+    /// <param name="ARenderPPI">Render resolution (DPI). May differ from <c>APage.PPI</c>.</param>
+    /// <returns>True if drawn and blitted.</returns>
     /// <remarks>
-    ///   주의: <b>배치는 해상도에 좌우되지 않는다</b> — 페이지네이션과 그리기는 전부
-    ///   <c>PageRect</c>/<c>ContentRect</c> 의 96DPI 논리 단위로 하고, 해상도는 캔버스
-    ///   확대에만 쓰인다. 그래서 미리보기를 <b>화면 해상도</b>로 그려도 종이와 배치가 같다.
+    ///   Warning: layout does not depend on resolution: pagination and drawing are all done in the 96 DPI
+    ///   logical units of <c>PageRect</c>/<c>ContentRect</c>, and resolution is used only for scaling the canvas.
+    ///   So a preview drawn at screen resolution has the same layout as the paper.
     ///
-    ///   미리보기가 이것을 쓰는 이유: 프린터 해상도(600dpi)로 구워 화면 크기로 줄이면
-    ///   6:1 축소가 되는데, D2D 의 비트맵 보간은 <c>LINEAR</c>(2×2 탭)라 가는 획이
-    ///   샘플링에서 빠져 <b>글자가 거칠어진다</b>. 화면 크기로 그리면 DirectWrite 가
-    ///   그 크기에서 안티에일리어싱하므로 화면 렌더와 같은 선명도가 나온다.
+    ///   Why the preview uses this: rendering at printer resolution (600 dpi) and shrinking to screen size is a
+    ///   6:1 reduction, and D2D's bitmap interpolation is <c>LINEAR</c> (2x2 taps), so thin strokes drop out of
+    ///   sampling and text becomes rough. Drawing at screen size lets DirectWrite anti-alias at that size,
+    ///   giving the same sharpness as screen rendering.
     /// </remarks>
     class function  RenderPageToDC(const ADoc: IPrintable; const APage: TPrintPageInfo;
       ADC: HDC; ARenderPPI: Single): Boolean; overload;
     /// <summary>
-    ///   실제로 낼 쪽 번호의 차례 — 범위·매수·한 부씩을 반영한다. 두 인쇄 경로(래스터·벡터)가 같이 쓴다.
+    ///   The order of page numbers actually output, reflecting range, copies and collation. Used by both print
+    ///   paths (raster and vector).
     /// </summary>
-    /// <param name="ACount">문서의 쪽 수.</param>
-    /// <param name="AOptions">범위·매수·한 부씩.</param>
-    /// <returns>1 부터 센 쪽 번호의 차례.</returns>
+    /// <param name="ACount">Page count of the document.</param>
+    /// <param name="AOptions">Range, copies, collation.</param>
+    /// <returns>Order of page numbers counted from 1.</returns>
     /// <summary>
-    ///   프린터의 물리 용지 정보로 지면을 고친다 — 용지 크기(mm)를 싣고, 여백을 종이 가장자리부터 다시 잡는다.
+    ///   Corrects the page with the printer's physical paper information: carries the paper size (mm) and sets the
+    ///   margins again from the paper edge.
     /// </summary>
-    /// <param name="AInfo">인쇄 가능 영역으로 만든 지면.</param>
-    /// <param name="APhysW">종이 폭(장치 px, PHYSICALWIDTH). 0 이면 고치지 않는다.</param>
-    /// <param name="APhysH">종이 높이(PHYSICALHEIGHT).</param>
-    /// <param name="AOffX">인쇄 가능 영역의 왼쪽 오프셋(PHYSICALOFFSETX).</param>
-    /// <param name="AOffY">위쪽 오프셋(PHYSICALOFFSETY).</param>
-    /// <param name="APPIX">가로 해상도(LOGPIXELSX).</param>
-    /// <param name="APPIY">세로 해상도(LOGPIXELSY).</param>
-    /// <param name="AMarginMM">종이 가장자리부터의 여백(mm).</param>
+    /// <param name="AInfo">Page made from the printable area.</param>
+    /// <param name="APhysW">Paper width (device px, PHYSICALWIDTH). Not corrected if 0.</param>
+    /// <param name="APhysH">Paper height (PHYSICALHEIGHT).</param>
+    /// <param name="AOffX">Left offset of the printable area (PHYSICALOFFSETX).</param>
+    /// <param name="AOffY">Top offset (PHYSICALOFFSETY).</param>
+    /// <param name="APPIX">Horizontal resolution (LOGPIXELSX).</param>
+    /// <param name="APPIY">Vertical resolution (LOGPIXELSY).</param>
+    /// <param name="AMarginMM">Margin from the paper edge (mm).</param>
     class procedure ApplyPhysicalPaper(var AInfo: TPrintPageInfo; APhysW, APhysH, AOffX, AOffY,
       APPIX, APPIY: Integer; AMarginMM: Single); static;
     class function  PageSequence(ACount: Integer; const AOptions: TPrintOptions): TArray<Integer>; static;
 
-    /// <summary>문서를 기본 프린터로 인쇄한다.</summary>
-    /// <param name="ADoc">인쇄할 문서.</param>
-    /// <param name="AOptions">여백·제목.</param>
-    /// <returns>인쇄한 페이지 수. 0 이면 인쇄할 것이 없었다.</returns>
-    /// <exception cref="Exception">인쇄 실패는 삼키지 않고 호출자에게 전파한다.</exception>
+    /// <summary>Prints the document on the default printer.</summary>
+    /// <param name="ADoc">The document to print.</param>
+    /// <param name="AOptions">Margins and title.</param>
+    /// <returns>Number of pages printed. 0 means there was nothing to print.</returns>
+    /// <exception cref="Exception">Print failures are not swallowed; they propagate to the caller.</exception>
     /// <remarks>
-    ///   벡터 백엔드(<see cref="RegisterVectorBackend"/>)가 등록돼 있으면 먼저 시도하고,
-    ///   그것이 <b>한 장도 못 냈을 때만</b> 래스터 경로로 내려온다.
+    ///   If a vector backend (<see cref="RegisterVectorBackend"/>) is registered it is tried first, and it falls
+    ///   back to the raster path only when that could not output a single page.
     /// </remarks>
     class function  Print(const ADoc: IPrintable; const AOptions: TPrintOptions): Integer;
 
-    /// <summary>래스터 경로로만 인쇄한다(벡터 백엔드를 건너뛴다).</summary>
-    /// <param name="ADoc">인쇄할 문서.</param>
-    /// <param name="AOptions">여백·제목.</param>
-    /// <returns>인쇄한 페이지 수.</returns>
-    /// <remarks>두 경로의 출력을 비교할 때 쓴다.</remarks>
+    /// <summary>Prints by the raster path only (skips the vector backend).</summary>
+    /// <param name="ADoc">The document to print.</param>
+    /// <param name="AOptions">Margins and title.</param>
+    /// <returns>Number of pages printed.</returns>
+    /// <remarks>Used to compare the output of the two paths.</remarks>
     class function  PrintRaster(const ADoc: IPrintable; const AOptions: TPrintOptions): Integer;
   end;
 
@@ -643,17 +662,18 @@ resourcestring
 
 type
   /// <summary>
-  ///   프린터 이름으로 XPS 패키지 타깃을 만드는 팩토리. 최하 지원(Windows 10)에 언제나 있다.
+  ///   Factory that makes an XPS package target from a printer name. Always present on the minimum supported
+  ///   system (Windows 10).
   /// </summary>
-  /// <remarks>Windows SDK <c>DocumentTarget.h</c> 의 선언을 그대로 옮긴 것이다.</remarks>
+  /// <remarks>Copied from the declaration in the Windows SDK <c>DocumentTarget.h</c>.</remarks>
   IPrintDocumentPackageTargetFactory = interface(IUnknown)
   ['{d2959bf7-b31b-4a3d-9600-712eb1335ba4}']
-    /// <summary>인쇄 잡 하나에 대한 패키지 타깃을 만든다.</summary>
-    /// <param name="printerName">프린터 이름.</param>
-    /// <param name="jobName">스풀러에 표시될 잡 이름.</param>
-    /// <param name="jobOutputStream">파일로 뽑을 때의 출력 스트림. 프린터로 보낼 땐 nil.</param>
-    /// <param name="jobPrintTicketStream">인쇄 티켓. 기본 설정을 쓰려면 nil.</param>
-    /// <param name="docPackageTarget">만들어진 타깃.</param>
+    /// <summary>Creates a package target for one print job.</summary>
+    /// <param name="printerName">Printer name.</param>
+    /// <param name="jobName">Job name shown in the spooler.</param>
+    /// <param name="jobOutputStream">Output stream when writing to a file. nil when sending to a printer.</param>
+    /// <param name="jobPrintTicketStream">Print ticket. nil to use the default settings.</param>
+    /// <param name="docPackageTarget">The created target.</param>
     function CreateDocumentPackageTargetForPrintJob(printerName: PWideChar;
       jobName: PWideChar; const jobOutputStream: IStream;
       const jobPrintTicketStream: IStream;
@@ -661,65 +681,68 @@ type
   end;
 
   /// <summary>
-  ///   <c>ID2D1Factory</c> 의 D2D 1.1 확장 — <c>ID2D1Device</c> 생성만 필요해 첫 메서드까지만
-  ///   선언한다.
+  ///   D2D 1.1 extension of <c>ID2D1Factory</c>; only <c>ID2D1Device</c> creation is needed, so it is declared
+  ///   only up to the first method.
   /// </summary>
   /// <remarks>
-  ///   주의: 뒤 메서드를 생략해도 안전한 이유는 <c>CreateDevice</c> 가 vtable 의 <b>첫 확장 슬롯</b>
-  ///   이기 때문이다. 뒤에 오는 메서드를 부르려면 그 앞의 것을 모두 선언해야 한다.
+  ///   Warning: omitting the later methods is safe because <c>CreateDevice</c> is the first extension slot
+  ///   of the vtable. To call a later method, all the ones before it must be declared.
   /// </remarks>
   ID2D1Factory1 = interface(ID2D1Factory)
   ['{bb12d362-daee-4b9a-aa1d-14ba401cfa1f}']
-    /// <summary>DXGI 디바이스로부터 D2D 디바이스를 만든다.</summary>
+    /// <summary>Creates a D2D device from a DXGI device.</summary>
     function CreateDevice(const dxgiDevice: IUnknown;
       out d2dDevice: ID2D1Device): HResult; stdcall;
   end;
 
   /// <summary>
-  ///   <c>ID2D1PrintControl</c> 기반 인쇄 실행기.
+  ///   Print runner based on <c>ID2D1PrintControl</c>.
   /// </summary>
   TD2DPrinter = class
   public
     /// <summary>
-    ///   이 환경에서 벡터 D2D 인쇄를 쓸 수 있는지 확인합니다.
+    ///   Checks whether vector D2D printing can be used in this environment.
     /// </summary>
-    /// <returns>D3D11 디바이스·D2D 1.1 팩토리·패키지 타깃 팩토리가 모두 준비되면 True.</returns>
+    /// <returns>True if the D3D11 device, D2D 1.1 factory and package target factory are all ready.</returns>
     /// <remarks>
-    ///   결과를 캐시하지 않는다 — 초기화 실패는 드라이버 상태에 따라 달라질 수 있고,
-    ///   확인 비용(디바이스 1회 생성)이 인쇄 자체에 비하면 무시할 만하다.
+    ///   The result is not cached: initialization failure can vary with the driver state, and the cost of checking
+    ///   (one device creation) is negligible next to printing itself.
     /// </remarks>
     class function IsAvailable: Boolean;
 
     /// <summary>
-    ///   문서를 벡터 D2D 경로로 인쇄합니다.
+    ///   Prints the document by the vector D2D path.
     /// </summary>
-    /// <param name="ADoc">인쇄할 문서.</param>
-    /// <param name="AOptions">여백·제목.</param>
-    /// <param name="APrinterName">프린터 이름. 빈 문자열이면 현재 기본 프린터.</param>
-    /// <returns>인쇄한 페이지 수. 0 이면 인쇄하지 않았다(이 경로를 쓸 수 없거나 내용이 없음).</returns>
-    /// <exception cref="Exception">인쇄 중 실패는 삼키지 않고 호출자에게 전파합니다.</exception>
+    /// <param name="ADoc">The document to print.</param>
+    /// <param name="AOptions">Margins and title.</param>
+    /// <param name="APrinterName">Printer name. Empty string means the current default printer.</param>
+    /// <returns>Number of pages printed. 0 means nothing was printed (this path is unusable or there is no
+    /// content).</returns>
+    /// <exception cref="Exception">Failures during printing are not swallowed; they propagate to the
+    /// caller.</exception>
     class function Print(const ADoc: IPrintable; const AOptions: TPrintOptions;
       const APrinterName: string = ''): Integer;
 
     /// <summary>
-    ///   문서를 <b>XPS 파일</b>로 내보냅니다(프린터 없이도 결과를 확인할 수 있습니다).
+    ///   Exports the document to an XPS file (the result can be checked without a printer).
     /// </summary>
-    /// <param name="ADoc">인쇄할 문서.</param>
-    /// <param name="AOptions">여백·제목.</param>
-    /// <param name="AFileName">저장할 .xps 경로.</param>
-    /// <returns>기록한 페이지 수.</returns>
+    /// <param name="ADoc">The document to print.</param>
+    /// <param name="AOptions">Margins and title.</param>
+    /// <param name="AFileName">The .xps path to save to.</param>
+    /// <returns>Number of pages written.</returns>
     class function ExportToXps(const ADoc: IPrintable; const AOptions: TPrintOptions;
       const AFileName: string): Integer;
   end;
 
   /// <summary>
-  ///   쪽을 <b>그리기 명령의 목록</b>(<c>ID2D1CommandList</c>)으로 받아 낸다 — 화면·종이와 <b>같은 캔버스</b>
-  ///   (<c>TD2DCanvas</c>)로 그리므로 글자 폭·줄바꿈·쪽 나눔이 그대로다.
+  ///   Takes pages as lists of drawing commands (<c>ID2D1CommandList</c>): they are drawn with the same
+  ///   canvas (<c>TD2DCanvas</c>) as screen and paper, so glyph widths, line breaks and page breaks stay.
   /// </summary>
   /// <remarks>
-  ///   주의: 벡터 인쇄(<see cref="TD2DPrinter"/>)가 쓰는 것과 같은 길이다. 받은 목록은 <c>Stream</c> 으로 다시
-  ///   흘려 다른 형식(PDF: <c>Vcl.PrintPdf</c>)으로 옮긴다.
-  ///   주의: D3D11 장치가 없으면(<see cref="IsReady"/> = False) 쓸 수 없다 — 부르는 쪽이 그림 방식으로 내려간다.
+  ///   Warning: the same route vector printing (<see cref="TD2DPrinter"/>) uses. The list received is replayed
+  ///   through <c>Stream</c> to move it to another format (PDF: <c>Vcl.PrintPdf</c>).
+  ///   Warning: unusable without a D3D11 device (<see cref="IsReady"/> = False); the caller falls back to the
+  ///   picture method.
   /// </remarks>
   TD2DPageRecorder = class
   private
@@ -729,17 +752,19 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>장치와 컨텍스트가 준비됐는지.</summary>
+    /// <summary>Whether the device and context are ready.</summary>
     function IsReady: Boolean;
 
-    /// <summary>한 쪽을 그려 닫힌 명령 목록으로 돌려준다. 도장(워터마크)까지 얹는다.</summary>
-    /// <param name="ADoc">그릴 문서. <c>PreparePrint</c> 는 부르는 쪽이 이미 했어야 한다.</param>
-    /// <param name="APage">쪽 정보(<c>PageIndex</c> 포함). 좌표는 96DPI 논리 단위.</param>
-    /// <returns>명령 목록. 그리지 못했으면 <c>nil</c>.</returns>
-    /// <remarks>주의: 바탕을 칠하지 않는다 — 종이 색은 받는 쪽이 정한다.</remarks>
+    /// <summary>Draws one page and returns it as a closed command list, including the stamp (watermark).</summary>
+    /// <param name="ADoc">The document to draw. The caller must already have called <c>PreparePrint</c>.</param>
+    /// <param name="APage">Page information (including <c>PageIndex</c>). Coordinates are 96 DPI logical
+    /// units.</param>
+    /// <returns>The command list. <c>nil</c> if it could not be drawn.</returns>
+    /// <remarks>Warning: the background is not painted; the receiver decides the paper color.</remarks>
     function RecordPage(const ADoc: IPrintable; const APage: TPrintPageInfo): ID2D1CommandList;
 
-    /// <summary>명령을 받은 컨텍스트. 목록 속 붓·그림은 이 컨텍스트의 장치에 매여 있다.</summary>
+    /// <summary>The context that received the commands. Brushes and pictures in the list are bound to this
+/// context's device.</summary>
     property Context: ID2D1DeviceContext read FContext;
   end;
 

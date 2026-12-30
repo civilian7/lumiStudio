@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   폴더 감시 컴포넌트. 폴더 아래에서 파일이 생기고, 바뀌고, 지워지고, 이름이 바뀐 것을 알립니다.
+///   Folder monitoring component. Reports files created, changed, deleted and renamed under a folder.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -10,15 +10,17 @@
 ///   FolderMonitor1.Active := True;
 ///   </code>
 ///
-///   <para><b>모아서 알린다.</b> 파일 하나를 저장해도 Windows 는 변경을 여러 번 알린다. <c>DelayMs</c> 동안 더 바뀌지 않으면
-///   한 번 알린다. 그 사이에 생겼다가 지워진 파일은 알리지 않고, 임시 파일에 쓰고 이름을 바꿔 저장한 것은 그 파일의 변경
-///   하나로 알린다. 계속 쓰는 파일은 약 2초마다 알린다.</para>
-///   <para><b>놓친 것은 숨기지 않는다.</b> 변경이 너무 많아 Windows 가 일부를 버리면 <c>OnOverflow</c> 가 온다. 무엇이
-///   바뀌었는지 알 수 없으므로 폴더를 다시 훑는다.</para>
-///   <para><b>폴더가 사라지면</b>(지워지거나, 이름이 바뀌거나, 네트워크 드라이브가 끊기면) <c>OnError</c> 로 알리고
-///   <c>RetryMs</c> 마다 다시 열어 본다. 다시 열리면 <c>OnRestored</c> 가 온다. 그동안의 변경은 알 수 없으므로 이때도 다시
-///   훑는다.</para>
-///   <para>주의: 변경을 알렸다고 파일을 다 쓴 것은 아니다. 쓰는 쪽이 파일을 열어 두고 있으면 아직 읽지 못할 수 있다.</para>
+///   <para>Reports in batches. Saving one file makes Windows report changes several times. It reports once after
+///   no further change for <c>DelayMs</c>. A file created and deleted in between is not reported, and saving by
+///   writing a temporary file and renaming it is reported as a single change of that file. A file being written
+///   continuously is reported about every 2 seconds.</para>
+///   <para>Missed changes are not hidden. If there are so many changes that Windows drops some,
+///   <c>OnOverflow</c> arrives. What changed is unknown, so rescan the folder.</para>
+///   <para>If the folder disappears (deleted, renamed, or a network drive disconnected), <c>OnError</c> reports
+///   it and it tries to reopen every <c>RetryMs</c>. When it reopens, <c>OnRestored</c> arrives. Changes in between
+///   are unknown, so rescan then too.</para>
+///   <para>Warning: a reported change does not mean the file is fully written. If the writer still has the file open, it
+///   may not be readable yet.</para>
 /// </remarks>
 unit System.FolderMonitor;
 
@@ -32,31 +34,32 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>폴더를 감시하지 못했을 때의 예외. <c>ErrorCode</c> 는 Windows 오류 코드.</summary>
+  /// <summary>Exception when a folder cannot be monitored. <c>ErrorCode</c> is the Windows error code.</summary>
   EFolderMonitor = class(EOSError);
 
-  /// <summary>바뀐 일의 종류.</summary>
+  /// <summary>Kind of change.</summary>
   TFolderChangeKind = (fcCreated, fcModified, fcDeleted, fcRenamed);
 
-  /// <summary>바뀐 것 하나.</summary>
+  /// <summary>One change.</summary>
   TFolderChange = record
     Kind: TFolderChangeKind;
-    /// <summary>전체 경로. 이름이 바뀌었으면 새 이름이다.</summary>
+    /// <summary>Full path. The new name if renamed.</summary>
     Path: string;
-    /// <summary>이름이 바뀌었을 때(<c>fcRenamed</c>)의 옛 경로. 그 밖에는 빈 문자열.</summary>
+    /// <summary>Old path when renamed (<c>fcRenamed</c>). Otherwise an empty string.</summary>
     OldPath: string;
   end;
 
-  /// <summary>무엇이 바뀌었을 때 알릴지.</summary>
+  /// <summary>Which changes to report.</summary>
   TFolderWatchItem = (fwFileName, fwFolderName, fwSize, fwLastWrite, fwAttributes, fwCreation, fwSecurity);
   TFolderWatchItems = set of TFolderWatchItem;
 
   TFolderChangeEvent = procedure(Sender: TObject; const AChange: TFolderChange) of object;
 
-  /// <summary>폴더 감시.</summary>
+  /// <summary>Folder monitoring.</summary>
   /// <remarks>
-  ///   감시하는 폴더 자신의 변경은 알리지 않는다. 안에 있는 폴더의 <c>fcModified</c> 도 알리지 않는다 — 그 안의 파일이
-  ///   바뀔 때마다 함께 오는 것이라 뜻이 없다. 다른 폴더로 옮긴 것은 지워짐과 생김으로 온다.
+  ///   Changes to the monitored folder itself are not reported. Nor is <c>fcModified</c> of folders inside it: it comes
+  ///   along with every change of a file inside, so it means nothing. Moving to another folder arrives as deletion and
+  ///   creation.
   /// </remarks>
   TFolderMonitor = class(TSystemMonitor)
   public const
@@ -91,26 +94,26 @@ type
   public
     constructor Create(AOwner: TComponent); override;
   published
-    /// <summary>Windows 가 변경을 담아 두는 버퍼의 크기(바이트, 1024 이상). 네트워크 폴더에서는 64KB 까지만 쓴다.</summary>
+    /// <summary>Size of the buffer where Windows holds changes (bytes, 1024 or more). Network folders use at most 64KB.</summary>
     property BufferSize: Integer read FBufferSize write SetBufferSize default DefaultBufferSize;
-    /// <summary>같은 파일의 잇단 변경을 모으는 시간(ms). 0 이면 모으지 않고 오는 대로 알린다.</summary>
+    /// <summary>Time (ms) to batch consecutive changes of the same file. If 0, reports as they arrive without batching.</summary>
     property DelayMs: Cardinal read FDelayMs write SetDelayMs default DefaultDelayMs;
-    /// <summary>알릴 이름들. <c>*.csv;*.xml</c> 처럼 세미콜론으로 나눈다. 비면 모두. 이름이 바뀐 것은 옛 이름이나 새 이름이 맞으면 알린다.</summary>
+    /// <summary>Names to report, separated by semicolons like <c>*.csv;*.xml</c>. Empty means all. A rename is reported if the old or new name matches.</summary>
     property Filter: string read FFilter write SetFilter;
-    /// <summary>감시할 폴더.</summary>
+    /// <summary>Folder to monitor.</summary>
     property Folder: string read FFolder write SetFolder;
-    /// <summary>사라진 폴더를 다시 열어 보는 간격(ms). 폴더가 그 자리에 있는지도 이 간격으로 확인한다.</summary>
+    /// <summary>Interval (ms) to retry opening a vanished folder. Its presence is also checked at this interval.</summary>
     property RetryMs: Cardinal read FRetryMs write SetRetryMs default DefaultRetryMs;
-    /// <summary>하위 폴더도 감시할지.</summary>
+    /// <summary>Whether to monitor subfolders too.</summary>
     property Subfolders: Boolean read FSubfolders write SetSubfolders default True;
-    /// <summary>무엇이 바뀌었을 때 알릴지.</summary>
+    /// <summary>Which changes to report.</summary>
     property Watch: TFolderWatchItems read FWatch write SetWatch default DefaultWatch;
 
-    /// <summary>파일이나 폴더가 바뀌었을 때.</summary>
+    /// <summary>When a file or folder changed.</summary>
     property OnChange: TFolderChangeEvent read FOnChange write FOnChange;
-    /// <summary>변경이 너무 많아 일부를 놓쳤을 때. 폴더를 다시 훑는다.</summary>
+    /// <summary>When there were too many changes and some were missed. Rescan the folder.</summary>
     property OnOverflow: TNotifyEvent read FOnOverflow write FOnOverflow;
-    /// <summary>사라졌던 폴더를 다시 감시하기 시작했을 때. 폴더를 다시 훑는다.</summary>
+    /// <summary>When monitoring of a vanished folder resumed. Rescan the folder.</summary>
     property OnRestored: TNotifyEvent read FOnRestored write FOnRestored;
   end;
 

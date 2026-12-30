@@ -1,14 +1,17 @@
 ﻿/// <summary>
-///   <c>lumimermaid.dll</c>(merman — 헤드리스 Rust mermaid) 바인딩. mermaid 원문을 브라우저 없이 그림(32bpp PBGRA)으로 굽는다.
+///   Binding of <c>lumimermaid.dll</c> (merman: headless Rust mermaid). Bakes mermaid source into an image (32bpp PBGRA)
+///   without a browser.
 /// </summary>
 /// <remarks>
-///   주의: DLL 은 <b>지연 로드</b>한다 — mermaid 를 안 쓰는 앱이 DLL 이 없다고 죽으면 안 된다. 정적 <c>external</c> 이면
-///   로더가 진입점보다 먼저 DLL 을 찾아 <b>모달 대화상자로 프로세스가 붙잡힌다</b>. <see cref="TMermaid.Available"/>
-///   로 확인한 뒤 쓴다(<see cref="TMermaid.Render"/> 는 스스로 확인한다).
-///   <para>주의: <see cref="TMermaid.Render"/> 는 <b>어느 스레드에서든</b> 불러도 된다 — DLL 에 전역 가변 상태가 없다.
-///   한 장에 수십~수백 ms 가 들므로 UI 스레드에서 부르지 말고 워커에서 부른다.</para>
-///   <para>지원 범위는 merman 0.8.0(mermaid 12.1) — 순서도·시퀀스·클래스·상태·ER·간트·파이·마인드맵·타임라인 등 37종,
-///   배치 엔진 dagre·Cytoscape·ELK. 라이선스 고지는 <c>dll\mermaid\VENDOR.md</c>.</para>
+///   Warning: the DLL is <c>delay loaded</c>: an app that does not use mermaid must not die because the DLL is missing.
+///   With a static <c>external</c> the loader looks for the DLL before the entry point and <c>the process is held by a
+///   modal dialog</c>. Check with <see cref="TMermaid.Available"/> before use (<see cref="TMermaid.Render"/> checks
+///   itself).
+///   <para>Warning: <see cref="TMermaid.Render"/> may be called <c>from any thread</c>: the DLL has no global mutable
+///   state. One drawing takes tens to hundreds of ms, so call it from a worker, not the UI thread.</para>
+///   <para>Supported range is merman 0.8.0 (mermaid 12.1): 37 kinds including flowchart, sequence, class, state, ER,
+///   Gantt, pie, mindmap and timeline, with layout engines dagre, Cytoscape and ELK. License notices are in
+///   <c>dll\mermaid\VENDOR.md</c>.</para>
 /// </remarks>
 unit Vcl.Mermaid;
 
@@ -20,78 +23,84 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>네이티브 엔진 DLL 이름. 64비트 전용.</summary>
+  /// <summary>Native engine DLL name. 64-bit only.</summary>
   MERMAID_DLL = 'lumimermaid.dll';
 
 type
-  /// <summary>굽기 결과.</summary>
+  /// <summary>Baking result.</summary>
   TMermaidStatus = (
-    /// <summary>그렸다 — <c>Pixels</c> 에 그림이 있다.</summary>
+    /// <summary>Drawn: <c>Pixels</c> holds the image.</summary>
     smsOk,
-    /// <summary>원문에 다이어그램이 없다(빈 글·주석뿐).</summary>
+    /// <summary>There is no diagram in the source (empty text or only comments).</summary>
     smsNoDiagram,
-    /// <summary>해석·배치·그리기 실패 — <c>Message</c> 에 까닭(문법 오류 등).</summary>
+    /// <summary>Parse, layout or drawing failed: <c>Message</c> holds the reason (syntax error etc.).</summary>
     smsError,
-    /// <summary>DLL 을 쓸 수 없다 — <c>Message</c> 에 까닭.</summary>
+    /// <summary>The DLL cannot be used: <c>Message</c> holds the reason.</summary>
     smsUnavailable
   );
 
-  /// <summary>굽기 옵션. <see cref="TMermaidOptions.Default"/> 로 시작해 바꾼다.</summary>
+  /// <summary>Baking options. Start from <see cref="TMermaidOptions.Default"/> and change.</summary>
   TMermaidOptions = record
-    /// <summary>mermaid 테마 — <c>default</c>·<c>dark</c>·<c>neutral</c>·<c>forest</c>·<c>base</c>. 원문 안의 설정이 이긴다.</summary>
+    /// <summary>mermaid theme: <c>default</c>, <c>dark</c>, <c>neutral</c>, <c>forest</c>, <c>base</c>. Settings in the
+/// source win.</summary>
     Theme: string;
-    /// <summary>글꼴 가족(CSS 목록). 비우면 mermaid 기본.</summary>
+    /// <summary>Font family (CSS list). Empty means the mermaid default.</summary>
     FontFamily: string;
-    /// <summary>배율 — 화면 DPI / 96 을 넣으면 그 화면의 픽셀로 굽는다.</summary>
+    /// <summary>Scale: put screen DPI / 96 to bake in that screen's pixels.</summary>
     Scale: Single;
-    /// <summary>결과 그림의 최대 폭(px). 넘으면 비율을 지켜 줄인다.</summary>
+    /// <summary>Maximum width of the result image (px). If exceeded, it is shrunk keeping the ratio.</summary>
     MaxWidth: Integer;
-    /// <summary>결과 그림의 최대 높이(px).</summary>
+    /// <summary>Maximum height of the result image (px).</summary>
     MaxHeight: Integer;
-    /// <summary>바탕색(CSS). 비우면 투명.</summary>
+    /// <summary>Background color (CSS). Empty means transparent.</summary>
     Background: string;
-    /// <summary>글자 크기(CSS px, 96DPI 기준). 0 이면 mermaid 기본(16px).</summary>
-    /// <remarks>주의: 노드·간격이 글자 크기에서 나오므로 이것만 바꿔도 그림 전체가 비례해 줄어든다. 본문 옆에 놓을 때는 본문
-    ///   글자 크기를 준다 — 16px 그대로면 본문보다 커 보인다.</remarks>
+    /// <summary>Font size (CSS px at 96DPI). 0 means the mermaid default (16px).</summary>
+    /// <remarks>Warning: nodes and spacing derive from the font size, so changing only this shrinks the whole picture
+    ///   proportionally. When placing it beside body text, give the body font size: left at 16px it looks larger than
+    ///   the body.</remarks>
     FontSize: Integer;
-    /// <summary>글자 폭을 DirectWrite(실제 글꼴)로 잴 것인가. 기본 True.</summary>
-    /// <remarks>주의: 끄면 merman 의 「글꼴과 무관한 고정 폭」으로 잰다 — 한글 폭을 넉넉히 잡아 상자·마름모가 브라우저의 mermaid.js
-    ///   보다 커진다. 켜면 Edge(웹 미리보기)와 같은 DirectWrite 로 재 그 차이가 줄어든다.</remarks>
+    /// <summary>Whether to measure text width with DirectWrite (the real font). Default True.</summary>
+    /// <remarks>Warning: off, it measures with merman's font-independent fixed width: Hangul width is taken generously,
+    ///   so boxes and diamonds become larger than the browser's mermaid.js. On, it measures with DirectWrite like Edge
+    ///   (web preview) and the difference shrinks.</remarks>
     MeasureText: Boolean;
-    /// <summary>기본값 — <c>default</c> 테마, 배율 1, 최대 4096×8192, 투명 바탕, mermaid 기본 글자 크기, DirectWrite 측정.</summary>
+    /// <summary>Default values: <c>default</c> theme, scale 1, maximum 4096×8192, transparent background, mermaid default
+/// font size, DirectWrite measurement.</summary>
     class function Default: TMermaidOptions; static;
-    /// <summary>옵션을 DLL 이 받는 JSON 으로.</summary>
+    /// <summary>Options as the JSON the DLL takes.</summary>
     function ToJson: string;
   end;
 
-  /// <summary>구운 그림 한 장 — 어느 스레드에도 묶이지 않는 값이다.</summary>
+  /// <summary>One baked image: a value bound to no thread.</summary>
   TMermaidImage = record
-    /// <summary>결과.</summary>
+    /// <summary>Result.</summary>
     Status: TMermaidStatus;
-    /// <summary>그림 폭(px).</summary>
+    /// <summary>Image width (px).</summary>
     Width: Integer;
-    /// <summary>그림 높이(px).</summary>
+    /// <summary>Image height (px).</summary>
     Height: Integer;
-    /// <summary>32bpp PBGRA, 행 패딩 없음(<c>GUID_WICPixelFormat32bppPBGRA</c>·D2D 비트맵과 같은 배치).</summary>
+    /// <summary>32bpp PBGRA without row padding (the same layout as <c>GUID_WICPixelFormat32bppPBGRA</c> and a D2D
+/// bitmap).</summary>
     Pixels: TArray<Cardinal>;
-    /// <summary>실패 까닭. 성공이면 빈 글.</summary>
+    /// <summary>Failure reason. Empty text on success.</summary>
     Message: string;
   end;
 
-  /// <summary>mermaid 굽기. 인스턴스를 만들지 않는다.</summary>
+  /// <summary>mermaid baking. No instance is created.</summary>
   TMermaid = class sealed
   public
-    /// <summary>DLL 을 (필요하면) 로드하고 진입점이 모두 확보됐는지.</summary>
-    /// <returns>쓸 수 있으면 True. 실패는 기억해 두고 다시 시도하지 않는다.</returns>
+    /// <summary>Loads the DLL (if needed) and whether all entry points were obtained.</summary>
+    /// <returns>True if usable. A failure is remembered and not retried.</returns>
     class function Available: Boolean; static;
-    /// <summary>DLL 로드에 실패한 까닭(성공했거나 시도 전이면 빈 글).</summary>
+    /// <summary>Why loading the DLL failed (empty text if it succeeded or was not tried).</summary>
     class function LoadError: string; static;
-    /// <summary>mermaid 원문을 그림으로 굽는다.</summary>
-    /// <param name="ASource">울타리 안의 원문(<c>```mermaid</c> 줄은 빼고).</param>
-    /// <param name="AOptions">굽기 옵션.</param>
-    /// <returns>결과. 예외를 던지지 않는다 — 실패는 <c>Status</c>·<c>Message</c> 로 돌려준다.</returns>
+    /// <summary>Bakes mermaid source into an image.</summary>
+    /// <param name="ASource">Source inside the fence (without the <c>```mermaid</c> line).</param>
+    /// <param name="AOptions">Baking options.</param>
+    /// <returns>Result. Raises no exception: failures are returned in <c>Status</c> and <c>Message</c>.</returns>
     class function Render(const ASource: string; const AOptions: TMermaidOptions): TMermaidImage; static;
-    /// <summary>DLL 이 감싼 엔진의 판 글(예: <c>lumimermaid 0.1.0 (merman 0.8.0)</c>). 쓸 수 없으면 빈 글.</summary>
+    /// <summary>Version text of the engine the DLL wraps (e.g. <c>lumimermaid 0.1.0 (merman 0.8.0)</c>). Empty text if
+/// unusable.</summary>
     class function Version: string; static;
   end;
 

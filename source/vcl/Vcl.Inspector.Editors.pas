@@ -1,8 +1,8 @@
 ﻿/// <summary>
-///   프로퍼티 에디터 — 타입별 값 표시/편집 정책. 전역 레지스트리에 타입별로 등록하고,
-///   인스펙터가 항목마다 인스턴스를 만들어 소유한다.
-///   원본 zObjInspector 의 전역 DefaultValueManager(앱 전역 단일 클래스) 방식은
-///   인스펙터마다 다른 동작이 불가능해 폐기했다.
+///   Property editors: the value display and edit policy per type. Registered per type in a global registry, and the
+///   inspector creates and owns an instance per item.
+///   The original zObjInspector's global DefaultValueManager (one app-wide global class) was dropped because it made
+///   different behavior per inspector impossible.
 /// </summary>
 unit Vcl.Inspector.Editors;
 
@@ -10,7 +10,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  Vcl.Base.Graphics,   { 맨 앞: 여기의 TColor 가 뒤 유닛의 것을 가리지 않는다 }
+  Vcl.Base.Graphics,   { first: so that TColor here does not hide that of later units }
   System.SysUtils,
   System.Classes,
   System.Types,
@@ -24,48 +24,48 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>인플레이스 편집 컨트롤의 종류.</summary>
+  /// <summary>Kind of in-place edit control.</summary>
   TInspectorEditKind = (
-    iekNone,       // 편집 불가(카테고리·읽기전용·컨테이너)
-    iekText,       // 자유 텍스트
-    iekDropDown,   // 목록에서만 선택
-    iekComboText   // 목록 + 자유 입력
+    iekNone,       // not editable (category, read-only, container)
+    iekText,       // free text
+    iekDropDown,   // select from the list only
+    iekComboText   // list + free input
   );
 
-  /// <summary>에디터가 인스펙터 그리드에 요청하는 부가 표시 특성.</summary>
+  /// <summary>Extra display traits an editor requests of the inspector grid.</summary>
   TInspectorEditorAttribute = (
-    ieaDialog,          // ... 버튼 → Edit 호출
-    ieaCheckBox,        // 값 셀 좌측 체크박스(ExtraClick)
-    ieaColorChip,       // 값 셀 좌측 색상칩(ExtraClick)
-    ieaSubProperties,   // 하위 전개 가능
-    ieaSortValues,      // 드롭다운 항목 정렬
-    ieaOwnerDrawValues  // 드롭다운 항목을 에디터가 직접 그림(DrawValueItem)
+    ieaDialog,          // ... button → calls Edit
+    ieaCheckBox,        // check box at the left of the value cell (ExtraClick)
+    ieaColorChip,       // color chip at the left of the value cell (ExtraClick)
+    ieaSubProperties,   // can expand children
+    ieaSortValues,      // sort drop-down items
+    ieaOwnerDrawValues  // the editor draws drop-down items itself (DrawValueItem)
   );
-  /// <summary>TInspectorEditorAttribute 의 집합. 에디터 한 개가 가진 특성 묶음이다.</summary>
+  /// <summary>Set of TInspectorEditorAttribute: the bundle of traits one editor has.</summary>
   TInspectorEditorAttributes = set of TInspectorEditorAttribute;
 
   TInspectorEditor = class;
-  /// <summary>에디터 클래스 참조 타입. 등록 테이블과 클래스 오버라이드 훅이 이 타입으로 에디터 클래스를 주고받는다.</summary>
+  /// <summary>Editor class reference type. The registration table and the class override hook pass editor classes with this type.</summary>
   TInspectorEditorClass = class of TInspectorEditor;
 
   /// <summary>
-  ///   값 설정 직전 veto 훅. 인스펙터 컨트롤(T5)이 DoItemSetValue 를 이 시그니처로 넘겨 주입한다.
-  ///   False 를 반환하면 설정이 취소된다. AValue 는 var 라 훅에서 변조할 수 있다.
-  ///   Vcl.Inspector.Types 를 건드리지 않기 위해(순환 참조 방지) 이 유닛에 정의한다.
+  ///   Veto hook just before setting a value. The inspector control (T5) injects DoItemSetValue with this signature.
+  ///   Returning False cancels the set. AValue is var, so the hook can alter it.
+  ///   Defined in this unit to avoid touching Vcl.Inspector.Types (preventing a circular reference).
   /// </summary>
   TInspectorSetValueHook = function(AItem: TInspectorItem; var AValue: TValue): Boolean of object;
 
   /// <summary>
-  ///   에디터 클래스 오버라이드 훅(TCustomObjectInspector.OnGetEditorClass). 레지스트리가 고른
-  ///   기본 클래스가 AClass 로 들어오며, 소비자가 다른 클래스로 바꾸거나 nil 로 지워(편집 불가로)
-  ///   만들 수 있다. TInspectorEditorClass 가 이 유닛에 있으므로 이벤트 타입도 여기 둔다
-  ///   (Vcl.Inspector.Types 는 이 유닛을 uses 하지 않는다 — 순환 방지).
+  ///   Editor class override hook (TCustomObjectInspector.OnGetEditorClass). The default class chosen by the registry
+  ///   comes in as AClass, and the consumer can change it to another class or clear it with nil (making it not
+  ///   editable). TInspectorEditorClass is in this unit, so the event type is here too
+  ///   (Vcl.Inspector.Types does not use this unit, to prevent a cycle).
   /// </summary>
   TInspectorEditorClassEvent = procedure(ASender: TObject; AItem: TInspectorItem;
     var AClass: TInspectorEditorClass) of object;
 
   /// <summary>
-  ///   프로퍼티 에디터 베이스. 항목 하나당 인스턴스 하나이며, 소유·해제는 인스펙터가 한다.
+  ///   Property editor base. One instance per item; the inspector owns and frees it.
   /// </summary>
   TInspectorEditor = class
   private
@@ -76,16 +76,16 @@ type
     FSource: IInspectorSource;
   protected
     /// <summary>
-    ///   다이얼로그(참조 프로퍼티 in-place 편집)로 대상 객체를 바꾸기 직전에 veto 훅을 태운다.
-    ///   TFont/TStrings/TGraphic 처럼 프로퍼티를 재대입하지 않고 대상 객체에 Assign 하는 에디터는
-    ///   SetValueRaw 를 거치지 않으므로 이 헬퍼로 훅을 명시 호출해야 잠금(OnItemSetValue)이 뚫리지
-    ///   않는다. 훅에는 현재 객체를 담은 TValue 를 넘긴다(값 재대입은 하지 않는다).
+    ///   Runs the veto hook just before changing the target object via a dialog (in-place edit of a reference property).
+    ///   Editors that Assign to the target object without reassigning the property, like TFont/TStrings/TGraphic, do not
+    ///   go through SetValueRaw, so they must call the hook explicitly with this helper or the lock (OnItemSetValue) is
+    ///   bypassed. The hook receives a TValue holding the current object (no value reassignment).
     /// </summary>
-    /// <returns>훅이 없거나 훅이 허용하면 True. 거부하면 False — 호출자는 Assign 하지 말아야 한다.</returns>
+    /// <returns>True if there is no hook or the hook allows. False if refused: the caller must not Assign.</returns>
     function  AllowDialogChange: Boolean;
-    /// <summary>현재 값(소스 경유).</summary>
+    /// <summary>Current value (via the source).</summary>
     function  GetValue: TValue;
-    /// <summary>값 설정. AHook 이 지정돼 있으면 소스를 호출하기 전에 먼저 거친다(veto). 실패 시 False.</summary>
+    /// <summary>Sets the value. If AHook is given, it goes through it first before calling the source (veto). False on failure.</summary>
     function  SetValueRaw(const AValue: TValue): Boolean;
 
     property Inspector: TComponent read FInspector;
@@ -93,127 +93,129 @@ type
     property Source: IInspectorSource read FSource;
   public
     /// <summary>
-    ///   에디터를 생성한다. AInspector 는 호스트 컴포넌트, AItem 은 대상 항목, ASource 는 값
-    ///   읽기/쓰기를 담당하는 프로바이더다. AHook 은 값 설정 직전 veto 훅(nil 허용) — T5 의
-    ///   컨트롤이 DoItemSetValue 를 넘겨 준다. 지금은 컨트롤 클래스가 없어 순환 참조가 생기므로
-    ///   TComponent + 콜백 타입으로 느슨하게 결합한다.
+    ///   Creates the editor. AInspector is the host component, AItem the target item, ASource the provider that reads and
+    ///   writes the value. AHook is the veto hook just before setting the value (nil allowed) — the T5 control passes
+    ///   DoItemSetValue. There is no control class yet and a circular reference would arise, so it is loosely coupled
+    ///   with TComponent + a callback type.
     /// </summary>
     constructor Create(AInspector: TComponent; AItem: TInspectorItem; const ASource: IInspectorSource; AHook: TInspectorSetValueHook); virtual;
 
-    /// <summary>ieaCheckBox 일 때 체크 상태.</summary>
+    /// <summary>Check state when ieaCheckBox.</summary>
     function  Checked: Boolean; virtual;
-    /// <summary>ieaColorChip 일 때 칩에 칠할 색.</summary>
+    /// <summary>Color to paint the chip when ieaColorChip.</summary>
     function  ChipColor: TColor; virtual;
     /// <summary>
-    ///   드롭다운 목록의 항목 하나를 직접 그립니다. 값 자체가 <b>그림</b>인 프로퍼티
-    ///   (색·브러시 무늬·선 스타일 등)에서 이름만 나열하면 고를 수가 없기 때문입니다.
+    ///   Draws one item of the drop-down list itself. For properties whose value itself is a picture (color, brush
+    ///   pattern, line style etc.), listing only names would not let you choose.
     /// </summary>
-    /// <param name="AD2D">그릴 캔버스. 배경과 선택 강조는 <b>이미 칠해져</b> 있습니다.</param>
-    /// <param name="AIndex">항목 번호. 값이 열거형 서수와 같으면 그대로 형변환해 쓰면 됩니다.</param>
-    /// <param name="AText">표시 문자열.</param>
-    /// <param name="ARect">그릴 영역(캔버스 좌표).</param>
-    /// <param name="ATextColor">인스펙터가 선택·호버 상태까지 반영해 정한 글자색.</param>
-    /// <returns>직접 그렸으면 True. False 면 기본 렌더가 그대로 돕니다.</returns>
+    /// <param name="AD2D">Canvas to draw on. Background and selection highlight are already painted.</param>
+    /// <param name="AIndex">Item number. If the value equals the enumeration ordinal, just cast it.</param>
+    /// <param name="AText">Display string.</param>
+    /// <param name="ARect">Area to draw in (canvas coordinates).</param>
+    /// <param name="ATextColor">Text color the inspector decided, reflecting selection and hover state.</param>
+    /// <returns>True if drawn here. If False, the default render runs as is.</returns>
     /// <remarks>
-    ///   주의: <c>GetAttributes</c> 에 <c>ieaOwnerDrawValues</c> 를 넣지 않으면 <b>호출되지
-    ///   않습니다</b> — 인스펙터가 그 특성을 보고 콤보에 그리기 훅을 걸기 때문입니다.
-    ///   색 정책(배경·선택·글자색)은 인스펙터 한 곳에 모아 두었으니 여기서는 값만 그립니다.
+    ///   Warning: it is not called unless <c>ieaOwnerDrawValues</c> is put in <c>GetAttributes</c> — the
+    ///   inspector sees that trait and hooks drawing on the combo.
+    ///   The color policy (background, selection, text color) is gathered in one place in the inspector, so only the
+    ///   value is drawn here.
     /// </remarks>
     function  DrawValueItem(AD2D: TD2DCanvas; AIndex: Integer; const AText: string;
       const ARect: TRect; ATextColor: TColor): Boolean; virtual;
-    /// <summary>... 버튼(다이얼로그). 값이 바뀌었으면 True.</summary>
+    /// <summary>... button (dialog). True if the value changed.</summary>
     function  Edit: Boolean; virtual;
-    /// <summary>체크박스/색상칩(ExtraRect) 클릭. 값이 바뀌었으면 True.</summary>
+    /// <summary>Click on the check box/color chip (ExtraRect). True if the value changed.</summary>
     function  ExtraClick: Boolean; virtual;
-    /// <summary>이 에디터의 표시/편집 특성.</summary>
+    /// <summary>Display and edit traits of this editor.</summary>
     function  GetAttributes: TInspectorEditorAttributes; virtual;
-    /// <summary>인플레이스 편집 컨트롤 종류.</summary>
+    /// <summary>Kind of in-place edit control.</summary>
     function  GetEditKind: TInspectorEditKind; virtual;
-    /// <summary>드롭다운 항목을 채웁니다. Objects[] 에 서수/객체를 실어 보낼 수 있습니다.</summary>
+    /// <summary>Fills the drop-down items. Objects[] can carry ordinals or objects.</summary>
     procedure GetValues(AList: TStrings); virtual;
-    /// <summary>값 셀에 표시할 문자열.</summary>
+    /// <summary>String shown in the value cell.</summary>
     function  GetValueText: string; virtual;
     /// <summary>
-    ///   사용자가 입력/선택한 문자열로 값을 설정합니다.
-    ///   변환 실패 시 False 를 반환합니다 — 예외를 던지지 않습니다(포커스 전환 중 예외 방지).
+    ///   Sets the value from the string the user typed or selected.
+    ///   Returns False if conversion fails — no exception is raised (to avoid exceptions during focus changes).
     /// </summary>
     function  SetValueText(const AText: string): Boolean; virtual;
 
     /// <summary>
-    ///   그리드가 이 행에 마지막으로 그린 값 텍스트. 인스펙터의 TrackChange 가 현재 값과 비교해
-    ///   외부 코드가 값을 바꿨는지 판정하는 데 쓴다(폴링 대체). 에디터는 항목과 수명을 같이 하므로
-    ///   여기 두면 항목 해제 시 함께 정리된다.
+    ///   The value text the grid last drew in this row. Used by the inspector's TrackChange to compare with the current
+    ///   value and judge whether external code changed it (replacing polling). The editor lives as long as the item, so
+    ///   keeping it here cleans it up when the item is freed.
     /// </summary>
     property DisplayText: string read FDisplayText write FDisplayText;
   end;
 
-  /// <summary>정수/실수/문자열/문자 프로퍼티를 자유 텍스트로 표시·편집하는 기본 에디터.</summary>
+  /// <summary>Default editor that shows and edits integer/float/string/character properties as free text.</summary>
   TTextInspectorEditor = class(TInspectorEditor)
   public
-    /// <summary>문자열 프로퍼티는 '...' 버튼으로 텍스트 편집창을 연다(줄 사이는 값에서 LF).</summary>
+    /// <summary>A string property opens a text edit window with the '...' button (lines are separated by LF in the value).</summary>
     function  Edit: Boolean; override;
     function  GetAttributes: TInspectorEditorAttributes; override;
-    /// <summary>인플레이스 편집 컨트롤로 자유 텍스트 입력(iekText)을 쓴다.</summary>
+    /// <summary>Uses free text input (iekText) as the in-place edit control.</summary>
     function  GetEditKind: TInspectorEditKind; override;
-    /// <summary>문자열을 프로퍼티 타입으로 변환해 설정한다. 변환할 수 없으면 False.</summary>
+    /// <summary>Converts the string to the property type and sets it. False if it cannot be converted.</summary>
     function  SetValueText(const AText: string): Boolean; override;
   end;
 
-  /// <summary>열거형 프로퍼티를 드롭다운 목록으로 표시·편집하는 에디터.</summary>
+  /// <summary>Editor that shows and edits an enumeration property as a drop-down list.</summary>
   TEnumInspectorEditor = class(TInspectorEditor)
   public
-    /// <summary>드롭다운 항목을 이름순으로 정렬한다(ieaSortValues).</summary>
+    /// <summary>Sorts the drop-down items by name (ieaSortValues).</summary>
     function  GetAttributes: TInspectorEditorAttributes; override;
-    /// <summary>인플레이스 편집 컨트롤로 목록에서만 고르는 드롭다운(iekDropDown)을 쓴다.</summary>
+    /// <summary>Uses a select-only drop-down (iekDropDown) as the in-place edit control.</summary>
     function  GetEditKind: TInspectorEditKind; override;
-    /// <summary>열거형의 모든 원소를 이름으로 채우고, 서수를 Objects[] 에 싣는다.</summary>
+    /// <summary>Fills all members of the enumeration by name and puts the ordinals in Objects[].</summary>
     procedure GetValues(AList: TStrings); override;
-    /// <summary>열거형 이름 문자열을 서수로 바꿔 설정한다. 알 수 없는 이름이면 False.</summary>
+    /// <summary>Converts the enumeration name string to an ordinal and sets it. False for an unknown name.</summary>
     function  SetValueText(const AText: string): Boolean; override;
   end;
 
-  /// <summary>Boolean 프로퍼티 전용 에디터. 값 셀 좌측 체크박스로 토글한다.</summary>
+  /// <summary>Editor for Boolean properties only. Toggled with the check box at the left of the value cell.</summary>
   TBoolInspectorEditor = class(TEnumInspectorEditor)
   public
-    /// <summary>값이 비어 있으면 False, 아니면 Boolean 값을 돌려준다.</summary>
+    /// <summary>Returns False if the value is empty, otherwise the Boolean value.</summary>
     function  Checked: Boolean; override;
-    /// <summary>체크 상태를 반전해 설정하고, 설정이 받아들여졌으면 True 를 돌려준다.</summary>
+    /// <summary>Sets the inverted check state and returns True if the set was accepted.</summary>
     function  ExtraClick: Boolean; override;
-    /// <summary>기본 특성에 체크박스(ieaCheckBox)를 더한다.</summary>
+    /// <summary>Adds the check box (ieaCheckBox) to the basic traits.</summary>
     function  GetAttributes: TInspectorEditorAttributes; override;
     procedure GetValues(AList: TStrings); override;
     function  SetValueText(const AText: string): Boolean; override;
   end;
 
-  /// <summary>집합(set) 원소 한 개(iikSetElement)를 체크박스로 표시·토글하는 에디터.</summary>
+  /// <summary>Editor that shows and toggles one set element (iikSetElement) with a check box.</summary>
   TSetElementInspectorEditor = class(TInspectorEditor)
   public
-    /// <summary>원소가 집합에 포함돼 있으면 True 를 돌려준다. 값이 비어 있으면 False.</summary>
+    /// <summary>Returns True if the element is in the set. False if the value is empty.</summary>
     function  Checked: Boolean; override;
-    /// <summary>원소의 포함 여부를 반전해 설정한다.</summary>
+    /// <summary>Sets the element's inclusion inverted.</summary>
     function  ExtraClick: Boolean; override;
-    /// <summary>체크박스 특성(ieaCheckBox)만 준다.</summary>
+    /// <summary>Gives only the check box trait (ieaCheckBox).</summary>
     function  GetAttributes: TInspectorEditorAttributes; override;
-    /// <summary>인플레이스 편집 없음(iekNone) — 체크박스로만 편집한다.</summary>
+    /// <summary>No in-place editing (iekNone): edited only by the check box.</summary>
     function  GetEditKind: TInspectorEditKind; override;
-    /// <summary>포함 여부를 'True' 또는 'False' 문자열로 돌려준다.</summary>
+    /// <summary>Returns inclusion as the string 'True' or 'False'.</summary>
     function  GetValueText: string; override;
   end;
 
   /// <summary>
-  ///   객체(tkClass)·집합(tkSet) 컨테이너 프로퍼티용 에디터. 직접 편집은 불가하며 하위 전개만 지원한다.
+  ///   Editor for object (tkClass) and set (tkSet) container properties. No direct editing; only child expansion.
   /// </summary>
   TClassInspectorEditor = class(TInspectorEditor)
   public
-    /// <summary>하위 프로퍼티 전개 특성(ieaSubProperties)만 준다.</summary>
+    /// <summary>Gives only the child property expansion trait (ieaSubProperties).</summary>
     function  GetAttributes: TInspectorEditorAttributes; override;
-    /// <summary>직접 편집 불가(iekNone).</summary>
+    /// <summary>No direct editing (iekNone).</summary>
     function  GetEditKind: TInspectorEditKind; override;
   end;
 
   /// <summary>
-  ///   다른 컴포넌트를 가리키는 프로퍼티(PopupMenu·DataSource·FocusControl …) — 델파이처럼 같은 폼의 맞는
-  ///   컴포넌트를 목록에서 고른다. 자기 몸의 일부인 컴포넌트(csSubComponent)는 객체처럼 펼쳐 편집한다.
+  ///   Property pointing to another component (PopupMenu, DataSource, FocusControl …): like Delphi, pick a fitting
+  ///   component of the same form from a list. A component that is part of its own body (csSubComponent) is expanded
+  ///   and edited like an object.
   /// </summary>
   TComponentRefInspectorEditor = class(TInspectorEditor)
   private
@@ -222,35 +224,35 @@ type
     function  IsPart: Boolean;
     function  PropertyName: string;
   protected
-    /// <summary>선언 타입에 맞는 컴포넌트 가운데 목록에 낼 것인지. 타입이 넓은 프로퍼티는 파생이 좁힌다.</summary>
+    /// <summary>Whether to list a component that fits the declared type. Descendants narrow it for properties with broad types.</summary>
     function  Accepts(AComponent: TComponent): Boolean; virtual;
-    /// <summary>다른 모듈의 컴포넌트는 객체가 없으므로 클래스로 가린다.</summary>
+    /// <summary>Components of other modules have no object, so they are filtered by class.</summary>
     function  AcceptsClass(AClass: TClass): Boolean; virtual;
   public
-    /// <summary>고를 수 있는 컴포넌트 — 편집 중인 컴포넌트의 주인(폼)이 가진 것, 이름순.</summary>
+    /// <summary>Selectable components: those of the edited component's owner (form), sorted by name.</summary>
     function  Candidates: TArray<TComponent>;
     function  GetAttributes: TInspectorEditorAttributes; override;
     function  GetEditKind: TInspectorEditKind; override;
     procedure GetValues(AList: TStrings); override;
-    /// <summary>다른 모듈을 가리키면 「모듈.이름」.</summary>
+    /// <summary>"Module.Name" if it points to another module.</summary>
     function  GetValueText: string; override;
-    /// <summary>이름으로 연결하고, (없음)이면 끊는다.</summary>
+    /// <summary>Connects by name, and disconnects for (none).</summary>
     function  SetValueText(const AText: string): Boolean; override;
   end;
 
-  /// <summary>PopupMenu — 컨트롤이 띄울 수 있는 메뉴만.</summary>
+  /// <summary>PopupMenu: only menus the control can pop up.</summary>
   TPopupMenuRefEditor = class(TComponentRefInspectorEditor)
   protected
     function  AcceptsClass(AClass: TClass): Boolean; override;
   end;
 
-  /// <summary>Images — 이미지 목록만(TActionList 의 것은 TComponent 로 선언돼 있다).</summary>
+  /// <summary>Images: image lists only (that of TActionList is declared as TComponent).</summary>
   TImagesRefEditor = class(TComponentRefInspectorEditor)
   protected
     function  AcceptsClass(AClass: TClass): Boolean; override;
   end;
 
-  /// <summary>TPageControl.ActivePage — 그 페이지 컨트롤의 페이지만.</summary>
+  /// <summary>TPageControl.ActivePage: only pages of that page control.</summary>
   TActivePageRefEditor = class(TComponentRefInspectorEditor)
   protected
     function  Accepts(AComponent: TComponent): Boolean; override;
@@ -258,131 +260,131 @@ type
   end;
 
   /// <summary>
-  ///   이벤트(tkMethod) 프로퍼티용 에디터. 현재 연결된 메서드 이름을 표시하고, 빈 문자열 입력으로
-  ///   해제한다. 목록 채우기(폼 디자이너 연동)는 v1 범위 밖이며 소비자가 확장한다.
+  ///   Editor for event (tkMethod) properties. Shows the name of the connected method, and disconnects with empty
+  ///   string input. Filling the list (form designer integration) is outside v1 scope and extended by the consumer.
   /// </summary>
   TMethodInspectorEditor = class(TInspectorEditor)
   public
-    /// <summary>자유 입력 콤보(iekComboText)를 쓴다. 목록은 채우지 않는다(v1).</summary>
+    /// <summary>Uses a free input combo (iekComboText). The list is not filled (v1).</summary>
     function  GetEditKind: TInspectorEditKind; override;
-    /// <summary>연결된 메서드 이름을 돌려준다. 연결이 없거나 소유자가 컴포넌트가 아니면 빈 문자열.</summary>
+    /// <summary>Returns the connected method name. Empty string if not connected or the owner is not a component.</summary>
     function  GetValueText: string; override;
-    /// <summary>빈 문자열이면 연결을 해제한다. 다른 문자열은 받지 않고 False 를 돌려준다.</summary>
+    /// <summary>An empty string disconnects. Other strings are not accepted and False is returned.</summary>
     function  SetValueText(const AText: string): Boolean; override;
   end;
 
   /// <summary>
-  ///   TColor 프로퍼티 에디터. 값 셀 좌측에 색상칩을 그리고(ieaColorChip), 칩 클릭 또는 ... 버튼으로
-  ///   색상 다이얼로그를 연다. 드롭다운에는 색 이름을 채우고 각 항목의 색을 Objects[] 에 실어
-  ///   보내므로(컨트롤이 항목별 칩 미리보기를 그린다) 텍스트로도 색을 지정할 수 있다.
+  ///   TColor property editor. Draws a color chip at the left of the value cell (ieaColorChip), and a chip click or the
+  ///   ... button opens the color dialog. The drop-down is filled with color names and each item's color is carried in
+  ///   Objects[] (the control draws a per-item chip preview), so a color can also be given as text.
   /// </summary>
   TColorInspectorEditor = class(TInspectorEditor)
   private
-    FCollectList: TStrings;   // GetValues 콜백 수집 대상(호출 구간에서만 유효)
+    FCollectList: TStrings;   // target collected by the GetValues callback (valid only during the call)
     procedure CollectColor(const AName: string);
     function  CurrentColor: TColor;
     function  TryTextToColor(const AText: string; out AColor: TColor): Boolean;
   public
-    /// <summary>현재 값을 색상칩 색으로 돌려준다.</summary>
+    /// <summary>Returns the current value as the chip color.</summary>
     function  ChipColor: TColor; override;
-    /// <summary>색상 다이얼로그로 색을 고르고 설정한다. 취소되면 False.</summary>
+    /// <summary>Picks a color with the color dialog and sets it. False if cancelled.</summary>
     function  Edit: Boolean; override;
-    /// <summary>색상칩 클릭은 Edit 와 같이 색상 다이얼로그를 연다.</summary>
+    /// <summary>A color chip click opens the color dialog, like Edit.</summary>
     function  ExtraClick: Boolean; override;
-    /// <summary>색상칩(ieaColorChip)과 다이얼로그(ieaDialog) 특성을 준다.</summary>
+    /// <summary>Gives the color chip (ieaColorChip) and dialog (ieaDialog) traits.</summary>
     function  GetAttributes: TInspectorEditorAttributes; override;
-    /// <summary>색 이름 목록과 자유 입력을 받는 콤보(iekComboText)를 쓴다.</summary>
+    /// <summary>Uses a combo (iekComboText) taking the color name list and free input.</summary>
     function  GetEditKind: TInspectorEditKind; override;
-    /// <summary>Vcl 에 등록된 색 이름을 채우고, 각 항목의 색을 Objects[] 에 싣는다.</summary>
+    /// <summary>Fills the color names registered in Vcl and puts each item's color in Objects[].</summary>
     procedure GetValues(AList: TStrings); override;
-    /// <summary>현재 색을 ColorToString 형식 문자열로 돌려준다.</summary>
+    /// <summary>Returns the current color as a ColorToString form string.</summary>
     function  GetValueText: string; override;
-    /// <summary>색 이름 또는 $00RRGGBB 문자열을 색으로 바꿔 설정한다. 해석할 수 없으면 False.</summary>
+    /// <summary>Converts a color name or $00RRGGBB string to a color and sets it. False if it cannot be interpreted.</summary>
     function  SetValueText(const AText: string): Boolean; override;
   end;
 
   /// <summary>
-  ///   TCursor 프로퍼티 에디터. Screen.Cursors 에 등록된 커서 이름을 드롭다운으로 제공한다.
+  ///   TCursor property editor. Offers the cursor names registered in Screen.Cursors as a drop-down.
   /// </summary>
   TCursorInspectorEditor = class(TInspectorEditor)
   private
-    FCollectList: TStrings;   // GetValues 콜백 수집 대상(호출 구간에서만 유효)
+    FCollectList: TStrings;   // target collected by the GetValues callback (valid only during the call)
     procedure CollectCursor(const AName: string);
     function  CurrentCursor: TCursor;
     function  TryTextToCursor(const AText: string; out ACursor: TCursor): Boolean;
   public
-    /// <summary>등록된 커서만 고르는 드롭다운(iekDropDown)을 쓴다. 자유 입력은 받지 않는다.</summary>
+    /// <summary>Uses a drop-down (iekDropDown) choosing only registered cursors. Free input is not accepted.</summary>
     function  GetEditKind: TInspectorEditKind; override;
-    /// <summary>Vcl.WinControls 에 등록된 커서 이름을 채우고, 커서 값을 Objects[] 에 싣는다.</summary>
+    /// <summary>Fills the cursor names registered in Vcl.WinControls and puts the cursor values in Objects[].</summary>
     procedure GetValues(AList: TStrings); override;
-    /// <summary>현재 커서를 CursorToString 형식 이름으로 돌려준다.</summary>
+    /// <summary>Returns the current cursor as a CursorToString form name.</summary>
     function  GetValueText: string; override;
-    /// <summary>커서 이름을 커서 값으로 바꿔 설정한다. 등록되지 않은 이름이면 False.</summary>
+    /// <summary>Converts a cursor name to a cursor value and sets it. False for an unregistered name.</summary>
     function  SetValueText(const AText: string): Boolean; override;
   end;
 
   /// <summary>
-  ///   TShortCut 프로퍼티 에디터. 자주 쓰는 조합(수식키 × 문자/기능키)을 드롭다운으로 제공하되
-  ///   자유 입력도 허용한다(iekComboText). 빈 문자열이면 단축키 없음(0).
+  ///   TShortCut property editor. Offers common combinations (modifiers × letters/function keys) as a drop-down and
+  ///   also allows free input (iekComboText). An empty string means no shortcut (0).
   /// </summary>
   TShortCutInspectorEditor = class(TInspectorEditor)
   private
     function  CurrentShortCut: TShortCut;
   public
-    /// <summary>자주 쓰는 조합 목록과 자유 입력을 받는 콤보(iekComboText)를 쓴다.</summary>
+    /// <summary>Uses a combo (iekComboText) taking a list of common combinations and free input.</summary>
     function  GetEditKind: TInspectorEditKind; override;
-    /// <summary>자주 쓰는 단축키 조합(수식키 × 문자·기능키) 목록을 채운다.</summary>
+    /// <summary>Fills the list of common shortcut combinations (modifiers × letters and function keys).</summary>
     procedure GetValues(AList: TStrings); override;
-    /// <summary>현재 단축키를 ShortCutToText 형식 문자열로 돌려준다. 없으면 빈 문자열.</summary>
+    /// <summary>Returns the current shortcut as a ShortCutToText form string. Empty if none.</summary>
     function  GetValueText: string; override;
-    /// <summary>빈 문자열이면 단축키를 해제(0)한다. 해석할 수 없으면 False.</summary>
+    /// <summary>An empty string clears the shortcut (0). False if it cannot be interpreted.</summary>
     function  SetValueText(const AText: string): Boolean; override;
   end;
 
   /// <summary>
-  ///   TFont 프로퍼티 에디터. ... 버튼(또는 더블클릭)으로 폰트 다이얼로그를 열고, 확인 시 대상
-  ///   폰트 객체에 Assign 한다(프로퍼티 재대입이 아니다 — TFont 는 참조 프로퍼티).
+  ///   TFont property editor. The ... button (or double-click) opens the font dialog, and OK Assigns to the target font
+  ///   object (not a property reassignment: TFont is a reference property).
   /// </summary>
   TFontInspectorEditor = class(TInspectorEditor)
   public
-    /// <summary>폰트 다이얼로그로 고른 값을 대상 TFont 에 Assign 한다. 취소되거나 훅이 거부하면 False.</summary>
+    /// <summary>Assigns the value chosen in the font dialog to the target TFont. False if cancelled or the hook refuses.</summary>
     function  Edit: Boolean; override;
-    /// <summary>다이얼로그(ieaDialog)와 하위 전개(ieaSubProperties) 특성을 준다.</summary>
+    /// <summary>Gives the dialog (ieaDialog) and child expansion (ieaSubProperties) traits.</summary>
     function  GetAttributes: TInspectorEditorAttributes; override;
-    /// <summary>인플레이스 편집 없음(iekNone) — 다이얼로그로만 편집한다.</summary>
+    /// <summary>No in-place editing (iekNone): edited only by the dialog.</summary>
     function  GetEditKind: TInspectorEditKind; override;
   end;
 
   /// <summary>
-  ///   TStrings 프로퍼티 에디터. ... 버튼(또는 더블클릭)으로 문자열 편집 다이얼로그를 연다.
+  ///   TStrings property editor. The ... button (or double-click) opens the string edit dialog.
   /// </summary>
   TStringsInspectorEditor = class(TInspectorEditor)
   public
-    /// <summary>문자열 편집 다이얼로그로 대상 TStrings 를 그 자리에서 갱신한다. 되쓰기 전에 veto 훅을 거친다.</summary>
+    /// <summary>Updates the target TStrings in place with the string edit dialog. Goes through the veto hook before writing back.</summary>
     function  Edit: Boolean; override;
-    /// <summary>다이얼로그 특성(ieaDialog)만 준다.</summary>
+    /// <summary>Gives only the dialog trait (ieaDialog).</summary>
     function  GetAttributes: TInspectorEditorAttributes; override;
-    /// <summary>인플레이스 편집 없음(iekNone).</summary>
+    /// <summary>No in-place editing (iekNone).</summary>
     function  GetEditKind: TInspectorEditKind; override;
   end;
 
   /// <summary>
-  ///   TGraphic(TBitmap/TIcon/TPngImage…) 프로퍼티 에디터. ... 버튼(또는 더블클릭)으로 그래픽
-  ///   편집 다이얼로그를 연다. 클래스 상속 체인 매칭으로 모든 TGraphic 파생이 이 에디터를 쓴다.
+  ///   TGraphic (TBitmap/TIcon/TPngImage…) property editor. The ... button (or double-click) opens the graphic edit
+  ///   dialog. By class inheritance chain matching, all TGraphic descendants use this editor.
   /// </summary>
   TGraphicInspectorEditor = class(TInspectorEditor)
   public
-    /// <summary>그래픽 편집 다이얼로그로 대상 TGraphic 을 그 자리에서 갱신한다. 되쓰기 전에 veto 훅을 거친다.</summary>
+    /// <summary>Updates the target TGraphic in place with the graphic edit dialog. Goes through the veto hook before writing back.</summary>
     function  Edit: Boolean; override;
-    /// <summary>다이얼로그 특성(ieaDialog)만 준다.</summary>
+    /// <summary>Gives only the dialog trait (ieaDialog).</summary>
     function  GetAttributes: TInspectorEditorAttributes; override;
-    /// <summary>인플레이스 편집 없음(iekNone).</summary>
+    /// <summary>No in-place editing (iekNone).</summary>
     function  GetEditKind: TInspectorEditKind; override;
   end;
 
   /// <summary>
-  ///   기반 라이브러리의 그림(<c>Vcl.Base.Graphics.TPicture</c>) 프로퍼티 에디터 — TImage.Picture, 폼의
-  ///   MDIBackground. 값은 그림의 파일 이름이고, ... 버튼으로 그래픽 편집 다이얼로그를 연다.
+  ///   Property editor for the base library's picture (<c>Vcl.Base.Graphics.TPicture</c>): TImage.Picture and a form's
+  ///   MDIBackground. The value is the picture's file name, and the ... button opens the graphic edit dialog.
   /// </summary>
   TPictureInspectorEditor = class(TInspectorEditor)
   public
@@ -393,46 +395,48 @@ type
   end;
 
   /// <summary>
-  ///   TCollection 프로퍼티 에디터. TCollection.Items[] 는 RTTI 프로퍼티가 아니라 RTTI 전개로
-  ///   접근할 수 없으므로, ... 버튼(또는 더블클릭)으로 전용 컬렉션 다이얼로그를 연다
-  ///   (Delphi IDE 의 컬렉션 편집기 상당). 클래스 상속 체인 매칭으로 TOwnedCollection 등
-  ///   모든 TCollection 파생이 이 에디터를 쓴다.
+  ///   TCollection property editor. TCollection.Items[] is not an RTTI property and cannot be reached by RTTI
+  ///   expansion, so the ... button (or double-click) opens a dedicated collection dialog
+  ///   (the counterpart of the Delphi IDE's collection editor). By class inheritance chain matching, all TCollection
+  ///   descendants such as TOwnedCollection use this editor.
   /// </summary>
   TCollectionInspectorEditor = class(TInspectorEditor)
   protected
     function  CurrentCollection: TCollection;
   public
-    /// <summary>컬렉션 편집 다이얼로그를 연다. 다이얼로그가 직접 편집하며, 열기 전에 veto 훅을 한 번 태운다.</summary>
+    /// <summary>Opens the collection edit dialog. The dialog edits directly, and the veto hook runs once before opening.</summary>
     function  Edit: Boolean; override;
-    /// <summary>다이얼로그 특성(ieaDialog)만 준다.</summary>
+    /// <summary>Gives only the dialog trait (ieaDialog).</summary>
     function  GetAttributes: TInspectorEditorAttributes; override;
-    /// <summary>인플레이스 편집 없음(iekNone).</summary>
+    /// <summary>No in-place editing (iekNone).</summary>
     function  GetEditKind: TInspectorEditKind; override;
-    /// <summary>'(클래스명, 개수)' 형식으로 표시한다. 컬렉션이 아니면 기본 텍스트.</summary>
+    /// <summary>Shows in the form '(class name, count)'. The basic text if not a collection.</summary>
     function  GetValueText: string; override;
   end;
 
-/// <summary>ATypeInfo 와 정확히 일치하는 타입에 사용할 에디터 클래스를 등록한다.</summary>
+/// <summary>Registers the editor class to use for the type that exactly matches ATypeInfo.</summary>
 procedure RegisterInspectorEditor(ATypeInfo: PTypeInfo; AEditorClass: TInspectorEditorClass); overload;
-/// <summary>AClass(또는 그 하위 클래스)의 tkClass 프로퍼티에 사용할 에디터 클래스를 등록한다.</summary>
+/// <summary>Registers the editor class to use for tkClass properties of AClass (or its subclasses).</summary>
 procedure RegisterInspectorEditor(AClass: TClass; AEditorClass: TInspectorEditorClass); overload;
 /// <summary>
-///   델파이의 <c>RegisterPropertyEditor</c>: 형이 ATypeInfo(클래스 형이면 그 하위 클래스 포함)인 프로퍼티 가운데,
-///   AComponentClass(nil: 아무 클래스, 하위 클래스 포함)의 APropertyName(빈 문자열: 아무 이름)에 쓸 에디터를 등록한다.
-///   형·클래스 등록보다 우선하며, 이름을 준 것, 더 가까운 컴포넌트 클래스, 나중에 등록한 것 순으로 이긴다.
-///   패키지가 내려가면 그 패키지의 등록은 모두 없어진다.
+///   Delphi's <c>RegisterPropertyEditor</c>: among properties whose type is ATypeInfo (for class types, subclasses
+///   included), registers the editor to use for APropertyName (empty string: any name) of AComponentClass (nil: any
+///   class, subclasses included).
+///   It takes precedence over type and class registration; the one with a name given, the nearer component class, then
+///   the later registration wins, in that order.
+///   When a package unloads, all its registrations are removed.
 /// </summary>
 procedure RegisterPropertyEditor(ATypeInfo: PTypeInfo; AComponentClass: TClass; const APropertyName: string;
   AEditorClass: TInspectorEditorClass);
 /// <summary>
-///   PropTypeInfo 가 없는 항목(수동 소스 항목, T11)에 사용할 전역 폴백 에디터를 등록한다.
-///   등록하지 않으면 TTextInspectorEditor 가 기본 폴백이다.
+///   Registers the global fallback editor used for items without PropTypeInfo (manual source items, T11).
+///   If not registered, TTextInspectorEditor is the default fallback.
 /// </summary>
 procedure RegisterFallbackInspectorEditor(AEditorClass: TInspectorEditorClass);
 /// <summary>
-///   항목에 맞는 에디터 클래스를 찾습니다.
-///   우선순위: ① 정확한 PTypeInfo → ② 클래스 상속 체인(가장 가까운 조상) → ③ TypeKind 기본.
-///   AItem.PropTypeInfo 가 nil 이어도(수동 소스 항목) 죽지 않고 폴백을 반환한다.
+///   Finds the editor class fitting an item.
+///   Precedence: ① exact PTypeInfo → ② class inheritance chain (nearest ancestor) → ③ TypeKind default.
+///   It does not crash even if AItem.PropTypeInfo is nil (manual source item) but returns the fallback.
 /// </summary>
 function FindInspectorEditorClass(AItem: TInspectorItem): TInspectorEditorClass;
 

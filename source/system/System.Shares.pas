@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   이 PC 가 공유한 폴더와 프린터, 접속한 사용자, 열린 파일을 읽습니다. 바꾸는 기능은 없습니다.
+///   Reads folders and printers this PC shares, connected users and open files. Changes nothing.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -8,9 +8,10 @@
 ///       Memo1.Lines.Add(Item.Name);
 ///   </code>
 ///
-///   <para><b>권한.</b> <c>List</c> 는 누구나 된다. 폴더의 경로와 접속 수는 Windows 에 따라 관리자에게만 줄 수 있다(<c>DetailsKnown</c>). <c>Sessions</c> 와
-///   <c>OpenFiles</c> 는 관리자로 실행해야 하고, 아니면 예외(<c>EOSError</c>)가 난다.</para>
-///   <para>남의 PC 의 공유에 이 PC 가 접속한 것은 나오지 않는다. 어느 스레드에서 불러도 된다.</para>
+///   <para>Rights. Anyone can <c>List</c>. Depending on Windows, folder paths and connection counts may be given
+///   only to administrators (<c>DetailsKnown</c>). <c>Sessions</c> and <c>OpenFiles</c> require running as
+///   administrator, otherwise an exception (<c>EOSError</c>) is raised.</para>
+///   <para>Connections of this PC to shares on other PCs do not appear. Callable from any thread.</para>
 /// </remarks>
 unit System.Shares;
 
@@ -24,49 +25,49 @@ uses
 type
   TShareKind = (skFolder, skPrinter, skDevice, skIpc);
 
-  /// <summary>공유 하나.</summary>
+  /// <summary>One share.</summary>
   TShare = record
     Name: string;
     Remark: string;
     Kind: TShareKind;
-    /// <summary>Windows 가 관리하려고 만든 것(<c>C$</c>, <c>ADMIN$</c>, <c>IPC$</c>).</summary>
+    /// <summary>Made by Windows for management (<c>C$</c>, <c>ADMIN$</c>, <c>IPC$</c>).</summary>
     IsSystem: Boolean;
-    /// <summary>경로와 접속 수를 읽었는지. 권한이 없어 읽지 못했으면 False 이고, 그때의 빈 글과 0 은 값이 아니다.</summary>
+    /// <summary>Whether path and connection count were read. False if not read for lack of rights, and then the empty text and 0 are not values.</summary>
     DetailsKnown: Boolean;
     Path: string;
-    /// <summary>지금 접속 수.</summary>
+    /// <summary>Current connection count.</summary>
     CurrentUses: Integer;
 
-    /// <summary>네트워크에서 목록에 보이지 않는지(이름이 <c>$</c> 로 끝난다).</summary>
+    /// <summary>Whether it is invisible in network listings (the name ends with <c>$</c>).</summary>
     function Hidden: Boolean;
   end;
 
-  /// <summary>접속한 사용자.</summary>
+  /// <summary>A connected user.</summary>
   TShareSession = record
     UserName: string;
-    /// <summary>접속한 PC 의 이름이나 주소.</summary>
+    /// <summary>Name or address of the connected PC.</summary>
     ComputerName: string;
     OpenFileCount: Integer;
     ConnectedSeconds: Cardinal;
     IdleSeconds: Cardinal;
   end;
 
-  /// <summary>네트워크에서 연 파일.</summary>
+  /// <summary>A file opened over the network.</summary>
   TShareFile = record
     Path: string;
     UserName: string;
-    /// <summary>쓰려고 열었는지.</summary>
+    /// <summary>Whether opened for writing.</summary>
     ForWriting: Boolean;
     LockCount: Integer;
   end;
 
-  /// <summary>공유 조회.</summary>
+  /// <summary>Share query.</summary>
   TShares = class
   public
     class function List: TArray<TShare>; static;
-    /// <summary>접속한 사용자. 관리자로 실행해야 한다.</summary>
+    /// <summary>Connected users. Must run as administrator.</summary>
     class function Sessions: TArray<TShareSession>; static;
-    /// <summary>네트워크에서 연 파일. 관리자로 실행해야 한다.</summary>
+    /// <summary>Files opened over the network. Must run as administrator.</summary>
     class function OpenFiles: TArray<TShareFile>; static;
   end;
 

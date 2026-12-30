@@ -1,10 +1,10 @@
-﻿{ TextEditor.SCKeymapDialog — 편집기 단축키를 명령별로 고치는 창.
+﻿{ TextEditor.SCKeymapDialog: a window that changes the editor shortcuts command by command.
 
-  주의: <b>내용은 <c>TEditorKeymapEditor</c> 가 한다</b> — 이 창은 그것을 담고 확인/취소를 붙일
-  뿐이다. 설정 창 안에 표를 바로 넣는 앱은 이 창 없이 그 컨트롤을 쓴다.
+  Warning: <c>TEditorKeymapEditor</c> does the content. This window only holds it and adds OK/Cancel.
+  An app that puts the table directly in its settings window uses that control without this window.
 
-  주의: <b>얹는 것은 부른 쪽이 한다.</b> 이 창은 「배치 이름」을 그대로 돌려주고 확인에서 전역 재정의만
-  바꾼다 — 어느 편집기에 얹을지, 어디에 저장할지는 앱이 안다. }
+  Warning: applying is the caller's job. This window returns the "keymap name" as is and on OK changes only
+  the global overrides. The app knows which editor to apply it to and where to save it. }
 unit Vcl.TextEditor.KeymapDialog;
 
 {$I Vcl.TextEditor.Defines.inc}
@@ -23,7 +23,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>편집기 단축키를 명령별로 고치는 대화상자.</summary>
+  /// <summary>A dialog that changes the editor shortcuts command by command.</summary>
   TEditorKeymapDialog = class(TReadyDialog)
   private
     FEditor: TEditorKeymapEditor;
@@ -34,19 +34,19 @@ type
     procedure InitializeNewForm; override;
     procedure CreateControls; override;
   public
-    /// <summary>안에 든 단축키 표.</summary>
+    /// <summary>The shortcut table inside.</summary>
     property Editor: TEditorKeymapEditor read FEditor;
-    /// <summary>아래 단추 줄 — 부르는 쪽이 캡션을 바꾸거나 단추를 덧붙일 때.</summary>
+    /// <summary>The button row below, for when the caller changes captions or adds buttons.</summary>
     property Footer: TDialogFooter read FFooter;
 
-    /// <summary>받은 배치를 기준으로 명령별 단축키를 고치게 합니다.</summary>
-    /// <param name="AKeymapName">기준 배치 이름. 이 창은 배치를 고르지 않으므로 그대로 돌아온다.</param>
-    /// <returns>확인을 눌렀으면 True. 그때만 전역 재정의가 바뀐다.</returns>
+    /// <summary>Lets the user change the shortcut of each command, based on the given keymap.</summary>
+    /// <param name="AKeymapName">Base keymap name. This window does not choose a keymap, so it comes back as is.</param>
+    /// <returns>True if OK was pressed. Only then do the global overrides change.</returns>
     /// <remarks>
-    ///   주의: <b>편집기에 얹는 것은 부른 쪽의 몫이다</b> — <c>EditorKeymapApply</c> 를 부른다.
-    ///   저장도 마찬가지다(<c>EditorKeymapOverrideText</c> 를 앱 설정에 넣는다).
-    ///   주의: 들어갈 때의 재정의는 <b>전역에 이미 실려 있는 것</b>을 읽어 온다 — 앱이 기동에서
-    ///   <c>EditorKeymapSetOverrideText</c> 로 넣어 두었을 것이다.
+    ///   Warning: applying to an editor is the caller's job: call <c>EditorKeymapApply</c>.
+    ///   So is saving (put <c>EditorKeymapOverrideText</c> into the app settings).
+    ///   Warning: the overrides on entry are read from what is already loaded globally; the app is expected
+    ///   to have put them there at startup with <c>EditorKeymapSetOverrideText</c>.
     /// </remarks>
     class function Execute(var AKeymapName: string): Boolean; static;
   end;

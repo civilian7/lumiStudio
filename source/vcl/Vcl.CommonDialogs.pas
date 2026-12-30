@@ -1,20 +1,22 @@
 ﻿/// <summary>
-///   OS 파일 대화상자를 현재 SC 테마의 밝기에 맞춰 띄운다.
+///   Shows the OS file dialog matched to the brightness of the current SC theme.
 /// </summary>
 /// <remarks>
-///   <para>주의: 호출은 <c>TDialogService</c>(Vcl.DialogService)를 거친다 — 여기 클래스들은 그
-///   구현 중 하나다. 파일 대화상자는 OS 창(IFileDialog)이 테마를 제대로 따르므로 그대로 쓴다.</para>
+///   <para>Warning: calls go through <c>TDialogService</c> (Vcl.DialogService): the classes here are one of its
+///   implementations. The file dialog is used as it is because the OS window (IFileDialog) follows the theme
+///   properly.</para>
 ///
-///   <para>주의: <b>이 유닛에는 파일 대화상자만 남는다.</b> 색·글꼴·인쇄·프린터설정은
-///   <b>자체 구현</b>이 있다(<c>Vcl.ColorDialog</c>·<c>Vcl.FontDialog</c>·<c>Vcl.PrintDialog</c>·
-///   <c>Vcl.PrinterSetupDialog</c> — 모두 <c>TDialog</c> 파생). 그것들이 테마와 완전히 맞는데
-///   <b>밝기만 맞추는 OS 창을 나란히 둘 이유가 없다</b> — 같은 일을 하는 물건이 두 벌이면
-///   쓰는 쪽이 어느 것이 정답인지 알 수 없다.</para>
+///   <para>Warning: only the file dialogs remain in this unit. Color, font, print and printer setup have their own
+///   implementations (<c>Vcl.ColorDialog</c>, <c>Vcl.FontDialog</c>, <c>Vcl.PrintDialog</c>,
+///   <c>Vcl.PrinterSetupDialog</c>, all <c>TDialog</c> descendants). Those match the theme fully, so there is no
+///   reason to keep alongside an OS window that only matches brightness: with two things doing the same job, the user
+///   cannot tell which is right.</para>
 ///
-///   <para>그래서 색·글꼴·인쇄·프린터설정용 OS 대화상자 래퍼는 두지 않는다.</para>
+///   <para>So no OS dialog wrappers for color, font, print and printer setup are kept.</para>
 ///
-///   <para>주의: <b>파일 대화상자만 남는 이유</b>는 다르다 — 셸 뷰(파일 목록·주소줄)는 우리가
-///   그릴 수 없다. 자체 구현으로 대체할 수 있는 물건이 아니라서 OS 창을 쓰고 밝기만 맞춘다.</para>
+///   <para>Warning: the reason only file dialogs remain is different: we cannot draw the shell view (file list,
+///   address bar). It is not something that can be replaced by our own implementation, so the OS window is used and
+///   only the brightness matched.</para>
 /// </remarks>
 unit Vcl.CommonDialogs;
 
@@ -32,26 +34,27 @@ uses
 {$ENDREGION}
 
 /// <summary>
-///   <c>TOpenDialog</c>·<c>TSaveDialog</c> 의 <c>Execute</c>: OS 파일 대화상자(IFileDialog)를 현재 테마의 밝기에 맞춰 띄운다.
+///   <c>Execute</c> of <c>TOpenDialog</c>/<c>TSaveDialog</c>: shows the OS file dialog (IFileDialog) matched to the
+///   brightness of the current theme.
 /// </summary>
 function RunThemedFileDialog(ADialog: TOpenDialog; ASave: Boolean): Boolean;
 
 /// <summary>
-///   앱 전체 다크 모드를 활성화합니다. 앱 시작 시 1회 호출.
-///   공통 다이얼로그, 스크롤바, 컨텍스트 메뉴 등에 다크 테마를 적용합니다.
+///   Turns on app-wide dark mode. Call once at app startup.
+///   Applies the dark theme to common dialogs, scroll bars, context menus and so on.
 /// </summary>
 procedure InitDarkMode;
 
 /// <summary>
-///   OS 공통 다이얼로그의 밝기를 <b>현재 SC 테마</b>에 맞춥니다.
+///   Matches the brightness of OS common dialogs to the current SC theme.
 /// </summary>
 /// <remarks>
-///   <para>다이얼로그를 열기 직전에 부릅니다. 시스템 설정을 따라가는 <c>pamAllowDark</c> 대신
-///   <c>pamForceDark</c>/<c>pamForceLight</c> 를 써서 <b>앱 테마가 기준</b>이 되게 한다 —
-///   라이트 테마 앱이 다크 모드 PC 에서 검은 파일 대화상자를 띄우는 일을 막는다.</para>
+///   <para>Call just before opening a dialog. Instead of <c>pamAllowDark</c>, which follows the system setting, it
+///   uses <c>pamForceDark</c>/<c>pamForceLight</c> so that the app theme is the reference: this prevents a light
+///   theme app from showing a black file dialog on a dark mode PC.</para>
 ///
-///   <para>이건 <b>프로세스 전체</b>에 걸리므로, 이 유닛을 거치지 않는 VCL 의 순정
-///   <c>TOpenDialog</c> 까지 함께 밝기를 따른다.</para>
+///   <para>This applies to the whole process, so even the stock VCL <c>TOpenDialog</c> that does not go through this
+///   unit follows the brightness too.</para>
 /// </remarks>
 procedure ApplyAppMode;
 

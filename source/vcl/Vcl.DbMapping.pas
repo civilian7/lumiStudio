@@ -1,10 +1,10 @@
 ﻿/// <summary>
-///   데이터셋 필드와 그리드 계열 컨트롤 사이의 <b>공용 변환 규칙</b>.
+///   Shared conversion rules between dataset fields and grid-family controls.
 /// </summary>
 /// <remarks>
-///   주의: 가로 그리드와 세로 그리드가 <b>같은 규칙</b>을 쓰게 하려고 뺐다. 한쪽에만 있으면 같은
-///   필드를 다른 편집기로 열거나 같은 입력을 다르게 저장하게 되고, 그 차이는 사용자가 두
-///   화면을 번갈아 볼 때에야 드러난다.
+///   Warning: split out so that the horizontal and vertical grids use the same rules. If only one had them, the same
+///   field would open with different editors or the same input be saved differently, and the difference would show
+///   only when the user looks at the two screens in turn.
 /// </remarks>
 unit Vcl.DbMapping;
 
@@ -20,42 +20,43 @@ uses
 {$ENDREGION}
 
 /// <summary>
-///   필드 타입에 맞는 컬럼 타입과 편집기 종류를 정합니다.
+///   Decides the column type and editor kind suited to the field type.
 /// </summary>
-/// <param name="AField">대상 필드.</param>
-/// <param name="AColumnType">표시·정렬에 쓸 논리 타입.</param>
-/// <param name="AEditorKind">인플레이스 편집기 종류.</param>
+/// <param name="AField">Target field.</param>
+/// <param name="AColumnType">Logical type used for display and sorting.</param>
+/// <param name="AEditorKind">In-place editor kind.</param>
 procedure MapFieldToEditor(const AField: TField; out AColumnType: TColumnType;
   out AEditorKind: TEditorKind);
 
-/// <summary>필드 <b>형</b>만으로 같은 매핑 — 필드 개체가 없는 데이터셋(FieldDefs 만 있는)을 위해.</summary>
+/// <summary>The same mapping from the field type alone — for datasets without field objects (FieldDefs only).</summary>
 procedure MapFieldTypeToEditor(AFieldType: TFieldType; out AColumnType: TColumnType;
   out AEditorKind: TEditorKind);
 
-/// <summary>컬럼(행)이 정하지 않은 쪽의 범위를 필드의 것으로 채웁니다. 필드가 nil 이면 그대로 둡니다.</summary>
+/// <summary>Fills the side of the range that the column (row) did not set from the field. Left as is if the field is nil.</summary>
 procedure AddFieldLimits(AField: TField; var AContext: TInplaceEditContext);
 
 /// <summary>
-///   화면에서 받은 문자열을 컬럼 타입에 맞는 <b>타입별 접근자</b>로 바인딩에 씁니다.
+///   Writes a string received from the screen to a binding using the typed accessor matching the column type.
 /// </summary>
 /// <remarks>
-///   전부 문자열로 넘기면 소스가 다시 파싱해야 하고, 로케일에 따라 숫자·날짜가 왕복에서
-///   깨진다. 빈 문자열은 값 지움(<c>Clear</c>)으로 다루되, <c>ctBoolean</c> 만은 예외로
-///   <b>False</b> 로 저장한다 — 체크박스의 "미체크"는 값 없음이 아니라 거짓이다.
+///   Passing everything as strings would make the source parse again, and numbers and dates would break on the round
+///   trip depending on locale. An empty string is treated as clearing the value (<c>Clear</c>), except for
+///   <c>ctBoolean</c>, which is stored as False — a check box's "unchecked" is false, not no value.
 /// </remarks>
-/// <param name="ABinding">쓸 대상 바인딩. 편집 상태는 호출측이 미리 열어 둔다.</param>
-/// <param name="AColumnType">컬럼(행)의 논리 타입.</param>
-/// <param name="AText">화면에서 받은 문자열.</param>
-/// <param name="AFormat">숫자·날짜 파싱에 쓸 서식 설정.</param>
-/// <exception cref="EConvertError">숫자·날짜로 바꿀 수 없는 문자열이면 발생합니다.</exception>
+/// <param name="ABinding">Target binding to write. The caller opens the edit state beforehand.</param>
+/// <param name="AColumnType">Logical type of the column (row).</param>
+/// <param name="AText">String received from the screen.</param>
+/// <param name="AFormat">Format settings used to parse numbers and dates.</param>
+/// <exception cref="EConvertError">Raised if the string cannot be converted to a number or date.</exception>
 procedure AssignBindingFromText(const ABinding: IFieldBinding; AColumnType: TColumnType;
   const AText: string; const AFormat: TFormatSettings);
 
 /// <summary>
-///   <see cref="AssignBindingFromText"/> 로 이 필드에 쓰기 전에, 쓰지 않고 알 수 있는 잘못: 글자 수, 형식, 범위, 비울 수 없는 필드.
+///   Errors that can be known without writing, before writing to this field with
+///   <see cref="AssignBindingFromText"/>: length, format, range, fields that cannot be empty.
 /// </summary>
-/// <remarks>필드의 <c>OnValidate</c> 와 데이터베이스의 제약은 여기서 알 수 없다. 저장할 때 드러난다.</remarks>
-/// <returns>받을 수 없는 까닭. 잘못이 없으면 빈 글.</returns>
+/// <remarks>The field's <c>OnValidate</c> and database constraints cannot be known here. They show at save time.</remarks>
+/// <returns>Reason it cannot be accepted. Empty text if there is no error.</returns>
 function FieldTextError(AField: TField; AColumnType: TColumnType; const AText: string; const AFormat: TFormatSettings): string;
 
 implementation

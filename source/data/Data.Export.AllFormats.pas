@@ -1,7 +1,8 @@
 ﻿/// <summary>
-///   모든 내보내기 포맷(CSV, TSV, Excel, HTML, JSON, Markdown, SQL, XML)을 등록한다. 포맷 유닛은 initialization 에서 스스로
-///   등록하므로, 이름으로 내보내는 메서드(<c>ExportToHtml</c> 등)를 공개한 유닛은 이것을 uses 에 넣는다. 넣지 않으면 앱이
-///   그 포맷 유닛을 따로 쓰지 않는 한 「지원하지 않는 포맷」 예외가 난다.
+///   Registers all export formats (CSV, TSV, Excel, HTML, JSON, Markdown, SQL, XML). Format units register
+///   themselves in initialization, so a unit that publishes methods exporting by name (<c>ExportToHtml</c> etc.)
+///   puts this in its uses. Without it, an "unsupported format" exception occurs unless the app uses that format
+///   unit separately.
 /// </summary>
 unit Data.Export.AllFormats;
 

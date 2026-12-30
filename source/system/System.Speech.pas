@@ -1,20 +1,22 @@
 ﻿/// <summary>
-///   글을 Windows 에 들어 있는 음성으로 읽습니다.
+///   Reads text aloud with the voices built into Windows.
 /// </summary>
 /// <remarks>
 ///   <code>
-///   Speech1.Speak('저장했습니다.');            // 읽던 것을 멈추고 읽는다. 기다리지 않는다
-///   Speech1.Append('다음 전표로 넘어갑니다.');  // 읽던 것이 끝나면 이어 읽는다
+///   Speech1.Speak('저장했습니다.');            // stops what is being read and reads this. Does not wait
+///   Speech1.Append('다음 전표로 넘어갑니다.');  // reads this after what is being read finishes
 ///   Speech1.SaveToFile('안내 말씀 드립니다.', 'C:\안내.wav');
 ///   </code>
-///   <para>컴포넌트를 놓지 않고 어디서나 부를 때:</para>
+///   <para>To call from anywhere without dropping a component:</para>
 ///   <code>
 ///   TSpeech.Instance.Speak('안녕하십니까', 'ko');
 ///   </code>
-///   <para>따로 설치할 것도 함께 배포할 것도 없다. 인터넷도 쓰지 않는다. 대신 목소리는 그 PC 의 Windows 에 설치된
-///   것뿐이고, PC 마다 다르다. 한국어 음성이 없는 PC 는 한글을 읽지 못한다: <see cref="TSpeech.CanSpeak"/> 로 확인한다.</para>
-///   <para>폼에서는 메인 스레드에서 쓴다. 다른 스레드에서 쓸 때는 만들기, 부르기, 해제를 모두 그 스레드에서 한다.
-///   이벤트는 만든 스레드의 메시지 루프로 온다. 메시지 루프가 없는 콘솔 프로그램은 <see cref="TSpeech.WaitFor"/> 로 기다린다.</para>
+///   <para>There is nothing to install or deploy, and no internet is used. However, the voices are only those
+///   installed in that PC's Windows and differ from PC to PC. A PC without a Korean voice cannot read Hangul:
+///   check with <see cref="TSpeech.CanSpeak"/>.</para>
+///   <para>On a form, use it from the main thread. To use it from another thread, create, call and free it all on
+///   that thread. Events arrive through the message loop of the creating thread. A console program without a message
+///   loop waits with <see cref="TSpeech.WaitFor"/>.</para>
 /// </remarks>
 unit System.Speech;
 
@@ -31,7 +33,8 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>읽지 못했을 때의 예외. <c>ErrorCode</c> 는 Windows 음성의 오류 코드(HRESULT).</summary>
+  /// <summary>Exception raised when reading fails. <c>ErrorCode</c> is the error code (HRESULT) of Windows
+/// speech.</summary>
   ESpeech = class(Exception)
   strict private
     FErrorCode: HRESULT;
@@ -43,78 +46,83 @@ type
 
   TSpeechGender = (sgUnknown, sgFemale, sgMale);
 
-  /// <summary>설치된 음성 하나.</summary>
+  /// <summary>One installed voice.</summary>
   TSpeechVoiceInfo = record
-    /// <summary>Windows 안에서의 이름. <c>Voice</c> 에 넣을 수 있다.</summary>
+    /// <summary>The name within Windows. Can be assigned to <c>Voice</c>.</summary>
     Id: string;
-    /// <summary>사용자에게 보일 이름. <c>Voice</c> 에 넣을 수 있다.</summary>
+    /// <summary>The name to show the user. Can be assigned to <c>Voice</c>.</summary>
     Name: string;
-    /// <summary>언어: <c>ko-KR</c>, <c>en-US</c> ... 알 수 없으면 빈 문자열.</summary>
+    /// <summary>Language: <c>ko-KR</c>, <c>en-US</c> ... An empty string if unknown.</summary>
     Language: string;
     Gender: TSpeechGender;
   end;
 
-  /// <summary>소리를 낼 장치 하나.</summary>
+  /// <summary>One device that can output sound.</summary>
   TSpeechOutputInfo = record
     Id: string;
     Name: string;
   end;
 
-  /// <summary>엔진이 읽을 글 하나.</summary>
+  /// <summary>One piece of text for the engine to read.</summary>
   TSpeechRequest = record
     Text: string;
-    /// <summary><c>ko</c>, <c>en-US</c> ... 비어 있으면 엔진이 글을 보고 정한다.</summary>
+    /// <summary><c>ko</c>, <c>en-US</c> ... If empty, the engine decides from the text.</summary>
     Language: string;
-    /// <summary>엔진의 목소리 이름. 비면 엔진의 기본 목소리.</summary>
+    /// <summary>The engine's voice name. If empty, the engine's default voice.</summary>
     Voice: string;
-    /// <summary>-10부터 10. <c>TSpeech.Rate</c> 와 같다.</summary>
+    /// <summary>-10 to 10. Same as <c>TSpeech.Rate</c>.</summary>
     Rate: Integer;
-    /// <summary><c>Rate</c> 를 배수로: 0 은 1.0, 10 은 3.0, -10 은 약 0.33.</summary>
+    /// <summary><c>Rate</c> as a multiplier: 0 is 1.0, 10 is 3.0, -10 is about 0.33.</summary>
     function Speed: Double;
   end;
 
-  /// <summary>엔진이 만든 소리를 받는 쪽.</summary>
+  /// <summary>The receiver of the sound an engine produces.</summary>
   ISpeechSink = interface
     ['{5E0B6E5B-0C0F-4C3B-9D0B-6B8E6B2C7A11}']
-    /// <summary>소리의 다음 조각: 16비트, 모노, 엔진의 <c>SampleRate</c>. 받는 대로 재생한다.</summary>
+    /// <summary>The next piece of sound: 16-bit, mono, at the engine's <c>SampleRate</c>. It is played as it
+/// arrives.</summary>
     procedure Write(const ASamples: TBytes);
-    /// <summary>더 만들 필요가 없다. 엔진은 만드는 동안 자주 물어보고, True 이면 하던 것을 버리고 돌아온다.</summary>
+    /// <summary>No more needs to be produced. The engine asks often while producing, and when this is True it drops
+/// what it was doing and returns.</summary>
     function Cancelled: Boolean;
   end;
 
   /// <summary>
-  ///   글을 소리로 바꾸는 것. 이 PC 에서 만들든 서비스를 부르든 모양이 같다. <c>TSpeech.RegisterEngine</c> 으로 등록하고
-  ///   <c>TSpeech.Engine</c> 에 이름을 적어 쓴다.
+  ///   Something that turns text into sound. The shape is the same whether it is produced on this PC or by calling a
+  ///   service. Register it with <c>TSpeech.RegisterEngine</c> and use it by putting its name in <c>TSpeech.Engine</c>.
   /// </summary>
-  /// <remarks>줄 세우기, 재생, 일시 중지, 음량, 장치, 이벤트는 <c>TSpeech</c> 가 맡는다.</remarks>
+  /// <remarks><c>TSpeech</c> handles queuing, playback, pause, volume, device and events.</remarks>
   ISpeechEngine = interface
     ['{B1C7C1B0-2E53-4B0E-8E0B-3F1D9A6C5D22}']
-    /// <summary><c>TSpeech.Engine</c> 에 적을 이름.</summary>
+    /// <summary>The name to put in <c>TSpeech.Engine</c>.</summary>
     function Name: string;
-    /// <summary>읽을 글을 이 PC 밖으로 보낸다.</summary>
+    /// <summary>Sends the text to be read outside this PC.</summary>
     function Remote: Boolean;
-    /// <summary>만드는 소리의 초당 표본 수. 바뀌지 않는다.</summary>
+    /// <summary>Samples per second of the produced sound. Does not change.</summary>
     function SampleRate: Integer;
     function Voices: TArray<TSpeechVoiceInfo>;
-    /// <summary>지금 쓸 수 없는 까닭(열쇠나 모델이 없음). 쓸 수 있으면 빈 문자열. 바로 답해야 한다.</summary>
+    /// <summary>Why it cannot be used now (no key or model). An empty string if it can. Must answer
+/// immediately.</summary>
     function Problem: string;
-    /// <summary>소리를 만들어 넘기고, 다 만들면 돌아온다. 뒤 스레드에서, 여러 스레드에서 한꺼번에 불릴 수 있다.</summary>
-    /// <exception cref="Exception">만들지 못했다. 그 메시지가 <c>OnError</c> 로 간다.</exception>
+    /// <summary>Produces the sound, hands it over, and returns when all of it is produced. May be called on a
+/// background thread, and from several threads at once.</summary>
+    /// <exception cref="Exception">It could not be produced. The message goes to <c>OnError</c>.</exception>
     procedure Synthesize(const ARequest: TSpeechRequest; const ASink: ISpeechSink);
   end;
 
   TSpeechEvent = procedure(Sender: TObject; const AText: string) of object;
   TSpeechErrorEvent = procedure(Sender: TObject; const AText, AMessage: string) of object;
-  /// <param name="AStart">지금 읽는 낱말의 자리. 첫 글자가 1.</param>
+  /// <param name="AStart">Position of the word being read now. The first character is 1.</param>
   TSpeechWordEvent = procedure(Sender: TObject; const AText: string; AStart, ALength: Integer) of object;
 
-  /// <summary>글을 읽는 컴포넌트. Windows 에 들어 있는 음성으로, 또는 <c>Engine</c> 에 적은 엔진으로 읽는다.</summary>
+  /// <summary>A component that reads text, with the voices built into Windows or with the engine named in
+/// <c>Engine</c>.</summary>
   TSpeech = class(TComponent)
   strict private
     type
       TSpokenText = record
         Text: string;
-        { 엔진이 만드는 소리. Windows 음성이 읽는 글이면 nil }
+        { the sound the engine produces. nil if the text is read by a Windows voice }
         Sound: ISpeechSink;
       end;
     class var FInstance: TSpeech;
@@ -125,10 +133,10 @@ type
     FFallBack: Boolean;
     FOutput: string;
     FPaused: Boolean;
-    { 엔진들이 만들 차례를 기다리는 줄. 처음 쓸 때 만든다 }
+    { queue of text waiting for the engines to produce it. Created on first use }
     FQueue: IInterface;
     FRate: Integer;
-    { 읽기를 맡긴 글. 열쇠는 음성이 붙인 번호 }
+    { texts handed over for reading. The key is the number the voice assigned }
     FTexts: TDictionary<Cardinal, TSpokenText>;
     FVoice: string;
     FVoiceObject: ISpVoice;
@@ -164,75 +172,87 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>프로그램이 함께 쓰는 하나. 처음 부를 때 만들고 프로그램이 끝날 때 해제한다: 직접 해제하지 말 것.
-    /// 메인 스레드에서만 쓴다. 다른 스레드에서는 따로 만들어 쓴다.</summary>
-    /// <exception cref="ESpeech">메인 스레드가 아니다.</exception>
+    /// <summary>The one instance shared by the program. Created on the first call and freed when the program ends: do
+    /// not free it yourself. Use it only on the main thread. On other threads create your own.</summary>
+    /// <exception cref="ESpeech">Not the main thread.</exception>
     class property Instance: TSpeech read GetInstance;
 
     /// <summary>
-    ///   엔진을 더한다. 프로그램이 시작할 때 한 번 하면 모든 <c>TSpeech</c> 가 쓴다. 같은 이름이 있으면 바꾼다.
+    ///   Adds an engine. Do it once at program start and every <c>TSpeech</c> can use it. An engine with the same name
+    ///   is replaced.
     /// </summary>
     class procedure RegisterEngine(const AEngine: ISpeechEngine); static;
     class procedure UnregisterEngine(const AName: string); static;
-    /// <summary>등록된 엔진들.</summary>
+    /// <summary>The registered engines.</summary>
     class function Engines: TArray<ISpeechEngine>; static;
-    /// <summary>이름으로 찾는다. 없으면 nil.</summary>
+    /// <summary>Finds by name. nil if none.</summary>
     class function FindEngine(const AName: string): ISpeechEngine; static;
 
-    /// <summary>설치된 음성들. 음성이 없는 PC 에서는 빈 배열. 엔진의 이름을 적으면 그 엔진의 목소리들.</summary>
+    /// <summary>The installed voices. An empty array on a PC with no voices. Given an engine name, that engine's
+/// voices.</summary>
     class function Voices(const AEngine: string = ''): TArray<TSpeechVoiceInfo>; static;
-    /// <summary>소리를 낼 장치들.</summary>
+    /// <summary>The devices that can output sound.</summary>
     class function Outputs: TArray<TSpeechOutputInfo>; static;
-    /// <summary>그 언어의 음성이 있는지. <c>'ko'</c> 처럼 언어만 적어도 된다.</summary>
+    /// <summary>Whether there is a voice for that language. The language alone, such as <c>'ko'</c>, is enough.</summary>
     class function CanSpeak(const ALanguage: string = 'ko'): Boolean; static;
 
-    /// <summary>읽던 것을 멈추고 읽는다. 끝나기를 기다리지 않는다. 빈 글이면 멈추기만 한다.</summary>
-    /// <param name="ALanguage">읽을 언어: <c>ko</c>, <c>en</c>, <c>en-US</c> ... 비면 <c>Voice</c> 와 글로 정한다.
-    /// <c>Voice</c> 가 그 언어가 아니면 이번 글만 그 언어의 음성으로 읽는다.</param>
-    /// <exception cref="ESpeech">음성이 없거나, 그 언어의 음성이 없거나, 소리를 낼 장치가 없다.</exception>
+    /// <summary>Stops what is being read and reads this. Does not wait for it to finish. With empty text it only
+/// stops.</summary>
+    /// <param name="ALanguage">Language to read in: <c>ko</c>, <c>en</c>, <c>en-US</c> ... If empty, decided from
+    /// <c>Voice</c> and the text. If <c>Voice</c> is not of that language, only this text is read with a voice of that
+    /// language.</param>
+    /// <exception cref="ESpeech">There is no voice, no voice for that language, or no device to output sound.</exception>
     procedure Speak(const AText: string; const ALanguage: string = '');
-    /// <summary>읽던 것이 끝나면 이어 읽게 한다. 기다리지 않는다.</summary>
-    /// <param name="ALanguage"><see cref="Speak"/> 와 같다. 앞에 맡긴 글의 음성은 바뀌지 않는다.</param>
-    /// <exception cref="ESpeech">음성이 없거나, 그 언어의 음성이 없거나, 소리를 낼 장치가 없다.</exception>
+    /// <summary>Queues the text to be read after what is being read finishes. Does not wait.</summary>
+    /// <param name="ALanguage">Same as <see cref="Speak"/>. The voice of text queued earlier does not change.</param>
+    /// <exception cref="ESpeech">There is no voice, no voice for that language, or no device to output sound.</exception>
     procedure Append(const AText: string; const ALanguage: string = '');
-    /// <summary>읽던 것과 기다리는 것을 모두 버린다. 버린 글의 <c>OnFinish</c> 는 오지 않는다.</summary>
+    /// <summary>Discards both what is being read and what is waiting. <c>OnFinish</c> does not arrive for discarded
+/// text.</summary>
     procedure Stop;
-    /// <summary>다 읽을 때까지 기다린다. 기다리는 동안 화면이 멈추므로 콘솔 프로그램이나 다른 스레드에서 쓴다.</summary>
-    /// <returns>다 읽었으면 True, 시간이 다 됐으면 False.</returns>
+    /// <summary>Waits until everything has been read. The screen freezes while waiting, so use it in a console program
+/// or on another thread.</summary>
+    /// <returns>True if everything was read, False if the time ran out.</returns>
     function  WaitFor(ATimeoutMs: Cardinal = INFINITE): Boolean;
-    /// <summary>소리 대신 WAV 파일(22,050Hz, 16비트, 모노)로 만든다. 다 만들고 돌아온다. 있던 파일은 덮어쓴다.</summary>
-    /// <param name="ALanguage"><see cref="Speak"/> 와 같다.</param>
-    /// <exception cref="ESpeech">음성이 없거나, 그 언어의 음성이 없거나, 파일을 만들 수 없다.</exception>
-    /// <remarks>엔진으로 만들면 표본 수는 그 엔진의 <c>SampleRate</c> 다.</remarks>
+    /// <summary>Produces a WAV file (22,050Hz, 16-bit, mono) instead of sound. Returns when the file is complete. An
+/// existing file is overwritten.</summary>
+    /// <param name="ALanguage">Same as <see cref="Speak"/>.</param>
+    /// <exception cref="ESpeech">There is no voice, no voice for that language, or the file cannot be created.</exception>
+    /// <remarks>When produced by an engine, the sample rate is that engine's <c>SampleRate</c>.</remarks>
     procedure SaveToFile(const AText, AFileName: string; const ALanguage: string = '');
 
-    /// <summary>읽는 중이거나 읽을 것이 남았다. 일시 중지한 동안에도 True.</summary>
+    /// <summary>Reading, or there is still something to read. Also True while paused.</summary>
     property Speaking: Boolean read GetSpeaking;
-    /// <summary>일시 중지. False 로 바꾸면 이어 읽는다.</summary>
+    /// <summary>Pause. Setting it to False resumes reading.</summary>
     property Paused: Boolean read FPaused write SetPaused;
   published
-    /// <summary>읽을 엔진의 이름. 비면 Windows 에 들어 있는 음성. 다음에 읽을 때부터 쓴다.</summary>
+    /// <summary>Name of the engine to read with. If empty, the voices built into Windows. Takes effect from the next
+/// read.</summary>
     property Engine: string read FEngine write FEngine;
-    /// <summary>엔진이 읽지 못하면 그 글을 Windows 음성으로 읽는다. 소리가 나오기 시작한 뒤에 끊긴 글은 다시 읽지 않는다.</summary>
+    /// <summary>If the engine cannot read, reads that text with a Windows voice. Text cut off after sound has started is
+/// not read again.</summary>
     property FallBack: Boolean read FFallBack write FFallBack default False;
-    /// <summary>소리를 낼 장치의 이름이나 그 일부. 비면, 또는 그 장치가 없으면 Windows 의 기본 장치. 다음에 읽을 때부터 쓴다.</summary>
+    /// <summary>Name, or part of the name, of the output device. If empty, or if there is no such device, the Windows
+/// default device. Takes effect from the next read.</summary>
     property Output: string read FOutput write FOutput;
-    /// <summary>빠르기. -10(가장 느림)부터 10(가장 빠름).</summary>
+    /// <summary>Speed. -10 (slowest) to 10 (fastest).</summary>
     property Rate: Integer read FRate write SetRate default 0;
-    /// <summary>목소리의 이름이나 그 일부(<c>Heami</c>). 비면, 또는 그 목소리가 없으면 Windows 의 기본 음성.
-    /// 기본 음성이 한국어가 아닌데 읽을 글에 한글이 있으면 한국어 음성을 찾아 쓴다. 다음에 읽을 때부터 쓴다.</summary>
+    /// <summary>Name, or part of the name, of the voice (<c>Heami</c>). If empty, or if there is no such voice, the
+    /// Windows default voice. If the default voice is not Korean and the text contains Hangul, a Korean voice is looked
+    /// up and used. Takes effect from the next read.</summary>
     property Voice: string read FVoice write FVoice;
-    /// <summary>소리 크기. 0부터 100.</summary>
+    /// <summary>Volume. 0 to 100.</summary>
     property Volume: Integer read FVolume write SetVolume default 100;
 
-    /// <summary>엔진이 글을 읽지 못했을 때. 그 글의 <c>OnFinish</c> 는 오지 않고, 기다리던 다음 글을 이어 읽는다.
-    /// 이 이벤트가 비어 있으면 <c>ESpeech</c> 예외를 낸다.</summary>
+    /// <summary>When the engine could not read the text. <c>OnFinish</c> does not arrive for that text, and reading goes
+    /// on with the next waiting text. If this event is unassigned, an <c>ESpeech</c> exception is raised.</summary>
     property OnError: TSpeechErrorEvent read FOnError write FOnError;
-    /// <summary>글 하나를 다 읽었을 때. 멈춘 글에는 오지 않는다.</summary>
+    /// <summary>When one text has been read completely. Does not arrive for stopped text.</summary>
     property OnFinish: TSpeechEvent read FOnFinish write FOnFinish;
-    /// <summary>글 하나를 읽기 시작할 때.</summary>
+    /// <summary>When reading of one text starts.</summary>
     property OnStart: TSpeechEvent read FOnStart write FOnStart;
-    /// <summary>낱말을 읽기 시작할 때마다. 읽는 자리를 화면에 표시할 때 쓴다. Windows 음성으로 읽을 때만 온다.</summary>
+    /// <summary>Each time reading of a word starts. Use it to mark the reading position on screen. Arrives only when
+/// reading with a Windows voice.</summary>
     property OnWord: TSpeechWordEvent read FOnWord write FOnWord;
   end;
 

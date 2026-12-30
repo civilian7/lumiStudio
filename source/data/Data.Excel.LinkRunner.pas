@@ -1,8 +1,8 @@
 ﻿/// <summary>
-///   Excel 연결 동기화 실행기. excel_to_existing 모드에서 정책별 적재
-///   (append/replace/upsert) + 누적 모드 시 _imported_at/_source_file/_source_tag 자동 컬럼.
-///   검증 실패 행은 _quarantine_<table> 테이블로 격리.
-///   다이얼렉트별 UPSERT SQL 생성 (SQLite/MySQL/PostgreSQL/MSSQL/Oracle).
+///   Runner of Excel link sync. In excel_to_existing mode, loads by policy
+///   (append/replace/upsert) + automatic _imported_at/_source_file/_source_tag columns in accumulation mode.
+///   Rows that fail validation are isolated in the _quarantine_<table> table.
+///   Generates UPSERT SQL per dialect (SQLite/MySQL/PostgreSQL/MSSQL/Oracle).
 /// </summary>
 unit Data.Excel.LinkRunner;
 
@@ -19,7 +19,8 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>엑셀 연결 한 시트 실행의 결과. 읽은·넣은·갱신한·거부한 행 수와 오류 메시지를 담는다.</summary>
+  /// <summary>Result of running one sheet of an Excel link. Holds the number of rows read, inserted, updated and
+/// rejected, and the error message.</summary>
   TExcelLinkResult = record
     Success: Boolean;
     RowsRead: Integer;
@@ -27,64 +28,67 @@ type
     RowsUpdated: Integer;
     RowsRejected: Integer;
     ErrorMessage: string;
-    Quarantined: TArray<string>;  { 거부 행의 이유, 처음 1000행까지. 한 행도 넣지 못했으면 ErrorMessage 에도 첫 이유 }
+    Quarantined: TArray<string>;  { reasons for rejected rows, up to the first 1000 rows. If not a single row was inserted, ErrorMessage also
+  holds the first reason }
   end;
 
-  /// <summary>엑셀 연결 실행기. 시트 데이터를 DB 테이블에 누적 반영하고, 거부된 행은 격리 테이블에 남긴다.</summary>
+  /// <summary>Excel link runner. Applies sheet data cumulatively to a DB table and leaves rejected rows in the
+/// quarantine table.</summary>
   TExcelLinkRunner = class
   private
     type
-      { 데이터베이스에 있는 실제 이름, 따옴표로 감싼 것 }
+      { actual name in the database, quoted }
       TTarget = record
         Table: string;
-        { INSERT 의 열 목록 — 누적 모드의 열까지 }
+        { column list of the INSERT — including the columns of accumulation mode }
         Columns: string;
-        { 격리 테이블과 그 열 목록. 표가 없어 만들지 않았으면 빈 글자 }
+        { quarantine table and its column list. Empty string if the table was not created because there was none }
         Quarantine: string;
       end;
     const
       CMaxReasons = 1000;
       CCumulativeColumns: array[0..2] of string = ('_imported_at', '_source_file', '_source_tag');
-    { 표와 열의 실제 이름을 찾고, 누적 열과 격리 테이블을 마련한다. 이름이 모호하면 예외. }
+    { finds the actual names of the table and columns, and provides the accumulation columns and quarantine table.
+  Raises an exception if a name is ambiguous. }
     class function PrepareTarget(AProvider: IDatabaseProvider; const ASheet: TExcelLinkSheet; ACumulative: Boolean): TTarget; static;
-    { ATable: 따옴표로 감싼 것 }
+    { ATable: quoted }
     class procedure EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATable: string; const AKnown: TArray<string>); static;
     class function CanRead(AProvider: IDatabaseProvider; const ATable: string): Boolean; static;
     class function EnsureQuarantineTable(AProvider: IDatabaseProvider; const AParts: TArray<string>): string; static;
     class procedure Reject(var AResult: TExcelLinkResult; const AReason: string); static;
-    { 넣은 행 없이 거부만 되었을 때의 글 }
+    { the text when rows were only rejected and none inserted }
     class function RejectedText(const AResult: TExcelLinkResult): string; static;
     class function  QuoteIdent(AProvider: IDatabaseProvider; const AName: string): string; static;
     class function  QuoteText(AProvider: IDatabaseProvider; const AValue: string): string; static;
   public
     /// <summary>
-    ///   Excel 파일에서 한 시트의 헤더 + 데이터 행 추출.
+    ///   Extracts the header + data rows of one sheet from an Excel file.
     /// </summary>
     class function ReadSheetData(const AFilePath, ASheetName: string; AHeaderRow: Integer; out AHeaders: TArray<string>): TArray<TArray<string>>; static;
 
     /// <summary>
-    ///   CSV 파일 → 헤더 + 행. RFC 4180 호환 (따옴표/탭/줄바꿈).
-    ///   파일 인코딩은 BOM 검출 (UTF-8 BOM, UTF-16 LE/BE), 없으면 UTF-8 가정.
+    ///   CSV file -> header + rows. RFC 4180 compatible (quotes/tabs/line breaks).
+    ///   The file encoding is detected by BOM (UTF-8 BOM, UTF-16 LE/BE); without one, UTF-8 is assumed.
     /// </summary>
     class function ReadCsvData(const AFilePath: string; AHeaderRow: Integer; out AHeaders: TArray<string>): TArray<TArray<string>>; static;
 
     /// <summary>
-    ///   경로의 확장자로 자동 분기 (xlsx/xlsm → ReadSheetData, csv/tsv → ReadCsvData).
+    ///   Branches automatically on the path extension (xlsx/xlsm -> ReadSheetData, csv/tsv -> ReadCsvData).
     /// </summary>
     class function ReadFileData(const AFilePath, ASheetName: string; AHeaderRow: Integer; out AHeaders: TArray<string>): TArray<TArray<string>>; static;
     /// <summary>
-    ///   한 연결의 한 시트를 동기화. excel_to_existing 모드 전용.
+    ///   Syncs one sheet of one link. For excel_to_existing mode only.
     /// </summary>
     class function RunSheet(AProvider: IDatabaseProvider; const ALink: TExcelLink; const ASheet: TExcelLinkSheet; const AData: TArray<TArray<string>>): TExcelLinkResult; static;
 
     /// <summary>
-    ///   Excel 파일을 행 단위 스트리밍 적재. 메모리 = 한 행 + 1000행 트랜잭션 배치.
-    ///   100만행+ 데이터에서도 메모리 부담 없음. AProgress(curr) 진행률 콜백.
+    ///   Loads an Excel file by streaming row by row. Memory = one row + 1000-row transaction batch.
+    ///   No memory burden even with over a million rows of data. AProgress(curr) progress callback.
     /// </summary>
     class function RunSheetStreaming(AProvider: IDatabaseProvider; const ALink: TExcelLink; const ASheet: TExcelLinkSheet; const AProgress: TProc<Integer>): TExcelLinkResult; static;
 
     /// <summary>
-    ///   한 연결의 모든 시트 동기화.
+    ///   Syncs all sheets of one link.
     /// </summary>
     class function Run(AProvider: IDatabaseProvider; const ALink: TExcelLink; const ASheetData: TDictionary<string, TArray<TArray<string>>>): TExcelLinkResult; static;
   end;

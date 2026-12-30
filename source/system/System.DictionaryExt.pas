@@ -18,37 +18,37 @@ type
   IMap<K, V> = interface
     ['{80CB9ACF-A74F-4727-B472-FF5FDDC3E9A8}']
     {$REGION 'Getter/Setter'}
-    /// <summary>맵에 저장된 키와 값 쌍의 개수를 반환합니다.</summary>
+    /// <summary>Returns the number of key-value pairs stored in the map.</summary>
     function  GetCount: Integer;
-    /// <summary>맵에 저장된 모든 키를 배열로 반환합니다.</summary>
+    /// <summary>Returns all keys stored in the map as an array.</summary>
     function  GetKeys: TArray<K>;
-    /// <summary>맵에 저장된 모든 값을 배열로 반환합니다.</summary>
+    /// <summary>Returns all values stored in the map as an array.</summary>
     function  GetValues: TArray<V>;
     {$ENDREGION}
 
-    /// <summary>키와 값을 추가하거나 기존 값을 교체한 뒤, 콜백이 지정되면 키와 값을 전달합니다.</summary>
+    /// <summary>Adds a key and value or replaces the existing value, then passes them to the callback if one is given.</summary>
     procedure Add(const AKey: K; const AValue: V; const AProc: TProc<K, V> = nil);
-    /// <summary>저장된 쌍을 모두 제거한 뒤, 콜백이 지정되면 호출합니다.</summary>
+    /// <summary>Removes all stored pairs, then calls the callback if one is given.</summary>
     procedure Clear(const AProc: TProc = nil);
-    /// <summary>지정한 키의 존재 여부를 반환합니다.</summary>
+    /// <summary>Returns whether the given key exists.</summary>
     function  Exists(const AKey: K): Boolean;
-    /// <summary>저장된 키와 값 쌍마다 콜백을 호출합니다.</summary>
+    /// <summary>Calls the callback for each stored key-value pair.</summary>
     procedure ForEach(const AProc: TProc<TPair<K, V>>);
-    /// <summary>키의 존재 여부를 반환하고, AValue에는 해당 값 또는 키가 없을 때 값 형식의 기본값을 대입합니다.</summary>
+    /// <summary>Returns whether the key exists; AValue gets its value, or the value type's default if there is no key.</summary>
     function  Get(const AKey: K; out AValue: V): Boolean; overload;
-    /// <summary>지정한 키의 값을 반환하며, 키가 없으면 값 형식의 기본값을 반환합니다.</summary>
+    /// <summary>Returns the value of the given key, or the value type's default if there is no key.</summary>
     function  Get(const AKey: K): V; overload;
-    /// <summary>지정한 키의 쌍을 제거한 뒤, 콜백이 지정되면 키를 전달합니다.</summary>
-    /// <remarks>주의: 콜백을 지정하면 키가 없어도 호출됩니다.</remarks>
+    /// <summary>Removes the pair of the given key, then passes the key to the callback if one is given.</summary>
+    /// <remarks>Warning: if a callback is given, it is called even when the key does not exist.</remarks>
     procedure Remove(const AKey: K; const AProc: TProc<K> = nil);
-    /// <summary>저장된 키와 값 쌍을 배열로 복사해 반환합니다.</summary>
+    /// <summary>Returns the stored key-value pairs copied into an array.</summary>
     function  ToArray: TArray<TPair<K, V>>;
 
-    /// <summary>맵에 저장된 키와 값 쌍의 개수를 반환합니다.</summary>
+    /// <summary>Returns the number of key-value pairs stored in the map.</summary>
     property Count: Integer read GetCount;
-    /// <summary>맵에 저장된 모든 키를 배열로 반환합니다.</summary>
+    /// <summary>Returns all keys stored in the map as an array.</summary>
     property Keys: TArray<K> read GetKeys;
-    /// <summary>맵에 저장된 모든 값을 배열로 반환합니다.</summary>
+    /// <summary>Returns all values stored in the map as an array.</summary>
     property Values: TArray<V> read GetValues;
   end;
 
@@ -65,35 +65,36 @@ type
     constructor Create(const AOwnsObjects: TDictionaryOwnerships = []; ACapacity: Integer = 0); virtual;
     destructor Destroy; override;
 
-    /// <summary>지정한 객체 소유권과 초기 용량으로 빈 맵을 만들어 인터페이스로 반환합니다.</summary>
+    /// <summary>Creates an empty map with the given object ownership and initial capacity and returns it as an interface.</summary>
     class function New(const AOwnsObjects: TDictionaryOwnerships = []; ACapacity: Integer = 0): IMap<k, V>;
 
-    /// <summary>키와 값을 추가하거나 기존 값을 교체한 뒤, 콜백이 지정되면 키와 값을 전달합니다.</summary>
+    /// <summary>Adds a key and value or replaces the existing value, then passes them to the callback if one is given.</summary>
     procedure Add(const AKey: K; const AValue: V; const AProc: TProc<K, V> = nil); virtual;
-    /// <summary>저장된 쌍을 모두 제거한 뒤, 콜백이 지정되면 호출합니다.</summary>
+    /// <summary>Removes all stored pairs, then calls the callback if one is given.</summary>
     procedure Clear(const AProc: TProc = nil); virtual;
-    /// <summary>지정한 키의 존재 여부를 반환합니다.</summary>
+    /// <summary>Returns whether the given key exists.</summary>
     function  Exists(const AKey: K): Boolean; virtual;
-    /// <summary>저장된 키와 값 쌍마다 콜백을 호출합니다.</summary>
+    /// <summary>Calls the callback for each stored key-value pair.</summary>
     procedure ForEach(const AProc: TProc<TPair<K, V>>); virtual;
-    /// <summary>키의 존재 여부를 반환하고, AValue에는 해당 값 또는 키가 없을 때 값 형식의 기본값을 대입합니다.</summary>
+    /// <summary>Returns whether the key exists; AValue gets its value, or the value type's default if there is no key.</summary>
     function  Get(const AKey: K; out AValue: V): Boolean; overload; virtual;
-    /// <summary>지정한 키의 값을 반환하며, 키가 없으면 값 형식의 기본값을 반환합니다.</summary>
+    /// <summary>Returns the value of the given key, or the value type's default if there is no key.</summary>
     function  Get(const AKey: K): V; overload; virtual;
-    /// <summary>지정한 키의 쌍을 제거한 뒤, 콜백이 지정되면 키를 전달합니다.</summary>
-    /// <remarks>주의: 콜백을 지정하면 키가 없어도 호출됩니다.</remarks>
+    /// <summary>Removes the pair of the given key, then passes the key to the callback if one is given.</summary>
+    /// <remarks>Warning: if a callback is given, it is called even when the key does not exist.</remarks>
     procedure Remove(const AKey: K; const AProc: TProc<K> = nil); virtual;
-    /// <summary>저장된 키와 값 쌍을 배열로 복사해 반환합니다.</summary>
+    /// <summary>Returns the stored key-value pairs copied into an array.</summary>
     function  ToArray: TArray<TPair<K, V>>; virtual;
 
-    /// <summary>맵에 저장된 키와 값 쌍의 개수를 반환합니다.</summary>
+    /// <summary>Returns the number of key-value pairs stored in the map.</summary>
     property Count: Integer read GetCount;
-    /// <summary>키와 값 쌍을 저장하는 내부 딕셔너리를 반환합니다.</summary>
-    /// <remarks>주의: 내부 딕셔너리에 직접 접근하면 파생 클래스의 잠금이나 문자열 키 정규화를 우회합니다.</remarks>
+    /// <summary>Returns the internal dictionary that stores the key-value pairs.</summary>
+    /// <remarks>Warning: direct access to the internal dictionary bypasses a derived class's locking or string key
+    /// normalization.</remarks>
     property Items: TObjectDictionary<K, V> read FItems;
-    /// <summary>맵에 저장된 모든 키를 배열로 반환합니다.</summary>
+    /// <summary>Returns all keys stored in the map as an array.</summary>
     property Keys: TArray<K> read GetKeys;
-    /// <summary>맵에 저장된 모든 값을 배열로 반환합니다.</summary>
+    /// <summary>Returns all values stored in the map as an array.</summary>
     property Values: TArray<V> read GetValues;
   end;
 
@@ -115,87 +116,88 @@ type
     constructor Create(const AOwnsObjects: TDictionaryOwnerships = []; ACapacity: Integer = 0); override;
     destructor Destroy; override;
 
-    /// <summary>지정한 객체 소유권과 초기 용량으로 잠금을 사용하는 빈 맵을 만들어 인터페이스로 반환합니다.</summary>
+    /// <summary>Creates an empty locking map with the given object ownership and capacity, returned as an interface.</summary>
     class function New(const AOwnsObjects: TDictionaryOwnerships = []; ACapacity: Integer = 0): IMap<K, V>;
 
-    /// <summary>키와 값을 추가하거나 기존 값을 교체합니다.</summary>
-    /// <remarks>콜백을 지정하면 잠금을 유지한 채 키와 값을 전달합니다.</remarks>
+    /// <summary>Adds a key and value or replaces the existing value.</summary>
+    /// <remarks>If a callback is given, the key and value are passed while the lock is held.</remarks>
     procedure Add(const AKey: K; const AValue: V; const AProc: TProc<K, V> = nil); override;
-    /// <summary>잠금 상태에서 저장된 쌍을 모두 제거한 뒤, 콜백이 지정되면 호출합니다.</summary>
+    /// <summary>Removes all stored pairs under the lock, then calls the callback if one is given.</summary>
     procedure Clear(const AProc: TProc = nil); override;
-    /// <summary>잠금 상태에서 지정한 키의 존재 여부를 반환합니다.</summary>
+    /// <summary>Returns under the lock whether the given key exists.</summary>
     function  Exists(const AKey: K): Boolean; override;
-    /// <summary>잠금 상태에서 키와 값 쌍을 배열로 복사한 뒤, 잠금을 해제하고 각 쌍에 콜백을 호출합니다.</summary>
+    /// <summary>Copies the pairs into an array under the lock, releases it, then calls the callback for each pair.</summary>
     procedure ForEach(const AProc: TProc<TPair<K, V>>); override;
-    /// <summary>잠금 상태에서 키의 존재 여부를 반환하고, AValue에는 해당 값 또는 키가 없을 때 값 형식의 기본값을 대입합니다.</summary>
+    /// <summary>Returns under the lock whether the key exists; AValue gets its value or the value type's default.</summary>
     function  Get(const AKey: K; out AValue: V): Boolean; overload; override;
-    /// <summary>잠금 상태에서 지정한 키의 값을 조회하며, 키가 없으면 값 형식의 기본값을 반환합니다.</summary>
+    /// <summary>Looks up the value of the key under the lock; returns the value type's default if there is no key.</summary>
     function  Get(const AKey: K): V; overload; override;
-    /// <summary>잠금 상태에서 지정한 키의 쌍을 제거한 뒤, 콜백이 지정되면 키를 전달합니다.</summary>
-    /// <remarks>주의: 콜백을 지정하면 키가 없어도 잠금 상태에서 호출됩니다.</remarks>
+    /// <summary>Removes the pair of the key under the lock, then passes the key to the callback if one is given.</summary>
+    /// <remarks>Warning: if a callback is given, it is called under the lock even when the key does not exist.</remarks>
     procedure Remove(const AKey: K; const AProc: TProc<K> = nil); override;
-    /// <summary>잠금 상태에서 키와 값 쌍을 배열로 복사해 반환합니다.</summary>
+    /// <summary>Returns under the lock the key-value pairs copied into an array.</summary>
     function  ToArray: TArray<TPair<K, V>>; override;
   end;
 
   TStringMap<V> = class(TMap<string, V>)
   protected
     {$REGION 'Getter/Setter'}
-    /// <summary>저장된 모든 키를 반환합니다.</summary>
-    /// <remarks>키는 저장 시 대문자로 정규화되므로, 반환되는 키도 모두 대문자입니다. 원본 대소문자는 보존되지 않습니다.</remarks>
+    /// <summary>Returns all stored keys.</summary>
+    /// <remarks>Keys are normalized to uppercase when stored, so all returned keys are uppercase. The original case is
+    /// not preserved.</remarks>
     function  GetKeys: TArray<string>; override;
     {$ENDREGION}
   public
-    /// <summary>문자열 키를 대문자로 저장하는 빈 맵을 지정한 객체 소유권과 초기 용량으로 만들어 인터페이스로 반환합니다.</summary>
+    /// <summary>Creates an empty map storing string keys in uppercase, with the given ownership and capacity.</summary>
     class function New(const AOwnsObjects: TDictionaryOwnerships = []; ACapacity: Integer = 0): IMap<string, V>;
 
-    /// <summary>키를 대문자로 변환해 값을 추가하거나 교체합니다.</summary>
-    /// <remarks>콜백을 지정하면 대문자로 변환한 키와 값을 전달합니다.</remarks>
+    /// <summary>Converts the key to uppercase and adds or replaces the value.</summary>
+    /// <remarks>If a callback is given, the uppercased key and the value are passed to it.</remarks>
     procedure Add(const AKey: string; const AValue: V; const AProc: TProc<string, V> = nil); override;
-    /// <summary>지정한 키를 대문자로 변환해 맵에 있는지 확인합니다.</summary>
+    /// <summary>Converts the given key to uppercase and checks whether it is in the map.</summary>
     function  Exists(const AKey: string): Boolean; override;
-    /// <summary>저장된 쌍마다 대문자로 저장된 키와 값을 콜백에 전달합니다.</summary>
+    /// <summary>Passes the uppercase-stored key and value of each pair to the callback.</summary>
     procedure ForEach(const AProc: TProc<TPair<string, V>>); override;
-    /// <summary>키를 대문자로 변환해 존재 여부를 반환하고, AValue에는 해당 값 또는 값 형식의 기본값을 대입합니다.</summary>
+    /// <summary>Uppercases the key and returns whether it exists; AValue gets the value or the value type's default.</summary>
     function  Get(const AKey: string; out AValue: V): Boolean; overload; override;
-    /// <summary>키를 대문자로 변환해 조회하며, 키가 없으면 값 형식의 기본값을 반환합니다.</summary>
+    /// <summary>Uppercases the key and looks it up; returns the value type's default if there is no key.</summary>
     function  Get(const AKey: string): V; overload; override;
-    /// <summary>키를 대문자로 변환해 해당 쌍을 제거한 뒤, 콜백이 지정되면 변환한 키를 전달합니다.</summary>
-    /// <remarks>주의: 콜백을 지정하면 키가 없어도 호출됩니다.</remarks>
+    /// <summary>Uppercases the key and removes its pair, then passes the converted key to the callback if one is given.</summary>
+    /// <remarks>Warning: if a callback is given, it is called even when the key does not exist.</remarks>
     procedure Remove(const AKey: string; const AProc: TProc<string> = nil); override;
   end;
 
   IList<T> = interface
     ['{9342C1E4-C7C8-441D-9809-15E061609465}']
     {$REGION 'Getter/Setter'}
-    /// <summary>리스트에 저장된 항목의 개수를 반환합니다.</summary>
+    /// <summary>Returns the number of items stored in the list.</summary>
     function  GetCount: Integer;
-    /// <summary>지정한 인덱스에 저장된 항목을 반환합니다.</summary>
+    /// <summary>Returns the item stored at the given index.</summary>
     function  GetItem(Index: Integer): T;
-    /// <summary>지정한 인덱스의 항목을 새 값으로 교체합니다.</summary>
+    /// <summary>Replaces the item at the given index with a new value.</summary>
     procedure SetItem(Index: Integer; const Value: T);
     {$ENDREGION}
 
-    /// <summary>리스트 끝에 값을 추가합니다.</summary>
+    /// <summary>Adds a value to the end of the list.</summary>
     procedure Add(const AValue: T);
-    /// <summary>리스트의 모든 항목을 제거합니다.</summary>
+    /// <summary>Removes all items of the list.</summary>
     procedure Clear;
-    /// <summary>지정한 인덱스의 항목을 삭제합니다.</summary>
+    /// <summary>Deletes the item at the given index.</summary>
     procedure Delete(const AIndex: Integer);
-    /// <summary>리스트 순서대로 각 항목에 콜백을 호출합니다.</summary>
+    /// <summary>Calls the callback for each item in list order.</summary>
     procedure ForEach(const AProc: TProc<T>);
-    /// <summary>값과 일치하는 첫 항목의 인덱스를 반환하며, 없으면 -1을 반환합니다.</summary>
+    /// <summary>Returns the index of the first item matching the value, or -1 if none.</summary>
     function  IndexOf(const AValue: T): Integer;
-    /// <summary>현재 인덱스의 항목을 새 인덱스로 옮기고 사이의 항목을 한 칸씩 이동합니다.</summary>
+    /// <summary>Moves the item at the current index to the new index, shifting the items between by one.</summary>
     procedure Move(const ACurrIndex, ANewIndex: Integer);
-    /// <summary>값과 일치하는 첫 항목을 제거합니다.</summary>
+    /// <summary>Removes the first item matching the value.</summary>
     procedure Remove(const AValue: T);
-    /// <summary>리스트의 항목을 현재 순서대로 배열에 복사해 반환합니다.</summary>
+    /// <summary>Returns the list items copied into an array in their current order.</summary>
     function  ToArray: TArray<T>;
 
-    /// <summary>리스트에 저장된 항목의 개수를 반환합니다.</summary>
+    /// <summary>Returns the number of items stored in the list.</summary>
     property Count: Integer read GetCount;
-    /// <summary>0부터 시작하는 인덱스로 리스트의 항목을 읽거나 교체합니다.</summary>
+    /// <summary>Reads or replaces a list item by zero-based index.</summary>
     property Items[Index: Integer]: T read GetItem write SetItem; default;
   end;
 
@@ -212,29 +214,29 @@ type
     constructor Create; virtual;
     destructor Destroy; override;
 
-    /// <summary>빈 리스트를 만들어 인터페이스로 반환합니다.</summary>
+    /// <summary>Creates an empty list and returns it as an interface.</summary>
     class function New: IList<T>;
 
-    /// <summary>리스트 끝에 값을 추가합니다.</summary>
+    /// <summary>Adds a value to the end of the list.</summary>
     procedure Add(const AValue: T); virtual;
-    /// <summary>리스트의 모든 항목을 제거합니다.</summary>
+    /// <summary>Removes all items of the list.</summary>
     procedure Clear; virtual;
-    /// <summary>지정한 인덱스의 항목을 삭제합니다.</summary>
+    /// <summary>Deletes the item at the given index.</summary>
     procedure Delete(const AIndex: Integer); virtual;
-    /// <summary>리스트 순서대로 각 항목에 콜백을 호출합니다.</summary>
+    /// <summary>Calls the callback for each item in list order.</summary>
     procedure ForEach(const AProc: TProc<T>); virtual;
-    /// <summary>값과 일치하는 첫 항목의 인덱스를 반환하며, 없으면 -1을 반환합니다.</summary>
+    /// <summary>Returns the index of the first item matching the value, or -1 if none.</summary>
     function  IndexOf(const AValue: T): Integer; virtual;
-    /// <summary>현재 인덱스의 항목을 새 인덱스로 옮기고 사이의 항목을 한 칸씩 이동합니다.</summary>
+    /// <summary>Moves the item at the current index to the new index, shifting the items between by one.</summary>
     procedure Move(const ACurrIndex, ANewIndex: Integer); virtual;
-    /// <summary>값과 일치하는 첫 항목을 제거합니다.</summary>
+    /// <summary>Removes the first item matching the value.</summary>
     procedure Remove(const AValue: T); virtual;
-    /// <summary>리스트의 항목을 현재 순서대로 배열에 복사해 반환합니다.</summary>
+    /// <summary>Returns the list items copied into an array in their current order.</summary>
     function  ToArray: TArray<T>; virtual;
 
-    /// <summary>리스트에 저장된 항목의 개수를 반환합니다.</summary>
+    /// <summary>Returns the number of items stored in the list.</summary>
     property Count: Integer read GetCount;
-    /// <summary>0부터 시작하는 인덱스로 리스트의 항목을 읽거나 교체합니다.</summary>
+    /// <summary>Reads or replaces a list item by zero-based index.</summary>
     property Items[Index: Integer]: T read GetItem write SetItem; default;
   end;
 
@@ -251,57 +253,57 @@ type
     constructor Create(const AOwnsObject: Boolean = True); virtual;
     destructor Destroy; override;
 
-    /// <summary>객체 소유 여부를 지정해 빈 객체 리스트를 만들어 인터페이스로 반환합니다.</summary>
+    /// <summary>Creates an empty object list with the given ownership and returns it as an interface.</summary>
     class function New(const AOwnsObject: Boolean = True): IList<T>;
 
-    /// <summary>리스트 끝에 객체를 추가합니다.</summary>
+    /// <summary>Adds an object to the end of the list.</summary>
     procedure Add(const AValue: T); virtual;
-    /// <summary>리스트의 모든 객체를 제거합니다.</summary>
-    /// <remarks>리스트가 객체를 소유하면 제거한 객체를 해제합니다.</remarks>
+    /// <summary>Removes all objects of the list.</summary>
+    /// <remarks>If the list owns its objects, the removed objects are freed.</remarks>
     procedure Clear; virtual;
-    /// <summary>지정한 인덱스의 객체를 삭제합니다.</summary>
-    /// <remarks>리스트가 객체를 소유하면 제거한 객체를 해제합니다.</remarks>
+    /// <summary>Deletes the object at the given index.</summary>
+    /// <remarks>If the list owns its objects, the removed object is freed.</remarks>
     procedure Delete(const AIndex: Integer); virtual;
-    /// <summary>리스트 순서대로 각 객체를 콜백에 전달합니다.</summary>
+    /// <summary>Passes each object to the callback in list order.</summary>
     procedure ForEach(const AProc: TProc<T>); virtual;
-    /// <summary>지정한 객체가 처음 나타나는 인덱스를 반환하며, 없으면 -1을 반환합니다.</summary>
+    /// <summary>Returns the index of the first occurrence of the given object, or -1 if none.</summary>
     function  IndexOf(const AValue: T): Integer; virtual;
-    /// <summary>현재 인덱스의 항목을 새 인덱스로 옮기고 사이의 항목을 한 칸씩 이동합니다.</summary>
+    /// <summary>Moves the item at the current index to the new index, shifting the items between by one.</summary>
     procedure Move(const ACurrIndex, ANewIndex: Integer); virtual;
-    /// <summary>지정한 객체와 일치하는 첫 항목을 제거합니다.</summary>
-    /// <remarks>리스트가 객체를 소유하면 제거한 객체를 해제합니다.</remarks>
+    /// <summary>Removes the first item matching the given object.</summary>
+    /// <remarks>If the list owns its objects, the removed object is freed.</remarks>
     procedure Remove(const AValue: T); virtual;
-    /// <summary>객체 참조를 리스트 순서대로 배열에 복사해 반환합니다.</summary>
+    /// <summary>Returns the object references copied into an array in list order.</summary>
     function  ToArray: TArray<T>; virtual;
 
-    /// <summary>리스트에 저장된 객체 항목의 개수를 반환합니다.</summary>
+    /// <summary>Returns the number of object items stored in the list.</summary>
     property Count: Integer read GetCount;
-    /// <summary>0부터 시작하는 인덱스로 객체를 읽거나 교체합니다.</summary>
-    /// <remarks>주의: 리스트가 객체를 소유하면 같은 객체를 다시 대입해도 기존 객체가 해제됩니다.</remarks>
+    /// <summary>Reads or replaces an object by zero-based index.</summary>
+    /// <remarks>Warning: if the list owns its objects, assigning the same object again frees the existing object.</remarks>
     property Items[Index: Integer]: T read GetItem write SetItem; default;
   end;
 
   ISet<T> = interface
     ['{0A2D98A1-E1E5-4D7E-BFF0-723B59DBABBE}']
-    /// <summary>집합에 저장된 서로 다른 값의 개수를 반환합니다.</summary>
+    /// <summary>Returns the number of distinct values stored in the set.</summary>
     function  GetCount: Integer;
 
-    /// <summary>집합에 없는 값을 추가하고 실제 추가 여부를 반환합니다.</summary>
+    /// <summary>Adds a value that is not in the set and returns whether it was actually added.</summary>
     function  Add(const AValue: T): Boolean;
-    /// <summary>배열의 값 중 집합에 없는 값을 추가하고 하나라도 추가되면 True를 반환합니다.</summary>
+    /// <summary>Adds the array values not in the set and returns True if at least one was added.</summary>
     function  AddRange(const AValues: array of T): Boolean;
-    /// <summary>집합에 저장된 값을 모두 제거합니다.</summary>
+    /// <summary>Removes all values stored in the set.</summary>
     procedure Clear;
-    /// <summary>지정한 값을 집합에서 제거하고 실제 제거 여부를 반환합니다.</summary>
+    /// <summary>Removes the given value from the set and returns whether it was actually removed.</summary>
     function  Delete(const AValue: T): Boolean;
-    /// <summary>집합의 값을 배열로 복사한 뒤, 배열의 각 값에 콜백을 호출합니다.</summary>
+    /// <summary>Copies the set's values into an array, then calls the callback for each value of the array.</summary>
     procedure ForEach(const AProc: TProc<T>);
-    /// <summary>지정한 값이 집합에 있으면 제거합니다.</summary>
+    /// <summary>Removes the given value if it is in the set.</summary>
     procedure Remove(const AValue: T);
-    /// <summary>집합의 모든 값을 배열로 복사해 반환합니다.</summary>
+    /// <summary>Returns all values of the set copied into an array.</summary>
     function  ToArray: TArray<T>;
 
-    /// <summary>집합에 저장된 서로 다른 값의 개수를 반환합니다.</summary>
+    /// <summary>Returns the number of distinct values stored in the set.</summary>
     property Count: Integer read GetCount;
   end;
 
@@ -314,25 +316,25 @@ type
     constructor Create; virtual;
     destructor Destroy; override;
 
-    /// <summary>빈 집합을 만들어 인터페이스로 반환합니다.</summary>
+    /// <summary>Creates an empty set and returns it as an interface.</summary>
     class function New: ISet<T>;
 
-    /// <summary>집합에 없는 값을 추가하고 실제 추가 여부를 반환합니다.</summary>
+    /// <summary>Adds a value that is not in the set and returns whether it was actually added.</summary>
     function  Add(const AValue: T): Boolean; virtual;
-    /// <summary>배열의 값 중 집합에 없는 값을 추가하고 하나라도 추가되면 True를 반환합니다.</summary>
+    /// <summary>Adds the array values not in the set and returns True if at least one was added.</summary>
     function  AddRange(const AValues: array of T): Boolean; virtual;
-    /// <summary>집합에 저장된 값을 모두 제거합니다.</summary>
+    /// <summary>Removes all values stored in the set.</summary>
     procedure Clear; virtual;
-    /// <summary>지정한 값을 집합에서 제거하고 실제 제거 여부를 반환합니다.</summary>
+    /// <summary>Removes the given value from the set and returns whether it was actually removed.</summary>
     function  Delete(const AValue: T): Boolean; virtual;
-    /// <summary>집합의 값을 배열로 복사한 뒤, 배열의 각 값에 콜백을 호출합니다.</summary>
+    /// <summary>Copies the set's values into an array, then calls the callback for each value of the array.</summary>
     procedure ForEach(const AProc: TProc<T>); virtual;
-    /// <summary>지정한 값이 집합에 있으면 제거합니다.</summary>
+    /// <summary>Removes the given value if it is in the set.</summary>
     procedure Remove(const AValue: T); virtual;
-    /// <summary>집합의 모든 값을 배열로 복사해 반환합니다.</summary>
+    /// <summary>Returns all values of the set copied into an array.</summary>
     function  ToArray: TArray<T>; virtual;
 
-    /// <summary>집합에 저장된 서로 다른 값의 개수를 반환합니다.</summary>
+    /// <summary>Returns the number of distinct values stored in the set.</summary>
     property Count: Integer read GetCount;
   end;
 

@@ -1,13 +1,13 @@
 ﻿/// <summary>
-///   바코드 표시 컨트롤 — 인코딩은 <c>FBBarcode</c>(libzint), 그리기는 여기서 한다.
+///   Barcode display control: encoding is done by <c>FBBarcode</c> (libzint), drawing is done here.
 /// </summary>
 /// <remarks>
-///   주의: 이 컨트롤의 존재 이유는 "예쁘게 보이는 것"이 아니라 <b>인쇄해서 리더가 읽는 것</b>이다.
-///   그래서 화면 경로는 안티앨리어싱을 끄고 모듈 폭을 정수로 <b>내림</b> 스냅한다. 리더는
-///   바의 절대 폭이 아니라 <b>폭 비율</b>로 해독하므로, 반올림해서 어떤 바는 3px 어떤 바는
-///   2px 이 되면 그 순간 판독이 무너진다.
-///   인쇄·PDF 경로는 반대로 스냅하지 않는다 — 래스터화를 디바이스 해상도에 맡기는 쪽이
-///   정확하다. 두 경로는 <c>RenderTo</c> 하나를 공유하고 스냅 여부만 다르다.
+///   Warning: the reason this control exists is not to "look nice" but to be printed and read by a scanner.
+///   So the screen path turns antialiasing off and snaps the module width down to an integer. A scanner decodes
+///   by the width ratios of the bars, not their absolute widths, so if rounding makes some bar 3px and another
+///   2px, reading breaks down at once.
+///   The print/PDF path, on the contrary, does not snap: leaving rasterization to the device resolution is more
+///   accurate. The two paths share one <c>RenderTo</c> and differ only in whether they snap.
 /// </remarks>
 unit Vcl.Barcode;
 
@@ -31,31 +31,30 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>로고가 덮어도 안전하다고 보는 심볼 면적 비율의 상한.</summary>
+  /// <summary>Upper limit of the symbol area ratio considered safe for a logo to cover.</summary>
   /// <remarks>
-  ///   주의: 오류정정 한도(H ≈ 30%)보다 훨씬 낮게 잡는다. 오류정정은 <b>코드워드(8모듈)</b>
-  ///   단위로 블록마다 한도가 있는데, 로고는 오류를 흩뿌리지 않고 <b>한 덩어리로 뭉쳐</b>
-  ///   특정 블록을 통째로 날린다. 인터리빙이 완화해 주지만 한계가 있다.
+  ///   Warning: it is set far below the error correction limit (H ≈ 30%). Error correction has a limit per block in
+  ///   units of codewords (8 modules), while a logo does not scatter errors but lumps them together and wipes out
+  ///   a particular block entirely. Interleaving eases this, but only to a limit.
   /// </remarks>
   BARCODE_LOGO_SAFE_COVERAGE = 0.20;
 
-  /// <summary>모듈과 배경 사이에 요구되는 최소 명암비.</summary>
+  /// <summary>Minimum contrast ratio required between modules and background.</summary>
   /// <remarks>
-  ///   주의: 리더는 색이 아니라 <b>밝기 차</b>로 모듈을 읽는다. 브랜드 색을 쓰더라도 이 비율
-  ///   아래로 내려가면 조명이 나쁘거나 카메라가 낮은 기기에서 먼저 실패한다.
-  ///   WCAG 본문 대비 기준과 같은 4.5:1 을 쓴다 — 별도 QR 규격 수치가 아니라, 업계가
-  ///   공통으로 권하는 값이다. 검정/흰색은 21:1 로 여유가 크다.
+  ///   Warning: a scanner reads modules by the difference in brightness, not by color. Even with brand colors,
+  ///   going below this ratio fails first under poor lighting or on devices with a weak camera.
+  ///   The same 4.5:1 as the WCAG body text contrast criterion is used: it is not a figure from a separate QR
+  ///   specification but a value commonly recommended in the industry. Black/white is 21:1, with ample margin.
   /// </remarks>
   BARCODE_MIN_CONTRAST = 4.5;
 
 type
   /// <summary>
-  ///   바코드 컨트롤. <c>Data</c> 를 <c>Symbology</c> 규격으로 인코딩해 그린다.
+  ///   Barcode control. Encodes <c>Data</c> by the <c>Symbology</c> specification and draws it.
   /// </summary>
   /// <remarks>
-  ///   인코딩 실패는 예외가 아니라 <see cref="ErrorText"/> 로 알린다 — 디자이너에서
-  ///   잘못된 데이터를 넣어도 폼이 죽으면 안 되기 때문이다. 이때는 컨트롤 자리에
-  ///   사유가 텍스트로 표시된다.
+  ///   An encoding failure is reported through <see cref="ErrorText"/>, not an exception: entering bad data in the
+  ///   designer must not kill the form. In that case the reason is shown as text where the control is.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TBarcode = class(TCustomControl, IAccessibleControl, IPrintable)
@@ -90,7 +89,7 @@ type
     FSymbology: TBarcodeSymbology;
     FText: TBarcodeTextSettings;
     FTooSmallLogged: Boolean;
-    { UIA 값 변경 통지의 직전 값 — 같은 값을 되풀이해 보내지 않기 위한 기준선. }
+    { Previous value for the UIA value change notification: the baseline for not sending the same value again. }
     FUIAValueLast: string;
 
     FOnEncoded: TNotifyEvent;
@@ -107,7 +106,7 @@ type
     function  HasLogo: Boolean;
     procedure LogoChanged(ASender: TObject);
     procedure SettingsChanged(ASender: TObject);
-    /// <summary>배치만 바뀌는 설정 — 다시 인코딩할 것 없이 다시 그리기만 한다.</summary>
+    /// <summary>A setting that changes only the layout: just redraws, with nothing to encode again.</summary>
     procedure LayoutChanged(ASender: TObject);
     procedure SetAngle(const AValue: TBarcodeAngle);
     procedure SetAztec(const AValue: TBarcodeAztecSettings);
@@ -134,102 +133,102 @@ type
   protected
     function  UsesStyleFont: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>인코딩 결과를 버리고 다음 그리기 때 다시 인코딩하게 한다.</summary>
+    /// <summary>Discards the encoding result so that the next paint encodes again.</summary>
     procedure InvalidateGeometry;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary><c>BarColor</c> 와 <c>Color</c> 사이의 명암비(1.0 ~ 21.0).</summary>
+    /// <summary>Contrast ratio between <c>BarColor</c> and <c>Color</c> (1.0 to 21.0).</summary>
     /// <remarks>
-    ///   주의: 리더는 색이 아니라 밝기 차로 모듈을 읽는다. 브랜드 색을 쓸 때 이 값을 확인할 것.
-    ///   검정/흰색이면 21, 같은 색이면 1 이다.
+    ///   Warning: a scanner reads modules by the difference in brightness, not by color. Check this value when
+    ///   using brand colors. It is 21 for black/white and 1 for identical colors.
     /// </remarks>
     property ContrastRatio: Single read GetContrastRatio;
-    /// <summary>명암비가 <c>BARCODE_MIN_CONTRAST</c> 미만인지.</summary>
+    /// <summary>Whether the contrast ratio is below <c>BARCODE_MIN_CONTRAST</c>.</summary>
     /// <remarks>
-    ///   주의: 참이어도 그리기를 막지 않는다 — 실제 판독은 인쇄·조명·기기에 달려 있어
-    ///   컨트롤이 단정할 수 없다. 호스트가 사용자에게 알릴 수 있게 노출만 한다.
+    ///   Warning: drawing is not blocked even when True: actual readability depends on printing, lighting and the
+    ///   device, so the control cannot decide. It is only exposed so that the host can tell the user.
     /// </remarks>
     property ContrastTooLow: Boolean read GetContrastTooLow;
-    /// <summary>마지막으로 그린 모듈 하나의 장치 픽셀 폭. 아직 안 그렸으면 0.</summary>
+    /// <summary>Width in device pixels of the single module drawn last. 0 if nothing was drawn yet.</summary>
     /// <remarks>
-    ///   <para>주의: 판독 가능성을 좌우하는 <b>단 하나의 수치</b>다. 모듈이 몇 픽셀이냐가
-    ///   리더가 격자를 잡을 수 있느냐를 정한다. 화면에서 3px 이하면 로고 없이도
-    ///   빠듯하고, 로고를 얹으면 대개 못 읽는다.</para>
+    ///   <para>Warning: this is the one figure that decides readability. How many pixels a module has decides
+    ///   whether a scanner can lock onto the grid. On screen, 3px or less is tight even without a logo, and with a
+    ///   logo on top it usually cannot be read.</para>
     ///
-    ///   <para>주의: <b>오류정정을 올리면 이 값이 줄어든다.</b> 같은 데이터라도 EC 를 올리면
-    ///   모듈 수가 늘어나는데 컨트롤 크기는 그대로이기 때문이다. 로고를 넣으려면
-    ///   EC 만 올릴 것이 아니라 <b>컨트롤도 키워야</b> 한다.</para>
+    ///   <para>Warning: raising error correction shrinks this value. Raising EC for the same data increases the
+    ///   number of modules while the control size stays the same. To put a logo in, enlarge the control too, not
+    ///   just the EC.</para>
     /// </remarks>
     property RenderedModuleWidth: Single read FRenderedModuleWidth;
-    /// <summary>로고(+여백)가 심볼 면적에서 차지하는 비율(0~1). 로고가 없으면 0.</summary>
+    /// <summary>Ratio of the logo (plus margin) to the symbol area (0 to 1). 0 if there is no logo.</summary>
     property LogoCoverage: Single read GetLogoCoverage;
-    /// <summary>로고 면적이 안전 상한(<c>BARCODE_LOGO_SAFE_COVERAGE</c>)을 넘었는지.</summary>
+    /// <summary>Whether the logo area exceeds the safe upper limit (<c>BARCODE_LOGO_SAFE_COVERAGE</c>).</summary>
     /// <remarks>
-    ///   주의: 넘어도 그리기를 막지 않는다 — 판독 여부는 리더·인쇄 품질·거리에 달려 있어
-    ///   컨트롤이 단정할 수 없다. 호스트가 사용자에게 알릴 수 있게 노출만 한다.
+    ///   Warning: drawing is not blocked even when exceeded: readability depends on the scanner, print quality and
+    ///   distance, so the control cannot decide. It is only exposed so that the host can tell the user.
     /// </remarks>
     property LogoCoverageExceeded: Boolean read GetLogoCoverageExceeded;
 
     /// <summary>
-    ///   현재 인코딩 결과를 주어진 캔버스·영역에 그린다. 화면·인쇄·내보내기가 모두
-    ///   이 하나를 쓴다.
+    ///   Draws the current encoding result on the given canvas and area. Screen, printing and export all use this
+    ///   one.
     /// </summary>
-    /// <param name="ACanvas">그릴 캔버스. 이미 <c>BeginDraw</c> 된 상태여야 한다.</param>
-    /// <param name="ABounds">그릴 영역. 결과는 이 안에 <b>가운데 정렬</b>된다.</param>
+    /// <param name="ACanvas">Canvas to draw on. <c>BeginDraw</c> must already have been called.</param>
+    /// <param name="ABounds">Area to draw in. The result is centered inside it.</param>
     /// <param name="ASnapToInteger">
-    ///   True 면 모듈 폭을 정수로 내림 스냅한다(화면). False 면 연속 배율을 쓴다(인쇄·벡터).
+    ///   True snaps the module width down to an integer (screen). False uses a continuous scale (print, vector).
     /// </param>
-    /// <returns>그렸으면 True. 인코딩 실패이거나 모듈 폭이 1 미만이면 False.</returns>
+    /// <returns>True if drawn. False if encoding failed or the module width is less than 1.</returns>
     function  RenderTo(ACanvas: TCanvasBase; const ABounds: TRectF;
       ASnapToInteger: Boolean): Boolean;
 
     /// <summary>
-    ///   지금 설정으로 다시 인코딩한다. <c>Options</c> 를 직접 고친 뒤 부른다.
+    ///   Encodes again with the current settings. Call it after changing <c>Options</c> directly.
     /// </summary>
     /// <remarks>
-    ///   <c>TControl.Refresh</c> 와 이름을 겹치지 않게 했다 — 겹치면 조상 메서드를
-    ///   가려 <c>Refresh</c> 를 부른 기존 코드가 조용히 다른 일을 하게 된다.
+    ///   The name deliberately does not collide with <c>TControl.Refresh</c>: a collision would hide the ancestor
+    ///   method, and existing code calling <c>Refresh</c> would silently do something else.
     /// </remarks>
     procedure Reencode;
 
     /// <summary>
-    ///   zint 에 그대로 넘어가는 인코딩 옵션. 바꾼 뒤에는 <see cref="Reencode"/> 를 부른다.
+    ///   Encoding options passed to zint as they are. Call <see cref="Reencode"/> after changing them.
     /// </summary>
     /// <remarks>
-    ///   <para>여기 있는 값 중 컨트롤이 <b>덮어쓰는 것</b>이 있다 — <c>ShowText</c>,
-    ///   <c>OutputOptions</c> 의 quiet zone 비트, 그리고 <c>InputMode</c>(<see cref="GS1"/>
-    ///   가 켜져 있을 때)다. 여기서 지정해도 소용없다.</para>
+    ///   <para>Some values here are overwritten by the control: <c>ShowText</c>, the quiet zone bits of
+    ///   <c>OutputOptions</c>, and <c>InputMode</c> (when <see cref="GS1"/> is on). Setting them here has no
+    ///   effect.</para>
     ///
-    ///   <para>주의: <c>Option1</c>~<c>Option3</c>·<c>Eci</c> 도 <b>지금 심볼로지에 맞는
-    ///   설정 객체가 있으면 그쪽이 이깁니다</b>(QR·PDF417·DataMatrix·Aztec·MaxiCode).
-    ///   그 다섯 계열에서 이 레코드로 옵션을 넣으면 <b>조용히 무시</b>되므로,
-    ///   <see cref="QR"/> 같은 타입 있는 프로퍼티를 쓰십시오. 이 레코드는 설정 객체가
-    ///   없는 심볼로지(Code128 계열의 <c>Height</c>·<c>BorderWidth</c> 등)와
-    ///   zint 를 직접 다뤄야 할 때를 위한 탈출구입니다.</para>
+    ///   <para>Warning: for <c>Option1</c> to <c>Option3</c> and <c>Eci</c> too, if there is a settings object that
+    ///   matches the current symbology, that object wins (QR, PDF417, DataMatrix, Aztec, MaxiCode).
+    ///   Putting options in this record for those five families is silently ignored, so use the typed properties
+    ///   such as <see cref="QR"/>. This record is for symbologies with no settings object (<c>Height</c>,
+    ///   <c>BorderWidth</c> and so on of the Code128 family) and an escape hatch for when zint must be handled
+    ///   directly.</para>
     ///
-    ///   <para>주의: <b>무시되는 것은 그 넷뿐입니다.</b> <c>Height</c>·<c>WhitespaceWidth</c>·
-    ///   <c>WhitespaceHeight</c>·<c>BorderWidth</c>·<c>OutputOptions</c> 는 크기·여백이라
-    ///   심볼로지와 무관하고, 설정 객체를 쓰는 계열에서도 <b>그대로 반영됩니다</b>.
-    ///   다만 <c>Height</c> 는 설정 객체가 정했으면(PDF417 의
-    ///   <see cref="TBarcodePdf417Settings.RowHeight"/>) 그쪽이 이깁니다.</para>
+    ///   <para>Warning: only those four are ignored. <c>Height</c>, <c>WhitespaceWidth</c>,
+    ///   <c>WhitespaceHeight</c>, <c>BorderWidth</c> and <c>OutputOptions</c> are size and margin, so they are
+    ///   independent of the symbology and apply as they are even for families that use a settings object.
+    ///   However, if the settings object set <c>Height</c> (<see cref="TBarcodePdf417Settings.RowHeight"/> of
+    ///   PDF417), that one wins.</para>
     /// </remarks>
     property Options: TBarcodeOptions read FOptions write FOptions;
 
-    /// <summary>인코딩에 성공해 그릴 것이 있는지.</summary>
+    /// <summary>Whether encoding succeeded and there is something to draw.</summary>
     property IsEncoded: Boolean read GetIsEncoded;
 
-    /// <summary>인코딩 실패 사유. 성공이면 빈 문자열.</summary>
+    /// <summary>Reason encoding failed. An empty string on success.</summary>
     property ErrorText: string read GetErrorText;
 
-    // IPrintable — 바코드는 언제나 한 장이다.
-    /// <summary>인쇄 배치를 계산하고 필요한 페이지 수를 돌려줍니다.</summary>
+    // IPrintable: a barcode is always a single page.
+    /// <summary>Calculates the print layout and returns the number of pages needed.</summary>
     function  PreparePrint(const APage: TPrintPageInfo): Integer;
-    /// <summary>한 페이지를 그립니다. 반드시 <c>PreparePrint</c> 뒤에 호출됩니다.</summary>
+    /// <summary>Draws one page. Always called after <c>PreparePrint</c>.</summary>
     procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
 
-    // IAccessibleControl — 그림이지만 값을 가진다(Data 를 읽어 준다).
+    // IAccessibleControl: it is a picture but has a value (Data is read out).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -252,135 +251,140 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
   published
-    /// <summary>바·문자 색. 배경은 <c>Color</c>.</summary>
+    /// <summary>Color of bars and text. The background is <c>Color</c>.</summary>
     property BarColor: TColor read FBarColor write SetBarColor default clBlack;
 
-    /// <summary>인코딩할 데이터. 심볼로지가 요구하는 형식을 지켜야 한다.</summary>
+    /// <summary>Data to encode. It must follow the format the symbology requires.</summary>
     property Data: string read FData write SetData;
 
     /// <summary>
-    ///   <c>Data</c> 를 GS1 데이터로 해석할지. 응용 식별자(AI)를 <c>GS1Syntax</c> 가
-    ///   정하는 괄호로 적는다 — 예: <c>(01)09501101530003(10)LOT-A</c>.
+    ///   Whether to interpret <c>Data</c> as GS1 data. Application identifiers (AI) are written in the brackets
+    ///   chosen by <c>GS1Syntax</c>, for example <c>(01)09501101530003(10)LOT-A</c>.
     /// </summary>
     /// <remarks>
-    ///   <para>주의: AI 검증은 zint 가 한다 — 우리가 AI 표를 들고 있지 않다. GS1 명세가
-    ///   바뀌어도 zint 를 올리면 따라간다.</para>
+    ///   <para>Warning: zint validates the AIs; we hold no AI table. When the GS1 specification changes, upgrading
+    ///   zint follows it.</para>
     ///
-    ///   <para>주의: 모든 심볼로지가 GS1 을 받는 것은 아니다. 받는지 확인하려면
-    ///   <c>TBarcodeEngine.Caps(Symbology)</c> 를 본다 — 못 받는 심볼로지에 켜면
-    ///   인코딩이 실패하고 <see cref="ErrorText"/> 에 사유가 담긴다.</para>
+    ///   <para>Warning: not every symbology accepts GS1. To check whether it does, look at
+    ///   <c>TBarcodeEngine.Caps(Symbology)</c>. Turning it on for a symbology that cannot take it makes encoding
+    ///   fail, with the reason in <see cref="ErrorText"/>.</para>
     ///
-    ///   <para>주의: Composite 심볼로지에서는 이 스위치가 <b>쓰이지 않는다</b> — Composite 는
-    ///   언제나 GS1 이고 괄호 표기는 <c>Composite.GS1Syntax</c> 가 정한다.</para>
+    ///   <para>Warning: this switch is not used for Composite symbologies: Composite is always GS1, and the bracket
+    ///   notation is decided by <c>Composite.GS1Syntax</c>.</para>
     /// </remarks>
     property GS1: Boolean read FGS1 write SetGS1 default False;
-    /// <summary>GS1 응용 식별자를 어떤 괄호로 적었는지. 기본은 소괄호.</summary>
+    /// <summary>Which brackets the GS1 application identifiers were written with. The default is
+/// parentheses.</summary>
     property GS1Syntax: TBarcodeGS1Syntax read FGS1Syntax write SetGS1Syntax
       default gsParenthesis;
 
-    /// <summary>심볼 가운데에 얹을 로고 그림. 비워 두면 얹지 않는다.</summary>
+    /// <summary>Logo picture to put in the middle of the symbol. Leave it empty for none.</summary>
     /// <remarks>
-    ///   <para>로고 QR 은 별도 규격이 아니라 <b>오류정정 여유분을 잡아먹는</b> 것이다.
-    ///   로고가 가린 모듈은 디코더에게 훼손된 데이터이고 Reed-Solomon 이 그걸 복원한다.
-    ///   따라서 <b>복원할 수 있는 만큼만</b> 가릴 수 있다.</para>
+    ///   <para>A logo QR is not a separate specification; it eats into the error correction margin.
+    ///   The modules covered by the logo are damaged data to the decoder, and Reed-Solomon recovers them.
+    ///   So you can cover only as much as can be recovered.</para>
     ///
-    ///   <para>주의: 덮으면 안 되는 자리가 있다 — 파인더 패턴 3개, 타이밍 패턴, 정렬 패턴,
-    ///   포맷·버전 정보. 그래서 <b>정중앙</b>에만 얹는다(순수 데이터 영역).</para>
+    ///   <para>Warning: some places must not be covered: the three finder patterns, timing patterns, alignment
+    ///   patterns, and format and version information. So the logo is put only in the exact center (a pure data
+    ///   area).</para>
     ///
-    ///   <para>주의: QR 이 아닌 심볼로지에는 쓰지 말 것. 1D 바코드는 오류정정이 없거나
-    ///   미약하고, 가리면 그냥 못 읽는다. 컨트롤이 막지는 않는다 — 어떤 심볼로지를
-    ///   어떻게 쓸지는 사용자의 판단이기 때문이다.</para>
+    ///   <para>Warning: do not use it on symbologies other than QR. 1D barcodes have no or weak error correction,
+    ///   and covering them simply makes them unreadable. The control does not block it, because which symbology to
+    ///   use and how is the user's judgment.</para>
     /// </remarks>
     property Logo: TPicture read GetLogo write SetLogo;
-    /// <summary>로고 한 변이 심볼 한 변에서 차지하는 비율(0~1). 기본 0.22.</summary>
+    /// <summary>Ratio of one side of the logo to one side of the symbol (0 to 1). The default is 0.22.</summary>
     /// <remarks>
-    ///   면적으로는 이 값의 제곱이다 — 0.22 면 약 4.8%. 안전 상한(면적 20%)에 해당하는
-    ///   값은 약 0.45 이지만, 거기까지 채우면 대개 읽히지 않는다.
+    ///   By area it is the square of this value: 0.22 is about 4.8%. The value matching the safe upper limit
+    ///   (20% of the area) is about 0.45, but filling up to there usually makes it unreadable.
     /// </remarks>
     property LogoSize: Single read FLogoSize write SetLogoSize stored IsLogoSizeStored;
-    /// <summary>로고 둘레 여백의 두께(심볼 한 변 대비 비율). 기본 0.02.</summary>
+    /// <summary>Thickness of the margin around the logo (ratio to one side of the symbol). The default is
+/// 0.02.</summary>
     /// <remarks>
-    ///   주의: 없으면 로고 가장자리가 데이터 모듈과 맞붙는다. 리더의 이진화에서 그 경계가
-    ///   번지면 <b>이웃 모듈까지</b> 망가져, 덮은 면적보다 훨씬 큰 손상이 된다.
+    ///   Warning: without it the logo edge touches data modules. If that boundary smears in the scanner's
+    ///   binarization, neighboring modules are ruined too, causing damage far larger than the covered area.
     /// </remarks>
     property LogoPadding: Single read FLogoPadding write SetLogoPadding stored IsLogoPaddingStored;
-    /// <summary>로고가 있으면 QR 오류정정을 최고(H)로 올려 인코딩할지. 기본 True.</summary>
+    /// <summary>Whether to raise QR error correction to the highest (H) when there is a logo. The default is
+/// True.</summary>
     /// <remarks>
-    ///   <para>주의: QR 기본 오류정정은 약 7%뿐이라, 로고를 얹으면 거의 확실히 읽히지 않는다.
-    ///   로고가 있을 때만 <c>Options.Option1</c> 을 4(H, 약 30%)로 올려 인코딩한다.</para>
+    ///   <para>Warning: the default QR error correction is only about 7%, so with a logo it almost certainly cannot
+    ///   be read. Only when there is a logo is <c>Options.Option1</c> raised to 4 (H, about 30%) for
+    ///   encoding.</para>
     ///
-    ///   <para>주의: <b>QR 에만 적용한다.</b> <c>Option1</c> 의 뜻은 심볼로지마다 달라서,
-    ///   다른 심볼에 4 를 넣으면 전혀 다른 설정을 건드리게 된다.</para>
+    ///   <para>Warning: it applies to QR only. The meaning of <c>Option1</c> differs per symbology, so putting 4
+    ///   into another symbol would touch a completely different setting.</para>
     ///
-    ///   <para>주의: 사용자가 <c>Options.Option1</c> 을 직접 정했으면 그 값을 존중한다 —
-    ///   명시적 설정을 덮어쓰지 않는다.</para>
+    ///   <para>Warning: if the user set <c>Options.Option1</c> directly, that value is respected; an explicit
+    ///   setting is not overwritten.</para>
     ///
-    ///   <para>주의: <b>올리는 것은 공짜가 아니다.</b> EC 를 올리면 같은 데이터라도 모듈 수가
-    ///   늘어난다(예: 37 → 45). 컨트롤 크기가 그대로면 모듈 하나가 <b>오히려 작아져</b>
-    ///   4px 에서 3px 이 되고, 그 상태에서 로고까지 얹으면 읽히지 않는다.
-    ///   실제로 데모에서 이 조합으로 실패했다.</para>
+    ///   <para>Warning: raising it is not free. Raising EC increases the number of modules for the same data
+    ///   (for example 37 → 45). If the control size stays the same, each module actually gets smaller, going from
+    ///   4px to 3px, and with a logo on top in that state it cannot be read.</para>
     ///
-    ///   <para>따라서 로고를 넣을 때는 EC 만 올릴 것이 아니라 <b>컨트롤도 함께 키워야</b>
-    ///   한다. 얼마나 커야 하는지는 <see cref="RenderedModuleWidth"/> 로 확인한다 —
-    ///   화면이면 6px 이상, 인쇄면 X-dimension 규격을 따른다.</para>
+    ///   <para>So when putting a logo in, enlarge the control as well as raising EC. Check how large it needs to be
+    ///   with <see cref="RenderedModuleWidth"/>: at least 6px on screen, and the X-dimension specification for
+    ///   print.</para>
     /// </remarks>
     property LogoAutoErrorLevel: Boolean read FLogoAutoErrorLevel write SetLogoAutoErrorLevel default True;
     /// <summary>
-    ///   바 하나의 폭(px). 0(기본)이면 컨트롤 폭에 맞춰 자동 계산합니다.
+    ///   Width of one bar (px). When 0 (default), it is calculated automatically to fit the control width.
     /// </summary>
     /// <remarks>
-    ///   주의: 인쇄·판독을 고려한다면 <b>정수</b>로 고정하십시오 — 자동 계산이 소수로 떨어지면
-    ///   바 경계가 픽셀에 맞지 않아 스캐너가 읽지 못할 수 있습니다.
+    ///   Warning: if printing and reading matter, fix it to an integer. When the automatic calculation yields a
+    ///   fraction, bar edges do not fall on pixels and a scanner may fail to read it.
     /// </remarks>
     property ModuleWidth: Integer read FModuleWidth write SetModuleWidth default 0;
 
-    /// <summary>규격 quiet zone(여백)을 넣을지. 인쇄용이면 켜 두어야 한다.</summary>
+    /// <summary>Whether to include the standard quiet zone (margin). Keep it on for printing.</summary>
     property QuietZones: Boolean read FQuietZones write SetQuietZones default True;
 
-    /// <summary>사람이 읽는 텍스트(HRT)를 함께 그릴지.</summary>
+    /// <summary>Whether to draw the human readable text (HRT) as well.</summary>
     property ShowText: Boolean read FShowText write SetShowText default True;
 
-    /// <summary>HRT 글꼴·위치.</summary>
-    /// <remarks>주의: <c>ShowText</c> 가 False 면 이 설정은 쓰이지 않는다.</remarks>
+    /// <summary>HRT font and position.</summary>
+    /// <remarks>Warning: these settings are not used when <c>ShowText</c> is False.</remarks>
     property Text: TBarcodeTextSettings read FText write SetText;
 
-    /// <summary>심볼을 90도 단위로 돌려 그린다.</summary>
+    /// <summary>Draws the symbol rotated in steps of 90 degrees.</summary>
     /// <remarks>
-    ///   <para>주의: <b>인코딩은 그대로다</b> — 돌리는 것은 그리기뿐이라 데이터·오류정정이
-    ///   달라지지 않는다. HRT 도 같이 돌아간다.</para>
+    ///   <para>Warning: the encoding is unchanged: only drawing is rotated, so data and error correction do not
+    ///   differ. The HRT rotates with it.</para>
     ///
-    ///   <para>주의: 90·270 도에서는 컨트롤의 <b>가로가 심볼의 세로</b>가 된다. 모듈 폭은
-    ///   컨트롤 높이로 정해지므로, 세로로 세운 바코드가 안 읽히면 폭이 아니라
-    ///   <b>높이</b>를 키워야 한다 — <see cref="RenderedModuleWidth"/> 로 확인할 것.</para>
+    ///   <para>Warning: at 90 and 270 degrees the control's width is the symbol's height. The module width is
+    ///   decided by the control height, so if a vertically standing barcode cannot be read, increase the height,
+    ///   not the width. Check with <see cref="RenderedModuleWidth"/>.</para>
     /// </remarks>
     property Angle: TBarcodeAngle read FAngle write SetAngle default ba0;
 
-    /// <summary>바코드 규격. 주의: 서수가 .dfm 에 저장되므로 열거형 순서를 바꾸면 안 된다.</summary>
+    /// <summary>Barcode specification. Warning: the ordinal is stored in the .dfm, so the order of the enumeration
+/// must not be changed.</summary>
     property Symbology: TBarcodeSymbology read FSymbology write SetSymbology
       default bcsCode128;
 
-    /// <summary>QR 계열(QR·MicroQR·rMQR·HIBC QR) 설정.</summary>
-    /// <remarks>주의: 다른 심볼로지를 고르면 이 값은 인코딩에 쓰이지 않는다 — 지워지지는
-    ///   않으니 심볼로지를 되돌리면 그대로 살아난다.</remarks>
+    /// <summary>Settings for the QR family (QR, MicroQR, rMQR, HIBC QR).</summary>
+    /// <remarks>Warning: when another symbology is chosen these values are not used for encoding. They are not
+    ///   erased, so switching the symbology back brings them back as they were.</remarks>
     property QR: TBarcodeQRSettings read FQR write SetQR;
-    /// <summary>PDF417 계열(PDF417·Compact·MicroPDF417·HIBC) 설정.</summary>
+    /// <summary>Settings for the PDF417 family (PDF417, Compact, MicroPDF417, HIBC).</summary>
     property Pdf417: TBarcodePdf417Settings read FPdf417 write SetPdf417;
-    /// <summary>DataMatrix 계열(DataMatrix·HIBC DM) 설정.</summary>
+    /// <summary>Settings for the DataMatrix family (DataMatrix, HIBC DM).</summary>
     property DataMatrix: TBarcodeDataMatrixSettings read FDataMatrix write SetDataMatrix;
-    /// <summary>Aztec 계열(Aztec·HIBC Aztec) 설정.</summary>
+    /// <summary>Settings for the Aztec family (Aztec, HIBC Aztec).</summary>
     property Aztec: TBarcodeAztecSettings read FAztec write SetAztec;
-    /// <summary>MaxiCode 설정.</summary>
+    /// <summary>MaxiCode settings.</summary>
     property MaxiCode: TBarcodeMaxiCodeSettings read FMaxiCode write SetMaxiCode;
-    /// <summary>GS1 Composite(<c>bcs*Cc</c>) 설정.</summary>
+    /// <summary>GS1 Composite (<c>bcs*Cc</c>) settings.</summary>
     /// <remarks>
-    ///   주의: <b>Composite 심볼로지를 고르면 <c>Data</c> 의 뜻이 바뀐다</b> —
-    ///   <c>Data</c> 는 <b>2D 성분</b>이 되고, <b>선형 성분</b>은
-    ///   <c>Composite.Linear</c> 에 넣는다. 선형 성분을 비우면 인코딩이 실패하고
-    ///   <see cref="ErrorText"/> 에 <c>No primary (linear component)</c> 가 담긴다.
+    ///   Warning: choosing a Composite symbology changes the meaning of <c>Data</c>: <c>Data</c> becomes the 2D
+    ///   component, and the linear component goes into <c>Composite.Linear</c>. Leaving the linear component empty
+    ///   makes encoding fail with <c>No primary (linear component)</c> in <see cref="ErrorText"/>.
     /// </remarks>
     property Composite: TBarcodeCompositeSettings read FComposite write SetComposite;
 
-    /// <summary>인코딩이 끝날 때마다 발생. 실패해도 발생한다(<c>ErrorText</c> 로 판별).</summary>
+    /// <summary>Occurs every time encoding ends. It occurs on failure too (tell them apart with
+/// <c>ErrorText</c>).</summary>
     property OnEncoded: TNotifyEvent read FOnEncoded write FOnEncoded;
 
     property Align;

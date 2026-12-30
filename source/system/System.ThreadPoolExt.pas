@@ -1,9 +1,9 @@
 ﻿/// <summary>
-///   범용 스레드 풀 — Windows Thread Pool API(kernel32, Vista+) 래퍼.
-///     작업 항목(Submit) / 타이머(Schedule) / 핸들 대기(RegisterWait) / 겹친 I/O(CreateIo).
-///     커스텀 풀(min/max 스레드) 또는 프로세스 기본 풀(QueueWork). 외부 의존 없음.
-///     콜백은 익명 메서드로 전달되며 예외는 풀 스레드에서 격리됨.
-///     주의: IPoolTimer/Wait/Io 는 해당 TThreadPoolExt 보다 먼저 해제(Free)할 것.
+///   General-purpose thread pool: a wrapper over the Windows Thread Pool API (kernel32, Vista+).
+///     Work items (Submit) / timers (Schedule) / handle waits (RegisterWait) / overlapped I/O (CreateIo).
+///     A custom pool (min/max threads) or the process default pool (QueueWork). No external dependencies.
+///     Callbacks are passed as anonymous methods, and exceptions are isolated in the pool thread.
+///     Warning: free IPoolTimer/Wait/Io before the TThreadPoolExt they belong to.
 /// </summary>
 unit System.ThreadPoolExt;
 
@@ -24,94 +24,97 @@ resourcestring
 
 type
   /// <summary>
-  ///   대기 콜백. ASignaled=True(핸들 시그널) / False(타임아웃).
+  ///   Wait callback. ASignaled=True (handle signaled) / False (timeout).
   /// </summary>
   TWaitProc = reference to procedure(ASignaled: Boolean);
   /// <summary>
-  ///   I/O 완료 콜백. AOverlapped=OVERLAPPED*, AIoResult=Win32 오류(0=성공).
+  ///   I/O completion callback. AOverlapped=OVERLAPPED*, AIoResult=Win32 error (0=success).
   /// </summary>
   TIoProc = reference to procedure(AOverlapped: Pointer; AIoResult: Cardinal; ABytes: NativeUInt);
 
   /// <summary>
-  ///   타이머 핸들. 해제 시 자동 취소.
+  ///   Timer handle. Cancels automatically when released.
   /// </summary>
   IPoolTimer = interface
     ['{4F7B2A10-1C3D-4E55-9A21-7C0E5B9D1A01}']
-    /// <summary>타이머를 정지해 새 콜백 예약 중지.</summary>
-    /// <remarks>주의: 이미 큐에 들어간 콜백은 취소 후에도 실행될 수 있음.</remarks>
+    /// <summary>Stops the timer so that no new callback is scheduled.</summary>
+    /// <remarks>Warning: a callback already queued may still run after the cancel.</remarks>
     procedure Cancel;
   end;
-  // 주의: 타이머·대기·IO 핸들의 마지막 참조를 그 콜백 안에서 놓지 않는다 — 해제가 진행 중인 콜백을 기다리므로
-  //   (WaitForThreadpool*Callbacks) 콜백이 자기 자신을 기다려 멈춘다. 콜백에서는 Cancel 만 부른다.
+  // Warning: do not release the last reference to a timer, wait or IO handle inside its own callback: releasing waits
+  //   for running callbacks (WaitForThreadpool*Callbacks), so the callback waits for itself and hangs. In the
+  //   callback only call Cancel.
 
   /// <summary>
-  ///   대기 핸들.
+  ///   Wait handle.
   /// </summary>
   IPoolWait = interface
     ['{4F7B2A10-1C3D-4E55-9A21-7C0E5B9D1A02}']
-    /// <summary>핸들 시그널 또는 타임아웃 대기 해제.</summary>
-    /// <remarks>주의: 이미 큐에 들어간 콜백은 취소 후에도 실행될 수 있음.</remarks>
+    /// <summary>Cancels the wait for the handle signal or timeout.</summary>
+    /// <remarks>Warning: a callback already queued may still run after the cancel.</remarks>
     procedure Cancel;
   end;
 
   /// <summary>
-  ///   I/O 바인딩 핸들. 각 겹친 I/O 전에 StartIo 호출 필수.
+  ///   I/O binding handle. StartIo must be called before each overlapped I/O.
   /// </summary>
   IPoolIo = interface
     ['{4F7B2A10-1C3D-4E55-9A21-7C0E5B9D1A03}']
-    /// <summary>각 겹친 I/O 요청 직전에 스레드 풀에 완료 알림 등록.</summary>
-    procedure StartIo;     // 겹친 ReadFile/WriteFile 직전
-    /// <summary>완료 알림이 오지 않는 겹친 I/O의 StartIo 등록 취소.</summary>
-    /// <remarks>주의: ERROR_IO_PENDING이면 I/O가 진행 중이므로 등록을 유지할 것.</remarks>
-    procedure CancelIo;    // 동기 실패 시 StartIo 취소
+    /// <summary>Registers the completion notification with the thread pool right before each overlapped I/O
+/// request.</summary>
+    procedure StartIo;     // right before an overlapped ReadFile/WriteFile
+    /// <summary>Cancels the StartIo registration of an overlapped I/O that will get no completion notification.</summary>
+    /// <remarks>Warning: with ERROR_IO_PENDING the I/O is in progress, so keep the registration.</remarks>
+    procedure CancelIo;    // cancel StartIo on synchronous failure
   end;
 
   /// <summary>
-  ///   범용 스레드 풀.
+  ///   General-purpose thread pool.
   /// </summary>
   TThreadPoolExt = class
   strict private
     FEnviron: Pointer;     // ^TTpCallbackEnviron
-    FIdle: THandle;        // manual-reset event(작업 0이면 시그널)
+    FIdle: THandle;        // manual-reset event (signaled when there are 0 work items)
     FLock: TRTLCriticalSection;
     FOutstanding: Integer;
     FPool: Pointer;
   private
     procedure DecOutstanding;
-    procedure IncOutstanding;   // 유닛 레벨 콜백에서 접근(비-strict)
+    procedure IncOutstanding;   // accessed from unit-level callbacks (non-strict)
   public
     /// <summary>
-    ///   커스텀 풀 생성. 0=시스템 기본값.
+    ///   Creates a custom pool. 0 = system default.
     /// </summary>
     constructor Create(AMaxThreads: Integer = 0; AMinThreads: Integer = 0);
     destructor Destroy; override;
 
     /// <summary>
-    ///   겹친 I/O 핸들을 풀에 바인딩. 완료 시 AOnComplete 콜백.
+    ///   Binds an overlapped I/O handle to the pool. AOnComplete is called back on completion.
     /// </summary>
     function  CreateIo(AHandle: THandle; const AOnComplete: TIoProc): IPoolIo;
     /// <summary>
-    ///   프로세스 기본 풀에 즉시 작업 post(풀 객체 불요).
+    ///   Posts work immediately to the process default pool (no pool object needed).
     /// </summary>
     class procedure QueueWork(const AWork: TProc); static;
     /// <summary>
-    ///   AHandle 시그널(또는 타임아웃) 시 1회 콜백. INFINITE=무한대기.
+    ///   Calls back once when AHandle is signaled (or on timeout). INFINITE = wait forever.
     /// </summary>
     function  RegisterWait(AHandle: THandle; const AProc: TWaitProc; ATimeoutMs: Cardinal = INFINITE): IPoolWait;
     /// <summary>
-    ///   타이머. ADelayMs 후 실행, APeriodMs>0 이면 주기 반복. 반환 핸들로 취소.
+    ///   Timer. Runs after ADelayMs, and repeats periodically if APeriodMs>0. Cancel with the returned handle.
     /// </summary>
-    /// <remarks>반환된 IPoolTimer 를 반드시 변수에 보관해야 타이머가 유지된다. 결과를 버리면
-    ///   참조카운트가 즉시 0 이 되어 TPoolTimer.Destroy 가 타이머를 곧바로 취소한다.</remarks>
+    /// <remarks>The returned IPoolTimer must be kept in a variable for the timer to live. If the result is discarded,
+    ///   the reference count becomes 0 at once and TPoolTimer.Destroy cancels the timer immediately.</remarks>
     function  Schedule(const AWork: TProc; ADelayMs: Cardinal; APeriodMs: Cardinal = 0): IPoolTimer;
     /// <summary>
-    ///   작업 항목을 풀에 post(fire-and-forget). 예외는 격리.
+    ///   Posts a work item to the pool (fire-and-forget). Exceptions are isolated.
     /// </summary>
     procedure Submit(const AWork: TProc);
     /// <summary>
-    ///   현재 submit 된 작업 항목이 모두 끝날 때까지 대기(타이머/대기/IO 제외).
+    ///   Waits until all currently submitted work items have finished (timers, waits and IO excluded).
     /// </summary>
-    /// <remarks>주의: 이 풀의 작업 항목 안에서 부르면 자기 자신을 기다려 멈춘다. 풀 해제(Destroy)도 WaitAll 을 부르므로 같다.</remarks>
+    /// <remarks>Warning: calling it inside a work item of this pool waits for itself and hangs. Freeing the pool
+    /// (Destroy) calls WaitAll too, so it is the same.</remarks>
     procedure WaitAll;
   end;
 

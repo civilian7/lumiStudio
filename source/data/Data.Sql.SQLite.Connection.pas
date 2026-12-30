@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   SQLite IDatabaseConnection 구현. TSQLiteDatabase를 래핑합니다.
+///   SQLite IDatabaseConnection implementation. Wraps TSQLiteDatabase.
 /// </summary>
 unit Data.Sql.SQLite.Connection;
 
@@ -21,13 +21,13 @@ uses
 
 type
   /// <summary>
-  ///   SQLite IQueryResult 구현 (간이 쿼리용)
+  ///   SQLite IQueryResult implementation (for simple queries)
   /// </summary>
   TSQLiteQueryResult = class(TBaseQueryResult)
   end;
 
   /// <summary>
-  ///   SQLite IDatabaseConnection 구현
+  ///   SQLite IDatabaseConnection implementation
   /// </summary>
   TSQLiteConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbInsertReturning)
   private
@@ -36,43 +36,49 @@ type
     FCursorStmt: HSQLiteStmt;
     FCursorCols: TArray<TResultColumn>;
     FCursorColCount: Integer;
-    // 이 연결이 쥔 쓰기 문 — 트랜잭션이 끝나면 놓는다. nil 이면 쥐지 않았다.
+    // The write gate this connection holds — released when the transaction ends. If nil, not held.
     FWriteGate: TObject;
 
     procedure AcquireWriteGate;
     procedure ReleaseWriteGate;
     function  FetchRows(AStmt: HSQLiteStmt; AResult: TQueryResult; AColCount, AMaxRows: Integer): Boolean;
-    { FDatabase 가 살아있고 연결된 핸들을 보유하는지 확인. 외부 소유(AOwnsDatabase=False)
-      DB 가 먼저 해제되었거나 Close 직후 호출 시 nil 핸들 역참조를 막는다. }
+    { Checks that FDatabase is alive and holds a connected handle. Prevents a nil handle dereference when an externally owned (AOwnsDatabase=False)
+      DB was released first or when called right after Close. }
     function  EnsureOpenHandle(out AHandle: HSQLiteDB): Boolean;
     function OpenBlobOfRow(const ATable, AColumn: string; ARowId: Int64): HSQLiteBlob;
   protected
-    { TBaseConnection 훅 — 타입이 있는 FDatabase 위임. }
+    { TBaseConnection hooks — delegation to the typed FDatabase. }
     function  DoDatabaseConnected: Boolean; override;
     procedure DoDatabaseExecute(const ASQL: string); override;
     procedure DoDatabaseClose; override;
     procedure DoDatabaseInterrupt; override;
-    { 문장 실행 — 공개 메서드(추적 포함)는 TBaseConnection 의 것. }
-    /// <summary>SQL 한 문을 실행해 결과 행을 문자열로 담고 실행 상태를 포함한 인터페이스를 반환합니다.</summary>
-    /// <remarks>BLOB 셀에는 바이트 데이터 대신 크기 표시를 담습니다.</remarks>
+    { Statement execution — the public methods (with tracing) are those of TBaseConnection. }
+    /// <summary>Executes one SQL statement and returns an interface holding result rows as strings and the execution
+/// status.</summary>
+    /// <remarks>A BLOB cell holds a size marker instead of byte data.</remarks>
     function  DoQuery(const ASQL: string): IQueryResult; override;
-    /// <summary>SQL 결과의 첫 행 첫 열을 64비트 정수로 읽습니다.</summary>
-    /// <remarks>행이 없거나 NULL 이면 0입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
+    /// <summary>Reads the first column of the first row of the SQL result as a 64-bit integer.</summary>
+    /// <remarks>0 if there are no rows or it is NULL. Raises if not connected or the statement fails.</remarks>
     function  DoQueryInt(const ASQL: string): Int64; override;
-    /// <summary>SQL 결과의 첫 행 첫 열을 문자열로 읽습니다.</summary>
-    /// <remarks>행이 없거나 NULL 이면 빈 문자열입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
+    /// <summary>Reads the first column of the first row of the SQL result as a string.</summary>
+    /// <remarks>An empty string if there are no rows or it is NULL. Raises if not connected or the statement
+    /// fails.</remarks>
     function  DoQueryStr(const ASQL: string): string; override;
-    /// <summary>SQL 한 문을 실행해 전체 결과 행과 실행 상태를 결과 객체에 담아 반환합니다.</summary>
+    /// <summary>Executes one SQL statement and returns all result rows and execution status in a result
+/// object.</summary>
     function  DoQueryResult(const ASQL: string): TQueryResult; overload; override;
-    /// <summary>매개변수 값을 순서대로 바인딩해 SQL 한 문을 실행하고 전체 결과 행과 실행 상태를 반환합니다.</summary>
+    /// <summary>Binds parameter values in order, executes one SQL statement and returns all result rows and execution
+/// status.</summary>
     function  DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
-    /// <summary>기존 커서를 닫고 새 SQL의 첫 결과 페이지를 읽어 행 제한에 도달하면 커서를 유지합니다.</summary>
-    /// <param name="AMaxRows">이번 호출의 최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
-    /// <remarks>주의: 행 제한에 도달하면 다음 행을 확인하기 전에 HasMore가 True가 되므로 다음 페이지가 비어 있을 수 있습니다.</remarks>
+    /// <summary>Closes the existing cursor, reads the first result page of the new SQL and keeps the cursor when the
+/// row limit is reached.</summary>
+    /// <param name="AMaxRows">Maximum number of rows for this call. 0 or less reads all remaining rows.</param>
+    /// <remarks>Warning: when the row limit is reached, HasMore becomes True before checking for a next row, so
+    /// the next page may be empty.</remarks>
     function  DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; override;
-    { SQLite 은 BEGIN TRANSACTION 으로 트랜잭션 시작. }
+    { SQLite starts a transaction with BEGIN TRANSACTION. }
     function  BeginTransactionSQL: string; override;
-    { sqlite3_get_autocommit 으로 정확 추적(SQL 우회 BEGIN 도 잡음). }
+    { Tracked accurately with sqlite3_get_autocommit (catches a BEGIN that bypasses through SQL too). }
     function  InTransaction: Boolean; override;
     { SQLite rolls the whole transaction back on some errors (disk full, I/O, out of memory, an interrupt, ON CONFLICT
       ROLLBACK), after which each statement would commit by itself. sqlite3_get_autocommit tells it at no cost. }
@@ -80,53 +86,61 @@ type
     function  TransactionLost: Boolean; override;
     function  RollbackIsDone: Boolean; override;
   public
-    /// <summary>트랜잭션을 연다 — 같은 파일의 트랜잭션은 프로세스 안에서 차례로 들어간다.</summary>
+    /// <summary>Opens a transaction — transactions on the same file enter one after another within the
+/// process.</summary>
     /// <remarks>
-    ///   주의: SQLite 는 쓰는 쪽이 하나뿐이고, 연결 여럿이 다투면 바쁨 처리기가 점점 길게 자며 다시 시도해
-    ///   몇 연결이 순서를 못 받는다(연결 8개·단말 50대 부하에서 p95 45ms 인데 최대 5초 — 바쁨 시간 끝까지).
-    ///   그래서 같은 파일의 트랜잭션은 프로세스 안의 문(세마포어, 먼저 온 순서)을 지나 연다. 문을
-    ///   <c>busy_timeout</c> 기본값(5초) 안에 얻지 못하면 문 없이 연다 — 같은 스레드가 두 연결로 트랜잭션을
-    ///   겹쳐 열어도 영영 멈추지 않고 SQLite 의 바쁨 처리로 넘어간다. 메모리 DB 는 문을 쓰지 않는다.
-    ///   트랜잭션 밖의 단발 쓰기는 문을 지나지 않는다.
+    ///   Warning: SQLite has only one writer, and when several connections contend, the busy handler sleeps longer
+    ///   and longer while retrying, so some connections never get their turn and may wait until the busy time ends.
+    ///   So a transaction on the same file is opened after passing an in-process gate (semaphore, first come first
+    ///   served). If the gate is not obtained within the default <c>busy_timeout</c> (5 seconds), it opens
+    ///   without the gate — even if the same thread opens transactions on two connections nested, it never stops
+    ///   forever and falls back to SQLite's busy handling. Memory DBs do not use the gate.
+    ///   Single writes outside a transaction do not pass the gate.
     /// </remarks>
     procedure BeginTransaction; override;
-    /// <summary>트랜잭션을 확정하고, 끝났으면 쓰기 문을 놓는다.</summary>
+    /// <summary>Commits the transaction, and if it ended, releases the write gate.</summary>
     procedure Commit; override;
-    /// <summary>트랜잭션을 되돌리고, 끝났으면 쓰기 문을 놓는다.</summary>
+    /// <summary>Rolls back the transaction, and if it ended, releases the write gate.</summary>
     procedure Rollback; override;
-    /// <summary>풀로 돌아갈 때 — 남은 트랜잭션을 되돌리고 쓰기 문을 놓는다.</summary>
+    /// <summary>On returning to the pool — rolls back the remaining transaction and releases the write gate.</summary>
     procedure ResetForReuse; override;
     { IDbInsertReturning }
     function  ReturnsInserted: Boolean;
     constructor Create(ADatabase: TSQLiteDatabase; AOwnsDatabase: Boolean = False);
     destructor Destroy; override;
-    /// <summary>프로바이더가 데이터베이스를 해제하기 직전 — 커서를 닫고 데이터베이스 참조를 끊는다.</summary>
+    /// <summary>Right before the provider releases the database — closes the cursor and drops the database
+/// reference.</summary>
     procedure DetachDatabase;
 
-    /// <summary>데이터베이스 객체에 설정된 파일 경로를 반환합니다.</summary>
-    /// <returns>데이터베이스 객체가 없으면 빈 문자열입니다.</returns>
+    /// <summary>Returns the file path set in the database object.</summary>
+    /// <returns>An empty string if there is no database object.</returns>
     function  GetFilePath: string;
-    /// <summary>열린 커서에서 다음 결과 페이지를 읽습니다.</summary>
-    /// <param name="AMaxRows">이번 호출의 최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
-    /// <returns>커서가 없거나 연결이 닫혔으면 성공으로 표시된 빈 결과를 반환합니다.</returns>
+    /// <summary>Reads the next result page from the open cursor.</summary>
+    /// <param name="AMaxRows">Maximum number of rows for this call. 0 or less reads all remaining rows.</param>
+    /// <returns>If there is no cursor or the connection is closed, returns an empty result marked
+    /// successful.</returns>
     function  FetchMore(AMaxRows: Integer): TQueryResult;
-    /// <summary>열린 페이징 커서의 SQLite 문 핸들을 해제합니다.</summary>
+    /// <summary>Releases the SQLite statement handle of the open paging cursor.</summary>
     procedure CloseCursor; override;
-    /// <summary>여러 SQL 문을 순서대로 실행하고 첫 실패 결과까지 실행한 문별 결과를 배열로 반환합니다.</summary>
-    /// <returns>연결이 열려 있지 않으면 nil을 반환합니다.</returns>
+    /// <summary>Executes several SQL statements in order and returns an array of per-statement results up to the first
+/// failed result.</summary>
+    /// <returns>nil if the connection is not open.</returns>
     function  QueryMultiResult(const ASQL: string): TArray<TQueryResult>;
-    /// <summary>SQLite에는 서버 메시지 채널이 없어 항상 빈 문자열을 반환합니다.</summary>
+    /// <summary>SQLite has no server message channel, so it always returns an empty string.</summary>
     function  DrainServerMessages: string;
-    /// <summary>정수 rowid로 지정한 행의 BLOB에서 오프셋부터 요청한 바이트 수만큼 읽습니다.</summary>
-    /// <param name="AOffset">0부터 시작하는 바이트 오프셋입니다.</param>
-    /// <param name="ASize">읽을 바이트 수입니다. 음수이면 BLOB 끝까지 읽으며 요청 길이는 남은 바이트 수로 제한합니다.</param>
+    /// <summary>Reads the requested number of bytes from an offset of the BLOB of the row specified by integer
+/// rowid.</summary>
+    /// <param name="AOffset">0-based byte offset.</param>
+    /// <param name="ASize">Number of bytes to read. If negative, reads to the end of the BLOB, and the requested
+    /// length is limited to the number of remaining bytes.</param>
     function  ReadBlobChunk(const ATable, AColumn, ARowKey: string; AOffset, ASize: Int64): TBytes;
-    /// <summary>정수 rowid로 지정한 행의 BLOB 길이를 바이트 단위로 반환합니다.</summary>
-    /// <returns>연결이 닫혔거나 rowid를 정수로 변환할 수 없거나 BLOB 핸들이 nil이면 -1입니다.</returns>
+    /// <summary>Returns the length in bytes of the BLOB of the row specified by integer rowid.</summary>
+    /// <returns>-1 if the connection is closed, the rowid cannot be converted to an integer or the BLOB handle is
+    /// nil.</returns>
     function  GetBlobSize(const ATable, AColumn, ARowKey: string): Int64;
 
     /// <summary>
-    ///   내부 SQLite database 객체 (엔진 고유 기능용)
+    ///   Internal SQLite database object (for engine-specific features)
     /// </summary>
     property Database: TSQLiteDatabase read FDatabase;
   end;

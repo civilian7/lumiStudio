@@ -1,26 +1,25 @@
-﻿{ 편집기 플러그인 — <b>바깥에서 만든 변환기</b>를 붙이는 자리.
+﻿{ Editor plugins: the place to attach converters made outside.
 
-  주의: <b>플러그인이 할 수 있는 일은 「글을 받아 글을 내는 것」 하나다</b>(사용자 결정
-  2026-09-14). 커서·버퍼·문서를 보지 못한다. 그렇게 좁힌 값이 이 설계의 중심이다:
-  ①호스트가 내줄 API 가 거의 없고 ②잘못 만든 플러그인이 문서를 망가뜨릴 길이 없으며
-  ③계약이 작아 오래 산다. <b>늘리는 것은 나중에도 되지만 줄이는 것은 안 된다.</b>
+  Warning: the only thing a plugin can do is "take text and give text". It cannot see the cursor, buffer or
+  document. The value of narrowing it that far is the center of this design: (1) the host has almost no API to
+  give, (2) a badly made plugin has no way to damage the document, and (3) the contract is small and lives long.
+  It can be widened later, but it cannot be narrowed.
 
-  주의: <b>편집기의 자리에 끼어든다 — 일반 문서 변환 등록기가 아니다.</b> 그래서 계약이
-  「<c>text/html</c> 을 <c>text/markdown</c> 으로」가 아니라 <b>「붙여넣기 자리에서 html 을
-  받는다」</b>로 적힌다. 자리는 둘뿐이다:
-    · <c>epsPaste</c>     — 편집기가 붙여넣기를 처리하기 <b>직전</b>. 클립보드의 한 갈래를
-                            받아 편집기에 넣을 글을 낸다.
-    · <c>epsSelection</c> — 사용자가 그 플러그인의 명령을 고를 때. 고른 글을 받아 바꿔 넣을
-                            글을 낸다. 플러그인은 <b>이름만</b> 내고 메뉴 자리는 앱이 준다.
+  Warning: it plugs into slots of the editor; it is not a general document conversion registry. So the
+  contract is written not as "<c>text/html</c> to <c>text/markdown</c>" but as "takes html at the paste
+  slot". There are only two slots:
+    · <c>epsPaste</c>     : just before the editor handles a paste. Takes one clipboard format and gives
+                            the text to put into the editor.
+    · <c>epsSelection</c> : when the user picks that plugin's command. Takes the selected text and gives the
+                            replacement text. The plugin gives only the name; the app gives the menu place.
 
-  주의: <b>두 갈래가 한 계약이다.</b> 델파이로 쓴 구현은 <c>ITextEditorPlugin</c> 을 직접
-  구현해 <b>마샬링 없이</b> 붙고, C/C++/Rust 로 쓴 DLL 은 이 유닛의 어댑터가 같은 인터페이스로
-  감싼다 — 부르는 쪽은 둘을 구별하지 않는다.
+  Warning: two kinds, one contract. An implementation written in Delphi implements <c>ITextEditorPlugin</c>
+  directly and attaches without marshalling; a DLL written in C/C++/Rust is wrapped in the same interface by
+  the adapter of this unit. The caller does not distinguish the two.
 
-  주의: <b>스레드 안전하지 않다.</b> 호스트는 UI 스레드에서만 부른다(플러그인도 그 약속에
-  기대어 만들면 된다).
+  Warning: not thread-safe. The host calls only on the UI thread (a plugin may rely on that promise too).
 
-  설계 문서: <c>docs\superpowers\specs\2026-09-14-plugin-transform-abi.md</c> }
+  Design document: <c>docs\superpowers\specs\2026-09-14-plugin-transform-abi.md</c> }
 unit Vcl.TextEditor.Plugins;
 
 interface
@@ -33,15 +32,15 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>이 호스트가 아는 C ABI 판. 플러그인이 이 값을 내지 않으면 싣지 않는다.</summary>
+  /// <summary>The C ABI version this host knows. A plugin that does not report this value is not loaded.</summary>
   EDITOR_PLUGIN_ABI = 1;
 
-  { C ABI 의 자리 비트 — <see cref="TTextEditorPluginSlot"/> 와 짝이다. }
+  { Slot bits of the C ABI, paired with <see cref="TTextEditorPluginSlot"/>. }
   EDIT_SLOT_PASTE = 1;
   EDIT_SLOT_SELECTION = 2;
 
 type
-  /// <summary>플러그인이 끼어들 자리.</summary>
+  /// <summary>The slot a plugin plugs into.</summary>
   TTextEditorPluginSlot = (
     epsPaste,
     epsSelection
@@ -49,7 +48,7 @@ type
 
   TTextEditorPluginSlots = set of TTextEditorPluginSlot;
 
-  /// <summary>변환기 하나. 델파이 구현체와 DLL 어댑터가 <b>같은 이것</b>으로 보인다.</summary>
+  /// <summary>One converter. A Delphi implementation and a DLL adapter both look like this same thing.</summary>
   ITextEditorPlugin = interface
     ['{4F1B6F9C-7A21-4D35-9E64-0B5E8A3C1D72}']
     function  GetCommand: string;
@@ -59,34 +58,38 @@ type
     function  GetSlots: TTextEditorPluginSlots;
     function  GetVersion: string;
 
-    /// <summary>이 자리에서 그 갈래를 다루는가.</summary>
-    /// <param name="AFormat">클립보드 갈래(<c>html</c>·<c>rtf</c>·<c>text</c>) 또는 빈 문자열(선택 영역).</param>
+    /// <summary>Whether it handles that format at this slot.</summary>
+    /// <param name="AFormat">Clipboard format (<c>html</c>, <c>rtf</c>, <c>text</c>) or an empty string
+    ///   (selection).</param>
     function  Accepts(ASlot: TTextEditorPluginSlot; const AFormat: string): Boolean;
 
-    /// <summary>옮긴다.</summary>
+    /// <summary>Converts.</summary>
     /// <returns>
-    ///   옮겼으면 True. <b>False 거나 낸 글이 비었으면 「내가 안 하겠다」</b>와 같아서,
-    ///   호스트는 다음 플러그인에게 묻고 아무도 없으면 제 길로 간다.
+    ///   True if converted. False, or empty output text, both mean "I will not do it": the host asks the
+    ///   next plugin, and if there is none it goes its own way.
     /// </returns>
     function  Transform(ASlot: TTextEditorPluginSlot; const AFormat, AInput: string;
       out AOutput: string; out AError: string): Boolean;
 
-    /// <summary>선택 영역 자리의 명령 이름 — 앱이 이 이름으로 메뉴를 세운다. 없으면 빈 문자열.</summary>
+    /// <summary>Command name of the selection slot: the app builds a menu with this name. An empty string if there is
+    ///   none.</summary>
     property Command: string read GetCommand;
-    /// <summary>겹치지 않는 이름(<c>fullbit.html2md</c>). 같은 것이 두 번 실리지 않게 하는 열쇠.</summary>
+    /// <summary>A unique name (<c>fullbit.html2md</c>). The key that keeps the same one from being loaded
+    ///   twice.</summary>
     property Id: string read GetId;
-    /// <summary>사람이 읽을 이름.</summary>
+    /// <summary>Human-readable name.</summary>
     property Name: string read GetName;
-    /// <summary><b>큰 쪽을 먼저 묻는다.</b> 사용자가 넣은 것이 배포본을 이기게 하는 손잡이.</summary>
+    /// <summary>The larger is asked first. The handle that lets what the user added win over the shipped
+    ///   ones.</summary>
     property Priority: Integer read GetPriority;
     property Slots: TTextEditorPluginSlots read GetSlots;
     property Version: string read GetVersion;
   end;
 
-  /// <summary>플러그인 등록기 — 프로세스에 하나.</summary>
+  /// <summary>Plugin registry: one per process.</summary>
   /// <remarks>
-  ///   주의: <b>경로 규칙을 모른다.</b> 어느 폴더를 훑을지는 <b>앱</b>이 정해 알려 준다
-  ///   (<see cref="LoadFolder"/>) — 편집기가 <c>userdata</c> 의 짜임을 알 이유가 없다.
+  ///   Warning: it knows no path rules. The app decides which folder to scan and tells it
+  ///   (<see cref="LoadFolder"/>); the editor has no reason to know the layout of <c>userdata</c>.
   /// </remarks>
   TTextEditorPlugins = class
   strict private
@@ -104,27 +107,28 @@ type
 
     class function Instance: TTextEditorPlugins;
 
-    /// <summary>델파이로 쓴 구현을 등록한다. 같은 <c>Id</c> 가 있으면 <b>새 것이 갈아탄다</b>.</summary>
+    /// <summary>Registers an implementation written in Delphi. If one with the same <c>Id</c> exists, the new one
+    ///   replaces it.</summary>
     procedure Add(const APlugin: ITextEditorPlugin);
-    /// <summary>그 자리·갈래를 다룰 첫 플러그인(우선순위 큰 것부터). 없으면 nil.</summary>
+    /// <summary>The first plugin that handles that slot and format (highest priority first). nil if none.</summary>
     function  Find(ASlot: TTextEditorPluginSlot; const AFormat: string): ITextEditorPlugin;
-    /// <summary>그 명령 이름을 가진 플러그인. 없으면 nil.</summary>
+    /// <summary>The plugin with that command name. nil if none.</summary>
     function  FindCommand(const ACommand: string): ITextEditorPlugin;
     function  Get(AIndex: Integer): ITextEditorPlugin;
     function  Count: Integer;
-    /// <summary>C ABI DLL 하나를 싣는다. 이미 실은 파일이면 아무 일도 하지 않고 True.</summary>
+    /// <summary>Loads one C ABI DLL. If the file is already loaded, does nothing and returns True.</summary>
     /// <remarks>
-    ///   주의: <b>실패는 「없음」이다</b> — 비트수가 다르거나 ABI 가 다르거나 초기화가 실패하면
-    ///   False 를 돌려주고 <b>까닭만 로그에 남긴다</b>. 예외를 올리지 않는다: 플러그인
-    ///   하나가 편집기를 못 뜨게 해서는 안 된다.
+    ///   Warning: failure means "not there": if the bitness or the ABI differs or initialization fails, it
+    ///   returns False and only logs the reason. It does not raise an exception: one plugin must not keep
+    ///   the editor from opening.
     /// </remarks>
     function  LoadLibraryFile(const AFileName: string): Boolean;
-    /// <summary>폴더 아래의 플러그인을 싣는다(<c>&lt;폴더&gt;\&lt;id&gt;\&lt;id&gt;.dll</c>).</summary>
-    /// <returns>실은 개수.</returns>
+    /// <summary>Loads the plugins under a folder (<c>&lt;folder&gt;\&lt;id&gt;\&lt;id&gt;.dll</c>).</summary>
+    /// <returns>The number loaded.</returns>
     function  LoadFolder(const AFolder: string): Integer;
     procedure Remove(const AId: string);
-    /// <summary>자리에 맞는 것들에게 차례로 물어 <b>첫 성공</b>을 돌려준다.</summary>
-    /// <returns>누군가 옮겼으면 True. 아무도 없거나 전부 물러섰으면 False.</returns>
+    /// <summary>Asks those that fit the slot in turn and returns the first success.</summary>
+    /// <returns>True if someone converted it. False if there is none or all declined.</returns>
     function  Transform(ASlot: TTextEditorPluginSlot; const AFormat, AInput: string;
       out AOutput: string): Boolean;
   end;

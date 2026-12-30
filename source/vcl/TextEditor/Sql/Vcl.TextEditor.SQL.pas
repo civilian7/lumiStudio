@@ -10,7 +10,8 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>SQL 문장 1개의 범위와 텍스트. 줄은 0-base, 문자는 1-base (에디터 TextPosition 규약).</summary>
+  /// <summary>Range and text of one SQL statement. Lines are 0-based, characters 1-based (editor TextPosition
+///   convention).</summary>
   TSQLStatement = record
     StartLine: Integer;
     StartChar: Integer;
@@ -21,40 +22,41 @@ type
 
   TSQLStatements = TArray<TSQLStatement>;
 
-  /// <summary>SQL 방언. 키워드/함수 사전 선택과 호환 모드에 사용.</summary>
+  /// <summary>SQL dialect. Used to select keyword and function dictionaries and for compatibility modes.</summary>
   TSQLDialect = (sdGeneric, sdOracle, sdPostgreSQL, sdMySQL, sdMariaDB, sdSQLServer, sdFirebird, sdInterBase, sdSQLite);
 
-  /// <summary>SQL 컬럼 메타데이터 — 자동완성 후보·hover 표시에 사용.</summary>
+  /// <summary>SQL column metadata: used for auto completion candidates and hover display.</summary>
   TSQLColumnInfo = record
     ColumnName: string;
     DataType: string;
     Nullable: Boolean;
     IsPK: Boolean;
     Comment: string;
-    /// <summary>외래 키가 가리키는 테이블·열. 외래 키가 아니면 빈칸 — JOIN … ON 조건 후보에 쓴다.</summary>
+    /// <summary>Table and column the foreign key points to. Blank if not a foreign key: used for JOIN … ON condition
+///   candidates.</summary>
     FKTable: string;
     FKColumn: string;
   end;
 
-  /// <summary>SQL 테이블 메타데이터.</summary>
+  /// <summary>SQL table metadata.</summary>
   TSQLTableInfo = record
     Schema: string;
     TableName: string;
-    TableType: string; // 'TABLE' | 'VIEW' 등
+    TableType: string; // 'TABLE' | 'VIEW' and so on
     Columns: TArray<TSQLColumnInfo>;
     Comment: string;
   end;
 
-  /// <summary>SQL 함수 메타데이터 — 자동완성 시 시그니처/설명 표시.</summary>
+  /// <summary>SQL function metadata: shows signature and description in auto completion.</summary>
   TSQLFunctionInfo = record
     Name: string;          // 'COUNT'
-    Signature: string;     // 'COUNT(expr)' 또는 'COUNT(*)'
+    Signature: string;     // 'COUNT(expr)' or 'COUNT(*)'
     Description: string;   // '행 수 집계'
     Category: string;      // 'Aggregate' | 'String' | 'Date' | 'Math' | 'Window' | ...
     class function Create(const AName, ASignature, ADescription, ACategory: string): TSQLFunctionInfo; static;
   end;
 
-  /// <summary>방언별 키워드/함수 사전 — 각 방언 유닛이 initialization 에서 등록.</summary>
+  /// <summary>Per-dialect keyword and function dictionary: each dialect unit registers it in initialization.</summary>
   TSQLDialectDescriptor = record
     Dialect: TSQLDialect;
     Name: string;
@@ -62,8 +64,8 @@ type
     Functions: TArray<TSQLFunctionInfo>;
   end;
 
-  /// <summary>방언 레지스트리 — 셀프 등록 패턴. 새 방언 추가는 새 유닛 작성 후
-  /// initialization 에서 RegisterDialect 호출만 하면 됨(레지스트리/에디터 코드 무수정).</summary>
+  /// <summary>Dialect registry: self-registration pattern. Adding a new dialect only needs writing a new unit and
+  /// calling RegisterDialect in initialization (no change to registry or editor code).</summary>
   TSQLDialectRegistry = class
   strict private
     class var FDescriptors: TDictionary<TSQLDialect, TSQLDialectDescriptor>;
@@ -77,9 +79,10 @@ type
     class function RegisteredDialects: TArray<TSQLDialect>; static;
   end;
 
-  /// <summary>SQL 메타데이터 공급자 인터페이스 — 호스트-에디터 경계 추상화.
-  /// 기본 구현은 in-memory 캐시(TSQLSchemaCache 어댑터). 호스트가 실제 DB 레이어를 붙이려면
-  /// 이 인터페이스를 구현해 TSQLEditor.MetadataProvider 에 대입(lazy load · refresh · 캐시 정책 자체 결정).</summary>
+  /// <summary>SQL metadata provider interface: abstracts the host-editor boundary.
+  /// The default implementation is an in-memory cache (TSQLSchemaCache adapter). For a host to attach a real DB
+  /// layer, implement this interface and assign it to TSQLEditor.MetadataProvider (it decides lazy load, refresh and
+  /// cache policy itself).</summary>
   ISQLMetadataProvider = interface
     ['{F8C20B40-5E4F-4F02-A7C3-3C61F4F50A11}']
     function GetTables(const ASchemaName: string = ''): TArray<TSQLTableInfo>;
@@ -88,9 +91,9 @@ type
     procedure Invalidate;
   end;
 
-  /// <summary>스키마 캐시 — 호스트(DB 레이어)가 채워주는 테이블/컬럼 메타.
-  /// TSQLEditor 가 컨텍스트 인지 자동완성·hover 에서 조회. 어댑터(TSQLSchemaCacheProvider)를 통해
-  /// ISQLMetadataProvider 로도 노출.</summary>
+  /// <summary>Schema cache: table and column metadata filled by the host (DB layer).
+  /// TSQLEditor queries it for context-aware auto completion and hover. Also exposed as ISQLMetadataProvider through
+  /// an adapter (TSQLSchemaCacheProvider).</summary>
   TSQLSchemaCache = class
   strict private
     FDialect: TSQLDialect;
@@ -107,8 +110,8 @@ type
     property Dialect: TSQLDialect read FDialect write FDialect;
   end;
 
-  /// <summary>TSQLSchemaCache 를 ISQLMetadataProvider 로 노출하는 ref-counted 어댑터.
-  /// TSQLEditor 의 기본 공급자로 사용. 호스트가 실제 DB 공급자로 교체 가능.</summary>
+  /// <summary>Ref-counted adapter exposing TSQLSchemaCache as ISQLMetadataProvider.
+  /// Used as TSQLEditor's default provider. The host can replace it with a real DB provider.</summary>
   TSQLSchemaCacheProvider = class(TInterfacedObject, ISQLMetadataProvider)
   strict private
     FCache: TSQLSchemaCache;
@@ -120,14 +123,14 @@ type
     procedure Invalidate;
   end;
 
-/// <summary>SQL 텍스트를 실행 가능한 문장 단위로 분할한다.</summary>
-/// <param name="ALines">분할할 SQL 줄 목록(에디터 Lines)</param>
-/// <returns>문장 배열. 공백/주석만인 구간과 DELIMITER 명령은 제외된다.</returns>
-/// <remarks>문자열('...'), 식별자("..."/`...`), 줄주석(--), 블록주석(/* */, 중첩),
-///  PostgreSQL 달러쿼트($$..$$ / $tag$..$tag$), MySQL DELIMITER 변경을 인식한다.</remarks>
+/// <summary>Splits SQL text into executable statements.</summary>
+/// <param name="ALines">SQL line list to split (editor Lines)</param>
+/// <returns>Statement array. Sections of only blanks and comments, and DELIMITER commands, are excluded.</returns>
+/// <remarks>Recognizes strings('...'), identifiers("..."/`...`), line comments(--), block comments(/* */, nested),
+///  PostgreSQL dollar quotes($$..$$ / $tag$..$tag$) and MySQL DELIMITER changes.</remarks>
 function SplitSQLStatements(const ALines: TStrings): TSQLStatements;
 
-/// <summary>주어진 위치(0-base 줄, 1-base 문자)를 포함하는 문장 인덱스. 없으면 -1.</summary>
+/// <summary>Index of the statement containing the position (0-based line, 1-based character). -1 if none.</summary>
 function SQLStatementIndexAt(const AStatements: TSQLStatements; const ALine, AChar: Integer): Integer;
 
 implementation

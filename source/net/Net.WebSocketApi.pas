@@ -1,6 +1,6 @@
-﻿// Windows WebSocket Protocol Component(websocket.dll, WSPC) 저수준 바인딩.
-// http.sys opaque mode 위에서 WebSocket 프레이밍을 처리한다.
-// Win64 전용, 구조체는 SDK websocket.h 기준 기본 정렬.
+﻿// Low-level binding of the Windows WebSocket Protocol Component (websocket.dll, WSPC).
+// Handles WebSocket framing on top of http.sys opaque mode.
+// Win64 only; structures use the default alignment of the SDK websocket.h.
 unit Net.WebSocketApi;
 
 interface
@@ -14,7 +14,7 @@ const
   WEBSOCKET_DLL = 'websocket.dll';
 
 const
-  // WEB_SOCKET_BUFFER_TYPE — SDK 의 high-bit-set enum 값
+  // WEB_SOCKET_BUFFER_TYPE: SDK high-bit-set enum values
   WEB_SOCKET_UTF8_MESSAGE_TYPE        = $80000000;
   WEB_SOCKET_UTF8_FRAGMENT_TYPE       = $80000001;
   WEB_SOCKET_BINARY_MESSAGE_TYPE      = $80000002;
@@ -30,7 +30,7 @@ const
   WEB_SOCKET_RECEIVE_FROM_NETWORK_ACTION       = 3;
   WEB_SOCKET_INDICATE_RECEIVE_COMPLETE_ACTION  = 4;
 
-  // WEB_SOCKET_ACTION_QUEUE — 비트 플래그(1/2/3)
+  // WEB_SOCKET_ACTION_QUEUE: bit flags (1/2/3)
   WEB_SOCKET_SEND_ACTION_QUEUE        = 1;
   WEB_SOCKET_RECEIVE_ACTION_QUEUE     = 2;
   WEB_SOCKET_ALL_ACTION_QUEUE         = 3;   // SEND or RECEIVE
@@ -44,20 +44,20 @@ const
   WEB_SOCKET_KEEPALIVE_INTERVAL_PROPERTY_TYPE                 = 5;
   WEB_SOCKET_SUPPORTED_VERSIONS_PROPERTY_TYPE                 = 6;
 
-  // WEB_SOCKET_CLOSE_STATUS (일부)
+  // WEB_SOCKET_CLOSE_STATUS (some)
   WEB_SOCKET_SUCCESS_CLOSE_STATUS              = 1000;
   WEB_SOCKET_ENDPOINT_UNAVAILABLE_CLOSE_STATUS = 1001;
   WEB_SOCKET_PROTOCOL_ERROR_CLOSE_STATUS       = 1002;
   WEB_SOCKET_INVALID_DATA_TYPE_CLOSE_STATUS    = 1003;
 
 type
-  // ^PAnsiChar — 선택된 확장 목록(in 배열) 전달용
+  // ^PAnsiChar: for passing the list of selected extensions (in array)
   PPAnsiChar = ^PAnsiChar;
 
   WEB_SOCKET_HANDLE = Pointer;
 
   // WEB_SOCKET_PROPERTY
-  /// <summary>WebSocket 핸들 속성 하나(속성 종류·값·값 크기).</summary>
+  /// <summary>One property of a WebSocket handle (property type, value, value size).</summary>
   WEB_SOCKET_PROPERTY = record
     PropertyType: Integer;   // WEB_SOCKET_PROPERTY_TYPE
     pvValue: Pointer;
@@ -66,7 +66,7 @@ type
   PWEB_SOCKET_PROPERTY = ^WEB_SOCKET_PROPERTY;
 
   // WEB_SOCKET_HTTP_HEADER
-  /// <summary>핸드셰이크에 쓰는 HTTP 헤더 한 개(이름·값과 각 길이).</summary>
+  /// <summary>One HTTP header used in the handshake (name, value and their lengths).</summary>
   WEB_SOCKET_HTTP_HEADER = record
     pcName: PAnsiChar;
     ulNameLength: ULONG;
@@ -75,13 +75,13 @@ type
   end;
   PWEB_SOCKET_HTTP_HEADER = ^WEB_SOCKET_HTTP_HEADER;
 
-  // WEB_SOCKET_BUFFER 는 C union.
+  // WEB_SOCKET_BUFFER is a C union.
   //   arm 0 = Data        { PBYTE pbBuffer; ULONG ulBufferLength; }
   //   arm 1 = CloseStatus { PBYTE pbReason; ULONG ulReasonLength; USHORT usStatus; }
-  // 두 arm 모두 8바이트 포인터 + ULONG 로 시작하며, arm 1 만 Word 가 추가된다.
-  // Delphi variant record 가 가장 큰 arm 기준으로 정렬·크기를 잡으므로(x64=16바이트)
-  // C union 을 정확히 모델링한다.
-  /// <summary>메시지 버퍼. 데이터 프레임은 Data 쪽, 닫기 프레임은 CloseStatus 쪽을 쓴다.</summary>
+  // Both arms start with an 8-byte pointer + ULONG, and only arm 1 adds a Word.
+  // A Delphi variant record aligns and sizes by the largest arm (16 bytes on x64), so it
+  // models the C union exactly.
+  /// <summary>Message buffer. Data frames use the Data side, close frames the CloseStatus side.</summary>
   WEB_SOCKET_BUFFER = record
     case Integer of
       0: (pbBuffer: PByte; ulBufferLength: ULONG);                 // Data
@@ -89,40 +89,40 @@ type
   end;
   PWEB_SOCKET_BUFFER = ^WEB_SOCKET_BUFFER;
 
-/// <summary>서버용 WebSocket 핸들을 만든다.</summary>
+/// <summary>Creates a server WebSocket handle.</summary>
 function WebSocketCreateServerHandle(pProperties: PWEB_SOCKET_PROPERTY; ulPropertyCount: ULONG;
   out phWebSocket: WEB_SOCKET_HANDLE): HRESULT; stdcall; external WEBSOCKET_DLL;
 
-/// <summary>WebSocket 핸들을 해제한다.</summary>
+/// <summary>Frees a WebSocket handle.</summary>
 procedure WebSocketDeleteHandle(hWebSocket: WEB_SOCKET_HANDLE); stdcall; external WEBSOCKET_DLL;
 
-/// <summary>요청 헤더를 받아 핸드셰이크 응답 헤더를 만든다. 응답 헤더는 pResponseHeaders 로 돌려준다.</summary>
+/// <summary>Takes request headers and builds the handshake response headers. They are returned in pResponseHeaders.</summary>
 function WebSocketBeginServerHandshake(hWebSocket: WEB_SOCKET_HANDLE;
   pszSubprotocolSelected: PAnsiChar; pszExtensionSelected: PPAnsiChar; ulExtensionSelectedCount: ULONG;
   pRequestHeaders: PWEB_SOCKET_HTTP_HEADER; ulRequestHeaderCount: ULONG;
   out pResponseHeaders: PWEB_SOCKET_HTTP_HEADER; out pulResponseHeaderCount: ULONG): HRESULT; stdcall; external WEBSOCKET_DLL;
 
-/// <summary>핸드셰이크 응답을 보낸 뒤 호출해 WebSocket 통신을 시작한다.</summary>
+/// <summary>Called after sending the handshake response to start WebSocket communication.</summary>
 function WebSocketEndServerHandshake(hWebSocket: WEB_SOCKET_HANDLE): HRESULT; stdcall; external WEBSOCKET_DLL;
 
-/// <summary>메시지 또는 프레임 하나의 전송을 요청한다. 완료는 WebSocketGetAction 으로 확인한다.</summary>
+/// <summary>Requests sending one message or frame. Check completion with WebSocketGetAction.</summary>
 function WebSocketSend(hWebSocket: WEB_SOCKET_HANDLE; BufferType: Integer;
   pBuffer: PWEB_SOCKET_BUFFER; Context: Pointer): HRESULT; stdcall; external WEBSOCKET_DLL;
 
-/// <summary>수신을 요청한다. 완료는 WebSocketGetAction 으로 확인한다.</summary>
+/// <summary>Requests a receive. Check completion with WebSocketGetAction.</summary>
 function WebSocketReceive(hWebSocket: WEB_SOCKET_HANDLE; pBuffer: PWEB_SOCKET_BUFFER;
   pvContext: Pointer): HRESULT; stdcall; external WEBSOCKET_DLL;
 
-/// <summary>작업 큐에서 다음 작업(수행할 동작과 버퍼)을 꺼낸다.</summary>
+/// <summary>Takes the next action (what to do and buffers) from the action queue.</summary>
 function WebSocketGetAction(hWebSocket: WEB_SOCKET_HANDLE; eActionQueue: Integer;
   pDataBuffers: PWEB_SOCKET_BUFFER; var pulDataBufferCount: ULONG; var pAction: Integer;
   var pBufferType: Integer; var pvApplicationContext: Pointer; var pvActionContext: Pointer): HRESULT; stdcall; external WEBSOCKET_DLL;
 
-/// <summary>GetAction 으로 받은 작업이 끝났음을 알리고 전송·수신한 바이트 수를 넘긴다.</summary>
+/// <summary>Reports that an action received by GetAction is done and passes the number of bytes sent or received.</summary>
 procedure WebSocketCompleteAction(hWebSocket: WEB_SOCKET_HANDLE; pvActionContext: Pointer;
   ulBytesTransferred: ULONG); stdcall; external WEBSOCKET_DLL;
 
-/// <summary>핸들의 진행 중인 작업을 모두 중단한다.</summary>
+/// <summary>Aborts all pending actions of the handle.</summary>
 procedure WebSocketAbortHandle(hWebSocket: WEB_SOCKET_HANDLE); stdcall; external WEBSOCKET_DLL;
 
 implementation

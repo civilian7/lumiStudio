@@ -11,18 +11,18 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>원본 필드의 값 종류. 집계 누적 타입과 자동 배치 규칙을 결정한다.</summary>
+  /// <summary>Value kind of a source field. Decides the aggregation accumulation type and auto placement rules.</summary>
   TPivotFieldKind = (
     pfkText,
     pfkNumber,
     pfkCurrency,
     pfkDate,
     pfkBoolean,
-    /// <summary>십진수(<c>ftFMTBcd</c>). 값은 십진 Variant 이고, 합계·최솟값·최댓값이 끝자리까지 정확합니다.</summary>
+    /// <summary>Decimal (<c>ftFMTBcd</c>). Values are decimal Variants; sums, minima and maxima are exact to the last digit.</summary>
     pfkDecimal
   );
 
-  /// <summary>필드가 놓인 영역.</summary>
+  /// <summary>Area a field is placed in.</summary>
   TPivotArea = (
     pvaNone,
     pvaFilter,
@@ -31,7 +31,7 @@ type
     pvaValue
   );
 
-  /// <summary>집계 종류.</summary>
+  /// <summary>Aggregation kind.</summary>
   TPivotAggregate = (
     pvgSum,
     pvgCount,
@@ -40,7 +40,7 @@ type
     pvgMax
   );
 
-  /// <summary>값 표시 형식.</summary>
+  /// <summary>Value display format.</summary>
   TPivotShowAs = (
     psNormal,
     psPercentOfGrandTotal,
@@ -50,7 +50,7 @@ type
     psRank
   );
 
-  /// <summary>축 항목 정렬 방식.</summary>
+  /// <summary>Axis item sort method.</summary>
   TPivotSortKind = (
     pskNone,
     pskLabelAsc,
@@ -59,14 +59,14 @@ type
     pskValueDesc
   );
 
-  /// <summary>소계 노드의 배치 위치.</summary>
+  /// <summary>Placement of subtotal nodes.</summary>
   TPivotTotalPosition = (
     ptpTop,
     ptpBottom,
     ptpHidden
   );
 
-  /// <summary>레이블 필터 연산자.</summary>
+  /// <summary>Label filter operator.</summary>
   TPivotLabelOp = (
     ploEquals,
     ploNotEquals,
@@ -81,7 +81,7 @@ type
     ploBetween
   );
 
-  /// <summary>값 필터 연산자.</summary>
+  /// <summary>Value filter operator.</summary>
   TPivotValueOp = (
     pvoEquals,
     pvoNotEquals,
@@ -92,42 +92,42 @@ type
     pvoBetween
   );
 
-  /// <summary>Top N 방향.</summary>
+  /// <summary>Top N direction.</summary>
   TPivotTopKind = (
     ptkNone,
     ptkTop,
     ptkBottom
   );
 
-  /// <summary>Top N 기준.</summary>
+  /// <summary>Top N basis.</summary>
   TPivotTopBasis = (
     ptbItems,
     ptbPercent,
     ptbSum
   );
 
-  /// <summary>원본 소스가 노출하는 필드 정보.</summary>
+  /// <summary>Field information a source exposes.</summary>
   TPivotSourceField = record
     Name: string;
     Caption: string;
     Kind: TPivotFieldKind;
   end;
 
-  /// <summary>필드 하나의 내용 요약. 행/열/값 배치를 판단하는 데 쓴다.</summary>
+  /// <summary>Content summary of one field. Used to decide row, column and value placement.</summary>
   TPivotFieldProfile = record
-    /// <summary>서로 다른 값의 개수. Truncated 가 True 면 하한이다.</summary>
+    /// <summary>Number of distinct values. A lower bound if Truncated is True.</summary>
     DistinctCount: Integer;
-    /// <summary>NULL 인 행 수.</summary>
+    /// <summary>Number of NULL rows.</summary>
     NullCount: Integer;
-    /// <summary>표본 값(표시용 문자열). 최대 SampleLimit 개.</summary>
+    /// <summary>Sample values (display strings). At most SampleLimit.</summary>
     Samples: TArray<string>;
-    /// <summary>상한에 걸려 전수 조사를 못 했는지. True 면 DistinctCount 는 하한이다.</summary>
+    /// <summary>Whether a limit prevented a full survey. If True, DistinctCount is a lower bound.</summary>
     Truncated: Boolean;
-    /// <summary>프로파일이 계산된 적 있는지.</summary>
+    /// <summary>Whether the profile has ever been computed.</summary>
     Valid: Boolean;
   end;
 
-  /// <summary>이벤트에서 셀을 지목하는 좌표.</summary>
+  /// <summary>Coordinates that point at a cell in events.</summary>
   TPivotCellRef = record
     RowLine: Integer;
     ColLine: Integer;
@@ -135,28 +135,28 @@ type
     IsTotal: Boolean;
   end;
 
-  /// <summary>피벗 처리 중 발생하는 오류의 기반 예외.</summary>
+  /// <summary>Base exception of errors raised during pivot processing.</summary>
   EPivotError = class(Exception);
 
   /// <summary>
-  ///   큐브가 읽는 원본. 랜덤 액세스와 타입 있는 값이 필요하므로
-  ///   forward-only 인 <c>IExportSource</c> 로는 대체할 수 없다.
+  ///   Source the cube reads. It needs random access and typed values, so the forward-only <c>IExportSource</c> cannot
+  ///   replace it.
   /// </summary>
   IPivotDataSource = interface
     ['{3F1A6C24-8B57-4E90-9D3A-71C05E2B4A68}']
-    /// <summary>필드 수.</summary>
+    /// <summary>Number of fields.</summary>
     function  FieldCount: Integer;
-    /// <summary>인덱스로 필드 정보를 얻는다.</summary>
+    /// <summary>Gets field information by index.</summary>
     function  Field(AIndex: Integer): TPivotSourceField;
-    /// <summary>이름으로 필드 인덱스를 찾는다. 없으면 -1.</summary>
+    /// <summary>Finds a field index by name. -1 if none.</summary>
     function  IndexOfField(const AName: string): Integer;
-    /// <summary>행 수.</summary>
+    /// <summary>Number of rows.</summary>
     function  RowCount: Integer;
-    /// <summary>지정한 행·필드의 값. NULL 가능.</summary>
+    /// <summary>Value of the given row and field. May be NULL.</summary>
     function  GetValue(ARow, AField: Integer): Variant;
   end;
 
-  /// <summary>축 항목을 캡션 기준으로 걸러내는 필터 설정.</summary>
+  /// <summary>Filter settings that filter axis items by caption.</summary>
   TPivotLabelFilter = class(TPersistent)
   private
     FEnabled: Boolean;
@@ -166,17 +166,17 @@ type
   public
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>축 항목의 캡션에 레이블 필터를 적용할지 지정한다.</summary>
+    /// <summary>Specifies whether to apply the label filter to axis item captions.</summary>
     property Enabled: Boolean read FEnabled write FEnabled default False;
-    /// <summary>캡션을 비교하는 조건. 대소문자를 구분하지 않는다.</summary>
+    /// <summary>Condition comparing captions. Case-insensitive.</summary>
     property Op: TPivotLabelOp read FOp write FOp default ploEquals;
-    /// <summary>캡션과 비교할 문자열. ploBetween 에서는 포함되는 하한이다.</summary>
+    /// <summary>String compared with the caption. In ploBetween it is the inclusive lower bound.</summary>
     property Value1: string read FValue1 write FValue1;
-    /// <summary>ploBetween 에서만 쓰는 캡션 범위의 상한. 경계값을 포함한다.</summary>
+    /// <summary>Upper bound of the caption range, used only by ploBetween. Inclusive.</summary>
     property Value2: string read FValue2 write FValue2;
   end;
 
-  /// <summary>축 항목을 집계값 기준으로 걸러내는 필터 설정.</summary>
+  /// <summary>Filter settings that filter axis items by aggregate value.</summary>
   TPivotValueFilter = class(TPersistent)
   private
     FEnabled: Boolean;
@@ -187,20 +187,20 @@ type
   public
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>축 항목의 집계값에 값 필터를 적용할지 지정한다.</summary>
+    /// <summary>Specifies whether to apply the value filter to axis item aggregates.</summary>
     property Enabled: Boolean read FEnabled write FEnabled default False;
-    /// <summary>축 항목의 집계값을 가져올 0 기반 측정 인덱스.</summary>
-    /// <remarks>주의: 범위를 벗어나면 값 필터를 적용하지 않는다.</remarks>
+    /// <summary>0-based measure index to take the axis item's aggregate from.</summary>
+    /// <remarks>Warning: if out of range the value filter is not applied.</remarks>
     property Measure: Integer read FMeasure write FMeasure default 0;
-    /// <summary>집계값에 적용할 비교 조건. Null 이거나 비어 있는 집계값은 조건을 통과하지 못한다.</summary>
+    /// <summary>Comparison applied to the aggregate. A Null or empty aggregate does not pass.</summary>
     property Op: TPivotValueOp read FOp write FOp default pvoGreater;
-    /// <summary>집계값과 비교할 수치. pvoBetween 에서는 포함되는 하한이다.</summary>
+    /// <summary>Number compared with the aggregate. In pvoBetween it is the inclusive lower bound.</summary>
     property Value1: Double read FValue1 write FValue1;
-    /// <summary>pvoBetween 에서만 쓰는 집계값 범위의 상한. 경계값을 포함한다.</summary>
+    /// <summary>Upper bound of the aggregate range, used only by pvoBetween. Inclusive.</summary>
     property Value2: Double read FValue2 write FValue2;
   end;
 
-  /// <summary>상위/하위 N개만 남기는 필터 설정.</summary>
+  /// <summary>Filter settings keeping only the top or bottom N.</summary>
   TPivotTopFilter = class(TPersistent)
   private
     FBasis: TPivotTopBasis;
@@ -210,23 +210,23 @@ type
   public
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>남길 축 항목을 항목 수, 집계값 합계에 대한 누적 비율, 누적 합계 중 무엇으로 정할지 지정한다.</summary>
+    /// <summary>Specifies whether the axis items to keep are decided by item count, cumulative ratio of the aggregate total, or cumulative sum.</summary>
     property Basis: TPivotTopBasis read FBasis write FBasis default ptbItems;
-    /// <summary>Basis 에 따라 남길 축 항목 수, 누적 비율의 백분율 또는 누적 합계의 목표값으로 쓴다. 항목 수는 Round 로 정수화한다.</summary>
-    /// <remarks>주의: ptbItems 에서 0 이하면 필터를 적용하지 않는다.</remarks>
+    /// <summary>By Basis, the number of axis items to keep, the percentage of the cumulative ratio or the target of the cumulative sum. Item counts are made integers with Round.</summary>
+    /// <remarks>Warning: with ptbItems, 0 or less applies no filter.</remarks>
     property Count: Double read FCount write FCount;
-    /// <summary>집계값이 큰 쪽과 작은 쪽 중 어느 쪽부터 축 항목을 남길지 지정한다. ptkNone 이면 필터를 적용하지 않는다.</summary>
+    /// <summary>Specifies whether axis items are kept from the larger or smaller aggregates. ptkNone applies no filter.</summary>
     property Kind: TPivotTopKind read FKind write FKind default ptkNone;
-    /// <summary>축 항목의 순위와 누적값을 계산하는 데 쓸 0 기반 측정 인덱스.</summary>
-    /// <remarks>주의: 범위를 벗어나면 상위/하위 필터를 적용하지 않는다.</remarks>
+    /// <summary>0-based measure index used to compute ranks and cumulative values of axis items.</summary>
+    /// <remarks>Warning: if out of range the top/bottom filter is not applied.</remarks>
     property Measure: Integer read FMeasure write FMeasure default 0;
   end;
 
   TPivotFields = class;
 
   /// <summary>
-  ///   피벗에 배치된 필드 하나. 값 영역에 놓이면 집계 설정이,
-  ///   행/열 영역에 놓이면 정렬·소계·필터 설정이 의미를 갖는다.
+  ///   One field placed on the pivot. In the values area the aggregation settings matter; in the row or column area the
+  ///   sort, subtotal and filter settings matter.
   /// </summary>
   TPivotField = class(TCollectionItem)
   private
@@ -251,39 +251,39 @@ type
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>표시 캡션. Caption 이 비면 FieldName 을 쓴다.</summary>
+    /// <summary>Display caption. FieldName is used if Caption is empty.</summary>
     function  DisplayCaption: string;
   published
-    /// <summary>값 영역에서 원본 값을 합계, 개수, 평균, 최솟값 또는 최댓값으로 집계하는 방식.</summary>
+    /// <summary>How source values are aggregated in the values area: sum, count, average, minimum or maximum.</summary>
     property Aggregate: TPivotAggregate read FAggregate write FAggregate default pvgSum;
-    /// <summary>필드를 배치할 피벗 영역. pvaNone 이면 어느 영역에도 배치하지 않는다.</summary>
+    /// <summary>Pivot area to place the field in. pvaNone places it nowhere.</summary>
     property Area: TPivotArea read FArea write SetArea default pvaNone;
-    /// <summary>필드의 표시 이름. 비어 있으면 FieldName 을 쓴다.</summary>
+    /// <summary>Display name of the field. FieldName is used if empty.</summary>
     property Caption: string read FCaption write FCaption;
-    /// <summary>피벗 그리드의 값 셀에 적용할 FormatFloat 서식. 비어 있으면 VarToStr 로 표시한다.</summary>
-    /// <remarks>주의: 서식 적용에 실패하면 VarToStr 로 표시한다.</remarks>
+    /// <summary>FormatFloat format applied to value cells of the pivot grid. If empty, shown with VarToStr.</summary>
+    /// <remarks>Warning: if applying the format fails, shown with VarToStr.</remarks>
     property DisplayFormat: string read FDisplayFormat write FDisplayFormat;
-    /// <summary>피벗 데이터 소스에서 대응하는 원본 필드를 찾는 데 쓰는 이름.</summary>
+    /// <summary>Name used to find the matching source field in the pivot data source.</summary>
     property FieldName: string read FFieldName write FFieldName;
-    /// <summary>보고서 필터 영역에서 선택된 값. 비어 있으면 전체 허용.</summary>
+    /// <summary>Values selected in the report filter area. All allowed if empty.</summary>
     property FilterValues: TStringList read FFilterValues write SetFilterValues;
-    /// <summary>행/열 축 항목을 캡션으로 걸러내는 설정.</summary>
+    /// <summary>Settings that filter row and column axis items by caption.</summary>
     property LabelFilter: TPivotLabelFilter read FLabelFilter;
-    /// <summary>집계 결과를 그대로 표시하거나 합계 대비 백분율, 누계 또는 순위로 변환하는 방식.</summary>
+    /// <summary>Whether to show aggregates as they are or convert to percent of total, running total or rank.</summary>
     property ShowAs: TPivotShowAs read FShowAs write FShowAs default psNormal;
-    /// <summary>행/열 축 항목의 정렬 여부와 방향. 캡션 또는 SortMeasure 의 집계값을 기준으로 정렬한다.</summary>
+    /// <summary>Whether and in which direction row and column items are sorted: by caption or the aggregate of SortMeasure.</summary>
     property SortKind: TPivotSortKind read FSortKind write FSortKind default pskNone;
-    /// <summary>pskValueAsc/pskValueDesc 일 때 기준이 되는 측정 인덱스.</summary>
+    /// <summary>Measure index used as the basis when pskValueAsc/pskValueDesc.</summary>
     property SortMeasure: Integer read FSortMeasure write FSortMeasure default 0;
-    /// <summary>측정 집계값을 기준으로 행/열 축의 상위 또는 하위 항목을 남기는 설정.</summary>
+    /// <summary>Settings keeping the top or bottom items of row and column axes by measure aggregate.</summary>
     property TopFilter: TPivotTopFilter read FTopFilter;
-    /// <summary>행/열 축의 소계를 하위 항목 앞이나 뒤에 배치하거나 숨긴다.</summary>
+    /// <summary>Places row and column axis subtotals before or after the lower items, or hides them.</summary>
     property TotalPosition: TPivotTotalPosition read FTotalPosition write FTotalPosition default ptpBottom;
-    /// <summary>행/열 축 항목을 지정한 측정의 집계값으로 걸러내는 설정.</summary>
+    /// <summary>Settings that filter row and column axis items by the aggregate of a given measure.</summary>
     property ValueFilter: TPivotValueFilter read FValueFilter;
   end;
 
-  /// <summary>피벗에 배치할 필드의 설정을 컬렉션 순서대로 관리한다.</summary>
+  /// <summary>Manages the settings of fields to place on the pivot, in collection order.</summary>
   TPivotFields = class(TOwnedCollection)
   private
     FOnRemoving: TNotifyEvent;
@@ -293,32 +293,32 @@ type
     procedure Notify(AItem: TCollectionItem; AAction: TCollectionNotification); override;
   public
     /// <summary>
-    ///   필드가 컬렉션에서 빠지기 직전에 발생한다(Sender 는 빠지는 필드). 엔진이 그 필드를 가리키는 계산 결과를
-    ///   버리는 데 쓴다.
+    ///   Raised just before a field leaves the collection (Sender is the leaving field). The engine uses it to discard
+    ///   computed results pointing at that field.
     /// </summary>
     property OnRemoving: TNotifyEvent read FOnRemoving write FOnRemoving;
     constructor Create(AOwner: TPersistent);
-    /// <summary>새 필드를 추가한다.</summary>
+    /// <summary>Adds a new field.</summary>
     function  Add: TPivotField;
-    /// <summary>지정한 영역의 필드를 컬렉션 순서대로 돌려준다.</summary>
+    /// <summary>Returns the fields of the given area in collection order.</summary>
     function  FieldsInArea(AArea: TPivotArea): TArray<TPivotField>;
-    /// <summary>컬렉션 순서의 0 기반 인덱스로 피벗 필드에 접근한다.</summary>
+    /// <summary>Accesses a pivot field by 0-based index in collection order.</summary>
     property Items[AIndex: Integer]: TPivotField read GetItem write SetItem; default;
   end;
 
   /// <summary>
-  ///   코드에서 값을 채우는 메모리 소스의 인터페이스.
-  ///   구현체를 클래스 변수로 붙들지 않고 이 인터페이스만으로 다룰 수 있게 한다.
+  ///   Interface of a memory source filled from code. Lets the implementation be handled with only this interface,
+  ///   without holding it in a class variable.
   /// </summary>
   IPivotArraySource = interface(IPivotDataSource)
     ['{A2D74B19-6E38-4F5C-8B0D-15E9C3A7462F}']
-    /// <summary>행 하나를 추가한다. 값 개수가 필드 수와 다르면 예외.</summary>
-    /// <param name="AValues">필드 순서대로의 값. NULL 가능</param>
-    /// <exception cref="EPivotError">값 개수가 필드 수와 다를 때 발생</exception>
+    /// <summary>Adds one row. Exception if the number of values differs from the number of fields.</summary>
+    /// <param name="AValues">Values in field order. May be NULL</param>
+    /// <exception cref="EPivotError">The number of values differs from the number of fields</exception>
     procedure AddRow(const AValues: array of Variant);
   end;
 
-  /// <summary>코드에서 값을 채우는 메모리 소스. 테스트와 간단한 용도에 쓴다.</summary>
+  /// <summary>Memory source filled from code. Used for tests and simple purposes.</summary>
   TPivotArraySource = class(TInterfacedObject, IPivotDataSource, IPivotArraySource)
   private
     FFields: TArray<TPivotSourceField>;
@@ -326,28 +326,28 @@ type
   public
     constructor Create(const AFields: TArray<TPivotSourceField>);
     destructor Destroy; override;
-    /// <summary>필드 순서대로 받은 값을 복사해 소스 끝에 행을 추가한다. 값 개수가 필드 수와 다르면 EPivotError 를 발생시킨다.</summary>
+    /// <summary>Copies values given in field order and appends a row. Raises EPivotError if the count differs from the number of fields.</summary>
     procedure AddRow(const AValues: array of Variant);
-    /// <summary>소스를 만들 때 지정한 원본 필드 수를 돌려준다.</summary>
+    /// <summary>Returns the number of source fields given when the source was made.</summary>
     function  FieldCount: Integer;
-    /// <summary>0 기반 인덱스로 원본 필드 정보를 얻는다. 범위를 벗어나면 기본값 레코드를 돌려준다.</summary>
+    /// <summary>Gets source field information by 0-based index. Returns a default record if out of range.</summary>
     function  Field(AIndex: Integer): TPivotSourceField;
-    /// <summary>대소문자를 구분하지 않고 이름이 일치하는 첫 원본 필드의 0 기반 인덱스를 찾는다. 없으면 -1.</summary>
+    /// <summary>Finds the 0-based index of the first source field whose name matches case-insensitively. -1 if none.</summary>
     function  IndexOfField(const AName: string): Integer;
-    /// <summary>소스에 추가된 행 수를 돌려준다.</summary>
+    /// <summary>Returns the number of rows added to the source.</summary>
     function  RowCount: Integer;
-    /// <summary>0 기반 행·필드 인덱스로 저장된 값을 얻는다. 인덱스가 범위를 벗어나면 Null 을 돌려준다.</summary>
-    /// <remarks>주의: 범위를 벗어난 경우와 저장된 Null 은 반환값으로 구분할 수 없다.</remarks>
+    /// <summary>Gets a stored value by 0-based row and field index. Returns Null if out of range.</summary>
+    /// <remarks>Warning: out of range and a stored Null cannot be told apart by the return value.</remarks>
     function  GetValue(ARow, AField: Integer): Variant;
   end;
 
-/// <summary>필드 정보 레코드를 간결하게 만드는 헬퍼.</summary>
+/// <summary>Helper making field information records concisely.</summary>
 function PivotField(const AName: string; AKind: TPivotFieldKind;
   const ACaption: string = ''): TPivotSourceField;
 
-/// <summary>배열 소스를 만들어 인터페이스로 돌려준다.</summary>
-/// <param name="AFields">필드 구성</param>
-/// <returns>비어 있는 배열 소스</returns>
+/// <summary>Creates an array source and returns it as an interface.</summary>
+/// <param name="AFields">Field layout</param>
+/// <returns>An empty array source</returns>
 function NewPivotArraySource(
   const AFields: TArray<TPivotSourceField>): IPivotArraySource;
 

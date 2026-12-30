@@ -14,35 +14,36 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>프록시 하나와 그것을 거치지 않을 곳. Host 가 비면 프록시가 없다.</summary>
+  /// <summary>One proxy and the places that bypass it. No proxy if Host is empty.</summary>
   TProxySettings = record
-    /// <summary>IPv6 는 대괄호째.</summary>
+    /// <summary>IPv6 with brackets.</summary>
     Host: string;
     Port: Word;
     User: string;
     Password: string;
-    /// <summary>';', ',', 공백으로 나눈 항목: '*' 모두, '&lt;local&gt;' 점 없는 이름, '*끝' 그것으로 끝나는 이름,
-    /// 그 밖은 같은 이름.</summary>
+    /// <summary>Items separated by ';', ',' or spaces: '*' all, '&lt;local&gt;' names without a dot, '*suffix' names ending
+    /// with it, anything else the same name.</summary>
     Bypass: string;
     class function None: TProxySettings; static;
     class function Make(const AHost: string; APort: Word; const ABypass: string = ''): TProxySettings; static;
-    /// <summary>"[스킴://][계정[:암호]@]호스트[:포트][/...]" 를 읽는다. 포트가 없으면 80.</summary>
+    /// <summary>Reads "[scheme://][user[:password]@]host[:port][/...]". Port 80 if absent.</summary>
     class function TryParse(const AText: string; out AProxy: TProxySettings): Boolean; static;
-    /// <summary>HTTPS_PROXY, HTTP_PROXY, ALL_PROXY 순으로(각각 소문자 이름도)와 NO_PROXY. 없으면 거짓.</summary>
+    /// <summary>In the order HTTPS_PROXY, HTTP_PROXY, ALL_PROXY (also the lower-case names of each) and NO_PROXY. False if
+/// none.</summary>
     class function FromEnvironment(out AProxy: TProxySettings): Boolean; static;
-    /// <summary>Windows: 이 사용자의 인터넷 설정(꺼져 있으면 거짓, 자동 구성 스크립트는 읽지 않는다). Linux: FromEnvironment 와
-    /// 같다.</summary>
+    /// <summary>Windows: this user's Internet settings (False if turned off; automatic configuration scripts are not read).
+    /// Linux: the same as FromEnvironment.</summary>
     class function FromSystem(out AProxy: TProxySettings): Boolean; static;
-    /// <summary>Windows 설정의 두 글(ProxyServer, ProxyOverride)을 읽는다.</summary>
+    /// <summary>Reads the two texts of the Windows settings (ProxyServer, ProxyOverride).</summary>
     class function TryParseSystem(const AServer, AOverride: string; out AProxy: TProxySettings): Boolean; static;
-    /// <summary>이 호스트로 갈 때 거치는가. 이 컴퓨터(localhost, 127.x, ::1)는 늘 거치지 않는다.</summary>
+    /// <summary>Whether it is used when going to this host. This computer (localhost, 127.x, ::1) is never proxied.</summary>
     function AppliesTo(const AHost: string): Boolean;
-    /// <summary>Proxy-Authorization 의 값. 계정이 없으면 빈 글.</summary>
+    /// <summary>Value of Proxy-Authorization. Empty text if there is no account.</summary>
     function Authorization: string;
     function IsSame(const AOther: TProxySettings): Boolean;
   end;
 
-  /// <summary>프록시에 CONNECT 를 보내고, 2xx 를 받으면 바이트를 그대로 나른다. TLS 아래에 깐다.</summary>
+  /// <summary>Sends CONNECT to the proxy and, on 2xx, carries bytes as they are. Laid under TLS.</summary>
   TConnectTunnel = class(TNetProtocol)
   strict private
     FAuthority: string;
@@ -50,7 +51,7 @@ type
     FReader: TWireReader;
     FOpen: Boolean;
   public
-    /// <param name="AAuthority">호스트:포트. IPv6 는 대괄호째.</param>
+    /// <param name="AAuthority">host:port. IPv6 with brackets.</param>
     constructor Create(const AAuthority, AAuthorization: string);
     destructor Destroy; override;
     procedure Started(var AOutput: TNetOutput); override;
@@ -59,9 +60,9 @@ type
     procedure PeerFinished(var AOutput: TNetOutput); override;
   end;
 
-/// <summary>[::1] 에서 ::1. 대괄호가 없으면 그대로.</summary>
+/// <summary>::1 from [::1]. Unchanged if there are no brackets.</summary>
 function WithoutBrackets(const AHost: string): string;
-/// <summary>Basic 인증의 값(RFC 7617, UTF-8).</summary>
+/// <summary>Value for Basic authentication (RFC 7617, UTF-8).</summary>
 function BasicAuthorization(const AUser, APassword: string): string;
 
 implementation

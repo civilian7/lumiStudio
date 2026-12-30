@@ -1,11 +1,13 @@
 ﻿/// <summary>
-///   lumi-api 실행 — 요청을 변수로 풀어(준비) 보내고 응답을 받는다. OAuth2 토큰은 받아 두고 만료 전에 갱신한다.
+///   lumi-api execution: resolves the variables of a request (preparation), sends it and receives the response. OAuth2
+///   tokens are kept and renewed before they expire.
 /// </summary>
 /// <remarks>
-///   <para>요청마다 <c>traceparent</c> 를 붙인다(이미 있으면 그것을 쓴다) — sc-host 로그의 trace id 와 같아서 로그
-///   뷰어에서 그 요청의 서버 로그만 걸러 볼 수 있다.</para>
-///   <para>주의: <c>Send</c> 는 블로킹이다. 화면에서는 작업 스레드에서 부르고, <c>TApiCancel</c> 로 다른 스레드에서 끊는다.
-///   보내는 동안 화면이 고칠 수 있는 것은 <c>TApiContext</c> 와 <c>ApiSnapshot</c> 으로 사본을 넘긴다.</para>
+///   <para>A <c>traceparent</c> is attached to every request (an existing one is used as is). It is the same as the
+///   trace id in the sc-host log, so a log viewer can filter the server log of just that request.</para>
+///   <para>Warning: <c>Send</c> blocks. From a screen, call it on a worker thread and abort it from another thread with
+///   <c>TApiCancel</c>. Pass copies of what the screen may change while sending, using <c>TApiContext</c> and
+///   <c>ApiSnapshot</c>.</para>
 /// </remarks>
 unit Net.ApiClient.Runner;
 
@@ -23,26 +25,27 @@ uses
   Net.ApiClient.Env;
 
 type
-  /// <summary>보낼 준비가 된 요청 — 변수를 모두 풀고 인증 헤더까지 붙인 것.</summary>
+  /// <summary>A request ready to send: all variables resolved and the authentication header attached.</summary>
   TApiPrepared = record
     Method: string;
     Url: string;
     Headers: TApiKeyValues;
     Body: TBytes;
-    /// <summary>multipart 의 필드. 파일 필드의 값은 전체 경로다. 비면 <c>Body</c> 나 <c>BodyFile</c>.</summary>
+    /// <summary>A multipart field. The value of a file field is the full path. If empty, <c>Body</c> or
+/// <c>BodyFile</c>.</summary>
     Parts: TApiKeyValues;
-    /// <summary>그대로 보낼 파일의 전체 경로.</summary>
+    /// <summary>Full path of the file to send as is.</summary>
     BodyFile: string;
-    /// <summary>기록과 로그에서 가릴 값들.</summary>
+    /// <summary>Values to mask in history and logs.</summary>
     Secrets: TArray<string>;
-    /// <summary>값을 찾지 못한 변수 — 보내기 전에 보여 준다.</summary>
+    /// <summary>Variables whose value was not found; shown before sending.</summary>
     Missing: TArray<string>;
     TraceId: string;
-    /// <summary>이름으로 헤더 값. 없으면 빈 값.</summary>
+    /// <summary>Header value by name. Empty if absent.</summary>
     function Header(const AName: string): string;
   end;
 
-  /// <summary>응답.</summary>
+  /// <summary>The response.</summary>
   TApiResponse = class
   public
     Method: string;
@@ -53,32 +56,32 @@ type
     Body: TBytes;
     ContentType: string;
     ElapsedMs: Int64;
-    /// <summary>응답 본문이 오기 시작한 때까지. 본문이 없으면 <c>ElapsedMs</c> 와 같다.</summary>
+    /// <summary>Time until the response body started arriving. Equals <c>ElapsedMs</c> if there is no body.</summary>
     FirstByteMs: Int64;
-    /// <summary>따라간 리다이렉트의 수.</summary>
+    /// <summary>Number of redirects followed.</summary>
     Hops: Integer;
     TraceId: string;
-    /// <summary>기록과 로그에서 가릴 값들.</summary>
+    /// <summary>Values to mask in history and logs.</summary>
     Secrets: TArray<string>;
-    /// <summary>보내지 못했을 때(연결 실패·시간 초과·취소) 이유. 비면 응답을 받은 것이다.</summary>
+    /// <summary>Why it could not be sent (connect failure, timeout, cancel). Empty means a response was received.</summary>
     Error: string;
-    /// <summary>본문의 텍스트 — <c>Content-Type</c> 의 charset, 없으면 UTF-8.</summary>
+    /// <summary>Body text, using the charset of <c>Content-Type</c>, or UTF-8 if none.</summary>
     function BodyText: string;
-    /// <summary>JSON 응답인가(<c>application/json</c>·<c>+json</c>).</summary>
+    /// <summary>Whether it is a JSON response (<c>application/json</c>, <c>+json</c>).</summary>
     function IsJson: Boolean;
-    /// <summary>그림 응답인가(<c>image/*</c>, SVG 는 텍스트).</summary>
+    /// <summary>Whether it is an image response (<c>image/*</c>; SVG counts as text).</summary>
     function IsImage: Boolean;
-    /// <summary>글로 볼 수 있는가 — 앞부분에 0 바이트가 없다.</summary>
+    /// <summary>Whether it can be viewed as text: no 0 byte in the leading part.</summary>
     function IsText: Boolean;
-    /// <summary>JSON 이면 들여쓴 텍스트, 아니면 <c>BodyText</c>.</summary>
+    /// <summary>Indented text if JSON, otherwise <c>BodyText</c>.</summary>
     function PrettyBody: string;
-    /// <summary>problem+json(RFC 9457)이면 제목·설명을 꺼낸다.</summary>
+    /// <summary>Extracts title and detail if it is problem+json (RFC 9457).</summary>
     function TryProblem(out ATitle, ADetail: string): Boolean;
-    /// <summary>이름으로 헤더 값.</summary>
+    /// <summary>Header value by name.</summary>
     function Header(const AName: string): string;
   end;
 
-  /// <summary>보내는 중인 것 하나를 다른 스레드에서 끊는 손잡이.</summary>
+  /// <summary>Handle that aborts one in-flight send from another thread.</summary>
   TApiCancel = class
   strict private
     FLock: TCriticalSection;
@@ -88,15 +91,15 @@ type
     constructor Create;
     destructor Destroy; override;
     procedure Cancel;
-    /// <summary>지금 보내는 요청(실행기가 알린다). 이미 끊었으면 그 자리에서 끊는다.</summary>
+    /// <summary>The request being sent now (reported by the runner). If already cancelled, it is aborted right there.</summary>
     procedure Watch(const ACall: THttpCall);
     function IsCancelled: Boolean;
   end;
 
-  /// <summary>요청 하나를 보내고 답을 기다린다.</summary>
+  /// <summary>Sends one request and waits for the answer.</summary>
   TApiExchange = reference to function(const ARequest: TClientRequest): TClientReply;
 
-  /// <summary>OAuth2 토큰 보관 — 키(토큰 주소·클라이언트·사용자·범위)마다 하나.</summary>
+  /// <summary>OAuth2 token store: one per key (token URL, client, user, scope).</summary>
   TApiTokenCache = class
   strict private
     type
@@ -112,19 +115,20 @@ type
     constructor Create;
     destructor Destroy; override;
     /// <summary>
-    ///   인증 헤더 값(<c>Bearer …</c>·<c>Basic …</c>). 비면 붙이지 않는다. OAuth2 는 필요하면 토큰을 받거나 갱신한다.
+    ///   The authentication header value (<c>Bearer …</c>, <c>Basic …</c>). If empty, none is attached. For OAuth2 it
+    ///   obtains or renews a token when needed.
     /// </summary>
-    /// <param name="AAuth">변수가 풀린 인증 설정.</param>
-    /// <param name="AClient">토큰 요청에 쓸 HTTP 클라이언트.</param>
+    /// <param name="AAuth">Authentication settings with variables resolved.</param>
+    /// <param name="AClient">HTTP client used for the token request.</param>
     function AuthorizationOf(const AAuth: TApiAuth; const AExchange: TApiExchange): string;
-    /// <summary>받아 둔 토큰을 모두 버린다.</summary>
+    /// <summary>Discards all stored tokens.</summary>
     procedure Clear;
   end;
 
-  /// <summary>토큰을 받지 못함.</summary>
+  /// <summary>A token could not be obtained.</summary>
   EApiAuth = class(Exception);
 
-  /// <summary>요청 실행기.</summary>
+  /// <summary>The request runner.</summary>
   TApiRunner = class
   strict private
     FClient: THttpClient;
@@ -146,44 +150,46 @@ type
     constructor Create;
     destructor Destroy; override;
     /// <summary>
-    ///   변수를 풀고 인증 헤더를 붙인다(토큰이 필요하면 여기서 받는다). 보내지는 않는다 — curl 내보내기·미리 보기에도 쓴다.
+    ///   Resolves variables and attaches the authentication header (obtaining a token here if needed). It does not send;
+    ///   also used for curl export and preview.
     /// </summary>
-    /// <param name="AWithAuth">False 면 인증 헤더를 붙이지 않는다(토큰을 받으러 가지 않는다).</param>
+    /// <param name="AWithAuth">If False, no authentication header is attached (no token is fetched).</param>
     function Prepare(const AItem: TApiItem; const ACollection: TApiCollection; const ALookup: TApiLookup;
       AWithAuth: Boolean = True): TApiPrepared; overload;
-    /// <summary>사본(<c>ApiSnapshot</c>)을 그 자리의 변수로 준비한다.</summary>
+    /// <summary>Prepares a copy (<c>ApiSnapshot</c>) with the variables of that moment.</summary>
     function Prepare(const AItem: TApiItem; const AContext: TApiContext; AWithAuth: Boolean = True;
       ACancel: TApiCancel = nil): TApiPrepared; overload;
-    /// <summary>준비된 요청을 보낸다. 실패해도 예외 대신 <c>Error</c> 를 채운 응답을 돌려준다.</summary>
+    /// <summary>Sends a prepared request. On failure it returns a response with <c>Error</c> filled in instead of raising.</summary>
     function SendPrepared(const APrepared: TApiPrepared; ACancel: TApiCancel = nil): TApiResponse;
-    /// <summary>준비하고 보낸다.</summary>
+    /// <summary>Prepares and sends.</summary>
     function Send(const AItem: TApiItem; const ACollection: TApiCollection;
       const ALookup: TApiLookup): TApiResponse; overload;
-    /// <summary>컬렉션의 옵션을 적용하고, 사본을 준비해 보낸다.</summary>
+    /// <summary>Applies the collection's options, then prepares a copy and sends it.</summary>
     function Send(const AItem: TApiItem; const AContext: TApiContext; ACancel: TApiCancel = nil): TApiResponse;
       overload;
-    /// <summary>이 주소로 보낼 때 실리는 쿠키.</summary>
+    /// <summary>Cookies sent when sending to this address.</summary>
     function CookiesFor(const AUrl: string): TArray<TStoredCookie>;
     procedure ClearCookies;
-    /// <summary>진행 중인 요청을 모두 끊는다(다른 스레드에서).</summary>
+    /// <summary>Aborts all requests in progress (from another thread).</summary>
     procedure Cancel;
     property Tokens: TApiTokenCache read FTokens;
-    /// <summary>시간 제한(초). 기본 30.</summary>
+    /// <summary>Time limit (seconds). Default 30.</summary>
     property TimeoutSec: Integer read GetTimeoutSec write SetTimeoutSec;
     property VerifyCert: Boolean read GetVerifyCert write SetVerifyCert;
     property FollowRedirects: Boolean read GetFollowRedirects write SetFollowRedirects;
   end;
 
-/// <summary>요청의 사본 — 인증은 상속을 풀어 담아서 컬렉션 없이 보낼 수 있다. 부르는 쪽이 해제한다.</summary>
+/// <summary>A copy of the request, with inherited authentication resolved into it so it can be sent without the
+/// collection. The caller frees it.</summary>
 function ApiSnapshot(const AItem: TApiItem; const ACollection: TApiCollection): TApiItem;
 
-/// <summary>새 trace id(32자 16진).</summary>
+/// <summary>A new trace id (32 hex characters).</summary>
 function ApiNewTraceId: string;
 
-/// <summary><c>traceparent</c> 헤더 값에서 trace id 를 꺼낸다. 아니면 빈 값.</summary>
+/// <summary>Extracts the trace id from a <c>traceparent</c> header value. Empty if it is not one.</summary>
 function ApiTraceIdOf(const ATraceParent: string): string;
 
-/// <summary>퍼센트 인코딩(쿼리·폼 값).</summary>
+/// <summary>Percent encoding (query and form values).</summary>
 function ApiUrlEncode(const AValue: string): string;
 
 implementation

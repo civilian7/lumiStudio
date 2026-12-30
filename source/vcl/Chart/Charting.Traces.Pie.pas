@@ -1,6 +1,6 @@
-﻿/// <summary>pie/donut 트레이스 — plot 영역 중심에 값 비례 부채꼴. 스케일 미사용.
-/// 12시 방향에서 시계방향. 슬라이스 색은 colorway 순환. Hole>0 이면 donut.
-/// 값은 Y 배열, 라벨은 Categories(옵션). 'pie' 자가 등록.</summary>
+﻿/// <summary>pie/donut trace: sectors proportional to values at the center of the plot area. Scales are not used.
+/// Clockwise from 12 o'clock. Slice colors cycle through the colorway. A donut if Hole>0.
+/// Values are the Y array, labels Categories (optional). Self-registers 'pie'.</summary>
 unit Charting.Traces.Pie;
 
 interface
@@ -13,10 +13,11 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>pie/donut 트레이스 렌더러 구현.</summary>
+  /// <summary>pie/donut trace renderer implementation.</summary>
   TChartPieRenderer = class(TInterfacedObject, IChartTraceRenderer)
   public
-    /// <summary>plot 중심에 값 비례 부채꼴을 그리고, Hole 이 0 보다 크면 가운데를 비운다.</summary>
+    /// <summary>Draws sectors proportional to values at the plot center, and leaves the middle empty if Hole is greater
+/// than 0.</summary>
     procedure Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
       const ACanvas: TCanvasBase);
   end;

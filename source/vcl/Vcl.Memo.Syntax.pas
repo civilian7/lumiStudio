@@ -1,16 +1,15 @@
 ﻿/// <summary>
-///   줄 안에서 <b>색을 나눠 칠할 수 있는</b> 메모.
+///   Memo that <c>can paint colors separately</c> within a line.
 /// </summary>
 /// <remarks>
-///   주의: <b>텍스트 에디터 엔진을 들이지 않으려고 둔 것</b>입니다. 가사의 시각 표시,
-///   <c>키=값</c> 설정, 로그 수준처럼 <b>규칙이 한두 개뿐인</b> 강조에 편집기 하나를
-///   통째로 링크하고 하이라이터 정의 파일까지 배포하는 것은 값이 맞지 않습니다.
-///   <para>여기서는 <see cref="TSyntaxMemo.LineRuns"/> 하나만 재정의하면 되고,
-///   편집·선택·캐럿·IME·되돌리기는 <c>TMemo</c> 것을 그대로 씁니다.</para>
+///   Warning: it exists <c>to avoid bringing in a text editor engine</c>. For highlighting with <c>only a rule or
+///   two</c>, such as time marks in lyrics, <c>key=value</c> settings or log levels, linking a whole editor and
+///   deploying highlighter definition files is not worth it.
+///   <para>Here only <see cref="TSyntaxMemo.LineRuns"/> has to be overridden, and editing, selection, caret, IME and
+///   undo are those of <c>TMemo</c> as is.</para>
 ///
-///   주의: <b>토큰을 나누는 일은 파생이 합니다.</b> 이 유닛은 문법을 하나도 모릅니다 —
-///   알기 시작하면 결국 하이라이터 정의 형식을 만들게 되고, 그러면 처음에 피하려던
-///   것으로 돌아갑니다.
+///   Warning: <c>splitting tokens is the derived class's job.</c> This unit knows no grammar at all: once it starts to,
+///   it ends up making a highlighter definition format, and then it is back to what it was meant to avoid.
 /// </remarks>
 unit Vcl.Memo.Syntax;
 
@@ -24,37 +23,36 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>한 줄 안에서 <b>색이 다른 토막</b> 하나.</summary>
+  /// <summary>One <c>differently colored piece</c> within a line.</summary>
   TSyntaxRun = record
-    /// <summary>줄 안에서의 시작 열. <b>0 기준</b>입니다.</summary>
+    /// <summary>Start column within the line. <c>0-based</c>.</summary>
     Start: Integer;
-    /// <summary>글자 수.</summary>
+    /// <summary>Number of characters.</summary>
     Length: Integer;
-    /// <summary>이 토막의 글자색.</summary>
+    /// <summary>Text color of this piece.</summary>
     Color: TColor;
   end;
 
   TSyntaxRuns = TArray<TSyntaxRun>;
 
   /// <summary>
-  ///   줄마다 색 토막을 물어보고 그대로 칠하는 메모.
+  ///   Memo that asks for color pieces per line and paints them as given.
   /// </summary>
   /// <remarks>
-  ///   주의: <see cref="LineRuns"/> 를 재정의하지 않으면 <c>TMemo</c> 와 똑같이 동작합니다.
+  ///   Warning: if <see cref="LineRuns"/> is not overridden, it behaves exactly like <c>TMemo</c>.
   /// </remarks>
   TSyntaxMemo = class(TMemo)
   protected
     /// <summary>
-    ///   이 줄을 어떻게 칠할지 돌려줍니다. <b>빈 배열이면 평소대로 한 색</b>입니다.
+    ///   Returns how to paint this line. <c>An empty array means one color as usual</c>.
     /// </summary>
-    /// <param name="ALine">논리 줄 번호(<c>Lines</c> 의 인덱스).</param>
-    /// <param name="AText">그 줄 전체의 글.</param>
+    /// <param name="ALine">Logical line number (index in <c>Lines</c>).</param>
+    /// <param name="AText">Whole text of that line.</param>
     /// <remarks>
-    ///   주의: <b>줄 전체를 기준으로</b> 돌려주면 됩니다 — 줄바꿈으로 잘린 조각은 이 클래스가
-    ///    알아서 잘라 씁니다.
-    ///   주의: 겹치지 않게, <b>시작 열 오름차순</b>으로 돌려주십시오. 겹치면 뒤엣것이 이깁니다.
-    ///   주의: 칠하지 않은 자리는 본문 색으로 남습니다 — 전부를 덮을 필요가 없습니다.
-    ///   주의: <b>그리는 동안</b> 불립니다. 여기서 파일을 읽거나 망을 타지 마십시오.
+    ///   Warning: return it <c>relative to the whole line</c>: this class cuts the pieces split by wrapping itself.
+    ///   Warning: return them without overlap, <c>in ascending start column</c>. If they overlap, the later one wins.
+    ///   Warning: unpainted places stay in the body color: there is no need to cover everything.
+    ///   Warning: it is called <c>while painting</c>. Do not read files or go over the network here.
     /// </remarks>
     function  LineRuns(ALine: Integer; const AText: string): TSyntaxRuns; virtual;
 

@@ -1,5 +1,5 @@
-﻿/// <summary>bar 트레이스 렌더러 — y=0 baseline 부터 각 값까지 세로 막대.
-/// 막대 폭은 인접 X 최소 간격의 80%. initialization 에서 'bar' 로 자가 등록.</summary>
+﻿/// <summary>bar trace renderer: vertical bars from the y=0 baseline to each value.
+/// The bar width is 80% of the minimum spacing of adjacent X. Self-registers as 'bar' in initialization.</summary>
 unit Charting.Traces.Bar;
 
 interface
@@ -12,10 +12,10 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>'bar' 트레이스 렌더러. baseline 에서 값까지 막대를 그린다.</summary>
+  /// <summary>'bar' trace renderer. Draws bars from the baseline to the value.</summary>
   TChartBarRenderer = class(TInterfacedObject, IChartTraceRenderer)
   public
-    /// <summary>막대를 그린다. 가로(cpoHorizontal)면 Y 가 위치, X 가 값이다.</summary>
+    /// <summary>Draws the bars. If horizontal (cpoHorizontal), Y is the position and X the value.</summary>
     procedure Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
       const ACanvas: TCanvasBase);
   end;

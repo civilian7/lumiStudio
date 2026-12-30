@@ -2,21 +2,23 @@
 {                                                                              }
 {       Delphi network library                                                 }
 {                                                                              }
-{       네트워크 바이트열의 UTF-8 해독 — 예외를 내지 않는 엄격/관대 해독         }
+{       UTF-8 decoding of network bytes: strict/lenient decoding without exceptions         }
 {                                                                              }
 {******************************************************************************}
 unit Net.TextDecode;
 
 {
-  주의: TEncoding.UTF8.GetString 은 잘못된 바이트열에서 EEncodingError 를 낸다. 상대가 보낸
-  데이터(데이터그램·헤더·레코드)를 그것으로 풀면 바이트 하나로 수신 스레드가 죽거나 파서가
-  예외를 낸다. 네트워크에서 온 바이트는 이 유닛으로 푼다.
+  Warning: TEncoding.UTF8.GetString raises EEncodingError on an invalid byte sequence. If data the peer sent
+  (datagrams, headers, records) is decoded with it, a single byte kills the receiving thread or makes the parser raise.
+  Decode bytes from the network with this unit.
 
-  - TryUtf8Decode : 엄격. 잘못된 열이면 False(예외 없음). 값이 정확해야 하는 자리(인증 이름 등).
-  - Utf8Lenient   : 관대. 잘못된 열은 U+FFFD 로 바꾼다(WHATWG 의 「최대 부분열」 규칙). 표시·로그·
-                    헤더 파싱처럼 계속 진행해야 하는 자리.
+  - TryUtf8Decode : strict. False (no exception) for an invalid sequence. For places where the value must be exact
+                    (authentication names etc.).
+  - Utf8Lenient   : lenient. Invalid sequences become U+FFFD (WHATWG "maximal subpart" rule). For places that must go
+                    on, such as display, logs and header parsing.
 
-  주의: 서로게이트(ED A0..BF)·과잉 길이(C0/C1, E0 80..9F, F0 80..8F)·U+10FFFF 초과는 잘못된 열이다.
+  Warning: surrogates (ED A0..BF), overlong forms (C0/C1, E0 80..9F, F0 80..8F) and above U+10FFFF are invalid
+  sequences.
 }
 
 interface
@@ -26,19 +28,19 @@ uses
   System.SysUtils;
 {$ENDREGION}
 
-/// <summary>UTF-8 바이트열을 엄격하게 푼다. 잘못된 열이면 False 를 돌려주고 예외를 내지 않는다.</summary>
-/// <param name="ABuf">원본 버퍼</param>
-/// <param name="AOffset">시작 위치</param>
-/// <param name="ALen">길이. 범위가 버퍼를 벗어나면 False</param>
-/// <param name="AText">풀린 문자열(실패하면 빈 문자열)</param>
+/// <summary>Strictly decodes a UTF-8 byte sequence. Returns False for an invalid sequence, without raising.</summary>
+/// <param name="ABuf">Source buffer</param>
+/// <param name="AOffset">Start position</param>
+/// <param name="ALen">Length. False if the range leaves the buffer</param>
+/// <param name="AText">Decoded string (empty on failure)</param>
 function TryUtf8Decode(const ABuf: TBytes; const AOffset, ALen: Integer; out AText: string): Boolean; overload;
-/// <summary>버퍼 전체를 엄격하게 푼다. 잘못된 열이면 False.</summary>
+/// <summary>Strictly decodes the whole buffer. False for an invalid sequence.</summary>
 function TryUtf8Decode(const ABuf: TBytes; out AText: string): Boolean; overload;
 
-/// <summary>UTF-8 바이트열을 관대하게 푼다. 잘못된 열은 U+FFFD 로 바꾸고 예외를 내지 않는다.</summary>
-/// <remarks>범위가 버퍼를 벗어나면 버퍼 안쪽만 푼다.</remarks>
+/// <summary>Leniently decodes a UTF-8 byte sequence. Invalid sequences become U+FFFD, without raising.</summary>
+/// <remarks>If the range leaves the buffer, only the part inside the buffer is decoded.</remarks>
 function Utf8Lenient(const ABuf: TBytes; const AOffset, ALen: Integer): string; overload;
-/// <summary>버퍼 전체를 관대하게 푼다.</summary>
+/// <summary>Leniently decodes the whole buffer.</summary>
 function Utf8Lenient(const ABuf: TBytes): string; overload;
 
 implementation

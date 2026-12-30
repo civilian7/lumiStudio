@@ -1,30 +1,30 @@
 ﻿{******************************************************************************}
 {                                                                              }
-{       HTTP 액세스 로그 — Apache Combined Log Format + 일별 파일 회전          }
+{       HTTP access log: Apache Combined Log Format + daily file rotation          }
 {                                                                              }
 {******************************************************************************}
 unit Net.HttpAccessLog;
 
 (*
-  HTTP access log 별도 파일 출력기.
+  Writer of the HTTP access log to a separate file.
 
     %h %l %u %t "%r" %>s %b "%{Referer}i" "%{User-Agent}i"
 
   e.g.
     127.0.0.1 - - [27/May/2026:09:30:45 +0900] "GET / HTTP/1.1" 200 1234 "-" "curl/8.0"
 
-  특징:
-    - 일별 회전(yyyymmdd-access.log)
-    - 스레드 안전(쓰기 락)
-    - 비동기 flush(라인마다 flush — 운영 안전 우선)
-    - 실제로 나간 본문 크기(THttpContext.OnDone)
+  Features:
+    - Daily rotation (yyyymmdd-access.log)
+    - Thread safe (write lock)
+    - Asynchronous flush (flush per line, operational safety first)
+    - Body size actually sent (THttpContext.OnDone)
 
-  사용:
+  Usage:
     var Log := THttpAccessLog.Create('C:\logs');
-    Server.Router.Use(Log.Middleware);   // 맨 먼저: 뒤의 미들웨어가 답한 요청도 남는다
+    Server.Router.Use(Log.Middleware);   // first: requests answered by later middleware are logged too
     ...
     Server.Free;
-    Log.Free;                            // 서버보다 오래 산다
+    Log.Free;                            // outlives the server
 *)
 
 interface
@@ -44,21 +44,21 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>액세스 로그 라인 콜백(파일 sink 와 무관한 추가 sink 용).</summary>
+  /// <summary>Access log line callback (for an additional sink independent of the file sink).</summary>
   TAccessLogProc = reference to procedure(const ALine: string);
 
-  /// <summary>Apache Combined Log 액세스 로거.</summary>
+  /// <summary>Apache Combined Log access logger.</summary>
   THttpAccessLog = class
   strict private
     FLock: TCriticalSection;
     FLogDir: string;
-    FCurDay: TDateTime;     // 회전 키(yyyymmdd 자정)
-    FCurPath: string;       // 현재 활성 로그 파일 경로
+    FCurDay: TDateTime;     // Rotation key (yyyymmdd midnight)
+    FCurPath: string;       // Path of the currently active log file
     FStream: TFileStream;
     FExtraSinks: TArray<TAccessLogProc>;
-    FMaxFileSize: Int64;    // 0=비활성, >0=초과 시 .1/.2/... 순번 회전
-    // 주의: 줄마다 디스크로 밀어 넣으면(FlushFileBuffers) 요청마다 동기 디스크 쓰기가 잠금 안에서
-    //   일어나 모든 IO 스레드가 줄을 선다. 메모리에 모았다가 크기·주기로 한 번에 쓴다.
+    FMaxFileSize: Int64;    // 0=disabled, >0=rotate with sequence numbers .1/.2/... when exceeded
+    // Warning: pushing each line to disk (FlushFileBuffers) makes every request do a synchronous disk write inside
+    //   the lock, and all IO threads queue up. Collect in memory and write at once by size or interval.
     FPending: TMemoryStream;
     FFlushTimer: PTimer;
     procedure EnsureStream(const ANow: TDateTime);
@@ -68,22 +68,22 @@ type
     procedure OnFlushTimer;
     function  FormatTimeApache(const ANow: TDateTime): string;
   public
-    /// <summary>액세스 로거 생성. ALogDir 가 비면 파일 출력 비활성(콜백 sink만).</summary>
+    /// <summary>Creates the access logger. File output is disabled if ALogDir is empty (callback sinks only).</summary>
     constructor Create(const ALogDir: string = '');
     destructor  Destroy; override;
 
-    /// <summary>추가 sink 콜백 등록(다중 가능).</summary>
+    /// <summary>Registers an additional sink callback (several allowed).</summary>
     procedure Subscribe(const AProc: TAccessLogProc);
 
-    /// <summary>미들웨어 형태로 서버에 부착.</summary>
-    /// <remarks>응답을 다 보낸 뒤 실제로 나간 상태 코드로 한 줄을 남긴다.</remarks>
+    /// <summary>Attaches to the server as middleware.</summary>
+    /// <remarks>Writes one line with the status code actually sent, after the response has been sent completely.</remarks>
     function  Middleware: THttpHandler;
 
-    /// <summary>모아 둔 줄을 파일에 쓴다. 1초마다·64KB 마다 저절로 불린다.</summary>
+    /// <summary>Writes the collected lines to the file. Called automatically every second and every 64KB.</summary>
     procedure Flush;
 
-    /// <summary>파일당 최대 크기(byte). 초과 시 yyyymmdd-access.log.1, .2 ... 로 회전.
-    ///   0(기본)=비활성(일별 회전만 사용).</summary>
+    /// <summary>Maximum size per file (bytes). When exceeded, rotates to yyyymmdd-access.log.1, .2 ...
+    ///   0 (default)=disabled (daily rotation only).</summary>
     property MaxFileSize: Int64 read FMaxFileSize write FMaxFileSize;
   end;
 

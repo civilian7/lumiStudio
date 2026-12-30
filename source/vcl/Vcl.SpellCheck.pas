@@ -1,14 +1,16 @@
 ﻿/// <summary>
-///   맞춤법 검사기 — 낱말 목록에 없는 낱말을 찾아내고 <b>가까운 낱말</b>을 제안한다.
+///   Spell checker: finds words not in the word list and suggests close words.
 /// </summary>
 /// <remarks>
-///   주의: <b>사전을 품고 있지 않다.</b> 낱말 목록은 앱이 넣는다(<see cref="TSpellChecker.LoadDictionary"/>
-///   또는 <c>Words</c>). 어느 언어든 목록만 주면 동작하고, 사전 데이터의 라이선스를 이 라이브러리가
-///   떠안지 않는다 — 실제로 쓸 만한 사전은 대개 저작권·라이선스가 붙어 있어 함께 배포할 수 없다.
-///   <para>주의: 형태소 분석을 하지 않는다 — 한국어처럼 조사·어미가 붙는 언어에서는 어간만 담은
-///   목록으로는 <b>맞는 낱말도 틀렸다고 한다</b>. 그런 언어는 목록에 활용형을 함께 넣거나
-///   <see cref="TSpellChecker.OnCheckWord"/> 로 판정을 가로채는 것이 맞다.</para>
-///   <para>제안은 <b>편집 거리 1~2</b>(글자 바꿈·빠짐·더해짐·자리바꿈)로 찾는다.</para>
+///   Warning: it contains no dictionary. The app provides the word list
+///   (<see cref="TSpellChecker.LoadDictionary"/> or <c>Words</c>). It works with any language given a list, and this
+///   library does not take on the license of dictionary data: usable dictionaries usually carry copyright and
+///   license terms and cannot be redistributed.
+///   <para>Warning: there is no morphological analysis: in languages where particles and endings attach, like
+///   Korean, a list containing only stems would call correct words wrong. For such languages put inflected
+///   forms in the list too, or intercept the judgment with <see cref="TSpellChecker.OnCheckWord"/>.</para>
+///   <para>Suggestions are found by edit distance 1 to 2 (substitution, deletion, insertion,
+///   transposition).</para>
 /// </remarks>
 unit Vcl.SpellCheck;
 
@@ -22,25 +24,25 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>틀린 낱말 하나의 자리.</summary>
+  /// <summary>Position of one wrong word.</summary>
   TSpellError = record
-    /// <summary>본문에서의 시작 위치(1 기준 — 델파이 문자열 인덱스와 같다).</summary>
+    /// <summary>Start position in the text (1-based, the same as Delphi string indexes).</summary>
     Start: Integer;
-    /// <summary>낱말 길이.</summary>
+    /// <summary>Word length.</summary>
     Length: Integer;
-    /// <summary>틀린 낱말 그대로.</summary>
+    /// <summary>The wrong word as is.</summary>
     Word: string;
   end;
 
-  /// <summary>낱말 하나의 판정을 앱이 가로채는 이벤트.</summary>
-  /// <param name="ASender">검사기.</param>
-  /// <param name="AWord">판정할 낱말.</param>
-  /// <param name="AIsCorrect">맞는 낱말이면 True 로 둔다. 기본값은 사전 조회 결과다.</param>
-  /// <param name="AHandled">True 로 두면 사전을 <b>더 보지 않는다</b>.</param>
+  /// <summary>Event by which the app intercepts the judgment of one word.</summary>
+  /// <param name="ASender">Checker.</param>
+  /// <param name="AWord">Word to judge.</param>
+  /// <param name="AIsCorrect">Leave True if the word is correct. The default is the dictionary lookup result.</param>
+  /// <param name="AHandled">If set True, the dictionary is not consulted further.</param>
   TSpellCheckWordEvent = procedure(ASender: TObject; const AWord: string;
     var AIsCorrect: Boolean; var AHandled: Boolean) of object;
 
-  /// <summary>맞춤법 검사기(비주얼 아님).</summary>
+  /// <summary>Spell checker (non-visual).</summary>
   [ComponentPlatforms(pfidWindows)]
   TSpellChecker = class(TComponent)
   private
@@ -62,44 +64,46 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   낱말 목록 파일을 읽는다 — <b>한 줄에 한 낱말</b>(UTF-8).
+    ///   Reads a word list file: one word per line (UTF-8).
     /// </summary>
-    /// <param name="AFileName">읽을 파일. 없으면 예외 없이 조용히 무시한다.</param>
-    /// <remarks>기존 목록에 <b>더한다</b> — 갈아 끼우려면 먼저 <c>Words.Clear</c> 한다.</remarks>
+    /// <param name="AFileName">File to read. Silently ignored without exception if missing.</param>
+    /// <remarks>Adds to the existing list: to replace it, call <c>Words.Clear</c> first.</remarks>
     procedure LoadDictionary(const AFileName: string);
-    /// <summary>낱말 하나가 사전에 있는지.</summary>
-    /// <param name="AWord">판정할 낱말.</param>
-    /// <returns>맞는 낱말이면 True.</returns>
-    /// <remarks>빈 낱말·너무 짧은 낱말·(설정에 따라) 숫자·대문자 약어는 <b>맞다고</b> 본다.</remarks>
+    /// <summary>Whether one word is in the dictionary.</summary>
+    /// <param name="AWord">Word to judge.</param>
+    /// <returns>True if the word is correct.</returns>
+    /// <remarks>Empty words, too short words, and (depending on settings) numbers and upper case abbreviations are
+    /// considered correct.</remarks>
     function  IsCorrect(const AWord: string): Boolean;
     /// <summary>
-    ///   본문에서 틀린 낱말을 모두 찾는다.
+    ///   Finds all wrong words in the text.
     /// </summary>
-    /// <param name="AText">검사할 본문.</param>
-    /// <returns>틀린 낱말들의 자리. 사전이 비어 있으면 <b>빈 배열</b>(전부 틀렸다고 하지 않는다).</returns>
-    /// <remarks>주의: 사전이 비었을 때 모든 낱말을 빨간 줄로 덮으면 화면이 못 쓰게 된다 —
-    ///   그래서 그때는 아무것도 돌려주지 않는다.</remarks>
+    /// <param name="AText">Text to check.</param>
+    /// <returns>Positions of the wrong words. An empty array if the dictionary is empty (it does not call
+    /// everything wrong).</returns>
+    /// <remarks>Warning: covering every word with red lines when the dictionary is empty would make the screen
+    ///   unusable, so nothing is returned then.</remarks>
     function  Check(const AText: string): TArray<TSpellError>;
     /// <summary>
-    ///   틀린 낱말에 가까운 후보를 찾는다(편집 거리 1~2).
+    ///   Finds candidates close to a wrong word (edit distance 1 to 2).
     /// </summary>
-    /// <param name="AWord">틀린 낱말.</param>
-    /// <param name="AMax">최대 개수(기본 5).</param>
-    /// <returns>가까운 순으로 정렬한 후보.</returns>
+    /// <param name="AWord">Wrong word.</param>
+    /// <param name="AMax">Maximum count (default 5).</param>
+    /// <returns>Candidates sorted by closeness.</returns>
     function  Suggest(const AWord: string; AMax: Integer = 5): TArray<string>;
   published
-    /// <summary>대소문자를 구분할지. 기본 False(구분하지 않음).</summary>
+    /// <summary>Whether case is distinguished. Default False (not distinguished).</summary>
     property CaseSensitive: Boolean read FCaseSensitive write SetCaseSensitive default False;
-    /// <summary>숫자가 섞인 낱말을 건너뛸지. 기본 True.</summary>
+    /// <summary>Whether words mixed with digits are skipped. Default True.</summary>
     property IgnoreNumbers: Boolean read FIgnoreNumbers write FIgnoreNumbers default True;
-    /// <summary>모두 대문자인 낱말(약어)을 건너뛸지. 기본 True.</summary>
+    /// <summary>Whether all upper case words (abbreviations) are skipped. Default True.</summary>
     property IgnoreUpperCase: Boolean read FIgnoreUpperCase write FIgnoreUpperCase default True;
-    /// <summary>이 길이 미만은 검사하지 않는다. 기본 2.</summary>
+    /// <summary>Words shorter than this are not checked. Default 2.</summary>
     property MinWordLength: Integer read FMinWordLength write FMinWordLength default 2;
-    /// <summary>낱말 목록. 한 줄에 하나.</summary>
+    /// <summary>Word list. One per line.</summary>
     property Words: TStringList read FWords write SetWords;
 
-    /// <summary>낱말 판정을 앱이 가로챕니다(형태소·도메인 용어 등).</summary>
+    /// <summary>The app intercepts word judgment (morphology, domain terms etc.).</summary>
     property OnCheckWord: TSpellCheckWordEvent read FOnCheckWord write FOnCheckWord;
   end;
 

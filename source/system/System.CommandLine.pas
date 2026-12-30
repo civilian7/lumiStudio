@@ -1,25 +1,28 @@
 ﻿/// <summary>
-///   커맨드라인 파싱 — GNU long option 스타일.
-///   지원 형식:
-///     --name=value     : 옵션(값)  예: --run-script=tests/a.js
-///     --name           : 플래그    예: --safe
-///     --name value     : 옵션(값) — <b>값 옵션으로 선언한 이름만</b>(아래 참조)
-///     positional       : 위치 인자 예: MyApp file.db
-///   기본 <c>Parse</c> 는 공백 구분(--name value)을 받지 않는다 — name 이 플래그가 되고
-///   다음 토큰은 positional 로 처리된다. 공백 구분이 필요하면 값 옵션 이름을 넘기는
-///   <c>Parse(AArgs, AValueOptions)</c> 를 쓴다.
-///   `--` 를 만나면 그 뒤는 모두 positional.
+///   Command line parsing: GNU long option style.
+///   Supported forms:
+///     --name=value     : option (value)  e.g. --run-script=tests/a.js
+///     --name           : flag            e.g. --safe
+///     --name value     : option (value): only for names declared as value options (see below)
+///     positional       : positional argument e.g. MyApp file.db
+///   The basic <c>Parse</c> does not take space separation (--name value): name becomes a flag and the next token is
+///   treated as positional. If space separation is needed, use <c>Parse(AArgs, AValueOptions)</c>, which takes the
+///   value option names.
+///   After `--` everything is positional.
 ///
-///   <b>규약(표준)</b> — 앱이 받는 인자와 앱끼리 넘기는 인자는 모두 이것을 따른다:
+///   Convention (standard): all arguments an app receives and passes between apps follow this:
 ///   <list type="bullet">
-///     <item>나누기는 Windows 표준(<c>CommandLineToArgvW</c>) — 큰따옴표·역슬래시 규칙이 C 런타임·.NET·PowerShell 과 같다.
-///       주의: 델파이 <c>ParamStr</c> 는 이 규칙을 따르지 않는다(<c>"</c>·<c>a\"b</c> 를 다르게 나눈다) — 쓰지 않는다.</item>
-///     <item>옵션은 GNU 꼴 — <c>--name=value</c>·<c>--name value</c>(값 옵션)·<c>--flag</c>·단축 <c>-n value</c>·<c>-abc</c>(플래그 묶음).
-///       <c>/x</c> 꼴은 받지 않는다(경로와 헷갈린다).</item>
-///     <item>응답 파일 <c>@args.txt</c> — 줄·공백으로 나눈 인자를 그 자리에 편다(명령줄 길이 한도·비밀값을 명령줄에 남기지 않기).</item>
-///     <item>넘길 때는 <see cref="BuildCommandLine"/> — 받는 쪽이 같은 규칙으로 되돌린다.</item>
-///     <item>받을 것을 <see cref="TCommandLineSpec"/> 로 선언하고 <c>ParseSpec</c> 로 엄격하게 받는다 — 모르는 옵션·빠진 값·
-///       빠진 필수 인자는 오류다. <c>--help</c>·<c>-h</c>·<c>-?</c> 는 늘 받고, 도움말은 선언에서 만든다(<c>HelpText</c>).</item>
+///     <item>Splitting follows the Windows standard (<c>CommandLineToArgvW</c>): the double quote and backslash rules are
+///       the same as the C runtime, .NET and PowerShell. Warning: Delphi's <c>ParamStr</c> does not follow these rules
+///       (it splits <c>"</c> and <c>a\"b</c> differently): do not use it.</item>
+///     <item>Options are GNU style: <c>--name=value</c>, <c>--name value</c> (value option), <c>--flag</c>, short
+///       <c>-n value</c>, <c>-abc</c> (flag bundle). The <c>/x</c> form is not accepted (confused with paths).</item>
+///     <item>Response file <c>@args.txt</c>: the arguments split by lines and spaces are expanded in place (command line
+///       length limit, keeping secrets off the command line).</item>
+///     <item>When passing on, use <see cref="BuildCommandLine"/>: the receiver restores it by the same rules.</item>
+///     <item>Declare what is accepted with <see cref="TCommandLineSpec"/> and accept strictly with <c>ParseSpec</c>: unknown
+///       options, missing values and missing required arguments are errors. <c>--help</c>, <c>-h</c>, <c>-?</c> are always
+///       accepted, and help is made from the declarations (<c>HelpText</c>).</item>
 ///   </list>
 /// </summary>
 unit System.CommandLine;
@@ -34,17 +37,17 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>옵션 종류.</summary>
+  /// <summary>Option kind.</summary>
   TCmdOptionKind = (
-    /// 값 없이 있고 없고만.
+    /// Only presence, without a value.
     cokFlag,
-    /// 값 하나.
+    /// One value.
     cokValue,
-    /// 값 여럿 — 같은 옵션을 되풀이한다(<c>--include=a --include=b</c>).
+    /// Several values: the same option is repeated (<c>--include=a --include=b</c>).
     cokList
   );
 
-  /// <summary>선언한 옵션 하나.</summary>
+  /// <summary>One declared option.</summary>
   TCmdOption = record
     Name: string;
     Short: Char;
@@ -54,15 +57,15 @@ type
     Required: Boolean;
   end;
 
-  /// <summary>선언한 위치 인자 하나.</summary>
+  /// <summary>One declared positional argument.</summary>
   TCmdPositional = record
     Name: string;
     Description: string;
     Required: Boolean;
   end;
 
-  /// <summary>앱이 받는 인자의 선언 — 엄격한 파싱(<c>TCommandLine.ParseSpec</c>)과 도움말이 이것을 쓴다.</summary>
-  /// <remarks>잇따라 부른다: <c>TCommandLineSpec.Create.Value('out', 'path', '결과 파일').Flag('verbose', '자세히', 'v')</c>.</remarks>
+  /// <summary>Declaration of the arguments an app accepts: strict parsing (<c>TCommandLine.ParseSpec</c>) and help use this.</summary>
+  /// <remarks>Call in a chain: <c>TCommandLineSpec.Create.Value('out', 'path', '결과 파일').Flag('verbose', '자세히', 'v')</c>.</remarks>
   TCommandLineSpec = class
   strict private
     FOptions: TList<TCmdOption>;
@@ -74,21 +77,21 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    /// <summary>플래그(<c>--name</c>).</summary>
+    /// <summary>Flag (<c>--name</c>).</summary>
     function Flag(const AName, ADescription: string; AShort: Char = #0): TCommandLineSpec;
-    /// <summary>값 하나(<c>--name=v</c>·<c>--name v</c>·<c>-s v</c>).</summary>
+    /// <summary>One value (<c>--name=v</c>, <c>--name v</c>, <c>-s v</c>).</summary>
     function Value(const AName, AValueName, ADescription: string; AShort: Char = #0;
       ARequired: Boolean = False): TCommandLineSpec;
-    /// <summary>값 여럿 — 되풀이해 준다.</summary>
+    /// <summary>Several values: given by repetition.</summary>
     function List(const AName, AValueName, ADescription: string; AShort: Char = #0): TCommandLineSpec;
-    /// <summary>위치 인자(차례대로).</summary>
+    /// <summary>Positional arguments (in order).</summary>
     function Positional(const AName, ADescription: string; ARequired: Boolean = False): TCommandLineSpec;
-    /// <summary>선언한 것보다 많은 위치 인자를 받는다(파일 여러 개 등). 기본은 오류.</summary>
+    /// <summary>Accepts more positional arguments than declared (several files etc.). An error by default.</summary>
     function ExtraPositionals(AAllow: Boolean = True): TCommandLineSpec;
-    /// <summary><c>@파일</c> 을 응답 파일로 편다. 기본은 끔 — 켜지 않으면 <c>@</c> 로 시작하는 인자는 위치 인자다.</summary>
+    /// <summary>Expands <c>@file</c> as a response file. Off by default: when off, arguments starting with <c>@</c> are positional.</summary>
     function ResponseFiles(AAllow: Boolean = True): TCommandLineSpec;
-    /// <summary>선언에서 만든 도움말.</summary>
-    /// <param name="AProgram">사용법 줄에 쓸 이름. 비우면 실행 파일 이름.</param>
+    /// <summary>Help made from the declarations.</summary>
+    /// <param name="AProgram">Name used in the usage line. If empty, the executable name.</param>
     function HelpText(const AProgram: string = ''): string;
     function TryFind(const AName: string; out AOption: TCmdOption): Boolean;
     function TryFindShort(AShort: Char; out AOption: TCmdOption): Boolean;
@@ -98,7 +101,7 @@ type
     property AllowExtraPositionals: Boolean read FExtraPositionals;
   end;
 
-  /// <summary>커맨드라인 인자를 옵션 값, 플래그, 위치 인자로 나누어 조회할 수 있게 한다.</summary>
+  /// <summary>Splits command line arguments into option values, flags and positional arguments for lookup.</summary>
   TCommandLine = class
   strict private
     class var FInstance: TCommandLine;
@@ -118,101 +121,103 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   전체 인자 목록 (디버그 출력용).
+    ///   Full argument list (for debug output).
     /// </summary>
     function  DumpText: string;
     /// <summary>
-    ///   옵션 값. 없으면 ADefault.
+    ///   Option value. ADefault if absent.
     /// </summary>
-    /// <param name="AName">옵션 이름(<c>--</c> 없이, 대소문자 무시).</param>
-    /// <param name="ADefault">값이 없을 때 돌려줄 문자열.</param>
+    /// <param name="AName">Option name (without <c>--</c>, case-insensitive).</param>
+    /// <param name="ADefault">String to return when there is no value.</param>
     /// <returns>
-    ///   <c>--name=V</c> 로 받은 V. 값 옵션으로 선언해 파싱했으면(<c>Parse(AArgs, AValueOptions)</c>)
-    ///   <c>--name V</c> 의 V 도 여기서 나온다.
+    ///   V received as <c>--name=V</c>. If parsed with the name declared as a value option
+    ///   (<c>Parse(AArgs, AValueOptions)</c>), the V of <c>--name V</c> also comes out here.
     /// </returns>
     /// <remarks>
-    ///   주의: <b>기본 <c>Parse</c> 로는 <c>--name V</c> 의 V 가 오지 않는다</b> — name 은 플래그,
-    ///   V 는 위치 인자가 된다.
+    ///   Warning: with the basic <c>Parse</c> the V of <c>--name V</c> does not come: name becomes a flag and V a
+    ///   positional argument.
     /// </remarks>
     function  GetValue(const AName: string; const ADefault: string = ''): string;
-    /// <summary>옵션 값을 참거짓으로 읽습니다.</summary>
-    /// <param name="AName">옵션 이름.</param>
-    /// <param name="ADefault">값을 해석할 수 없을 때 돌려줄 값.</param>
-    /// <returns>true/1/yes/on 이면 True, false/0/no/off 면 False. 값 없이 플래그만 있으면 True.</returns>
+    /// <summary>Reads an option value as a boolean.</summary>
+    /// <param name="AName">Option name.</param>
+    /// <param name="ADefault">Value to return when the value cannot be interpreted.</param>
+    /// <returns>True for true/1/yes/on, False for false/0/no/off. True if there is only the flag without a value.</returns>
     function  GetValueBool(const AName: string; ADefault: Boolean = False): Boolean;
-    /// <summary>옵션 값을 정수로 읽습니다.</summary>
-    /// <param name="AName">옵션 이름.</param>
-    /// <param name="ADefault">없거나 정수가 아닐 때 돌려줄 값.</param>
+    /// <summary>Reads an option value as an integer.</summary>
+    /// <param name="AName">Option name.</param>
+    /// <param name="ADefault">Value to return if absent or not an integer.</param>
     function  GetValueInt(const AName: string; ADefault: Integer = 0): Integer;
     /// <summary>
-    ///   플래그 유무. --name 또는 --name=... 이면 True.
+    ///   Whether the flag exists. True for --name or --name=....
     /// </summary>
     function  HasFlag(const AName: string): Boolean;
     /// <summary>
-    ///   현재 프로세스의 인자를 파싱하여 싱글톤에 반영.
-    ///   `TCommandLine.Parse;` 한 번 호출 후 `Instance` 사용.
+    ///   Parses the current process's arguments into the singleton.
+    ///   Call `TCommandLine.Parse;` once, then use `Instance`.
     /// </summary>
     class procedure Parse; overload; static;
     /// <summary>
-    ///   임의 인자 배열로 파싱 (테스트용).
+    ///   Parses an arbitrary argument array (for tests).
     /// </summary>
     class procedure Parse(const AArgs: TArray<string>); overload; static;
     /// <summary>
-    ///   인자 배열을 파싱하되, 지정한 이름은 <b>공백 구분 값</b>(<c>--name value</c>)도 받습니다.
+    ///   Parses an argument array, but also accepts space-separated values (<c>--name value</c>) for the given names.
     /// </summary>
-    /// <param name="AArgs">파싱할 인자. 현재 프로세스의 것이면 <see cref="ProcessArgs"/>.</param>
+    /// <param name="AArgs">Arguments to parse. For the current process's, <see cref="ProcessArgs"/>.</param>
     /// <param name="AValueOptions">
-    ///   값을 받는 옵션 이름(<c>--</c> 없이, 대소문자 무시). 이 이름이 <c>=</c> 없이 오고 다음
-    ///   토큰이 <c>--</c> 로 시작하지 않으면 그 토큰을 값으로 먹는다.
+    ///   Option names that take a value (without <c>--</c>, case-insensitive). When such a name comes without <c>=</c> and
+    ///   the next token does not start with <c>--</c>, that token is consumed as the value.
     /// </param>
     /// <remarks>
-    ///   주의: <b>옵트인이다.</b> 선언하지 않은 이름은 종전과 똑같이 플래그 + 위치 인자로 갈린다 —
-    ///   무엇이 값을 받는지 모르는 채로 다음 토큰을 먹으면 <c>--safe file.db</c> 의
-    ///   <c>file.db</c> 가 사라진다.
-    ///   주의: 값 자체가 <c>--</c> 로 시작하면 공백 구분으로는 넘길 수 없다 — <c>--name=--x</c> 로 쓴다.
-    ///   주의: <c>--name=value</c> 형식은 선언과 무관하게 그대로 된다. 값이 없으면(<c>--name</c> 이 끝이면)
-    ///   플래그로만 남는다.
+    ///   Warning: this is opt-in. Undeclared names are split into flag + positional argument as before: consuming
+    ///   the next token without knowing what takes a value would make the <c>file.db</c> of <c>--safe file.db</c> disappear.
+    ///   Warning: a value that itself starts with <c>--</c> cannot be passed space-separated: write <c>--name=--x</c>.
+    ///   Warning: the <c>--name=value</c> form works regardless of declaration. If there is no value (<c>--name</c> at the
+    ///   end) it remains only as a flag.
     /// </remarks>
     class procedure Parse(const AArgs, AValueOptions: TArray<string>); overload; static;
-    /// <summary>현재 프로세스의 인자(실행 파일 이름 제외)를 Windows 표준 규칙으로 나눠 돌려줍니다.</summary>
-    /// <remarks>주의: <c>ParamStr</c> 를 쓰지 않는다 — 큰따옴표 안의 <c>\"</c>·끝의 역슬래시를 표준과 다르게 나눈다.</remarks>
+    /// <summary>Returns the current process's arguments (without the executable name) split by the Windows standard rules.</summary>
+    /// <remarks>Warning: does not use <c>ParamStr</c>: it splits <c>\"</c> inside double quotes and trailing backslashes differently from the standard.</remarks>
     class function ProcessArgs: TArray<string>; static;
-    /// <summary>명령줄 문자열을 Windows 표준 규칙(<c>CommandLineToArgvW</c>)으로 나눈다. 첫 토큰도 인자로 본다.</summary>
+    /// <summary>Splits a command line string by the Windows standard rules (<c>CommandLineToArgvW</c>). The first token is also treated as an argument.</summary>
     class function SplitArgs(const ACommandLine: string): TArray<string>; static;
     /// <summary>
-    ///   선언대로 엄격하게 파싱해 <see cref="Instance"/> 에 반영한다. 모르는 옵션·빠진 값·플래그에 준 값·빠진 필수 옵션과
-    ///   위치 인자·넘치는 위치 인자는 <paramref name="AErrors"/> 로 낸다(사람이 읽는 한 줄씩).
+    ///   Parses strictly as declared and applies to <see cref="Instance"/>. Unknown options, missing values, values given to
+    ///   flags, missing required options and positional arguments, and surplus positional arguments are reported in
+    ///   <paramref name="AErrors"/> (one human-readable line each).
     /// </summary>
-    /// <returns>오류가 없으면 True. <c>--help</c> 가 있어도 True — 부르는 쪽이 <c>HasFlag('help')</c> 를 보고 도움말을 낸다.</returns>
+    /// <returns>True if there are no errors. True even with <c>--help</c>: the caller checks <c>HasFlag('help')</c> and prints the help.</returns>
     class function ParseSpec(const AArgs: TArray<string>; ASpec: TCommandLineSpec;
       out AErrors: TArray<string>): Boolean; static;
-    /// <summary>값 여럿 옵션(<c>cokList</c>)의 값들. 없으면 빈 배열.</summary>
+    /// <summary>Values of a multi-value option (<c>cokList</c>). Empty array if none.</summary>
     function GetValues(const AName: string): TArray<string>;
     /// <summary>
-    ///   선언 없이 값 하나를 찾는다 — <c>--name=v</c>·<c>-name=v</c>·<c>--name v</c>(다음 인자가 옵션이 아니면). 이름은 여럿 줄 수 있다.
+    ///   Looks for one value without a declaration: <c>--name=v</c>, <c>-name=v</c>, <c>--name v</c> (if the next argument is
+    ///   not an option). Several names can be given.
     /// </summary>
     /// <remarks>
-    ///   공유 객체(<see cref="Instance"/>)를 건드리지 않는다 — 라이브러리가 자기 옵션 몇 개만 볼 때 쓴다(앱이 <c>ParseSpec</c> 한
-    ///   결과를 덮지 않게). 앱이 받는 인자 전체는 선언하고 <c>ParseSpec</c> 으로 받는다.
+    ///   Does not touch the shared object (<see cref="Instance"/>): use it when a library looks at just a few of its own
+    ///   options (so as not to overwrite the app's <c>ParseSpec</c> result). The arguments an app accepts as a whole are
+    ///   declared and received with <c>ParseSpec</c>.
     /// </remarks>
     class function FindValue(const AArgs: TArray<string>; const ANames: array of string; out AValue: string): Boolean; static;
     /// <summary>
-    ///   AIndex 번째 위치 인자. 범위 밖이면 빈 문자열.
+    ///   The AIndex-th positional argument. Empty string if out of range.
     /// </summary>
     function  Positional(AIndex: Integer): string;
     /// <summary>
-    ///   위치 인자 개수 (옵션이 아닌 순수 값).
+    ///   Number of positional arguments (pure values that are not options).
     /// </summary>
     function  PositionalCount: Integer;
 
-    /// <summary>마지막 <c>Parse</c> 호출의 결과를 담는 공유 객체를 돌려준다.</summary>
+    /// <summary>Returns the shared object holding the result of the last <c>Parse</c> call.</summary>
     class property Instance: TCommandLine read FInstance;
   end;
 
-/// <summary>인자 하나를 Windows 표준 규칙으로 따옴표 친다 — 받는 쪽(<c>CommandLineToArgvW</c>·C 런타임)이 그대로 되돌린다.</summary>
-/// <remarks>빈 문자열은 <c>""</c>. 공백·탭·큰따옴표가 없으면 그대로.</remarks>
+/// <summary>Quotes one argument by the Windows standard rules: the receiver (<c>CommandLineToArgvW</c>, C runtime) restores it as is.</summary>
+/// <remarks>An empty string becomes <c>""</c>. Left as is if there is no space, tab or double quote.</remarks>
 function QuoteArg(const AArg: string): string;
-/// <summary>인자들을 따옴표 쳐 한 줄로 잇는다 — 다른 프로세스에 넘길 때(관리자 도우미·이미 떠 있는 인스턴스).</summary>
+/// <summary>Quotes the arguments and joins them into one line: for passing to another process (admin helper, already running instance).</summary>
 function BuildCommandLine(const AArgs: TArray<string>): string;
 
 { ---- options read from an object (RTTI) ----

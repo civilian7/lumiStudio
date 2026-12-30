@@ -1,7 +1,7 @@
-﻿/// <summary>MDI 메인 폼의 배경 그림: 넣는 방식과 그리기.</summary>
+﻿/// <summary>Background picture of an MDI main form: how it is placed and drawn.</summary>
 /// <remarks>
-///   제 유닛인 까닭: 실행 중의 작업 영역(<c>Vcl.Mdi.TMdiClient</c>, vclctrls 패키지)과 디자이너의 폼
-///   (<c>Vcl.FormFile.Surface.TFormSurface</c>, designide 패키지)이 같은 것을 그린다.
+///   Why it has its own unit: the run-time client area (<c>Vcl.Mdi.TMdiClient</c>, vclctrls package) and the
+///   designer's form (<c>Vcl.FormFile.Surface.TFormSurface</c>, designide package) draw the same thing.
 /// </remarks>
 unit Vcl.Mdi.Background;
 
@@ -17,18 +17,22 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>작업 영역의 배경 그림을 넣는 방식.</summary>
+  /// <summary>How the background picture of the client area is placed.</summary>
   /// <remarks>
-  ///   <para><c>mdbTile</c>: 그림을 왼쪽 위부터 되풀이해 영역을 채운다.</para>
-  ///   <para><c>mdbStretch</c>: 그림을 늘려 영역 전체를 채운다. 비율은 지키지 않는다.</para>
-  ///   <para><c>mdbCenter</c>: 그림을 제 크기로 영역 가운데에 둔다. 영역보다 크면 가운데 부분만 보인다.</para>
-  ///   <para>그림의 1픽셀은 1/96인치다(<c>TImage</c> 와 같다): 배율 150% 화면에서는 1.5배로 커진다.</para>
+  ///   <para><c>mdbTile</c>: repeats the picture from the top left to fill the area.</para>
+  ///   <para><c>mdbStretch</c>: stretches the picture to fill the whole area. The ratio is not kept.</para>
+  ///   <para><c>mdbCenter</c>: puts the picture at its own size in the middle of the area. If larger than the area,
+  ///   only the middle part shows.</para>
+  ///   <para>One pixel of the picture is 1/96 inch (as in <c>TImage</c>): on a 150% scale screen it grows 1.5
+  ///   times.</para>
   /// </remarks>
   TMdiBackgroundStyle = (mdbTile, mdbStretch, mdbCenter);
 
-  /// <summary>배경 그림과 그것을 보이는 방법. 메인 폼과 디자이너의 폼이 하나씩 갖고, 작업 영역은 폼의 것을 그린다.</summary>
+  /// <summary>Background picture and how it is shown. The main form and the designer's form have one each, and the
+/// client area draws the form's.</summary>
   /// <remarks>
-  ///   채도를 바꾼 그림은 여기에 둔다. 그림(<c>TPicture</c>)에는 손대지 않으므로 같은 그림을 쓰는 다른 컨트롤은 그대로다.
+  ///   The saturation-changed picture is kept here. The picture (<c>TPicture</c>) is not touched, so other controls
+  ///   using the same picture are unchanged.
   /// </remarks>
   TMdiBackground = class
   private
@@ -36,8 +40,9 @@ type
     FStyle: TMdiBackgroundStyle;
     FSaturation: Integer;
     FOpacity: Integer;
-    { 채도를 바꾼 비트맵과, 그것을 만든 원본·채도. 원본을 쥐고 있으므로 그림이나 타깃이 바뀌면 다른 원본이다.
-      만들지 못했으면 FToned 만 nil 이다 — 그릴 때마다 다시 해 보지 않는다 }
+    { The saturation-changed bitmap and the source and saturation it was made from. The source is held, so if the picture
+      or target changes it is a different source. If it could not be made, only FToned is nil: it is not retried on
+      every paint. }
     FToned: ID2D1Bitmap;
     FTonedSource: ID2D1Bitmap;
     FTonedSaturation: Integer;
@@ -55,21 +60,23 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>그린다. 비었거나 읽을 수 없는 그림이면 아무것도 하지 않고, 그림이 덮지 않는 곳은 건드리지 않는다.</summary>
-    /// <param name="ATarget">그리는 중인 렌더 타깃.</param>
-    /// <param name="AGeneration">타깃의 세대(<c>TPicture.BitmapFor</c>).</param>
-    /// <param name="AArea">작업 영역, 타깃의 좌표로. 그 밖에는 그리지 않는다.</param>
+    /// <summary>Draws. Does nothing if the picture is empty or unreadable, and does not touch places the picture does not
+/// cover.</summary>
+    /// <param name="ATarget">Render target being drawn.</param>
+    /// <param name="AGeneration">Generation of the target (<c>TPicture.BitmapFor</c>).</param>
+    /// <param name="AArea">Client area in target coordinates. Nothing is drawn outside it.</param>
     procedure Paint(const ATarget: ID2D1RenderTarget; AGeneration: Cardinal; const AArea: TRectF);
 
     property Picture: Vcl.Base.Graphics.TPicture read FPicture write SetPicture;
     property Style: TMdiBackgroundStyle read FStyle write SetStyle;
-    /// <summary>채도(퍼센트): 0 은 회색조, 100 은 원래 색. 범위 밖이면 <c>ERangeError</c>.</summary>
+    /// <summary>Saturation (percent): 0 is grayscale, 100 the original color. Outside the range raises
+/// <c>ERangeError</c>.</summary>
     property Saturation: Integer read FSaturation write SetSaturation;
-    /// <summary>불투명도(퍼센트): 0 은 보이지 않고 100 은 그대로다. 범위 밖이면 <c>ERangeError</c>.</summary>
+    /// <summary>Opacity (percent): 0 is invisible and 100 is as is. Outside the range raises <c>ERangeError</c>.</summary>
     property Opacity: Integer read FOpacity write SetOpacity;
-    /// <summary>채도를 바꾼 비트맵을 만든 횟수(시험이 재사용을 확인한다).</summary>
+    /// <summary>Number of times the saturation-changed bitmap was made (tests check the reuse).</summary>
     property TonedCount: Integer read FTonedCount;
-    /// <summary>다시 그릴 일이 생겼다.</summary>
+    /// <summary>Something needs redrawing.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 

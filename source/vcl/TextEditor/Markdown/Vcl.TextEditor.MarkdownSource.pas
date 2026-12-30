@@ -1,15 +1,15 @@
-﻿{ 마크다운 <b>원문</b>을 다루는 코드 편집기.
+﻿{ A code editor for Markdown source.
 
-  주의: <b>위지윅 편집기(<c>TMarkdownEditor</c>)와 짝이지 그 일부가 아니다.</b> 저쪽은
-  WebView2 가 그리는 페이지라 「줄과 칸」이 없고, 이쪽은 글자 격자다 — 접기·울타리 인식·
-  줄 색·표 맞추기·화살표 선 그리기는 전부 격자가 있어야 뜻이 서는 일이라 이쪽에 있다.
+  Warning: it is the partner of the WYSIWYG editor (<c>TMarkdownEditor</c>), not part of it. That one is a
+  page drawn by WebView2 and has no "lines and columns"; this one is a character grid: folding, fence recognition,
+  line colors, table alignment and drawing lines with arrows all make sense only with a grid, so they are here.
 
-  주의: <b>서식 갈래(<c>TMarkdownFormat</c>)만 저쪽 것을 쓴다.</b> 같은 명령(굵게·제목·목록)이
-  두 화면에서 같은 뜻이어야 하는데, 갈래를 두 벌로 두면 반드시 어긋난다.
+  Warning: only the format kinds (<c>TMarkdownFormat</c>) are taken from that one. The same command (bold,
+  heading, list) must mean the same on both screens, and two copies of the kinds are bound to diverge.
 
-  주의: <b>설정을 스스로 읽지 않는다.</b> 강조 여부와 제목 색은 <c>SyntaxHighlight</c>·
-  <c>HeadingColor</c> 로 <b>받는다</b> — 컴포넌트가 특정 앱의 설정 저장소를 알면 그 앱
-  바깥에서는 쓸 수 없다. }
+  Warning: it does not read settings by itself. Highlighting and heading color are received through
+  <c>SyntaxHighlight</c> and <c>HeadingColor</c>: a component that knew a particular app's settings store could not
+  be used outside that app. }
 unit Vcl.TextEditor.MarkdownSource;
 
 interface
@@ -19,72 +19,74 @@ uses
   System.Classes,
   System.UITypes,
   Vcl.Graphics,
-  Vcl.TextEditor,                     { TCustomTextEditor — AssignEditorSettings 의 인자 }
+  Vcl.TextEditor,                     { TCustomTextEditor: the argument of AssignEditorSettings }
   Vcl.TextEditor.Types,               { TTextEditorCustomLineColorsEvent }
-  Vcl.TextEditor.MarkdownScan,        { 원문 훑기 — 제목·울타리·접을 구간 }
-  Vcl.TextEditor.BoxDraw,             { TLineDir — 화살표로 선을 그릴 때의 방향 }
+  Vcl.TextEditor.MarkdownScan,        { Source scanning: headings, fences, foldable sections }
+  Vcl.TextEditor.BoxDraw,             { TLineDir: direction when drawing lines with the arrow keys }
   Vcl.TextEditor.CodeEditor,
-  { 주의: <b>위지윅 유닛을 더 이상 들지 않는다</b>(2026-09-12). 서식 갈래 하나 때문에
-    <c>Vcl.MarkdownEditor</c> 를 들었는데, 그 유닛에는 웹 번들이 통째로 박혀 있어(2.1MB)
-    <b>소스 편집기만 쓰는 프로그램까지</b> 그것을 지고 다녔다. 갈래는 여전히 위지윅과
-    <b>같은 것</b>이다 — 이제 둘 다 이 유닛을 본다. }
-  Vcl.MarkdownTypes;                { TMarkdownFormat — 위지윅과 <b>같은</b> 서식 갈래 }
+  { Warning: the WYSIWYG unit is no longer used. Only for the format kinds <c>Vcl.MarkdownEditor</c> was used,
+    and that unit has the whole web bundle embedded in it (2.1MB), so even programs using only the source
+    editor carried it. The kinds are still the same as the WYSIWYG ones: now both look at this unit. }
+  Vcl.MarkdownTypes;                { TMarkdownFormat: the same format kinds as the WYSIWYG editor }
 {$ENDREGION}
 
 const
-  /// <summary>마크다운 제목의 가장 깊은 단계.</summary>
+  /// <summary>Deepest level of Markdown headings.</summary>
   MD_HEADING_LEVELS = 6;
 
 type
-  /// <summary>접기 명령의 갈래.</summary>
+  /// <summary>Kind of folding command.</summary>
   TMdFoldAction = (
-    /// <summary>커서가 든 구역을 접는다.</summary>
+    /// <summary>Folds the section containing the cursor.</summary>
     mdfaCollapse,
-    /// <summary>커서가 든 구역을 편다.</summary>
+    /// <summary>Expands the section containing the cursor.</summary>
     mdfaExpand,
-    /// <summary>모두 접는다.</summary>
+    /// <summary>Folds all.</summary>
     mdfaCollapseAll,
-    /// <summary>모두 편다.</summary>
+    /// <summary>Expands all.</summary>
     mdfaExpandAll,
-    /// <summary>제목 <c>ALevel</c> 까지 접는다 — 그보다 깊은 것은 그대로 둔다.</summary>
+    /// <summary>Folds down to heading <c>ALevel</c>: deeper ones are left as is.</summary>
     mdfaToLevel
   );
 
-  /// <summary>제목 단계별 색 — 인덱스 1~6.</summary>
+  /// <summary>Color per heading level: indices 1~6.</summary>
   TMdHeadingColors = array[1..MD_HEADING_LEVELS] of TColor;
 
-  /// <summary>마크다운 원문을 다루는 코드 편집기.</summary>
-  /// <remarks>유닛 머리말 참조.</remarks>
+  /// <summary>A code editor for Markdown source.</summary>
+  /// <remarks>See the unit header.</remarks>
   TMarkdownSourceEditor = class(TCodeEditor)
   private
-    /// <summary>화살표로 선을 긋는 모드인가.</summary>
+    /// <summary>Whether in the mode that draws lines with the arrow keys.</summary>
     FBoxDrawing: Boolean;
-    /// <summary>선을 긋는 <b>중</b>인가 — 제가 만든 캐럿 이동에 제가 걸리지 않게 한다.</summary>
+    /// <summary>Whether in the middle of drawing a line: keeps it from being caught by the caret movement it made
+///   itself.</summary>
     FBoxDrawBusy: Boolean;
-    /// <summary>캐럿이 든 울타리 블록의 여는 줄(밖이면 -1) — 블록을 드나들 때만 감춤을 다시 묻는다.</summary>
+    /// <summary>Opening line of the fence block containing the caret (-1 if outside): hiding is asked again only when
+///   entering or leaving a block.</summary>
     FCaretFenceOpen: Integer;
     FDefaultFenceLanguage: string;
-    /// <summary>줄마다 「울타리 코드 블록 안인가」.</summary>
+    /// <summary>Per line, "is it inside a fenced code block".</summary>
     FFenceLines: TArray<Boolean>;
-    /// <summary>줄마다 울타리 블록 안에서 맡은 자리 — <see cref="FFenceLines"/> 와 같은 걸음에 만든다.</summary>
+    /// <summary>Per line, its role in a fence block: made in the same pass as <see cref="FFenceLines"/>.</summary>
     FFenceRoles: TArray<TMdFenceRole>;
-    /// <summary><see cref="FFenceLines"/> 를 만들 때 본 원문 — 그대로면 다시 훑지 않는다.</summary>
+    /// <summary>Source seen when <see cref="FFenceLines"/> was made: not scanned again if unchanged.</summary>
     FFenceText: string;
-    /// <summary>앞머리가 차지한 줄 수(<see cref="MdFrontMatterEnd"/>). 0 = 없음.</summary>
+    /// <summary>Number of lines occupied by front matter (<see cref="MdFrontMatterEnd"/>). 0 = none.</summary>
     FFrontMatterEnd: Integer;
     FHeadingColors: TMdHeadingColors;
-    /// <summary><see cref="CanFold"/>·<see cref="HasHeadings"/> 의 답(0 = 모름, 1 = 아니다, 2 = 그렇다).</summary>
-    /// <remarks>주의: 0 을 「모름」으로 둔다 — 필드는 0 으로 시작하므로 생성자에서 따로 세울 일이 없다.</remarks>
+    /// <summary>Answer of <see cref="CanFold"/> and <see cref="HasHeadings"/> (0 = unknown, 1 = no, 2 = yes).</summary>
+    /// <remarks>Warning: 0 is "unknown": fields start at 0, so the constructor need not set it.</remarks>
     FProbeFold: Integer;
     FProbeHead: Integer;
-    /// <summary>위 두 답을 낼 때 본 원문 — 달라지면 둘 다 모름으로 돌린다.</summary>
+    /// <summary>Source seen when the two answers above were given: if it differs, both become unknown.</summary>
     FProbeText: string;
-    /// <summary>우리가 걸기 <b>전</b>에 있던 줄 색 콜백 — 반드시 이어 부른다.</summary>
+    /// <summary>The line color callback that was there before we hooked: must be called on.</summary>
     FOrigLineColors: TTextEditorCustomLineColorsEvent;
-    /// <summary>줄마다 「밑줄식 제목이면 그 단계」(아니면 0).</summary>
+    /// <summary>Per line, "its level if it is an underline heading" (0 otherwise).</summary>
     FSetextLines: TArray<Byte>;
     FSyntaxHighlight: Boolean;
-    /// <summary>할 일 상자를 눌러 토글한 때(GetTickCount). 0 = 없음 — 이어지는 겹클릭을 삼키는 데 쓴다.</summary>
+    /// <summary>When a to-do box was clicked and toggled (GetTickCount). 0 = none: used to swallow the double-click that
+///   follows.</summary>
     FTaskClickTick: Cardinal;
 
     FOnBlocksRescanned: TNotifyEvent;
@@ -97,210 +99,234 @@ type
       var AUseColors: Boolean; var AForeground: TColor; var ABackground: TColor);
     procedure SetHeadingColor(ALevel: Integer; AValue: TColor);
     procedure SetSyntaxHighlight(AValue: Boolean);
-    /// <summary>원문이 바뀌었으면 <see cref="CanFold"/>·<see cref="HasHeadings"/> 의 기억을 버린다.</summary>
+    /// <summary>If the source changed, discards the memory of <see cref="CanFold"/> and
+///   <see cref="HasHeadings"/>.</summary>
     procedure SyncProbeText;
   protected
-    /// <summary>선 그리기 모드에서 화살표와 <c>Esc</c> 를 가로챈다.</summary>
+    /// <summary>Intercepts arrows and <c>Esc</c> in line drawing mode.</summary>
     /// <remarks>
-    ///   주의: <c>Shift</c> 를 함께 누르면 <b>지운다</b>. <c>Ctrl</c>·<c>Alt</c> 가 섞이면 넘긴다 —
-    ///   낱말 단위 이동 같은 편집기의 것을 빼앗지 않는다.
+    ///   Warning: with <c>Shift</c> held it erases. With <c>Ctrl</c> or <c>Alt</c> mixed in it passes them on:
+    ///   it does not take away editor behavior such as word movement.
     /// </remarks>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
-    /// <summary>[SC] 할 일 상자를 누른 뒤 이어진 겹클릭은 삼킨다 — 낱말 고르기가 옛 캐럿 자리에서 일어난다.</summary>
+    /// <summary>[SC] Swallows the double-click that follows a click on a to-do box: word selection would happen at the old
+///   caret position.</summary>
     procedure DblClick; override;
-    /// <summary>[SC] 캐럿이 울타리 블록을 드나들면 감춤을 다시 묻게 한다.</summary>
-    /// <remarks>주의: 실시간 미리보기는 캐럿이 블록 <b>어디에</b> 있든 울타리 줄을 펼친다 — 코어의 드러내기는 캐럿 줄·선택 줄만 알아서
-    ///   그 둘 밖의 울타리 줄을 다시 그려 주지 않는다.</remarks>
+    /// <summary>[SC] Asks for hiding again when the caret enters or leaves a fence block.</summary>
+    /// <remarks>Warning: the live preview expands the fence lines wherever in the block the caret is: the core's
+    ///   revealing knows only the caret line and selection lines, so it does not repaint fence lines outside
+    ///   them.</remarks>
     procedure DoCaretMoved; override;
-    /// <summary>[SC] 펼치지 않은 할 일 줄의 상자 글리프를 누르면 캐럿을 옮기지 않고 상자를 토글한다.</summary>
-    /// <remarks>주의: 캐럿 이동보다 <b>먼저</b> 가로챈다 — 캐럿이 들어가면 그 줄이 원문으로 펼쳐져 누른 상자가 사라진다.</remarks>
+    /// <summary>[SC] Clicking the box glyph of a to-do line that is not expanded toggles the box without moving the
+///   caret.</summary>
+    /// <remarks>Warning: intercepted before caret movement: once the caret enters, the line expands into source
+    ///   and the clicked box disappears.</remarks>
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; X, Y: Integer); override;
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>[SC] 겉모양을 옮겨 온다 — 조상 것에 더해 제목 단계 색과 문법 색 켬.</summary>
-    /// <param name="ASource">본뜰 편집기.</param>
-    /// <remarks>블록 구조(울타리·앞머리·밑줄식 제목)는 글에서 나오므로 옮기지 않는다 — 묶은 뒤
-    ///   <see cref="RebuildFenceLines"/> 로 훑는다(앱이 타자가 멈출 때 부르는 그 자리).</remarks>
+    /// <summary>[SC] Carries the look over: in addition to the ancestor's, the heading level colors and syntax color
+///   on.</summary>
+    /// <param name="ASource">Editor to copy from.</param>
+    /// <remarks>Block structure (fences, front matter, underline headings) comes from the text and is not carried over:
+    ///   after binding, scan with <see cref="RebuildFenceLines"/> (the place the app calls when typing
+    ///   pauses).</remarks>
     procedure AssignEditorSettings(const ASource: TCustomTextEditor); override;
 
-    /// <summary>박스 표의 세로 테두리를 맞춘다.</summary>
-    /// <returns>한 줄이라도 바뀌었으면 True.</returns>
+    /// <summary>Aligns the vertical borders of box tables.</summary>
+    /// <returns>True if at least one line changed.</returns>
     /// <remarks>
-    ///   주의: 맞출 범위는 <see cref="BoxTableRange"/> 가 정한다(고른 것, 없으면 커서가 든 울타리 블록).
-    ///   주의: <b>보고 있던 자리를 그대로 되돌린다</b> — 박스 표는 줄이 길어, 커서가 마지막 줄 끝으로
-    ///   가면 편집기가 화면을 가로로 끌고 간다.
+    ///   Warning: the range to align is decided by <see cref="BoxTableRange"/> (the selection, otherwise the fence
+    ///   block containing the cursor).
+    ///   Warning: the viewed position is restored as is: box table lines are long, and if the cursor goes to the
+    ///   end of the last line the editor drags the screen sideways.
     /// </remarks>
     function  AlignBoxTable: Boolean;
-    /// <summary>접기 명령을 실행한다.</summary>
-    /// <param name="AAction">무엇을 할 것인가.</param>
-    /// <param name="ALevel"><c>mdfaToLevel</c> 일 때 접을 제목 단계.</param>
-    /// <returns>실행했으면 True. 접기가 꺼져 있으면 False.</returns>
+    /// <summary>Executes a folding command.</summary>
+    /// <param name="AAction">What to do.</param>
+    /// <param name="ALevel">Heading level to fold for <c>mdfaToLevel</c>.</param>
+    /// <returns>True if executed. False if folding is off.</returns>
     function  ApplyFold(AAction: TMdFoldAction; ALevel: Integer = 0): Boolean;
-    /// <summary>고른 글(또는 고른 줄들)에 마크다운 서식을 매긴다.</summary>
-    /// <param name="AFormat">매길 서식. <see cref="FormatSupported"/> 가 False 면 아무 일도 하지 않는다.</param>
-    /// <returns>원문이 바뀌었으면 True.</returns>
+    /// <summary>Applies Markdown formatting to the selected text (or selected lines).</summary>
+    /// <param name="AFormat">Format to apply. If <see cref="FormatSupported"/> is False, nothing happens.</param>
+    /// <returns>True if the source changed.</returns>
     /// <remarks>
-    ///   주의: 인라인 표식(굵게·기울임·취소선·코드)은 <b>토글</b>이다 — 이미 감싸여 있으면 벗긴다.
-    ///   주의: 제목은 같은 단계를 다시 주면 본문으로 돌아간다(위지윅 쪽 토글과 같은 규칙).
+    ///   Warning: inline marks (bold, italic, strikethrough, code) are toggles: if already wrapped, they are
+    ///   removed.
+    ///   Warning: giving a heading the same level again returns it to body text (the same rule as the WYSIWYG toggle).
     /// </remarks>
     function  ApplyFormat(AFormat: TMarkdownFormat): Boolean;
-    /// <summary>지금 자리에서 <see cref="AlignBoxTable"/> 가 할 일이 있는가.</summary>
-    /// <remarks>주의: <b>명령이 쓰는 그 판정을 그대로 쓴다</b> — 잠금과 동작이 같은 것을 보아야
-    ///   「켜져 있는데 아무 일도 없다」가 구조적으로 사라진다.</remarks>
+    /// <summary>Whether <see cref="AlignBoxTable"/> has something to do at the current position.</summary>
+    /// <remarks>Warning: it uses the very test the command uses: enabling and acting must see the same thing for
+    ///   "enabled but nothing happens" to be structurally gone.</remarks>
     function  CanAlignBoxTable: Boolean;
-    /// <summary>접을 구간이 하나라도 있고 접기가 켜져 있는가.</summary>
+    /// <summary>Whether there is at least one section to fold and folding is on.</summary>
     function  CanFold: Boolean;
-    /// <summary>커서가 든 <b>울타리 코드 블록</b>의 안쪽 범위(울타리 줄은 뺀다).</summary>
-    /// <param name="AFirst">첫 줄(0부터).</param>
-    /// <param name="ALast">마지막 줄(포함).</param>
-    /// <returns>블록 안이고 안쪽이 세 줄 이상이면 True.</returns>
-    /// <summary>[SC] 그 줄이 든 울타리 코드 블록의 범위(여닫는 울타리 줄 포함).</summary>
-    /// <param name="ALine">0-based 줄.</param>
-    /// <param name="AOpen">여는 울타리 줄.</param>
-    /// <param name="AClose">닫는 울타리 줄. 닫히지 않은 블록이면 블록의 마지막 줄.</param>
-    /// <returns>코드 블록 안이면 True. 밖이거나 범위 밖이면 False(두 값은 -1).</returns>
-    /// <remarks>주의: <see cref="RebuildFenceLines"/> 가 마지막으로 훑은 원문 기준이다(<see cref="IsCodeBlockLine"/> 과 같다).</remarks>
+    /// <summary>Inner range of the fenced code block containing the cursor (fence lines excluded).</summary>
+    /// <param name="AFirst">First line (from 0).</param>
+    /// <param name="ALast">Last line (inclusive).</param>
+    /// <returns>True if inside a block and the inside is three lines or more.</returns>
+    /// <summary>[SC] Range of the fenced code block containing the line (including the opening and closing fence
+    /// lines).</summary>
+    /// <param name="ALine">0-based line.</param>
+    /// <param name="AOpen">Opening fence line.</param>
+    /// <param name="AClose">Closing fence line. For an unclosed block, the block's last line.</param>
+    /// <returns>True if inside a code block. False if outside or out of range (both values -1).</returns>
+    /// <remarks>Warning: based on the source last scanned by <see cref="RebuildFenceLines"/> (same as
+    ///   <see cref="IsCodeBlockLine"/>).</remarks>
     function  FenceBlockAt(ALine: Integer; out AOpen, AClose: Integer): Boolean;
     function  FenceBlockRange(out AFirst, ALast: Integer): Boolean;
-    /// <summary>[SC] 그 줄이 울타리 블록 안에서 맡은 자리.</summary>
-    /// <param name="ALine">0-based 줄.</param>
-    /// <returns>여는 줄·내용·닫는 줄. 블록 밖이거나 범위 밖이면 <c>mfrNone</c>.</returns>
+    /// <summary>[SC] The role of a line within a fence block.</summary>
+    /// <param name="ALine">0-based line.</param>
+    /// <returns>Opening line, content or closing line. <c>mfrNone</c> if outside a block or out of range.</returns>
     function  FenceRole(ALine: Integer): TMdFenceRole;
-    /// <summary>그 서식을 <b>원문 화면에서</b> 매길 수 있는가.</summary>
-    /// <param name="AFormat">볼 서식.</param>
-    /// <returns>매길 수 있으면 True.</returns>
-    /// <remarks>주의: <b>여기가 유일한 명단이다</b> — 잠금과 실행이 같은 것을 보아야 「눌리는데
-    ///   아무 일도 안 하는」 항목이 생기지 않는다.</remarks>
+    /// <summary>Whether that format can be applied on the source screen.</summary>
+    /// <param name="AFormat">Format to check.</param>
+    /// <returns>True if it can be applied.</returns>
+    /// <remarks>Warning: this is the only list: enabling and execution must see the same thing so that no item
+    ///   arises that "can be pressed but does nothing".</remarks>
     class function FormatSupported(AFormat: TMarkdownFormat): Boolean;
-    /// <summary>다음(또는 이전) 제목 줄로 간다.</summary>
-    /// <param name="ANext">True 면 아래쪽, False 면 위쪽.</param>
-    /// <returns>옮겼으면 True.</returns>
-    /// <remarks>주의: <b>커서가 앉은 제목 줄 자신은 「이전」이 아니다</b> — 그것으로 가면 글쇠를
-    ///   눌러도 아무 일이 없는 것처럼 보인다.</remarks>
+    /// <summary>Goes to the next (or previous) heading line.</summary>
+    /// <param name="ANext">True downward, False upward.</param>
+    /// <returns>True if moved.</returns>
+    /// <remarks>Warning: the heading line the cursor sits on is not "previous": going to it would look as if
+    ///   pressing the key did nothing.</remarks>
     function  GoToHeading(ANext: Boolean): Boolean;
-    /// <summary>제목이 하나라도 있는가.</summary>
+    /// <summary>Whether there is at least one heading.</summary>
     function  HasHeadings: Boolean;
-    /// <summary>지금 원문의 제목 목록.</summary>
-    /// <returns>제목들(줄 번호는 0부터). 없으면 빈 배열.</returns>
-    /// <remarks>주의: <b>목차 <u>화면</u>은 만들지 않는다</b> — 트리로 세울지 목록으로 세울지는
-    ///   쓰는 쪽의 몫이다. 컴포넌트는 <b>무엇이 있는지</b>까지만 답한다.</remarks>
+    /// <summary>The heading list of the current source.</summary>
+    /// <returns>The headings (line numbers from 0). An empty array if none.</returns>
+    /// <remarks>Warning: no table of contents <u>screen</u> is made: whether to show it as a tree or a list is
+    ///   up to the user. The component answers only what there is.</remarks>
     function  Headings: TMdHeadings;
-    /// <summary>빈 마크다운 표를 넣는다.</summary>
-    /// <param name="ARows">줄 수(제목 줄 포함).</param>
-    /// <param name="ACols">칸 수.</param>
-    /// <returns>넣었으면 True.</returns>
-    /// <remarks>주의: 표 바로 위에 글이 붙어 있으면 마크다운이 그 표를 문단의 일부로 읽으므로,
-    ///   필요하면 빈 줄을 먼저 둔다.</remarks>
+    /// <summary>Inserts an empty Markdown table.</summary>
+    /// <param name="ARows">Number of rows (including the header row).</param>
+    /// <param name="ACols">Number of columns.</param>
+    /// <returns>True if inserted.</returns>
+    /// <remarks>Warning: if text sits right above the table, Markdown reads the table as part of the paragraph, so a
+    ///   blank line is put first when needed.</remarks>
     function  InsertTable(ARows, ACols: Integer): Boolean;
-    /// <summary>그 줄이 울타리 코드 블록 안(여닫는 울타리 줄 포함)인가.</summary>
-    /// <param name="ALine">0-based 줄.</param>
-    /// <returns>코드 블록 안이면 True. 범위 밖이면 False.</returns>
-    /// <remarks>주의: <see cref="RebuildFenceLines"/> 가 타자가 멈출 때 다시 훑는다 — 그 사이에는 한 박자 낡은
-    ///   답이다.</remarks>
+    /// <summary>Whether the line is inside a fenced code block (including the opening and closing fence lines).</summary>
+    /// <param name="ALine">0-based line.</param>
+    /// <returns>True if inside a code block. False if out of range.</returns>
+    /// <remarks>Warning: <see cref="RebuildFenceLines"/> rescans when typing pauses: in between the answer is a beat
+    ///   stale.</remarks>
     function  IsCodeBlockLine(ALine: Integer): Boolean;
-    /// <summary>그 줄이 문서 머리의 YAML 앞머리(여닫는 <c>---</c> 포함)인가.</summary>
-    /// <param name="ALine">0-based 줄.</param>
-    /// <returns>앞머리 안이면 True. 범위 밖이면 False.</returns>
+    /// <summary>Whether the line is in the YAML front matter at the head of the document (including the opening and
+///   closing <c>---</c>).</summary>
+    /// <param name="ALine">0-based line.</param>
+    /// <returns>True if inside the front matter. False if out of range.</returns>
     function  IsFrontMatterLine(ALine: Integer): Boolean;
-    /// <summary>자동 완성 팝업을 <b>지금</b> 띄운다 — 띄울 수 있었는지 알려 준다.</summary>
-    /// <returns>자동 완성이 켜져 있어 시도했으면 True.</returns>
+    /// <summary>Opens the auto completion popup now and reports whether it could.</summary>
+    /// <returns>True if auto completion was on and it was attempted.</returns>
     /// <remarks>
-    ///   주의: <b>조상의 <c>ShowCompletion</c> 이 실제로 띄운다</b> — 여기서는 <b>포커스</b>를 챙기고
-    ///   꺼져 있는지만 가른다. 조상 것은 <c>procedure</c> 라 「띄웠는가」를 알려 주지 않는데,
-    ///   부르는 쪽(메뉴)은 못 띄웠으면 그렇다고 말해야 한다 — 조용히 물러나면 사용자는
-    ///   「글쇠가 먹통」으로 겪는다.
+    ///   Warning: the ancestor's <c>ShowCompletion</c> actually opens it: here only focus is taken care of
+    ///   and whether it is off is checked. The ancestor's is a <c>procedure</c> and does not report "did it open", but
+    ///   the caller (a menu) has to say so if it could not: backing off silently is experienced by the user as "the key
+    ///   is dead".
     /// </remarks>
     function  TryShowCompletion: Boolean;
-    /// <summary>선 그리기 모드를 켜거나 끈다.</summary>
-    /// <returns>켠 뒤의 상태.</returns>
+    /// <summary>Turns line drawing mode on or off.</summary>
+    /// <returns>The state after toggling.</returns>
     function  ToggleBoxDrawing: Boolean;
-    /// <summary>[SC] 할 일 줄(<c>- [ ]</c>·<c>- [x]</c>)의 상자를 토글한다 — 원문을 한 글자 고친다.</summary>
-    /// <param name="ALine">0-based 줄.</param>
-    /// <returns>할 일 줄이라 고쳤으면 True. 읽기 전용·범위 밖·할 일이 아니면 False.</returns>
-    /// <remarks>주의: 되돌리기 한 걸음으로 남고 <c>OnChange</c> 가 간다. 캐럿은 원래 자리에 둔다(선택은 풀린다) —
-    ///   캐럿을 그 줄로 옮기면 실시간 미리보기가 그 줄을 원문으로 펼쳐 누른 상자가 사라진다.
-    ///   주의: 인용(<c>&gt;</c>) 안의 할 일도 본다. 상자 안이 <c>x</c>/<c>X</c> 면 빈칸으로, 빈칸이면 <c>x</c> 로.</remarks>
+    /// <summary>[SC] Toggles the box of a to-do line (<c>- [ ]</c>, <c>- [x]</c>): changes one character of the
+///   source.</summary>
+    /// <param name="ALine">0-based line.</param>
+    /// <returns>True if it was a to-do line and was changed. False if read-only, out of range or not a to-do.</returns>
+    /// <remarks>Warning: recorded as one undo step and <c>OnChange</c> is sent. The caret stays where it was (the
+    ///   selection is cleared): moving the caret to that line would expand it into source in the live preview and the
+    ///   clicked box would disappear.
+    ///   Warning: to-dos inside quotes (<c>&gt;</c>) are handled too. <c>x</c>/<c>X</c> in the box becomes blank, blank
+    ///   becomes <c>x</c>.</remarks>
     function  ToggleTask(ALine: Integer): Boolean;
-    /// <summary>고른 글을 <paramref name="AMark"/> 로 감싼다. 이미 감싸여 있으면 벗긴다.</summary>
-    /// <param name="AMark">앞뒤에 붙일 표식(<c>**</c>·<c>`</c> 등).</param>
-    /// <returns>원문이 바뀌었으면 True.</returns>
+    /// <summary>Wraps the selected text in <paramref name="AMark"/>. If already wrapped, removes it.</summary>
+    /// <param name="AMark">Mark to put before and after (<c>**</c>, <c>`</c> and so on).</param>
+    /// <returns>True if the source changed.</returns>
     function  WrapSelection(const AMark: string): Boolean;
 
-    /// <summary>화살표 한 번 — 지금 칸과 가는 칸에 선을 긋고 캐럿을 옮긴다.</summary>
-    /// <param name="ADir">가는 쪽.</param>
-    /// <param name="AErase">True 면 긋는 대신 지운다.</param>
-    /// <returns>이 키를 <b>우리가 처리했으면</b> True(범위 밖이라 삼킨 경우도 True).</returns>
+    /// <summary>One arrow press: draws a line on the current cell and the destination cell and moves the caret.</summary>
+    /// <param name="ADir">Direction of travel.</param>
+    /// <param name="AErase">True erases instead of drawing.</param>
+    /// <returns>True if we handled this key (also True when swallowed for being out of range).</returns>
     /// <remarks>
-    ///   주의: <b>두 칸을 함께 고친다</b> — 오른쪽으로 가면 지금 칸은 「오른쪽으로 이어짐」, 가는 칸은
-    ///   「왼쪽으로 이어짐」이 된다. 선분 하나가 두 칸에 걸쳐 있기 때문이다.
-    ///   주의: <b>아래로 나가려 하면 빈 줄을 하나 만든다</b> — 거기서 멈추면 모드를 끄고·줄을 만들고·
-    ///   다시 켜서·제자리를 찾아가야 해서 흐름이 끊긴다.
+    ///   Warning: two cells are changed together: going right, the current cell becomes "connects right" and the
+    ///   destination "connects left", because one segment spans two cells.
+    ///   Warning: trying to go out downward makes a blank line: stopping there would require turning the mode
+    ///   off, making a line, turning it on again and finding the place, which breaks the flow.
     /// </remarks>
     function  BoxDrawStep(ADir: TLineDir; AErase: Boolean): Boolean;
-    /// <summary>선을 그릴 수 있는 줄 범위.</summary>
-    /// <param name="AFirst">첫 줄.</param>
-    /// <param name="ALast">마지막 줄.</param>
-    /// <returns>그릴 곳이 있으면 True.</returns>
-    /// <remarks>주의: <b>코드 블록으로 가두지 않는다</b> — 이 편집기는 <c>.txt</c>·<c>.log</c> 처럼
-    ///   울타리가 아예 없는 파일도 여는데, 정작 글자로 표를 그릴 일이 많은 쪽이 그쪽이다.</remarks>
+    /// <summary>Line range where lines can be drawn.</summary>
+    /// <param name="AFirst">First line.</param>
+    /// <param name="ALast">Last line.</param>
+    /// <returns>True if there is somewhere to draw.</returns>
+    /// <remarks>Warning: not confined to code blocks: this editor also opens files with no fences at all, such
+    ///   as <c>.txt</c> and <c>.log</c>, and those are where drawing tables with characters happens most.</remarks>
     function  BoxDrawRange(out AFirst, ALast: Integer): Boolean;
-    /// <summary>박스 표를 맞출 줄 범위.</summary>
-    /// <param name="AFirst">첫 줄.</param>
-    /// <param name="ALast">마지막 줄.</param>
-    /// <returns>맞출 범위가 있으면 True.</returns>
+    /// <summary>Line range for aligning box tables.</summary>
+    /// <param name="AFirst">First line.</param>
+    /// <param name="ALast">Last line.</param>
+    /// <returns>True if there is a range to align.</returns>
     function  BoxTableRange(out AFirst, ALast: Integer): Boolean;
-    /// <summary>고른 것을 풀어 캐럿만 남긴다.</summary>
-    /// <remarks>주의: <c>SelectedText</c> 로 써넣은 글은 <b>고른 채로</b> 남는다 — 그대로 두면
-    ///   다음 입력이 그것을 지우며 시작한다.</remarks>
+    /// <summary>Clears the selection leaving only the caret.</summary>
+    /// <remarks>Warning: text written through <c>SelectedText</c> stays selected: left so, the next input begins
+    ///   by deleting it.</remarks>
     procedure CollapseSelection;
-    /// <summary>울타리·밑줄식 제목·접을 구간을 다시 훑는다.</summary>
-    /// <remarks>주의: 원문이 그대로면 아무 일도 하지 않는다 — 타자가 멈출 때마다 불리는 함수다.</remarks>
+    /// <summary>Rescans fences, underline headings and foldable sections.</summary>
+    /// <remarks>Warning: does nothing if the source is unchanged: it is called every time typing pauses.</remarks>
     procedure RebuildFenceLines;
-    /// <summary>접을 구간을 편집기에 다시 실어 준다.</summary>
-    /// <remarks>주의: 접기 설정을 켠 직후에도 불러야 그때 구간이 생긴다.</remarks>
+    /// <summary>Loads the foldable sections into the editor again.</summary>
+    /// <remarks>Warning: must also be called right after turning folding on for the sections to appear then.</remarks>
     procedure RebuildFoldRanges;
-    /// <summary><paramref name="AFirst"/>~<paramref name="ALast"/> 줄을 갈아 끼운다.</summary>
-    /// <param name="AFirst">첫 줄.</param>
-    /// <param name="ALast">마지막 줄(포함).</param>
-    /// <param name="ANewLines">넣을 줄들.</param>
-    /// <remarks>주의: <b>선택으로 갈아 끼운다</b> — <c>Lines[]</c> 에 직접 쓰면 되돌리기 이력에 남지
-    ///   않아 Ctrl+Z 가 그 줄만 건너뛴다. 주의: 되돌리기 <b>한 걸음</b>으로 남는다(묶음으로 감싼다).</remarks>
+    /// <summary>Replaces lines <paramref name="AFirst"/>~<paramref name="ALast"/>.</summary>
+    /// <param name="AFirst">First line.</param>
+    /// <param name="ALast">Last line (inclusive).</param>
+    /// <param name="ANewLines">Lines to insert.</param>
+    /// <remarks>Warning: replaced through a selection: writing into <c>Lines[]</c> directly is not recorded in
+    ///   undo history, so Ctrl+Z skips just those lines. Warning: recorded as one undo step (wrapped in a
+    ///   batch).</remarks>
     procedure ReplaceLines(AFirst, ALast: Integer; const ANewLines: TArray<string>);
-    /// <summary>밑줄식(Setext) 제목 줄이면 그 단계(1·2), 아니면 0.</summary>
-    /// <param name="ALine">0-based 줄. 주의: 밑줄 줄 자신은 0 이다 — 밑줄 줄인지는 <c>SetextLevel(ALine - 1) &gt; 0</c>.</param>
-    /// <returns>제목 단계. 범위 밖이면 0.</returns>
+    /// <summary>The level (1 or 2) if it is an underline (Setext) heading line, otherwise 0.</summary>
+    /// <param name="ALine">0-based line. Warning: the underline line itself is 0: whether it is an underline line is
+    ///   <c>SetextLevel(ALine - 1) &gt; 0</c>.</param>
+    /// <returns>Heading level. 0 if out of range.</returns>
     function  SetextLevel(ALine: Integer): Integer;
-    /// <summary><paramref name="ALine"/> 아래가 밑줄식 제목 표기면 빈 줄로 갈라 놓는다.</summary>
-    /// <param name="ALine">방금 글을 넣은 줄.</param>
+    /// <summary>If the text below <paramref name="ALine"/> is underline heading notation, separates them with a blank
+///   line.</summary>
+    /// <param name="ALine">The line text was just put into.</param>
     /// <remarks>
-    ///   주의: <b>구분선이 제목의 밑줄로 바뀌는 것을 막는다.</b> CommonMark 에서 <c>---</c>·<c>===</c>
-    ///   는 <b>바로 윗줄이 보통 글이면</b> 구분선이 아니라 그 줄을 제목으로 만드는 밑줄이다 —
-    ///   구분선 바로 위의 빈 줄에 무언가를 넣는 순간 넣은 글이 조용히 <c>h2</c> 가 된다.
+    ///   Warning: keeps a separator from turning into a heading underline. In CommonMark, <c>---</c> and
+    ///   <c>===</c> are not a separator if the line right above is ordinary text but an underline that makes
+    ///   that line a heading: the moment something is put into the blank line right above a separator, the inserted
+    ///   text silently becomes <c>h2</c>.
     /// </remarks>
     procedure SplitSetextUnderline(ALine: Integer);
-    /// <summary>선 그리기 모드를 끈다(꺼져 있으면 아무 일도 하지 않는다).</summary>
+    /// <summary>Turns line drawing mode off (nothing happens if it is off).</summary>
     procedure StopBoxDrawing;
 
-    /// <summary>지금 화살표로 선을 긋는 모드인가.</summary>
+    /// <summary>Whether in the mode that draws lines with the arrow keys now.</summary>
     property BoxDrawing: Boolean read FBoxDrawing;
-    /// <summary>제목 단계 <paramref name="ALevel"/>(1~6)을 그릴 색.</summary>
-    /// <remarks>주의: 밑줄식 제목에도 <b>같은 색</b>을 쓴다 — 표기가 다르다고 색까지 다르면
-    ///   그것은 또 다른 거짓말이다.</remarks>
+    /// <summary>Color to draw heading level <paramref name="ALevel"/> (1~6) with.</summary>
+    /// <remarks>Warning: underline headings use the same color too: a different color just because the notation
+    ///   differs would be another lie.</remarks>
     property HeadingColor[ALevel: Integer]: TColor read GetHeadingColor write SetHeadingColor;
   published
-    /// <summary>「코드 블록」 서식(<c>mdfCodeBlock</c>)이 여는 울타리에 적을 언어 이름. 기본 빈 문자열(적지 않음).</summary>
-    /// <remarks>예: <c>'text'</c> 면 <c>```text</c> 로 연다 — 언어 없는 울타리는 린트(MD040)가 경고한다.</remarks>
+    /// <summary>Language name written on the fence opened by the "코드 블록" format (<c>mdfCodeBlock</c>). Default empty
+///   string (not written).</summary>
+    /// <remarks>Example: with <c>'text'</c> it opens with <c>```text</c>: a fence without a language is warned by the
+    ///   lint (MD040).</remarks>
     property DefaultFenceLanguage: string read FDefaultFenceLanguage write FDefaultFenceLanguage;
-    /// <summary>밑줄식 제목을 제목 색으로 그릴 것인가.</summary>
-    /// <remarks>주의: 강조 정의(하이라이터)는 줄 하나만 보므로 밑줄식 제목을 잡지 못한다 — 그것을
-    ///   메우는 스위치다. 하이라이터를 끄는 자리에서 이것도 함께 끈다.</remarks>
+    /// <summary>Whether to draw underline headings in heading color.</summary>
+    /// <remarks>Warning: highlight definitions (the highlighter) see only one line and so cannot catch underline
+    ///   headings: this is the switch that fills that. Where the highlighter is turned off, turn this off
+    ///   too.</remarks>
     property SyntaxHighlight: Boolean read FSyntaxHighlight write SetSyntaxHighlight default True;
 
-    /// <summary>[SC] <see cref="RebuildFenceLines"/> 가 원문이 바뀐 것을 보고 블록 구조를 다시 훑었다.</summary>
-    /// <remarks>타자가 멈춘 뒤 한 번 온다 — 줄에 매달린 것(그림 미리보기 칸)을 다시 놓을 자리다.</remarks>
+    /// <summary>[SC] <see cref="RebuildFenceLines"/> saw the source had changed and rescanned the block
+///   structure.</summary>
+    /// <remarks>Comes once after typing pauses: the place to re-place what hangs on lines (picture preview
+    ///   slots).</remarks>
     property OnBlocksRescanned: TNotifyEvent read FOnBlocksRescanned write FOnBlocksRescanned;
-    /// <summary>선 그리기 모드가 켜지거나 꺼졌다.</summary>
+    /// <summary>Line drawing mode was turned on or off.</summary>
     property OnBoxDrawingChanged: TNotifyEvent read FOnBoxDrawingChanged write FOnBoxDrawingChanged;
   end;
 

@@ -1,12 +1,13 @@
 ﻿/// <summary>
-///   메모리 테이블(FireDAC 의 TFDMemTable 자리) — 필드 정의(FieldDefs)와 행(Rows)을 폼 파일에 글자로 담는다.
-///   설계 때 넣은 데이터가 그대로 저장되고, 열면(Active) 그 행으로 채워진다.
+///   Memory table (in place of FireDAC's TFDMemTable): keeps field definitions (FieldDefs) and rows (Rows) as text in
+///   the form file. Data entered at design time is saved as is, and on open (Active) it is filled with those rows.
 /// </summary>
 /// <remarks>
-///   행은 한 줄에 한 레코드, 필드 정의 순서의 CSV 다(<c>"김, 철수",30</c>). 빈 칸은 Null. 바탕은 플랫폼의 메모리
-///   데이터셋(Data.MemoryDataSet, TQuery 와 같은 엔진) — 이진 스트림 대신 글자로 두는 까닭은 폼 파일이 글자라서
-///   (차이 보기·AI 가 읽고 고치기). 필드 정의는 FieldDefs 로 두고 열 때 데이터셋의 스키마가 된다.
-///   지금 데이터를 Rows 로 되쓰려면 <see cref="TMemTable.StoreRows"/>.
+///   Rows are CSV, one record per line, in field definition order (<c>"김, 철수",30</c>). An empty cell is Null. The
+///   base is the platform's memory dataset (Data.MemoryDataSet, the same engine as TQuery). Text is used instead of a
+///   binary stream because form files are text (diffing; AI reads and edits them). Keep field definitions in
+///   FieldDefs; on open they become the dataset schema.
+///   To write the current data back to Rows, use <see cref="TMemTable.StoreRows"/>.
 /// </remarks>
 unit Vcl.MemTable;
 
@@ -21,7 +22,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>필드 정의와 행을 폼 파일에 글자로 담는 메모리 테이블.</summary>
+  /// <summary>Memory table that keeps field definitions and rows as text in the form file.</summary>
   TMemTable = class(TCustomMemoryDataSet)
   private
     FRows: TStrings;
@@ -51,21 +52,26 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>FieldDefs 로 테이블을 만든다(빈 행). 열 때 정의가 바뀌었으면 저절로 다시 만들므로 부르지 않아도 된다.</summary>
+    /// <summary>Creates the table from FieldDefs (empty rows). If the definitions changed on open it is recreated
+/// automatically, so calling it is not necessary.</summary>
     procedure CreateTable;
-    /// <summary>빈 테이블을 만들어 연다(델파이의 이름). FieldDefs 가 비었으면 폼에 둔 필드(TField)로 만든다.</summary>
+    /// <summary>Creates an empty table and opens it (Delphi's name). If FieldDefs is empty, creates from the fields
+/// (TField) placed on the form.</summary>
     procedure CreateDataSet;
-    /// <summary>모든 행을 비운다(델파이의 이름). <see cref="EmptyTable"/> 과 같다.</summary>
+    /// <summary>Empties all rows (Delphi's name). Same as <see cref="EmptyTable"/>.</summary>
     procedure EmptyDataSet;
-    /// <summary>모든 행을 비운다 — 필터·범위·마스터 연결로 가려진 행도. 열린 채로 남고 필드·인덱스·정렬·필터는 그대로다.</summary>
-    /// <remarks>변경 기록도 비운다: 지운 행이 변경으로 남지 않고 되돌릴 수 없다. 되돌리거나 지운 것으로 기록하려면
-    ///   행마다 <c>Delete</c> 한다. 자동 증가 번호는 이어진다. <see cref="Rows"/> 는 남아, 빈 채로 닫았다 열면 다시 찬다.</remarks>
+    /// <summary>Empties all rows, including rows hidden by a filter, range or master link. Stays open, and fields,
+/// indexes, sort and filter are unchanged.</summary>
+    /// <remarks>Also empties the change log: deleted rows do not remain as changes and cannot be reverted. To revert or
+    ///   record them as deletions, call <c>Delete</c> per row. Auto-increment numbers continue. <see cref="Rows"/>
+    ///   remains, so closing and reopening while empty fills it again.</remarks>
     procedure EmptyTable;
-    /// <summary>테이블을 닫고 없앤다 — 행과 필드 구성. 고치던 행은 버린다.</summary>
+    /// <summary>Closes and removes the table: rows and field structure. A row being edited is discarded.</summary>
     /// <remarks>
-    ///   주의: 정의는 남는다. FieldDefs·인덱스 정의·<see cref="Rows"/> 로, 다시 열면 그 정의로 만들고 Rows 로 채운다.
-    ///   필드를 다시 정의하려면 먼저 <c>FieldDefs.Clear</c> 를 부른다 — 남은 정의와 같은 이름을 더하면
-    ///   <c>EDatabaseError</c> 다. 자동 증가 번호는 처음부터 다시 센다.
+    ///   Warning: the definitions remain. From FieldDefs, index definitions and <see cref="Rows"/>, reopening creates
+    ///   it with those definitions and fills it from Rows. To redefine fields, call <c>FieldDefs.Clear</c> first:
+    ///   adding the same name as a remaining definition raises <c>EDatabaseError</c>. Auto-increment numbers start
+    ///   over.
     ///   <code>
     ///   Table.DeleteTable;
     ///   Table.FieldDefs.Clear;
@@ -75,41 +81,45 @@ type
     ///   </code>
     /// </remarks>
     procedure DeleteTable;
-    /// <summary>지금 데이터를 Rows 로 되쓴다(필드 정의 순서의 CSV 줄).</summary>
+    /// <summary>Writes the current data back to Rows (CSV lines in field definition order).</summary>
     procedure StoreRows;
     /// <summary>
-    ///   바뀐 행을 한 트랜잭션으로 <see cref="TCustomMemoryDataSet.UpdateDataSet"/> 의 테이블에 저장한다. 하나라도 저장하지
-    ///   못하면 모두 되돌리고 예외를 낸다.
+    ///   Saves changed rows to the table of <see cref="TCustomMemoryDataSet.UpdateDataSet"/> in one transaction. If
+    ///   even one cannot be saved, everything is rolled back and an exception is raised.
     /// </summary>
-    /// <returns>언제나 0.</returns>
+    /// <returns>Always 0.</returns>
     /// <remarks>
-    ///   실패하면 변경은 모두 그대로 남아 고쳐서 다시 부를 수 있다. 다른 사람이 먼저 고친 행은
-    ///   <see cref="TCustomMemoryDataSet.UpdateMode"/> 대로 알아챈다.
+    ///   On failure all changes remain, so you can fix them and call again. Rows someone else changed first are
+    ///   detected according to <see cref="TCustomMemoryDataSet.UpdateMode"/>.
     /// </remarks>
     function ApplyUpdates: Integer; overload;
-    /// <summary>바뀐 행을 한 트랜잭션으로 저장하되, 저장하지 못하는 행을 정한 수까지 건너뛴다.</summary>
+    /// <summary>Saves changed rows in one transaction, skipping up to a given number of rows that cannot be
+/// saved.</summary>
     /// <param name="AMaxErrors">
-    ///   델파이의 MaxErrors 와 같다. -1 이면 한도 없이 되는 행을 모두 저장한다. 0 이상이면 오류가 그 수를 넘을 때 모두
-    ///   되돌린다.
+    ///   Same as Delphi's MaxErrors. -1 saves all rows that can be saved without limit. 0 or more rolls everything back
+    ///   when errors exceed that number.
     /// </param>
-    /// <returns>저장하지 못한 행의 수. 0 이면 모두 저장했다.</returns>
+    /// <returns>Number of rows that could not be saved. 0 means all were saved.</returns>
     /// <remarks>
-    ///   저장한 행만 변경 기록에서 빠지고, 저장하지 못한 행은 변경으로 남는다. 까닭은 UpdateDataSet 의
-    ///   <c>OnReconcileError</c> 로 온다.
-    ///   주의: TQuery 와 TTable 의 ApplyUpdates(-1) 은 뜻이 다르다 — 첫 오류에서 모두 되돌리고 예외를 낸다.
+    ///   Only saved rows leave the change log; unsaved rows remain as changes. The reasons come through
+    ///   <c>OnReconcileError</c> of UpdateDataSet.
+    ///   Warning: ApplyUpdates(-1) of TQuery and TTable means something different: on the first error it rolls
+    ///   everything back and raises an exception.
     /// </remarks>
     function ApplyUpdates(AMaxErrors: Integer): Integer; overload;
   published
-    /// <summary>행 — 한 줄에 한 레코드, 필드 정의 순서의 CSV. 열려 있을 때 바꾸면 데이터를 다시 채운다.</summary>
+    /// <summary>Rows: CSV, one record per line, in field definition order. Changing it while open refills the
+/// data.</summary>
     property Rows: TStrings read FRows write SetRows;
     { what the form file and the inspector had on it before (FPC's TMemDataset published them) }
     property Active;
-    /// <summary>레코드가 지켜야 할 조건. Post 할 때 본다.</summary>
+    /// <summary>Conditions a record must satisfy. Checked at Post.</summary>
     property Constraints;
     property FieldDefs;
-    /// <summary>이름 있는 인덱스. IndexName 으로 고른다.</summary>
+    /// <summary>Named index. Selected with IndexName.</summary>
     property IndexDefs;
-    /// <summary>정렬할 필드(세미콜론 구분). 필드 뒤에 <c>DESC</c>(내림차순), <c>CIS</c>(대소문자 무시)를 붙일 수 있다.</summary>
+    /// <summary>Fields to sort by (semicolon separated). <c>DESC</c> (descending) and <c>CIS</c> (case-insensitive) may
+/// follow a field.</summary>
     property IndexFieldNames;
     property IndexName;
     property Filter;
@@ -121,7 +131,8 @@ type
     property Aggregates;
     property AggregatesActive default False;
     property AutoCalcFields default True;
-    /// <summary>True 면 화면과 Edit·Insert·Delete 로 고칠 수 없다. AppendRow 와 LoadFrom 계열은 된다.</summary>
+    /// <summary>If True, cannot be changed from the screen or with Edit, Insert or Delete. AppendRow and the LoadFrom
+/// family work.</summary>
     property ReadOnly: Boolean read GetReadOnly write SetReadOnly default False;
     property UpdateDataSet;
     property UpdateMode default upWhereChanged;

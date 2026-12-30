@@ -1,8 +1,8 @@
 ﻿/// <summary>
-///   하이라이터(구문 강조) 정의를 DFM 에 내장하기 위한 라이브러리 컴포넌트.
-///   각 정의는 이름 + 원문 JSON(TStrings)으로 구성되며, TCollection 으로 폼(.dfm)에
-///   직렬화됩니다. 런타임에 Apply 로 에디터에 적용하면 외부 파일 없이 하이라이터가
-///   로드됩니다(TTextEditorHighlighter.LoadFromJSON 경유).
+///   A library component for embedding highlighter (syntax highlighting) definitions in a DFM.
+///   Each definition is a name plus the source JSON (TStrings), and is serialized to the form (.dfm)
+///   as a TCollection. Applying it to an editor with Apply at run time loads the highlighter without
+///   external files (through TTextEditorHighlighter.LoadFromJSON).
 /// </summary>
 unit Vcl.TextEditor.HighlighterLibrary;
 
@@ -19,8 +19,8 @@ type
   THighlighterLibrary = class;
 
   /// <summary>
-  ///   단일 하이라이터 정의. Name 으로 조회하고, JSON 에 하이라이터 정의 원문을 담습니다.
-  ///   JSON 은 published TStrings 이므로 DFM 에 멀티라인 문자열로 그대로 저장/복원됩니다.
+  ///   A single highlighter definition. It is looked up by Name; JSON holds the source of the definition.
+  ///   JSON is a published TStrings, so it is saved to and restored from the DFM as a multi-line string.
   /// </summary>
   THighlighterItem = class(TCollectionItem)
   private
@@ -28,7 +28,7 @@ type
     FName: string;
     procedure SetJSON(const AValue: TStrings);
   protected
-    /// <summary>컬렉션 에디터에 표시할 이름(= Name).</summary>
+    /// <summary>The name shown in the collection editor (= Name).</summary>
     function  GetDisplayName: string; override;
   public
     constructor Create(ACollection: TCollection); override;
@@ -36,15 +36,15 @@ type
 
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>정의 식별 이름(예: 'JavaScript'). Find/Apply 조회에 사용됩니다.</summary>
+    /// <summary>The name that identifies the definition (e.g. 'JavaScript'). Used by Find/Apply.</summary>
     property Name: string read FName write FName;
 
-    /// <summary>하이라이터 정의 원문 JSON. DFM 에 내장되며 Apply 시 에디터에 로드됩니다.</summary>
+    /// <summary>Source JSON of the highlighter definition. Embedded in the DFM and loaded into the editor by Apply.</summary>
     property JSON: TStrings read FJSON write SetJSON;
   end;
 
   /// <summary>
-  ///   THighlighterItem 컬렉션. Add(name)/Find(name) 및 타입드 기본 Items[] 를 제공합니다.
+  ///   A collection of THighlighterItem. Provides Add(name)/Find(name) and a typed default Items[].
   /// </summary>
   THighlighterItems = class(TOwnedCollection)
   private
@@ -52,22 +52,22 @@ type
   public
     constructor Create(AOwner: THighlighterLibrary);
 
-    /// <summary>새 정의를 추가하고 Name 을 지정합니다.</summary>
-    /// <param name="AName">정의 이름</param>
-    /// <returns>추가된 THighlighterItem</returns>
+    /// <summary>Adds a new definition and sets Name.</summary>
+    /// <param name="AName">Definition name</param>
+    /// <returns>The added THighlighterItem</returns>
     function Add(const AName: string = ''): THighlighterItem;
 
-    /// <summary>이름으로 정의를 찾습니다(대소문자 무시).</summary>
-    /// <param name="AName">찾을 정의 이름</param>
-    /// <returns>일치하는 THighlighterItem. 없으면 nil.</returns>
+    /// <summary>Finds a definition by name (case-insensitive).</summary>
+    /// <param name="AName">Definition name to find</param>
+    /// <returns>The matching THighlighterItem; nil if there is none.</returns>
     function Find(const AName: string): THighlighterItem;
 
     property Items[AIndex: Integer]: THighlighterItem read GetItem; default;
   end;
 
   /// <summary>
-  ///   named 하이라이터 정의들을 한곳(DFM)에 내장하는 라이브러리. Apply 로 에디터에 적용합니다.
-  ///   외부 .json 파일 배포 없이 하이라이터를 실행 파일/폼에 포함할 때 사용합니다.
+  ///   A library that embeds named highlighter definitions in one place (a DFM). Apply applies them to an editor.
+  ///   Use it to include highlighters in the executable or form without distributing external .json files.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   THighlighterLibrary = class(TComponent)
@@ -79,26 +79,26 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>정의를 이름으로 찾아 에디터에 적용합니다(내장 JSON 로드, 파일 불필요).</summary>
-    /// <param name="AEditor">대상 에디터. nil 이면 아무 동작도 하지 않습니다.</param>
-    /// <param name="AName">적용할 정의 이름</param>
-    /// <returns>정의를 찾아 적용했으면 True.</returns>
+    /// <summary>Finds a definition by name and applies it to the editor (loads the embedded JSON, no file needed).</summary>
+    /// <param name="AEditor">Target editor. If nil, nothing happens.</param>
+    /// <param name="AName">Name of the definition to apply</param>
+    /// <returns>True if the definition was found and applied.</returns>
     function Apply(const AEditor: TCustomTextEditor; const AName: string): Boolean;
 
-    /// <summary>파일에서 JSON 을 읽어 정의로 추가합니다(디자인/개발 편의용).</summary>
-    /// <param name="AName">정의 이름</param>
-    /// <param name="AFileName">읽어올 하이라이터 JSON 파일 경로</param>
-    /// <returns>추가된 THighlighterItem</returns>
-    /// <exception cref="EFOpenError">파일을 열 수 없는 경우 발생</exception>
+    /// <summary>Reads JSON from a file and adds it as a definition (for design and development convenience).</summary>
+    /// <param name="AName">Definition name</param>
+    /// <param name="AFileName">Path of the highlighter JSON file to read</param>
+    /// <returns>The added THighlighterItem</returns>
+    /// <exception cref="EFOpenError">Raised when the file cannot be opened</exception>
     function AddFromFile(const AName, AFileName: string): THighlighterItem;
 
-    /// <summary>원문 JSON 문자열로 정의를 추가합니다.</summary>
-    /// <param name="AName">정의 이름</param>
-    /// <param name="AJSON">하이라이터 정의 JSON 원문</param>
-    /// <returns>추가된 THighlighterItem</returns>
+    /// <summary>Adds a definition from a source JSON string.</summary>
+    /// <param name="AName">Definition name</param>
+    /// <param name="AJSON">Source JSON of the highlighter definition</param>
+    /// <returns>The added THighlighterItem</returns>
     function AddFromJSON(const AName, AJSON: string): THighlighterItem;
   published
-    /// <summary>하이라이터 정의 컬렉션. DFM 스트리밍·컬렉션 에디터를 지원합니다.</summary>
+    /// <summary>Collection of highlighter definitions. Supports DFM streaming and the collection editor.</summary>
     property Items: THighlighterItems read FItems write SetItems stored IsItemsStored;
   end;
 

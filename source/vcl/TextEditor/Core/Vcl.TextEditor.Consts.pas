@@ -23,7 +23,7 @@ type
     RealNumbers = Numbers + ['.', 'e', 'E'];
     ValidFoldingWord = Numbers + Characters + ['@', '\', '_'];
     ValidKeyword = UpperCharacters + Numbers;
-    WordBreak = DefaultDelimiters + [#0..' ', #$B4, #$A7, #$B0]; // ´ § ° (AnsiChar 서수로 표기 — WideChar narrowing 경고 회피)
+    WordBreak = DefaultDelimiters + [#0..' ', #$B4, #$A7, #$B0]; // ´ § ° (written as AnsiChar ordinals to avoid the WideChar narrowing warning)
     CharactersAndNumbers = Characters + Numbers;
   end;
 
@@ -156,11 +156,11 @@ type
     MinimapSearchResult = $001686D1;
     MinimapSelection = $00D77800;
     PaleRed = $00E6E6FC;
-    // 우측 컬럼 가이드선 — 실루엣만 남을 정도로 옅게. Silver($C0C0C0) 는 본문 글자와
-    // 경쟁할 만큼 진해 '테두리가 하나 더 있는 것처럼' 보였다(사용자 피드백).
+    // Right column guide line: faint enough that only a silhouette remains. Silver ($C0C0C0) was dark enough to compete
+    // with the body text and looked 'like one more border'.
     RightMargin = $00E8E8E8;
     Red = $006B6BFF;
-    // 네이티브 D2D 스크롤바 기본색(다크) — VS Code Dark 트랙 #252526 / 썸 #424242 / 호버 #4F4F4F (TColor=BGR)
+    // Native D2D scroll bar default colors (dark): VS Code Dark track #252526 / thumb #424242 / hover #4F4F4F (TColor=BGR)
     ScrollBarThumb = $00424242;
     ScrollBarThumbDrag = $006E6E6E;
     ScrollBarThumbHot = $004F4F4F;

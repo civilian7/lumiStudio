@@ -1,27 +1,29 @@
 ﻿/// <summary>
-///   YAML 1.2.2 파서/라이터(중첩 block + flow + 멀티문서) + 2-레벨 설정 파일 facade.
+///   YAML 1.2.2 parser/writer (nested block + flow + multi-document) + a 2-level configuration file facade.
 /// </summary>
 /// <remarks>
-///  본 유닛은 두 가지 사용 방식을 모두 제공:
-///   1) <c>TYaml</c> — 'section.key = value' 형 단순 설정 파일(2-level INI 스타일 YAML)
-///   2) <c>TYamlDoc</c> — 중첩 map/seq/scalar/null 노드 트리 + 멀티문서
+///  This unit provides both ways of use:
+///   1) <c>TYaml</c>: simple 'section.key = value' configuration files (2-level INI-style YAML)
+///   2) <c>TYamlDoc</c>: tree of nested map/seq/scalar/null nodes + multi-document
 ///
-///  <c>TYamlDoc</c> 지원 범위:
-///   * 블록 매핑(<c>key: value</c>) / 시퀀스(<c>- item</c>) / 중첩
-///   * 플로우 스타일 <c>{a: 1, b: [x, y]}</c> · <c>[1, 2, 3]</c>
-///   * 평문/단일쿼트(<c>''</c> 이스케이프)/이중쿼트(<c>\n \t \r \\ \" \xNN \uNNNN</c>)
-///   * 블록 리터럴 <c>|</c> · 폴디드 <c>&gt;</c> · 청핑 <c>-</c>(strip)/없음(clip)/<c>+</c>(keep)
-///   * 명시 null(<c>null/Null/NULL/~/&lt;empty&gt;</c>) → <c>yknNull</c> 노드
-///   * 명시 태그 <c>!!str / !!null / !!int / !!bool / !&lt;custom&gt;</c> — 인식·보존(스칼라 해석 영향)
-///   * 앵커 <c>&amp;name</c> · 별칭 <c>*name</c> · 머지 키 <c>&lt;&lt;: *name</c>
-///   * 멀티문서(<c>---</c> / <c>...</c>) — <c>LoadAllDocuments</c>
-///   * 주석(라인 + 인라인 + 쿼트 안 <c>#</c> 보호) — 온 줄 주석은 다음 키·항목의 <c>Comment</c> 로 남아
-///     다시 쓸 때 돌아온다. 줄 끝 주석과 파일 끝 주석은 버려진다
+///  What <c>TYamlDoc</c> supports:
+///   * Block mappings (<c>key: value</c>) / sequences (<c>- item</c>) / nesting
+///   * Flow style <c>{a: 1, b: [x, y]}</c> · <c>[1, 2, 3]</c>
+///   * Plain/single-quoted (<c>''</c> escape)/double-quoted (<c>\n \t \r \\ \" \xNN \uNNNN</c>)
+///   * Block literal <c>|</c> · folded <c>&gt;</c> · chomping <c>-</c> (strip)/none (clip)/<c>+</c> (keep)
+///   * Explicit null (<c>null/Null/NULL/~/&lt;empty&gt;</c>) → <c>yknNull</c> node
+///   * Explicit tags <c>!!str / !!null / !!int / !!bool / !&lt;custom&gt;</c>: recognized and preserved (they affect
+///     scalar interpretation)
+///   * Anchors <c>&amp;name</c> · aliases <c>*name</c> · merge key <c>&lt;&lt;: *name</c>
+///   * Multi-document (<c>---</c> / <c>...</c>): <c>LoadAllDocuments</c>
+///   * Comments (line + inline + <c>#</c> protected inside quotes): full-line comments are kept as the <c>Comment</c>
+///     of the following key or item and come back when written again. End-of-line and end-of-file comments are
+///     discarded
 ///
-///  미지원(스펙상 드물거나 의도적 제외):
-///   * 복합 키(<c>?</c> 지표)
-///   * 전체 디렉티브(<c>%YAML</c> 등 — 무시됨)
-///   * 외부 태그 해석기(우리는 태그를 노드 메타로만 보존)
+///  Not supported (rare in the specification or deliberately excluded):
+///   * Complex keys (<c>?</c> indicator)
+///   * All directives (<c>%YAML</c> and so on: ignored)
+///   * External tag resolvers (tags are only preserved as node metadata)
 /// </remarks>
 unit System.Yaml;
 
@@ -41,11 +43,11 @@ resourcestring
   SYamlReadFileFailed = 'YAML 파일 읽기 실패: %s (%s: %s)';
 
 type
-  /// <summary>YAML 파싱 중 중첩 깊이 또는 노드 수 제한을 넘으면 발생한다.</summary>
+  /// <summary>Raised when the nesting depth or node count limit is exceeded during YAML parsing.</summary>
   EYamlError = class(Exception);
 
   /// <summary>
-  ///   노드 종류. null 은 명시적이고 nil 과 구분됨.
+  ///   Node kind. null is explicit and distinct from nil.
   /// </summary>
   TYamlNodeKind = (
     yknNull,
@@ -55,7 +57,7 @@ type
   );
 
   /// <summary>
-  ///   스칼라 표기 스타일(라이터/디버깅용 정보).
+  ///   Scalar notation style (information for the writer and debugging).
   /// </summary>
   TYamlScalarStyle = (
     yssPlain,
@@ -69,7 +71,7 @@ type
   TYamlDoc = class;
 
   /// <summary>
-  ///   중첩 YAML 노드(null/scalar/map/seq 4종).
+  ///   Nested YAML node (the four kinds null/scalar/map/seq).
   /// </summary>
   TYamlNode = class
   private
@@ -77,7 +79,7 @@ type
     FComment: string;
     FKind: TYamlNodeKind;
     FMap: TObjectDictionary<string, TYamlNode>;
-    FMapKeys: TStringList; // 삽입 순서 보존
+    FMapKeys: TStringList; // preserves insertion order
     FScalar: string;
     FScalarStyle: TYamlScalarStyle;
     FSeq: TObjectList<TYamlNode>;
@@ -88,136 +90,156 @@ type
     function  GetSeqCount: Integer;
     function  GetSeqItem(AIndex: Integer): TYamlNode;
     procedure SetKindInternal(AKind: TYamlNodeKind);
-    /// <summary>수·참거짓을 평문 표기로 넣는다(<c>SetInt</c>·<c>SetBool</c>·<c>SetFloat</c> 공용).</summary>
+    /// <summary>Puts numbers and Booleans in plain notation (shared by <c>SetInt</c>, <c>SetBool</c>,
+/// <c>SetFloat</c>).</summary>
     procedure SetTyped(const AKey, AValue: string);
   public
     constructor Create(AKind: TYamlNodeKind = yknMap);
     destructor Destroy; override;
 
-    /// <summary>맵과 시퀀스의 하위 노드를 해제하고 스칼라 값을 비운다. 노드 종류와 메타데이터는 유지한다.</summary>
+    /// <summary>Frees the child nodes of maps and sequences and empties the scalar value. The node kind and metadata are
+/// kept.</summary>
     procedure Clear;
-    /// <summary>노드 종류가 명시적 <c>yknNull</c> 이면 참을 돌려준다.</summary>
+    /// <summary>Returns true if the node kind is the explicit <c>yknNull</c>.</summary>
     function  IsNull: Boolean; inline;
 
-    { 맵 조작 }
-    /// <summary>맵에 지정한 키가 있으면 참을 돌려준다.</summary>
+    { map operations }
+    /// <summary>Returns true if the map has the given key.</summary>
     function  HasKey(const AKey: string): Boolean;
-    /// <summary>맵에서 지정한 키를 빼고 그 값 노드를 해제한다.</summary>
+    /// <summary>Removes the given key from the map and frees its value node.</summary>
     procedure Remove(const AKey: string);
-    /// <summary>맵의 지정한 키에서 스칼라의 글 값을 읽는다. 키가 없거나 스칼라가 아니면 기본값을 준다.</summary>
+    /// <summary>Reads the text value of a scalar at the given key of the map. Gives the default if the key is missing or
+/// it is not a scalar.</summary>
     function  GetStr(const AKey: string; const ADefault: string = ''): string;
-    /// <summary>맵의 스칼라를 <c>Integer</c> 로 읽는다. 값이 없거나 변환에 실패하거나 범위를 벗어나면 기본값을 준다.</summary>
+    /// <summary>Reads a map scalar as <c>Integer</c>. Gives the default if there is no value, conversion fails or it is
+/// out of range.</summary>
     function  GetInt(const AKey: string; ADefault: Integer = 0): Integer;
-    /// <summary>맵의 스칼라를 대소문자 구분 없이 <c>true</c>·<c>yes</c>·<c>1</c> 또는 <c>false</c>·<c>no</c>·<c>0</c> 으로 읽고, 그 밖에는 기본값을 준다.</summary>
+    /// <summary>Reads a map scalar, case-insensitively, as <c>true</c>, <c>yes</c>, <c>1</c> or <c>false</c>, <c>no</c>,
+/// <c>0</c>, and gives the default otherwise.</summary>
     function  GetBool(const AKey: string; ADefault: Boolean = False): Boolean;
-    /// <summary>맵의 스칼라를 소수점 <c>.</c> 을 쓰는 실수로 읽는다. 값이 없거나 변환에 실패하면 기본값을 준다.</summary>
+    /// <summary>Reads a map scalar as a floating-point number using <c>.</c> as the decimal point. Gives the default if
+/// there is no value or conversion fails.</summary>
     function  GetFloat(const AKey: string; ADefault: Double = 0): Double;
     /// <summary>
-    ///   글 값을 넣는다. 수·참거짓·null 처럼 읽힐 글(<c>'10'</c>·<c>'true'</c>)은 인용 표기로 매겨
-    ///   다시 읽어도 글로 돌아오게 한다. 수로 넣으려면 <c>SetInt</c>·<c>SetFloat</c>·<c>SetBool</c>.
+    ///   Puts a text value. Text that would read as a number, Boolean or null (<c>'10'</c>, <c>'true'</c>) is marked
+    ///   for quoted notation so that it comes back as text when read again. To put it as a number use <c>SetInt</c>,
+    ///   <c>SetFloat</c> or <c>SetBool</c>.
     /// </summary>
     procedure SetStr(const AKey, AValue: string);
-    /// <summary>맵의 지정한 키에 정수를 평문 스칼라로 넣는다.</summary>
+    /// <summary>Puts an integer at the given key of the map as a plain scalar.</summary>
     procedure SetInt(const AKey: string; AValue: Integer);
-    /// <summary>맵의 지정한 키에 <c>true</c> 또는 <c>false</c> 를 평문 스칼라로 넣는다.</summary>
+    /// <summary>Puts <c>true</c> or <c>false</c> at the given key of the map as a plain scalar.</summary>
     procedure SetBool(const AKey: string; AValue: Boolean);
-    /// <summary>맵의 지정한 키에 소수점 <c>.</c> 을 쓰는 실수를 평문 스칼라로 넣는다.</summary>
+    /// <summary>Puts a floating-point number using <c>.</c> as the decimal point at the given key of the map as a plain
+/// scalar.</summary>
     procedure SetFloat(const AKey: string; AValue: Double);
-    /// <summary>맵의 지정한 키에 명시적 null 노드를 넣는다.</summary>
+    /// <summary>Puts an explicit null node at the given key of the map.</summary>
     procedure SetNull(const AKey: string);
     /// <summary>
-    ///   서브 맵 노드(없으면 생성).
+    ///   Sub-map node (created if missing).
     /// </summary>
     function EnsureMap(const AKey: string): TYamlNode;
     /// <summary>
-    ///   서브 시퀀스 노드(없으면 생성).
+    ///   Sub-sequence node (created if missing).
     /// </summary>
     function EnsureSeq(const AKey: string): TYamlNode;
     /// <summary>
-    ///   이미 만들어둔 노드를 키에 부착(소유권 양도).
+    ///   Attaches an already created node to a key (ownership transferred).
     /// </summary>
     procedure SetNode(const AKey: string; ANode: TYamlNode);
 
-    { 시퀀스 조작 }
-    /// <summary>시퀀스 끝에 새 맵을 추가해 돌려준다. 시퀀스가 아니면 <c>nil</c> 을 준다.</summary>
+    { sequence operations }
+    /// <summary>Adds a new map at the end of the sequence and returns it. Gives <c>nil</c> if it is not a
+/// sequence.</summary>
     function  AddMap: TYamlNode;
-    /// <summary>시퀀스 끝에 새 시퀀스를 추가해 돌려준다. 시퀀스가 아니면 <c>nil</c> 을 준다.</summary>
+    /// <summary>Adds a new sequence at the end of the sequence and returns it. Gives <c>nil</c> if it is not a
+/// sequence.</summary>
     function  AddSeq: TYamlNode;
-    /// <summary>시퀀스 끝에 글 값을 담은 스칼라를 추가해 돌려준다. 시퀀스가 아니면 <c>nil</c> 을 준다.</summary>
+    /// <summary>Adds a scalar holding a text value at the end of the sequence and returns it. Gives <c>nil</c> if it is
+/// not a sequence.</summary>
     function  AddScalar(const AValue: string): TYamlNode;
-    /// <summary>시퀀스 끝에 명시적 null 노드를 추가해 돌려준다. 시퀀스가 아니면 <c>nil</c> 을 준다.</summary>
+    /// <summary>Adds an explicit null node at the end of the sequence and returns it. Gives <c>nil</c> if it is not a
+/// sequence.</summary>
     function  AddNull: TYamlNode;
-    /// <summary>기존 노드를 시퀀스 끝에 붙이고 소유권을 넘겨받는다.</summary>
-    /// <remarks>주의: 이 노드가 시퀀스가 아니면 아무 작업도 하지 않아 소유권은 호출자에게 남는다.</remarks>
+    /// <summary>Attaches an existing node at the end of the sequence and takes over ownership.</summary>
+    /// <remarks>Warning: if this node is not a sequence, nothing is done and ownership stays with the caller.</remarks>
     procedure AddNode(ANode: TYamlNode);
 
-    /// <summary>읽어 둔 YAML 앵커 이름을 담는다.</summary>
-    /// <remarks>주의: 문서를 다시 쓸 때 앵커 표기는 출력하지 않는다.</remarks>
+    /// <summary>Holds the YAML anchor name that was read.</summary>
+    /// <remarks>Warning: the anchor notation is not output when the document is written again.</remarks>
     property Anchor: string read FAnchor write FAnchor;
     /// <summary>
-    ///   이 노드(맵의 값·시퀀스 항목) <b>앞</b>의 온 줄 주석 — <c>#</c> 를 뗀 본문, 줄마다 #10.
-    ///   읽을 때 채워지고 <c>ToString</c> 이 키·항목 앞에 다시 쓴다. 주의: 줄 끝 주석(<c>key: v # 메모</c>)은 담지 않는다.
+    ///   The full-line comments before this node (a map value or sequence item): the text without <c>#</c>, one #10
+    ///   per line. Filled when reading, and <c>ToString</c> writes it again before the key or item. Warning:
+    ///   end-of-line comments (<c>key: v # note</c>) are not held.
     /// </summary>
     property Comment: string read FComment write FComment;
-    /// <summary>시퀀스의 항목 수를 돌려준다. 시퀀스가 아니면 0을 준다.</summary>
+    /// <summary>Returns the number of items of the sequence. Gives 0 if it is not a sequence.</summary>
     property Count: Integer read GetSeqCount;
-    /// <summary>시퀀스 항목을 0부터 시작하는 인덱스로 읽는다. 시퀀스가 아니거나 범위를 벗어나면 <c>nil</c> 을 준다.</summary>
+    /// <summary>Reads a sequence item by 0-based index. Gives <c>nil</c> if it is not a sequence or the index is out of
+/// range.</summary>
     property Items[AIndex: Integer]: TYamlNode read GetSeqItem;
-    /// <summary>맵의 키를 삽입 순서의 배열로 돌려준다. 맵이 아니면 빈 배열을 준다.</summary>
+    /// <summary>Returns the map keys as an array in insertion order. Gives an empty array if it is not a map.</summary>
     property Keys: TArray<string> read GetKeys;
-    /// <summary>노드가 null·스칼라·맵·시퀀스 중 어느 종류인지 나타낸다.</summary>
+    /// <summary>Tells which kind the node is: null, scalar, map or sequence.</summary>
     property Kind: TYamlNodeKind read FKind;
-    /// <summary>맵에서 지정한 키의 값 노드를 읽는다. 맵이 아니거나 키가 없으면 <c>nil</c> 을 준다.</summary>
+    /// <summary>Reads the value node of the given key in the map. Gives <c>nil</c> if it is not a map or there is no
+/// key.</summary>
     property Map[const AKey: string]: TYamlNode read GetMap;
-    /// <summary>스칼라에 담긴 글 값을 읽거나 바꾼다. 값을 직접 대입하면 표기 스타일은 유지한다.</summary>
+    /// <summary>Reads or changes the text value held in a scalar. Assigning a value directly keeps the notation
+/// style.</summary>
     property Scalar: string read FScalar write FScalar;
-    /// <summary>스칼라의 표기 스타일을 담는다. 다시 쓸 때 단일·이중 인용 스타일은 모두 이중 인용으로 출력한다.</summary>
+    /// <summary>Holds the notation style of a scalar. When written again, both single- and double-quoted styles are
+/// output double-quoted.</summary>
     property ScalarStyle: TYamlScalarStyle read FScalarStyle write FScalarStyle;
-    /// <summary>노드의 명시적 YAML 태그를 담는다.</summary>
-    /// <remarks>주의: 다시 쓸 때 <c>!!str</c> 은 스칼라의 인용 여부에 반영될 수 있지만 태그 자체는 출력하지 않는다.</remarks>
+    /// <summary>Holds the explicit YAML tag of the node.</summary>
+    /// <remarks>Warning: when written again, <c>!!str</c> may be reflected in whether the scalar is quoted, but the
+    /// tag itself is not output.</remarks>
     property Tag: string read FTag write FTag;
   end;
 
   /// <summary>
-  ///   YAML 문서. 단일 또는 멀티문서(<c>LoadAllDocuments</c>).
+  ///   YAML document. Single or multi-document (<c>LoadAllDocuments</c>).
   /// </summary>
   TYamlDoc = class
   private
     FRoot: TYamlNode;
 
     procedure Emit(AOut: TStringBuilder; ANode: TYamlNode; AIndent: Integer);
-    /// <summary>노드의 온 줄 주석(<c>Comment</c>, 줄마다 #10)을 <c># …</c> 줄로.</summary>
+    /// <summary>Turns the node's full-line comment (<c>Comment</c>, one #10 per line) into <c># …</c> lines.</summary>
     procedure EmitComment(AOut: TStringBuilder; const APad, AComment: string);
-    /// <summary>「접두 + 키: 값」 한 쌍 — 맵의 키와 시퀀스 항목 맵의 키가 같은 규칙을 쓴다.</summary>
+    /// <summary>One "prefix + key: value" pair: map keys and the keys of a sequence item map use the same rule.</summary>
     procedure EmitPair(AOut: TStringBuilder; const APrefix, AKey: string; AChild: TYamlNode;
       AChildIndent: Integer);
   public
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>기존 루트를 해제하고 빈 맵을 새 루트로 만든다.</summary>
+    /// <summary>Frees the existing root and makes an empty map the new root.</summary>
     procedure Clear;
-    /// <summary>UTF-8 YAML 파일에서 한 문서를 읽어 루트를 바꾼다.</summary>
-    /// <remarks>주의: 파일이 없으면 기존 루트를 빈 맵으로 바꾼다.</remarks>
+    /// <summary>Reads one document from a UTF-8 YAML file and replaces the root.</summary>
+    /// <remarks>Warning: if the file does not exist, the existing root is replaced with an empty map.</remarks>
     procedure LoadFromFile(const AFileName: string);
-    /// <summary>입력 문자열에서 한 문서를 파싱해 루트를 바꾼다. 파싱할 노드가 없으면 빈 맵을 둔다.</summary>
+    /// <summary>Parses one document from the input string and replaces the root. If there is no node to parse, leaves an
+/// empty map.</summary>
     procedure LoadFromString(const AContent: string);
-    /// <summary>필요한 상위 폴더를 만들고 문서를 UTF-8 YAML 파일로 저장한다.</summary>
+    /// <summary>Creates the needed parent folders and saves the document as a UTF-8 YAML file.</summary>
     procedure SaveToFile(const AFileName: string);
-    /// <summary>루트부터 YAML 텍스트로 내보낸다. 루트가 빈 맵 또는 빈 시퀀스이면 빈 문자열을 준다.</summary>
+    /// <summary>Exports as YAML text from the root. Gives an empty string if the root is an empty map or empty
+/// sequence.</summary>
     function  ToString: string; reintroduce;
 
     /// <summary>
-    ///   여러 문서가 들어있는 입력을 모두 파싱. 각 노드의 소유권은 호출자가 가짐.
+    ///   Parses all of an input containing several documents. The caller owns each node.
     /// </summary>
     class function LoadAllDocuments(const AContent: string): TArray<TYamlNode>; static;
 
-    /// <summary>문서가 소유하는 최상위 노드를 돌려준다.</summary>
+    /// <summary>Returns the top-level node owned by the document.</summary>
     property Root: TYamlNode read FRoot;
   end;
 
   /// <summary>
-  ///   2-레벨 'section.key = value' 설정 파일(YAML 풍 INI). 기존 API 보존.
+  ///   2-level 'section.key = value' configuration file (YAML-style INI). Keeps the existing API.
   /// </summary>
   TYaml = class
   private
@@ -230,51 +252,59 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>설정값, 섹션 목록, 섹션 주석을 모두 비운다.</summary>
+    /// <summary>Empties all setting values, the section list and the section comments.</summary>
     procedure Clear;
-    /// <summary>저장된 섹션·키 조합에 해당하는 설정값의 수를 돌려준다.</summary>
+    /// <summary>Returns the number of setting values for stored section and key combinations.</summary>
     function  DataCount: Integer;
-    /// <summary>지정한 섹션의 키와 값을 지우고, 값이 있었으면 참을 돌려준다. 섹션 등록은 유지한다.</summary>
+    /// <summary>Removes the key and value of the given section, and returns true if there was a value. The section
+/// registration is kept.</summary>
     function  Delete(const ASection, AKey: string): Boolean;
-    /// <summary>앞뒤 공백과 대소문자를 무시해 <c>true</c>·<c>yes</c>·<c>1</c> 을 참, <c>false</c>·<c>no</c>·<c>0</c> 을 거짓으로 읽고, 그 밖에는 기본값을 준다.</summary>
+    /// <summary>Ignoring surrounding whitespace and case, reads <c>true</c>, <c>yes</c>, <c>1</c> as true and
+/// <c>false</c>, <c>no</c>, <c>0</c> as false, and gives the default otherwise.</summary>
     function  GetBool(const ASection, AKey: string; ADefault: Boolean = False): Boolean;
-    /// <summary>지정한 값을 소수점 <c>.</c> 을 쓰는 실수로 읽는다. 값이 없거나 변환에 실패하면 기본값을 준다.</summary>
+    /// <summary>Reads the given value as a floating-point number using <c>.</c> as the decimal point. Gives the default
+/// if there is no value or conversion fails.</summary>
     function  GetFloat(const ASection, AKey: string; ADefault: Double = 0): Double;
-    /// <summary>지정한 값을 정수로 읽는다. 값이 없거나 변환에 실패하면 기본값을 준다.</summary>
+    /// <summary>Reads the given value as an integer. Gives the default if there is no value or conversion fails.</summary>
     function  GetInt(const ASection, AKey: string; ADefault: Integer = 0): Integer;
-    /// <summary>지정한 섹션 접두사를 뗀 키 배열을 정렬해 돌려준다. 하위 섹션의 키도 포함한다.</summary>
+    /// <summary>Returns the sorted array of keys with the given section prefix removed. Includes the keys of
+/// subsections.</summary>
     function  GetKeys(const ASection: string): TArray<string>;
-    /// <summary>섹션 목록에서 0부터 시작하는 인덱스로 섹션 이름을 읽는다.</summary>
+    /// <summary>Reads a section name from the section list by 0-based index.</summary>
     function  GetSection(AIndex: Integer): string;
-    /// <summary>등록된 섹션 이름을 목록 순서의 배열로 돌려준다.</summary>
+    /// <summary>Returns the registered section names as an array in list order.</summary>
     function  GetSections: TArray<string>;
-    /// <summary>지정한 섹션의 키에 저장된 글 값을 읽는다. 키가 없으면 기본값을 준다.</summary>
+    /// <summary>Reads the text value stored at the key of the given section. Gives the default if there is no key.</summary>
     function  GetStr(const ASection, AKey: string; const ADefault: string = ''): string;
-    /// <summary>지정한 섹션과 키의 조합에 설정값이 있으면 참을 돌려준다.</summary>
+    /// <summary>Returns true if there is a setting value for the given section and key combination.</summary>
     function  Has(const ASection, AKey: string): Boolean;
-    /// <summary>기존 설정을 비우고 UTF-8 파일에서 섹션과 값을 읽는다.</summary>
-    /// <remarks>주의: 파일이 없어도 기존 설정은 비워진다.</remarks>
+    /// <summary>Empties the existing settings and reads sections and values from a UTF-8 file.</summary>
+    /// <remarks>Warning: the existing settings are emptied even if the file does not exist.</remarks>
     procedure LoadFromFile(const AFileName: string);
-    /// <summary>UTF-8 파일의 섹션과 값을 기존 설정에 합친다. 겹치는 키는 읽은 값으로 바꾸며, 파일이 없으면 그대로 둔다.</summary>
+    /// <summary>Merges the sections and values of a UTF-8 file into the existing settings. Overlapping keys are replaced
+/// with the values read, and if the file does not exist things are left as they are.</summary>
     procedure MergeFromFile(const AFileName: string);
-    /// <summary>값이 있는 등록 섹션을 UTF-8 BOM 파일에 쓰고, 각 섹션 안의 키를 정렬한다.</summary>
-    /// <remarks>주의: 섹션 접두사를 뗀 키에 점이 남으면 해당 섹션 아래에는 쓰지 않는다.</remarks>
+    /// <summary>Writes the registered sections that have values to a UTF-8 BOM file, sorting the keys within each
+/// section.</summary>
+    /// <remarks>Warning: if a dot remains in a key after removing the section prefix, it is not written under that
+    /// section.</remarks>
     procedure SaveToFile(const AFileName: string);
-    /// <summary>등록된 섹션의 수를 돌려준다. 값이 없는 섹션도 센다.</summary>
+    /// <summary>Returns the number of registered sections. Sections without values are counted too.</summary>
     function  SectionCount: Integer;
-    /// <summary>섹션을 등록하고 참거짓을 <c>true</c> 또는 <c>false</c> 문자열로 넣는다.</summary>
+    /// <summary>Registers the section and puts a Boolean as the string <c>true</c> or <c>false</c>.</summary>
     procedure SetBool(const ASection, AKey: string; AValue: Boolean);
-    /// <summary>섹션을 등록하고 실수를 소수점 <c>.</c> 을 쓰는 문자열로 넣는다.</summary>
+    /// <summary>Registers the section and puts a floating-point number as a string using <c>.</c> as the decimal
+/// point.</summary>
     procedure SetFloat(const ASection, AKey: string; AValue: Double);
-    /// <summary>섹션을 등록하고 정수를 문자열로 넣는다.</summary>
+    /// <summary>Registers the section and puts an integer as a string.</summary>
     procedure SetInt(const ASection, AKey: string; AValue: Integer);
-    /// <summary>파일을 쓸 때 섹션 제목 앞에 붙일 주석을 지정한다.</summary>
+    /// <summary>Sets the comment to put before the section title when writing the file.</summary>
     procedure SetSectionComment(const ASection, AComment: string);
-    /// <summary>섹션을 등록하고 지정한 키에 글 값을 넣거나 기존 값을 바꾼다.</summary>
+    /// <summary>Registers the section and puts a text value at the given key, or changes the existing value.</summary>
     procedure SetStr(const ASection, AKey, AValue: string);
 
-    /// <summary><c>섹션.키</c> 를 키로 쓰는 내부 문자열 사전을 돌려준다.</summary>
-    /// <remarks>주의: 사전에 직접 값을 추가해도 섹션 목록에는 등록되지 않는다.</remarks>
+    /// <summary>Returns the internal string dictionary that uses <c>section.key</c> as the key.</summary>
+    /// <remarks>Warning: adding a value directly to the dictionary does not register it in the section list.</remarks>
     property Data: TDictionary<string, string> read FData;
   end;
 

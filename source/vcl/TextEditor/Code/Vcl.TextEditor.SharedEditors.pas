@@ -1,14 +1,16 @@
-﻿{ TextEditor.SCSharedEditors — 버퍼 하나를 여러 편집기에서 함께 고치는 묶음.
+﻿{ TextEditor.SCSharedEditors: a group that edits one buffer in several editors together.
 
-  주의: <b>라이브러리의 <c>ChainEditor</c> 는 줄과 실행 취소 기록만 나눈다.</b> 그 위에서 앱이 손으로 해야 하던 일 —
-  어느 편집기에서 고쳐도 한 번 오는 알림, 「수정됨」 맞추기, 상대 편집에 낡는 멀티 캐럿 지우기, 해제 차례 —
-  을 이 클래스가 한 곳에서 맡는다. 같은 일을 앱마다 다시 짜면 해제 차례 하나를 놓쳐 해제 후 쓰기가 난다.
+  Warning: the library's <c>ChainEditor</c> shares only the lines and the undo history. What an app had to do
+  by hand on top of it (a notification that comes once whichever editor is edited, keeping "modified" in step,
+  removing multi-carets made stale by edits in the other editor, the release order) this class handles in one
+  place. Rewriting the same thing in each app misses one release order and leads to use after free.
 
-  주의: <b>편집기를 소유하지 않는다.</b> 편집기는 앱의 탭·폼이 만들고 푼다. 이 묶음은 해제 알림(<c>FreeNotification</c>)
-  으로 편집기가 풀리는 것을 알아차려 명단에서 뺄 뿐이다 — 묶음과 편집기가 어느 차례로 풀려도 해제된 것을
-  만지지 않는다.
+  Warning: it does not own the editors. The app's tabs and forms create and free the editors. The group only
+  notices an editor being freed through the free notification (<c>FreeNotification</c>) and removes it from the
+  list, so whatever order the group and the editors are freed in, nothing freed is touched.
 
-  주의: <b>별 모양으로 묶는다.</b> 보기는 모두 <c>Primary</c> 에 곧바로 묶인다(보기에 보기를 묶지 않는다). }
+  Warning: they are bound in a star shape. All views are bound directly to <c>Primary</c> (a view is not
+  bound to a view). }
 unit Vcl.TextEditor.SharedEditors;
 
 {$I Vcl.TextEditor.Defines.inc}
@@ -24,43 +26,48 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>묶음 사용 규칙을 어겼다(원본 없이 보기를 더함, 원본을 보기로 더함 등).</summary>
+  /// <summary>A rule for using the group was broken (adding a view without a source, adding the source as a view,
+  ///   and so on).</summary>
   ESharedEditorError = class(Exception);
 
-  /// <summary>보기 명단이 어떻게 바뀌었나.</summary>
+  /// <summary>How the list of views changed.</summary>
   TSharedViewAction = (
     svaAdded,
     svaRemoved
   );
 
-  /// <summary>묶인 편집기 하나에서 글이 바뀌었다.</summary>
-  /// <param name="ASender">묶음(<see cref="TSharedEditorGroup"/>).</param>
-  /// <param name="AEditor">고친 편집기 — 원본일 수도 보기일 수도 있다.</param>
+  /// <summary>The text changed in one of the bound editors.</summary>
+  /// <param name="ASender">The group (<see cref="TSharedEditorGroup"/>).</param>
+  /// <param name="AEditor">The editor that was edited; it may be the source or a view.</param>
   TSharedEditorChangeEvent = procedure(ASender: TObject; AEditor: TCustomTextEditor) of object;
 
-  /// <summary>보기 명단이 바뀌었다.</summary>
-  /// <param name="ASender">묶음.</param>
-  /// <param name="AEditor">더해지거나 빠진 보기 편집기. 주의: <c>svaRemoved</c> 는 그 편집기가 <b>풀리는 중</b>일 수 있다 —
-  ///   <c>csDestroying in AEditor.ComponentState</c> 이면 사건 처리기를 걷는 것 말고는 만지지 않는다.</param>
-  /// <param name="AAction">더해졌나 빠졌나.</param>
+  /// <summary>The list of views changed.</summary>
+  /// <param name="ASender">The group.</param>
+  /// <param name="AEditor">The view editor added or removed. Warning: on <c>svaRemoved</c> that editor may be
+  ///   being freed: if <c>csDestroying in AEditor.ComponentState</c>, do not touch it except to remove
+  ///   event handlers.</param>
+  /// <param name="AAction">Added or removed.</param>
   TSharedViewEvent = procedure(ASender: TObject; AEditor: TCustomTextEditor; AAction: TSharedViewAction) of object;
 
   /// <summary>
-  ///   버퍼(줄·실행 취소 기록) 하나를 여러 편집기에서 함께 고치게 묶는다. 원본(<see cref="Primary"/>)이 버퍼의
-  ///   주인이고, 보기(<see cref="AddView"/>)는 원본에 <c>ChainEditor</c> 로 묶인다. 스크롤·캐럿·선택·접기·줄 바꿈은
-  ///   편집기마다 따로다.
+  ///   Binds one buffer (lines and undo history) so that several editors edit it together. The source
+  ///   (<see cref="Primary"/>) owns the buffer, and views (<see cref="AddView"/>) are bound to the source with
+  ///   <c>ChainEditor</c>. Scrolling, caret, selection, folding and word wrap are separate for each editor.
   /// </summary>
   /// <remarks>
-  ///   <para>주의: 묶인 편집기의 <c>OnChange</c> 는 묶음이 쓴다 — 넣을 때 있던 처리기는 보관했다가 먼저 부르고, 뺄 때
-  ///   (그 자리가 아직 묶음 것이면) 되돌린다. 넣은 뒤에 <c>OnChange</c> 를 덮으면 그 편집기의 알림이 끊긴다.
-  ///   대신 <see cref="OnChanged"/> 를 쓴다.</para>
-  ///   <para>상대 편집에 캐럿·선택·맨 위 줄·책갈피가 밀리는 것은 <c>TCustomTextEditor</c> 가 한다. 멀티 캐럿은 뷰 위치로만
-  ///   있어 상대 편집에 낡으므로, 고친 편집기 말고 나머지의 멀티 캐럿을 이 묶음이 지운다.</para>
-  ///   <para><b>한계</b> — ① 실행 취소 기록은 <b>하나를 나눈다</b>: 한쪽의 Ctrl+Z 가 상대가 친 것을 되돌릴 수 있다(VS Code·
-  ///   옵시디언의 같은 문서 두 창과 같은 모델). ② 같은 줄 안에서 상대가 내 캐럿 <b>앞에</b> 글자를 넣으면 캐럿의 글자
-  ///   자리는 밀리지 않는다(줄 알림에 글자 범위가 없다 — 책갈피와 같은 수준). ③ 접기를 켠 편집기끼리의 동작은
-  ///   숨은 폼에서 판정할 수 없어 시험하지 않았다(육안 확인 대상).</para>
-  ///   <para>묶음이 풀리면 남은 보기는 원본에서 떨어져 <b>자기 빈 버퍼</b>로 돌아간다. 보기를 감추거나 닫는 것은 앱의 몫이다.</para>
+  ///   <para>Warning: the group uses the <c>OnChange</c> of bound editors: a handler present when added is kept and
+  ///   called first, and restored on removal (if the slot still belongs to the group). Overwriting <c>OnChange</c>
+  ///   after adding cuts off that editor's notification. Use <see cref="OnChanged"/> instead.</para>
+  ///   <para><c>TCustomTextEditor</c> shifts the caret, selection, top line and bookmarks for edits made in another
+  ///   editor. Multi-carets exist only as view positions and go stale on such edits, so this group removes the
+  ///   multi-carets of all editors except the one edited.</para>
+  ///   <para>Limits: (1) the undo history is one shared: Ctrl+Z on one side may undo what the other
+  ///   typed (the same model as two windows of one document in VS Code or Obsidian). (2) When the other side inserts
+  ///   characters before my caret on the same line, the caret's character position is not shifted (the line
+  ///   notification has no character range; same level as bookmarks). (3) The behavior between editors with folding
+  ///   on was not tested because it cannot be judged on a hidden form (check by eye).</para>
+  ///   <para>When the group is freed, the remaining views detach from the source and go back to their own empty
+  ///   buffer. Hiding or closing the views is the app's job.</para>
   /// </remarks>
   /// <example>
   ///   <code>
@@ -101,62 +108,76 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>빈 묶음을 만든다. 원본은 <see cref="Primary"/> 로 준다.</summary>
-    /// <param name="AOwner">묶음의 주인(보통 원본 편집기를 가진 탭). nil 이면 부르는 쪽이 푼다.</param>
+    /// <summary>Creates an empty group. The source is given with <see cref="Primary"/>.</summary>
+    /// <param name="AOwner">Owner of the group (usually the tab that has the source editor). If nil, the caller
+    ///   frees it.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>보기를 모두 원본에서 떼고(각자 빈 버퍼로 돌아간다) 편집기들의 <c>OnChange</c> 를 되돌린 뒤 푼다.
-    ///   편집기는 풀지 않는다.</summary>
+    /// <summary>Detaches all views from the source (each goes back to an empty buffer), restores the editors'
+    ///   <c>OnChange</c>, then frees. The editors are not freed.</summary>
     destructor Destroy; override;
 
-    /// <summary>편집기를 보기로 더한다 — 원본에 <c>ChainEditor</c> 로 묶고 <c>OnChange</c> 를 묶음으로 건다.</summary>
-    /// <param name="AEditor">보기 편집기. 이미 이 묶음의 보기면 아무것도 하지 않는다. 묶기 전 자기 버퍼의 글은 버려진다.</param>
-    /// <remarks>주의: 묶은 <b>뒤에</b> <c>OnChange</c> 를 건다 — 묶는 순간 편집기가 바뀜을 알려도 <see cref="OnChanged"/> 가 오지 않는다.
-    ///   다른 원본에 이미 묶인 편집기는 넣지 않는다(라이브러리 단언에 걸린다). 성공하면 <see cref="OnViewsChanged"/> 가
-    ///   <c>svaAdded</c> 로 온다.</remarks>
-    /// <exception cref="ESharedEditorError">원본이 없거나, <c>AEditor</c> 가 nil 이거나 원본 자신일 때.</exception>
+    /// <summary>Adds an editor as a view: binds it to the source with <c>ChainEditor</c> and hooks <c>OnChange</c> to
+    ///   the group.</summary>
+    /// <param name="AEditor">View editor. If it is already a view of this group, nothing happens. The text of its own
+    ///   buffer before binding is discarded.</param>
+    /// <remarks>Warning: <c>OnChange</c> is hooked after binding, so <see cref="OnChanged"/> does not come
+    ///   even if the editor reports a change at the moment of binding. An editor already bound to another source is
+    ///   not added (a library assertion catches it). On success <see cref="OnViewsChanged"/> comes with
+    ///   <c>svaAdded</c>.</remarks>
+    /// <exception cref="ESharedEditorError">There is no source, or <c>AEditor</c> is nil or the source
+    ///   itself.</exception>
     procedure AddView(const AEditor: TCustomTextEditor);
-    /// <summary>원본과 모든 보기에 같은 일을 한다 — 원본이 먼저, 그다음 보기를 더한 차례대로.</summary>
-    /// <param name="AProc">편집기마다 부를 것. 그 안에서 보기를 빼도 된다(명단 사본을 돈다).</param>
-    /// <remarks>줄 장식(여백 표시·블록 다시 훑기·설정)처럼 편집기마다 따로 든 것을 맞출 때 쓴다.</remarks>
+    /// <summary>Does the same thing to the source and all views: the source first, then the views in the order
+    ///   added.</summary>
+    /// <param name="AProc">Called for each editor. A view may be removed inside it (a copy of the list is
+    ///   walked).</param>
+    /// <remarks>Use it to keep in step things held separately per editor, such as line decorations (margin marks,
+    ///   block rescans, settings).</remarks>
     procedure ForEachEditor(const AProc: TProc<TCustomTextEditor>);
-    /// <summary>보기에만 같은 일을 한다(원본은 빼고).</summary>
-    /// <param name="AProc">보기마다 부를 것. 그 안에서 보기를 빼도 된다.</param>
+    /// <summary>Does the same thing to the views only (not the source).</summary>
+    /// <param name="AProc">Called for each view. A view may be removed inside it.</param>
     procedure ForEachView(const AProc: TProc<TCustomTextEditor>);
-    /// <summary>편집기가 이 묶음에 들어 있나(원본 또는 보기).</summary>
-    /// <param name="AEditor">찾을 편집기.</param>
-    /// <returns>원본이거나 보기면 True.</returns>
+    /// <summary>Whether the editor is in this group (source or view).</summary>
+    /// <param name="AEditor">The editor to look for.</param>
+    /// <returns>True if it is the source or a view.</returns>
     function  HasEditor(const AEditor: TCustomTextEditor): Boolean;
-    /// <summary>보기 하나를 원본에서 떼고 명단에서 뺀다 — <c>OnChange</c> 를 되돌린 뒤 <c>RemoveChainedEditor</c>.</summary>
-    /// <param name="AEditor">뗄 보기. 명단에 없으면 아무것도 하지 않는다.</param>
-    /// <remarks>뗀 보기는 자기 빈 버퍼로 돌아간다. <see cref="OnViewsChanged"/> 가 <c>svaRemoved</c> 로 온다.
-    ///   보기 편집기가 그냥 풀려도 해제 알림으로 같은 일이 저절로 일어난다.</remarks>
+    /// <summary>Detaches one view from the source and removes it from the list: restores <c>OnChange</c>, then
+    ///   <c>RemoveChainedEditor</c>.</summary>
+    /// <param name="AEditor">The view to detach. If it is not in the list, nothing happens.</param>
+    /// <remarks>The detached view goes back to its own empty buffer. <see cref="OnViewsChanged"/> comes with
+    ///   <c>svaRemoved</c>. If a view editor is simply freed, the same happens by itself through the free
+    ///   notification.</remarks>
     procedure RemoveView(const AEditor: TCustomTextEditor);
 
-    /// <summary>편집기 수(원본 포함). 원본이 없으면 0.</summary>
+    /// <summary>Number of editors (including the source). 0 if there is no source.</summary>
     property EditorCount: Integer read GetEditorCount;
-    /// <summary>편집기 — 0 은 원본, 1 부터 보기.</summary>
-    /// <param name="AIndex">0 ~ <see cref="EditorCount"/> - 1.</param>
+    /// <summary>An editor: 0 is the source, views from 1.</summary>
+    /// <param name="AIndex">0 to <see cref="EditorCount"/> - 1.</param>
     property Editors[const AIndex: Integer]: TCustomTextEditor read GetEditor;
-    /// <summary>묶인 편집기 가운데 하나라도 「수정됨」인가. 쓰면 <b>모두</b>에 같은 값을 준다.</summary>
-    /// <remarks>주의: 편집기의 <c>Modified</c> 는 편집기마다 따로다 — 한쪽에서 친 글은 실행 취소 알림으로 상대에게도 켜지지만,
-    ///   저장 뒤 <c>Modified := False</c> 는 그 편집기에만 간다. 내릴 때는 이 프로퍼티로 내린다.</remarks>
+    /// <summary>Whether any of the bound editors is "modified". Writing gives all the same value.</summary>
+    /// <remarks>Warning: an editor's <c>Modified</c> is separate per editor: text typed on one side also turns it on
+    ///   for the other through the undo notification, but <c>Modified := False</c> after saving goes only to that
+    ///   editor. Clear it with this property.</remarks>
     property Modified: Boolean read GetModified write SetModified;
-    /// <summary>버퍼의 주인 편집기.</summary>
-    /// <remarks>보기가 있는 채로 바꾸면 보기를 새 원본에 다시 묶는다(각자 새 원본의 글을 본다). nil 을 주면 보기를 모두
-    ///   떼어 낸다. 원본 편집기가 풀리면 라이브러리가 보기를 먼저 떼어 두고, 묶음은 해제 알림으로 보기를 명단에서 뺀다
-    ///   (<see cref="OnViewsChanged"/> 가 보기마다 <c>svaRemoved</c>).</remarks>
+    /// <summary>The editor that owns the buffer.</summary>
+    /// <remarks>Changing it while there are views re-binds the views to the new source (each sees the new source's
+    ///   text). Giving nil detaches all views. When the source editor is freed, the library detaches the views first,
+    ///   and the group removes them from the list through the free notification (<see cref="OnViewsChanged"/> gives
+    ///   <c>svaRemoved</c> for each view).</remarks>
     property Primary: TCustomTextEditor read FPrimary.Editor write SetPrimary;
-    /// <summary>보기 수(원본 빼고).</summary>
+    /// <summary>Number of views (not counting the source).</summary>
     property ViewCount: Integer read GetViewCount;
-    /// <summary>보기 편집기 — 더한 차례.</summary>
-    /// <param name="AIndex">0 ~ <see cref="ViewCount"/> - 1.</param>
+    /// <summary>A view editor, in the order added.</summary>
+    /// <param name="AIndex">0 to <see cref="ViewCount"/> - 1.</param>
     property Views[const AIndex: Integer]: TCustomTextEditor read GetView;
 
-    /// <summary>묶인 어느 편집기에서 글이 바뀌었다 — 고친 편집기에서 <b>한 번</b> 온다.</summary>
-    /// <remarks>주의: <c>TCustomTextEditor.OnChange</c> 는 고친 편집기만 쏜다. 묶음은 그것을 받아 나머지의 멀티 캐럿을 지운 뒤 이 사건을
-    ///   부른다. 원본이 풀리는 중에는 오지 않는다.</remarks>
+    /// <summary>The text changed in one of the bound editors: comes once, from the edited editor.</summary>
+    /// <remarks>Warning: <c>TCustomTextEditor.OnChange</c> fires only from the edited editor. The group receives it,
+    ///   removes the multi-carets of the others and then calls this event. It does not come while the source is
+    ///   being freed.</remarks>
     property OnChanged: TSharedEditorChangeEvent read FOnChanged write FOnChanged;
-    /// <summary>보기가 더해지거나 빠졌다 — 편집기마다 따로 든 줄 장식(여백 표시 등)을 걸고 걷는 자리.</summary>
+    /// <summary>A view was added or removed: the place to attach and remove line decorations held per editor (margin
+    ///   marks and so on).</summary>
     property OnViewsChanged: TSharedViewEvent read FOnViewsChanged write FOnViewsChanged;
   end;
 

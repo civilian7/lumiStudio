@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   테마 지원 스크롤박스. 자식 컨트롤을 스크롤 가능한 영역에 배치합니다.
-///   D2D 오버레이 스크롤바(VS Code식 호버 표시)를 사용하며 시스템 스크롤바 깜빡임이 없습니다.
+///   Theme-aware scroll box. Places child controls in a scrollable area.
+///   Uses D2D overlay scroll bars (VS Code style hover display), without system scroll bar flicker.
 /// </summary>
 unit Vcl.ScrollBox;
 
@@ -16,7 +16,7 @@ uses
   Winapi.D2D1,
   Winapi.Windows,
   Vcl.WinControls,
-  Vcl.WinForms,        // TBorderStyle (VCL TScrollBox 호환 프로퍼티용)
+  Vcl.WinForms,        // TBorderStyle (for the VCL TScrollBox compatible property)
   Vcl.Controls,
   Vcl.Direct2D,
   System.Lang,
@@ -31,30 +31,32 @@ uses
 type
   TScrollBox = class;
 
-  /// <summary>스크롤 상자 배경 위에 무엇을 얹을 때 부르는 콜백.</summary>
-  /// <param name="ASender">그리는 스크롤 상자.</param>
-  /// <param name="AD2D">그릴 캔버스. 이미 프레임이 열려 있다.</param>
+  /// <summary>Callback called to put something on the scroll box background.</summary>
+  /// <param name="ASender">The scroll box being painted.</param>
+  /// <param name="AD2D">Canvas to draw on. A frame is already open.</param>
   /// <remarks>
-  ///   주의: 자식 컨트롤은 <b>제 창</b>을 가지므로 여기서 그린 것을 덮는다 — 자식 위에 얹는
-  ///   용도가 아니라 자식 <b>둘레</b>를 꾸미는 용도다(종이 그림자·눈금자 따위).
+  ///   Warning: child controls have their own windows and cover what is drawn here: it is not for laying
+  ///   things over children but for decorating around them (paper shadows, rulers and the like).
   /// </remarks>
-  /// <summary>스크롤 내용 위에 앱이 직접 그리는 이벤트.</summary>
+  /// <summary>Event in which the app draws directly over the scrolled content.</summary>
   /// <remarks>
-  ///   코드로 람다를 걸 때는 <c>MapEvent</c>(<c>Vcl.ControlEvents.TD2DPaintProc</c>)로 감싸 <c>OnPaintContent</c> 에 건다.
+  ///   To attach a lambda from code, wrap it with <c>MapEvent</c> (<c>Vcl.ControlEvents.TD2DPaintProc</c>) and attach
+  ///   it to <c>OnPaintContent</c>.
   /// </remarks>
   TScrollBoxPaintEvent = procedure(ASender: TObject; AD2D: TD2DCanvas) of object;
 
-  /// <summary>스크롤박스 배경 이미지 표시 모드.</summary>
+  /// <summary>Scroll box background image display mode.</summary>
   TScrollBgMode = (
-    sbmNone,      // 이미지 없음 — 배경색만
-    sbmTile,      // 원본 크기로 반복(타일)
-    sbmStretch,   // 클라이언트 영역 꽉 채움(비율 무시)
-    sbmCenter,    // 원본 크기, 중앙 배치(스케일 없음)
-    sbmFit,       // 비율 유지, 영역 안에 전부 보이게
-    sbmCover      // 비율 유지, 영역 채움(넘침 크롭)
+    sbmNone,      // no image: background color only
+    sbmTile,      // repeated (tiled) at original size
+    sbmStretch,   // fills the client area (ignoring aspect ratio)
+    sbmCenter,    // original size, centered (no scaling)
+    sbmFit,       // keeps aspect ratio, entirely visible within the area
+    sbmCover      // keeps aspect ratio, fills the area (overflow cropped)
   );
 
-  /// <summary>스크롤박스 배경 색·이미지·표시모드 그룹 프로퍼티. 값은 소유 박스의 필드/세터에 위임한다.</summary>
+  /// <summary>Group property of the scroll box background color, image and display mode. Values are delegated to
+/// the owner box's fields/setters.</summary>
   TScrollBackground = class(TProperty)
   private
     FBox: TScrollBox;
@@ -67,19 +69,19 @@ type
   public
     constructor Create(ABox: TScrollBox); reintroduce;
   published
-    /// <summary>배경색. clNone(기본)이면 테마색(Theme('bg'))을 사용합니다.</summary>
+    /// <summary>Background color. With clNone (default) the theme color (Theme('bg')) is used.</summary>
     property Color: TColor read GetColor write SetColor;
-    /// <summary>배경 이미지 파일 경로(PNG/JPG/BMP/GIF). 빈 문자열이면 이미지 없음.</summary>
+    /// <summary>Background image file path (PNG/JPG/BMP/GIF). Empty string means no image.</summary>
     property Image: string read GetImage write SetImage;
-    /// <summary>배경 이미지 표시 모드.</summary>
+    /// <summary>Background image display mode.</summary>
     property Mode: TScrollBgMode read GetMode write SetMode;
   end;
 
   TControlScrollBar = Vcl.ScrollContent.TControlScrollBar;
 
   /// <summary>
-  ///   테마/다국어 지원 스크롤박스. TScrollControl(D2D) 을 상속하여 windowed 자식 컨트롤을
-  ///   담고, 스크롤 시 자식을 오프셋만큼 재배치합니다. 스크롤바는 D2D 오버레이입니다.
+  ///   Theme and multilingual scroll box. Inherits TScrollControl (D2D), holds windowed child controls and
+  ///   repositions them by the offset when scrolling. The scroll bars are D2D overlays.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TScrollBox = class(TScrollControl, IAccessibleControl)
@@ -111,20 +113,20 @@ type
     function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
-    /// 스크롤바 띠 배경 — 박스 배경색(clNone 이면 테마색)과 같게 칠한다.
+    /// Scroll bar band background: painted the same as the box background color (theme color if clNone).
     function  ScrollStripBgColor: TColor; override;
-    /// 스크롤 시 자식 컨트롤을 오프셋 변화분만큼 재배치(TScrollControl 훅).
+    /// Repositions child controls by the offset change when scrolling (TScrollControl hook).
     procedure Scrolled; override;
-    { 보이는 곳은 막대를 뺀 자리다 — 끝까지 굴리면 내용의 끝이 막대 옆에 온다 }
+    { The visible area is what remains after the bars: scrolled to the end, the content's end comes beside the bar }
     function  ScrollViewportRect: TRect; override;
     function  ScrollBarBoundsRect: TRect; override;
-    /// 테마 전환 시 배경 재도색(TCustomControl 훅).
+    /// Repaints the background on a theme change (TCustomControl hook).
     procedure ThemeChanged; override;
-    /// <summary>실제로 칠하는 배경색. <c>Color</c> 가 아니라 BgColor(또는 테마 bg)를 칠하므로
-    ///   자식(둥근 모서리 컨트롤)이 코너를 메울 때 이 값을 봐야 한다.</summary>
+    /// <summary>The background color actually painted. BgColor (or the theme bg) is painted, not <c>Color</c>, so a
+    ///   child (rounded corner control) must look at this when filling its corners.</summary>
     function  PaintedBgColor: TColor; override;
 
-    // IAccessibleControl — 범용 스크롤 컨테이너(urPane). 자식은 windowed host 로 자동 노출된다.
+    // IAccessibleControl: a general scroll container (urPane). Children are exposed automatically through windowed hosts.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -148,91 +150,95 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>자식 컨트롤의 경계로 스크롤 범위를 다시 계산한다. 자식을 배치·이동·추가·제거하거나
-    ///   감추고 보이면 스스로 불리므로 따로 부를 일은 거의 없다.</summary>
+    /// <summary>Recalculates the scroll range from the child control bounds. It is called by itself when children are
+    ///   placed, moved, added, removed, hidden or shown, so it rarely needs calling.</summary>
     procedure UpdateContentSize;
     destructor Destroy; override;
     /// <summary>
-    ///   <paramref name="AControl"/>(안쪽 어디에 있든)이 보이게 꼭 필요한 만큼만 굴립니다. 막대의 <c>Margin</c> 만큼 떨어뜨리고,
-    ///   보이는 자리보다 큰 컨트롤은 위쪽(왼쪽)을 보입니다. 이 상자 안의 것이 아니면 아무 일도 하지 않습니다.
+    ///   Scrolls just as much as needed to make <paramref name="AControl"/> (however deeply nested) visible. Keeps
+    ///   the bar's <c>Margin</c> of space, and for a control larger than the visible area shows its top (left). Does
+    ///   nothing if it is not inside this box.
     /// </summary>
     procedure ScrollInView(AControl: Vcl.Base.Controls.TControl);
   public
     /// <summary>
-    ///   자식 <b>바깥</b>으로 두르는 콘텐츠 여백(96DPI 논리 px). 기본 0.
+    ///   Content margin placed outside the children (96 DPI logical px). Default 0.
     /// </summary>
     /// <remarks>
-    ///   주의: 콘텐츠 크기는 자식의 오른쪽·아래 끝에서 끝난다 — 끝까지 스크롤하면 자식이 창
-    ///   가장자리에 딱 붙어, 위·왼쪽에만 여백이 있고 아래·오른쪽에는 없는 모양이 된다.
-    ///   종이·캔버스처럼 <b>둘레가 고르게</b> 비어야 하는 내용에서 이 값을 준다.
+    ///   Warning: the content size ends at the children's right and bottom edges: scrolled to the end, a child sits
+    ///   flush against the window edge, with margin at top and left but none at bottom and right.
+    ///   Give this value for content that needs even space around, such as paper or a canvas.
     /// </remarks>
     property ContentMargin: Integer read GetContentMargin write SetContentMargin default 0;
-    /// <summary>델파이 이름의 막대 — <c>VertScrollBar.Position</c> 은 <c>ScrollTop</c> 이다.</summary>
+    /// <summary>The bar under the Delphi name: <c>VertScrollBar.Position</c> is <c>ScrollTop</c>.</summary>
     property HorzScrollBar: TControlScrollBar read FHorzScrollBar;
     property VertScrollBar: TControlScrollBar read FVertScrollBar;
   published
-    /// <summary>바탕색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
-    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    /// <summary>Background color. If not set, it is the theme's and is not written to the form file. <c>clDefault</c> resets it.</summary>
+    /// <remarks>The order relative to <c>Style</c> and CSS is in <see cref="TCustomControl.ChosenBackground"/>.</remarks>
     property Color;
-    { 델파이 모양의 휠 이벤트 — 올리지 않으면 폼 파일이 바닥(TControl)의 OnMouseWheel 을 찾는다.
-      OnMouseWheel 이 처리하지 않은 한 칸마다 OnMouseWheelDown·OnMouseWheelUp 이 오고, 거기서도 처리하지 않으면 굴린다. }
+    { Delphi shaped wheel events - if not published, the form file looks for the floor (TControl) OnMouseWheel.
+      For each notch not handled by OnMouseWheel, OnMouseWheelDown and OnMouseWheelUp come, and if not handled there
+      either, it scrolls. }
     property OnMouseWheel;
     property OnMouseWheelDown;
     property OnMouseWheelUp;
     /// <summary>
-    ///   배경을 칠한 뒤·자식을 그리기 전에 부르는 콜백. 디자이너에서 지정할 수 있습니다.
+    ///   Callback called after painting the background and before drawing children. Can be set in the designer.
     /// </summary>
     /// <remarks>
-    ///   주의: 자식이 제 창으로 덮으므로 자식 <b>둘레</b>를 꾸미는 데 쓴다.
-    ///   주의: public 에 있어 <b>문서와 어긋나 있었습니다</b> — 디자이너에 나오지도,
-    ///   <c>.dfm</c> 으로 흐르지도 않았습니다.
+    ///   Warning: children cover it with their own windows, so use it to decorate around children.
+    ///   Warning: while it was public it disagreed with the documentation: it neither appeared in the designer
+    ///   nor streamed to <c>.dfm</c>.
     /// </remarks>
     property OnPaintContent: TScrollBoxPaintEvent read FOnPaintContent write FOnPaintContent;
     /// <summary>
-    ///   자식의 자리로 스크롤 범위를 스스로 정할지. 기본 True. False 면 넘치는 자식이 있어도 굴리지 않고,
-    ///   <c>VertScrollBar.Range</c>·<c>HorzScrollBar.Range</c> 로 정한 범위만 굴린다.
+    ///   Whether the scroll range is decided automatically from the children's positions. Default True. If False,
+    ///   overflowing children are not scrolled to; only the range set by <c>VertScrollBar.Range</c>/
+    ///   <c>HorzScrollBar.Range</c> scrolls.
     /// </summary>
-    /// <remarks>델파이는 <c>Range</c> 를 코드로 쓰면 이 값을 끄지만 여기서는 그대로 둔다 — 자식이 닿지 않는 자리에 남지 않게.</remarks>
+    /// <remarks>Delphi turns this off when <c>Range</c> is written from code, but here it stays, so children are
+    ///   not left in an unreachable spot.</remarks>
     property AutoScroll: Boolean read GetAutoScroll write SetAutoScroll default True;
-    /// <summary>배경 색·이미지·표시모드 그룹.</summary>
+    /// <summary>Background color, image and display mode group.</summary>
     property Background: TScrollBackground read FBackground;
     /// <summary>
-    ///   VCL <c>TScrollBox</c> 호환 테두리 속성 — <c>Border.Visible</c> 에 매핑됩니다.
-    ///   bsNone = 테두리 없음, bsSingle = 표시.
+    ///   Border property compatible with VCL <c>TScrollBox</c>: mapped to <c>Border.Visible</c>.
+    ///   bsNone = no border, bsSingle = shown.
     /// </summary>
     /// <remarks>
-    ///   VCL TScrollBox 를 쓰던 폼/프레임을 TScrollBox 로 <b>그대로 교체</b>할 수 있도록
-    ///   같은 이름·같은 타입으로 제공합니다(그 DFM 들이 BorderStyle 을 스트리밍한다).
-    ///   세부 제어는 <c>Border</c>(색·두께·모서리)를 쓰십시오.
+    ///   Provided with the same name and type so forms or frames that used the VCL TScrollBox can be replaced as
+    ///   is with TScrollBox (their DFMs stream BorderStyle).
+    ///   For detailed control use <c>Border</c> (color, thickness, corners).
     /// </remarks>
     property BorderStyle: TBorderStyle read GetBorderStyle write SetBorderStyle default bsNone;
-    /// <summary>테두리(표시/색/두께/모양/모서리). TBorderedControl 제공.</summary>
+    /// <summary>Border (visibility/color/thickness/shape/corners). Provided by TBorderedControl.</summary>
     property Border;
     /// <summary>
-    ///   True(기본)면 포커스를 가졌거나 트랙 위에 마우스가 있을 때만 스크롤바를 보입니다.
-    ///   False 면 내용이 넘칠 때 항상 보입니다.
+    ///   If True (default), scroll bars show only when focused or the mouse is over the track.
+    ///   If False, they always show when content overflows.
     /// </summary>
     /// <remarks>
-    ///   주의: base 에서는 protected 라 <b>스크롤박스 사용자가 만질 수 없었다</b> — 기본 동작을
-    ///   바꿀 방법이 없었다는 뜻이다. 컨테이너인 이 컨트롤에서는 옵션으로 열어 둔다.
+    ///   Warning: it is protected in the base, so scroll box users could not touch it, meaning there was no
+    ///   way to change the default behavior. In this container control it is opened as an option.
     /// </remarks>
     property ScrollBarAutoHide default True;
     /// <summary>
-    ///   True 면 스크롤바가 <b>자기 창</b>을 갖고 자리를 차지합니다(자식 컨트롤이 그 위를
-    ///   덮지 않습니다). False 면 콘텐츠 위에 오버레이로 그립니다.
+    ///   If True, the scroll bar has its own window and takes space (child controls do not cover it). If
+    ///   False, it is drawn as an overlay over the content.
     /// </summary>
     /// <remarks>
-    ///   자식 컨트롤을 담는 컨테이너의 기본값은 True 입니다 — 자식 창은 부모가 그린 픽셀
-    ///   위에 무조건 덧그려지므로, 오버레이 스크롤바는 자식에 가려 보이지 않습니다.
+    ///   The default for a container of child controls is True: a child window is always painted over pixels the
+    ///   parent drew, so an overlay scroll bar would be hidden by children.
     /// </remarks>
     property ScrollBarWindowed default True;
-    /// <summary>어느 축의 스크롤바를 쓸지(없음/세로/가로/양쪽). 기본 세로.</summary>
+    /// <summary>Which axis scroll bars to use (none/vertical/horizontal/both). Default vertical.</summary>
     property ScrollBarVisible default sbvVertical;
   end;
 
 /// <summary>
-///   배경 이미지의 dest 사각형을 계산합니다(Stretch/Center/Fit/Cover).
-///   Tile/None 은 호출하지 않습니다. 0폭/0높이 이미지는 빈 사각형을 반환합니다.
+///   Computes the destination rectangle of the background image (Stretch/Center/Fit/Cover).
+///   Not called for Tile/None. A 0-width or 0-height image returns an empty rectangle.
 /// </summary>
 function CalcBgDestRect(AMode: TScrollBgMode; AImgW, AImgH, AClientW, AClientH: Integer): TRect;
 

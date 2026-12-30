@@ -1,6 +1,6 @@
 ﻿unit Vcl.TextEditor.SQL.Oracle;
 
-/// <summary>Oracle PL/SQL 방언 등록.</summary>
+/// <summary>Registers the Oracle PL/SQL dialect.</summary>
 
 interface
 

@@ -1,24 +1,27 @@
 ﻿/// <summary>
-///   표준 앱 셸 폼 — 메뉴바·툴바 밴드·워크벤치(사이드바)·상태바·명령 목록을 <c>.dfm</c> 의 실제 컴포넌트로 잇고,
-///   셸 서비스(<c>AppShell.Api*</c>)를 구현해 등록한다.
+///   Standard app shell form: connects menu bar, toolbar bands, workbench (sidebar), status bar and command list as the
+///   real components of the <c>.dfm</c>, and implements and registers the shell services (<c>AppShell.Api*</c>).
 /// </summary>
 /// <remarks>
-///   <para>앱의 메인 폼이 <c>TShellForm</c> 을 상속하고 부분을 <c>.dfm</c> 에 놓은 뒤 published 링크
-///   (<see cref="TShellForm.MenuBar"/>·<see cref="TShellForm.ToolBars"/>·<see cref="TShellForm.Workbench"/>·
-///   <see cref="TShellForm.StatusBar"/>·<see cref="TShellForm.Commands"/>)로 가리킨다. 비어 있는 링크는
-///   <c>TMainForm</c> 처럼 코드로 짓는다.</para>
-///   <para>생성자 사슬이 끝난 뒤(<c>AfterConstruction</c>) <c>BuildFrame</c> 을 한 번 부른다
-///   (<see cref="TShellOptions.AutoBuild"/>). 그래서 <c>TMainForm</c> 앱처럼 생성자에서 직접 부르지 않는다 —
-///   불러도 두 번 짓지 않는다.</para>
-///   <para>코드 조립은 <see cref="TShellForm.ConfigureShellEx"/> 에서 <see cref="IShellBuilder2"/> 로 한다:</para>
+///   <para>The app's main form inherits <c>TShellForm</c>, places the parts in the <c>.dfm</c> and points to them with
+///   the published links (<see cref="TShellForm.MenuBar"/>, <see cref="TShellForm.ToolBars"/>,
+///   <see cref="TShellForm.Workbench"/>, <see cref="TShellForm.StatusBar"/>, <see cref="TShellForm.Commands"/>). Empty
+///   links are built by code as in <c>TMainForm</c>.</para>
+///   <para><c>BuildFrame</c> is called once after the constructor chain ends (<c>AfterConstruction</c>,
+///   <see cref="TShellOptions.AutoBuild"/>). So do not call it directly in the constructor as in <c>TMainForm</c> apps:
+///   even if called, it does not build twice.</para>
+///   <para>Code assembly is done with <see cref="IShellBuilder2"/> in
+///   <see cref="TShellForm.ConfigureShellEx"/>:</para>
 ///   <code>B.Sidebar(waLeft).Rail(True).Page('app.nav', SRes(@SNav), 'list-bullet', TNavFrame);
 ///B.Status.Standard([sspMessage, sspUser, sspServer, sspProgress, sspZoom]);
 ///B.Commands.Palette('Ctrl+Shift+P');</code>
-///   <para>주의: 배치(창 자리·워크벤치·바 밴드·사이드바 접힘)는 <c>TShellLayout</c> 이 문서 하나로 맡는다 —
-///   조상의 사이드바 저장(<c>PersistSidebarLayout</c>)은 끈다. 워크벤치의 <c>SettingsSection</c> 도 쓰지 않는다.</para>
-///   <para>워크스페이스(탭·분할·떼어내기·떠 있는 창)는 <see cref="TShellForm.Workspace"/> 가 맡는다. 셸 코어와
-///   <c>IWorkspaceServices</c> 를 그것이 세우고, 앱을 닫을 때 모든 호스트의 화면에 <c>CanClose</c> 를 묻는다.
-///   배치를 저장하면 다음 실행의 첫 표시 뒤에 떠 있는 창과 화면을 다시 연다.</para>
+///   <para>Warning: the layout (window position, workbench, bar bands, sidebar collapsing) is handled by
+///   <c>TShellLayout</c> in one document: the ancestor's sidebar saving (<c>PersistSidebarLayout</c>) is turned off.
+///   The workbench's <c>SettingsSection</c> is not used either.</para>
+///   <para>The workspace (tabs, splits, tearing off, floating windows) is handled by
+///   <see cref="TShellForm.Workspace"/>. It sets up the shell core and <c>IWorkspaceServices</c>, and when the app
+///   closes asks <c>CanClose</c> of the screens of all hosts. If the layout is saved, floating windows and screens are
+///   reopened after the first show of the next run.</para>
 /// </remarks>
 unit AppShell.Host;
 
@@ -56,29 +59,30 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>팔레트를 여는 명령.</summary>
+  /// <summary>Command that opens the palette.</summary>
   SHELL_CMD_PALETTE = 'app.palette';
-  /// <summary>환경설정을 여는 명령(<c>OnCaptionSettings</c>).</summary>
+  /// <summary>Command that opens preferences (<c>OnCaptionSettings</c>).</summary>
   SHELL_CMD_SETTINGS = 'app.settings';
-  /// <summary>왼쪽 사이드바를 펴고 접는 명령.</summary>
+  /// <summary>Command that expands and collapses the left sidebar.</summary>
   SHELL_CMD_SIDEBAR_LEFT = 'view.sidebar.left';
-  /// <summary>오른쪽 사이드바를 펴고 접는 명령.</summary>
+  /// <summary>Command that expands and collapses the right sidebar.</summary>
   SHELL_CMD_SIDEBAR_RIGHT = 'view.sidebar.right';
-  /// <summary>아래 판을 펴고 접는 명령.</summary>
+  /// <summary>Command that expands and collapses the bottom pane.</summary>
   SHELL_CMD_SIDEBAR_BOTTOM = 'view.sidebar.bottom';
-  /// <summary>사용 설명서를 여는 명령(F1).</summary>
+  /// <summary>Command that opens the user manual (F1).</summary>
   SHELL_CMD_HELP = 'help.contents';
-  /// <summary>다음 부분으로 포커스를 옮기는 명령(F6).</summary>
+  /// <summary>Command that moves focus to the next part (F6).</summary>
   SHELL_CMD_PART_NEXT = 'view.part.next';
-  /// <summary>앞 부분으로 포커스를 옮기는 명령(Shift+F6).</summary>
+  /// <summary>Command that moves focus to the previous part (Shift+F6).</summary>
   SHELL_CMD_PART_PREV = 'view.part.prev';
-  /// <summary>기본 팔레트 단축키.</summary>
+  /// <summary>Default palette shortcut.</summary>
   SHELL_PALETTE_SHORTCUT = 'Ctrl+Shift+P';
-  /// <summary>링크가 없을 때 셸이 만드는 주 툴바의 이름(밴드 Key — 배치 저장의 열쇠).</summary>
+  /// <summary>Name of the main toolbar the shell makes when there is no link (band Key: the key of layout
+/// saving).</summary>
   SHELL_MAIN_BAND = 'shellMainBar';
 
 type
-  /// <summary>F6 이 도는 셸 부분 — 이 차례로 돈다.</summary>
+  /// <summary>Shell parts F6 cycles through: in this order.</summary>
   TShellPart = (
     sptMenuBar,
     sptToolBars,
@@ -89,7 +93,7 @@ type
     sptStatusBar
   );
 
-  /// <summary>셸 옵션. <c>.dfm</c> 에서 정한다.</summary>
+  /// <summary>Shell options. Set in the <c>.dfm</c>.</summary>
   TShellOptions = class(TPersistent)
   private
     FActivityRail: Boolean;
@@ -108,136 +112,147 @@ type
     function  IsCommandPaletteShortcutStored: Boolean;
     function  IsLayoutSectionStored: Boolean;
   public
-    /// <summary>기본값으로 만든다.</summary>
+    /// <summary>Creates with default values.</summary>
     constructor Create;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>좌·우 사이드바 바깥에 아이콘 줄을 세울 것인가(기본 True). 판이 없는 영역에는 서지 않는다.</summary>
+    /// <summary>Whether to set up icon strips outside the left and right sidebars (default True). Not set up in areas
+/// without panes.</summary>
     property ActivityRail: Boolean read FActivityRail write FActivityRail default True;
     /// <summary>
-    ///   생성자 사슬이 끝나면 <c>BuildFrame</c> 을 스스로 부를 것인가(기본 True). False 면 앱이 부른다
-    ///   (<c>TMainForm</c> 앱을 옮겨 올 때 — 앱의 생성자에 있던 <c>BuildFrame</c> 호출을 그대로 둔다).
+    ///   Whether to call <c>BuildFrame</c> by itself when the constructor chain ends (default True). If False, the app
+    ///   calls it (when moving over a <c>TMainForm</c> app: leave the <c>BuildFrame</c> call in the app's constructor
+    ///   as is).
     /// </summary>
     property AutoBuild: Boolean read FAutoBuild write FAutoBuild default True;
-    /// <summary>명령 팔레트를 둘 것인가(기본 True). False 면 캡션바 검색 상자·팔레트 명령·단축키를 모두 두지 않는다.</summary>
+    /// <summary>Whether to have a command palette (default True). If False, no caption bar search box, palette command or
+/// shortcut at all.</summary>
     property CommandPalette: Boolean read FCommandPalette write FCommandPalette default True;
-    /// <summary>명령 팔레트 단축키(기본 <c>Ctrl+Shift+P</c>). 비우면 단축키 없이 명령만 둔다.</summary>
+    /// <summary>Command palette shortcut (default <c>Ctrl+Shift+P</c>). If empty, only the command without a
+/// shortcut.</summary>
     property CommandPaletteShortcut: string read FCommandPaletteShortcut write FCommandPaletteShortcut
       stored IsCommandPaletteShortcutStored;
-    /// <summary>F10·Alt 가 시스템 메뉴 대신 메뉴바를 열 것인가(기본 True).</summary>
+    /// <summary>Whether F10 and Alt open the menu bar instead of the system menu (default True).</summary>
     property KeyMenuActivatesMenuBar: Boolean read FKeyMenuActivatesMenuBar write FKeyMenuActivatesMenuBar default True;
-    /// <summary>배치 문서를 적을 설정 절(기본 <c>shell</c>).</summary>
+    /// <summary>Settings section for writing the layout document (default <c>shell</c>).</summary>
     property LayoutSection: string read FLayoutSection write FLayoutSection stored IsLayoutSectionStored;
-    /// <summary>메뉴바 자리 — 캡션바 안(기본 <c>mbpCaption</c>) 또는 캡션바 아래 한 줄(<c>mbpBelowCaption</c>).</summary>
+    /// <summary>Menu bar position: inside the caption bar (default <c>mbpCaption</c>) or one line below the caption bar
+/// (<c>mbpBelowCaption</c>).</summary>
     property MenuBarPlacement: TMenuBarPlacement read FMenuBarPlacement write FMenuBarPlacement default mbpCaption;
     /// <summary>
-    ///   배치(창 자리·워크벤치·바 밴드·사이드바 접힘)를 읽고 적을 것인가(기본 True). False 면 읽지도 쓰지도 않는다.
+    ///   Whether to read and write the layout (window position, workbench, bar bands, sidebar collapsing) (default
+    ///   True). If False, neither reads nor writes.
     /// </summary>
-    /// <remarks>주의: <c>BuildFrame</c> 전에 정해야 읽기에도 반영된다.</remarks>
+    /// <remarks>Warning: must be set before <c>BuildFrame</c> to apply to reading too.</remarks>
     property PersistLayout: Boolean read FPersistLayout write FPersistLayout default True;
-    /// <summary>워크스페이스의 탭 줄 맨 왼쪽에 열린 탭을 골라 가는 드롭다운 단추를 둔다(기본 True).</summary>
+    /// <summary>Puts a drop-down button at the far left of the workspace tab strip for picking an open tab to go to
+/// (default True).</summary>
     property TabListButton: Boolean read FTabListButton write FTabListButton default True;
-    /// <summary>워크스페이스의 첫 탭 앞 여백(96DPI 논리 픽셀, 기본 8).</summary>
+    /// <summary>Margin before the first tab of the workspace (96DPI logical pixels, default 8).</summary>
     property TabMarginStart: Integer read FTabMarginStart write FTabMarginStart default 8;
-    /// <summary>사용자가 탭을 옮길 수 있는가(기본 True) — 줄 안에서 차례 바꾸기, 다른 그룹·창으로 끌기, 나누기.</summary>
+    /// <summary>Whether the user can move tabs (default True): reordering within the strip, dragging to another group or
+/// window, splitting.</summary>
     /// <remarks>
-    ///   떼어내기는 <see cref="TearOff"/>, 나누기만 막으려면 <c>WorkspaceMode := wsmTabs</c>. 끄더라도 코드의 <c>MoveScreen</c> 과
-    ///   떼어 낸 창을 메인으로 돌려보내는 것은 된다.
+    ///   Tearing off is <see cref="TearOff"/>, and to block only splitting use <c>WorkspaceMode := wsmTabs</c>. Even
+    ///   when off, <c>MoveScreen</c> in code and returning a torn-off window to the main one still work.
     /// </remarks>
     property TabMove: Boolean read FTabMove write FTabMove default True;
-    /// <summary>탭을 떼어 떠 있는 창으로 만들 수 있는가(기본 True).</summary>
+    /// <summary>Whether a tab can be torn off into a floating window (default True).</summary>
     property TearOff: Boolean read FTearOff write FTearOff default True;
-    /// <summary>워크스페이스 방식(기본 <c>wsmSplit</c>).</summary>
+    /// <summary>Workspace mode (default <c>wsmSplit</c>).</summary>
     property WorkspaceMode: TWorkspaceMode read FWorkspaceMode write FWorkspaceMode default wsmSplit;
   end;
 
-  /// <summary>사이드바 영역 하나를 짓는 빌더.</summary>
+  /// <summary>Builder that builds one sidebar area.</summary>
   IShellSidebarBuilder = interface
     ['{8B7D7C2E-55A1-4F7B-9C27-4F0E2A6B1D31}']
-    /// <summary>이 영역 바깥에 아이콘 줄을 세울 것인가.</summary>
+    /// <summary>Whether to set up an icon strip outside this area.</summary>
     function  Rail(AEnabled: Boolean): IShellSidebarBuilder;
-    /// <summary>판을 더한다. 뷰는 판이 처음 보일 때 만든다.</summary>
-    /// <param name="AId">판 ID(배치 저장·<c>view.panel.&lt;ID&gt;</c> 명령의 열쇠).</param>
-    /// <param name="ACaption">판 제목.</param>
-    /// <param name="AIcon">SVG 아이콘 이름(줄에 보인다).</param>
-    /// <param name="AViewClass">판에 얹을 뷰(프레임·폼·컨트롤).</param>
+    /// <summary>Adds a pane. The view is created when the pane is first shown.</summary>
+    /// <param name="AId">Pane ID (key of layout saving and the <c>view.panel.&lt;ID&gt;</c> command).</param>
+    /// <param name="ACaption">Pane title.</param>
+    /// <param name="AIcon">SVG icon name (shown on the strip).</param>
+    /// <param name="AViewClass">View to put on the pane (frame, form, control).</param>
     function  Page(const AId, ACaption, AIcon: string; AViewClass: TWinControlClass): IShellSidebarBuilder; overload;
-    /// <summary>판을 더한다 — 뷰 팩토리로.</summary>
+    /// <summary>Adds a pane: with a view factory.</summary>
     function  Page(const AId, ACaption, AIcon: string; const AFactory: IViewFactory): IShellSidebarBuilder; overload;
   end;
 
-  /// <summary>상태바 빌더.</summary>
+  /// <summary>Status bar builder.</summary>
   IShellStatusBuilder = interface
     ['{2F7E3D86-0E7B-4D7F-8B52-6C1A9E0B4A77}']
-    /// <summary>세울 표준 패널. 부르지 않으면 다섯 모두를 세운다.</summary>
+    /// <summary>Standard panels to set up. If not called, all five are set up.</summary>
     function  Standard(APanels: TShellStandardPanels): IShellStatusBuilder;
   end;
 
-  /// <summary>명령 빌더.</summary>
+  /// <summary>Command builder.</summary>
   IShellCommandsBuilder = interface
     ['{C3B0B0E5-7C3E-4C9D-A3D8-1C2B7F9E5D10}']
-    /// <summary>명령 팔레트 단축키. 빈 문자열이면 단축키 없음.</summary>
+    /// <summary>Command palette shortcut. No shortcut if an empty string.</summary>
     function  Palette(const AShortcut: string): IShellCommandsBuilder;
   end;
 
-  /// <summary>워크스페이스 빌더.</summary>
+  /// <summary>Workspace builder.</summary>
   IShellWorkspaceBuilder = interface
     ['{5E0C8A43-1B8D-4E2A-9F6C-77D3A2E1B8C4}']
     /// <summary>
-    ///   홈 탭으로 쓸 클래스를 등록한다 — 셸이 워크스페이스 맨 앞에 닫히지 않는 홈 탭을 만든다
-    ///   (<c>TShellWorkspace.RegisterHome</c>). 화면 코드 <c>home</c> 을 열면 그리로 간다.
+    ///   Registers the class to use as the home tab: the shell makes a home tab that does not close at the very front
+    ///   of the workspace (<c>TShellWorkspace.RegisterHome</c>). Opening screen code <c>home</c> goes there.
     /// </summary>
     function  Home(AViewClass: TWinControlClass; const ACaption: string = ''; const AIconName: string = ''): IShellWorkspaceBuilder;
-    /// <summary>화면이 하나도 없을 때 보일 뷰. 홈 탭을 등록했으면 보일 일이 없다.</summary>
+    /// <summary>View shown when there is no screen at all. With a registered home tab it is never seen.</summary>
     function  Welcome(AViewClass: TWinControlClass): IShellWorkspaceBuilder;
-    /// <summary>워크스페이스 방식(<c>ShellOptions.WorkspaceMode</c> 를 덮는다).</summary>
+    /// <summary>Workspace mode (overrides <c>ShellOptions.WorkspaceMode</c>).</summary>
     function  Mode(AMode: TWorkspaceMode): IShellWorkspaceBuilder;
-    /// <summary>탭 옮기기를 켜고 끈다(<c>ShellOptions.TabMove</c> 를 덮는다).</summary>
+    /// <summary>Turns tab moving on and off (overrides <c>ShellOptions.TabMove</c>).</summary>
     function  TabMove(AEnabled: Boolean): IShellWorkspaceBuilder;
-    /// <summary>떼어내기를 켜고 끈다(<c>ShellOptions.TearOff</c> 를 덮는다).</summary>
+    /// <summary>Turns tearing off on and off (overrides <c>ShellOptions.TearOff</c>).</summary>
     function  TearOff(AEnabled: Boolean): IShellWorkspaceBuilder;
   end;
 
   /// <summary>
-  ///   <see cref="TShellForm.ConfigureShellEx"/> 가 받는 빌더 — <c>IShellBuilder</c>(캡션 단추·판)에 사이드바 줄·
-  ///   상태바 표준·명령·워크스페이스를 더한다.
+  ///   Builder received by <see cref="TShellForm.ConfigureShellEx"/>: adds sidebar strips, standard status bar, commands
+  ///   and workspace to <c>IShellBuilder</c> (caption buttons and panes).
   /// </summary>
   IShellBuilder2 = interface(IShellBuilder)
     ['{1A4F9B62-3D0E-4C17-B8A5-9E6D2C7F0B83}']
-    /// <summary>사이드바 영역.</summary>
+    /// <summary>Sidebar area.</summary>
     function  Sidebar(AArea: TWorkbenchArea): IShellSidebarBuilder;
-    /// <summary>상태바.</summary>
+    /// <summary>Status bar.</summary>
     function  Status: IShellStatusBuilder;
-    /// <summary>명령.</summary>
+    /// <summary>Commands.</summary>
     function  Commands: IShellCommandsBuilder;
-    /// <summary>워크스페이스.</summary>
+    /// <summary>Workspace.</summary>
     function  Workspace: IShellWorkspaceBuilder;
   end;
 
   TShellForm = class;
 
   /// <summary>
-  ///   셸 폼에 놓인 컴포넌트가 셸의 수명에 끼는 계약 — 짓기가 끝난 뒤와 거두기 전에 불린다.
+  ///   Contract by which a component placed on the shell form joins the shell's lifetime: called after building ends
+  ///   and before withdrawal.
   /// </summary>
   /// <remarks>
-  ///   <para>폼이 소유한 컴포넌트(<c>.dfm</c> 에 놓인 것)만 부른다. 짓기 뒤에 코드로 만든 컴포넌트는 스스로 잇는다.</para>
-  ///   <para>주의: <c>ShellClosing</c> 은 워크스페이스가 화면을 닫기 <b>전</b>, 셸 서비스가 아직 살아 있을 때다 — 서비스
-  ///   표에 넣은 것을 여기서 뺀다.</para>
+  ///   <para>Only components owned by the form (placed in the <c>.dfm</c>) are called. Components made by code after
+  ///   building connect themselves.</para>
+  ///   <para>Warning: <c>ShellClosing</c> is <b>before</b> the workspace closes screens, while shell services are still
+  ///   alive: remove here what was put into the service table.</para>
   /// </remarks>
   IShellFormPart = interface
     ['{7C1E5B92-4A3D-4F08-9B6E-2D8C0F1A7E54}']
-    /// <summary>셸을 다 지었다 — 서비스가 등록된 뒤.</summary>
+    /// <summary>The shell is built: after the services are registered.</summary>
     procedure ShellBuilt(AForm: TShellForm);
-    /// <summary>셸을 거두기 직전.</summary>
+    /// <summary>Right before the shell is withdrawn.</summary>
     procedure ShellClosing(AForm: TShellForm);
     /// <summary>
-    ///   첫 표시 때 저장한 워크스페이스를 되살리지 말고 기다릴 것인가 — 로그인 뒤에 열어야 권한이 맞는 셸이 True 를 돌려주고,
-    ///   때가 되면 <see cref="TShellForm.RestoreWorkspaces"/> 를 부른다.
+    ///   Whether to wait instead of restoring the saved workspace at first show: a shell that must open after login for
+    ///   permissions to be right returns True, and calls <see cref="TShellForm.RestoreWorkspaces"/> when the time comes.
     /// </summary>
     function  ShellDefersRestore: Boolean;
   end;
 
-  /// <summary>표준 앱 셸 폼. 앱의 메인 폼이 상속한다(클래스 설명은 유닛 머리).</summary>
+  /// <summary>Standard app shell form. The app's main form inherits it (the class description is at the top of the
+/// unit).</summary>
   TShellForm = class(TMainForm)
   private type
     TPendingPage = record
@@ -251,7 +266,7 @@ type
     FCommandsLink: TCommandList;
     FContext: TShellHostContext;
     FCurrentPart: TShellPart;
-    /// 마지막 F6 뒤에 포커스가 있던 컨트롤(비교만 한다).
+    /// Control that had focus after the last F6 (only compared).
     FCycleFocus: Pointer;
     FLayout: TShellLayout;
     FMenuBarLink: TMenuBar;
@@ -299,7 +314,8 @@ type
     procedure PanelsChanged;
     procedure RailCollapsedChanged(ASender: TObject);
     procedure RefreshRails;
-    /// <summary>링크가 비어 있으면 폼에 놓인 부품을 찾아 잇는다 — 폼 디자이너는 셸 폼의 링크를 모른다.</summary>
+    /// <summary>If a link is empty, finds the part placed on the form and connects it: the form designer does not know the
+/// shell form's links.</summary>
     procedure LinkPlacedParts;
     procedure SetCommandsLink(AValue: TCommandList);
     procedure SetMenuBarLink(AValue: TMenuBar);
@@ -319,107 +335,118 @@ type
     procedure ShutdownShell;
     procedure WorkbenchLayoutChanged(ASender: TObject);
   protected
-    /// <summary>링크가 있으면 그 메뉴바를 캡션바로 옮겨 쓰고, 없으면 조상처럼 만든다.</summary>
+    /// <summary>If there is a link, moves that menu bar into the caption bar to use it; otherwise makes it as the ancestor
+/// does.</summary>
     function  CreateMenuBar: TMenuBar; override;
     /// <summary>
-    ///   링크가 있으면 그 밴드 그릇을 캡션바 아래에 붙이고 첫 밴드의 툴바를 주 툴바로 돌려준다. 없으면 그릇과 밴드
-    ///   하나(<c>main</c>)를 만든다.
+    ///   If there is a link, attaches that band container below the caption bar and returns the toolbar of the first
+    ///   band as the main toolbar. Otherwise makes a container and one band (<c>main</c>).
     /// </summary>
     function  CreateToolBars: TToolBar; override;
-    /// <summary>링크가 있으면 그 워크벤치를 본문에 채워 쓰고, 없으면 조상처럼 만든다.</summary>
+    /// <summary>If there is a link, uses that workbench filling the body; otherwise makes it as the ancestor does.</summary>
     function  CreateWorkbench: TWorkbench; override;
-    /// <summary>링크가 있으면 그 상태바를 쓰고, 없으면 조상처럼 만든다.</summary>
+    /// <summary>If there is a link, uses that status bar; otherwise makes it as the ancestor does.</summary>
     function  CreateStatusBar: TStatusBar; override;
-    /// <summary>셸은 늘 워크벤치를 세운다.</summary>
+    /// <summary>The shell always sets up a workbench.</summary>
     function  UsesWorkbench: Boolean; override;
-    /// <summary>조상의 빌더를 <see cref="IShellBuilder2"/> 로 감싸 <see cref="ConfigureShellEx"/> 를 부른다.</summary>
+    /// <summary>Wraps the ancestor's builder as <see cref="IShellBuilder2"/> and calls
+/// <see cref="ConfigureShellEx"/>.</summary>
     procedure ConfigureShell(const AShell: IShellBuilder); override;
     /// <summary>
-    ///   셸을 코드로 조립하는 자리 — 기본은 빈 구현. <c>BuildFrame</c> 맨 앞(부분을 만들기 전)에 불린다.
+    ///   Place to assemble the shell by code: the default implementation is empty. Called at the very start of
+    ///   <c>BuildFrame</c> (before the parts are made).
     /// </summary>
-    /// <param name="AShell">빌더. 이 호출 안에서만 유효하다.</param>
+    /// <param name="AShell">Builder. Valid only inside this call.</param>
     procedure ConfigureShellEx(const AShell: IShellBuilder2); virtual;
-    /// <summary>닫힐 때 배치를 적는다(<see cref="TShellOptions.PersistLayout"/>).</summary>
+    /// <summary>Writes the layout when closing (<see cref="TShellOptions.PersistLayout"/>).</summary>
     procedure DoClose(var Action: TCloseAction); override;
-    /// <summary>처음 보일 때 저장한 워크스페이스(떠 있는 창·화면)를 다시 연다 — 창이 뜬 뒤에.</summary>
+    /// <summary>Reopens the saved workspace (floating windows and screens) when first shown: after the window is
+/// up.</summary>
     procedure DoShow; override;
-    /// <summary>처리한 메시지를 워크스페이스에도 알린다(활성화·최소화).</summary>
+    /// <summary>Also tells the workspace of handled messages (activation, minimizing).</summary>
     procedure WndProc(var AMessage: TMessage); override;
-    /// <summary>옵션을 만든다 — <c>Create</c>·<c>CreateNew</c> 두 길이 모두 지난다.</summary>
+    /// <summary>Creates the options: both the <c>Create</c> and <c>CreateNew</c> paths go through it.</summary>
     procedure InitializeNewForm; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
-    /// <summary>밴드 그릇의 여백도 콘텐츠 패널과 같게 둔다.</summary>
+    /// <summary>Sets the margins of the band container the same as the content panel.</summary>
     procedure UpdateFrameMargins; override;
   public
-    /// <summary>셸 서비스를 거두고(기여 되돌림 → 등록 해제) 해제한다.</summary>
+    /// <summary>Withdraws the shell services (undo contributions → unregister) and frees.</summary>
     destructor Destroy; override;
-    /// <summary><see cref="TShellOptions.AutoBuild"/> 면 <c>BuildFrame</c> 을 부른다. 디자인 중에는 짓지 않는다.</summary>
+    /// <summary>Calls <c>BuildFrame</c> if <see cref="TShellOptions.AutoBuild"/>. Does not build at design time.</summary>
     procedure AfterConstruction; override;
-    /// <summary>앱을 닫아도 되는지 묻는다 — 폼의 물음 뒤에 모든 호스트(떠 있는 창 포함)의 화면에 묻는다.</summary>
+    /// <summary>Asks whether the app may close: after the form's question, asks the screens of all hosts (including
+/// floating windows).</summary>
     function  CloseQuery: Boolean; override;
     /// <summary>
-    ///   셸을 짓는다 — 조상의 메뉴·툴바·상태바·워크벤치 뒤에 줄·워크스페이스 자리·표준 상태 패널·표준 명령·서비스·
-    ///   배치를 잇고, 끝에 셸 서비스를 등록한다. 두 번째부터는 아무 일도 하지 않는다.
+    ///   Builds the shell: after the ancestor's menu, toolbar, status bar and workbench, connects strips, workspace
+    ///   place, standard status panels, standard commands, services and layout, and registers the shell services at the
+    ///   end. From the second call on, does nothing.
     /// </summary>
     procedure BuildFrame; override;
 
     /// <summary>
-    ///   F6/Shift+F6 — 다음(앞) 부분으로 포커스를 옮긴다. 보이지 않는 부분은 건너뛴다.
+    ///   F6/Shift+F6: moves focus to the next (previous) part. Invisible parts are skipped.
     /// </summary>
-    /// <param name="AForward">True 면 다음, False 면 앞.</param>
+    /// <param name="AForward">If True, next; if False, previous.</param>
     procedure CyclePart(AForward: Boolean);
-    /// <summary>그 부분에 포커스를 준다. 줄 수 없으면 False(차례는 그래도 그 부분으로 옮긴다).</summary>
+    /// <summary>Gives focus to that part. False if it cannot be given (the turn still moves to that part).</summary>
     function  FocusPart(APart: TShellPart): Boolean;
     /// <summary>
-    ///   그 부분의 다음(앞) 부분 — 지금 쓸 수 있는 것만 센다. 쓸 수 있는 부분이 없으면 <paramref name="AFrom"/>.
+    ///   The next (previous) part of that part: only those usable now are counted. <paramref name="AFrom"/> if there is
+    ///   no usable part.
     /// </summary>
     function  NextPart(AFrom: TShellPart; AForward: Boolean): TShellPart;
-    /// <summary>그 부분이 지금 보이고 내용이 있는가.</summary>
+    /// <summary>Whether that part is visible now and has contents.</summary>
     function  PartAvailable(APart: TShellPart): Boolean;
-    /// <summary>영역을 펴거나 접는다(<c>view.sidebar.*</c> 명령과 같다).</summary>
+    /// <summary>Expands or collapses an area (same as the <c>view.sidebar.*</c> commands).</summary>
     procedure ToggleArea(AArea: TWorkbenchArea);
-    /// <summary>영역이 펼쳐져 보이는가(접히지 않았고 모두 숨기기 중이 아님).</summary>
+    /// <summary>Whether the area is expanded and visible (not collapsed and not in hide-all).</summary>
     function  AreaExpanded(AArea: TWorkbenchArea): Boolean;
 
     /// <summary>
-    ///   저장한 워크스페이스(떠 있는 창·화면)를 되살린다. 첫 표시 뒤에 스스로 부르고, 부분이 미뤘으면
-    ///   (<see cref="IShellFormPart.ShellDefersRestore"/>) 그 부분이 부른다. 열지 못한 화면은 한 번에 알린다.
+    ///   Restores the saved workspace (floating windows and screens). Called by itself after the first show, and if a
+    ///   part deferred it (<see cref="IShellFormPart.ShellDefersRestore"/>), that part calls it. Screens that could not
+    ///   be opened are announced at once.
     /// </summary>
     procedure RestoreWorkspaces;
-    /// <summary>셸을 지었는가.</summary>
+    /// <summary>Whether the shell is built.</summary>
     property Built: Boolean read FBuilt;
     /// <summary>
-    ///   서비스 구현이 함께 보는 문맥(부분·기여 목록). 확장 관리자가 <c>Contributions.RevokeOwner</c> 로 확장 하나의 기여를
-    ///   걷는다. <c>BuildFrame</c> 전에는 nil.
+    ///   Context shared by the service implementations (parts, contribution list). The add-on manager removes one
+    ///   add-on's contributions with <c>Contributions.RevokeOwner</c>. nil before <c>BuildFrame</c>.
     /// </summary>
     property Context: TShellHostContext read FContext;
-    /// <summary>F6 이 마지막으로 간 부분.</summary>
+    /// <summary>Part F6 went to last.</summary>
     property CurrentPart: TShellPart read FCurrentPart;
-    /// <summary>배치 문서. <c>BuildFrame</c> 전에는 nil.</summary>
+    /// <summary>Layout document. nil before <c>BuildFrame</c>.</summary>
     property Layout: TShellLayout read FLayout;
-    /// <summary>영역의 아이콘 줄. 없으면 nil.</summary>
+    /// <summary>Icon strip of an area. nil if none.</summary>
     property Rails[AArea: TWorkbenchArea]: TShellRail read GetRail;
-    /// <summary>셸 서비스 뿌리. <c>BuildFrame</c> 전·거둔 뒤에는 nil.</summary>
+    /// <summary>Shell service root. nil before <c>BuildFrame</c> and after withdrawal.</summary>
     property Services: IShellServices read GetServices;
-    /// <summary>서비스 묶음(구현). <c>BuildFrame</c> 전·거둔 뒤에는 nil.</summary>
+    /// <summary>Service set (implementation). nil before <c>BuildFrame</c> and after withdrawal.</summary>
     property ServiceHost: TShellServiceHost read FServices;
-    /// <summary>워크스페이스 자리 — 워크벤치 문서 영역을 채운다(<see cref="Workspace"/> 와 같은 컨트롤).</summary>
+    /// <summary>Workspace place: fills the workbench document area (the same control as
+/// <see cref="Workspace"/>).</summary>
     property WorkspaceHost: TPanel read GetWorkspaceHost;
   published
-    /// <summary>명령 목록. 명령은 이 폼의 명령 범위에 들어간다.</summary>
-    /// <remarks>주의: 폼의 명령 관리자(<c>TCustomForm.Commands</c>)를 가린다 — 관리자는 <c>CommandScope</c> 로 얻는다.</remarks>
+    /// <summary>Command list. The commands go into this form's command scope.</summary>
+    /// <remarks>Warning: hides the form's command manager (<c>TCustomForm.Commands</c>): get the manager with
+    /// <c>CommandScope</c>.</remarks>
     property Commands: TCommandList read FCommandsLink write SetCommandsLink;
-    /// <summary>메뉴바. 캡션바로 옮겨 붙인다. 비면 코드로 만든다.</summary>
+    /// <summary>Menu bar. Moved and attached to the caption bar. If empty, made by code.</summary>
     property MenuBar: TMenuBar read GetMenuBar write SetMenuBarLink stored IsMenuBarStored;
-    /// <summary>셸 옵션.</summary>
+    /// <summary>Shell options.</summary>
     property ShellOptions: TShellOptions read FShellOptions write SetShellOptions;
-    /// <summary>상태바. 비면 코드로 만든다.</summary>
+    /// <summary>Status bar. If empty, made by code.</summary>
     property StatusBar: TStatusBar read GetStatusBar write SetStatusBarLink stored IsStatusBarStored;
-    /// <summary>툴바 밴드 그릇. 비면 코드로 만든다(밴드 <c>main</c> 하나).</summary>
+    /// <summary>Toolbar band container. If empty, made by code (one band <c>main</c>).</summary>
     property ToolBars: TBarContainer read FToolBarsLink write SetToolBarsLink stored IsToolBarsStored;
-    /// <summary>워크벤치(좌·우·아래 판). 비면 코드로 만든다.</summary>
+    /// <summary>Workbench (left, right and bottom panes). If empty, made by code.</summary>
     property Workbench: TWorkbench read GetWorkbench write SetWorkbenchLink stored IsWorkbenchStored;
-    /// <summary>워크스페이스(탭·분할·떠 있는 창). 비면 코드로 만든다. 워크벤치 문서 영역을 채운다.</summary>
+    /// <summary>Workspace (tabs, splits, floating windows). If empty, made by code. Fills the workbench document
+/// area.</summary>
     property Workspace: TShellWorkspace read FWorkspaceLink write SetWorkspaceLink stored IsWorkspaceStored;
   end;
 

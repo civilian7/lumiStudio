@@ -1,16 +1,15 @@
 ﻿unit System.Script.QuickJS.Engine;
 
 /// <summary>
-///   QuickJS 런타임+컨텍스트를 한 덩어리로 소유하는 고수준 엔진
+///   High-level engine that owns a QuickJS runtime and context as one unit
 /// </summary>
 /// <remarks>
-///   <c>TQuickJSRuntime</c>/<c>TQuickJSContext</c> 를 짝으로 만들고, 어떤 기능을
-///   설치할지(<c>TQuickJSFeature</c>)·어디를 모듈 기준 폴더로 볼지·console 출력을
-///   어디로 보낼지를 한 자리에서 정합니다. 해제 순서(정리 → 컨텍스트 → 런타임)도
-///   소멸자가 보장합니다.
+///   Creates <c>TQuickJSRuntime</c>/<c>TQuickJSContext</c> as a pair and decides in one place which features to install
+///   (<c>TQuickJSFeature</c>), which folder modules are based on and where console output goes. The destructor also
+///   guarantees the release order (cleanup → context → runtime).
 ///
-///   주의: <c>TQuickJSContext.InstallStandardRuntime</c> 는 그대로 살아 있습니다.
-///   이 유닛은 그것을 대체하지 않고, 기능을 고르고 싶을 때 쓰는 다른 길입니다.
+///   Warning: <c>TQuickJSContext.InstallStandardRuntime</c> is still there. This unit does not replace it; it is another
+///   way for when you want to pick features.
 /// </remarks>
 
 interface
@@ -32,7 +31,7 @@ resourcestring
 
 type
   /// <summary>
-  ///   컨텍스트에 설치할 런타임 기능 하나.
+  ///   One runtime feature to install into a context.
   /// </summary>
   TQuickJSFeature = (
     /// <summary>TextEncoder · TextDecoder · crypto · structuredClone</summary>
@@ -43,7 +42,7 @@ type
     jfFetch,
     /// <summary>console.*</summary>
     jfConsole,
-    /// <summary>require() 와 ES 모듈 로더</summary>
+    /// <summary>require() and the ES module loader</summary>
     jfModules,
     /// <summary>path · os</summary>
     jfNodeCompat,
@@ -54,68 +53,65 @@ type
     /// <summary>child_process</summary>
     jfChildProcess,
     /// <summary>
-    ///   Intl — <c>Intl.NumberFormat</c> · <c>Intl.Collator</c> ·
-    ///   <c>Intl.getCanonicalLocales</c> 와 <c>Number.prototype.toLocaleString</c> ·
-    ///   <c>String.prototype.localeCompare</c>.
+    ///   Intl: <c>Intl.NumberFormat</c>, <c>Intl.Collator</c>, <c>Intl.getCanonicalLocales</c> and
+    ///   <c>Number.prototype.toLocaleString</c>, <c>String.prototype.localeCompare</c>.
     /// </summary>
     jfIntl
   );
 
   /// <summary>
-  ///   설치할 기능들의 집합.
+  ///   Set of features to install.
   /// </summary>
   TQuickJSFeatures = set of TQuickJSFeature;
 
   /// <summary>
-  ///   console 출력을 호스트로 넘기는 이벤트.
+  ///   Event passing console output to the host.
   /// </summary>
-  /// <param name="ASender">출력을 낸 엔진</param>
-  /// <param name="ALevel">'log' · 'warn' · 'error' · 'info' · 'debug'</param>
-  /// <param name="AText">출력 문자열(줄바꿈 없음)</param>
+  /// <param name="ASender">Engine that produced the output</param>
+  /// <param name="ALevel">'log', 'warn', 'error', 'info', 'debug'</param>
+  /// <param name="AText">Output string (no line break)</param>
   TQuickJSConsoleEvent = procedure(ASender: TObject; const ALevel, AText: string) of object;
 
   /// <summary>
-  ///   <c>TQuickJSEngine</c> 생성 옵션.
+  ///   Creation options of <c>TQuickJSEngine</c>.
   /// </summary>
   /// <remarks>
-  ///   <c>Web</c>/<c>Full</c> 프리셋으로 시작해 필요한 항목만 고쳐 쓰는 것이 보통입니다.
+  ///   The usual way is to start from the <c>Web</c>/<c>Full</c> preset and change only what is needed.
   /// </remarks>
   TQuickJSOptions = record
-    /// <summary>설치할 기능 집합</summary>
+    /// <summary>Set of features to install</summary>
     Features: TQuickJSFeatures;
-    /// <summary>모듈·require 해석의 기준 폴더. 비우면 프로세스 기본값(QJS_SetScriptDir).</summary>
+    /// <summary>Base folder for resolving modules and require. If empty, the process default (QJS_SetScriptDir).</summary>
     ScriptDir: string;
-    /// <summary>런타임 메모리 상한(바이트). 0이면 QuickJS 기본값.</summary>
+    /// <summary>Runtime memory limit (bytes). 0 means the QuickJS default.</summary>
     MemoryLimit: NativeUInt;
-    /// <summary>최대 스택 크기(바이트). 0이면 QuickJS 기본값.</summary>
+    /// <summary>Maximum stack size (bytes). 0 means the QuickJS default.</summary>
     MaxStackSize: NativeUInt;
-    /// <summary>스크립트 한 번의 실행 제한 시간(ms). 0이면 무제한.</summary>
+    /// <summary>Execution time limit of one script run (ms). 0 means unlimited.</summary>
     ExecutionTimeoutMs: Cardinal;
 
     /// <summary>
-    ///   브라우저에 가까운 프리셋 — 파일 시스템·프로세스·외부 명령 실행을 주지 않습니다.
+    ///   Browser-like preset: gives no file system, process or external command execution.
     /// </summary>
-    /// <returns><c>fs</c> · <c>child_process</c> · <c>process</c> 가 빠진 옵션</returns>
+    /// <returns>Options without <c>fs</c>, <c>child_process</c> and <c>process</c></returns>
     /// <remarks>
-    ///   주의: 믿을 수 없는 스크립트를 돌릴 때의 출발점입니다. 다만 <c>jfModules</c> 는
-    ///   들어 있어 <c>import</c>/<c>require</c> 로 디스크의 파일을 읽을 수 있습니다 —
-    ///   완전한 격리가 필요하면 그것까지 빼십시오.
+    ///   Warning: a starting point for running untrusted scripts. But <c>jfModules</c> is included, so files on disk can
+    ///   be read with <c>import</c>/<c>require</c>: remove it too if you need complete isolation.
     /// </remarks>
     class function Web: TQuickJSOptions; static;
 
     /// <summary>
-    ///   모든 기능을 켠 프리셋. <c>QJS_InstallRuntime</c> 과 같은 범위입니다.
+    ///   Preset with all features on. The same range as <c>QJS_InstallRuntime</c>.
     /// </summary>
     class function Full: TQuickJSOptions; static;
   end;
 
   /// <summary>
-  ///   런타임과 컨텍스트를 함께 소유하는 QuickJS 엔진.
+  ///   QuickJS engine owning both runtime and context.
   /// </summary>
   /// <remarks>
-  ///   주의: 해제 순서가 중요합니다 — 소멸자가 <c>QJS_Cleanup</c> → <c>JS_FreeContext</c> →
-  ///   <c>JS_FreeRuntime</c> 순으로 보장합니다. 순서가 어긋나면 남아 있는 타이머가
-  ///   이미 해제된 JSValue 를 건드립니다.
+  ///   Warning: release order matters: the destructor guarantees <c>QJS_Cleanup</c> → <c>JS_FreeContext</c> →
+  ///   <c>JS_FreeRuntime</c>. Out of order, remaining timers touch already freed JSValues.
   /// </remarks>
   TQuickJSEngine = class
   private
@@ -128,95 +124,95 @@ type
     function  GetHandle: PJSContext;
   protected
     /// <summary>
-    ///   console 출력을 이벤트로 흘립니다. 파생 클래스가 재정의할 수 있습니다.
+    ///   Sends console output out as an event. Derived classes may override.
     /// </summary>
     procedure DoConsole(const ALevel, AText: string); virtual;
   public
     /// <summary>
-    ///   런타임과 컨텍스트를 만들고 옵션이 고른 기능을 설치합니다.
+    ///   Creates the runtime and context and installs the features chosen by the options.
     /// </summary>
-    /// <param name="AOptions">기능 집합·기준 폴더·메모리/스택/시간 상한</param>
-    /// <exception cref="EQuickJSException">런타임·컨텍스트 생성 또는 기능 설치에 실패한 경우</exception>
+    /// <param name="AOptions">Feature set, base folder, memory/stack/time limits</param>
+    /// <exception cref="EQuickJSException">Creating the runtime or context or installing features failed</exception>
     constructor Create(const AOptions: TQuickJSOptions);
     destructor Destroy; override;
 
     /// <summary>
-    ///   진행 중인 <c>RunEventLoop</c> 를 멈추라고 표시합니다. 다른 스레드에서 불러도 됩니다.
+    ///   Marks a running <c>RunEventLoop</c> to stop. May be called from another thread.
     /// </summary>
     procedure Cancel;
 
     /// <summary>
-    ///   전역 스크립트로 평가합니다.
+    ///   Evaluates as a global script.
     /// </summary>
-    /// <param name="AScript">실행할 JS 코드</param>
-    /// <param name="AFileName">오류 메시지에 쓰일 이름</param>
-    /// <returns>평가 결과</returns>
-    /// <exception cref="EQuickJSException">스크립트가 예외를 던진 경우</exception>
+    /// <param name="AScript">JS code to run</param>
+    /// <param name="AFileName">Name used in error messages</param>
+    /// <returns>Evaluation result</returns>
+    /// <exception cref="EQuickJSException">The script threw an exception</exception>
     function  Eval(const AScript: string; const AFileName: string = '<eval>'): TQuickJSValue;
 
     /// <summary>
-    ///   파일을 읽어 평가합니다. 모듈 구문이 있으면 모듈로, 없으면 전역 스크립트로 돕니다.
+    ///   Reads a file and evaluates it: as a module if it has module syntax, otherwise as a global script.
     /// </summary>
-    /// <param name="AFileName">스크립트 파일 경로</param>
-    /// <returns>평가 결과</returns>
-    /// <exception cref="EQuickJSException">파일이 없거나 스크립트가 예외를 던진 경우</exception>
+    /// <param name="AFileName">Script file path</param>
+    /// <returns>Evaluation result</returns>
+    /// <exception cref="EQuickJSException">The file does not exist or the script threw an exception</exception>
     /// <remarks>
-    ///   주의: 모듈 해석의 기준 폴더가 <b>그 파일이 있는 폴더</b>로 바뀝니다 — 상대 <c>import</c>
-    ///   와 <c>import.meta.dirname</c> 이 그래야 맞습니다.
+    ///   Warning: the base folder for module resolution changes to the folder of that file: relative
+    ///   <c>import</c> and <c>import.meta.dirname</c> are right only then.
     /// </remarks>
     function  EvalFile(const AFileName: string): TQuickJSValue;
 
     /// <summary>
-    ///   ES 모듈로 평가합니다(<c>import.meta.main</c> 은 True).
+    ///   Evaluates as an ES module (<c>import.meta.main</c> is True).
     /// </summary>
-    /// <param name="AScript">실행할 JS 모듈 코드</param>
-    /// <param name="AFileName">모듈 이름. 전체 경로를 주면 그 폴더가 상대 import 의 기준이 됩니다.</param>
-    /// <returns>모듈 평가 결과(Promise)</returns>
-    /// <exception cref="EQuickJSException">컴파일에 실패한 경우</exception>
+    /// <param name="AScript">JS module code to run</param>
+    /// <param name="AFileName">Module name. Given a full path, that folder becomes the base of relative imports.</param>
+    /// <returns>Module evaluation result (Promise)</returns>
+    /// <exception cref="EQuickJSException">Compilation failed</exception>
     function  EvalModule(const AScript: string; const AFileName: string = '<module>'): TQuickJSValue;
 
     /// <summary>
-    ///   완료된 fetch 와 기한이 지난 타이머를 한 번 처리합니다(비차단).
+    ///   Processes completed fetches and expired timers once (non-blocking).
     /// </summary>
-    /// <returns>남아 있는 타이머 + 진행 중 fetch 수</returns>
+    /// <returns>Number of remaining timers plus fetches in progress</returns>
     function  PollEvents: Integer;
 
     /// <summary>
-    ///   마이크로태스크·타이머·fetch 를 더 할 일이 없을 때까지 돌립니다.
+    ///   Runs microtasks, timers and fetches until there is nothing more to do.
     /// </summary>
-    /// <param name="ATimeoutMs">제한 시간(ms). 음수면 무제한.</param>
-    /// <param name="AProcessMessages">True 면 대기 중에 윈도 메시지를 펌프합니다(UI 가 멈추지 않습니다).</param>
-    /// <returns><c>QJS_LOOP_IDLE</c> · <c>QJS_LOOP_TIMEOUT</c> · <c>QJS_LOOP_CANCELLED</c></returns>
+    /// <param name="ATimeoutMs">Time limit (ms). Negative means unlimited.</param>
+    /// <param name="AProcessMessages">If True, pumps window messages while waiting (the UI does not freeze).</param>
+    /// <returns><c>QJS_LOOP_IDLE</c>, <c>QJS_LOOP_TIMEOUT</c>, <c>QJS_LOOP_CANCELLED</c></returns>
     /// <remarks>
-    ///   주의: <c>AProcessMessages := True</c> 는 재진입을 부릅니다 — 펌프가 도는 동안
-    ///   사용자가 같은 버튼을 다시 누를 수 있습니다. 진입점을 막아 두십시오.
+    ///   Warning: <c>AProcessMessages := True</c> invites re-entrancy: while the pump runs the user can press the same
+    ///   button again. Guard the entry point.
     /// </remarks>
     function  RunEventLoop(ATimeoutMs: Integer = -1; AProcessMessages: Boolean = False): Integer;
 
     /// <summary>
-    ///   이 컨텍스트의 모듈·require 기준 폴더를 바꿉니다.
+    ///   Changes the base folder for modules and require of this context.
     /// </summary>
-    /// <param name="ADir">기준 폴더. 빈 문자열이면 프로세스 기본값으로 되돌립니다.</param>
+    /// <param name="ADir">Base folder. An empty string returns to the process default.</param>
     procedure SetScriptDir(const ADir: string);
 
-    /// <summary>엔진이 소유한 컨텍스트.</summary>
+    /// <summary>Context owned by the engine.</summary>
     property Context: IQuickJSContext read FContext;
 
-    /// <summary>컨텍스트의 원시 핸들.</summary>
+    /// <summary>Raw handle of the context.</summary>
     property Handle: PJSContext read GetHandle;
 
-    /// <summary>생성에 쓰인 옵션(읽기 전용 사본).</summary>
+    /// <summary>Options used at creation (read-only copy).</summary>
     property Options: TQuickJSOptions read FOptions;
 
-    /// <summary>엔진이 소유한 런타임.</summary>
+    /// <summary>Runtime owned by the engine.</summary>
     property Runtime: IQuickJSRuntime read FRuntime;
 
-    /// <summary>console 출력이 도착할 때 발생합니다.</summary>
+    /// <summary>Raised when console output arrives.</summary>
     property OnConsole: TQuickJSConsoleEvent read FOnConsole write FOnConsole;
   end;
 
 /// <summary>
-///   기능 집합을 DLL 의 <c>QJS_FEATURE_*</c> 비트마스크로 바꿉니다.
+///   Turns the feature set into the DLL <c>QJS_FEATURE_*</c> bit mask.
 /// </summary>
 function QuickJSFeatureMask(const AFeatures: TQuickJSFeatures): UInt32;
 

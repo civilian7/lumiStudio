@@ -1,12 +1,12 @@
-﻿{ 문서 훑기 — <b>목차</b>와 <b>문서 정보</b>가 함께 쓰는 한 벌.
+﻿{ Document scanning: the one copy shared by the table of contents and document information.
 
-  주의: <b>두 기능이 같은 유닛에 있는 이유</b>: 둘 다 원문을 <b>줄 단위로</b> 훑으면서 같은
-  것 하나를 조심해야 한다 — <b>울타리 코드 블록</b>(``` 또는 ~~~). 그 안의 <c>#</c> 는
-  제목이 아니고 그 안의 글자는 본문이 아니다. 훑는 코드가 둘이면 한쪽만 고치는 날이 온다.
+  Warning: why the two features are in the same unit: both scan the source line by line and have to be
+  careful about one thing: fenced code blocks (``` or ~~~). A <c>#</c> inside is not a heading and the
+  characters inside are not body. With two scanning codes, some day only one gets fixed.
 
-  주의: <b>화면이 아니라 원문을 읽는다.</b> 편집기(페이지)에 물으면 더 정확하겠지만 비동기라
-  「메뉴를 눌렀는데 잠시 뒤에 창이 뜨는」 모양이 되고, 목차는 <b>글자를 치는 동안</b>에도
-  따라가야 해서 왕복이 잦다. 원문은 호스트가 이미 들고 있다. }
+  Warning: it reads the source, not the screen. Asking the editor (page) would be more accurate, but it is
+  asynchronous, giving "you click the menu and the window appears a moment later", and the table of contents must
+  follow while typing, with frequent round trips. The host already has the source. }
 unit Vcl.TextEditor.MarkdownScan;
 
 interface
@@ -17,174 +17,184 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>제목이 아닌 덩이(코드 블록·표·앞맺음)의 접기 수준.</summary>
-  /// <remarks>주의: 제목의 최대 단계(6)보다 크게 둔다 — 「제목 6까지 접기」에도 함께 접히도록.
-  ///   덩이는 본문의 일부이지 <b>구역의 경계</b>가 아니므로 언제나 가장 안쪽이다.</remarks>
+  /// <summary>Fold level of blocks that are not headings (code block, table, front matter).</summary>
+  /// <remarks>Warning: set larger than the maximum heading level (6), so that "fold down to heading 6" folds them too.
+  ///   A block is part of the body, not a section boundary, so it is always innermost.</remarks>
   MD_FOLD_LEVEL_BLOCK = 7;
 
 type
-  /// <summary>목차 한 줄 — 원문에서 찾은 제목 하나.</summary>
+  /// <summary>One line of the table of contents: one heading found in the source.</summary>
   TMdHeading = record
-    /// <summary>제목 단계(1~6).</summary>
+    /// <summary>Heading level (1~6).</summary>
     Level: Integer;
-    /// <summary>제목 글자(<c>#</c> 와 앞뒤 공백을 걷어낸 것).</summary>
+    /// <summary>Heading text (<c>#</c> and leading and trailing spaces removed).</summary>
     Title: string;
-    /// <summary>원문에서 이 제목이 있는 줄(0부터).</summary>
+    /// <summary>Line of this heading in the source (from 0).</summary>
     Line: Integer;
   end;
 
   TMdHeadings = TArray<TMdHeading>;
 
-  /// <summary>접을 수 있는 구간 하나.</summary>
-  /// <remarks>주의: 줄 번호는 <b>0부터</b>다 — 편집기의 <c>AddD2DFoldRange</c> 가 그 셈을 쓴다.
-  ///   <para>주의: <c>ToLine</c> 은 <b>포함</b>이다. 접으면 <c>FromLine</c> 만 남고 그 아래가 숨는다.</para></remarks>
+  /// <summary>One foldable section.</summary>
+  /// <remarks>Warning: line numbers are from 0: the editor's <c>AddD2DFoldRange</c> counts that way.
+  ///   <para>Warning: <c>ToLine</c> is inclusive. Folding leaves only <c>FromLine</c> and hides what is
+  ///   below.</para></remarks>
   TMdFoldRange = record
-    /// <summary>구간의 첫 줄(접어도 이 줄은 보인다).</summary>
+    /// <summary>First line of the section (visible even when folded).</summary>
     FromLine: Integer;
-    /// <summary>구간의 마지막 줄(포함).</summary>
+    /// <summary>Last line of the section (inclusive).</summary>
     ToLine: Integer;
-    /// <summary>제목이면 단계(1~6), 그 밖의 덩이는 <see cref="MD_FOLD_LEVEL_BLOCK"/>.</summary>
+    /// <summary>The level (1~6) for a heading; other blocks are <see cref="MD_FOLD_LEVEL_BLOCK"/>.</summary>
     Level: Integer;
   end;
 
   TMdFoldRanges = TArray<TMdFoldRange>;
 
-  /// <summary>[SC] 울타리 코드 블록 안에서 그 줄이 맡은 자리.</summary>
+  /// <summary>[SC] The role of a line within a fenced code block.</summary>
   TMdFenceRole = (
-    /// <summary>코드 블록 밖.</summary>
+    /// <summary>Outside a code block.</summary>
     mfrNone,
-    /// <summary>여는 울타리 줄(정보 문자열이 붙을 수 있다).</summary>
+    /// <summary>Opening fence line (may carry an info string).</summary>
     mfrOpen,
-    /// <summary>블록 안의 내용 줄 — 울타리처럼 생겼으나 닫지 못하는 줄도 여기다.</summary>
+    /// <summary>A content line inside the block: lines that look like a fence but cannot close are here too.</summary>
     mfrInside,
-    /// <summary>닫는 울타리 줄.</summary>
+    /// <summary>Closing fence line.</summary>
     mfrClose
   );
 
-  /// <summary>문서 정보 창이 보여 줄 숫자 묶음.</summary>
-  /// <remarks>주의: <b>「본문」 기준이 무엇인지가 이 레코드의 전부다</b> — 코드 블록 안의 글자는
-  ///   낱말·글자 수에서 <b>뺀다</b>. 코드는 읽는 글이 아니라서, 넣으면 「읽는 시간」이
-  ///   엉뚱하게 부풀고 사람이 셈한 값과 어긋난다.</remarks>
+  /// <summary>The set of numbers shown by the document information window.</summary>
+  /// <remarks>Warning: what counts as "body" is all of this record: characters inside code blocks are
+  ///   excluded from word and character counts. Code is not reading text, and including it would inflate the
+  ///   "reading time" and disagree with a count made by a person.</remarks>
   TMdDocStats = record
-    /// <summary>전체 줄 수(빈 줄 포함).</summary>
+    /// <summary>Total line count (including blank lines).</summary>
     Lines: Integer;
-    /// <summary>본문 글자 수(공백 포함, 코드 블록 제외).</summary>
+    /// <summary>Body character count (including spaces, excluding code blocks).</summary>
     Chars: Integer;
-    /// <summary>본문 글자 수(공백 제외, 코드 블록 제외).</summary>
+    /// <summary>Body character count (excluding spaces and code blocks).</summary>
     CharsNoSpace: Integer;
-    /// <summary>본문 낱말 수 — 공백으로 끊어 센다.</summary>
+    /// <summary>Body word count: split by spaces.</summary>
     Words: Integer;
-    /// <summary>빈 줄로 갈린 본문 덩이 수.</summary>
+    /// <summary>Number of body blocks separated by blank lines.</summary>
     Paragraphs: Integer;
-    /// <summary>제목 수(단계별). 인덱스 1~6 을 쓴다.</summary>
+    /// <summary>Heading count (per level). Indices 1~6 are used.</summary>
     Headings: array[0..6] of Integer;
-    /// <summary>제목 전체 수.</summary>
+    /// <summary>Total heading count.</summary>
     HeadingCount: Integer;
-    /// <summary>울타리 코드 블록 수.</summary>
+    /// <summary>Number of fenced code blocks.</summary>
     CodeBlocks: Integer;
-    /// <summary>코드 블록 안의 줄 수.</summary>
+    /// <summary>Number of lines inside code blocks.</summary>
     CodeLines: Integer;
-    /// <summary>표의 수(구분선 <c>|---|</c> 로 센다).</summary>
+    /// <summary>Number of tables (counted by the separator <c>|---|</c>).</summary>
     Tables: Integer;
-    /// <summary>그림(<c>![…](…)</c>)의 수.</summary>
+    /// <summary>Number of images (<c>![…](…)</c>).</summary>
     Images: Integer;
-    /// <summary>링크(<c>[…](…)</c>)의 수. 그림은 빼고 센다.</summary>
+    /// <summary>Number of links (<c>[…](…)</c>). Images are not counted.</summary>
     Links: Integer;
-    /// <summary>목록 항목 수(글머리·번호·체크 모두).</summary>
+    /// <summary>Number of list items (bullets, numbers and checks).</summary>
     ListItems: Integer;
-    /// <summary>인용 줄 수.</summary>
+    /// <summary>Number of quote lines.</summary>
     QuoteLines: Integer;
   end;
 
-/// <summary>원문에서 제목을 뽑아 목차를 만든다.</summary>
-/// <param name="AText">문서 원문(마크다운).</param>
-/// <returns>문서에 나온 차례 그대로의 제목 목록. 없으면 빈 배열.</returns>
+/// <summary>Extracts headings from the source to build a table of contents.</summary>
+/// <param name="AText">Document source (Markdown).</param>
+/// <returns>Heading list in the order of appearance. An empty array if none.</returns>
 /// <remarks>
-///   주의: <c>#</c> 뒤에 공백이 없으면 제목이 아니다(<c>#태그</c>) — CommonMark 의 규칙이다.
-///   주의: <b>밑줄식(Setext)도 센다</b>(사용자 지시 2026-09-09). 오래 「이 편집기가 저장할 때
-///   쓰지 않는 표기라 세지 않는다」로 두었는데, <b>읽는 문서는 우리가 저장한 것만이 아니다</b> —
-///   그리고 미리보기(CommonMark)는 그것을 제목으로 그린다. 세지 않으면 두 화면이 서로 다른
-///   것을 말한다: 미리보기에서는 큰 제목인데 소스의 목차에는 없고, 화면을 오갈 때 자리를
-///   잇는 짝짓기도 그 제목에서 실패한다(실측 2026-09-09: 구분선 <c>---</c> 바로 윗줄에 링크를
-///   넣었더니 그 줄이 <c>h2</c> 가 됐는데 소스는 아무 표시도 하지 않았다).
-///   <para>주의: <c>===</c> 는 1단계, <c>---</c> 는 2단계다. 밑줄 바로 위가 <b>비어 있지 않은
-///   보통 글</b>일 때만이고, ATX 제목·울타리·목록 위에서는 밑줄이 아니다.</para>
+///   Warning: without a space after <c>#</c> it is not a heading (<c>"#태그"</c>): the CommonMark rule.
+///   Warning: underline (Setext) headings count too. The documents read are not only those we saved, and
+///   the preview (CommonMark) draws them as headings. Not counting them would make the two screens say different
+///   things: a large heading in the preview but absent from the source table of contents, and the matching that keeps
+///   the position when switching screens fails at that heading.
+///   <para>Warning: <c>===</c> is level 1, <c>---</c> level 2. Only when the line right above the underline is
+///   non-empty ordinary text; above an ATX heading, fence or list it is not an underline.</para>
 /// </remarks>
 function MdScanHeadings(const AText: string): TMdHeadings;
 
-/// <summary>접을 수 있는 구간을 훑는다 — 제목 구역·울타리 코드 블록·표·앞맺음.</summary>
-/// <param name="AText">문서 원문(마크다운).</param>
-/// <returns>시작 줄 오름차순의 구간 목록. 접을 것이 없으면 빈 배열.</returns>
+/// <summary>Scans foldable sections: heading sections, fenced code blocks, tables, front matter.</summary>
+/// <param name="AText">Document source (Markdown).</param>
+/// <returns>Section list in ascending start line order. An empty array if there is nothing to fold.</returns>
 /// <remarks>
-///   주의: <b>편집기의 접기 규칙으로는 마크다운을 접을 수 없다.</b> 그쪽(<c>CodeFolding.TextFolding</c>)은
-///   들여쓰기로 구역을 세고 빈 줄에서 구역을 닫는데, 마크다운은 <b>들여쓰기가 뜻을 갖지 않고</b>
-///   빈 줄이 문단 사이마다 있다 — 그대로 켜면 문단마다 접기 표시가 붙고 제목 구역은 잡히지 않는다.
-///   토큰 짝(<c>FoldRegion</c>)도 <c>#</c> 의 <b>계층</b>을 적을 자리가 없다. 그래서 구간을
-///   여기서 세어 <c>AddD2DFoldRange</c> 로 넘긴다.
-///   <para>주의: <b>제목 구역</b>은 그 제목부터 <b>같은 수준 이하</b>의 다음 제목 직전까지다. 끝의 빈 줄은
-///   뺀다 — 접었을 때 빈 줄만 남으면 구역 사이가 벌어져 보인다.</para>
-///   <para>주의: 한 줄짜리는 내지 않는다(<c>ToLine &gt; FromLine</c>). 접어도 숨을 것이 없는데 표시만
-///   생기면 거터가 지저분해진다.</para>
+///   Warning: Markdown cannot be folded with the editor's folding rules. Those (<c>CodeFolding.TextFolding</c>)
+///   count sections by indentation and close them at blank lines, whereas in Markdown indentation has no
+///   meaning and there is a blank line between paragraphs: turned on as is, every paragraph gets a fold mark and
+///   heading sections are not caught. Token pairs (<c>FoldRegion</c>) have no place to write the hierarchy of
+///   <c>#</c> either. So the sections are counted here and passed to <c>AddD2DFoldRange</c>.
+///   <para>Warning: a heading section runs from the heading to just before the next heading of the same or
+///   a lower level number. Trailing blank lines are left out: if only blank lines remained when folded, the gap
+///   between sections would look wide.</para>
+///   <para>Warning: one-line sections are not given (<c>ToLine &gt; FromLine</c>). A mark with nothing to hide when
+///   folded would only clutter the gutter.</para>
 /// </remarks>
 function MdScanFoldRanges(const AText: string): TMdFoldRanges;
 
-/// <summary>밑줄식(Setext) 제목이 차지한 줄을 <b>줄 번호마다</b> 표시한다.</summary>
-/// <param name="AText">문서 원문(마크다운).</param>
-/// <returns>줄 수만큼의 배열. 제목 줄과 그 밑줄 줄에 <b>수준</b>(1 또는 2)이, 나머지는 0.</returns>
+/// <summary>Marks per line number the lines occupied by underline (Setext) headings.</summary>
+/// <param name="AText">Document source (Markdown).</param>
+/// <returns>An array as long as the line count. The level (1 or 2) on the heading line and its underline line,
+///   0 elsewhere.</returns>
 /// <remarks>
-///   주의: <b>강조 정의로는 못 한다</b> — 그쪽은 줄 하나를 정규식으로 볼 뿐이라 <b>다음 줄</b>을
-///   못 본다. 그래서 소스 화면은 오래 밑줄식 제목을 본문 색으로 그렸고, 미리보기는 큰 제목으로
-///   그려 두 화면이 서로 다른 것을 말했다(사용자 신고 2026-09-09).
-///   주의: 밑줄 줄에도 같은 값을 넣는다 — 두 줄이 <b>한 제목</b>이므로 색이 갈리면 오히려 이상하다.
+///   Warning: highlight definitions cannot do this: they only test one line with a regular expression and
+///   cannot see the next line. So the source screen drew underline headings in body color while the preview
+///   drew them as large headings, and the two screens said different things.
+///   Warning: the underline line gets the same value too: the two lines are one heading, so different colors
+///   would be odd.
 /// </remarks>
 function MdScanSetextLines(const AText: string): TArray<Byte>;
 
-/// <summary>[SC] 문서 머리의 YAML 앞머리(<c>---</c> … <c>---</c> 또는 <c>...</c>)가 차지한 줄 수.</summary>
-/// <param name="AText">문서 원문(마크다운).</param>
-/// <returns>앞머리가 없으면 0. 있으면 닫는 줄까지 센 줄 수 — 곧 본문 첫 줄의 0-based 번호.</returns>
-/// <remarks>주의: 닫는 줄이 없으면 앞머리가 아니다(0). 그때 첫 줄의 <c>---</c> 는 구분선이다.</remarks>
+/// <summary>[SC] Number of lines occupied by the YAML front matter at the head of the document (<c>---</c> …
+///   <c>---</c> or <c>...</c>).</summary>
+/// <param name="AText">Document source (Markdown).</param>
+/// <returns>0 if there is no front matter. Otherwise the line count including the closing line, that is, the 0-based
+///   number of the first body line.</returns>
+/// <remarks>Warning: without a closing line it is not front matter (0). Then the <c>---</c> of the first line is a
+///   separator.</remarks>
 function MdFrontMatterEnd(const AText: string): Integer;
 
-/// <summary>밑줄식(Setext) 제목의 <b>밑줄 줄</b>인가 — <c>===</c> 또는 <c>---</c>.</summary>
-/// <param name="ALine">검사할 줄.</param>
-/// <param name="ALevel">맞으면 1(<c>=</c>) 또는 2(<c>-</c>).</param>
-/// <remarks>주의: <b>글자 하나만으로는 알 수 없다</b> — <c>---</c> 는 윗줄이 보통 글일 때만
-///   밑줄이고, 그렇지 않으면 구분선이다. 윗줄 판정은 부르는 쪽의 몫이다.</remarks>
+/// <summary>Whether it is the underline line of an underline (Setext) heading: <c>===</c> or
+///   <c>---</c>.</summary>
+/// <param name="ALine">Line to test.</param>
+/// <param name="ALevel">If so, 1 (<c>=</c>) or 2 (<c>-</c>).</param>
+/// <remarks>Warning: it cannot be known from the line alone: <c>---</c> is an underline only when the line above
+///   is ordinary text, otherwise a separator. Judging the line above is the caller's job.</remarks>
 function MdIsSetextUnderline(const ALine: string; out ALevel: Integer): Boolean;
 
-/// <summary>그 줄이 울타리(<c>```</c> 또는 <c>~~~</c>)인가.</summary>
-/// <param name="ALine">검사할 줄.</param>
-/// <remarks>주의: 앞 공백 세 칸까지는 허용된다(CommonMark). 여는 것인지 닫는 것인지는 <b>줄만
-///   보아서는 알 수 없다</b> — 위에서부터 세어야 한다(<see cref="MdScanFenceLines"/>).</remarks>
+/// <summary>Whether the line is a fence (<c>```</c> or <c>~~~</c>).</summary>
+/// <param name="ALine">Line to test.</param>
+/// <remarks>Warning: up to three leading spaces are allowed (CommonMark). Whether it opens or closes cannot be
+///   told from the line alone: count from the top (<see cref="MdScanFenceLines"/>).</remarks>
 function MdIsFenceLine(const ALine: string): Boolean;
 
-/// <summary>울타리 코드 블록이 차지한 줄을 <b>줄 번호마다</b> 표시한다.</summary>
-/// <param name="AText">문서 원문(마크다운).</param>
-/// <returns>줄 수만큼의 배열. 그 줄이 코드 블록 안(여는·닫는 울타리 줄 포함)이면 True.</returns>
+/// <summary>Marks per line number the lines occupied by fenced code blocks.</summary>
+/// <param name="AText">Document source (Markdown).</param>
+/// <returns>An array as long as the line count. True if the line is inside a code block (including the opening and
+///   closing fence lines).</returns>
 /// <remarks>
-///   주의: <b>줄 단위로 답하는 까닭</b>은 소스 편집기가 그렇게 묻기 때문이다
-///   (<c>OnCustomLineColors</c> 는 줄 번호 하나를 주고 색을 되받는다). 구간 목록으로 주면
-///   부르는 쪽이 매 줄 이분 탐색을 해야 한다 — 그 판정은 <b>보이는 줄마다 매 프레임</b> 돈다.
-///   주의: 닫히지 않은 울타리는 <b>문서 끝까지</b> 코드로 친다 — 편집 중에는 늘 그 상태가 된다
-///   (열자마자 닫는 사람은 없다). CommonMark 도 같은 규칙이다.
+///   Warning: why it answers per line: the source editor asks that way (<c>OnCustomLineColors</c> gives one
+///   line number and receives colors). Given as a range list, the caller would have to binary search for every line,
+///   and that test runs for every visible line on every frame.
+///   Warning: an unclosed fence counts as code to the end of the document: while editing it is always in that
+///   state (nobody closes right after opening). CommonMark has the same rule.
 /// </remarks>
 function MdScanFenceLines(const AText: string): TArray<Boolean>;
 
-/// <summary>[SC] 울타리 코드 블록이 차지한 줄마다 <b>여는 줄·내용·닫는 줄</b>을 표시한다.</summary>
-/// <param name="AText">문서 원문(마크다운).</param>
-/// <returns>줄 수만큼의 배열. <see cref="MdScanFenceLines"/> 가 True 인 줄은 <c>mfrNone</c> 이 아니다.</returns>
-/// <remarks>주의: 실시간 미리보기가 울타리 줄을 감추고 블록에 테두리를 두르려면 여는 줄과 닫는 줄을 갈라야
-///   한다 — 줄 모양만으로는 알 수 없다(<see cref="MdIsFenceLine"/>). 닫히지 않은 블록은 닫는 줄이 없다.</remarks>
+/// <summary>[SC] Marks, for each line occupied by a fenced code block, opening line, content or closing
+///   line.</summary>
+/// <param name="AText">Document source (Markdown).</param>
+/// <returns>An array as long as the line count. Lines that <see cref="MdScanFenceLines"/> gives True are not
+///   <c>mfrNone</c>.</returns>
+/// <remarks>Warning: for the live preview to hide fence lines and border the block, opening and closing lines must be
+///   told apart: the line shape alone does not tell (<see cref="MdIsFenceLine"/>). An unclosed block has no closing
+///   line.</remarks>
 function MdScanFenceRoles(const AText: string): TArray<TMdFenceRole>;
 
-/// <summary>원문을 훑어 문서 정보를 낸다.</summary>
-/// <param name="AText">문서 원문(마크다운).</param>
+/// <summary>Scans the source and produces the document information.</summary>
+/// <param name="AText">Document source (Markdown).</param>
 function MdScanStats(const AText: string): TMdDocStats;
 
-/// <summary>읽는 데 걸릴 만한 시간(분). <b>0 이면 1분 미만</b>.</summary>
-/// <param name="AStats">앞서 잰 값.</param>
-/// <remarks>주의: 한글은 분당 500자쯤으로 잡는다 — 낱말로 세면 띄어쓰기가 적은 글이 실제보다
-///   짧게 나온다. 어림값이라 창에도 「약」을 붙여 적는다.</remarks>
+/// <summary>Estimated reading time (minutes). 0 means under 1 minute.</summary>
+/// <param name="AStats">Values measured earlier.</param>
+/// <remarks>Warning: Korean is taken as about 500 characters per minute: counting words would give texts with little
+///   spacing a shorter time than they take. It is an estimate, so the window prefixes it with "약" too.</remarks>
 function MdReadingMinutes(const AStats: TMdDocStats): Integer;
 
 implementation

@@ -10,22 +10,22 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>System.Json 값에 에디터 전용 변환을 더하는 헬퍼.
-  ///   예전에는 TextEditor 가 JsonDataObjects 를 자체 포크(TextEditor.JSONDataObjects, 4천여 줄)해
-  ///   그 안에 이 변환을 직접 심어 두었다. 라이브러리 본체는 core\System.Json 하나로 합치고,
-  ///   VCL 색 변환처럼 <b>도메인 전용</b> 확장만 이렇게 얇은 헬퍼로 남긴다
-  ///   (System.Json 은 VCL 에 의존하지 않으므로 색 변환을 그쪽에 넣지 않는다).</summary>
+  /// <summary>A helper adding editor-specific conversions to System.Json values.
+  ///   The library itself is unified on core\System.Json alone, and only domain-specific extensions such as
+  ///   VCL color conversion remain as a thin helper like this
+  ///   (System.Json does not depend on the VCL, so color conversion is not put there).</summary>
   TTextEditorJsonValueHelper = record helper for TJsonDataValueHelper
-    /// <summary>JSON 문자열 값을 색으로 변환한다. 값이 비어 있으면 시스템 기본색.</summary>
-    /// <returns>변환된 색. 빈 값이면 <c>TColors.SysDefault</c>.</returns>
+    /// <summary>Converts a JSON string value into a color. The system default color if the value is empty.</summary>
+    /// <returns>The converted color. <c>TColors.SysDefault</c> for an empty value.</returns>
     function ToColor: TColor;
-    /// <summary>JSON 값을 정수로 변환한다. 숫자로 해석할 수 없으면 기본값을 돌려준다.</summary>
-    /// <param name="ADefault">변환 실패 시 사용할 값.</param>
+    /// <summary>Converts a JSON value into an integer. Returns the default if it cannot be read as a number.</summary>
+    /// <param name="ADefault">Value used when the conversion fails.</param>
     function ToInt(const ADefault: Integer): Integer;
-    /// <summary>JSON 문자열의 각 문자를 모아 문자 집합으로 만든다(구분자·기호 정의용).</summary>
+    /// <summary>Gathers each character of a JSON string into a character set (for delimiter and symbol
+///   definitions).</summary>
     function ToSet: TTextEditorCharSet;
-    /// <summary>JSON 문자열 값을 돌려준다. 비어 있으면 기본값.</summary>
-    /// <param name="ADefault">값이 비었을 때 사용할 문자열.</param>
+    /// <summary>Returns the JSON string value. The default if empty.</summary>
+    /// <param name="ADefault">String used when the value is empty.</param>
     function ToStr(const ADefault: string): string;
   end;
 

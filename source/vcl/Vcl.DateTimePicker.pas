@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   Direct2D 기반 세그먼트 날짜/시간 선택 컨트롤.
-///   포맷 문자열을 토큰 세그먼트로 파싱하여 D2D로 직접 렌더링합니다.
+///   Direct2D based segmented date/time selection control.
+///   Parses the format string into token segments and renders directly with D2D.
 /// </summary>
 unit Vcl.DateTimePicker;
 
@@ -21,39 +21,39 @@ uses
   Vcl.Direct2D,
   Vcl.Themes,
   Vcl.PopupControl,
-  Vcl.ScrollController,   // TScrollRepeater — 스핀 버튼 연속 눌림
+  Vcl.ScrollController,   // TScrollRepeater — spin button held down
   Vcl.UIAProvider,
   Vcl.CalendarOptions,
   Vcl.Color;
 {$ENDREGION}
 
 const
-  /// <summary>세그먼트 영역 상하 여백 (96DPI 논리 px).</summary>
+  /// <summary>Top and bottom margin of the segment area (96 DPI logical px).</summary>
   DTP_PAD_Y_96 = 4;
 
   /// <summary>
-  ///   UIA ExpandCollapse 패턴의 비동기 오픈/클로즈 트리거 메시지.
-  ///   UIAExpandSelf 가 블로킹 드롭다운(ToggleDropdown → ShowAt 의 자체 메시지 루프)을 직접 호출하면
-  ///   RunMain(TThread.Synchronize) 안에서 UIA 스레드가 팝업이 닫힐 때까지 hang 되므로,
-  ///   PostMessage 로 메인 스레드에 위임하고 즉시 반환한다. WParam &lt;&gt; 0 = Expand, 0 = Collapse.
+  ///   Trigger message for asynchronous open/close of the UIA ExpandCollapse pattern.
+  ///   If UIAExpandSelf called the blocking drop-down (ToggleDropdown → ShowAt's own message loop) directly, the UIA
+  ///   thread would hang inside RunMain(TThread.Synchronize) until the popup closed, so it delegates to the main
+  ///   thread with PostMessage and returns immediately. WParam &lt;&gt; 0 = Expand, 0 = Collapse.
   /// </summary>
   CM_SCUIA_EXPAND = WM_APP + 218;
 
 type
-  /// <summary>날짜/시간 선택기 종류.</summary>
+  /// <summary>Kind of date/time picker.</summary>
   TDtKind = (
     dtkDate,
     dtkTime,
     dtkDateTime
   );
 
-  /// <summary>날짜를 고르는 방법(델파이의 같은 이름) — 달력을 펼치거나, 위/아래 단추로 칸을 올리고 내린다.</summary>
+  /// <summary>How a date is picked (same name as Delphi) — drop down a calendar, or step the field with up/down buttons.</summary>
   TDTDateMode = (
     dmComboBox,
     dmUpDown
   );
 
-  /// <summary>세그먼트 종류.</summary>
+  /// <summary>Segment kind.</summary>
   TDtSegmentKind = (
     skYear,
     skMonth,
@@ -64,44 +64,45 @@ type
     skLiteral
   );
 
-  /// <summary>포맷 문자열 하나의 토큰(세그먼트) 정보를 담는 레코드.</summary>
+  /// <summary>Record holding the information of one format string token (segment).</summary>
   TDtSegment = record
-    /// <summary>세그먼트 종류(년/월/일/시/분/초/리터럴).</summary>
+    /// <summary>Segment kind (year/month/day/hour/minute/second/literal).</summary>
     Kind:  TDtSegmentKind;
-    /// <summary>화면에 표시되는 텍스트 (zero-pad 포함).</summary>
+    /// <summary>Text shown on screen (including zero padding).</summary>
     Text:  string;
-    /// <summary>편집 가능한 최솟값. 리터럴이면 의미 없음.</summary>
+    /// <summary>Minimum editable value. Meaningless for a literal.</summary>
     Min:   Integer;
-    /// <summary>편집 가능한 최댓값. 리터럴이면 의미 없음.</summary>
+    /// <summary>Maximum editable value. Meaningless for a literal.</summary>
     Max:   Integer;
-    /// <summary>포맷 문자 수 (zero-pad 기준, 예: yyyy=4, MM=2).</summary>
+    /// <summary>Number of format characters (zero padding basis, e.g. yyyy=4, MM=2).</summary>
     Width: Integer;
   end;
 
   /// <summary>
-  ///   Direct2D 기반 날짜/시간 선택 컨트롤.
-  ///   포맷 문자열을 세그먼트로 파싱하고 D2D로 직접 렌더링합니다.
-  ///   dtkDate/dtkDateTime 에서 ▼ 버튼 또는 Alt+아래로 달력 드롭다운을 엽니다.
-  ///   ESC/외부 클릭으로 팝업을 닫습니다.
+  ///   Direct2D based date/time selection control.
+  ///   Parses the format string into segments and renders directly with D2D.
+  ///   In dtkDate/dtkDateTime, the ▼ button or Alt+Down opens the calendar drop-down.
+  ///   ESC or an outside click closes the popup.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDateTimePicker = class(TCustomControl, IAccessibleControl, IErrorState, IValidatable)
   private
-    FAliveFlag:   PBoolean;          // ToggleDropdown 모달 루프 중 본체 파괴 감지용 스택 생존 플래그(nil=루프 밖)
-    { 달력에서 누른 Tab 이 곧 온다. 달력은 날짜 전체를 고르므로 그 Tab 은 칸 사이를 돌지 않고 이 컨트롤을 떠난다 }
+    FAliveFlag:   PBoolean;          // Stack alive flag for detecting destruction of the control during the ToggleDropdown modal loop (nil = outside the loop)
+    { The Tab pressed in the calendar is coming soon. The calendar picks the whole date, so that Tab does not cycle
+      between fields and leaves this control }
     FLeavingCalendar: Boolean;
-    FCalPopup:    TPopupControl;   // 달력 드롭다운 팝업 (ShowAt 블록 중에만 유효)
+    FCalPopup:    TPopupControl;   // Calendar drop-down popup (valid only while the ShowAt block runs)
     FDateTime:    TDateTime;
-    { 값을 누가 대입했는가 — 아니면 생성자가 넣은 「지금」이라 .dfm 에 쓰지 않는다. }
+    { Whether someone assigned the value — otherwise it is the "now" the constructor put in, and is not written to the .dfm. }
     FDateTimeAssigned: Boolean;
-    FIsEmpty:     Boolean;   // 값이 없다 — Checked 는 이것의 반대로, 따로 두지 않는다
-    { Checked 를 꺼서 비운 것이라 체크 상자가 있으면 마지막 날짜를 흐리게 보인다. 아니면 칸을 줄표로 보인다. }
+    FIsEmpty:     Boolean;   // There is no value — Checked is the opposite of this and is not kept separately
+    { Emptied by turning Checked off, so with a check box the last date shows dimmed. Otherwise the field shows dashes. }
     FShowsLastValue: Boolean;
-    { 이 칸에 왔을 때, 또는 프로그램이 마지막으로 넣은 값 — UndoEdit 가 되돌린다 }
+    { Value when the field was entered, or last put in by the program — UndoEdit restores it }
     FBeforeDateTime: TDateTime;
     FBeforeEmpty: Boolean;
     FBeforeShowsLastValue: Boolean;
-    { 폼 파일이 Checked 를 껐다 — 뒤이어 읽는 날짜가 다시 켜지 않는다. }
+    { The form file turned Checked off — a date read afterwards does not turn it on again. }
     FIsUncheckedInFile: Boolean;
     FShowCheckbox: Boolean;
     FDateMode:    TDTDateMode;
@@ -109,18 +110,18 @@ type
     FFocusedSeg:  Integer;
     FAutoTab:     Boolean;
     FFormat:      string;
-    { 검증 — 사유가 있으면 테두리를 status.danger 로 그리고 힌트로 보인다. }
+    { Validation — if there is a reason, the border is drawn in status.danger and shown as a hint. }
     FErrorText:   string;
-    FLeftUnread:  Boolean;   { 버린 숫자가 있다고 아직 말하지 않았다 — 칸을 떠나며, 또는 Enter 를 받아 버렸다 }
-    FRefusedNow:  Boolean;   { 지금 눌린 키가 값이 되지 않은 숫자에 막혔다 }
+    FLeftUnread:  Boolean;   { Discarded digits not yet reported — discarded on leaving the field or on receiving Enter }
+    FRefusedNow:  Boolean;   { The key pressed now was blocked by digits that did not become a value }
     FSavedHint:   TSavedHint;
     FOnValidate:  TValidateInputEvent;
-    FRequired:    Boolean;   // 필수 입력 — 테두리를 required.border 색으로, 비었으면 검증 실패
+    FRequired:    Boolean;   // Required input — border in required.border color; validation fails if empty
     procedure SetRequired(AValue: Boolean);
   private
-    { IErrorState · IValidatable 구현 — 인터페이스로만 불리므로 private 이면 된다. }
+    { IErrorState · IValidatable implementation: called only through the interfaces, so private is enough. }
     procedure SetErrorText(const AValue: string);
-    { 앱이 정한 오류, 없으면 버린 숫자의 까닭 }
+    { Error set by the app, or the reason for the discarded digits }
     function  ShownError: string;
     function  UnreadReason: string;
     procedure SetLeftUnread(AValue: Boolean);
@@ -136,48 +137,48 @@ type
     FOnCloseUp:   TNotifyEvent;
     FOnDropDown:  TNotifyEvent;
     FReadOnly:    Boolean;
-    FRepeatDir:   Integer;           // 반복 중 StepSegment 에 넘길 방향(+1/-1)
-    FRepeater:    TScrollRepeater; // 스핀 버튼 연속 눌림
+    FRepeatDir:   Integer;           // Direction (+1/-1) to pass to StepSegment while repeating
+    FRepeater:    TScrollRepeater; // Spin button held down
     FSegments:    TList<TDtSegment>;
     FShowBorder:  Boolean;
     FShowSpinButtons: Boolean;
-    /// <summary>마우스가 이 컨트롤 안에 있는지 — <b>호버 테두리</b>에 쓴다.</summary>
+    /// <summary>Whether the mouse is inside this control — used for the hover border.</summary>
     /// <remarks>
-    ///   주의: <c>CM_MOUSEENTER</c>·<c>CM_MOUSELEAVE</c> 로만 갱신한다. 내부에 늘 떠 있는 자식이
-    ///   없으므로(편집칸은 편집 중에만 보이고, 그때는 <c>ssFocus</c> 가 이긴다) 부모가
-    ///   받는 enter/leave 가 그대로 맞는다.
+    ///   Warning: updated only by <c>CM_MOUSEENTER</c>/<c>CM_MOUSELEAVE</c>. There is no child always present inside
+    ///   (the edit box shows only while editing, and then <c>ssFocus</c> wins), so the enter/leave the parent gets is
+    ///   right as is.
     /// </remarks>
     FMouseInside: Boolean;
-    FHotPart:     Integer;  // 호버 부위(0=없음, 1=스핀 위, 2=스핀 아래, 3=드롭다운, 4=체크 상자)
-    FPressedPart: Integer;  // 버튼 눌림 부위(값 의미는 FHotPart 와 동일)
+    FHotPart:     Integer;  // Hover part (0 = none, 1 = spin up, 2 = spin down, 3 = drop-down, 4 = check box)
+    FPressedPart: Integer;  // Pressed button part (same value meanings as FHotPart)
     FTypeBuf:     string;
-    FCalColors: TMonthCalColors;          // 펼친 달력에 넘길 색
-    FWeekOptions: TCalendarWeekOptions;   // 펼친 달력에 넘길 설정
-    { UIA 값 변경 통지의 직전 값 — 같은 값을 되풀이해 보내지 않기 위한 기준선. }
+    FCalColors: TMonthCalColors;          // Colors to pass to the dropped calendar
+    FWeekOptions: TCalendarWeekOptions;   // Settings to pass to the dropped calendar
+    { Previous value for the UIA value change notification: the baseline for not sending the same value again. }
     FUIAValueLast: string;
     procedure SetShowBorder(AValue: Boolean);
-    procedure SetShowSpinButtons(AValue: Boolean);   // 숫자 누적 입력 버퍼
+    procedure SetShowSpinButtons(AValue: Boolean);   // Accumulated digit input buffer
 
     function  GetChecked: Boolean;
     procedure SetChecked(AValue: Boolean);
     procedure SetShowCheckbox(AValue: Boolean);
     procedure SetDateMode(AValue: TDTDateMode);
-    { 체크 상자가 꺼져 있다 — 켤 때까지 칸을 고를 수도 고칠 수도 없다. }
+    { The check box is off — fields cannot be selected or edited until it is turned on. }
     function  IsLocked: Boolean;
     function  CanEditFields: Boolean;
-    { 달력 단추가 있다. 시간에는 달력이 없다. }
+    { There is a calendar button. Times have no calendar. }
     function  HasDropdown: Boolean;
-    { 위/아래 단추가 있다. }
+    { There are up/down buttons. }
     function  HasSpin: Boolean;
     function  ButtonCount: Integer;
-    { 포커스가 처음·마지막에 서는 자리. 체크 상자가 있으면 그것이 첫 자리다(CHECKBOX_STOP). }
+    { Where focus stands first and last. With a check box, it is the first position (CHECKBOX_STOP). }
     function  FirstStop: Integer;
     function  LastStop: Integer;
-    { 사용자가 체크 상자를 켜거나 끈다. OnChange 를 낸다. }
+    { The user turns the check box on or off. Fires OnChange. }
     procedure ToggleChecked;
     procedure ShowState(AWasChecked, AUser: Boolean);
     function  ClampDateTime(AValue: TDateTime): TDateTime;
-    /// <summary>스핀 버튼을 누르고 있는 동안 반복 발화되는 핸들러.</summary>
+    /// <summary>Handler fired repeatedly while a spin button is held down.</summary>
     procedure DoSpinRepeat(ASender: TObject);
     function  DefaultFormat: string;
     procedure DoCalendarSelect(Sender: TObject);
@@ -201,44 +202,45 @@ type
     procedure StepSegment(ADelta: Integer);
     procedure ToggleDropdown;
     procedure TypeDigit(ACh: Char);
-    { 친 숫자가 지금 칸에 설 수 있는 값인가. 연도는 자리를 다 채워야 한다 — 「20」 은 20년이 아니라 치다 만 것이다. }
+    { Whether the typed digits can stand as a value in the current field. The year must fill all digits — "20" is not
+      the year 20 but half typed. }
     function  IsTypedValue(AValue, ADigits: Integer): Boolean;
-    { 지금 치는 것이 줄여 친 날짜일 수 있는가 — KeyEntry 를 켠 폼에서, 네 자리 연도로 시작하는 날짜의 연도 칸 }
+    { Whether what is being typed could be an abbreviated date — the year field of a date starting with a four-digit year, on a form with KeyEntry on }
     function  TakesShortDate: Boolean;
     function  SegOf(AKind: TDtSegmentKind): Integer;
-    { 달과 날만, 또는 날만 바꾼다. 없는 날이면 소리를 내고 False }
+    { Changes month and day only, or day only. For a day that does not exist, beeps and returns False }
     function  ApplyShort(AYear, AMonth, ADay, ANextSeg: Integer): Boolean;
-    { 비었으면 오늘 }
+    { Today if empty }
     function  DateToStepFrom: TDate;
     procedure SetToday;
-    { 연도 칸에 네 자리를 다 쳤다. True: 월일이거나 연월이라 여기서 끝났다 }
+    { All four digits of the year field typed. True: it was month-day or year-month, so it ended here }
     function  TakeFourDigits: Boolean;
     procedure CMSCUIAExpand(var AMessage: TMessage); message CM_SCUIA_EXPAND;
   protected
     function  PaintsChosenColor: Boolean; override;
     function  IsDefaultColor(AValue: TColor): Boolean; override;
-    /// <summary>다음 숫자를 기다리던 숫자를 값으로 확정한다. 칸을 떠나는 길은 모두 이것을 먼저 부른다.</summary>
+    /// <summary>Commits the digits that were waiting for the next digit as the value. Every way of leaving a field calls this first.</summary>
     /// <returns>
-    ///   False 면 친 대로 되지 않았다 — 없는 값(0월, 두 자리 연도)이라 앞의 값으로 되돌렸거나, 범위 때문에 다른 날짜가
-    ///   되었다. 없는 값이면 소리를 낸다.
+    ///   False means it did not turn out as typed — a nonexistent value (month 0, two-digit year) was reverted to the
+    ///   previous value, or it became a different date because of the range. A nonexistent value beeps.
     /// </returns>
     function  FinishTyping: Boolean;
-    /// <summary>다음 숫자를 기다리던 숫자를 버린다.</summary>
+    /// <summary>Discards the digits waiting for the next digit.</summary>
     procedure DropTyped;
-    /// <summary>숫자 하나를 받기 직전. 데이터에 이은 칸이 레코드의 편집을 시작한다.</summary>
+    /// <summary>Right before one digit is accepted. A data-bound field starts editing the record.</summary>
     procedure TypingDigit; virtual;
-    /// <summary><see cref="DateTime"/> 을 <c>.dfm</c> 에 쓸지 — 누가 대입한 값일 때만.</summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <summary>Whether to write <see cref="DateTime"/> to the <c>.dfm</c> — only when someone assigned the value.</summary>
+    /// <returns>True if it should be written.</returns>
     function  IsDateTimeStored: Boolean; virtual;
-    /// <summary><see cref="Checked"/> 를 <c>.dfm</c> 에 쓸지.</summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <summary>Whether to write <see cref="Checked"/> to the <c>.dfm</c>.</summary>
+    /// <returns>True if it should be written.</returns>
     function  IsCheckedStored: Boolean; virtual;
-    /// <summary>값을 비우고, 다시 고르기 시작할 날짜를 정한다(OnChange 없음).</summary>
-    /// <param name="AStart">칸을 다시 채울 때 출발하는 값.</param>
+    /// <summary>Empties the value and sets the date to start from when picking again (no OnChange).</summary>
+    /// <param name="AStart">Value to start from when the field is filled again.</param>
     procedure ClearTo(AStart: TDateTime);
-    /// <summary>체크 상자의 사각형. 없으면 빈 사각형.</summary>
+    /// <summary>Rectangle of the check box. Empty rectangle if none.</summary>
     function  CheckBoxRect: TRect;
-    // IAccessibleControl — UIA(DateTimePicker: Value + 캘린더 드롭다운 ExpandCollapse) 노출.
+    // IAccessibleControl — UIA exposure (DateTimePicker: Value + calendar drop-down ExpandCollapse).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -260,41 +262,42 @@ type
     procedure UIARangeSetValue(const AValue: Double);
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
-    /// <summary>스핀/드롭다운 버튼 하나의 너비. TSpinEdit 과 같은 산식(높이의 절반 + 하한·상한).</summary>
+    /// <summary>Width of one spin/drop-down button. Same formula as TSpinEdit (half the height + lower and upper bound).</summary>
     function  ButtonWidth: Integer;
-    /// <summary>우측 버튼 영역 전체 사각형.</summary>
+    /// <summary>Whole rectangle of the right button area.</summary>
     function  ButtonsRect: TRect;
-    /// <summary>버튼 영역의 클릭 판정 사각형(device px). 그리기 영역(<see cref="ButtonsRect"/>)은
-    ///   그대로 두고 판정만 왼쪽으로 넓힌다(TSplitter.HotZone 과 같은 패턴). 버튼이 오른쪽
-    ///   정렬이므로 왼쪽 변만 밀면 되고, 텍스트 영역 침범을 막으려 폭의 절반으로 클램프한다.</summary>
+    /// <summary>Click hit rectangle of the button area (device px). The drawing area (<see cref="ButtonsRect"/>) is left
+    ///   as is and only the hit test is widened to the left (same pattern as TSplitter.HotZone). The buttons are
+    ///   right aligned, so only the left edge needs to move, clamped to half the width to avoid intruding on the text
+    ///   area.</summary>
     function  ButtonsHitRect: TRect;
-    /// <summary>구분선을 외곽 테두리 안쪽으로 들여 놓을 두께(px). 테두리 미표시면 0.</summary>
+    /// <summary>Thickness (px) to inset dividers inside the outer border. 0 if the border is not shown.</summary>
     function  FrameInset: Integer;
-    /// <summary>좌표가 어느 버튼 칸인지 판정한다(0=버튼 밖, 1=스핀 위, 2=스핀 아래, 3=드롭다운).</summary>
+    /// <summary>Decides which button cell a coordinate is in (0 = outside buttons, 1 = spin up, 2 = spin down, 3 = drop-down).</summary>
     function  ButtonPartAt(AX, AY: Integer): Integer;
-    /// <summary>호버 부위를 갱신하고 바뀌었으면 다시 그린다.</summary>
+    /// <summary>Updates the hover part and repaints if it changed.</summary>
     procedure SetHotPart(AValue: Integer);
-    /// <summary>세그먼트 텍스트 영역(버튼 좌측, 가로 패딩 적용).</summary>
+    /// <summary>Segment text area (left of the buttons, with horizontal padding).</summary>
     function  FieldRect: TRect;
-    /// <summary>AIdx 번째 세그먼트의 화면 사각형을 반환합니다.</summary>
-    /// <param name="AIdx">세그먼트 인덱스 (0-based).</param>
+    /// <summary>Returns the screen rectangle of the AIdx-th segment.</summary>
+    /// <param name="AIdx">Segment index (0-based).</param>
     function  SegmentRect(AIdx: Integer): TRect;
-    /// <summary>FDateTime + EffectiveFormat → FSegments 재생성.</summary>
+    /// <summary>Regenerates FSegments from FDateTime + EffectiveFormat.</summary>
     procedure RebuildSegments;
     /// <summary>
-    ///   값을 [MinDate, MaxDate]로 클램프 후 세그먼트 재생성 + Invalidate.
-    ///   AUser=True이면 DoChange를 추가 호출합니다.
+    ///   Clamps the value to [MinDate, MaxDate], then regenerates segments + Invalidate.
+    ///   If AUser=True, additionally calls DoChange.
     /// </summary>
     procedure ApplyDateTime(AValue: TDateTime; AUser: Boolean);
     procedure KeepInRange;
     procedure SetMaxDate(AValue: TDate);
     procedure SetMinDate(AValue: TDate);
-    /// <summary>값을 비운다. <c>AUser</c> 가 True 면 OnChange 를 낸다.</summary>
-    /// <param name="AShowsLastValue">True 면 체크 상자를 끈 것 — 날짜를 흐리게 남겨 보인다.</param>
+    /// <summary>Empties the value. Fires OnChange if <c>AUser</c> is True.</summary>
+    /// <param name="AShowsLastValue">True means the check box was turned off — the date is left visible dimmed.</param>
     procedure ClearValue(AUser: Boolean; AShowsLastValue: Boolean = False);
-    /// <summary>OnChange 이벤트를 발생시킵니다.</summary>
+    /// <summary>Fires the OnChange event.</summary>
     procedure DoChange; virtual;
-    /// <summary>델파이의 <c>Change</c> — 값이 바뀌었다. OnChange 를 낸다. 옮겨 온 컨트롤이 재정의한다.</summary>
+    /// <summary>Delphi's <c>Change</c> — the value changed. Fires OnChange. Ported controls override it.</summary>
     procedure Change; virtual;
     procedure ApplyDensity(ADensity: TDensity); override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
@@ -303,7 +306,7 @@ type
     procedure DoExit; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure KeyUp(var Key: Word; Shift: TShiftState); override;
-    { 휠: 포커스를 가진 채로 굴리면 고른 칸의 값을 바꾼다(커서만 얹은 것으로는 바뀌지 않는다) }
+    { Wheel: rolling it while focused changes the value of the selected field (merely hovering does not change it) }
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure KeyPress(var Key: Char); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -316,132 +319,132 @@ type
     procedure Resize; override;
     function  WantKeyDlgCode: Word; override;
     /// <summary>
-    ///   값이 바뀌기 직전에 부른다(코드·키·휠·달력 모두) — 델파이의 같은 이름. False 를 돌려주면 바꾸지 않는다.
-    ///   옮긴 코드가 재정의한다.
+    ///   Called right before the value changes (code, keys, wheel and calendar alike) — same name as Delphi.
+    ///   Returning False keeps it unchanged. Ported code overrides it.
     /// </summary>
     function  MsgSetDateTime(Value: TSystemTime): Boolean; virtual;
   public
-    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.KeyHints"/>.</summary>
     procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>달력 드롭다운이 열려 있는지.</summary>
+    /// <summary>Whether the calendar drop-down is open.</summary>
     /// <remarks>
-    ///   주의: 팝업이 열리면 <c>TPopupControl.ShowAt</c> 이 포커스를 그쪽으로 옮긴다. 이 컨트롤을
-    ///   호스팅하는 쪽(예: 그리드 인플레이스 편집)은 그 포커스 상실을 "편집 끝"으로 오해하지
-    ///   않도록 이 값을 확인해야 한다.
+    ///   Warning: when the popup opens, <c>TPopupControl.ShowAt</c> moves focus there. Whoever hosts this control
+    ///   (e.g. grid in-place editing) must check this value so as not to mistake that focus loss for "editing ended".
     /// </remarks>
-    /// <returns>달력이 떠 있으면 True.</returns>
+    /// <returns>True if the calendar is up.</returns>
     function IsDropdownOpen: Boolean;
-    /// <summary>달력이 열려 있는가. False 를 넣으면 닫고, True 를 넣으면 연다(DTM_CLOSEMONTHCAL).</summary>
-    /// <remarks>주의: 여는 것은 <b>지금 하던 일이 끝난 뒤</b>다 — 넣은 직후에 읽으면 아직 False 다.</remarks>
+    /// <summary>Whether the calendar is open. Setting False closes it, True opens it (DTM_CLOSEMONTHCAL).</summary>
+    /// <remarks>Warning: it opens after what is being done now finishes — read right after setting, it is still False.</remarks>
     property DroppedDown: Boolean read IsDropdownOpen write SetDroppedDown;
-    /// <summary>치던 숫자를 값으로 확정한다. False 면 값이 되지 않아 앞의 값으로 되돌렸다.</summary>
+    /// <summary>Commits the digits being typed as the value. False means they did not become a value and it reverted to the previous one.</summary>
     function FinishEdit: Boolean; override;
-    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.InputUnread"/>.</summary>
     function InputUnread(out AReason: string): Boolean; override;
-    /// <summary>열린 달력에서 날을 옮겨 두었으면 그 날을 넣고 달력을 닫는다.</summary>
+    /// <summary>If a day was moved to in the open calendar, puts that day in and closes the calendar.</summary>
     function LeaveByKey: Boolean; override;
-    /// <summary>이 칸에 온 뒤 고친 것을 고치기 전의 값(빈 칸이었으면 빈 칸)으로 되돌린다.</summary>
+    /// <summary>Reverts what was edited since entering the field to the value before editing (blank if it was blank).</summary>
     function UndoEdit: Boolean; override;
     procedure KeepEdit; override;
-    /// <summary>값을 비운다(OnChange 없음). 날짜를 다시 넣으면 채워진다.</summary>
+    /// <summary>Empties the value (no OnChange). Filled when a date is put in again.</summary>
     procedure Clear;
-    /// <summary>값이 비어 있는지. 비어 있는 동안 <c>DateTime</c> 은 마지막 값을 그대로 돌려준다.</summary>
+    /// <summary>Whether the value is empty. While empty, <c>DateTime</c> still returns the last value.</summary>
     property IsEmpty: Boolean read FIsEmpty;
   published
-    /// <summary>바탕색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
-    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    /// <summary>Background color. If not set, it is the theme's and is not written to the form file. <c>clDefault</c> resets it.</summary>
+    /// <remarks>The order relative to <c>Style</c> and CSS is in <see cref="TCustomControl.ChosenBackground"/>.</remarks>
     property Color;
-    /// <summary>현재 날짜/시간 값. 기본은 만들어진 때의 지금 — 대입하지 않았으면 <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>Current date/time value. The default is the now of creation — if not assigned, not written to the <c>.dfm</c>.</summary>
     /// <remarks>
-    ///   주의: 생성자의 「지금」을 쓰면 폼을 디자인한 시각이 박혀, 실행할 때마다 그날로 뜬다. 쓰지 않으면
-    ///   읽을 때 다시 그 시각의 「지금」이 된다.
+    ///   Warning: writing the constructor's "now" would bake in the time the form was designed, and every run would
+    ///   show that day. If not written, it is again the "now" of the moment of reading.
     /// </remarks>
     property DateTime: TDateTime read FDateTime write SetDateTime stored IsDateTimeStored;
     /// <summary>
-    ///   검증 실패 사유(<c>IErrorState</c>). 비어 있지 않으면 테두리가 오류색이 되고 힌트로 사유가 뜹니다.
-    ///   지우는 것은 검증기 몫입니다.
+    ///   Validation failure reason (<c>IErrorState</c>). If not empty, the border turns the error color and the reason
+    ///   shows as a hint. Clearing it is the validator's job.
     /// </summary>
     property ErrorText: string read FErrorText write SetErrorText;
     /// <summary>
-    ///   저장 시점 앱 규칙(<c>IValidatable</c>). 「시작일은 오늘 이후」 같은 것. <c>AError</c> 를 채우면
-    ///   실패입니다. <c>Required</c> 를 통과한 뒤에 불립니다.
+    ///   App rule at save time (<c>IValidatable</c>), such as "the start date is today or later". Filling
+    ///   <c>AError</c> means failure. Called after passing <c>Required</c>.
     /// </summary>
     property OnValidate: TValidateInputEvent read FOnValidate write FOnValidate;
     /// <summary>
-    ///   True 면 필수 입력 항목 — 테두리를 테마 토큰 'required.border' 색으로 표시하고(값이 있어도,
-    ///   포커스 중에도 유지), 비어 있으면(<see cref="IsEmpty"/>) 검증이 실패합니다.
+    ///   True makes it a required input — the border is shown in the theme token 'required.border' color (kept even
+    ///   with a value and while focused), and validation fails if empty (<see cref="IsEmpty"/>).
     /// </summary>
     /// <remarks>
-    ///   <c>TCustomEdit.Required</c> 와 같은 뜻입니다. 오류(<see cref="ErrorText"/>)가 있으면 오류색이
-    ///   이기고, 비활성이면 표시하지 않습니다. 값은 <see cref="Clear"/> 나 <see cref="AllowEmpty"/> 의
-    ///   Delete 로 비워집니다.
+    ///   Same meaning as <c>TCustomEdit.Required</c>. If there is an error (<see cref="ErrorText"/>) the error color
+    ///   wins, and it is not shown when disabled. The value is emptied with <see cref="Clear"/> or the Delete of
+    ///   <see cref="AllowEmpty"/>.
     /// </remarks>
     property Required: Boolean read FRequired write SetRequired default False;
-    /// <summary>날짜 부분. 시간은 기존 값을 유지합니다.</summary>
-    /// <remarks><c>.dfm</c> 에는 쓰지 않는다 — <see cref="DateTime"/> 이 같은 값을 들고 있다.</remarks>
+    /// <summary>Date part. The time keeps its existing value.</summary>
+    /// <remarks>Not written to the <c>.dfm</c> — <see cref="DateTime"/> holds the same value.</remarks>
     property Date: TDate read GetDate write SetDate stored False;
-    /// <summary>시간 부분. 날짜는 기존 값을 유지합니다.</summary>
-    /// <remarks><c>.dfm</c> 에는 쓰지 않는다 — <see cref="DateTime"/> 이 같은 값을 들고 있다.</remarks>
+    /// <summary>Time part. The date keeps its existing value.</summary>
+    /// <remarks>Not written to the <c>.dfm</c> — <see cref="DateTime"/> holds the same value.</remarks>
     property Time: TTime read GetTime write SetTime stored False;
-    /// <summary>날짜 앞에 체크 상자를 둔다 — 끄면 「값 없음」이다. 기본 False.</summary>
+    /// <summary>Puts a check box before the date — off means "no value". Default False.</summary>
     /// <remarks>
-    ///   꺼져 있는 동안 날짜는 흐리게 보이고 키·휠·위/아래 단추로 고칠 수 없습니다. 상자는 클릭이나 Space 로
-    ///   켜고 끄며, 달력에서 날짜를 고르면 켜집니다.
+    ///   While off the date shows dimmed and cannot be edited by keys, wheel or up/down buttons. The box is toggled by
+    ///   click or Space, and picking a date in the calendar turns it on.
     /// </remarks>
     property ShowCheckbox: Boolean read FShowCheckbox write SetShowCheckbox default False;
-    /// <summary>값이 있는가 — 언제나 <see cref="IsEmpty"/> 의 반대다. 기본 True.</summary>
+    /// <summary>Whether there is a value — always the opposite of <see cref="IsEmpty"/>. Default True.</summary>
     /// <remarks>
-    ///   코드로 바꾸면 <c>OnChange</c> 가 나지 않습니다. 날짜를 대입하면 켜집니다. <c>DateTime</c> 은 꺼져 있는
-    ///   동안에도 마지막 값을 돌려줍니다.
-    ///   주의: 체크 상자 없이 끄면 칸이 줄표로 보입니다(델파이는 날짜를 그대로 보여 값이 있는지 알 수 없다).
+    ///   Changing it from code does not fire <c>OnChange</c>. Assigning a date turns it on. <c>DateTime</c> returns
+    ///   the last value even while off.
+    ///   Warning: turning it off without a check box shows dashes in the field (Delphi shows the date as is, so you
+    ///   cannot tell whether there is a value).
     /// </remarks>
     property Checked: Boolean read GetChecked write SetChecked stored IsCheckedStored default True;
-    /// <summary>날짜를 달력으로 고를지(<c>dmComboBox</c>), 위/아래 단추로 고를지(<c>dmUpDown</c>). 기본 dmComboBox.</summary>
+    /// <summary>Whether the date is picked with a calendar (<c>dmComboBox</c>) or up/down buttons (<c>dmUpDown</c>). Default dmComboBox.</summary>
     /// <remarks>
-    ///   <c>dmUpDown</c> 은 달력 단추를 없애고 <see cref="ShowSpinButtons"/> 와 관계없이 위/아래 단추를 둡니다.
-    ///   <c>Kind = dtkTime</c> 이면 달력이 없으므로 이 속성은 아무것도 바꾸지 않습니다.
+    ///   <c>dmUpDown</c> removes the calendar button and puts up/down buttons regardless of
+    ///   <see cref="ShowSpinButtons"/>.
+    ///   With <c>Kind = dtkTime</c> there is no calendar, so this property changes nothing.
     /// </remarks>
     property DateMode: TDTDateMode read FDateMode write SetDateMode default dmComboBox;
-    /// <summary>날짜/시간/복합 종류. 변경 시 포맷과 버튼 구성이 갱신됩니다.</summary>
+    /// <summary>Date/time/combined kind. Changing it updates the format and the button layout.</summary>
     property Kind: TDtKind read FKind write SetKind default dtkDate;
-    /// <summary>표시 포맷. 빈 문자열이면 Kind에 따른 기본 포맷을 사용합니다.</summary>
+    /// <summary>Display format. An empty string uses the default format for Kind.</summary>
     property Format: string read FFormat write SetFormat;
-    /// <summary>최소 날짜. 0이면 제한 없음.</summary>
+    /// <summary>Minimum date. 0 means no limit.</summary>
     property MinDate: TDate read FMinDate write SetMinDate;
-    /// <summary>최대 날짜. 0이면 제한 없음.</summary>
+    /// <summary>Maximum date. 0 means no limit.</summary>
     property MaxDate: TDate read FMaxDate write SetMaxDate;
-    /// <summary>펼친 달력의 주 시작 요일과 주말·공휴일 표시(<c>TMonthCalendar.WeekOptions</c> 와 같음).</summary>
+    /// <summary>Week start day and weekend/holiday marking of the dropped calendar (same as <c>TMonthCalendar.WeekOptions</c>).</summary>
     property WeekOptions: TCalendarWeekOptions read FWeekOptions write SetWeekOptions;
-    /// <summary>펼친 달력의 색(<c>TMonthCalendar.CalColors</c> 와 같음). 델파이의 이름이다.</summary>
+    /// <summary>Colors of the dropped calendar (same as <c>TMonthCalendar.CalColors</c>). Delphi's name.</summary>
     property CalColors: TMonthCalColors read FCalColors write SetCalColors;
-    /// <summary>PgUp/PgDn 이 한 번에 옮기는 폭. 기본 10.</summary>
+    /// <summary>Step PgUp/PgDn moves at once. Default 10.</summary>
     /// <remarks>
-    ///   화살표(위/아래)는 1 씩, PgUp/PgDn 은 이 값만큼 <b>지금 선택된 칸</b>을 옮깁니다 —
-    ///   스핀·슬라이더·스테퍼의 Increment/PageIncrement 와 같은 규칙입니다.
-    ///   주의: 날짜 칸에서 한 주씩 넘기고 싶으면 7 로 두십시오.
+    ///   Arrows (up/down) move the currently selected field by 1, PgUp/PgDn by this value — the same rule as the
+    ///   Increment/PageIncrement of spin, slider and stepper.
+    ///   Warning: to step a week at a time in the day field, set it to 7.
     /// </remarks>
     property PageStep: Integer read FPageStep write FPageStep default 10;
-    /// <summary>Tab/Shift+Tab 으로 년·월·일·시·분 칸 사이를 옮길지 여부. 기본 True.</summary>
+    /// <summary>Whether Tab/Shift+Tab moves between the year, month, day, hour and minute fields. Default True.</summary>
     /// <remarks>
-    ///   날짜를 이어서 칠 때 손이 왼쪽/오른쪽 화살표까지 가지 않아도 됩니다.
-    ///   주의: <b>끝 칸에서는 폼의 다음 컨트롤로 나갑니다</b> — 그렇지 않으면 Tab 으로는
-    ///     이 칸을 빠져나갈 수 없게 됩니다.
-    ///   주의: 끄면 Tab 은 평소대로 폼 이동만 하고, 칸 이동은 좌우 화살표로 합니다.
-    ///     한 화면에 입력 칸이 많아 Tab 을 여러 번 눌러야 하는 폼에서는 끄는 편이 낫습니다.
+    ///   When typing a date continuously the hand need not reach the left/right arrows.
+    ///   Warning: at the end field it goes to the form's next control — otherwise Tab could never leave this box.
+    ///   Warning: when off, Tab only does the usual form movement, and fields are moved with the left/right arrows.
+    ///     On forms with many input boxes on one screen that need many Tab presses, turning it off is better.
     /// </remarks>
     property TabMovesSegments: Boolean read FTabMovesSegments write FTabMovesSegments default True;
-    /// <summary>마지막 조각까지 다 치면 Enter 없이 다음 입력 칸으로 간다. 기본은 False.</summary>
+    /// <summary>When the last piece is fully typed, goes to the next input box without Enter. Default False.</summary>
     property AutoTab: Boolean read FAutoTab write FAutoTab default False;
-    /// <summary>읽기 전용. True이면 키보드/마우스 편집 불가.</summary>
+    /// <summary>Read-only. When True, keyboard/mouse editing is not possible.</summary>
     property ReadOnly: Boolean read FReadOnly write FReadOnly default False;
-    /// <summary>True 면 Delete 키로 값을 비울 수 있다.</summary>
+    /// <summary>True allows the value to be emptied with the Delete key.</summary>
     property AllowEmpty: Boolean read FAllowEmpty write FAllowEmpty default False;
-    /// <summary>테두리 표시 여부. False면 embedded(그리드 셀 등)용으로 테두리를 그리지 않습니다.</summary>
+    /// <summary>Whether to show the border. False draws no border, for embedded use (grid cells and so on).</summary>
     property ShowBorder: Boolean read FShowBorder write SetShowBorder default True;
-    /// <summary>세그먼트 증감 스핀 버튼(▲▼) 표시 여부. False면 달력 드롭다운(▼)만 남습니다(키보드 증감은 유지).</summary>
+    /// <summary>Whether to show the segment increment/decrement spin buttons (▲▼). False leaves only the calendar drop-down (▼) (keyboard increment remains).</summary>
     property ShowSpinButtons: Boolean read FShowSpinButtons write SetShowSpinButtons default True;
     property Align;
     property Anchors;
@@ -449,19 +452,20 @@ type
     property EnterAction;
     property TabOrder;
     property TabStop default True;
-    /// <summary>값이 사용자 입력으로 변경될 때 발생합니다.</summary>
+    /// <summary>Fired when the value is changed by user input.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     /// <summary>
-    ///   달력을 닫을 때 한 번 발생합니다 — 날짜를 골랐든, Esc·바깥 클릭으로 닫았든(델파이 <c>OnCloseUp</c>).
+    ///   Fired once when the calendar closes — whether a date was picked or it closed by Esc or an outside click
+    ///   (Delphi's <c>OnCloseUp</c>).
     /// </summary>
-    /// <remarks>날짜를 골라 닫으면 <c>OnChange</c> 가 먼저, 이 이벤트가 그 뒤에 옵니다. 달력은 이미 닫힌 뒤입니다.</remarks>
+    /// <remarks>When a date is picked, <c>OnChange</c> comes first and then this event. The calendar is already closed.</remarks>
     property OnCloseUp: TNotifyEvent read FOnCloseUp write FOnCloseUp;
-    /// <summary>달력을 펼치기 직전에 발생합니다(델파이 <c>OnDropDown</c>).</summary>
+    /// <summary>Fired right before the calendar drops down (Delphi's <c>OnDropDown</c>).</summary>
     property OnDropDown: TNotifyEvent read FOnDropDown write FOnDropDown;
   end;
 
 resourcestring
-  { UIA(화면 읽어주기)가 세그먼트를 알릴 때 쓰는 이름. }
+  { Name used when UIA (screen reader) announces a segment. }
   SDateTimePickerSegYear = '년';
   SDateTimePickerSegMonth = '월';
   SDateTimePickerSegDay = '일';

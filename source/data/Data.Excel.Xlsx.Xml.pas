@@ -1,9 +1,12 @@
 ﻿/// <summary>
-///   xlsx 부품을 읽는 가벼운 순차 XML 판독기. UTF-8 바이트를 그대로 훑고, 이름·속성·글자는 물을 때만 문자열로 만든다.
+///   Light sequential XML reader for reading xlsx parts. Scans the UTF-8 bytes as they are and makes strings of
+///   names, attributes and text only when asked.
 /// </summary>
 /// <remarks>
-///   DTD·외부 엔터티는 풀지 않는다(xlsx 부품에는 없다). 이름공간은 접두어를 떼고 지역 이름으로만 맞춘다.
-///   토큰마다 원본 바이트 범위(<c>TokenStart</c>·<c>TokenEnd</c>)를 알려 주어, 고치지 않은 요소는 저장 때 그대로 옮길 수 있다.
+///   DTDs and external entities are not expanded (xlsx parts have none). Namespaces are matched by local name
+///   only, with the prefix removed.
+///   Each token reports its original byte range (<c>TokenStart</c>, <c>TokenEnd</c>), so that an element that was
+///   not edited can be carried over as is on save.
 /// </remarks>
 unit Data.Excel.Xlsx.Xml;
 
@@ -18,15 +21,16 @@ resourcestring
   SXmlBroken = 'XML 이 깨졌습니다: %s (위치 %d)';
 
 type
-  /// <summary>XML 이 깨져 읽을 수 없을 때.</summary>
+  /// <summary>When the XML is broken and cannot be read.</summary>
   EXlsxXmlError = class(Exception);
 
   TXmlToken = (xtNone, xtStart, xtEnd, xtText, xtEof);
 
-  /// <summary>순차 XML 판독기.</summary>
+  /// <summary>Sequential XML reader.</summary>
   /// <remarks>
-  ///   <c>&lt;a/&gt;</c> 는 시작(<c>SelfClosing</c> 참) 다음에 끝 토큰을 한 번 더 낸다 — 부르는 쪽은 두 꼴을 가리지 않아도 된다.
-  ///   <c>Depth</c> 는 시작·끝 토큰에서 그 요소의 깊이다(뿌리 1).
+  ///   <c>&lt;a/&gt;</c> yields a start (<c>SelfClosing</c> true) followed by one more end token — the caller does
+  ///   not need to distinguish the two forms.
+  ///   <c>Depth</c> is the depth of the element on start and end tokens (root 1).
   /// </remarks>
   TXmlReader = class
   strict private
@@ -55,46 +59,49 @@ type
   public
     constructor Create(const AData: TBytes);
 
-    /// <summary>다음 토큰으로 간다.</summary>
+    /// <summary>Moves to the next token.</summary>
     function Next: TXmlToken;
-    /// <summary>시작·끝 토큰의 지역 이름이 이것인가(ASCII 이름만).</summary>
+    /// <summary>Whether the local name of a start or end token is this one (ASCII names only).</summary>
     function NameIs(const ALocal: string): Boolean;
-    /// <summary>시작·끝 토큰의 지역 이름.</summary>
+    /// <summary>Local name of a start or end token.</summary>
     function LocalName: string;
-    /// <summary>시작·끝 토큰의 접두어와 ':'(없으면 빈 글자).</summary>
+    /// <summary>Prefix and ':' of a start or end token (empty string if none).</summary>
     function Prefix: string;
-    /// <summary>시작 토큰의 속성 값(지역 이름으로 찾는다). 없으면 False.</summary>
+    /// <summary>Attribute value of a start token (found by local name). False if absent.</summary>
     function TryAttr(const ALocal: string; out AValue: string): Boolean;
-    /// <summary>시작 토큰의 속성 값. 없으면 빈 글자.</summary>
+    /// <summary>Attribute value of a start token. An empty string if absent.</summary>
     function Attr(const ALocal: string): string;
-    /// <summary>시작 토큰의 속성 부분 원문(이스케이프된 그대로, 앞 공백 포함).</summary>
+    /// <summary>Raw text of the attribute part of a start token (still escaped, leading space included).</summary>
     function AttrSource: string;
-    /// <summary>글자 토큰의 값(엔터티를 풀고 줄바꿈을 LF 로 맞춘 것).</summary>
+    /// <summary>Value of a text token (entities expanded and line breaks normalized to LF).</summary>
     function Text: string;
-    /// <summary>시작 토큰에서 불러, 짝이 되는 끝 토큰까지의 글자를 모두 이어 돌려준다. 끝 토큰에 멈춘다.</summary>
+    /// <summary>Called on a start token, returns all text up to the matching end token concatenated. Stops on the end
+/// token.</summary>
     function ElementText: string;
-    /// <summary>시작 토큰에서 불러, 짝이 되는 끝 토큰까지 건너뛴다.</summary>
+    /// <summary>Called on a start token, skips to the matching end token.</summary>
     procedure Skip;
 
     property Token: TXmlToken read FToken;
-    /// <summary>현재 토큰의 첫 바이트 위치.</summary>
+    /// <summary>Position of the first byte of the current token.</summary>
     property TokenStart: Integer read FTokStart;
-    /// <summary>현재 토큰 바로 다음 바이트 위치.</summary>
+    /// <summary>Position of the byte right after the current token.</summary>
     property TokenEnd: Integer read FTokEnd;
     property SelfClosing: Boolean read FSelfClosing;
     property Depth: Integer read FDepth;
-    /// <summary>읽는 바이트(BOM·UTF-16 은 UTF-8 로 바꾼 뒤).</summary>
+    /// <summary>The bytes being read (after BOM and UTF-16 are converted to UTF-8).</summary>
     property Data: TBytes read FData;
   end;
 
-/// <summary>XML 글자의 엔터티를 푼다(&amp;lt; &amp;gt; &amp;amp; &amp;quot; &amp;apos; &amp;#n; &amp;#xh;).</summary>
+/// <summary>Expands the entities of XML text (&amp;lt; &amp;gt; &amp;amp; &amp;quot; &amp;apos; &amp;#n;
+/// &amp;#xh;).</summary>
 function XmlUnescape(const AText: string): string;
 
-/// <summary>글자 내용·속성 값에 쓸 수 있게 이스케이프한다.</summary>
-/// <remarks>XML 1.0 이 받지 않는 제어 문자는 OOXML 의 _xHHHH_ 꼴로 바꾼다(엑셀이 쓰는 방식).</remarks>
+/// <summary>Escapes so that it can be used in text content and attribute values.</summary>
+/// <remarks>Control characters XML 1.0 does not accept are changed to OOXML's _xHHHH_ form (the way Excel
+/// does).</remarks>
 function XmlEscape(const AText: string; AForAttr: Boolean = False): string;
 
-/// <summary>OOXML 글자의 _xHHHH_ 꼴을 문자로 푼다.</summary>
+/// <summary>Expands the _xHHHH_ form of OOXML text into characters.</summary>
 function XmlDecodeOoxml(const AText: string): string;
 
 implementation

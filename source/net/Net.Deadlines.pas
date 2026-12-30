@@ -23,7 +23,7 @@ type
   PPDeadlineNode = ^PDeadlineNode;
   TDeadlineNode = record
     NextNode: PDeadlineNode;
-    /// <summary>이 노드를 가리키는 포인터의 자리. nil 이면 바퀴에 없다.</summary>
+    /// <summary>Location of the pointer that points to this node. nil if it is not on the wheel.</summary>
     Linker: PPDeadlineNode;
     DueTick: Int64;
     Owner: Pointer;
@@ -53,15 +53,15 @@ type
     procedure RunLoop(AThread: TNetThread);
     procedure Wake;
   public
-    /// <summary>프로세스가 끝날 때까지 있는 바퀴의 것만(TNetThread.Watch).</summary>
+    /// <summary>Only for those of a wheel that exists until the process ends (TNetThread.Watch).</summary>
     procedure WatchLock;
     constructor Create(AFired: TDeadlineFired);
     destructor Destroy; override;
-    /// <summary>바퀴가 쓰는 시계(밀리초).</summary>
+    /// <summary>The clock the wheel uses (milliseconds).</summary>
     class function Now: Int64; static;
-    /// <summary>기한을 올린다. 이미 올라 있으면 옮긴다.</summary>
+    /// <summary>Puts a deadline on the wheel. Moves it if already on.</summary>
     procedure Schedule(ANode: PDeadlineNode; ADueAt, ATag: Int64);
-    /// <summary>내린다. 거짓이면 올라 있지 않았다: 알림이 이미 갔거나 가는 중이다.</summary>
+    /// <summary>Takes it off. False means it was not on: the notification has already gone or is going.</summary>
     function Cancel(ANode: PDeadlineNode): Boolean;
   end;
 

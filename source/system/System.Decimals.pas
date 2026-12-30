@@ -1,11 +1,11 @@
 ﻿/// <summary>
-///   오차 없는 십진수 <see cref="TDecimal"/>.
+///   Exact decimal number <see cref="TDecimal"/>.
 /// </summary>
 /// <remarks>
-///   <c>Double</c> 은 0.1 을 정확히 담지 못하고 15자리를 넘는 정수가 뭉개지며, <c>Currency</c> 는 소수 넷째 자리에서
-///   끝납니다. 이 타입은 숫자를 십진 그대로 들고 셈하므로 <c>0.1</c> 을 열 번 더하면 정확히 1 입니다.
-///   <para>주의: 숫자를 글로 들고 한 자리씩 셈한다. 사람이 치는 값, 금액, 수식에는 넉넉하지만 수백만 번 도는
-///   셈에는 <c>Int64</c> 나 <c>Double</c> 이 맞다.</para>
+///   <c>Double</c> cannot hold 0.1 exactly and mangles integers over 15 digits, and <c>Currency</c> stops at the fourth
+///   decimal place. This type keeps and computes numbers as decimals, so adding <c>0.1</c> ten times gives exactly 1.
+///   <para>Warning: it holds digits as text and computes one digit at a time. It is ample for typed values, money and
+///   formulas, but for computations that run millions of times <c>Int64</c> or <c>Double</c> are right.</para>
 /// </remarks>
 unit System.Decimals;
 
@@ -18,93 +18,97 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>나눈 몫의 합이 원래 값과 어긋날 때, 남는(모자라는) 단수를 붙일 곳.</summary>
+  /// <summary>Where to put the leftover (or missing) rounding unit when the sum of the shares differs from the value.</summary>
   TAllocationRest = (
-    /// <summary>한 단위씩, 단수 처리로 가장 많이 잃은 몫부터. 같으면 앞의 것이 먼저입니다.</summary>
+    /// <summary>One unit at a time, starting with the share that lost most to rounding. On a tie the earlier one.</summary>
     arSpread,
-    /// <summary>첫째 몫에 모두.</summary>
+    /// <summary>All to the first share.</summary>
     arFirst,
-    /// <summary>마지막 몫에 모두.</summary>
+    /// <summary>All to the last share.</summary>
     arLast,
-    /// <summary>비율이 가장 큰 몫에 모두. 같으면 앞의 것입니다.</summary>
+    /// <summary>All to the share with the largest weight. On a tie the earlier one.</summary>
     arLargest
   );
 
-  /// <summary>십진수 하나. 정수, <c>Currency</c>, <c>Double</c> 을 그대로 대입할 수 있습니다.</summary>
+  /// <summary>One decimal number. Integers, <c>Currency</c> and <c>Double</c> can be assigned directly.</summary>
   /// <remarks>
-  ///   <para><b>자릿수.</b> 더하기·빼기·곱하기는 정확합니다. 결과의 유효 숫자가 200자리를 넘을 때만 200자리로
-  ///   반올림합니다(사사오입, 예외 아님). <see cref="Power"/> 도 같습니다. 두 수의 유효 숫자가 100자리 안이면 곱은
-  ///   언제나 정확합니다.</para>
-  ///   <para><b>나누기.</b> 유효 숫자 40자리까지 구하고 그 아래를 사사오입합니다. 나뉘는 수나 나누는 수가 40자리보다 길면
-  ///   그 자릿수까지 구합니다. 나누어떨어지는 몫이 그 안에 들면 정확합니다. 정수 나눗셈 <c>div</c> 와 나머지 <c>mod</c> 는
-  ///   언제나 정확합니다.</para>
-  ///   <para><b>크기.</b> 정수 부분이 5000자리를 넘으면 <c>EOverflow</c> 입니다. 첫 숫자가 소수점 아래 5000자리보다 더
-  ///   아래에 있을 만큼 작으면 0 이 됩니다.</para>
-  ///   <para><b>같음.</b> 값만 담습니다. <c>1.0</c> 과 <c>1.00</c> 은 같은 값이고 해시도 같습니다. 0 을 몇 개 보일지는 글로 바꿀 때
-  ///   정합니다. 사전의 키로 쓸 때는 <see cref="EqualityComparer"/> 를 넘깁니다.</para>
-  ///   <para><b>변환.</b> 정수와 <c>Currency</c> 는 그대로, <c>Double</c> 은 보이는 값(유효 숫자 15자리)으로 저절로 바뀝니다:
-  ///   <c>D := 0.1</c> 은 정확히 0.1 입니다. 다른 타입으로 나가는 것은 <see cref="ToCurrency"/> 처럼 직접 적습니다. 담을 수
-  ///   없으면(정수로 읽는데 소수가 있거나 범위를 넘으면) 잘라 내지 않고 예외를 냅니다.</para>
-  ///   <para>주의: 소스에 적은 실수도 <c>Double</c> 을 거친다. 유효 숫자가 15자리를 넘는 값은 글로 적는다:
-  ///   <c>TDecimal.Parse('1234567890.123456789')</c>. <c>Single</c> 변수는 7자리 남짓만 맞으므로 0.1 이
-  ///   0.100000001490116 이 된다. <c>ToDecimal</c> 은 그 자릿수로 읽는다.</para>
-  ///   <para><b>반올림의 방향.</b> 환급처럼 음수가 되는 금액에서 갈리므로 방식(<c>TDecimalRounding</c>)마다 적습니다.</para>
+  ///   <para>Digits. Addition, subtraction and multiplication are exact. Only when the result has more than 200
+  ///   significant digits is it rounded to 200 (half up, not an exception). <see cref="Power"/> does the same. When
+  ///   both numbers have at most 100 significant digits the product is always exact.</para>
+  ///   <para>Division. Computes up to 40 significant digits and rounds half up below that. If the dividend or
+  ///   divisor is longer than 40 digits, it computes to that many digits. A quotient that terminates within them is
+  ///   exact. Integer division <c>div</c> and remainder <c>mod</c> are always exact.</para>
+  ///   <para>Size. An integer part over 5000 digits raises <c>EOverflow</c>. A number so small that its first
+  ///   digit is more than 5000 places below the decimal point becomes 0.</para>
+  ///   <para>Equality. Only the value is held. <c>1.0</c> and <c>1.00</c> are the same value with the same hash.
+  ///   How many zeros to show is decided when converting to text. When using it as a dictionary key, pass
+  ///   <see cref="EqualityComparer"/>.</para>
+  ///   <para>Conversion. Integers and <c>Currency</c> convert as they are, and <c>Double</c> converts implicitly
+  ///   to the value you see (15 significant digits): <c>D := 0.1</c> is exactly 0.1. Going out to other types is
+  ///   written explicitly, like <see cref="ToCurrency"/>. If it does not fit (a fraction when read as an integer, or
+  ///   out of range), an exception is raised rather than truncating.</para>
+  ///   <para>Warning: a real literal in source also goes through <c>Double</c>. Write values over 15 significant digits
+  ///   as text: <c>TDecimal.Parse('1234567890.123456789')</c>. A <c>Single</c> variable is accurate to only about 7
+  ///   digits, so 0.1 becomes 0.100000001490116. <c>ToDecimal</c> reads with that number of digits.</para>
+  ///   <para>Rounding direction. It matters for amounts that go negative, such as refunds, so it is listed per
+  ///   mode (<c>TDecimalRounding</c>).</para>
   ///   <code>
   ///                2.4   2.5   2.6  -2.4  -2.5  -2.6
-  ///   drHalfUp      2     3     3    -2    -3    -3    사사오입. 딱 절반은 0 에서 먼 쪽
-  ///   drHalfDown    2     2     3    -2    -2    -3    딱 절반은 0 쪽
-  ///   drHalfEven    2     2     3    -2    -2    -3    딱 절반은 짝수 쪽(은행식)
-  ///   drUp          3     3     3    -3    -3    -3    올림. 0 에서 먼 쪽
-  ///   drDown        2     2     2    -2    -2    -2    버림. 0 쪽
-  ///   drCeiling     3     3     3    -2    -2    -2    언제나 큰 쪽
-  ///   drFloor       2     2     2    -3    -3    -3    언제나 작은 쪽
+  ///   drHalfUp      2     3     3    -2    -3    -3    round half up; an exact half goes away from 0
+  ///   drHalfDown    2     2     3    -2    -2    -3    an exact half goes toward 0
+  ///   drHalfEven    2     2     3    -2    -2    -3    an exact half goes to the even side (banker's)
+  ///   drUp          3     3     3    -3    -3    -3    round up, away from 0
+  ///   drDown        2     2     2    -2    -2    -2    truncate, toward 0
+  ///   drCeiling     3     3     3    -2    -2    -2    always toward the larger side
+  ///   drFloor       2     2     2    -3    -3    -3    always toward the smaller side
   ///   </code>
-  ///   <para>주의: 초기화하지 않은 값도 0 이다. 빈 값을 뜻하는 것은 없다.</para>
+  ///   <para>Warning: an uninitialized value is also 0. Nothing means an empty value.</para>
   /// </remarks>
   TDecimal = record
   private
-    { 값 = ±FDigits × 10^FExponent. 앞뒤의 0 은 떼어 두고 0 은 빈 글이다 — 그래서 0 으로 채운 메모리도 0 이고,
-      같은 값은 언제나 같은 모양이다. }
+    { Value = ±FDigits × 10^FExponent. Leading and trailing zeros are stripped and 0 is the empty string, so zero-filled
+      memory is also 0 and equal values always have the same form. }
     FDigits: string;
     FExponent: Integer;
     FNegative: Boolean;
 
-    { AValue 를 AOver 로 나눈 몫을 정수로. 나눗셈을 거쳐 반올림하면 40자리에서 한 번 더 반올림되므로 나머지로 정한다. }
+    { The quotient of AValue by AOver as an integer. Rounding through division would round once more at 40 digits, so it
+  is decided with the remainder. }
     class function RoundedQuotient(const AValue, AOver: TDecimal; AMode: TDecimalRounding): TDecimal; static;
     class function Make(const ADigits: string; AExponent: Integer; ANegative: Boolean): TDecimal; static;
     class function TryParsePlain(const AText: string; out AValue: TDecimal): Boolean; static;
     class function WholeQuotient(const ALeft, ARight: TDecimal): TDecimal; static;
-    { 값 = AWhole × 10^-AScale 이면 True }
+    { True if value = AWhole × 10^-AScale }
     function  TryToScaled(out AWhole: Int64; out AScale: Integer): Boolean;
     function  GetDecimals: Integer;
     function  GetIntegerDigits: Integer;
     function  GetIsNegative: Boolean;
     function  GetIsZero: Boolean;
     function  GetSignificantDigits: Integer;
-    { 끝의 ADrop 자리를 버리며 반올림한다. }
+    { Drops the last ADrop digits and rounds. }
     function  DropDigits(ADrop: Integer; AMode: TDecimalRounding): TDecimal;
   public
     class operator Implicit(const AValue: Int64): TDecimal;
     class operator Implicit(const AValue: Integer): TDecimal;
     class operator Implicit(const AValue: UInt64): TDecimal;
     class operator Implicit(const AValue: Currency): TDecimal;
-    /// <summary>보이는 값(유효 숫자 15자리)으로 읽습니다: <c>D := 0.1</c> 은 정확히 0.1 입니다. <see cref="FromDouble"/> 과 같습니다.</summary>
-    /// <exception cref="EConvertError">무한대나 NaN 일 때.</exception>
+    /// <summary>Reads the value you see (15 significant digits): <c>D := 0.1</c> is exactly 0.1. Same as <see cref="FromDouble"/>.</summary>
+    /// <exception cref="EConvertError">Infinity or NaN.</exception>
     class operator Implicit(const AValue: Double): TDecimal;
 
     class operator Add(const ALeft, ARight: TDecimal): TDecimal;
     class operator Subtract(const ALeft, ARight: TDecimal): TDecimal;
     class operator Multiply(const ALeft, ARight: TDecimal): TDecimal;
-    /// <summary>나누기. 자릿수는 <see cref="TDecimal"/> 의 설명을 보십시오.</summary>
-    /// <exception cref="EZeroDivide">0 으로 나눌 때.</exception>
+    /// <summary>Division. See the description of <see cref="TDecimal"/> for the number of digits.</summary>
+    /// <exception cref="EZeroDivide">Division by 0.</exception>
     class operator Divide(const ALeft, ARight: TDecimal): TDecimal;
-    /// <summary>몫의 정수 부분(0 쪽으로 버림): <c>-7 div 2</c> 는 -3. 소수끼리도 됩니다.</summary>
-    /// <exception cref="EZeroDivide">0 으로 나눌 때.</exception>
-    /// <exception cref="EOverflow">몫이 200자리를 넘을 때.</exception>
+    /// <summary>Integer part of the quotient (truncated toward 0): <c>-7 div 2</c> is -3. Works with decimals too.</summary>
+    /// <exception cref="EZeroDivide">Division by 0.</exception>
+    /// <exception cref="EOverflow">The quotient exceeds 200 digits.</exception>
     class operator IntDivide(const ALeft, ARight: TDecimal): TDecimal;
-    /// <summary>정수 나눗셈의 나머지. 부호는 나뉘는 수를 따릅니다: <c>-7 mod 2</c> 는 -1, <c>5.5 mod 2</c> 는 1.5.</summary>
-    /// <exception cref="EZeroDivide">0 으로 나눌 때.</exception>
-    /// <exception cref="EOverflow">몫이 200자리를 넘을 때.</exception>
+    /// <summary>Remainder of integer division. The sign follows the dividend: <c>-7 mod 2</c> is -1, <c>5.5 mod 2</c> is 1.5.</summary>
+    /// <exception cref="EZeroDivide">Division by 0.</exception>
+    /// <exception cref="EOverflow">The quotient exceeds 200 digits.</exception>
     class operator Modulus(const ALeft, ARight: TDecimal): TDecimal;
     class operator Negative(const AValue: TDecimal): TDecimal;
 
@@ -119,252 +123,257 @@ type
     class function Zero: TDecimal; static;
     /// <summary>1.</summary>
     class function One: TDecimal; static;
-    /// <summary>로캘과 상관없는 글(<c>-1234.5</c>, <c>1.5E3</c>)을 읽습니다. 자리 구분 기호나 빈칸은 받지 않습니다.</summary>
-    /// <exception cref="EConvertError">숫자가 아니거나 5000자리를 넘을 때.</exception>
+    /// <summary>Reads locale-independent text (<c>-1234.5</c>, <c>1.5E3</c>). No group separators or spaces accepted.</summary>
+    /// <exception cref="EConvertError">Not a number, or over 5000 digits.</exception>
     class function Parse(const AText: string): TDecimal; overload; static;
-    /// <summary><see cref="Parse"/> 와 같고, 예외 대신 False 를 돌려줍니다.</summary>
+    /// <summary>Same as <see cref="Parse"/>, but returns False instead of raising.</summary>
     class function TryParse(const AText: string; out AValue: TDecimal): Boolean; overload; static;
-    /// <summary>사람이 보는 글(<c>1,234.50</c>)을 <paramref name="ASettings"/> 의 소수점과 천 단위 구분 기호로 읽습니다.</summary>
+    /// <summary>Reads human text (<c>1,234.50</c>) with the decimal and thousands separators of <paramref name="ASettings"/>.</summary>
     /// <remarks>
-    ///   앞뒤 빈칸은 뗍니다. 구분 기호는 없어도 되지만, 있으면 세 자리마다 있어야 합니다.
-    ///   <para>주의: <c>1,5</c> 를 15 로 읽지 않는다 — 소수점이 쉼표인 곳에서 온 글일 수 있다. 숫자가 아닌 것으로 본다.</para>
+    ///   Leading and trailing spaces are trimmed. Separators are optional, but if present they must be every three
+    ///   digits.
+    ///   <para>Warning: <c>1,5</c> is not read as 15, since the text may come from a place where the decimal separator
+    ///   is a comma. It is treated as not a number.</para>
     /// </remarks>
-    /// <exception cref="EConvertError">숫자가 아닐 때.</exception>
+    /// <exception cref="EConvertError">Not a number.</exception>
     class function Parse(const AText: string; const ASettings: TFormatSettings): TDecimal; overload; static;
-    /// <summary>로캘의 글을 읽습니다. 숫자가 아니면 예외 대신 False.</summary>
+    /// <summary>Reads locale text. False instead of raising if it is not a number.</summary>
     class function TryParse(const AText: string; out AValue: TDecimal; const ASettings: TFormatSettings): Boolean; overload; static;
-    /// <summary><c>Double</c> 을 보이는 값으로 읽습니다.</summary>
-    /// <param name="AValue">읽을 수.</param>
-    /// <param name="ADigits">유효 숫자. 기본 15 면 <c>0.1 + 0.2</c> 가 0.3 이고, 17 이면 0.30000000000000004 입니다.</param>
-    /// <exception cref="EConvertError">무한대나 NaN 일 때.</exception>
+    /// <summary>Reads a <c>Double</c> as the value you see.</summary>
+    /// <param name="AValue">Number to read.</param>
+    /// <param name="ADigits">Significant digits. At the default 15, <c>0.1 + 0.2</c> is 0.3; at 17 it is 0.30000000000000004.</param>
+    /// <exception cref="EConvertError">Infinity or NaN.</exception>
     class function FromDouble(const AValue: Double; ADigits: Integer = 15): TDecimal; static;
-    /// <summary><paramref name="ALeft"/> 가 작으면 음수, 같으면 0, 크면 양수.</summary>
+    /// <summary>Negative if <paramref name="ALeft"/> is smaller, 0 if equal, positive if larger.</summary>
     class function Compare(const ALeft, ARight: TDecimal): Integer; static;
     class function Min(const ALeft, ARight: TDecimal): TDecimal; overload; static;
     class function Max(const ALeft, ARight: TDecimal): TDecimal; overload; static;
-    /// <exception cref="EArgumentException">비어 있을 때.</exception>
+    /// <exception cref="EArgumentException">It is empty.</exception>
     class function Min(const AValues: array of TDecimal): TDecimal; overload; static;
-    /// <exception cref="EArgumentException">비어 있을 때.</exception>
+    /// <exception cref="EArgumentException">It is empty.</exception>
     class function Max(const AValues: array of TDecimal): TDecimal; overload; static;
-    /// <summary>합. 비어 있으면 0.</summary>
+    /// <summary>Sum. 0 if empty.</summary>
     class function Sum(const AValues: array of TDecimal): TDecimal; static;
-    /// <summary>평균. 자릿수는 나누기와 같습니다(유효 숫자 40자리).</summary>
-    /// <exception cref="EArgumentException">비어 있을 때.</exception>
+    /// <summary>Average. The number of digits is as for division (40 significant digits).</summary>
+    /// <exception cref="EArgumentException">It is empty.</exception>
     class function Average(const AValues: array of TDecimal): TDecimal; static;
-    /// <summary>값으로 견주는 비교기. <c>TDictionary&lt;TDecimal, string&gt;.Create(TDecimal.EqualityComparer)</c> 처럼 씁니다.</summary>
-    /// <remarks>주의: 넘기지 않으면 기본 비교기가 메모리를 견줘 같은 값을 다른 키로 본다.</remarks>
+    /// <summary>Value comparer. Used like <c>TDictionary&lt;TDecimal, string&gt;.Create(TDecimal.EqualityComparer)</c>.</summary>
+    /// <remarks>Warning: without it the default comparer compares memory and sees equal values as different keys.</remarks>
     class function EqualityComparer: IEqualityComparer<TDecimal>; static;
 
     function Abs: TDecimal;
-    /// <summary>부호를 뒤집은 값.</summary>
+    /// <summary>The value with the sign flipped.</summary>
     function Negate: TDecimal;
-    /// <summary>음수면 -1, 0 이면 0, 양수면 1.</summary>
+    /// <summary>-1 if negative, 0 if 0, 1 if positive.</summary>
     function Sign: Integer;
-    /// <summary>소수가 없는지.</summary>
+    /// <summary>Whether it has no fraction.</summary>
     function IsInteger: Boolean;
     /// <summary><see cref="Compare"/>(Self, AOther).</summary>
     function CompareTo(const AOther: TDecimal): Integer;
     function Equals(const AOther: TDecimal): Boolean;
-    /// <summary><paramref name="AMin"/> 과 <paramref name="AMax"/> 를 포함해 그 사이인지.</summary>
+    /// <summary>Whether it is between <paramref name="AMin"/> and <paramref name="AMax"/>, inclusive.</summary>
     function InRange(const AMin, AMax: TDecimal): Boolean;
-    /// <summary>범위를 벗어나면 가까운 끝값.</summary>
-    /// <exception cref="EArgumentException"><paramref name="AMin"/> 이 <paramref name="AMax"/> 보다 클 때.</exception>
+    /// <summary>The nearest bound if out of range.</summary>
+    /// <exception cref="EArgumentException"><paramref name="AMin"/> is greater than <paramref name="AMax"/>.</exception>
     function Clamp(const AMin, AMax: TDecimal): TDecimal;
 
-    /// <summary>값의 <paramref name="APercent"/> 퍼센트. <c>Price.Percent(10)</c> 은 값의 10% 입니다. 반올림하지 않습니다.</summary>
+    /// <summary><paramref name="APercent"/> percent of the value. <c>Price.Percent(10)</c> is 10% of it. No rounding.</summary>
     function Percent(const APercent: TDecimal): TDecimal;
-    /// <summary><paramref name="APercent"/> 퍼센트를 더한 값. 음수면 깎습니다: <c>Price.AddPercent(-15).Round</c>.</summary>
+    /// <summary>The value plus <paramref name="APercent"/> percent. Negative reduces it: <c>Price.AddPercent(-15).Round</c>.</summary>
     function AddPercent(const APercent: TDecimal): TDecimal;
-    /// <summary><paramref name="AMultiple"/> 의 배수로 반올림합니다. <c>Total.RoundToMultiple(10, drDown)</c> 은 10원 미만 절사입니다.</summary>
-    /// <param name="AMultiple">0 보다 큰 수. 0.05 나 500 처럼 10 의 거듭제곱이 아니어도 됩니다.</param>
-    /// <param name="AMode">반올림 방식. 기본은 사사오입.</param>
-    /// <exception cref="EArgumentException"><paramref name="AMultiple"/> 이 0 이하일 때.</exception>
+    /// <summary>Rounds to a multiple of <paramref name="AMultiple"/>. <c>Total.RoundToMultiple(10, drDown)</c> drops under 10 won.</summary>
+    /// <param name="AMultiple">A number greater than 0. It need not be a power of 10, such as 0.05 or 500.</param>
+    /// <param name="AMode">Rounding mode. Default is half up.</param>
+    /// <exception cref="EArgumentException"><paramref name="AMultiple"/> is 0 or less.</exception>
     function RoundToMultiple(const AMultiple: TDecimal; AMode: TDecimalRounding = drHalfUp): TDecimal;
-    /// <summary>부가세가 든 합계를 공급가액과 세액으로 나눕니다. 둘을 더하면 언제나 이 값입니다.</summary>
-    /// <remarks>공급가액을 셈해 반올림하고 나머지를 세액으로 둡니다: 10,000원은 9,091원과 909원.</remarks>
-    /// <param name="ASupply">공급가액.</param>
-    /// <param name="ATax">세액.</param>
-    /// <param name="ARate">세율(퍼센트). 0 이상.</param>
-    /// <param name="ADecimals">공급가액의 소수 자릿수. 원이면 0.</param>
-    /// <param name="AMode">공급가액의 반올림 방식.</param>
-    /// <exception cref="EArgumentException">세율이 음수일 때.</exception>
+    /// <summary>Splits a total including VAT into supply amount and tax. The two always add up to this value.</summary>
+    /// <remarks>The supply amount is computed and rounded, and the rest is the tax: 10,000 won is 9,091 won and 909 won.</remarks>
+    /// <param name="ASupply">Supply amount.</param>
+    /// <param name="ATax">Tax amount.</param>
+    /// <param name="ARate">Tax rate (percent). 0 or more.</param>
+    /// <param name="ADecimals">Decimal places of the supply amount. 0 for won.</param>
+    /// <param name="AMode">Rounding mode of the supply amount.</param>
+    /// <exception cref="EArgumentException">The tax rate is negative.</exception>
     procedure SplitVat(var ASupply, ATax: TDecimal; const ARate: TDecimal; ADecimals: Integer = 0;
       AMode: TDecimalRounding = drHalfUp); overload;
-    /// <summary>세율 10% 로 나눕니다.</summary>
+    /// <summary>Splits at a 10% tax rate.</summary>
     procedure SplitVat(var ASupply, ATax: TDecimal); overload;
-    /// <summary>똑같이 나눕니다. 합은 언제나 이 값입니다: 100 을 셋으로 나누면 34, 33, 33.</summary>
-    /// <param name="ACount">몫의 개수. 1 이상.</param>
-    /// <param name="ADecimals">몫의 소수 자릿수. 이 값의 소수가 더 길면 그 자릿수를 씁니다.</param>
+    /// <summary>Splits equally. The sum is always this value: 100 split in three is 34, 33, 33.</summary>
+    /// <param name="ACount">Number of shares. 1 or more.</param>
+    /// <param name="ADecimals">Decimal places of a share. If this value has more decimals, that many are used.</param>
     function Allocate(ACount: Integer; ADecimals: Integer = 0): TArray<TDecimal>; overload;
-    /// <summary>비율대로 나눕니다. 합은 언제나 이 값입니다.</summary>
-    /// <remarks>끝수는 버린 것이 큰 몫부터 하나씩 더합니다. 버린 것이 같으면 앞의 것이 먼저입니다.</remarks>
-    /// <param name="AWeights">비율. 음수가 없고 합이 0 보다 커야 합니다. 합이 1 이나 100 일 필요는 없습니다.</param>
-    /// <param name="ADecimals">몫의 소수 자릿수. 이 값의 소수가 더 길면 그 자릿수를 씁니다.</param>
-    /// <exception cref="EArgumentException">비율이 없거나, 음수가 있거나, 합이 0 일 때.</exception>
+    /// <summary>Splits by ratio. The sum is always this value.</summary>
+    /// <remarks>Leftover units are added one at a time starting with the share that lost most to truncation. On a tie
+    /// the earlier one comes first.</remarks>
+    /// <param name="AWeights">Ratios. None may be negative and the sum must be greater than 0. The sum need not be 1
+    /// or 100.</param>
+    /// <param name="ADecimals">Decimal places of a share. If this value has more decimals, that many are used.</param>
+    /// <exception cref="EArgumentException">No ratios, a negative one, or a sum of 0.</exception>
     function Allocate(const AWeights: array of TDecimal; ADecimals: Integer = 0): TArray<TDecimal>; overload;
-    /// <summary>비율대로 나누되, 몫마다 <paramref name="AMultiple"/> 의 배수로 단수 처리합니다. 합은 언제나 이 값입니다.</summary>
-    /// <remarks>항목마다 단수 처리한 합은 원래 값과 어긋나기 마련이다. 그 차이를 <paramref name="ARest"/> 가 정한 몫에
-    ///   붙인다.</remarks>
-    /// <exception cref="EArgumentException">이 값이 <paramref name="AMultiple"/> 의 배수가 아닐 때(몫이 모두 배수이면서 합이
-    ///   이 값일 수 없습니다), 비율이 틀렸을 때.</exception>
+    /// <summary>Splits by ratio, rounding each share to a multiple of <paramref name="AMultiple"/>. The sum is this value.</summary>
+    /// <remarks>A sum of items rounded one by one tends to differ from the original value. The difference is put on the
+    ///   share chosen by <paramref name="ARest"/>.</remarks>
+    /// <exception cref="EArgumentException">This value is not a multiple of <paramref name="AMultiple"/> (the shares
+    ///   cannot all be multiples and sum to this value), or the ratios are wrong.</exception>
     function Allocate(const AWeights: array of TDecimal; const AMultiple: TDecimal; AMode: TDecimalRounding;
       ARest: TAllocationRest = arSpread): TArray<TDecimal>; overload;
 
     /// <summary>
-    ///   DB 의 <c>NUMERIC(APrecision, ADecimals)</c> 에 그대로 들어가는지: 전체 <paramref name="APrecision"/> 자리 중 소수가
-    ///   <paramref name="ADecimals"/> 자리. False 면 저장할 때 반올림되거나 넘칩니다.
+    ///   Whether it fits a DB <c>NUMERIC(APrecision, ADecimals)</c> as is: <paramref name="APrecision"/> digits in all,
+    ///   of which <paramref name="ADecimals"/> are decimals. If False, saving would round it or overflow.
     /// </summary>
     function Fits(APrecision, ADecimals: Integer): Boolean;
-    /// <summary><see cref="Fits"/> 가 아니면 예외를 냅니다.</summary>
-    /// <exception cref="ERangeError">들어가지 않을 때.</exception>
+    /// <summary>Raises an exception unless <see cref="Fits"/>.</summary>
+    /// <exception cref="ERangeError">It does not fit.</exception>
     procedure CheckFits(APrecision, ADecimals: Integer);
-    /// <summary><paramref name="AMultiple"/> 로 나누어떨어지는지. <c>Paid.IsMultipleOf(10)</c></summary>
-    /// <exception cref="EArgumentException"><paramref name="AMultiple"/> 이 0 이하일 때.</exception>
+    /// <summary>Whether it is divisible by <paramref name="AMultiple"/>. <c>Paid.IsMultipleOf(10)</c></summary>
+    /// <exception cref="EArgumentException"><paramref name="AMultiple"/> is 0 or less.</exception>
     function IsMultipleOf(const AMultiple: TDecimal): Boolean;
-    /// <summary>정수 부분(0 쪽으로 버림).</summary>
+    /// <summary>Integer part (truncated toward 0).</summary>
     function Truncate: TDecimal;
-    /// <summary>이 값보다 작지 않은 가장 작은 정수: -1.5 는 -1.</summary>
+    /// <summary>The smallest integer not less than this value: -1.5 gives -1.</summary>
     function Ceil: TDecimal;
-    /// <summary>이 값보다 크지 않은 가장 큰 정수: -1.5 는 -2.</summary>
+    /// <summary>The largest integer not greater than this value: -1.5 gives -2.</summary>
     function Floor: TDecimal;
-    /// <summary>정수 거듭제곱. 음수 지수는 거듭제곱한 뒤 1 을 나눕니다. 0 의 0 제곱은 1 입니다.</summary>
-    /// <exception cref="EZeroDivide">0 을 음수로 거듭제곱할 때.</exception>
-    /// <exception cref="EOverflow">정수 부분이 5000자리를 넘을 때.</exception>
+    /// <summary>Integer power. A negative exponent raises to the power and then divides 1 by it. 0 to the 0 is 1.</summary>
+    /// <exception cref="EZeroDivide">0 raised to a negative power.</exception>
+    /// <exception cref="EOverflow">The integer part exceeds 5000 digits.</exception>
     function Power(AExponent: Integer): TDecimal;
-    /// <summary>소수점 아래 <paramref name="ADecimals"/> 자리까지 반올림합니다. 음수면 정수 자리(-3 은 천 단위)입니다.</summary>
-    /// <param name="ADecimals">남길 소수 자릿수.</param>
-    /// <param name="AMode">반올림 방식. 기본은 사사오입(0.5 는 0 에서 먼 쪽).</param>
+    /// <summary>Rounds to <paramref name="ADecimals"/> decimal places. Negative means integer places (-3 = thousands).</summary>
+    /// <param name="ADecimals">Number of decimal places to keep.</param>
+    /// <param name="AMode">Rounding mode. Default is half up (0.5 goes away from 0).</param>
     function Round(ADecimals: Integer = 0; AMode: TDecimalRounding = drHalfUp): TDecimal; overload;
-    /// <summary>유효 숫자 <paramref name="ACount"/> 자리까지 반올림합니다.</summary>
+    /// <summary>Rounds to <paramref name="ACount"/> significant digits.</summary>
     function RoundSignificant(ACount: Integer; AMode: TDecimalRounding = drHalfUp): TDecimal;
 
-    /// <summary>로캘과 상관없는 글: 소수점은 <c>.</c>, 자리 구분 기호와 지수는 없습니다. <see cref="Parse"/> 로 읽으면
-    ///   같은 값입니다.</summary>
+    /// <summary>Locale-independent text: the decimal separator is <c>.</c>, with no group separators or exponent. Reading
+    ///   it with <see cref="Parse"/> gives the same value.</summary>
     function ToString: string; overload;
-    /// <summary>로캘과 상관없는 글을 소수 <paramref name="ADecimals"/> 자리로(사사오입, 모자라면 0 을 채움): <c>1.5</c> 는 <c>1.50</c>.</summary>
+    /// <summary>Locale-independent text with <paramref name="ADecimals"/> decimals (half up, zero padded): <c>1.5</c> is <c>1.50</c>.</summary>
     function ToString(ADecimals: Integer): string; overload;
-    /// <summary>사람이 볼 글: 천 단위 구분 기호를 넣고 소수를 <paramref name="ADecimals"/> 자리로 맞춥니다. <c>1,234.50</c></summary>
+    /// <summary>Text for people: thousands separators and <paramref name="ADecimals"/> decimal places. <c>1,234.50</c></summary>
     function Format(ADecimals: Integer): string; overload;
-    /// <summary>소수 자리를 줄이지도 채우지도 않습니다. <c>1,234.5</c></summary>
+    /// <summary>Neither trims nor pads decimal places. <c>1,234.5</c></summary>
     function Format: string; overload;
-    /// <summary><paramref name="ASettings"/> 의 소수점과 구분 기호를 씁니다.</summary>
+    /// <summary>Uses the decimal and group separators of <paramref name="ASettings"/>.</summary>
     function Format(ADecimals: Integer; const ASettings: TFormatSettings): string; overload;
-    /// <summary><c>FormatFloat</c> 의 서식으로 쓰되 끝자리까지 그대로입니다: <c>#,##0.00;(#,##0.00);-</c>.</summary>
+    /// <summary>Formats with a <c>FormatFloat</c> format but keeps all digits: <c>#,##0.00;(#,##0.00);-</c>.</summary>
     /// <remarks>
-    ///   세미콜론으로 나눈 구역은 양수, 음수, 0 이고, 비어 있으면 첫 구역을 씁니다. 구역은 반올림하기 전의 값으로 고릅니다.
-    ///   <para>반올림은 사사오입입니다. 음수 구역이 없을 때 반올림해서 0 이 된 음수에는 부호가 없습니다: -0.004 는
-    ///   <c>0.00</c>.</para>
-    ///   <para>빈 서식은 모든 자리를 지수 없이 씁니다.</para>
+    ///   The semicolon-separated sections are positive, negative and 0; an empty one uses the first section. The section
+    ///   is chosen by the value before rounding.
+    ///   <para>Rounding is half up. Without a negative section, a negative number that rounds to 0 has no sign: -0.004
+    ///   is <c>0.00</c>.</para>
+    ///   <para>An empty format writes all digits without an exponent.</para>
     /// </remarks>
     function Format(const AFormat: string): string; overload;
-    /// <summary><paramref name="ASettings"/> 의 소수점과 구분 기호를 씁니다.</summary>
+    /// <summary>Uses the decimal and group separators of <paramref name="ASettings"/>.</summary>
     function Format(const AFormat: string; const ASettings: TFormatSettings): string; overload;
-    /// <summary>보일 글.</summary>
-    /// <param name="AMinDecimals">소수를 적어도 이만큼 보입니다(모자라면 0 을 채움). 값의 자리는 줄이지 않습니다.</param>
-    /// <param name="APoint">소수점.</param>
-    /// <param name="AGroup">천 단위 구분 기호. <c>#0</c> 이면 넣지 않습니다.</param>
+    /// <summary>Display text.</summary>
+    /// <param name="AMinDecimals">Shows at least this many decimals (zero padded). The value's digits are not cut.</param>
+    /// <param name="APoint">Decimal separator.</param>
+    /// <param name="AGroup">Thousands separator. None is inserted if <c>#0</c>.</param>
     function ToText(AMinDecimals: Integer; APoint: Char; AGroup: Char = #0): string;
 
-    /// <exception cref="ERangeError">소수가 있거나 범위를 넘을 때.</exception>
+    /// <exception cref="ERangeError">It has a fraction or is out of range.</exception>
     function ToInt64: Int64;
-    /// <exception cref="ERangeError">소수가 넷째 자리를 넘거나 범위를 넘을 때.</exception>
+    /// <exception cref="ERangeError">The fraction goes beyond the fourth place or it is out of range.</exception>
     function ToCurrency: Currency;
-    /// <summary>가장 가까운 <c>Double</c>. 십진 소수는 대개 어림값이 됩니다.</summary>
-    /// <exception cref="ERangeError"><c>Double</c> 의 범위를 넘을 때.</exception>
+    /// <summary>The nearest <c>Double</c>. A decimal fraction is usually an approximation.</summary>
+    /// <exception cref="ERangeError">Beyond the range of <c>Double</c>.</exception>
     function ToDouble: Double;
-    /// <summary>소수가 있거나 <c>Int64</c> 의 범위를 넘으면 False.</summary>
+    /// <summary>False if it has a fraction or is beyond the range of <c>Int64</c>.</summary>
     function TryToInt64(out AValue: Int64): Boolean;
-    /// <summary>소수가 넷째 자리를 넘거나 <c>Currency</c> 의 범위를 넘으면 False.</summary>
+    /// <summary>False if the fraction goes beyond the fourth place or it is beyond the range of <c>Currency</c>.</summary>
     function TryToCurrency(out AValue: Currency): Boolean;
-    /// <summary><c>Double</c> 의 범위를 넘으면 False.</summary>
+    /// <summary>False if beyond the range of <c>Double</c>.</summary>
     function TryToDouble(out AValue: Double): Boolean;
-    /// <summary>같은 값은 같은 해시입니다.</summary>
+    /// <summary>Equal values have the same hash.</summary>
     function GetHashCode: Integer;
 
-    /// <summary>소수점 아래 자릿수. 1.50 은 1.5 이므로 1 입니다.</summary>
+    /// <summary>Number of decimal places. 1.50 is 1.5, so 1.</summary>
     property Decimals: Integer read GetDecimals;
-    /// <summary>정수 부분의 자릿수. 0.05 는 0 입니다.</summary>
+    /// <summary>Number of digits in the integer part. 0.05 gives 0.</summary>
     property IntegerDigits: Integer read GetIntegerDigits;
     property IsNegative: Boolean read GetIsNegative;
     property IsZero: Boolean read GetIsZero;
-    /// <summary>유효 숫자의 개수. 0 은 0, 1200 은 2 입니다.</summary>
+    /// <summary>Number of significant digits. 0 gives 0, 1200 gives 2.</summary>
     property SignificantDigits: Integer read GetSignificantDigits;
   end;
 
   /// <summary>
-  ///   단수 처리 규칙 하나: 어느 단위로(<see cref="Multiple"/>), 어느 쪽으로(<see cref="Mode"/>).
+  ///   One rounding rule: to which unit (<see cref="Multiple"/>) and in which direction (<see cref="Mode"/>).
   /// </summary>
   /// <remarks>
-  ///   업무의 규칙에 이름을 붙여 한 곳에 두고, 셈하는 곳에서는 그 이름만 씁니다. 글로 바꿔 설정이나 DB 의 규칙 표에 둘 수
-  ///   있습니다.
+  ///   Give a business rule a name in one place and use only the name where computing. It can be converted to text and
+  ///   kept in settings or in a DB rule table.
   ///   <code>
-  ///   var TaxRule := TRoundingRule.TenWonDown;             // 10원 미만 버림
+  ///   var TaxRule := TRoundingRule.TenWonDown;             // drop under 10 won
   ///   Tax := (Base * Rate).Round(TaxRule);
   ///   Settings.Values['tax'] := TaxRule.ToString;          // '10 Down'
   ///   TaxRule := TRoundingRule.Parse(Settings.Values['tax']);
   ///   </code>
-  ///   <para>채우지 않은 규칙(<c>Default(TRoundingRule)</c>)은 아무것도 바꾸지 않고, 글은 <c>None</c> 입니다.</para>
+  ///   <para>An unfilled rule (<c>Default(TRoundingRule)</c>) changes nothing and its text is <c>None</c>.</para>
   /// </remarks>
   TRoundingRule = record
   private
     FMode: TDecimalRounding;
     FMultiple: TDecimal;
   public
-    /// <param name="AMultiple">단위. 0.01, 1, 10, 1000 처럼 0 보다 큰 수.</param>
-    /// <param name="AMode">방식. 음수에서의 방향은 <see cref="TDecimal"/> 의 표에 있습니다.</param>
-    /// <exception cref="EArgumentException">단위가 0 이하일 때.</exception>
+    /// <param name="AMultiple">Unit. A number greater than 0, such as 0.01, 1, 10, 1000.</param>
+    /// <param name="AMode">Mode. The direction for negative numbers is in the table of <see cref="TDecimal"/>.</param>
+    /// <exception cref="EArgumentException">The unit is 0 or less.</exception>
     class function Create(const AMultiple: TDecimal; AMode: TDecimalRounding = drHalfUp): TRoundingRule; static;
-    /// <summary>소수 <paramref name="ADecimals"/> 자리로. 음수면 10, 100 단위입니다.</summary>
+    /// <summary>To <paramref name="ADecimals"/> decimal places. Negative means units of 10, 100.</summary>
     class function Decimals(ADecimals: Integer; AMode: TDecimalRounding = drHalfUp): TRoundingRule; static;
-    /// <summary>1원 미만 버림. 음수도 0 쪽으로 버립니다.</summary>
+    /// <summary>Drops under 1 won. Negative numbers are also truncated toward 0.</summary>
     class function WonDown: TRoundingRule; static;
-    /// <summary>10원 미만 버림. 음수도 0 쪽으로 버립니다.</summary>
+    /// <summary>Drops under 10 won. Negative numbers are also truncated toward 0.</summary>
     class function TenWonDown: TRoundingRule; static;
 
-    /// <summary><c>10 Down</c> 같은 글을 읽습니다. 방식은 <c>HalfUp</c>, <c>HalfDown</c>, <c>HalfEven</c>, <c>Up</c>,
-    ///   <c>Down</c>, <c>Ceiling</c>, <c>Floor</c> 입니다.</summary>
-    /// <exception cref="EConvertError">규칙이 아닐 때. 빈 글도 규칙이 아닙니다.</exception>
+    /// <summary>Reads text such as <c>10 Down</c>. Modes are <c>HalfUp</c>, <c>HalfDown</c>, <c>HalfEven</c>, <c>Up</c>,
+    ///   <c>Down</c>, <c>Ceiling</c>, <c>Floor</c>.</summary>
+    /// <exception cref="EConvertError">Not a rule. Empty text is not a rule either.</exception>
     class function Parse(const AText: string): TRoundingRule; static;
     class function TryParse(const AText: string; out ARule: TRoundingRule): Boolean; static;
 
-    /// <summary>규칙대로 다듬은 값.</summary>
+    /// <summary>The value adjusted by the rule.</summary>
     function Apply(const AValue: TDecimal): TDecimal;
-    /// <summary>이미 규칙에 맞는 값인지(<see cref="Apply"/> 가 바꾸지 않는지).</summary>
+    /// <summary>Whether the value already conforms to the rule (<see cref="Apply"/> would not change it).</summary>
     function Accepts(const AValue: TDecimal): Boolean;
-    /// <summary>로캘과 상관없는 글: <c>10 Down</c>, <c>0.01 HalfUp</c>.</summary>
+    /// <summary>Locale-independent text: <c>10 Down</c>, <c>0.01 HalfUp</c>.</summary>
     function ToString: string;
 
     property Mode: TDecimalRounding read FMode;
     property Multiple: TDecimal read FMultiple;
   end;
 
-  /// <summary>단수 처리 규칙을 받는 <see cref="TDecimal"/> 의 메서드.</summary>
+  /// <summary>Methods of <see cref="TDecimal"/> that take a rounding rule.</summary>
   TDecimalRuleHelper = record helper for TDecimal
-    /// <summary><c>ARule.Apply(Self)</c> 와 같습니다.</summary>
+    /// <summary>Same as <c>ARule.Apply(Self)</c>.</summary>
     function Round(const ARule: TRoundingRule): TDecimal; overload;
-    /// <summary>비율대로 나누고 몫마다 규칙을 적용합니다. 합은 언제나 이 값입니다.</summary>
-    /// <exception cref="EArgumentException">이 값이 규칙의 단위로 나누어떨어지지 않을 때, 비율이 틀렸을 때, 채우지 않은
-    ///   규칙일 때.</exception>
+    /// <summary>Splits by ratio and applies the rule to each share. The sum is always this value.</summary>
+    /// <exception cref="EArgumentException">This value is not divisible by the rule's unit, the ratios are wrong, or
+    ///   the rule is unfilled.</exception>
     function Allocate(const AWeights: array of TDecimal; const ARule: TRoundingRule;
       ARest: TAllocationRest = arSpread): TArray<TDecimal>; overload;
   end;
 
-  { 다른 타입에서 TDecimal 로. SysUtils 의 헬퍼를 이어받는다 — 이 유닛을 uses 한 곳에서도 'abc'.Trim 이나 I.ToString 이
-    그대로 있다. }
+  { From other types to TDecimal. Inherits the SysUtils helpers, so 'abc'.Trim and I.ToString still work where this
+    unit is used. }
 
-  /// <summary>글에서 <see cref="TDecimal"/> 로.</summary>
+  /// <summary>From text to <see cref="TDecimal"/>.</summary>
   TDecimalStringHelper = type helper(TStringHelper) for string
-    /// <summary>이 PC 의 로캘로 읽습니다: <c>'1,234.50'.ToDecimal</c>. 규칙은 <c>TDecimal.Parse</c> 와 같습니다.</summary>
-    /// <exception cref="EConvertError">숫자가 아닐 때.</exception>
+    /// <summary>Reads with this PC's locale: <c>'1,234.50'.ToDecimal</c>. Same rules as <c>TDecimal.Parse</c>.</summary>
+    /// <exception cref="EConvertError">Not a number.</exception>
     function ToDecimal: TDecimal; overload;
     function ToDecimal(const ASettings: TFormatSettings): TDecimal; overload;
-    /// <summary>숫자가 아니면 <paramref name="ADefault"/>.</summary>
+    /// <summary><paramref name="ADefault"/> if it is not a number.</summary>
     function ToDecimal(const ADefault: TDecimal): TDecimal; overload;
     function TryToDecimal(out AValue: TDecimal): Boolean;
   end;
 
   TDecimalDoubleHelper = type helper(TDoubleHelper) for Double
-    /// <summary>보이는 값으로 읽습니다: 0.1 은 정확히 0.1 이고, <c>0.1 + 0.2</c> 는 0.3 입니다(<c>TDecimal.FromDouble</c>).</summary>
+    /// <summary>Reads the value you see: 0.1 is exactly 0.1, and <c>0.1 + 0.2</c> is 0.3 (<c>TDecimal.FromDouble</c>).</summary>
     function ToDecimal: TDecimal;
   end;
 
@@ -409,25 +418,26 @@ type
   end;
 
   TDecimalSingleHelper = type helper(TSingleHelper) for Single
-    /// <summary>유효 숫자 7자리로 읽습니다. 0.1 은 정확히 0.1 입니다.</summary>
+    /// <summary>Reads with 7 significant digits. 0.1 is exactly 0.1.</summary>
     function ToDecimal: TDecimal;
   end;
 
-  /// <summary>수를 하나씩 보태며 합계, 평균, 최솟값, 최댓값을 끝자리까지 셉니다.</summary>
+  /// <summary>Adds numbers one at a time and computes sum, average, minimum and maximum to the last digit.</summary>
   /// <remarks>
-  ///   18자리 안의 수는 정수로 더하므로 만 줄의 금액을 <c>+</c> 로 더하는 것보다 훨씬 빠릅니다.
-  ///   <para>주의: 레코드라 처음에 <c>Default(TDecimalTotal)</c> 로 비운다.</para>
+  ///   Numbers within 18 digits are added as integers, so it is much faster than adding ten thousand rows of amounts
+  ///   with <c>+</c>.
+  ///   <para>Warning: it is a record, so clear it first with <c>Default(TDecimalTotal)</c>.</para>
   /// </remarks>
   TDecimalTotal = record
   strict private
     FCount: Integer;
-    { 18자리 안의 수는 × 10^-FScale 의 정수로 센다: 합, 최솟값, 최댓값 }
+    { Numbers within 18 digits are counted as integers × 10^-FScale: sum, minimum, maximum }
     FWhole: Int64;
     FLow: Int64;
     FHigh: Int64;
     FScale: Integer;
     FHasWhole: Boolean;
-    { 그렇게 셀 수 없는 수와, 자릿수가 바뀌거나 합이 커져 옮긴 것 }
+    { Numbers that cannot be counted that way, and those moved because the digit count changed or the sum grew }
     FHasRest: Boolean;
     FRest: TDecimal;
     FMax: TDecimal;
@@ -441,13 +451,13 @@ type
     function  GetSum: TDecimal;
   public
     procedure Add(const AValue: TDecimal);
-    /// <summary>숫자가 적힌 글을 보탭니다. <see cref="TryReadNumber"/> 로 읽을 수 없으면 False 이고 아무것도 보태지 않습니다.</summary>
-    /// <param name="AText">숫자가 적힌 글.</param>
+    /// <summary>Adds text that holds a number. False, adding nothing, if <see cref="TryReadNumber"/> cannot read it.</summary>
+    /// <param name="AText">Text that holds a number.</param>
     function  TryAdd(const AText: string): Boolean;
-    /// <summary>따로 센 것을 합칩니다. 하나씩 보탠 것과 같습니다.</summary>
+    /// <summary>Merges one counted separately. Same as adding them one by one.</summary>
     procedure Merge(const AOther: TDecimalTotal);
-    /// <summary>평균. 자릿수는 <see cref="TDecimal"/> 의 나누기와 같습니다.</summary>
-    /// <exception cref="EZeroDivide">보탠 수가 없을 때.</exception>
+    /// <summary>Average. The number of digits is as for <see cref="TDecimal"/> division.</summary>
+    /// <exception cref="EZeroDivide">No numbers were added.</exception>
     property Average: TDecimal read GetAverage;
     property Count: Integer read FCount;
     property Max: TDecimal read GetMax;
@@ -455,16 +465,17 @@ type
     property Sum: TDecimal read GetSum;
   end;
 
-  /// <summary>실수를 하나씩 보태며 합계, 평균, 최솟값, 최댓값을 셉니다.</summary>
+  /// <summary>Adds real numbers one at a time and computes sum, average, minimum and maximum.</summary>
   /// <remarks>
-  ///   더할 때 떨어져 나간 끝자리를 따로 모아 돌려주므로(Neumaier) 많이 더해도 오차가 쌓이지 않습니다: 0.1 을 열 번 더하면 1 입니다.
-  ///   <para>주의: 레코드라 처음에 <c>Default(TRealTotal)</c> 로 비운다.</para>
+  ///   The trailing bits lost in addition are collected separately and returned (Neumaier), so error does not build up
+  ///   even over many additions: adding 0.1 ten times gives 1.
+  ///   <para>Warning: it is a record, so clear it first with <c>Default(TRealTotal)</c>.</para>
   /// </remarks>
   TRealTotal = record
   strict private
     FCount: Integer;
     FSum: Double;
-    { FSum 에 담기지 못하고 떨어진 것의 합 }
+    { Sum of what did not fit in FSum and fell off }
     FLost: Double;
     FMax: Double;
     FMin: Double;
@@ -473,9 +484,9 @@ type
     function  GetSum: Double;
   public
     procedure Add(const AValue: Double);
-    /// <summary>따로 센 것을 합칩니다.</summary>
+    /// <summary>Merges one counted separately.</summary>
     procedure Merge(const AOther: TRealTotal);
-    /// <summary>평균. 보탠 수가 없으면 0.</summary>
+    /// <summary>Average. 0 if no numbers were added.</summary>
     property Average: Double read GetAverage;
     property Count: Integer read FCount;
     property Max: Double read FMax;
@@ -483,13 +494,14 @@ type
     property Sum: Double read GetSum;
   end;
 
-{ ---- 숫자가 적힌 글 읽기 ---- }
+{ ---- Reading text that holds a number ---- }
 
-/// <summary>숫자가 적힌 글을 읽습니다. 앱이 적은 글(<c>1234.5</c>)과 사람이 적은 글(<c>1,234.5</c>)을 모두 압니다.</summary>
+/// <summary>Reads text holding a number, whether written by an app (<c>1234.5</c>) or a person (<c>1,234.5</c>).</summary>
 /// <remarks>
-///   <para>순서대로 봅니다: 구분 기호가 없는 글(소수점은 점), 이 PC 의 로캘, 쉼표로 나누고 점이 소수점인 글. 구분 기호는
-///   세 자리마다 있어야 합니다. <c>1,5</c> 는 15 가 아니라 읽을 수 없는 글입니다(소수점이 쉼표인 로캘에서는 1.5).</para>
-///   <para>쉼표를 지우고 <c>TryStrToFloat</c> 로 읽지 말고 이 함수를 쓰십시오.</para>
+///   <para>Tried in order: text without separators (decimal point is a dot), this PC's locale, text split by commas with
+///   a dot as decimal point. Separators must be every three digits. <c>1,5</c> is not 15 but unreadable text
+///   (1.5 in a locale whose decimal separator is a comma).</para>
+///   <para>Use this function rather than removing commas and reading with <c>TryStrToFloat</c>.</para>
 /// </remarks>
 function TryReadNumber(const AText: string; out AValue: TDecimal): Boolean; overload;
 function TryReadNumber(const AText: string; out AValue: Double): Boolean; overload;

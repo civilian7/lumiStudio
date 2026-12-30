@@ -1,10 +1,10 @@
 ﻿/// <summary>
-///   SVG 기반 이미지 리스트. VCL TImageList(래스터)의 SVG 대응 — 항목이 자체 SVG/path 를
-///   보유하고(DFM 저장), ImageIndex 로 조회·렌더한다. 렌더는 TSvgIcon(Direct2D → 비트맵,
-///   버퍼 캐시)을 재사용한다.
+///   SVG-based image list. The SVG counterpart of VCL TImageList (raster): each item holds its own SVG/path
+///   (stored in the DFM) and is looked up and rendered by ImageIndex. Rendering reuses TSvgIcon (Direct2D → bitmap,
+///   buffer cache).
 /// </summary>
 /// <remarks>
-///   컨트롤 연결 패턴(표준 VCL 방식):
+///   Control connection pattern (standard VCL way):
 ///   <code>
 ///   private
 ///     FImages: TImageList;
@@ -24,7 +24,7 @@
 ///     if Assigned(FImages) then
 ///     begin
 ///       FImages.FreeNotification(Self);
-///       FImages.OnChange := ImagesChanged;   // 항목 변경 시 재그리기 구독
+///       FImages.OnChange := ImagesChanged;   // subscribe to repaint on item change
 ///     end;
 ///     Invalidate;
 ///   end;
@@ -41,7 +41,7 @@
 ///       FImages := nil;
 ///   end;
 ///
-///   // 그리기 시:
+///   // when drawing:
 ///   if Assigned(FImages) then
 ///     FImages.Draw(FD2D, FImageIndex, LX, LY, LSize, LColor);
 ///   </code>
@@ -71,12 +71,12 @@ type
   TImageList = class;
 
   /// <summary>
-  ///   이미지 리스트의 한 항목. SvgText(풀 SVG, 다색) 또는 PathData(단일 path, 재색상) 중
-  ///   하나로 SVG 를 정의한다. SvgText 가 우선.
+  ///   One item of the image list. Defines an SVG by either SvgText (full SVG, multicolor) or PathData (single path,
+  ///   recolorable). SvgText takes precedence.
   /// </summary>
   TImageItem = class(TCollectionItem)
   private
-    FIcon: TSvgIcon;   // 지연 생성 캐시
+    FIcon: TSvgIcon;   // lazily created cache
     FName: string;
     FPathData: string;
     FStrokeWidth: Single;
@@ -99,24 +99,24 @@ type
 
     procedure Assign(ASource: TPersistent); override;
 
-    /// <summary>이 항목의 렌더용 TSvgIcon(지연 생성). 소스가 비어 있으면 nil.</summary>
+    /// <summary>TSvgIcon for rendering this item (created lazily). nil if the source is empty.</summary>
     property Icon: TSvgIcon read GetIcon;
   published
-    /// <summary>디자인타임 식별용 이름(선택). 렌더에는 영향 없음.</summary>
+    /// <summary>Name for design-time identification (optional). Does not affect rendering.</summary>
     property Name: string read FName write FName;
-    /// <summary>단일 path 의 d 데이터(단색·재색상용). SvgText 가 비어 있을 때 사용.</summary>
+    /// <summary>d data of a single path (for monochrome and recoloring). Used when SvgText is empty.</summary>
     property PathData: string read FPathData write SetPathData;
-    /// <summary>풀 SVG XML(다색, 색 재지정 없이 원본 렌더). 지정 시 PathData 보다 우선.</summary>
+    /// <summary>Full SVG XML (multicolor, rendered as original without recoloring). When set, takes precedence over PathData.</summary>
     property SvgText: string read FSvgText write SetSvgText;
-    /// <summary>PathData 모드의 viewBox 폭(기본 24).</summary>
+    /// <summary>viewBox width in PathData mode (default 24).</summary>
     property ViewBoxW: Single read FViewBoxW write SetViewBoxW;
-    /// <summary>PathData 모드의 viewBox 높이(기본 24).</summary>
+    /// <summary>viewBox height in PathData mode (default 24).</summary>
     property ViewBoxH: Single read FViewBoxH write SetViewBoxH;
-    /// <summary>PathData 모드에서 0 이면 fill, &gt;0 이면 stroke(아웃라인) 렌더.</summary>
+    /// <summary>In PathData mode, renders with fill if 0, stroke (outline) if &gt;0.</summary>
     property StrokeWidth: Single read FStrokeWidth write SetStrokeWidth;
   end;
 
-  /// <summary>TImageItem 컬렉션.</summary>
+  /// <summary>TImageItem collection.</summary>
   TImageCollection = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TImageItem;
@@ -125,15 +125,15 @@ type
     procedure Update(AItem: TCollectionItem); override;
   public
     constructor Create(AOwner: TPersistent);
-    /// <summary>새 항목을 추가해 반환합니다.</summary>
+    /// <summary>Adds a new item and returns it.</summary>
     function Add: TImageItem;
-    /// <summary>인덱스로 이미지에 접근합니다.</summary>
+    /// <summary>Accesses an image by index.</summary>
     property Items[AIndex: Integer]: TImageItem read GetItem write SetItem; default;
   end;
 
   /// <summary>
-  ///   델파이 <c>Vcl.ImgList.TChangeLink</c> — 이미지 목록이 바뀌면 <c>OnChange</c> 를 부른다. 옮긴 코드가
-  ///   <c>Images.RegisterChanges(FLink)</c> 로 쓴다. 해제하면 스스로 등록을 푼다.
+  ///   Delphi <c>Vcl.ImgList.TChangeLink</c>: calls <c>OnChange</c> when the image list changes. Ported code uses
+  ///   <c>Images.RegisterChanges(FLink)</c>. It unregisters itself when freed.
   /// </summary>
   TChangeLink = class(TObject)
   private
@@ -147,8 +147,7 @@ type
   end;
 
   /// <summary>
-  ///   SVG 아이콘 이미지 리스트 컴포넌트. 컨트롤의 Images 프로퍼티에 연결하고 ImageIndex 로
-  ///   항목을 지정해 그린다.
+  ///   SVG icon image list component. Connect it to a control's Images property and draw an item by ImageIndex.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TImageList = class(TComponent)
@@ -163,67 +162,67 @@ type
     procedure SetItems(const AValue: TImageCollection);
     function  IsItemsStored: Boolean;
     procedure SetSquareSize(AValue: Integer);
-    /// <summary>GDI 캔버스에 그린다. 그릴 그림이 없거나 그리지 못했으면 False.</summary>
+    /// <summary>Draws on a GDI canvas. False if there is no picture or it could not be drawn.</summary>
     function  Painted(ACanvas: Vcl.Graphics.TCanvas; AX, AY, AIndex: Integer; AEnabled: Boolean): Boolean;
   protected
-    /// <summary>Items 변경 시 OnChange 및 등록된 모든 리스너를 호출합니다.</summary>
+    /// <summary>Calls OnChange and all registered listeners when Items change.</summary>
     procedure DoChange; virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>변경 알림 리스너를 등록합니다(다중 구독). 여러 컨트롤이 한 리스트를 공유할 때 각자 등록.</summary>
+    /// <summary>Registers a change notification listener (multiple subscribers). When several controls share one list, each registers.</summary>
     procedure RegisterChanges(AListener: TNotifyEvent); overload;
-    /// <summary>변경 알림 리스너를 해제합니다.</summary>
+    /// <summary>Unregisters a change notification listener.</summary>
     procedure UnregisterChanges(AListener: TNotifyEvent); overload;
-    /// <summary>델파이 모양 — 링크의 <c>OnChange</c> 가 변경을 받는다.</summary>
+    /// <summary>Delphi form: the link's <c>OnChange</c> receives changes.</summary>
     procedure RegisterChanges(ALink: TChangeLink); overload;
     procedure UnregisterChanges(ALink: TChangeLink); overload;
 
-    /// <summary>항목 수.</summary>
+    /// <summary>Number of items.</summary>
     function Count: Integer;
-    /// <summary>인덱스의 렌더용 아이콘. 범위 밖이거나 소스가 비면 nil.</summary>
+    /// <summary>Icon for rendering at the index. nil if out of range or the source is empty.</summary>
     function GetIcon(AIndex: Integer): TSvgIcon;
-    /// <summary>인덱스가 유효한 항목을 가리키는지.</summary>
+    /// <summary>Whether the index points to a valid item.</summary>
     function IsValidIndex(AIndex: Integer): Boolean;
 
-    /// <summary>기본 Size·Color 로 (AX,AY)에 그립니다.</summary>
+    /// <summary>Draws at (AX,AY) with the default Size and Color.</summary>
     procedure Draw(AD2D: TD2DCanvas; AIndex, AX, AY: Integer); overload;
-    /// <summary>크기·색을 지정해 그립니다. PathData 항목만 색이 적용됩니다(풀 SVG 는 원본색).</summary>
+    /// <summary>Draws with the given size and color. The color applies only to PathData items (full SVG keeps original colors).</summary>
     procedure Draw(AD2D: TD2DCanvas; AIndex, AX, AY, ASize: Integer; AColor: TColor; AAlpha: Single = 1.0); overload;
-    /// <summary>활성 여부에 맞게 그립니다 — 비활성인 색 아이콘(풀 SVG)은 옅게(<c>TSvgIcon.DrawState</c>).
-    ///   AColor 는 그 상태의 글자 색 그대로.</summary>
+    /// <summary>Draws according to enabled state: a disabled color icon (full SVG) is faded (<c>TSvgIcon.DrawState</c>).
+    ///   AColor is the text color of that state as is.</summary>
     procedure DrawState(AD2D: TD2DCanvas; AIndex, AX, AY, ASize: Integer; AColor: TColor; AEnabled: Boolean;
       AAlpha: Single = 1.0);
-    /// <summary>델파이 모양 — GDI 캔버스의 (X, Y) 에 기본 Size·Color 로 그립니다.</summary>
+    /// <summary>Delphi form: draws at (X, Y) of a GDI canvas with the default Size and Color.</summary>
     /// <remarks>
-    ///   아이콘의 투명도를 살려 얹는다(알파 블렌드). <paramref name="Enabled"/> 가 False 면 흐리게 그린다.
-    ///   인덱스가 범위 밖이면 아무것도 그리지 않는다.
+    ///   Composites keeping the icon's transparency (alpha blend). Drawn faded if <paramref name="Enabled"/> is False.
+    ///   Draws nothing if the index is out of range.
     /// </remarks>
     procedure Draw(Canvas: Vcl.Graphics.TCanvas; X, Y, Index: Integer; Enabled: Boolean = True); overload;
-    /// <summary>델파이 모양 — 비트맵을 리스트의 크기로 맞추고 그림을 그린다. 그림이 없으면 False 이고 비트맵은 그대로다.</summary>
-    /// <remarks>비트맵에 있던 것 위에 얹는다(델파이와 같다): 아이콘의 투명한 자리에는 원래 화소가 남는다.</remarks>
+    /// <summary>Delphi form: sizes the bitmap to the list's size and draws the picture. False and the bitmap unchanged if there is no picture.</summary>
+    /// <remarks>Draws on top of what was in the bitmap (same as Delphi): transparent spots of the icon keep the original pixels.</remarks>
     function GetBitmap(Index: Integer; Image: Vcl.Graphics.TBitmap): Boolean;
-    /// <summary>델파이의 Width — <see cref="Size"/> 와 같은 값이다(아이콘은 정사각형).</summary>
-    /// <remarks>주의: Width 와 Height 는 <b>한 값</b>이라, 한쪽을 바꾸면 다른 쪽도 바뀐다.</remarks>
+    /// <summary>Delphi's Width: the same value as <see cref="Size"/> (icons are square).</summary>
+    /// <remarks>Warning: Width and Height are one value, so changing one changes the other.</remarks>
     property Width: Integer read FSize write SetSquareSize;
-    /// <summary>델파이의 Height — <see cref="Size"/> 와 같은 값이다(아이콘은 정사각형).</summary>
+    /// <summary>Delphi's Height: the same value as <see cref="Size"/> (icons are square).</summary>
     property Height: Integer read FSize write SetSquareSize;
   published
-    /// <summary>이미지 항목 목록.</summary>
+    /// <summary>List of image items.</summary>
     property Items: TImageCollection read FItems write SetItems stored IsItemsStored;
-    /// <summary>기본 렌더 크기(픽셀). Draw 의 크기 미지정 오버로드에서 사용. 기본 16.</summary>
+    /// <summary>Default render size (pixels). Used by the Draw overloads without a size. Default 16.</summary>
     property Size: Integer read FSize write FSize default 16;
-    /// <summary>PathData 항목의 기본 렌더 색. 기본 clWindowText.</summary>
+    /// <summary>Default render color of PathData items. Default clWindowText.</summary>
     property Color: TColor read FColor write FColor default clWindowText;
-    /// <summary>Items(항목 추가·삭제·속성 변경)가 바뀔 때 발생. 연결 컨트롤이 Invalidate 하도록 구독.</summary>
+    /// <summary>Fires when Items change (item added, removed, property changed). Connected controls subscribe to Invalidate.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 
   /// <summary>
-  ///   컨트롤이 TImageList 를 참조할 때의 연결 보일러플레이트(free-notification + 변경 구독 +
-  ///   무효화)를 캡슐화한다. 컨트롤은 이 링크를 소유(Create/Free)하고, 자신의 Notification 을
-  ///   HandleNotification 으로 포워딩하며, Images 프로퍼티를 링크에 위임하면 된다.
+  ///   Encapsulates the connection boilerplate when a control references a TImageList (free notification + change
+  ///   subscription + invalidation). The control owns this link (Create/Free), forwards its Notification to
+  ///   HandleNotification, and delegates its Images property to the link.
   /// </summary>
   TImageListLink = class
   private
@@ -234,21 +233,21 @@ type
     procedure ImagesChanged(ASender: TObject);
     procedure SetImages(AValue: TImageList);
   public
-    /// <summary>AControl = 이 링크를 소유하는 컨트롤(무효화·free-notification 대상).</summary>
+    /// <summary>AControl = the control owning this link (target of invalidation and free notification).</summary>
     constructor Create(AControl: TControl);
     destructor Destroy; override;
-    /// <summary>소유 컨트롤의 Notification 에서 호출 — 이미지리스트 해제 시 참조를 정리한다.</summary>
+    /// <summary>Call from the owning control's Notification: cleans up the reference when the image list is freed.</summary>
     procedure HandleNotification(AComponent: TComponent; AOperation: TOperation);
-    /// <summary>연결된 이미지 리스트. 설정 시 이전 리스트 구독 해제 + 새 리스트 구독.</summary>
+    /// <summary>The connected image list. Setting it unsubscribes the previous list and subscribes the new one.</summary>
     property Images: TImageList read FImages write SetImages;
-    /// <summary>연결된 리스트가 바뀌거나(교체·해제 포함) 그 내용이 바뀌면 무효화 <b>전에</b> 불린다.</summary>
-    /// <remarks>아이콘 유무처럼 리스트 내용에서 계산해 캐시한 값을 버리는 자리다.</remarks>
+    /// <summary>Called before invalidating when the connected list changes (including replacement and release) or its content changes.</summary>
+    /// <remarks>The place to discard values computed from list content and cached, such as whether there is an icon.</remarks>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 
 /// <summary>
-///   아이템 아이콘을 해석한다: AImages[AImageIndex] 가 유효하면 그 아이콘을, 아니면 AIconName 을
-///   전역 레지스트리(SvgIcons)에서 찾는다. 둘 다 없으면 nil. 아이템 컨트롤의 아이콘 그리기 공통.
+///   Resolves an item icon: AImages[AImageIndex] if valid, otherwise finds AIconName in the global registry
+///   (SvgIcons). nil if neither exists. Shared by item controls for drawing icons.
 /// </summary>
 function ItemIcon(AImages: TImageList; AImageIndex: Integer; const AIconName: string): TSvgIcon;
 

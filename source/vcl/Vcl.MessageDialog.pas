@@ -1,14 +1,14 @@
 ﻿/// <summary>
-///   테마 연동 메시지 다이얼로그. <c>Application.MessageBox</c> / <c>MessageDlg</c> 를 대체합니다.
+///   Themed message dialog. Replaces <c>Application.MessageBox</c> / <c>MessageDlg</c>.
 /// </summary>
 /// <remarks>
-///   <para>실제 창은 <see cref="TTaskDialog"/> 가 그린다 — 이 유닛은 메시지 상자 모양으로
-///   쓰기 쉽게 감싼 얇은 층이다. 아이콘 색은 <c>status.warning</c>/<c>status.danger</c> 토큰에서
-///   오므로 테마를 따른다.</para>
+///   <para>The actual window is drawn by <see cref="TTaskDialog"/>: this unit is a thin layer wrapping it for easy use
+///   in message box form. Icon colors come from the <c>status.warning</c>/<c>status.danger</c> tokens, so they follow
+///   the theme.</para>
 ///
-///   <para>메시지 본문은 TaskDialog 의 <i>Content</i>(작은 글씨) 자리에 넣는다 — 메시지 상자
-///   모양을 지키기 위해서다. 큰 글씨 주 지시문이 필요하면 <see cref="TTaskDialog"/> 를
-///   직접 쓰거나 <c>Show</c> 의 제목 인자를 활용한다.</para>
+///   <para>The message body goes into the <i>Content</i> (small text) slot of TaskDialog, to keep the message box
+///   look. If you need a large main instruction, use <see cref="TTaskDialog"/> directly or use the title argument of
+///   <c>Show</c>.</para>
 /// </remarks>
 unit Vcl.MessageDialog;
 
@@ -22,7 +22,7 @@ uses
 
 type
   /// <summary>
-  ///   메시지 다이얼로그 종류
+  ///   Kinds of message dialog
   /// </summary>
   TMsgKind = (
     mkInfo,
@@ -32,138 +32,138 @@ type
   );
 
   /// <summary>
-  ///   테마 연동 메시지 다이얼로그. 인스턴스를 만들지 않고 클래스 메서드로만 씁니다.
+  ///   Themed message dialog. Used only through class methods; no instance is created.
   /// </summary>
   /// <remarks>
-  ///   <c>ATimeout</c>(ms)을 받는 쪽은 그 시간이 지나면 <b>저절로 닫힌다</b>(0 이면 닫히지 않는다). 그때의 결과는 어느
-  ///   단추와도 다른 <c>TD_TIMEOUT</c> 이고 <c>Confirm</c> 은 <c>False</c> 다. 남은 시간이 창에 보이며, 사용자가 그 창에서
-  ///   키를 누르거나 클릭하면 세기를 멈춘다(<c>TDialog.Timeout</c>).
+  ///   Those taking <c>ATimeout</c> (ms) <c>close by themselves</c> after that time (0 means never). The result then is
+  ///   <c>TD_TIMEOUT</c>, different from any button, and <c>Confirm</c> is <c>False</c>. The remaining time shows in
+  ///   the window, and pressing a key or clicking in that window stops the count (<c>TDialog.Timeout</c>).
   /// </remarks>
   TMessageDialog = class
   public
     /// <summary>
-    ///   확인 다이얼로그 (Yes/No 버튼)
+    ///   Confirmation dialog (Yes/No buttons)
     /// </summary>
-    /// <param name="AText">질문 본문.</param>
-    /// <returns>예를 골랐으면 True.</returns>
+    /// <param name="AText">Question text.</param>
+    /// <returns>True if yes was chosen.</returns>
     class function Confirm(const AText: string): Boolean; overload;
 
     /// <summary>
-    ///   저절로 닫히는 확인 다이얼로그
+    ///   Confirmation dialog that closes by itself
     /// </summary>
-    /// <param name="AText">질문 본문.</param>
-    /// <param name="ATimeout">닫힐 때까지의 시간(ms).</param>
-    /// <returns>사용자가 예를 골랐으면 True. 시간이 다 되면 False.</returns>
+    /// <param name="AText">Question text.</param>
+    /// <param name="ATimeout">Time until it closes (ms).</param>
+    /// <returns>True if the user chose yes. False if the time runs out.</returns>
     class function Confirm(const AText: string; ATimeout: Integer): Boolean; overload;
 
     /// <summary>
-    ///   에러 메시지 (OK 버튼)
+    ///   Error message (OK button)
     /// </summary>
-    /// <param name="AText">메시지 본문.</param>
+    /// <param name="AText">Message body.</param>
     class procedure Error(const AText: string); overload;
 
-    /// <summary>저절로 닫히는 에러 메시지.</summary>
-    /// <param name="AText">메시지 본문.</param>
-    /// <param name="ATimeout">닫힐 때까지의 시간(ms).</param>
-    /// <returns><c>mrOk</c>. 시간이 다 되어 닫혔으면 <c>TD_TIMEOUT</c>.</returns>
+    /// <summary>Error message that closes by itself.</summary>
+    /// <param name="AText">Message body.</param>
+    /// <param name="ATimeout">Time until it closes (ms).</param>
+    /// <returns><c>mrOk</c>. <c>TD_TIMEOUT</c> if closed because time ran out.</returns>
     class function Error(const AText: string; ATimeout: Integer): Integer; overload;
 
     /// <summary>
-    ///   기존 호환: Yes/No 다이얼로그 (True=Yes)
+    ///   Legacy compatibility: Yes/No dialog (True=Yes)
     /// </summary>
-    /// <param name="AText">질문 본문.</param>
-    /// <param name="ACaption">쓰이지 않습니다(호환용).</param>
-    /// <returns>예를 골랐으면 True.</returns>
+    /// <param name="AText">Question text.</param>
+    /// <param name="ACaption">Not used (for compatibility).</param>
+    /// <returns>True if yes was chosen.</returns>
     class function Execute(const AText: string; const ACaption: string = ''): Boolean;
 
     /// <summary>
-    ///   정보 메시지 (OK 버튼)
+    ///   Information message (OK button)
     /// </summary>
-    /// <param name="AText">메시지 본문.</param>
+    /// <param name="AText">Message body.</param>
     class procedure Info(const AText: string); overload;
 
-    /// <summary>저절로 닫히는 정보 메시지.</summary>
-    /// <param name="AText">메시지 본문.</param>
-    /// <param name="ATimeout">닫힐 때까지의 시간(ms).</param>
-    /// <returns><c>mrOk</c>. 시간이 다 되어 닫혔으면 <c>TD_TIMEOUT</c>.</returns>
+    /// <summary>Information message that closes by itself.</summary>
+    /// <param name="AText">Message body.</param>
+    /// <param name="ATimeout">Time until it closes (ms).</param>
+    /// <returns><c>mrOk</c>. <c>TD_TIMEOUT</c> if closed because time ran out.</returns>
     class function Info(const AText: string; ATimeout: Integer): Integer; overload;
 
     /// <summary>
-    ///   메시지 다이얼로그를 표시합니다.
+    ///   Shows a message dialog.
     /// </summary>
-    /// <param name="AText">메시지 텍스트. <b>주 지시문(큰 글씨)</b>으로 나갑니다.</param>
-    /// <param name="AKind">메시지 종류 (아이콘 결정).</param>
-    /// <param name="AButtons">표시할 버튼 집합</param>
-    /// <returns>사용자가 선택한 ModalResult</returns>
+    /// <param name="AText">Message text. Goes out as the <c>main instruction (large text)</c>.</param>
+    /// <param name="AKind">Message kind (decides the icon).</param>
+    /// <param name="AButtons">Set of buttons to show</param>
+    /// <returns>ModalResult chosen by the user</returns>
     /// <remarks>
-    ///   주의: 종류 이름('경고'·'오류'…)을 제목으로 만들어 넣지 않습니다 — 그 자리는 메시지의
-    ///   것이고 종류는 아이콘이 이미 말합니다. 캡션바에는 <c>Application.Title</c> 이 갑니다.
+    ///   Warning: the kind name ('경고', '오류' …) is not made into a title: that place belongs to the message and the
+    ///   icon already says the kind. The caption bar gets <c>Application.Title</c>.
     /// </remarks>
     class function Show(const AText: string; AKind: TMsgKind = mkInfo;
       AButtons: TMsgDlgButtons = [mbOK]): Integer; overload;
 
     /// <summary>
-    ///   제목 줄을 따로 두고 메시지 다이얼로그를 표시합니다.
+    ///   Shows a message dialog with a separate title line.
     /// </summary>
     /// <param name="ATitle">
-    ///   <b>주 지시문(큰 글씨)</b>. 창 제목(캡션바)이 아닙니다 — 캡션바에는 언제나
-    ///   <c>Application.Title</c> 이 갑니다.
+    ///   <c>Main instruction (large text)</c>. Not the window title (caption bar): the caption bar always gets
+    ///   <c>Application.Title</c>.
     /// </param>
-    /// <param name="AText">메시지 본문(작은 글씨). <c>ATitle</c> 아래에 붙습니다.</param>
-    /// <param name="AKind">메시지 종류 (아이콘 결정).</param>
-    /// <param name="AButtons">표시할 버튼 집합.</param>
-    /// <returns>사용자가 선택한 ModalResult</returns>
+    /// <param name="AText">Message body (small text). Placed below <c>ATitle</c>.</param>
+    /// <param name="AKind">Message kind (decides the icon).</param>
+    /// <param name="AButtons">Set of buttons to show.</param>
+    /// <returns>ModalResult chosen by the user</returns>
     /// <remarks>
-    ///   주의: <c>ATitle</c> 은 <b>캡션바가 아니라 큰 글씨</b>다. Windows TaskDialog 에서 큰 글씨는
-    ///   "무엇을 알리는가" 를 담는 자리이고, 캡션은 좁아 잘리기 쉬워 그 자리가 아니다.
-    ///   요약이 필요 없으면 <see cref="Show(string,TMsgKind,TMsgDlgButtons)"/> 를 써서
-    ///   메시지 자체를 큰 글씨로 올린다.
+    ///   Warning: <c>ATitle</c> is <c>large text, not the caption bar</c>. In a Windows TaskDialog the large text is the
+    ///   place for "what is being told", and the caption is narrow and easily cut off, so it is not the place for it.
+    ///   If no summary is needed, use <see cref="Show(string,TMsgKind,TMsgDlgButtons)"/> to put the message itself in
+    ///   large text.
     /// </remarks>
     class function Show(const ATitle, AText: string; AKind: TMsgKind;
       AButtons: TMsgDlgButtons): Integer; overload;
 
-    /// <summary>저절로 닫히는 메시지 다이얼로그.</summary>
-    /// <param name="AText">메시지 텍스트.</param>
-    /// <param name="AKind">메시지 종류 (아이콘 결정).</param>
-    /// <param name="AButtons">표시할 버튼 집합.</param>
-    /// <param name="ATimeout">닫힐 때까지의 시간(ms). 0 이면 닫히지 않습니다.</param>
-    /// <returns>사용자가 선택한 ModalResult. 시간이 다 되어 닫혔으면 <c>TD_TIMEOUT</c>.</returns>
+    /// <summary>Message dialog that closes by itself.</summary>
+    /// <param name="AText">Message text.</param>
+    /// <param name="AKind">Message kind (decides the icon).</param>
+    /// <param name="AButtons">Set of buttons to show.</param>
+    /// <param name="ATimeout">Time until it closes (ms). 0 means it does not close.</param>
+    /// <returns>ModalResult chosen by the user. <c>TD_TIMEOUT</c> if closed because time ran out.</returns>
     class function Show(const AText: string; AKind: TMsgKind; AButtons: TMsgDlgButtons;
       ATimeout: Integer): Integer; overload;
 
-    /// <summary>제목 줄을 따로 둔, 저절로 닫히는 메시지 다이얼로그.</summary>
-    /// <param name="ATitle">주 지시문(큰 글씨).</param>
-    /// <param name="AText">메시지 본문(작은 글씨).</param>
-    /// <param name="AKind">메시지 종류 (아이콘 결정).</param>
-    /// <param name="AButtons">표시할 버튼 집합.</param>
-    /// <param name="ATimeout">닫힐 때까지의 시간(ms). 0 이면 닫히지 않습니다.</param>
-    /// <returns>사용자가 선택한 ModalResult. 시간이 다 되어 닫혔으면 <c>TD_TIMEOUT</c>.</returns>
+    /// <summary>Message dialog with a separate title line that closes by itself.</summary>
+    /// <param name="ATitle">Main instruction (large text).</param>
+    /// <param name="AText">Message body (small text).</param>
+    /// <param name="AKind">Message kind (decides the icon).</param>
+    /// <param name="AButtons">Set of buttons to show.</param>
+    /// <param name="ATimeout">Time until it closes (ms). 0 means it does not close.</param>
+    /// <returns>ModalResult chosen by the user. <c>TD_TIMEOUT</c> if closed because time ran out.</returns>
     class function Show(const ATitle, AText: string; AKind: TMsgKind; AButtons: TMsgDlgButtons;
       ATimeout: Integer): Integer; overload;
 
     /// <summary>
-    ///   경고 메시지 (OK 버튼)
+    ///   Warning message (OK button)
     /// </summary>
-    /// <param name="AText">메시지 본문.</param>
+    /// <param name="AText">Message body.</param>
     class procedure Warning(const AText: string); overload;
 
-    /// <summary>저절로 닫히는 경고 메시지.</summary>
-    /// <param name="AText">메시지 본문.</param>
-    /// <param name="ATimeout">닫힐 때까지의 시간(ms).</param>
-    /// <returns><c>mrOk</c>. 시간이 다 되어 닫혔으면 <c>TD_TIMEOUT</c>.</returns>
+    /// <summary>Warning message that closes by itself.</summary>
+    /// <param name="AText">Message body.</param>
+    /// <param name="ATimeout">Time until it closes (ms).</param>
+    /// <returns><c>mrOk</c>. <c>TD_TIMEOUT</c> if closed because time ran out.</returns>
     class function Warning(const AText: string; ATimeout: Integer): Integer; overload;
 
     /// <summary>
-    ///   Yes/No/Cancel 다이얼로그
+    ///   Yes/No/Cancel dialog
     /// </summary>
-    /// <param name="AText">질문 본문.</param>
+    /// <param name="AText">Question text.</param>
     /// <returns>mrYes / mrNo / mrCancel</returns>
     class function YesNoCancel(const AText: string): Integer; overload;
 
-    /// <summary>저절로 닫히는 Yes/No/Cancel 다이얼로그.</summary>
-    /// <param name="AText">질문 본문.</param>
-    /// <param name="ATimeout">닫힐 때까지의 시간(ms).</param>
-    /// <returns>mrYes / mrNo / mrCancel. 시간이 다 되어 닫혔으면 <c>TD_TIMEOUT</c>.</returns>
+    /// <summary>Yes/No/Cancel dialog that closes by itself.</summary>
+    /// <param name="AText">Question text.</param>
+    /// <param name="ATimeout">Time until it closes (ms).</param>
+    /// <returns>mrYes / mrNo / mrCancel. <c>TD_TIMEOUT</c> if closed because time ran out.</returns>
     class function YesNoCancel(const AText: string; ATimeout: Integer): Integer; overload;
   end;
 

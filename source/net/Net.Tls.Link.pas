@@ -21,15 +21,15 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>대화 중간에 시작한 핸드셰이크의 시한(ms). 연결의 처음부터 깔린 TLS 는 연결의 시한(ConnectMs, HTTP 서버의 HandshakeMs)
-  /// 하나만 따른다.</summary>
+  /// <summary>Time limit (ms) of a handshake started in mid-conversation. TLS laid from the start of a connection follows
+  /// only the connection's time limit (ConnectMs, HandshakeMs of the HTTP server).</summary>
   TlsHandshakeMs = 15000;
-  /// <summary>종료 알림 없이 끊긴 연결의 TNetError.Code. Kind 는 nfClosed 다.</summary>
+  /// <summary>TNetError.Code of a connection cut without a close notification. Kind is nfClosed.</summary>
   TlsCutCode = -1;
 
 type
-  /// <summary>핸드셰이크가 끝났다는 통지. TLS 위에 다른 프로토콜이 없을 때만, OnConnected 다음이고 첫 데이터
-  /// 앞이다(OnNotice). 중간에 끼운 TLS 에서는 이것이 올리기가 끝났다는 신호다.</summary>
+  /// <summary>Notification that the handshake finished. Only when there is no other protocol above TLS, after OnConnected and
+  /// before the first data (OnNotice). For TLS inserted midway, this is the signal that the upgrade is done.</summary>
   TTlsNotice = class(TNetNotice)
   public
     Agreement: TTlsAgreement;
@@ -64,9 +64,10 @@ type
     procedure Clear;
   end;
 
-  /// <summary>연결 위의 TLS. 두 역할이 같다. 만드는 일은 TTlsAcceptor 와 TTlsConnector 가 한다.</summary>
-  /// <remarks>연결의 처음부터 깔거나(Over), 평문 대화 중간에 끼운다(TNetOutput.InsertBelow, Become. 남은 바이트를 함께
-  /// 준다). 속성은 연결의 줄 안에서, 곧 위에 놓인 프로토콜만 읽는다. 밖에서는 TTlsNotice 로 안다.</remarks>
+  /// <summary>TLS over a connection. The same for both roles. TTlsAcceptor and TTlsConnector create it.</summary>
+  /// <remarks>Lay it from the start of a connection (Over) or insert it midway in a plain conversation
+  /// (TNetOutput.InsertBelow, Become, giving the remaining bytes too). Properties are read only inside the connection's
+  /// queue, that is by protocols placed above. Outside, learn through TTlsNotice.</remarks>
   TTlsLink = class(TNetProtocol)
   strict private
     FSession: TTlsSession;
@@ -91,7 +92,7 @@ type
     function GetAgreement: TTlsAgreement;
     function GetPeerCertificate: TTlsCertificateInfo;
   public
-    /// <summary>ASession 을 넘겨받는다. AHandshakeMs 는 대화 중간에 끼웠을 때만 쓰이고, 0 이면 끈다.</summary>
+    /// <summary>Takes over ASession. AHandshakeMs is used only when inserted midway, and 0 turns it off.</summary>
     constructor Create(ASession: TTlsSession; AHandshakeMs: Integer = TlsHandshakeMs);
     destructor Destroy; override;
     { for TTlsConnector, before the protocol is used }
@@ -106,15 +107,15 @@ type
     procedure Closing(var AOutput: TNetOutput); override;
     procedure Expired(var AOutput: TNetOutput); override;
     function DescribeSecurity(out ASecurity: TNetSecurity): Boolean; override;
-    /// <summary>판, 암호, ALPN, 서버 이름. IsReady 가 참이면 다 정해져 있다.</summary>
+    /// <summary>Version, cipher, ALPN, server name. All are set if IsReady is True.</summary>
     property Agreement: TTlsAgreement read GetAgreement;
     property PeerCertificate: TTlsCertificateInfo read GetPeerCertificate;
-    /// <summary>상대가 종료 알림으로 끝냈는가. 위로 올라간 끝(PeerFinished)은 언제나 이 경우다.</summary>
+    /// <summary>Whether the peer ended with a close notification. An end passed up (PeerFinished) is always this case.</summary>
     property PeerEnded: Boolean read FPeerEnded;
   end;
 
-  /// <summary>서버 쪽 공장. 설정을 쥐고, 도는 중에 안전하게 바꾼다. 어느 스레드에서 불러도 된다.</summary>
-  /// <remarks>쓰는 묶음(TLinkGroup)보다 오래 살아야 한다. 이미 만든 연결은 상관없다.</remarks>
+  /// <summary>Server-side factory. Holds the settings and changes them safely while running. Call from any thread.</summary>
+  /// <remarks>Must outlive the pool (TLinkGroup) using it. Connections already made do not matter.</remarks>
   TTlsAcceptor = class
   strict private
     type
@@ -130,41 +131,42 @@ type
     function Borrow: TShare;
     procedure GiveBack(AShare: TShare);
   public
-    /// <summary>ASettings 를 넘겨받는다.</summary>
+    /// <summary>Takes over ASettings.</summary>
     constructor Create(ASettings: TTlsServerSettings; AHandshakeMs: Integer = TlsHandshakeMs);
     destructor Destroy; override;
-    /// <summary>다음 연결부터 새 설정을 쓴다. ASettings 를 넘겨받는다. 있던 연결과 진행 중인 핸드셰이크는 옛 것으로
-    /// 끝까지 간다.</summary>
+    /// <summary>Uses the new settings from the next connection. Takes over ASettings. Existing connections and handshakes in
+    /// progress go to the end with the old ones.</summary>
     procedure Replace(ASettings: TTlsServerSettings);
-    /// <summary>연결 하나의 TLS. TLinkGroup.OnProtocol 에 그대로 걸거나, 위의 프로토콜 아래에 깐다(Over).</summary>
+    /// <summary>TLS of one connection. Attach as is to TLinkGroup.OnProtocol, or lay it below the protocol above (Over).</summary>
     function NewProtocol: TNetProtocol;
   end;
 
-  /// <summary>클라이언트 쪽 공장. 설정을 쥐고, 원하면 호스트마다 티켓을 모아 다음 접속을 줄인다. 어느 스레드에서 불러도
-  /// 된다.</summary>
+  /// <summary>Client-side factory. Holds settings and, if wanted, collects tickets per host to shorten the next connection.
+  /// Call from any thread.</summary>
   TTlsConnector = class
   strict private
     FSettings: TTlsClientSettings;
     FShelf: TTicketShelf;
     FHandshakeMs: Integer;
   public
-    /// <summary>ASettings 를 넘겨받는다(예외가 나도). ATicketsPerHost 가 0 이면 티켓을 모으지 않고, 아니면 KeepTickets 를 켠 설정이어야
-    /// 한다. AMaxHosts 를 넘으면 가장 오래 쓰지 않은 호스트의 것을 버린다.</summary>
+    /// <summary>Takes over ASettings (even if an exception is raised). If ATicketsPerHost is 0 no tickets are collected,
+    /// otherwise the settings must have KeepTickets on. Beyond AMaxHosts, the least recently used host's are
+    /// discarded.</summary>
     constructor Create(ASettings: TTlsClientSettings; ATicketsPerHost: Integer = 0; AMaxHosts: Integer = 256;
       AHandshakeMs: Integer = TlsHandshakeMs);
     destructor Destroy; override;
-    /// <summary>연결 하나의 TLS. AHost 는 URL 의 이름이나 숫자 주소다(SNI 와 이름 확인).</summary>
+    /// <summary>TLS of one connection. AHost is the name or numeric address of the URL (SNI and name check).</summary>
     function NewProtocol(const AHost: string): TNetProtocol;
-    /// <summary>한 호스트에만 붙는 묶음의 OnProtocol 에 걸 것. 공장이 묶음보다 오래 살아야 한다.</summary>
+    /// <summary>What to attach to OnProtocol of a pool tied to one host only. The factory must outlive the pool.</summary>
     function ForHost(const AHost: string): TProtocolFactory;
-    /// <summary>모아 둔 티켓의 수.</summary>
+    /// <summary>Number of tickets collected.</summary>
     function TicketCount: Integer;
     procedure ForgetTickets;
   end;
 
-/// <summary>AProtocol 아래에 놓인 TLS. 없으면 nil. 연결의 줄 안에서만 쓴다.</summary>
+/// <summary>The TLS placed below AProtocol. nil if none. Use only inside the connection's queue.</summary>
 function TlsBelow(AProtocol: TNetProtocol): TTlsLink;
-/// <summary>상대가 TLS 종료 알림 없이 끊었는가(잘렸을 수 있다).</summary>
+/// <summary>Whether the peer disconnected without a TLS close notification (it may be truncated).</summary>
 function TlsWasCut(const AError: TNetError): Boolean;
 
 implementation

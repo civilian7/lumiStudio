@@ -1,12 +1,13 @@
-﻿{ 백스테이지 — 리본의 '파일' 단추를 눌렀을 때 창 전체를 덮는 화면.
+﻿{ Backstage: the screen that covers the whole window when the ribbon's "파일" (File) button is pressed.
 
-  주의: 일반 메뉴와 다른 점은 '창을 덮는다'는 것이다. 파일 열기·저장·인쇄·옵션처럼
-  문서 자체를 다루는 명령은 문서 위에 작은 메뉴로 얹기보다 화면을 통째로 바꿔
-  보여 주는 편이 낫다 — 그 사이에는 문서를 편집할 일이 없기 때문이다.
+  Warning: the difference from an ordinary menu is that it "covers the window". Commands that deal with the document
+  itself, such as file open, save, print and options, are better shown by changing the whole screen than by putting a
+  small menu on the document: because there is no editing the document during that time.
 
-  왼쪽은 명령 열(강조색 배경), 오른쪽은 고른 항목의 내용 판이다. 항목은 두 종류다.
-    bikPage   — 오른쪽 내용 판을 바꾼다(정보·새로 만들기·인쇄…)
-    bikAction — 바로 실행하고 백스테이지를 닫는다(저장·닫기…) }
+  The left side is the command column (accent background) and the right side the content panel of the chosen item.
+  Items are of two kinds.
+    bikPage   : changes the right content panel (info, new, print …)
+    bikAction : runs immediately and closes the backstage (save, close …) }
 unit Vcl.Backstage;
 
 interface
@@ -24,23 +25,23 @@ uses
   Vcl.Direct2D,
   Vcl.ImgList,
   Vcl.UIAProvider,
-  Vcl.Color;   { IAccessibleControl — 화면 리더·UI 자동화 }
+  Vcl.Color;   { IAccessibleControl: screen readers and UI automation }
 {$ENDREGION}
 
 type
-  /// <summary>백스테이지 왼쪽 열의 항목 종류.</summary>
+  /// <summary>Kind of item in the left column of the backstage.</summary>
   TBackstageItemKind = (
-    /// <summary>오른쪽 내용 판을 바꾼다. <c>Content</c> 를 지정한다.</summary>
+    /// <summary>Changes the right content panel. Set <c>Content</c>.</summary>
     bikPage,
-    /// <summary>누르면 바로 실행하고 백스테이지를 닫는다.</summary>
+    /// <summary>Runs immediately when pressed and closes the backstage.</summary>
     bikAction,
-    /// <summary>가로 구분선.</summary>
+    /// <summary>Horizontal separator.</summary>
     bikSeparator
   );
 
   TBackstage = class;
 
-  /// <summary>백스테이지 왼쪽 열의 항목 하나.</summary>
+  /// <summary>One item of the backstage left column.</summary>
   TBackstageItem = class(TCollectionItem)
   private
     FActionLink: TItemActionLink;
@@ -55,7 +56,7 @@ type
 
     FOnClick: TNotifyEvent;
 
-    { 배치 결과 — 그리기와 히트 테스트가 공유한다. }
+    { Layout result: shared by drawing and hit testing. }
     FBounds: TRect;
 
     function  GetBackstage: TBackstage;
@@ -74,48 +75,48 @@ type
     function GetDisplayName: string; override;
   public
     destructor Destroy; override;
-    /// <summary>클릭을 보낸다 — 처리기가 따로 있으면 그것, 아니면 연결된 액션을 실행한다.</summary>
+    /// <summary>Sends the click: the handler if there is a separate one, otherwise executes the linked action.</summary>
     procedure InvokeClick;
     constructor Create(ACollection: TCollection); override;
 
     procedure Assign(ASource: TPersistent); override;
 
-    /// <summary>이 항목이 속한 백스테이지.</summary>
+    /// <summary>The backstage this item belongs to.</summary>
     property Backstage: TBackstage read GetBackstage;
-    /// <summary>마지막 배치에서 차지한 사각형.</summary>
+    /// <summary>Rectangle it occupied in the last layout.</summary>
     property Bounds: TRect read FBounds;
   published
-    /// <summary>연결할 액션. 캡션·활성·표시·힌트·아이콘·체크가 액션을 따라가고, 누르면 실행된다.</summary>
+    /// <summary>Action to link. Caption, enabled, visible, hint, icon and check follow the action, and pressing executes
+///   it.</summary>
     property Action: TBasicAction read GetAction write SetAction;
-    /// <summary>왼쪽 열에 적히는 이름.</summary>
+    /// <summary>Name written in the left column.</summary>
     property Caption: string read FCaption write SetCaption;
-    /// <summary>연결할 명령 이름. 지정하면 누를 때 그 명령이 실행된다.</summary>
+    /// <summary>Command name to link. If set, that command runs when pressed.</summary>
     property CommandName: string read FCommandName write FCommandName;
     /// <summary>
-    ///   <c>bikPage</c> 일 때 오른쪽에 보여 줄 컨트롤. 보통 <c>TPanel</c> 하나에
-    ///   내용을 담아 지정한다.
+    ///   Control to show on the right for <c>bikPage</c>. Usually one <c>TPanel</c> holding the content is set.
     /// </summary>
     /// <remarks>
-    ///   지정하면 백스테이지가 부모를 자기 자신으로 바꾸고 자리·표시를 관리한다 —
-    ///   호출자가 위치를 잡을 필요가 없다.
+    ///   When set, the backstage changes its parent to itself and manages position and visibility: the caller need not
+    ///   place it.
     /// </remarks>
     property Content: TControl read FContent write SetContent;
-    /// <summary>활성 여부.</summary>
+    /// <summary>Whether enabled.</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
-    /// <summary>SVG 아이콘 이름.</summary>
+    /// <summary>SVG icon name.</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>백스테이지의 <c>Images</c> 안 인덱스. 지정하면 <see cref="IconName"/> 보다 우선.</summary>
+    /// <summary>Index in the backstage <c>Images</c>. If set, takes precedence over <see cref="IconName"/>.</summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
-    /// <summary>항목 종류.</summary>
+    /// <summary>Item kind.</summary>
     property Kind: TBackstageItemKind read FKind write SetKind default bikPage;
-    /// <summary>보이기 여부.</summary>
+    /// <summary>Whether visible.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
 
-    /// <summary>눌렸을 때.</summary>
+    /// <summary>When pressed.</summary>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
   end;
 
-  /// <summary>백스테이지 항목 목록.</summary>
+  /// <summary>Backstage item list.</summary>
   TBackstageItems = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TBackstageItem;
@@ -125,48 +126,48 @@ type
   public
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>항목을 하나 추가한다.</summary>
-    /// <returns>추가된 항목.</returns>
+    /// <summary>Adds one item.</summary>
+    /// <returns>The added item.</returns>
     function Add: TBackstageItem;
-    /// <summary>내용 판을 가진 페이지 항목을 추가한다.</summary>
-    /// <param name="ACaption">이름.</param>
-    /// <param name="AIconName">SVG 아이콘 이름.</param>
-    /// <param name="AContent">오른쪽에 보여 줄 컨트롤(없으면 자리표시자를 그린다).</param>
-    /// <returns>추가된 항목.</returns>
+    /// <summary>Adds a page item with a content panel.</summary>
+    /// <param name="ACaption">Name.</param>
+    /// <param name="AIconName">SVG icon name.</param>
+    /// <param name="AContent">Control to show on the right (a placeholder is drawn if none).</param>
+    /// <returns>The added item.</returns>
     function AddPage(const ACaption, AIconName: string;
       AContent: TControl = nil): TBackstageItem;
-    /// <summary>누르면 바로 실행되는 항목을 추가한다.</summary>
-    /// <param name="ACaption">이름.</param>
-    /// <param name="AIconName">SVG 아이콘 이름.</param>
-    /// <param name="AOnClick">실행할 처리기.</param>
-    /// <returns>추가된 항목.</returns>
+    /// <summary>Adds an item that runs immediately when pressed.</summary>
+    /// <param name="ACaption">Name.</param>
+    /// <param name="AIconName">SVG icon name.</param>
+    /// <param name="AOnClick">Handler to run.</param>
+    /// <returns>The added item.</returns>
     function AddAction(const ACaption, AIconName: string;
       AOnClick: TNotifyEvent = nil): TBackstageItem;
-    /// <summary>구분선을 추가한다.</summary>
-    /// <returns>추가된 항목.</returns>
+    /// <summary>Adds a separator.</summary>
+    /// <returns>The added item.</returns>
     function AddSeparator: TBackstageItem;
 
-    /// <summary>인덱스로 항목에 접근합니다.</summary>
+    /// <summary>Accesses an item by index.</summary>
     property Items[AIndex: Integer]: TBackstageItem read GetItem write SetItem; default;
   end;
 
-  /// <summary>백스테이지 항목을 눌렀을 때.</summary>
-  /// <param name="ASender">백스테이지.</param>
-  /// <param name="AItem">눌린 항목.</param>
+  /// <summary>When a backstage item is pressed.</summary>
+  /// <param name="ASender">The backstage.</param>
+  /// <param name="AItem">The pressed item.</param>
   TBackstageItemEvent = procedure(ASender: TObject; AItem: TBackstageItem) of object;
 
   /// <summary>
-  ///   창 전체를 덮는 백스테이지 화면. 리본의 '파일' 단추가 연다.
+  ///   Backstage screen that covers the whole window. The ribbon's "파일" (File) button opens it.
   /// </summary>
   /// <remarks>
-  ///   <para>폼 위에 놓아 두기만 하면 된다 — 평소에는 숨어 있다가 <see cref="Open"/>
-  ///   에서 <c>alClient</c> 로 펼쳐지며 맨 앞으로 나온다.</para>
+  ///   <para>Just put it on the form: normally it is hidden, and on <see cref="Open"/> it spreads as <c>alClient</c>
+  ///   and comes to the front.</para>
   ///   <code>
   ///   Backstage.Items.AddPage('정보', 'info', pnlInfo);
   ///   Backstage.Items.AddPage('인쇄', 'report', pnlPrint);
   ///   Backstage.Items.AddSeparator;
   ///   Backstage.Items.AddAction('닫기', 'close', CloseDocClick);
-  ///   Ribbon.Backstage := Backstage;   // 파일 단추와 연결
+  ///   Ribbon.Backstage := Backstage;   // link to the file button
   ///   </code>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
@@ -183,7 +184,7 @@ type
     FOnOpenChange: TNotifyEvent;
     FOnItemClick: TBackstageItemEvent;
 
-    { 배치·상호작용 상태. }
+    { Layout and interaction state. }
     FBackRect: TRect;
     FContentRect: TRect;
     FHotBack: Boolean;
@@ -215,18 +216,19 @@ type
     function  KeepsFontOffsets: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     /// <summary>
-    ///   내용 판에 얹힌 컨트롤이 둥근 모서리 바깥을 메울 때 물어보는 '실제로 칠하는 색'.
+    ///   "The color actually painted" that a control placed on the content panel asks for when filling outside its
+    ///   rounded corners.
     /// </summary>
-    /// <returns>내용 판의 배경색.</returns>
+    /// <returns>Background color of the content panel.</returns>
     function  PaintedBgColor: TColor; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>현재 테마 색을 다시 적용합니다.</summary>
+    /// <summary>Applies the current theme colors again.</summary>
     procedure ApplyTheme; override;
 
-    { IAccessibleControl — 왼쪽 명령 열을 목록으로, '뒤로'를 단추로 노출한다. }
+    { IAccessibleControl: exposes the left command column as a list and "back" as a button. }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -251,40 +253,40 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
     function  UIACanSelectMultiple: Boolean;
 
-    /// <summary>백스테이지를 펼친다 — 부모 전체를 덮고 맨 앞으로 나온다.</summary>
+    /// <summary>Spreads the backstage: covers the whole parent and comes to the front.</summary>
     procedure Open;
-    /// <summary>백스테이지를 닫는다.</summary>
+    /// <summary>Closes the backstage.</summary>
     procedure Close;
-    /// <summary>열리거나 닫힌 직후 — 이것을 여는 리본이 쓴다(폼 파일에 적히지 않는다).</summary>
+    /// <summary>Right after it opens or closes: used by the ribbon that opens it (not written to the form file).</summary>
     property OnOpenChange: TNotifyEvent read FOnOpenChange write FOnOpenChange;
-    /// <summary>배치를 다시 계산하게 한다.</summary>
+    /// <summary>Makes the layout be recalculated.</summary>
     procedure InvalidateLayout;
 
-    /// <summary>좌표 위의 항목 인덱스. 없으면 -1.</summary>
-    /// <param name="AX">클라이언트 X.</param>
-    /// <param name="AY">클라이언트 Y.</param>
-    /// <returns>항목 인덱스.</returns>
+    /// <summary>Item index at the coordinate. -1 if none.</summary>
+    /// <param name="AX">Client X.</param>
+    /// <param name="AY">Client Y.</param>
+    /// <returns>Item index.</returns>
     function ItemAt(AX, AY: Integer): Integer;
 
-    /// <summary>지금 고른 항목.</summary>
+    /// <summary>Currently chosen item.</summary>
     property ActiveItem: TBackstageItem read GetActiveItem;
   published
-    /// <summary>고른 페이지 항목의 인덱스.</summary>
+    /// <summary>Index of the chosen page item.</summary>
     property ActiveIndex: Integer read FActiveIndex write SetActiveIndex default -1;
-    /// <summary>돌아가기 단추에 적을 글자(비우면 화살표만).</summary>
+    /// <summary>Text to write on the back button (empty = arrow only).</summary>
     property BackCaption: string read FBackCaption write SetBackCaption;
-    /// <summary>항목이 <c>ImageIndex</c> 로 참조할 이미지 목록.</summary>
+    /// <summary>Image list the items reference by <c>ImageIndex</c>.</summary>
     property Images: TImageList read FImages write SetImages;
-    /// <summary>왼쪽 열의 항목들.</summary>
+    /// <summary>Items of the left column.</summary>
     property Items: TBackstageItems read FItems write SetItems stored IsItemsStored;
-    /// <summary>왼쪽 열의 배경색. <c>clNone</c>(기본)이면 테마 강조색.</summary>
+    /// <summary>Background color of the left column. <c>clNone</c> (default) is the theme accent color.</summary>
     property MenuColor: TColor read FMenuColor write SetMenuColor default clNone;
-    /// <summary>왼쪽 열의 폭(96DPI 논리값). 기본 200.</summary>
+    /// <summary>Width of the left column (96 DPI logical value). Default 200.</summary>
     property MenuWidth: Integer read FMenuWidth write SetMenuWidth default 200;
 
-    /// <summary>백스테이지가 닫힐 때.</summary>
+    /// <summary>When the backstage closes.</summary>
     property OnClose: TNotifyEvent read FOnClose write FOnClose;
-    /// <summary>항목을 눌렀을 때.</summary>
+    /// <summary>When an item is pressed.</summary>
     property OnItemClick: TBackstageItemEvent read FOnItemClick write FOnItemClick;
 
     property Align;
@@ -293,8 +295,8 @@ type
     property Font;
     property ParentFont;
     /// <summary>
-    ///   폼 파일에 적지 않는다 — 실행하면 늘 닫힌 채로 시작하고 <c>Open</c> 이 편다.
-    ///   디자인 중에는 편집하려고 보이는데, 그 상태가 저장되면 프로그램이 백스테이지를 연 채로 뜬다.
+    ///   Not written to the form file: at run time it always starts closed and <c>Open</c> spreads it. At design time
+    ///   it is visible for editing, and if that state were saved, the program would start with the backstage open.
     /// </summary>
     property Visible stored False;
   end;

@@ -1,4 +1,5 @@
-﻿/// <summary><c>TPivotGrid</c> 의 액션 — 필드 정렬·소계·자리, 값 표시 형식, 펼치기·접기, 자세히 보기, 새로 고침.</summary>
+﻿/// <summary>Actions of <c>TPivotGrid</c>: field sort, subtotals and position, value display format, expand/collapse,
+/// drill down, refresh.</summary>
 unit Vcl.PivotActions;
 
 interface
@@ -12,19 +13,19 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>피벗 명령. 폼 파일에 이름이 저장되므로 끝에만 더한다.</summary>
+  /// <summary>Pivot command. The name is saved in the form file, so add only at the end.</summary>
   TPivotCommand = (pcNone, pcSortAscending, pcSortDescending, pcSortClear, pcSubtotalTop, pcSubtotalBottom, pcSubtotalHidden,
     pcMoveToRows, pcMoveToColumns, pcMoveToValues, pcMoveToFilters, pcRemoveField, pcShowNormal, pcShowPercentOfRow,
     pcShowPercentOfColumn, pcShowPercentOfTotal, pcShowRunningTotal, pcShowRank, pcToggleRow, pcExpandAll, pcCollapseAll,
     pcDrillThrough, pcRefresh);
 
-  /// <summary>필드 명령이 고치는 필드 — 고른 칸의 행 필드·열 필드·값 필드.</summary>
+  /// <summary>Field a field command changes: the row field, column field or value field of the selected cell.</summary>
   TPivotActionField = (pfRow, pfColumn, pfValue);
 
-  /// <summary>피벗 그리드에 하는 액션.</summary>
+  /// <summary>Action on a pivot grid.</summary>
   /// <remarks>
-  ///   정렬·소계·자리 옮기기는 고른 칸의 <see cref="Field"/> 에, 값 표시 형식은 고른 칸의 값 필드에 한다. 고른 칸이 없으면 그
-  ///   영역에 필드가 하나뿐일 때만 쓸 수 있다.
+  ///   Sort, subtotals and moving apply to the <see cref="Field"/> of the selected cell, and value display format to the
+  ///   value field of the selected cell. Without a selected cell it is usable only when that area has just one field.
   /// </remarks>
   TPivotAction = class(TControlAction)
   private
@@ -40,17 +41,17 @@ type
     function HandlesTarget(Target: TObject): Boolean; override;
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TPivotCommand): string; static;
-    /// <summary>명령의 기본 아이콘.</summary>
+    /// <summary>Default icon of the command.</summary>
     class function CommandIcon(ACommand: TPivotCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
+    /// <summary>Creates the action and links it to a button or menu item.</summary>
     class function Bind(AClient: TObject; AGrid: TPivotGrid; ACommand: TPivotCommand;
       AField: TPivotActionField = pfRow): TPivotAction; static;
   published
-    /// <summary>피벗 명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Pivot command. When chosen, caption, hint and icon are filled if empty or default.</summary>
     property Command: TPivotCommand read FCommand write SetCommand default pcNone;
-    /// <summary>정렬·소계·자리 옮기기가 고칠 필드.</summary>
+    /// <summary>Field that sort, subtotals and moving change.</summary>
     property Field: TPivotActionField read FField write FField default pfRow;
   end;
 

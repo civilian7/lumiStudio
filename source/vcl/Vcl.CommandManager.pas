@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   통합 명령 시스템. 메뉴, 툴바, 단축키에서 공유합니다.
+///   Unified command system. Shared by menus, toolbars and shortcuts.
 /// </summary>
 unit Vcl.CommandManager;
 
@@ -12,44 +12,44 @@ uses
   System.Classes,
   System.Generics.Collections,
   System.Generics.Defaults,
-  Winapi.Messages,   { TWMKey — 전역 단축키 훅 시그니처 }
+  Winapi.Messages,   { TWMKey: global shortcut hook signature }
   Vcl.ActionList,
   Vcl.ActnList,
   Vcl.WinControls,      { KeyDataToShiftState }
   Vcl.WinForms,
   Vcl.ShortCuts,
-  System.Async,   { ICancellationToken · IAliveToken · TAsync.Run — 오래 걸리는 명령 }
-  Vcl.ControlEvents,  { TNotifyProc — 호출자를 받는 실행 본문 }
+  System.Async,   { ICancellationToken, IAliveToken, TAsync.Run: long-running commands }
+  Vcl.ControlEvents,  { TNotifyProc: execution body that receives the caller }
   System.Lang,
   System.Link,
-  System.Value,   { IValue — 파라미터 있는 명령 }
+  System.Value,   { IValue: commands with parameters }
   System.Log,
-  export Vcl.Commands;   { TCommand — 매니저를 쓰는 쪽이 명령도 본다 }
+  export Vcl.Commands;   { TCommand: whoever uses the manager sees the command too }
 {$ENDREGION}
 
 type
   TCommandManager = class;
 
   /// <summary>
-  ///   자기만의 명령 스코프를 갖는 컨테이너(주로 폼). 액션이 Owner 사슬을 거슬러 올라가며
-  ///   이 인터페이스를 찾아 <b>폼별 명령</b>을 먼저 해석한다.
+  ///   A container (mainly a form) with its own command scope. Actions walk up the Owner chain to find this interface
+  ///   and resolve per-form commands first.
   /// </summary>
   /// <remarks>
-  ///   주의: 스코프 규칙(설계서 열린 질문 4의 결정): <b>폼별 우선 → 전역 폴백</b>.
-  ///   같은 이름이 양쪽에 있으면 폼별이 이긴다 — 화면이 앱 공통 명령을 자기 방식으로
-  ///   덮어쓸 수 있어야 하기 때문이다. 폼별에 없으면 전역
-  ///   (<see cref="TCommandManager.Instance"/>)에서 찾는다.
-  ///   <para>이 인터페이스를 여기(Vcl.CommandManager)에 두는 이유는 순환 참조 방지다 —
-  ///   Vcl.Forms 이 Vcl.CommandManager 를 쓰므로 그 반대 방향 참조를 만들 수 없다.</para>
+  ///   Warning: scope rule: per-form first, then global fallback.
+  ///   If the same name is in both, the per-form one wins, because a screen must be able to override an app-wide
+  ///   command its own way. If it is not in the per-form one, it is looked up globally
+  ///   (<see cref="TCommandManager.Instance"/>).
+  ///   <para>This interface is placed here (Vcl.CommandManager) to prevent a circular reference: Vcl.Forms uses
+  ///   Vcl.CommandManager, so a reference in the other direction cannot be made.</para>
   /// </remarks>
   ICommandScope = interface
     ['{7B2A1C64-9E3D-4F58-8A11-5C0D2E7F4B93}']
-    /// <summary>이 스코프가 보유한 명령 매니저.</summary>
+    /// <summary>Command manager this scope holds.</summary>
     function CommandScope: TCommandManager;
   end;
 
   /// <summary>
-  ///   명령 레지스트리. TForm이 소유합니다.
+  ///   Command registry. TForm owns it.
   /// </summary>
   TCommandManager = class(TCustomCommandManager)
   strict private
@@ -60,243 +60,245 @@ type
     class var FLastUpdate: UInt64;
     class var FPrevShortCut: TShortCutEvent;
     class var FShortCutHooked: Boolean;
-    { 주의: <c>TIdleEvent</c> 는 <c>of object</c> 라 <b>클래스 메서드를 대입할 수 없다</b>.
-      인스턴스 메서드를 내줄 작은 도우미 하나를 들고 있는다. }
+    { Warning: <c>TIdleEvent</c> is <c>of object</c>, so a class method cannot be assigned.
+      A small helper is kept to hand out an instance method. }
     class var FHook: TObject;
 
-    /// <summary>유휴 훅을 건다(이미 걸려 있으면 무시). 디자인타임에서는 걸지 않는다.</summary>
+    /// <summary>Sets the idle hook (ignored if already set). Not set at design time.</summary>
     class procedure HookIdle; static;
-    /// <summary>유휴 훅을 풀고 이전 핸들러를 되돌린다.</summary>
+    /// <summary>Removes the idle hook and restores the previous handler.</summary>
     class procedure UnhookIdle; static;
     /// <summary>
-    ///   <c>Application.OnShortCut</c> 훅을 건다 — <b>전역 스코프</b> 명령의 단축키를
-    ///   여기서 직접 디스패치한다.
+    ///   Sets the <c>Application.OnShortCut</c> hook: shortcuts of global scope commands are dispatched directly here.
     /// </summary>
     /// <remarks>
-    ///   주의: VCL 은 활성 폼의 ActionList(폼이 소유한 것과 그 폼의 명령 — <c>ActionShortCut</c>)만 훑는다.
-    ///   전역 스코프의 ActionList 는 어느 폼의 것도 아니라 거기에 들어가지 않는다.
+    ///   Warning: the VCL scans only the ActionLists of the active form (those the form owns and that form's commands,
+    ///   <c>ActionShortCut</c>). The ActionList of the global scope belongs to no form and is not included there.
     /// </remarks>
     class procedure HookShortCut; static;
-    /// <summary>단축키 훅을 풀고 이전 핸들러를 되돌린다.</summary>
+    /// <summary>Removes the shortcut hook and restores the previous handler.</summary>
     class procedure UnhookShortCut; static;
     class constructor Create;
     class destructor Destroy;
   private
     FActionList: TActionList;
     FOwner: TComponent;
-    /// <summary>명령의 단축키 액션을 지금 단축키에 맞춘다 — 없으면(등록 때 키가 없었으면) 만든다.</summary>
+    /// <summary>Matches the command's shortcut action to the current shortcut: created if there is none (there was no
+/// key at registration).</summary>
     procedure SyncShim(ACommand: TCommand);
   public
     constructor Create(AOwner: TComponent);
     destructor Destroy; override;
 
     /// <summary>
-    ///   등록된 명령을 지웁니다. 없으면 아무 일도 하지 않습니다.
+    ///   Removes a registered command. Does nothing if there is none.
     /// </summary>
     procedure Remove(const AName: string);
 
     /// <summary>
-    ///   명령을 등록합니다.
+    ///   Registers a command.
     /// </summary>
     /// <param name="AName">
-    ///   고유 이름 (예: 'cmd.undo')
+    ///   Unique name (for example 'cmd.undo')
     /// </param>
     /// <param name="AShortcut">
-    ///   단축키 문자열 (빈 문자열이면 없음)
+    ///   Shortcut string (none if an empty string)
     /// </param>
     /// <param name="AIconName">
-    ///   SVG 아이콘 이름 (빈 문자열이면 없음)
+    ///   SVG icon name (none if an empty string)
     /// </param>
     /// <param name="AOnExecute">
-    ///   실행 핸들러
+    ///   Execution handler
     /// </param>
     /// <param name="ARegisterHotkey">
-    ///   True이면 ActionList에 핫키 등록 (기본값 True)
+    ///   If True, the hotkey is registered in the ActionList (default True)
     /// </param>
     /// <returns>
-    ///   생성된 명령
+    ///   Created command
     /// </returns>
     function Add(const AName, AShortcut, AIconName: string; AOnExecute: TProc; ARegisterHotkey: Boolean = True): TCommand;
 
     /// <summary>
-    ///   등록된 명령 이름을 <b>모두</b> 돌려줍니다(등록 순서와 무관, 이름순).
+    ///   Returns all registered command names (independent of registration order, sorted by name).
     /// </summary>
-    /// <returns>명령 이름 배열. 하나도 없으면 빈 배열.</returns>
+    /// <returns>Array of command names. An empty array if there is none.</returns>
     /// <remarks>
-    ///   주의: <b>이름을 모르는 쪽</b>을 위한 것이다. <see cref="Get"/> 과 <see cref="Execute"/> 는
-    ///   이름을 알아야 쓸 수 있어서, 「이 화면에서 무엇을 할 수 있나」를 물을 방법이 없었다 —
-    ///   명령 팔레트·단축키 설정·음성 명령 목록이 전부 그것을 필요로 한다.
-    ///   <para>이름순으로 정렬해 돌려준다. 딕셔너리 순서는 <b>실행마다 달라질 수 있어</b>
-    ///   화면에 그대로 내면 목록이 흔들린다.</para>
+    ///   Warning: it is for those who do not know the names. <see cref="Get"/> and <see cref="Execute"/> need the name,
+    ///   so there was no way to ask "what can be done on this screen": the command palette, shortcut settings and
+    ///   voice command list all need it.
+    ///   <para>It is returned sorted by name. Dictionary order can differ per run, so showing it as it is would make
+    ///   the list jitter.</para>
     /// </remarks>
     function Names: TArray<string>;
 
-    /// <summary>같은 단축키를 둘 이상이 물고 있는 자리를 모두 찾습니다.</summary>
+    /// <summary>Finds every place where two or more hold the same shortcut.</summary>
     /// <remarks>
-    ///   주의: 단축키가 겹치면 <b>조용히 하나만</b> 먹고, 어느 쪽이 이길지는 등록 순서에
-    ///   달려 있어 앱에서는 "가끔 안 되는 키" 로 보인다. 기동 직후나 키맵을 바꾼 뒤
-    ///   한 번 불러 로그로 남기면 그 자리에서 드러난다.
+    ///   Warning: when shortcuts overlap, only one silently takes effect, and which wins depends on registration
+    ///   order, so in the app it looks like "a key that sometimes does not work". Calling this once right after
+    ///   startup or after changing the keymap and logging it exposes it right there.
     /// </remarks>
-    /// <returns><c>단축키: 명령A / 명령B</c> 형태의 문자열 배열. 없으면 빈 배열.</returns>
+    /// <returns>Array of strings of the form <c>shortcut: commandA / commandB</c>. An empty array if none.</returns>
     function Conflicts: TArray<string>;
 
-    /// <summary>보조 단축키를 실제로 등록한다(주 단축키와 같은 방식으로 동작하게).</summary>
+    /// <summary>Actually registers the secondary shortcuts (so they behave like the primary one).</summary>
     /// <remarks>
-    ///   주의: <see cref="TCommand.SecondaryShortcuts"/> 에 적어 두는 것만으로는 동작하지
-    ///   않는다 — 단축키는 VCL 액션 목록에 실려야 배달되므로 키마다 하나씩 등록해야 한다.
-    ///   두 번 불러도 안전하다(이미 등록한 것은 건너뛴다).
+    ///   Warning: just writing them in <see cref="TCommand.SecondaryShortcuts"/> does not make them work: shortcuts are
+    ///   delivered only if carried in a VCL action list, so each key must be registered one by one.
+    ///   Safe to call twice (already registered ones are skipped).
     /// </remarks>
-    /// <param name="AName">명령 이름.</param>
-    /// <returns>새로 등록한 보조 단축키 수.</returns>
+    /// <param name="AName">Command name.</param>
+    /// <returns>Number of secondary shortcuts newly registered.</returns>
     function RegisterSecondary(const AName: string): Integer;
 
-    /// <summary>사용자가 고친 단축키를 저장하고 <b>바로 적용</b>합니다.</summary>
+    /// <summary>Saves the shortcut the user changed and applies it at once.</summary>
     /// <remarks>
-    ///   주의: 설정의 <c>keybindings</c> 섹션에 남으므로 다음 실행에도 살아 있다
-    ///   (<see cref="ApplyKeymap"/> 의 <c>custom</c> 경로가 그것을 읽는다).
-    ///   <para>빈 문자열을 주면 <b>재정의를 지우고</b> 그 명령의 기본 단축키로 돌아간다 —
-    ///   지우는 것과 "단축키 없음" 을 가르려면 <c>'none'</c> 을 준다.</para>
-    ///   <para>충돌은 <b>막지 않고 알린다</b>(<see cref="Conflicts"/>) — 무엇을 버릴지는
-    ///   설정 화면이 사용자에게 물을 일이다.</para>
+    ///   Warning: it stays in the <c>keybindings</c> section of the settings, so it survives to the next run
+    ///   (the <c>custom</c> path of <see cref="ApplyKeymap"/> reads it).
+    ///   <para>Passing an empty string removes the override and returns to the command's default shortcut; to tell
+    ///   removing apart from "no shortcut", pass <c>'none'</c>.</para>
+    ///   <para>Conflicts are not blocked but reported (<see cref="Conflicts"/>): what to discard is for the settings
+    ///   screen to ask the user.</para>
     /// </remarks>
-    /// <param name="AName">명령 이름.</param>
-    /// <param name="AShortcut">새 단축키(예: <c>Ctrl+Shift+S</c>). 빈 문자열이면 재정의 해제.</param>
-    /// <returns>그 이름의 명령이 있어 적용했으면 True.</returns>
+    /// <param name="AName">Command name.</param>
+    /// <param name="AShortcut">New shortcut (for example <c>Ctrl+Shift+S</c>). An empty string removes the override.
+    ///   </param>
+    /// <returns>True if a command of that name exists and it was applied.</returns>
     function SetUserShortcut(const AName, AShortcut: string): Boolean;
-    /// <summary>사용자가 고친 단축키를 <b>모두</b> 지우고 기본 키맵으로 되돌립니다.</summary>
-    /// <param name="AKeymapName">되돌릴 기준 키맵. 비우면 <c>default</c>.</param>
+    /// <summary>Removes all shortcuts the user changed and returns to the default keymap.</summary>
+    /// <param name="AKeymapName">Base keymap to return to. If empty, <c>default</c>.</param>
     procedure ResetUserShortcuts(const AKeymapName: string = '');
-    /// <summary>그 명령의 단축키가 사용자가 고친 것인가.</summary>
-    /// <param name="AName">명령 이름.</param>
-    /// <returns>설정에 재정의가 남아 있으면 True.</returns>
+    /// <summary>Whether that command's shortcut was changed by the user.</summary>
+    /// <param name="AName">Command name.</param>
+    /// <returns>True if an override remains in the settings.</returns>
     function IsUserShortcut(const AName: string): Boolean;
 
     /// <summary>
-    ///   키맵 프리셋을 적용합니다. 명령 이름에 해당하는 단축키를 교체합니다.
+    ///   Applies a keymap preset. Replaces the shortcuts that correspond to the command names.
     /// </summary>
     /// <param name="AKeymapName">
-    ///   키맵 이름 (default, borland, visualstudio, eclipse, vscode)
+    ///   Keymap name (default, borland, visualstudio, eclipse, vscode)
     /// </param>
     procedure ApplyKeymap(const AKeymapName: string);
 
 
     /// <summary>
-    ///   등록된 명령 수
+    ///   Number of registered commands
     /// </summary>
     function Count: Integer;
 
     /// <summary>
-    ///   명령을 이름으로 실행합니다.
+    ///   Runs a command by name.
     /// </summary>
     procedure Execute(const AName: string); overload;
     /// <summary>
-    ///   명령을 이름으로 <b>파라미터와 함께</b> 실행합니다. 없는 이름이면 아무 일도 하지 않습니다.
+    ///   Runs a command by name with parameters. Does nothing if there is no such name.
     /// </summary>
-    /// <param name="AName">명령 이름.</param>
-    /// <param name="AParam">이름-값 파라미터.</param>
+    /// <param name="AName">Command name.</param>
+    /// <param name="AParam">Name-value parameters.</param>
     procedure Execute(const AName: string; const AParam: IValue); overload;
 
     /// <summary>
-    ///   명령을 이름으로 찾습니다.
+    ///   Finds a command by name.
     /// </summary>
     function Get(const AName: string): TCommand;
 
     /// <summary>
-    ///   <b>전역</b> 명령 스코프. 처음 쓸 때 만들어집니다.
+    ///   The global command scope. Created on first use.
     /// </summary>
     /// <remarks>
-    ///   주의: 폼별 매니저와 전역은 완전히 별개다. <c>Create</c> 가 <c>FInstance := Self</c> 로
-    ///   덮어쓰면 이것이 <b>가장 마지막에 만든 폼의 매니저</b>가 되어, 먼저 뜬 폼의 툴바가
-    ///   나중 폼의 명령 사전을 조회하고, 마지막 SC 폼이 닫히면 남은 툴바가 <b>조용히
-    ///   캡션·아이콘·활성 상태를 잃는다</b>.
+    ///   Warning: the per-form managers and the global one are completely separate. If <c>Create</c> overwrote it with
+    ///   <c>FInstance := Self</c>, it would become the manager of the most recently created form: the toolbar of an
+    ///   earlier form would look up the later form's command dictionary, and when the last SC form closed the
+    ///   remaining toolbars would silently lose captions, icons and enabled state.
     /// </remarks>
     class function Instance: TCommandManager; static;
 
-    /// <summary>그 매니저가 <b>아직 살아 있는지</b> 확인한다.</summary>
-    /// <param name="AManager">확인할 매니저(nil 이면 False).</param>
-    /// <returns>살아 있으면 True.</returns>
+    /// <summary>Checks whether that manager is still alive.</summary>
+    /// <param name="AManager">Manager to check (False if nil).</param>
+    /// <returns>True if alive.</returns>
     /// <remarks>
-    ///   주의: <c>TCommandManager</c> 는 <c>TComponent</c> 가 아니라 <b><c>FreeNotification</c>
-    ///   을 걸 수 없다</b>. 매니저 참조를 들고 있다가 소멸 시점에 쓰려는 쪽은 이 함수로
-    ///   먼저 확인한다 — 살아 있는 매니저는 <c>FManagers</c> 에 등록돼 있다.
+    ///   Warning: <c>TCommandManager</c> is not a <c>TComponent</c>, so <c>FreeNotification</c> cannot be set. Code that
+    ///   holds a manager reference and wants to use it at destruction time checks with this function first: live
+    ///   managers are registered in <c>FManagers</c>.
     /// </remarks>
     class function IsAlive(AManager: TCommandManager): Boolean; static;
 
-    /// <summary>AForm 의 명령들의 단축키 액션 목록. 그 폼의 매니저가 없으면 nil.</summary>
+    /// <summary>Shortcut action list of AForm's commands. nil if that form has no manager.</summary>
     class function ActionListOf(AForm: TComponent): TCustomActionList; static;
 
     /// <summary>
-    ///   살아 있는 모든 스코프의 명령 상태를 다시 계산합니다(유휴 훅이 부릅니다).
+    ///   Recalculates the command state of every live scope (called by the idle hook).
     /// </summary>
     class procedure UpdateAllScopes; static;
 
-    /// <summary>유휴 훅이 위임하는 진입점(내부용).</summary>
+    /// <summary>Entry point the idle hook delegates to (internal).</summary>
     class procedure NotifyIdle(ASender: TObject; var ADone: Boolean); static;
 
-    /// <summary>단축키 훅이 위임하는 진입점(내부용).</summary>
+    /// <summary>Entry point the shortcut hook delegates to (internal).</summary>
     class procedure NotifyShortCut(var AMsg: TWMKey; var AHandled: Boolean); static;
 
     /// <summary>
-    ///   이 스코프에서 주어진 단축키에 묶인 명령을 찾습니다. 없으면 nil.
+    ///   Finds the command bound to the given shortcut in this scope. nil if none.
     /// </summary>
-    /// <param name="AShortCut">찾을 단축키.</param>
-    /// <returns>일치하는 <b>보이고 활성인</b> 명령. 없으면 nil.</returns>
+    /// <param name="AShortCut">Shortcut to find.</param>
+    /// <returns>The matching visible and enabled command. nil if none.</returns>
     /// <remarks>
-    ///   감춰졌거나(<c>Visible</c>=False) 꺼진(<c>Enabled</c>=False) 명령은 건너뛴다 —
-    ///   화면에서 누를 수 없는 것이 키보드로는 되면 안 된다.
+    ///   Hidden (<c>Visible</c>=False) or disabled (<c>Enabled</c>=False) commands are skipped: what cannot be pressed
+    ///   on screen must not work from the keyboard.
     /// </remarks>
     function FindByShortcut(AShortCut: TShortCut): TCommand;
 
     /// <summary>
-    ///   유휴 갱신의 최소 간격(ms). 기본 50 — 0 이면 유휴마다 돕니다.
+    ///   Minimum interval (ms) of the idle update. The default is 50; with 0 it runs at every idle.
     /// </summary>
     /// <remarks>
-    ///   조건자(<c>EnabledIf</c>)가 무거울 수 있어 간격을 둔다. VCL 액션은 유휴마다 도는데,
-    ///   여기서는 명령 수가 수백 개가 될 수 있어 같은 방식이 부담이 된다.
+    ///   The interval is there because predicates (<c>EnabledIf</c>) can be heavy. VCL actions run at every idle, but
+    ///   here there can be hundreds of commands, so the same approach is a burden.
     /// </remarks>
     class var UpdateIntervalMs: Cardinal;
 
     /// <summary>
-    ///   모든 명령의 Caption을 현재 언어에서 다시 로드합니다.
+    ///   Reloads the Caption of every command in the current language.
     /// </summary>
     procedure RefreshCaptions;
 
     /// <summary>
-    ///   모든 명령의 OnUpdate를 호출합니다.
+    ///   Calls OnUpdate of every command.
     /// </summary>
     procedure UpdateAll;
 
   end;
 
   /// <summary>
-  ///   <b>이름으로 명령에 묶이는 액션</b>. 폼 디자이너에 놓고 <c>CommandName</c> 만 지정하면
-  ///   Caption·Hint·아이콘·단축키·Enabled·Checked 를 명령에서 끌어오고, 실행하면 명령을 실행한다.
+  ///   An action bound to a command by name. Put it on the form designer and set only <c>CommandName</c>: it pulls
+  ///   Caption, Hint, icon, shortcut, Enabled and Checked from the command, and running it runs the command.
   /// </summary>
   /// <remarks>
-  ///   주의: 이것이 "명령 하나를 정의하면 툴바·메뉴·단축키·팔레트·액션이 전부 따라온다"의 마지막
-  ///   조각이다(설계서 3-4). 지금까지 명령을 액션에 연결하는 <b>공개 경로가 없어</b>
-  ///   디자이너 사용자는 같은 기능을 액션에 다시 배선해야 했다.
-  ///   <para>해석 순서는 <b>폼별 우선 → 전역 폴백</b>이다(<see cref="ICommandScope"/>).</para>
+  ///   Warning: this is the last piece of "define one command and toolbar, menu, shortcut, palette and action all
+  ///   follow". Until then there was no public path to link a command to an action, so designer users had to wire the
+  ///   same function to an action again.
+  ///   <para>The resolution order is per-form first, then global fallback (<see cref="ICommandScope"/>).</para>
   /// </remarks>
   TCommandAction = class(TCustomAction)
   private
     FCommandName: string;
     procedure SetCommandName(const AValue: string);
   protected
-    /// <summary>연결된 명령을 해석한다. 없으면 nil.</summary>
+    /// <summary>Resolves the linked command. nil if none.</summary>
     function ResolveCommand: TCommand;
-    /// <summary>명령의 표시 속성(Caption/Hint/Icon/ShortCut)을 액션에 반영한다.</summary>
+    /// <summary>Reflects the command's display properties (Caption/Hint/Icon/ShortCut) into the action.</summary>
     procedure PullFromCommand;
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>연결된 명령을 찾아 파라미터 없이 실행을 요청한다.</summary>
-    /// <returns>연결된 명령을 찾았으면 True(비활성 명령 포함).</returns>
+    /// <summary>Finds the linked command and requests execution without parameters.</summary>
+    /// <returns>True if the linked command was found (including a disabled command).</returns>
     function  Execute: Boolean; override;
-    /// <summary>연결된 명령의 상태를 다시 계산해 액션에 반영한다. 명령이 없으면 액션을 비활성화한다.</summary>
-    /// <returns>항상 True.</returns>
+    /// <summary>Recalculates the state of the linked command and reflects it into the action. If there is no command,
+/// the action is disabled.</summary>
+    /// <returns>Always True.</returns>
     function  Update: Boolean; override;
   published
-    /// <summary>연결할 명령 이름. 비어 있으면 이 액션은 항상 비활성이다.</summary>
+    /// <summary>Name of the command to link. If empty, this action is always disabled.</summary>
     property CommandName: string read FCommandName write SetCommandName;
     property Caption;
     property Enabled;
@@ -308,15 +310,15 @@ type
   end;
 
   /// <summary>
-  ///   명령 하나를 <b>체이닝</b>으로 구성하는 빌더. 레코드라 해제할 것이 없다.
+  ///   Builder that configures one command by chaining. It is a record, so there is nothing to free.
   /// </summary>
   /// <remarks>
-  ///   기존 <c>Add(name, shortcut, icon, proc)</c> 는 인자 순서를 외워야 하고 Caption·Hint·
-  ///   Enabled 조건을 넣으려면 반환값을 받아 따로 대입해야 했다. 빌더는 그것을 한 문장으로 만든다
-  ///   (설계서 3-5, 리뷰 6~9 "코드로 작성하는 경우 매우 불편").
+  ///   The existing <c>Add(name, shortcut, icon, proc)</c> requires memorizing the argument order, and to add Caption,
+  ///   Hint or an Enabled condition the return value had to be taken and assigned separately. The builder makes that
+  ///   one statement.
   ///   <code>
   ///   NewCommand('file.save')
-  ///     .Caption('저장').Icon('save').Shortcut('Ctrl+S')
+  ///     .Caption('Save').Icon('save').Shortcut('Ctrl+S')
   ///     .EnabledIf(function: Boolean begin Result := IsDirty; end)
   ///     .OnExecute(procedure begin DoSave; end);
   ///   </code>
@@ -325,87 +327,90 @@ type
   private
     FCommand: TCommand;
   public
-    /// <summary>표시 캡션.</summary>
+    /// <summary>Display caption.</summary>
     function Caption(const AValue: string): TCommandBuilder;
-    /// <summary>툴팁 본문.</summary>
+    /// <summary>Tooltip body.</summary>
     function Hint(const AValue: string): TCommandBuilder;
-    /// <summary>툴팁 구분선 아래 상세 설명.</summary>
+    /// <summary>Detailed description below the tooltip separator.</summary>
     function Description(const AValue: string): TCommandBuilder;
-    /// <summary>SVG 아이콘 이름.</summary>
+    /// <summary>SVG icon name.</summary>
     function Icon(const AValue: string): TCommandBuilder;
-    /// <summary>라디오 그룹 번호를 지정합니다(0 = 배타 아님).</summary>
-    /// <param name="AValue">그룹 번호. 같은 번호끼리 하나만 켜진다.</param>
+    /// <summary>Sets the radio group number (0 = not exclusive).</summary>
+    /// <param name="AValue">Group number. Only one of those with the same number is on.</param>
     function Group(AValue: Integer): TCommandBuilder;
-    /// <summary>명령의 주 단축키 문자열(예: <c>Ctrl+S</c>)을 지정한다.</summary>
-    /// <remarks>주의: 이 호출은 매니저의 VCL 액션에 키를 등록하거나 갱신하지 않는다.</remarks>
+    /// <summary>Sets the command's primary shortcut string (for example <c>Ctrl+S</c>).</summary>
+    /// <remarks>Warning: this call does not register or update the key in the manager's VCL action.</remarks>
     function Shortcut(const AValue: string): TCommandBuilder;
-    /// <summary>고정 활성 여부.</summary>
+    /// <summary>Fixed enabled value.</summary>
     function Enabled(AValue: Boolean): TCommandBuilder;
     /// <summary>
-    ///   활성 여부를 <b>매번 계산</b>한다. <c>OnUpdate</c> 로 연결되므로 액션·툴바가 자동으로 따라온다.
+    ///   Calculates whether it is enabled every time. Connected through <c>OnUpdate</c>, so actions and toolbars follow
+    ///   automatically.
     /// </summary>
     function EnabledIf(APredicate: TFunc<Boolean>): TCommandBuilder;
-    /// <summary>고정 표시 여부.</summary>
+    /// <summary>Fixed visible value.</summary>
     function Visible(AValue: Boolean): TCommandBuilder;
-    /// <summary>표시 여부를 <b>매번 계산</b>한다(권한 등).</summary>
+    /// <summary>Calculates whether it is visible every time (permissions and so on).</summary>
     function VisibleIf(APredicate: TFunc<Boolean>): TCommandBuilder;
-    /// <summary>실행 본문.</summary>
+    /// <summary>Execution body.</summary>
     function OnExecute(AProc: TProc): TCommandBuilder; overload;
-    /// <summary>파라미터를 받는 실행 본문을 지정합니다(무인자 본문보다 우선).</summary>
-    /// <param name="AProc">파라미터를 받는 실행 본문.</param>
+    /// <summary>Sets an execution body that receives parameters (takes priority over the no-argument body).</summary>
+    /// <param name="AProc">Execution body that receives parameters.</param>
     function OnExecute(AProc: TProc<IValue>): TCommandBuilder; overload;
     /// <summary>
-    ///   <b>호출자를 받는</b> 실행 본문을 지정합니다(무인자 본문보다 우선, 파라미터 본문보다는 뒤).
+    ///   Sets an execution body that receives the caller (takes priority over the no-argument body, after the
+    ///   parameter body).
     /// </summary>
-    /// <param name="AProc">호출자를 받는 실행 본문. 툴바 아이템·메뉴 아이템 등이 넘어온다.</param>
+    /// <param name="AProc">Execution body that receives the caller: a toolbar item, menu item and so on is passed.
+    ///   </param>
     function OnExecute(AProc: TNotifyProc): TCommandBuilder; overload;
-    /// <summary>구성한 명령 자체(추가 설정이 필요할 때).</summary>
+    /// <summary>The configured command itself (when more setup is needed).</summary>
     function Command: TCommand;
   end;
 
 /// <summary>
-///   전역 스코프에 명령을 만들거나(없으면) 가져와 빌더를 반환한다.
+///   Creates the command in the global scope (if none) or gets it, and returns a builder.
 /// </summary>
-/// <param name="AName">명령 이름(도트 네임스페이스 권장: <c>file.save</c>).</param>
-/// <returns>체이닝용 빌더.</returns>
+/// <param name="AName">Command name (a dotted namespace is recommended: <c>file.save</c>).</param>
+/// <returns>Builder for chaining.</returns>
 function NewCommand(const AName: string): TCommandBuilder; overload;
 
 /// <summary>
-///   <b>지정한 스코프</b>(보통 폼의 <c>Commands</c>)에 명령을 만들거나 가져와 빌더를 반환한다.
+///   Creates or gets the command in the specified scope (usually a form's <c>Commands</c>) and returns a builder.
 /// </summary>
-/// <param name="AManager">대상 명령 매니저. nil 이면 전역을 쓴다.</param>
-/// <param name="AName">명령 이름.</param>
-/// <returns>체이닝용 빌더.</returns>
+/// <param name="AManager">Target command manager. If nil, the global one is used.</param>
+/// <param name="AName">Command name.</param>
+/// <returns>Builder for chaining.</returns>
 function NewCommand(AManager: TCommandManager; const AName: string): TCommandBuilder; overload;
 
 /// <summary>
-///   링크 명령 하나를 <b>SC 명령에 연결</b>한다. 원격·스크립트에서 온 요청이 UI 버튼과
-///   <b>같은 명령</b>을 타게 만든다(설계서 3-6).
+///   Links one link command to an SC command. Requests from remote or script go through the same command as a UI
+///   button.
 /// </summary>
 /// <remarks>
-///   주의: 다리를 <c>System.Link</c>(core) 가 아니라 여기(controls)에 두는 이유는 <b>의존 방향</b> 때문이다.
-///   controls → core 는 이미 있지만 그 반대는 만들 수 없다. 그래서 core 의 디스패처에
-///   controls 의 명령을 꽂아 주는 함수를 controls 쪽에 둔다.
-///   <para>실행 결과는 <c>ALink.Handled</c> 로 알린다 — 명령이 없으면 False 로 남아
-///   호출자가 "처리되지 않음"을 구분할 수 있다.</para>
+///   Warning: the bridge is placed here (controls) rather than in <c>System.Link</c> (core) because of the dependency
+///   direction. controls → core already exists, but the reverse cannot be made. So a function that plugs controls'
+///   commands into core's dispatcher is kept on the controls side.
+///   <para>The execution result is reported through <c>ALink.Handled</c>: if there is no command it stays False, so
+///   the caller can tell "not handled".</para>
 ///   <code>
 ///   MapLinkToCommand(Dispatcher, 'Save', 'file.save');
 ///   </code>
 /// </remarks>
-/// <param name="ADispatcher">대상 디스패처(보통 폼의 <c>Dispatcher</c>).</param>
-/// <param name="ALinkCommand">링크에서 오는 명령 이름.</param>
-/// <param name="ACommandName">실행할 SC 명령 이름. 비우면 <c>ALinkCommand</c> 와 같은 이름을 쓴다.</param>
-/// <param name="AScope">명령을 찾을 스코프. nil 이면 전역.</param>
+/// <param name="ADispatcher">Target dispatcher (usually a form's <c>Dispatcher</c>).</param>
+/// <param name="ALinkCommand">Command name coming from the link.</param>
+/// <param name="ACommandName">SC command name to run. If empty, the same name as <c>ALinkCommand</c> is used.</param>
+/// <param name="AScope">Scope to look for the command in. Global if nil.</param>
 procedure MapLinkToCommand(ADispatcher: TLinkDispatcher;
   const ALinkCommand: string; const ACommandName: string = '';
   AScope: TCommandManager = nil);
 
 /// <summary>
-///   Owner 사슬을 거슬러 올라가며 명령을 해석한다 — <b>폼별 우선 → 전역 폴백</b>.
+///   Resolves a command by walking up the Owner chain: per-form first, then global fallback.
 /// </summary>
-/// <param name="AOwner">해석 시작점(보통 액션 자신).</param>
-/// <param name="AName">명령 이름.</param>
-/// <returns>찾은 명령. 없으면 nil.</returns>
+/// <param name="AOwner">Starting point of resolution (usually the action itself).</param>
+/// <param name="AName">Command name.</param>
+/// <returns>The command found. nil if none.</returns>
 function FindNamedCommand(AOwner: TComponent; const AName: string): TCommand;
 
 resourcestring

@@ -1,18 +1,21 @@
 ﻿/// <summary>
-///   셸 배치 문서 — 창 자리·워크벤치·바 밴드·사이드바 줄의 접힘을 <c>Settings</c> 한 곳에 판을 붙여 적는다.
+///   Shell layout document: writes window position, workbench, bar bands and collapsed state of the sidebar strips in
+///   one place in <c>Settings</c>, with a version.
 /// </summary>
 /// <remarks>
-///   <para>절은 <see cref="TShellLayout.Section"/>(기본 <c>shell</c>), 열쇠는 로그인 전 <c>anon</c>, 로그인 뒤
-///   사용자 ID 의 해시(<see cref="TShellLayout.KeyForUser"/>)다. 값은 JSON 문서 하나다:</para>
+///   <para>The section is <see cref="TShellLayout.Section"/> (default <c>shell</c>) and the key is <c>anon</c> before
+///   login, and after login a hash of the user ID (<see cref="TShellLayout.KeyForUser"/>). The value is one JSON
+///   document:</para>
 ///   <code>{"version":1,"window":"main","workbench":"…","bars":"…","areas":{"left":{"collapsed":false},…},"workspaces":"…"}</code>
-///   <para>워크벤치·바는 그 컨트롤의 <c>SaveLayout</c>/<c>LoadLayout</c> 이 내는 글을 그대로 싣는다 — 형식을 두 곳에서
-///   알지 않게 한다. 창 자리는 폼의 <c>PositionKey</c> 기구(<c>windows.&lt;키&gt;</c> 절)가 그대로 맡고 문서에는 그 키만
-///   적는다. 워크스페이스(떠 있는 창·배치 나무·화면)도 워크스페이스가 내는 글을 그대로 싣는다
-///   (<see cref="TShellLayout.OnSaveWorkspaces"/>·<see cref="TShellLayout.Workspaces"/>).</para>
-///   <para>주의: <c>Enabled = False</c> 면 읽지도 쓰지도 않는다(<c>PersistLayout</c>). 저장본을 읽으면 끈 뒤에도 옛
-///   배치가 돌아온다.</para>
-///   <para>주의: 설정 열쇠에 점(<c>.</c>)을 넣지 않는다 — YAML 로 쓸 때 점 있는 열쇠는 건너뛴다. 사용자 열쇠가 해시인
-///   까닭이기도 하다(이메일 주소 같은 ID 를 그대로 쓰지 않는다).</para>
+///   <para>Workbench and bars carry the text their <c>SaveLayout</c>/<c>LoadLayout</c> produces as is: so that the
+///   format is not known in two places. The window position is handled by the form's <c>PositionKey</c> mechanism
+///   (the <c>windows.&lt;key&gt;</c> section) and only the key is written in the document. The workspace (floating
+///   windows, layout tree, screens) also carries the text the workspace produces
+///   (<see cref="TShellLayout.OnSaveWorkspaces"/>, <see cref="TShellLayout.Workspaces"/>).</para>
+///   <para>Warning: if <c>Enabled = False</c>, neither reads nor writes (<c>PersistLayout</c>). Reading a saved copy
+///   would bring back the old layout even after turning it off.</para>
+///   <para>Warning: do not put a dot (<c>.</c>) in a settings key: a dotted key is skipped when writing YAML. That is
+///   also why the user key is a hash (an ID such as an email address is not used as is).</para>
 /// </remarks>
 unit AppShell.Host.Layout;
 
@@ -30,15 +33,16 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>배치 문서의 판. 이보다 큰 판은 읽지 않고 기본 배치로 연다.</summary>
+  /// <summary>Version of the layout document. A higher version is not read, and it opens with the default
+/// layout.</summary>
   SHELL_LAYOUT_VERSION = 1;
-  /// <summary>배치 문서의 기본 설정 절.</summary>
+  /// <summary>Default settings section of the layout document.</summary>
   SHELL_LAYOUT_SECTION = 'shell';
-  /// <summary>로그인 전 열쇠.</summary>
+  /// <summary>Key before login.</summary>
   SHELL_LAYOUT_ANON = 'anon';
 
 type
-  /// <summary>셸 배치 문서를 읽고 쓴다.</summary>
+  /// <summary>Reads and writes the shell layout document.</summary>
   TShellLayout = class
   private
     FBars: TBarContainer;
@@ -60,52 +64,55 @@ type
     procedure SetRail(AArea: TWorkbenchArea; AValue: TShellRail);
     procedure TimerFired(ASender: TObject);
   public
-    /// <summary>문서를 만든다. 아무것도 읽지 않는다.</summary>
-    /// <param name="AForm">창 자리를 맡는 폼(<c>PositionKey</c>).</param>
-    /// <param name="AWorkbench">워크벤치. nil 이면 건너뛴다.</param>
-    /// <param name="ABars">바 밴드 그릇. nil 이면 건너뛴다.</param>
+    /// <summary>Creates the document. Reads nothing.</summary>
+    /// <param name="AForm">Form that handles the window position (<c>PositionKey</c>).</param>
+    /// <param name="AWorkbench">Workbench. Skipped if nil.</param>
+    /// <param name="ABars">Bar band container. Skipped if nil.</param>
     constructor Create(AForm: TCustomForm; AWorkbench: TWorkbench; ABars: TBarContainer);
     destructor Destroy; override;
 
-    /// <summary>사용자 ID 의 열쇠. 빈 ID 면 <c>anon</c>.</summary>
+    /// <summary>Key of a user ID. <c>anon</c> for an empty ID.</summary>
     class function KeyForUser(const AUserId: string): string; static;
 
-    /// <summary>지금 바 밴드 모습을 「배치 초기화」가 되돌릴 기본으로 기억한다. 저장본을 읽기 전에 부른다.</summary>
+    /// <summary>Remembers the current look of the bar bands as the default "reset layout" returns to. Call before reading
+/// the saved copy.</summary>
     procedure CaptureDefaults;
     /// <summary>
-    ///   저장본을 읽어 적용한다. 없거나 깨졌으면 기본 배치. 창 자리도 읽는다.
+    ///   Reads the saved copy and applies it. If missing or broken, the default layout. Also reads the window position.
     /// </summary>
-    /// <returns>저장본을 적용했으면 True. <c>Enabled = False</c> 면 아무것도 하지 않고 False.</returns>
+    /// <returns>True if the saved copy was applied. If <c>Enabled = False</c>, does nothing and returns False.</returns>
     function  Load: Boolean;
     /// <summary>
-    ///   워크벤치 배치를 한 번 적고 되읽는다 — 실행 중에 더한 판을 기본 영역에 붙인다(<c>AddPanel</c> 은 배치하지 않는다).
+    ///   Writes the workbench layout once and reads it back: attaches panes added during the run to their default area
+    ///   (<c>AddPanel</c> does not lay them out).
     /// </summary>
     procedure Reapply;
-    /// <summary>기본 배치로 되돌린다 — 워크벤치·바 밴드·줄 접힘.</summary>
+    /// <summary>Returns to the default layout: workbench, bar bands, strip collapsing.</summary>
     procedure Reset;
-    /// <summary>문서를 적는다. 창 자리도 적는다. <c>Enabled = False</c> 면 아무것도 하지 않는다.</summary>
+    /// <summary>Writes the document. Also writes the window position. Does nothing if <c>Enabled = False</c>.</summary>
     procedure Save;
-    /// <summary>잠시 뒤 한 번 저장한다(배치가 잇달아 바뀌는 동안 한 번만 쓴다).</summary>
+    /// <summary>Saves once a little later (writes only once while the layout keeps changing).</summary>
     procedure ScheduleSave;
-    /// <summary>지금 사용자의 배치를 적고, 열쇠를 바꿔 그 사용자의 배치를 읽는다.</summary>
-    /// <param name="AUserId">새 사용자 ID. 빈 문자열이면 로그인 전.</param>
+    /// <summary>Writes the current user's layout, changes the key and reads that user's layout.</summary>
+    /// <param name="AUserId">New user ID. An empty string means before login.</param>
     procedure SwitchUser(const AUserId: string);
-    /// <summary>지금 모습을 배치 문서 JSON 으로.</summary>
+    /// <summary>The current look as layout document JSON.</summary>
     function  ToJson: string;
 
-    /// <summary>그 영역을 접었는가(줄이 없으면 False).</summary>
+    /// <summary>Whether that area is collapsed (False if there is no strip).</summary>
     property Collapsed[AArea: TWorkbenchArea]: Boolean read GetCollapsed;
-    /// <summary>읽고 쓸 것인가(셸 옵션 <c>PersistLayout</c>).</summary>
+    /// <summary>Whether to read and write (shell option <c>PersistLayout</c>).</summary>
     property Enabled: Boolean read FEnabled write FEnabled;
-    /// <summary>영역의 줄. 없으면 nil.</summary>
+    /// <summary>The strip of an area. nil if none.</summary>
     property Rails[AArea: TWorkbenchArea]: TShellRail read GetRail write SetRail;
-    /// <summary>설정 절.</summary>
+    /// <summary>Settings section.</summary>
     property Section: string read FSection write FSection;
-    /// <summary>지금 열쇠(<c>anon</c> 또는 사용자 해시).</summary>
+    /// <summary>Current key (<c>anon</c> or the user hash).</summary>
     property UserKey: string read FUserKey;
-    /// <summary>마지막으로 읽은 문서의 워크스페이스 글. 없으면 빈다 — 셸이 화면을 다시 열 때 쓴다.</summary>
+    /// <summary>Workspace text of the last read document. Empty if none: the shell uses it when reopening
+/// screens.</summary>
     property Workspaces: string read FWorkspaces;
-    /// <summary>적을 때 워크스페이스 글을 받는 손. 비면 적지 않는다.</summary>
+    /// <summary>Handler that receives the workspace text when writing. If empty, it is not written.</summary>
     property OnSaveWorkspaces: TFunc<string> read FOnSaveWorkspaces write FOnSaveWorkspaces;
   end;
 

@@ -1,10 +1,10 @@
 ﻿unit Vcl.GridStyleRules;
 
-// TGrid 의 조건부 서식(Conditional Formatting) 규칙 타입.
-// Vcl.Grid.pas 비대화 완화를 위해 분리 — 규칙은 순수 데이터 클래스이고 그리드 타입을 참조하지
-// 않도록 결합을 완화(생성자 AOwner=TPersistent, Update 무효화 콜백=TWinControl)하여 단방향
-// 분리(Vcl.Grid interface → 본 유닛)로 순환 참조가 없다. 규칙 평가·통계(TRuleStats/BuildRuleStats)는
-// 그리드 데이터에 의존하므로 Vcl.Grid 에 잔류한다.
+// Conditional formatting rule types of TGrid.
+// Split out to keep Vcl.Grid.pas from bloating. The rules are pure data classes, decoupled so they do not refer to
+// grid types (constructor AOwner=TPersistent, Update invalidation callback=TWinControl), giving a one-way split
+// (Vcl.Grid interface → this unit) with no circular reference. Rule evaluation and statistics
+// (TRuleStats/BuildRuleStats) depend on grid data, so they stay in Vcl.Grid.
 
 interface
 
@@ -19,7 +19,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>셀 하나에 <b>실제로 지정된</b> 서식 항목. 지정하지 않은 항목은 건드리지 않는다.</summary>
+  /// <summary>Format items actually set on one cell. Items not set are not touched.</summary>
   TGridCellStyleFlag = (
     csfBackColor,
     csfFontColor,
@@ -27,20 +27,20 @@ type
     csfAlignment,
     csfNumberFormat
   );
-  /// <summary>셀에 직접 적용할 서식 항목의 집합. 집합에 든 항목만 적용한다.</summary>
+  /// <summary>Set of format items to apply directly to a cell. Only items in the set are applied.</summary>
   TGridCellStyleFlags = set of TGridCellStyleFlag;
 
   /// <summary>
-  ///   셀 하나에 직접 지정하는 서식(엑셀식 「셀 서식」). 컬럼 기본값과 조건부 서식보다
-  ///   <b>우선</b>하지만, 선택·수정 강조보다는 <b>아래</b>다.
+  ///   Format set directly on one cell (Excel-style "Format Cells"). It takes precedence over column defaults
+  ///   and conditional formatting, but is below selection and modification highlights.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>Flags</c> 에 든 항목만 적용된다 — 「검정으로 지정」과 「지정 안 함」을 색만으로는
-  ///   가를 수 없기 때문이다. <c>clDefault</c> 를 센티널로 쓰면 사용자가 그 색을 고를 길이
-  ///   사라진다. 그래서 값과 「지정했는가」를 따로 든다.
+  ///   Warning: only items in <c>Flags</c> are applied — color alone cannot tell "set to black" from "not set".
+  ///   Using <c>clDefault</c> as a sentinel would leave the user no way to choose that color. So the values and
+  ///   "whether it was set" are kept separately.
   ///
-  ///   <para>정렬(<c>Alignment</c>)은 컬럼 정렬을 덮어쓴다. 숫자 열에 문자 주석을 한 칸
-  ///   넣는 식의 표에서 필요하다.</para>
+  ///   <para>Alignment (<c>Alignment</c>) overrides column alignment. It is needed in tables such as putting a single
+  ///   text note in a numeric column.</para>
   /// </remarks>
   TGridCellStyle = record
     Flags: TGridCellStyleFlags;
@@ -49,35 +49,35 @@ type
     FontStyle: TFontStyles;
     Alignment: TAlignment;
     /// <summary>
-    ///   이 셀만의 표시 서식 — 컬럼의 <c>DisplayFormat</c> 을 덮어쓴다.
-    ///   숫자면 <c>FormatFloat</c>, 날짜면 <c>FormatDateTime</c> 문자열이다.
+    ///   Display format of this cell only: overrides the column's <c>DisplayFormat</c>.
+    ///   A <c>FormatFloat</c> string for numbers, a <c>FormatDateTime</c> string for dates.
     /// </summary>
     /// <remarks>
-    ///   주의: 어느 쪽으로 풀지는 <b>컬럼의 <c>ColumnType</c></b> 이 정한다 — 셀마다 타입을
-    ///   따로 두지 않는다. 그리드는 값이 문자열인 표라서, 같은 열의 한 칸만 날짜로 읽으면
-    ///   정렬·필터와 어긋난다.
-    ///   <para>주의: 빈 문자열을 <c>csfNumberFormat</c> 과 함께 지정하면 <b>서식을 끈다</b> —
-    ///   컬럼에 걸린 서식을 이 칸에서만 벗기는 길이다.</para>
+    ///   Warning: which way it is interpreted is decided by the column's <c>ColumnType</c> — cells have no type
+    ///   of their own. The grid is a table of string values, so reading just one cell of a column as a date would
+    ///   disagree with sorting and filtering.
+    ///   <para>Warning: setting an empty string together with <c>csfNumberFormat</c> turns formatting off —
+    ///   the way to strip the column's format from this cell only.</para>
     /// </remarks>
     NumberFormat: string;
 
-    /// <summary>아무 항목도 지정되지 않았는가.</summary>
+    /// <summary>Whether no item is set.</summary>
     function  IsEmpty: Boolean;
-    /// <summary>모든 지정을 지운다.</summary>
+    /// <summary>Clears all settings.</summary>
     procedure Clear;
-    /// <summary>지정된 항목만 <paramref name="ASource"/> 의 값으로 덮어쓴다.</summary>
+    /// <summary>Overwrites only the set items with the values of <paramref name="ASource"/>.</summary>
     procedure Merge(const ASource: TGridCellStyle);
   end;
 
-  /// <summary>조건부 서식 규칙 종류</summary>
+  /// <summary>Kind of conditional formatting rule</summary>
   TGridRuleType = (
-    grtCondition,   // 기존 값기반(Operator) — 기본값, 무회귀
-    grtDataBar,     // TestColumn 셀에 값 비례 막대
-    grtColorScale,  // TestColumn 셀 배경을 min→max 그라데이션
-    grtTopBottom    // 컬럼 상위/하위 N개 셀 강조
+    grtCondition,   // The existing value-based (Operator): default, no regression
+    grtDataBar,     // bar proportional to the value in TestColumn cells
+    grtColorScale,  // min→max gradient on TestColumn cell backgrounds
+    grtTopBottom    // highlight the top/bottom N cells of a column
   );
 
-  /// <summary>조건부 서식 비교 연산자</summary>
+  /// <summary>Conditional formatting comparison operator</summary>
   TGridCondOp = (
     gcoEqual,
     gcoNotEqual,
@@ -93,7 +93,7 @@ type
   );
 
   /// <summary>
-  ///   조건부 서식 규칙 하나. 특정 컬럼 값을 평가해 셀 또는 행 전체에 스타일을 적용합니다.
+  ///   One conditional formatting rule. Evaluates a value of a given column and applies a style to a cell or the whole row.
   /// </summary>
   TGridStyleRule = class(TCollectionItem)
   private
@@ -134,42 +134,42 @@ type
   public
     constructor Create(ACollection: TCollection); override;
   published
-    /// <summary>True이면 행 전체 셀에 스타일 적용. False이면 TestColumn 셀만 (기본 False)</summary>
+    /// <summary>If True, the style applies to all cells of the row. If False, only the TestColumn cell (default False)</summary>
     property ApplyToRow: Boolean read FApplyToRow write SetApplyToRow default False;
-    /// <summary>배경색. clDefault이면 미변경 (기본 clDefault)</summary>
+    /// <summary>Background color. Unchanged if clDefault (default clDefault)</summary>
     property BackColor: TColor read FBackColor write SetBackColor default clDefault;
-    /// <summary>규칙 활성화 여부 (기본 True)</summary>
+    /// <summary>Whether the rule is active (default True)</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
-    /// <summary>굵게 (기본 False)</summary>
+    /// <summary>Bold (default False)</summary>
     property FontBold: Boolean read FFontBold write SetFontBold default False;
-    /// <summary>폰트색. clDefault이면 미변경 (기본 clDefault)</summary>
+    /// <summary>Font color. Unchanged if clDefault (default clDefault)</summary>
     property FontColor: TColor read FFontColor write SetFontColor default clDefault;
-    /// <summary>기울임 (기본 False)</summary>
+    /// <summary>Italic (default False)</summary>
     property FontItalic: Boolean read FFontItalic write SetFontItalic default False;
-    /// <summary>비교 연산자 (기본 gcoEqual)</summary>
+    /// <summary>Comparison operator (default gcoEqual)</summary>
     property &Operator: TGridCondOp read FOperator write SetOperator default gcoEqual;
-    /// <summary>평가할 컬럼 인덱스 (기본 0)</summary>
+    /// <summary>Index of the column to evaluate (default 0)</summary>
     property TestColumn: Integer read FTestColumn write SetTestColumn default 0;
-    /// <summary>비교값 1</summary>
+    /// <summary>Comparison value 1</summary>
     property Value1: string read FValue1 write SetValue1;
-    /// <summary>비교값 2 (gcoBetween 전용)</summary>
+    /// <summary>Comparison value 2 (gcoBetween only)</summary>
     property Value2: string read FValue2 write SetValue2;
-    /// <summary>규칙 종류. grtCondition이면 기존 값기반 동작(무회귀) (기본 grtCondition)</summary>
+    /// <summary>Rule kind. grtCondition is the existing value-based behavior (no regression) (default grtCondition)</summary>
     property RuleType: TGridRuleType read FRuleType write SetRuleType default grtCondition;
-    /// <summary>데이터바 색. clDefault이면 기본 파란색 계열 (기본 clDefault)</summary>
+    /// <summary>Data bar color. With clDefault, the default blue family (default clDefault)</summary>
     property BarColor: TColor read FBarColor write SetBarColor default clDefault;
-    /// <summary>색상스케일 최솟값 색. clDefault이면 연한 빨강 (기본 clDefault)</summary>
+    /// <summary>Color of the color scale minimum. Light red if clDefault (default clDefault)</summary>
     property ScaleMinColor: TColor read FScaleMinColor write SetScaleMinColor default clDefault;
-    /// <summary>색상스케일 최댓값 색. clDefault이면 연한 초록 (기본 clDefault)</summary>
+    /// <summary>Color of the color scale maximum. Light green if clDefault (default clDefault)</summary>
     property ScaleMaxColor: TColor read FScaleMaxColor write SetScaleMaxColor default clDefault;
-    /// <summary>Top/Bottom N 개수 (기본 3)</summary>
+    /// <summary>Count for Top/Bottom N (default 3)</summary>
     property TopBottomCount: Integer read FTopBottomCount write SetTopBottomCount default 3;
-    /// <summary>True이면 하위 N개 강조, False이면 상위 N개 강조 (기본 False)</summary>
+    /// <summary>If True, highlights the bottom N; if False, the top N (default False)</summary>
     property TopBottomLowest: Boolean read FTopBottomLowest write SetTopBottomLowest default False;
   end;
 
   /// <summary>
-  ///   조건부 서식 규칙 컬렉션
+  ///   Conditional formatting rule collection
   /// </summary>
   TGridStyleRules = class(TControlOwnedCollection)
   private
@@ -181,20 +181,20 @@ type
   public
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>컬렉션 끝에 기본값으로 초기화된 조건부 서식 규칙을 추가하고 반환한다.</summary>
+    /// <summary>Adds a conditional formatting rule initialized with defaults at the end of the collection and returns it.</summary>
     function Add: TGridStyleRule; overload;
-    /// <summary>비교 조건과 서식을 지정해 규칙을 추가합니다(코드 조립용).</summary>
-    /// <param name="AOperator">비교 연산자.</param>
-    /// <param name="AFontColor">글자색. <c>clDefault</c> 면 건드리지 않는다.</param>
-    /// <param name="ABackColor">배경색. <c>clDefault</c> 면 건드리지 않는다.</param>
-    /// <returns>추가된 규칙. 비교값·대상 컬럼은 반환값에 이어서 설정한다.</returns>
+    /// <summary>Adds a rule with the comparison condition and format given (for assembling in code).</summary>
+    /// <param name="AOperator">Comparison operator.</param>
+    /// <param name="AFontColor">Text color. Not touched if <c>clDefault</c>.</param>
+    /// <param name="ABackColor">Background color. Not touched if <c>clDefault</c>.</param>
+    /// <returns>The added rule. Set comparison values and target column on the returned value.</returns>
     function Add(AOperator: TGridCondOp; AFontColor: TColor = clDefault;
       ABackColor: TColor = clDefault): TGridStyleRule; overload;
 
-    /// <summary>0부터 시작하는 인덱스로 컬렉션의 조건부 서식 규칙에 접근한다.</summary>
+    /// <summary>Accesses a conditional formatting rule of the collection by 0-based index.</summary>
     property Items[AIndex: Integer]: TGridStyleRule read GetItem write SetItem; default;
-    /// <summary>규칙이 더해지거나 지워지거나 속성이 바뀔 때마다 오르는 값입니다.</summary>
-    /// <remarks>그리드가 규칙 통계(DataBar 최솟값·최댓값, TopBottom 경계) 캐시를 다시 쓸지 판정하는 데 씁니다.</remarks>
+    /// <summary>A value that rises every time a rule is added, removed or a property changes.</summary>
+    /// <remarks>The grid uses it to decide whether to redo the cache of rule statistics (DataBar minimum and maximum, TopBottom boundaries).</remarks>
     property Version: Cardinal read FVersion;
   end;
 

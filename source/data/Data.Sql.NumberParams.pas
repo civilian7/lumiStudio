@@ -1,7 +1,10 @@
-﻿/// <summary>숫자 파라미터를 어떤 타입으로 보낼지 정하는 데 쓰는 것들 — 파라미터가 SQL 의 어느 자리에 있는지 읽고, 서버가 추론한
-///   타입을 잠시 기억하고, 소수를 잃을 자리면 알리는 오류 글을 만듭니다. 규칙 자체는 드라이버마다 다릅니다
-///   (<c>Data.Sql.PostgreSQL.Connection</c>, <c>Data.Sql.Odbc.Connection</c>, <c>Data.Sql.MySQL.Connection</c>).</summary>
-/// <remarks>원칙: 소수가 있는 값이 정수로 조용히 바뀔 수 있으면 보내지 않고 오류로 알립니다.</remarks>
+﻿/// <summary>Things used to decide which type to send numeric parameters as — reading which position of the SQL a
+///   parameter is in, remembering for a while the types the server inferred, and building the error text that
+///   reports a position where decimals would be lost. The rules themselves differ per driver
+///   (<c>Data.Sql.PostgreSQL.Connection</c>, <c>Data.Sql.Odbc.Connection</c>,
+///   <c>Data.Sql.MySQL.Connection</c>).</summary>
+/// <remarks>Principle: if a value with decimals could silently become an integer, it is not sent and is reported
+/// as an error.</remarks>
 unit Data.Sql.NumberParams;
 
 interface
@@ -15,81 +18,94 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>SQL 을 읽는 방식: 파라미터의 표기(<c>$1</c>, <c>:1</c> 또는 <c>?</c>), 따옴표, 주석.</summary>
+  /// <summary>How to read SQL: the parameter notation (<c>$1</c>, <c>:1</c> or <c>?</c>), quotes, comments.</summary>
   TNumberDialect = (ndPostgres, ndSqlServer, ndMySql, ndOracle);
 
-  /// <summary>파라미터 하나가 놓인 자리. 여러 번 나오면 모두 합친 것입니다.</summary>
+  /// <summary>The position one parameter is placed in. If it appears several times, all are combined.</summary>
   TNumberUse = record
-    /// <summary>SQL 에서 찾았는지. 못 찾았으면 나머지는 믿지 않습니다.</summary>
+    /// <summary>Whether it was found in the SQL. If not found, the rest is not trusted.</summary>
     Found: Boolean;
-    /// <summary>계산의 항: 사칙연산, 비트 연산, 글자 잇기(<c>coalesce</c>·<c>case</c>·괄호 바깥의 연산까지).</summary>
+    /// <summary>A term of a calculation: arithmetic, bit operations, string concatenation (including operations
+/// outside <c>coalesce</c>, <c>case</c> and parentheses).</summary>
     Arithmetic: Boolean;
-    /// <summary>나눗셈의 항 — 정수로 묶으면 몫의 소수가 없어집니다.</summary>
+    /// <summary>A term of a division — binding it as an integer loses the decimals of the quotient.</summary>
     Division: Boolean;
-    /// <summary>비교 연산이 값을 써 버리는 자리(<c>=</c>, <c>between</c>, <c>in</c>, <c>is null</c>) — 값이 밖으로 나가지 않습니다.</summary>
+    /// <summary>A position where a comparison operation consumes the value (<c>=</c>, <c>between</c>, <c>in</c>,
+/// <c>is null</c>) — the value does not go out.</summary>
     Compare: Boolean;
-    /// <summary>문장의 <c>where</c> 안. 여기서 비교하는 값은 쓰는 문장에서도 저장되지 않습니다. 확실하지 않으면 False.</summary>
+    /// <summary>Inside the statement's <c>where</c>. A value compared here is not saved even in a writing statement.
+/// False if not certain.</summary>
     Filter: Boolean;
-    /// <summary>숫자를 글자로 보내면 서버가 오류 없이 다른 값을 낼 수 있는 자리: 글자끼리 이어 붙는 <c>:a + :b</c>, 상대의
-    ///   자릿수로 잘리는 곱셈·나눗셈, 글자 순서로 고르는 <c>greatest</c>·<c>max</c>.</summary>
+    /// <summary>A position where sending a number as text lets the server produce a different value without error:
+///   <c>:a + :b</c> where text is concatenated with text, multiplication and division truncated to the other
+///   side's digits, <c>greatest</c> and <c>max</c> that choose by text order.</summary>
     LosesAsText: Boolean;
-    /// <summary>열이나 프로시저 인자에 넣는 값: <c>set n = :a</c>, <c>values (:a)</c>, <c>insert ... select :a</c>, <c>exec p :a</c>.</summary>
+    /// <summary>A value put into a column or procedure argument: <c>set n = :a</c>, <c>values (:a)</c>,
+/// <c>insert ... select :a</c>, <c>exec p :a</c>.</summary>
     Assigned: Boolean;
-    /// <summary>정수만 뜻이 있는 자리: <c>limit</c>·<c>offset</c>·<c>top</c>·<c>fetch</c>, 창의 <c>rows</c>, 배열 첨자.</summary>
+    /// <summary>A position where only integers make sense: <c>limit</c>, <c>offset</c>, <c>top</c>, <c>fetch</c>, a
+/// window's <c>rows</c>, an array subscript.</summary>
     WholeOnly: Boolean;
-    /// <summary>값을 그대로 내주는 식의 안(<c>coalesce</c>, <c>case</c>, <c>abs</c> 등).</summary>
+    /// <summary>Inside an expression that passes the value through (<c>coalesce</c>, <c>case</c>, <c>abs</c>
+/// etc.).</summary>
     InValue: Boolean;
-    /// <summary><c>cast(:a as ...)</c>·<c>:a::int</c> — 타입을 SQL 이 직접 말했습니다.</summary>
+    /// <summary><c>cast(:a as ...)</c>, <c>:a::int</c> — the SQL states the type directly.</summary>
     Explicit: Boolean;
-    /// <summary>부호만 바꾸는 것(<c>abs(:a)</c>, <c>+:a</c>, <c>-:a</c>)의 안. PostgreSQL 은 이런 값을 double precision 으로
-    ///   읽고 정수 열에 넣으며 반올림한다.</summary>
+    /// <summary>Inside something that only changes the sign (<c>abs(:a)</c>, <c>+:a</c>, <c>-:a</c>). PostgreSQL reads
+    ///   such a value as double precision and rounds when putting it into an integer column.</summary>
     Signed: Boolean;
-    /// <summary>바로 앞에 빼기 부호가 있는지: <c>-:a</c>, <c>-(:a)</c>. PostgreSQL 은 타입을 모르는 값의 부호를 바꾸지 못한다.</summary>
+    /// <summary>Whether there is a minus sign right before: <c>-:a</c>, <c>-(:a)</c>. PostgreSQL cannot change the
+/// sign of a value of unknown type.</summary>
     Negated: Boolean;
-    /// <summary>값을 그대로 내준다고 알려지지 않은 함수의 인자이면 그 이름.</summary>
+    /// <summary>If it is an argument of a function not known to pass the value through, that function's name.</summary>
     FunctionName: string;
-    /// <summary>계산도 함수도 거치지 않고 그대로 넣는 값인지.</summary>
+    /// <summary>Whether it is a value put in as is, through neither calculation nor function.</summary>
     function StoredAsIs: Boolean;
   end;
 
-  /// <summary>숫자 파라미터를 보내는 모양: 십진수(또는 float), 글자, 정수.</summary>
+  /// <summary>Shape in which numeric parameters are sent: decimal (or float), text, integer.</summary>
   TNumberSending = (nsDecimal, nsText, nsWhole);
 
-  /// <summary>파라미터가 나온 자리 하나. 비교, 함수의 인자, <c>cast</c>, <c>ceil</c> 처럼 다른 값을 내는 것의 안은 아닙니다.</summary>
+  /// <summary>One position where the parameter appeared. Not inside something that yields another value, such as a
+/// comparison, a function argument, <c>cast</c> or <c>ceil</c>.</summary>
   TPassedValue = record
-    /// <summary>몇째 파라미터인지(0부터).</summary>
+    /// <summary>Which parameter it is (from 0).</summary>
     Parameter: Integer;
-    /// <summary>SQL 에서 표기의 첫 글자.</summary>
+    /// <summary>First character of the notation in the SQL.</summary>
     Position: Integer;
-    /// <summary>부호나 <c>abs</c> 가 붙었는지.</summary>
+    /// <summary>Whether a sign or <c>abs</c> is applied.</summary>
     Signed: Boolean;
-    /// <summary><c>coalesce</c>, <c>case</c> 등의 안인지.</summary>
+    /// <summary>Whether it is inside <c>coalesce</c>, <c>case</c> etc.</summary>
     InValue: Boolean;
-    /// <summary>다른 값과 계산하는지. 부호는 계산이 아닙니다.</summary>
+    /// <summary>Whether it is calculated with another value. A sign is not a calculation.</summary>
     Calculated: Boolean;
   end;
 
   TNumberUses = record
-    /// <summary>읽기만 하는 문장인지. 확실하지 않으면 False.</summary>
+    /// <summary>Whether it is a statement that only reads. False if not certain.</summary>
     Reads: Boolean;
     Places: TArray<TNumberUse>;
-    /// <summary>파라미터가 나온 자리 가운데 값이 숫자 그대로(부호, <c>coalesce</c>, 계산을 거쳐도) 밖으로 나가는 것.</summary>
+    /// <summary>Among the positions where the parameter appeared, those where the value goes out as the number itself
+/// (even through a sign, <c>coalesce</c> or calculation).</summary>
     Passed: TArray<TPassedValue>;
   end;
 
-  /// <summary>서버가 추론한 파라미터 타입 한 벌.</summary>
+  /// <summary>One set of parameter types the server inferred.</summary>
   TInferredTypes = class
   public
-    /// <summary>서버가 추론했는지. False 면 추론하지 못하는 문장입니다.</summary>
+    /// <summary>Whether the server inferred them. If False, it is a statement it cannot infer.</summary>
     Known: Boolean;
-    /// <summary>드라이버의 타입 번호, 파라미터 순서대로.</summary>
+    /// <summary>The driver's type numbers, in parameter order.</summary>
     Types: TArray<Integer>;
-    /// <summary>numeric 으로 묶어도 서버가 받는지: 0 아직 모름, 1 받음, 2 거절, 3 numeric 이라고 알려야만 추론됨.</summary>
+    /// <summary>Whether the server accepts binding as numeric: 0 not known yet, 1 accepts, 2 refuses, 3 inferred only
+/// when told it is numeric.</summary>
     AcceptsNumeric: TArray<Byte>;
   end;
 
-  /// <summary>SQL 마다 추론한 타입을 잠시 기억합니다 — 같은 문장을 되풀이할 때 서버에 다시 묻지 않습니다.</summary>
-  /// <remarks>다른 연결이 열의 타입을 바꿀 수 있어 1분만 믿습니다. 연결 하나에 하나이고 스레드 사이에 나눠 쓰지 않습니다.</remarks>
+  /// <summary>Remembers for a while the types inferred per SQL — when the same statement is repeated, the server is
+/// not asked again.</summary>
+  /// <remarks>Another connection may change a column's type, so it is trusted for only 1 minute. One per
+  /// connection, not shared between threads.</remarks>
   TInferredTypeCache = class
   strict private
     const
@@ -101,36 +117,40 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    /// <summary>기억한 것, 없거나 오래됐으면 nil. 캐시가 소유합니다.</summary>
+    /// <summary>What is remembered; nil if absent or old. The cache owns it.</summary>
     function Find(const ASql: string): TInferredTypes;
-    /// <summary>기억합니다. 소유권이 캐시로 넘어갑니다.</summary>
+    /// <summary>Remembers. Ownership passes to the cache.</summary>
     procedure Put(const ASql: string; ATypes: TInferredTypes);
     procedure Clear;
   end;
 
-/// <summary>파라미터 표기로 바뀐 SQL 에서 각 파라미터의 자리를 읽습니다.</summary>
+/// <summary>Reads the position of each parameter from the SQL converted to parameter notation.</summary>
 function ScanNumberUses(const ASql: string; ADialect: TNumberDialect; AParamCount: Integer): TNumberUses;
 
-/// <summary>숫자 파라미터(pkFloat)의 십진수. 숫자 파라미터가 아니거나 NaN·무한대면 False.</summary>
+/// <summary>The decimal number of a numeric parameter (pkFloat). False if not a numeric parameter or it is
+/// NaN/infinity.</summary>
 function TryNumberOf(const AParam: TParamValue; out ANumber: TDecimalNumber): Boolean;
 
-/// <summary>0 이 아닌 소수부가 있는지. 5.00 은 없습니다.</summary>
+/// <summary>Whether there is a non-zero fraction. 5.00 has none.</summary>
 function HasFraction(const ANumber: TDecimalNumber): Boolean;
 
-/// <summary>소수부를 뗀 글자(<see cref="HasFraction"/> 이 False 일 때).</summary>
+/// <summary>The text with the fraction removed (when <see cref="HasFraction"/> is False).</summary>
 function WholeText(const ANumber: TDecimalNumber): string;
 
-/// <summary>소수가 있는 값이 정수 자리에 놓였다는 오류 글.</summary>
+/// <summary>Error text saying that a value with decimals was placed in an integer position.</summary>
 function FractionRefusal(const AParamName: string; const ANumber: TDecimalNumber; const ATarget: string): string;
 
-/// <summary>정수로 추론된 값이 나눗셈의 항이라 몫이 달라질 수 있다는 오류 글.</summary>
+/// <summary>Error text saying that a value inferred as an integer is a term of a division, so the quotient may
+/// differ.</summary>
 function DivisionRefusal(const AParamName: string; const ANumber: TDecimalNumber): string;
 
-/// <summary>서버가 타입을 정하지 못해 소수가 남는지 알 수 없다는 오류 글.</summary>
+/// <summary>Error text saying that the server could not decide the type, so it is unknown whether decimals
+/// remain.</summary>
 function UnknownTypeRefusal(const AParamName: string; const ANumber: TDecimalNumber): string;
 
-/// <summary>서버가 정수 자리의 소수를 거절한 오류에 어느 파라미터인지 덧붙입니다. 그런 오류가 아니면 받은 글 그대로입니다.</summary>
-/// <param name="AQuote">서버가 거절한 값을 감싸는 따옴표.</param>
+/// <summary>Adds which parameter it is to the error where the server refused decimals in an integer position. If
+/// it is not such an error, the text received is returned as is.</summary>
+/// <param name="AQuote">The quote mark around the value the server refused.</param>
 function ExplainFractionError(const AMessage: string; AQuote: Char; const AParams: TArray<TParamValue>): string;
 
 implementation

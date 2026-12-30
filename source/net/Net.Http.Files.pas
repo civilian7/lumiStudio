@@ -23,7 +23,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>Range 헤더를 본 결과. brWhole: 무시하고 전체.</summary>
+  /// <summary>Result of looking at the Range header. brWhole: ignore it and send the whole.</summary>
   TByteRangeKind = (brWhole, brPart, brOutside);
 
   TByteRange = record
@@ -32,7 +32,7 @@ type
     Count: Int64;
   end;
 
-  /// <summary>메모리에 모은다.</summary>
+  /// <summary>Collects in memory.</summary>
   TMemoryCollector = class(TBodyCollector)
   strict private
     FBytes: TBytes;
@@ -45,8 +45,9 @@ type
     function Finish(AContext: THttpContext): Boolean; override;
   end;
 
-  /// <summary>파일로 갈 본문을 조각으로 나눈다. 쓰는 것은 통지 줄이다. 폼일 수 있으면 AFormBytes 까지는 메모리에 둔다: 그 안에
-  ///   끝난 폼은 폼이고, 넘으면 타입이 무엇이라 해도 파일이다.</summary>
+  /// <summary>Splits a body going to a file into pieces. The writing is done on the notification queue. If it could be a
+  /// form, up to AFormBytes is kept in memory: a form that ends within that is a form; beyond it, it is a file whatever
+  /// the type says.</summary>
   TFileCollector = class(TBodyCollector)
   strict private
     const
@@ -63,7 +64,7 @@ type
     function TakePiece(ALast: Boolean): TBytes; override;
   end;
 
-  /// <summary>multipart 폼을 파트로 나눠 받는다. 큰 파트는 파일로 간다.</summary>
+  /// <summary>Receives a multipart form split into parts. Large parts go to files.</summary>
   TFormCollector = class(TBodyCollector)
   strict private
     FReader: TMultipartReader;
@@ -81,7 +82,7 @@ type
     procedure OpenFile;
     procedure EndPart;
   public
-    /// <param name="ANamedFolder">머리 판정이 이 요청에 정한 폴더. AFolder 보다 먼저다.</param>
+    /// <param name="ANamedFolder">Folder the head check set for this request. Takes precedence over AFolder.</param>
     constructor Create(const ABoundary, ANamedFolder, AFolder: string; AMemoryBytes: Integer);
     destructor Destroy; override;
     function Take(AData: PByte; ACount: Integer): Boolean; override;
@@ -89,26 +90,29 @@ type
     function FailStatus: Integer; override;
   end;
 
-/// <summary>본문을 받을 것. multipart 인데 경계가 없거나 잘못되었으면 nil.</summary>
+/// <summary>The receiver for the body. nil if multipart with a missing or invalid boundary.</summary>
 function NewBodyCollector(AContext: THttpContext): TBodyCollector;
 
-/// <summary>Range 헤더의 값을 크기 ASize 의 파일에 맞춰 읽는다. 범위 하나만 안다. 여럿이거나 읽을 수 없으면 전체다.</summary>
+/// <summary>Reads the value of a Range header against a file of size ASize. Only one range is understood. Several or
+/// unreadable ones mean the whole.</summary>
 function ReadByteRange(const AText: string; ASize: Int64): TByteRange;
-/// <summary>If-None-Match 의 목록에 이 태그가 있는가(약한 비교).</summary>
+/// <summary>Whether this tag is in the If-None-Match list (weak comparison).</summary>
 function EntityTagListed(const AList, ATag: string): Boolean;
-/// <summary>내려받을 이름의 Content-Disposition 값: ASCII 이름과 RFC 8187 이름.</summary>
+/// <summary>Content-Disposition value for a download name: an ASCII name and an RFC 8187 name.</summary>
 function AttachmentText(const AFileName: string): string;
 
-/// <summary>파일로 답한다. 타입은 정하지 않았으면 확장자에서. ETag 와 Last-Modified 를 붙이고(먼저 적어 둔 것이 있으면 그것으로), 조건부
-///   요청과 범위 하나를 처리한다. 없거나 열 수 없으면 404 다.</summary>
+/// <summary>Answers with a file. If no type is set, it comes from the extension. Attaches ETag and Last-Modified (using
+/// the ones written beforehand if any) and handles conditional requests and one range. 404 if missing or it cannot be
+/// opened.</summary>
 function ReplyFile(const AReply: THttpReply; const AFileName: string): Boolean;
-/// <summary>내려받기로 답한다. 이름을 주지 않으면 파일의 이름.</summary>
+/// <summary>Answers as a download. If no name is given, the file's name.</summary>
 function ReplyDownload(const AReply: THttpReply; const AFileName: string; const AName: string = ''): Boolean;
 
-/// <summary>폴더 하나를 내놓는 미들웨어. APrefix 아래의 나머지 경로를 폴더에서 찾는다. GET 과 HEAD 만. 파일이 아니거나, 이름이
-///   안전하지 않거나, 폴더 밖(링크로 나가는 것도)이면 넘어간다.</summary>
+/// <summary>Middleware that serves one folder. Looks up the rest of the path under APrefix in the folder. GET and HEAD
+/// only. Passes on if it is not a file, the name is unsafe, or it is outside the folder (including escaping through a
+/// link).</summary>
 function StaticFolder(const APrefix, AFolder: string): THttpHandler;
-/// <summary>StaticFolder 를 라우터의 그 접두에 건다.</summary>
+/// <summary>Attaches StaticFolder to that prefix of the router.</summary>
 procedure ServeFolder(ARouter: THttpRouter; const APrefix, AFolder: string);
 
 implementation

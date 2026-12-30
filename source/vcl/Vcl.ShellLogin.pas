@@ -1,17 +1,18 @@
 ﻿/// <summary>
-///   캡션바 「로그인」이 띄우는 창의 계약과 기본 창(아이디·비밀번호).
+///   Contract of the window shown by the caption bar "Log in", and the default window (ID and password).
 /// </summary>
 /// <remarks>
-///   <para>주의: <b>로그인 방식은 앱마다 다르다</b>. 그래서 셸은 창을 직접 고르지 않고
-///   <b>등록된 클래스</b>(<see cref="TLoginDialogClass"/>)의 <see cref="TLoginDialog.Execute"/> 를 부를 뿐이다.
-///   등록하지 않으면 기본 창 <see cref="TPasswordLoginDialog"/> 가 뜨고, 확인은 앱이 준
-///   <see cref="TLoginAuthenticateFunc"/> 에 맡긴다.</para>
-///   <para>주의: 계약은 「띄우고 결과(표시 이름·이메일 또는 취소)를 돌려준다」 하나다. 창 밖에서 상태가 바뀌는 방식
-///   (저장된 로그인 갱신·만료·다른 곳의 로그아웃)은 <c>TLoginCaption.SignedIn</c>/<c>SignedOut</c> 으로 알린다.</para>
-///   <para>주의: <c>Execute</c> 가 <b>클래스 메서드</b>인 까닭: 다른 창을 감싸는 어댑터(예: 계정 서버 로그인)는
-///   자기 인스턴스를 만들 필요가 없다 — 보이지 않는 폼을 하나 지었다 버리지 않는다.</para>
-///   <para>주의: 유닛 이름이 <c>SCLoginDialog</c> 가 아닌 까닭: <c>SCRest.Connection</c> 에 같은 이름의 함수가 있다
-///   (REST 토큰 로그인 등록 — 이것과 다른 일). 둘을 함께 uses 하면 이름이 가려진다.</para>
+///   <para>Warning: the login method differs per app. So the shell does not pick the window directly; it only
+///   calls <see cref="TLoginDialog.Execute"/> of the registered class (<see cref="TLoginDialogClass"/>).
+///   Without registration the default window <see cref="TPasswordLoginDialog"/> appears, and verification is left
+///   to the <see cref="TLoginAuthenticateFunc"/> given by the app.</para>
+///   <para>Warning: the contract is one thing: "show it and return the result (display name and email, or
+///   cancel)". State changes outside the window (refresh or expiry of a saved login, logout elsewhere) are reported
+///   with <c>TLoginCaption.SignedIn</c>/<c>SignedOut</c>.</para>
+///   <para>Warning: why <c>Execute</c> is a class method: an adapter wrapping another window (e.g. account
+///   server login) need not create its own instance: no invisible form is built and thrown away.</para>
+///   <para>Warning: why the unit is not named <c>SCLoginDialog</c>: <c>SCRest.Connection</c> has a function of the
+///   same name (registering REST token login, a different job). Using both would hide the name.</para>
 /// </remarks>
 unit Vcl.ShellLogin;
 
@@ -29,46 +30,48 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>로그인한 사용자 — 셸이 캡션바·카드에 보이는 값.</summary>
+  /// <summary>Logged-in user: the values the shell shows on the caption bar and card.</summary>
   TLoginUser = record
-    /// <summary>표시 이름. 아바타 머리글자와 툴팁에 쓴다.</summary>
+    /// <summary>Display name. Used for avatar initials and tooltip.</summary>
     DisplayName: string;
-    /// <summary>이메일. 비어도 된다.</summary>
+    /// <summary>Email. May be empty.</summary>
     Email: string;
   end;
 
-  /// <summary>기본 로그인 창이 아이디·비밀번호를 확인하는 앱의 손.</summary>
-  /// <param name="AUserId">입력한 아이디(앞뒤 공백을 걷어 낸 값).</param>
-  /// <param name="APassword">입력한 비밀번호.</param>
-  /// <param name="AUser">성공하면 채울 사용자.</param>
-  /// <param name="AError">실패하면 창에 보일 문구. 비우면 기본 문구(「아이디 또는 비밀번호가 맞지 않습니다.」).</param>
-  /// <returns>로그인이 되었으면 True.</returns>
+  /// <summary>The app's hand with which the default login window verifies ID and password.</summary>
+  /// <param name="AUserId">Entered ID (with leading and trailing spaces removed).</param>
+  /// <param name="APassword">Entered password.</param>
+  /// <param name="AUser">User to fill on success.</param>
+  /// <param name="AError">Text to show in the window on failure. If empty, the default text ('아이디 또는 비밀번호가 맞지 않습니다.',
+  /// i.e. wrong ID or password).</param>
+  /// <returns>True if logged in.</returns>
   TLoginAuthenticateFunc = reference to function(const AUserId, APassword: string; out AUser: TLoginUser;
     out AError: string): Boolean;
 
-  /// <summary>셸이 로그인 창에 넘기는 것.</summary>
+  /// <summary>What the shell passes to the login window.</summary>
   TLoginRequest = record
-    /// <summary>「로그인」 단추가 있는 폼 — 창의 주인이자, 어댑터가 제 짝을 찾는 자리.</summary>
+    /// <summary>Form with the "Log in" button: the window's owner, and where an adapter finds its companion.</summary>
     Form: TCustomForm;
-    /// <summary>기본 창의 확인 손. 어댑터는 쓰지 않는다.</summary>
+    /// <summary>Verification hand of the default window. Adapters do not use it.</summary>
     Authenticate: TLoginAuthenticateFunc;
   end;
 
-  /// <summary>로그인 창의 추상 바탕 — 앱은 이것을 파생해 등록한다.</summary>
+  /// <summary>Abstract base of the login window: the app derives and registers it.</summary>
   TLoginDialog = class(TDialog)
   public
-    /// <summary>로그인 창을 띄우고 결과를 돌려준다.</summary>
-    /// <param name="ARequest">주인 폼과 확인 손.</param>
-    /// <param name="AUser">로그인이 되었으면 그 사용자.</param>
-    /// <returns>로그인이 되었으면 True, 취소·실패면 False.</returns>
+    /// <summary>Shows the login window and returns the result.</summary>
+    /// <param name="ARequest">Owner form and verification hand.</param>
+    /// <param name="AUser">The user if login succeeded.</param>
+    /// <returns>True if logged in, False if cancelled or failed.</returns>
     class function Execute(const ARequest: TLoginRequest; out AUser: TLoginUser): Boolean; virtual; abstract;
   end;
 
-  /// <summary>등록할 로그인 창 클래스.</summary>
+  /// <summary>Login window class to register.</summary>
   TLoginDialogClass = class of TLoginDialog;
 
-  /// <summary>기본 로그인 창 — 아이디·비밀번호 두 칸과 확인/취소.</summary>
-  /// <remarks>주의: 확인을 눌렀을 때 확인 손이 거절하면 창을 닫지 않고 칸 아래에 까닭을 적는다.</remarks>
+  /// <summary>Default login window: ID and password cells with OK/Cancel.</summary>
+  /// <remarks>Warning: if the verification hand rejects when OK is pressed, the window is not closed and the reason
+  /// is written below the cells.</remarks>
   TPasswordLoginDialog = class(TLoginDialog)
   private
     FAuthenticate: TLoginAuthenticateFunc;
@@ -84,15 +87,17 @@ type
     procedure CreateControls; override;
     procedure DoStartUp; override;
   public
-    /// <summary>확인 손을 받아 창을 만든다.</summary>
-    /// <param name="AAuthenticate">아이디·비밀번호를 확인할 손. 없으면 <c>EArgumentNilException</c>.</param>
+    /// <summary>Creates the window with a verification hand.</summary>
+    /// <param name="AAuthenticate">Hand verifying ID and password. <c>EArgumentNilException</c> if missing.</param>
     constructor CreateFor(const AAuthenticate: TLoginAuthenticateFunc); reintroduce;
 
-    /// <summary>기본 창을 띄운다.</summary>
-    /// <param name="ARequest">주인 폼과 확인 손 — <c>Authenticate</c> 가 없으면 <c>EArgumentNilException</c>.</param>
-    /// <param name="AUser">로그인이 되었으면 확인 손이 채운 사용자.</param>
-    /// <returns>로그인이 되었으면 True.</returns>
-    /// <exception cref="EArgumentNilException">확인 손이 없을 때 — 아무 이름이나 통과시키지 않는다.</exception>
+    /// <summary>Shows the default window.</summary>
+    /// <param name="ARequest">Owner form and verification hand: <c>EArgumentNilException</c> without
+    /// <c>Authenticate</c>.</param>
+    /// <param name="AUser">User filled by the verification hand if logged in.</param>
+    /// <returns>True if logged in.</returns>
+    /// <exception cref="EArgumentNilException">When there is no verification hand: no name is let through at
+    /// will.</exception>
     class function Execute(const ARequest: TLoginRequest; out AUser: TLoginUser): Boolean; override;
   end;
 

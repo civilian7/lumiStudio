@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   RTTI 기반 인스펙터 소스. 대상 객체의 프로퍼티를 수집해 항목 트리를 만든다.
-///   자식은 확장 시점에 지연 생성(BuildChildren)하며, 순환 참조는 조상 체인의 인스턴스
-///   포인터 비교로 차단한다(원본의 타입명 부분문자열 매칭은 오탐이 있어 폐기).
+///   RTTI-based inspector source. Collects the target object's properties into an item tree.
+///   Children are created lazily at expansion (BuildChildren), and cycles are blocked by comparing instance pointers
+///   along the ancestor chain (the original's type name substring matching gave false positives and was dropped).
 /// </summary>
 unit Vcl.Inspector.Rtti;
 
@@ -18,111 +18,111 @@ uses
 {$ENDREGION}
 
 resourcestring
-  { 주의: <b>값 칸의 표시도 글자다</b> — 리터럴로 두면 영어로 도는 앱에서도 한국어로 나온다. }
-  /// <summary>값을 읽지 못했을 때 값 칸의 표시.</summary>
+  { Warning: what the value cell shows is text too: left as a literal, it shows Korean even in an app running in English. }
+  /// <summary>What the value cell shows when the value could not be read.</summary>
   SInspectorValueUnreadable = '(읽기 불가)';
-  /// <summary>객체 속성에 값이 없을 때(nil) 값 칸의 표시.</summary>
+  /// <summary>What the value cell shows when an object property has no value (nil).</summary>
   SInspectorValueNone = '(없음)';
 
 type
   /// <summary>
-  ///   대상 객체(들)의 프로퍼티를 RTTI 로 수집해 인스펙터 항목 트리를 공급하는 기본 소스.
-  ///   카테고리 분류·집합(set) 전개·기본값 판정을 지원한다.
+  ///   Default source that collects the target object(s)' properties by RTTI and supplies the inspector item tree.
+  ///   Supports category classification, set expansion and default value detection.
   /// </summary>
   TRttiInspectorSource = class(TInterfacedObject, IInspectorSource)
   private
     FContext: TRttiContext;
-    FDefaults: TDictionary<string, string>;      // QualifiedName -> 기본값 문자열
+    FDefaults: TDictionary<string, string>;      // QualifiedName -> default value string
     FInspector: TComponent;
     FObjects: TList<TObject>;
     FObjectVisibility: TMemberVisibility;
-    FPropCategories: TDictionary<string, string>; // 프로퍼티명(소문자) -> 카테고리명
-    FPropMaps: TObjectDictionary<TObject, TDictionary<string, TRttiProperty>>;   // 객체 -> (프로퍼티명 소문자 -> RTTI 프로퍼티)
+    FPropCategories: TDictionary<string, string>; // property name (lowercase) -> category name
+    FPropMaps: TObjectDictionary<TObject, TDictionary<string, TRttiProperty>>;   // object -> (property name lowercase -> RTTI property)
     FSortByCategory: Boolean;
 
     function  BuildItemFor(AParent: TInspectorItem; AInstance: TObject; AProp: TRttiProperty): TInspectorItem;
     procedure BuildSetElements(AItem: TInspectorItem);
-    /// <summary>AInstance 의 표시 대상 프로퍼티(Declared+Inherited, 중복 제거, 가시성 필터).</summary>
+    /// <summary>Display target properties of AInstance (Declared+Inherited, duplicates removed, visibility filtered).</summary>
     function  CollectProps(AInstance: TObject): TArray<TRttiProperty>;
-    /// <summary>AItem 의 값을 AInstance 에서 읽는다(다중 객체용). 실패하면 TValue.Empty.</summary>
+    /// <summary>Reads AItem's value from AInstance (for multiple objects). TValue.Empty on failure.</summary>
     function  GetValueOn(AItem: TInspectorItem; AInstance: TObject): TValue;
     /// <summary>
-    ///   AProp 과 같은 이름·같은 PTypeInfo 의 프로퍼티를 나머지 모든 객체가 갖는지 판정합니다.
-    ///   동시에 AWritable 에 모든 객체(기준 포함)에서 쓰기 가능한지도 함께 반환합니다 —
-    ///   기준 객체는 writable 인데 다른 객체는 read-only 인 경우를 편집기가 열린 뒤 조용히
-    ///   실패하도록 방치하지 않기 위함입니다(리뷰 Minor 2).
+    ///   Decides whether all the other objects have a property with the same name and the same PTypeInfo as AProp.
+    ///   Also returns in AWritable whether it is writable on all objects (including the reference one) — so that the
+    ///   case where the reference object is writable but another is read-only is not left to fail silently after the
+    ///   editor opens.
     /// </summary>
-    /// <param name="AProp">기준 객체(FObjects[0])의 프로퍼티.</param>
-    /// <param name="AWritable">모든 대상 객체에서 이 프로퍼티가 쓰기 가능하면 True.</param>
+    /// <param name="AProp">Property of the reference object (FObjects[0]).</param>
+    /// <param name="AWritable">True if this property is writable on all target objects.</param>
     function  IsCommonProp(AProp: TRttiProperty; out AWritable: Boolean): Boolean;
-    /// <summary>AItem 이 다중 객체 공통 항목(기준 객체 직계 프로퍼티)인지.</summary>
+    /// <summary>Whether AItem is an item common to multiple objects (a direct property of the reference object).</summary>
     function  IsMultiItem(AItem: TInspectorItem): Boolean;
     function  IsPropVisible(AInstance: TObject; AProp: TRttiProperty): Boolean;
-    /// <summary>AObject 의 표시 대상 프로퍼티 맵(지연 생성·캐시). 매 조회마다 GetType 하지 않기 위함.</summary>
+    /// <summary>Display target property map of AObject (created lazily and cached), so GetType is not called on every lookup.</summary>
     function  PropMapFor(AObject: TObject): TDictionary<string, TRttiProperty>;
-    /// <summary>AItem 의 프로퍼티가 가리키는 객체(클래스형이 아니거나 nil 이면 nil).</summary>
+    /// <summary>The object AItem's property points to (nil if not class type or nil).</summary>
     function  PropObject(AItem: TInspectorItem): TObject;
-    /// <summary>AItem 에 대응하는 AInstance 의 RTTI 프로퍼티(없으면 nil).</summary>
+    /// <summary>AInstance's RTTI property corresponding to AItem (nil if none).</summary>
     function  PropOn(AItem: TInspectorItem; AInstance: TObject): TRttiProperty;
-    /// <summary>AItem 의 값을 AInstance 에 쓴다(다중 객체용). 실패는 로그만 남기고 False.</summary>
+    /// <summary>Writes AItem's value to AInstance (for multiple objects). On failure only logs and returns False.</summary>
     function  SetValueOn(AItem: TInspectorItem; AInstance: TObject; const AValue: TValue): Boolean;
-    /// <summary>AItem 의 값 문자열을 AInstance 기준으로 만든다.</summary>
+    /// <summary>Builds AItem's value string based on AInstance.</summary>
     function  ValueTextOn(AItem: TInspectorItem; AInstance: TObject): string;
   public
-    /// <summary>단일 대상 객체로 소스를 생성합니다. AObject 가 nil 이면 빈 소스로 시작합니다.</summary>
+    /// <summary>Creates the source with a single target object. Starts empty if AObject is nil.</summary>
     constructor Create(AObject: TObject);
     destructor Destroy; override;
 
     { IInspectorSource }
-    /// <summary>인스펙터에 부착합니다. AInspector 는 TCustomObjectInspector 입니다.</summary>
+    /// <summary>Attaches to an inspector. AInspector is a TCustomObjectInspector.</summary>
     procedure Attach(AInspector: TComponent);
-    /// <summary>인스펙터에서 분리합니다.</summary>
+    /// <summary>Detaches from the inspector.</summary>
     procedure Detach;
-    /// <summary>최상위 항목을 AItems 에 채웁니다(카테고리 분류/평면 표시는 SortByCategory 에 따름).</summary>
+    /// <summary>Fills the top-level items into AItems (categorized or flat depending on SortByCategory).</summary>
     procedure BuildRoot(AItems: TInspectorItemList);
-    /// <summary>AItem 의 자식을 지연 생성합니다. 이미 생성됐으면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Creates AItem's children lazily. Does nothing if already created.</summary>
     procedure BuildChildren(AItem: TInspectorItem);
-    /// <summary>항목의 현재 값을 읽습니다. 실패하면 TValue.Empty 를 반환합니다.</summary>
+    /// <summary>Reads the item's current value. Returns TValue.Empty on failure.</summary>
     function  GetValue(AItem: TInspectorItem): TValue;
-    /// <summary>항목에 값을 씁니다. 읽기전용이거나 실패하면 예외 없이 False 를 반환합니다.</summary>
+    /// <summary>Writes a value to the item. Returns False without an exception if read-only or on failure.</summary>
     function  SetValue(AItem: TInspectorItem; const AValue: TValue): Boolean;
-    /// <summary>값 셀에 표시할 문자열을 만듭니다.</summary>
+    /// <summary>Builds the string to show in the value cell.</summary>
     function  GetValueText(AItem: TInspectorItem): string;
-    /// <summary>항목이 읽기전용인지(BuildItemFor 에서 계산해 둔 값).</summary>
+    /// <summary>Whether the item is read-only (the value computed in BuildItemFor).</summary>
     function  IsReadOnly(AItem: TInspectorItem): Boolean;
-    /// <summary>항목이 최초 빌드 시점 값(기본값)과 같은지. 비교 불가면 True.</summary>
+    /// <summary>Whether the item equals its value at first build (default). True if it cannot be compared.</summary>
     function  IsDefaultValue(AItem: TInspectorItem): Boolean;
 
-    /// <summary>등록된 카테고리 매핑을 모두 지웁니다.</summary>
+    /// <summary>Clears all registered category mappings.</summary>
     procedure ClearRegisteredCategories;
-    /// <summary>프로퍼티를 카테고리에 등록합니다. SortByCategory 가 True 일 때만 반영됩니다.</summary>
+    /// <summary>Registers a property to a category. Applied only when SortByCategory is True.</summary>
     procedure RegisterPropertyInCategory(const ACategory, APropertyName: string);
     /// <summary>
-    ///   편집 대상 객체를 교체합니다(빈 배열이면 표시할 항목 없음). 두 개 이상이면 다중 편집
-    ///   모드가 되어, 모든 객체가 같은 이름·같은 타입으로 갖는 프로퍼티(교집합)만 표시하고
-    ///   값 설정은 모든 객체에 적용합니다. 값이 서로 다른 프로퍼티는 빈 문자열로 표시됩니다.
-    ///   같은 객체가 중복으로 들어오면 한 번만 등록됩니다.
+    ///   Replaces the target object(s) being edited (an empty array means nothing to show). Two or more make multi-edit
+    ///   mode: only properties all objects have with the same name and type (the intersection) are shown, and setting a
+    ///   value applies to all. Properties with differing values are shown as an empty string.
+    ///   A duplicate of the same object is registered only once.
     /// </summary>
     /// <param name="AObjects">
-    ///   대상 객체 배열. 첫 번째 객체가 기준 객체입니다(항목 트리·하위 확장의 기준).
+    ///   Array of target objects. The first is the reference object (basis of the item tree and child expansion).
     /// </param>
     /// <remarks>
-    ///   한계: 하위 노드(클래스형 프로퍼티의 자식)는 기준 객체(AObjects[0])의 하위 인스턴스만
-    ///   전개하므로, 하위 프로퍼티(예: Font.Size)의 편집은 기준 객체에만 적용됩니다.
-    ///   모든 객체에 반영되는 것은 최상위(직계) 프로퍼티와 그 집합 원소뿐입니다.
+    ///   Limitation: child nodes (children of class-type properties) expand only the reference object's (AObjects[0])
+    ///   sub-instances, so editing a sub-property (e.g. Font.Size) applies only to the reference object.
+    ///   Only top-level (direct) properties and their set elements apply to all objects.
     /// </remarks>
     procedure SetObjects(const AObjects: array of TObject);
 
-    /// <summary>순수 TObject(비-TPersistent)의 멤버 가시성 하한. TPersistent 는 항상 mvPublished.</summary>
+    /// <summary>Lower bound of member visibility for plain TObject (non-TPersistent). TPersistent is always mvPublished.</summary>
     property ObjectVisibility: TMemberVisibility read FObjectVisibility write FObjectVisibility;
-    /// <summary>True 면 등록된 카테고리로 묶어 표시, False 면 평면 표시.</summary>
+    /// <summary>If True, grouped by registered category; if False, flat.</summary>
     property SortByCategory: Boolean read FSortByCategory write FSortByCategory;
   end;
 
-/// <summary>모든 인스펙터에 걸리는 분류(델파이의 RegisterPropertyInCategory 와 같은 전역 등록) — 어트리뷰트와 소스별
-///   등록 다음에 본다. 같은 이름은 나중 것이 이긴다.</summary>
+/// <summary>Categories applying to all inspectors (global registration like Delphi's RegisterPropertyInCategory): looked at
+///   after attributes and per-source registration. For the same name, the later one wins.</summary>
 procedure RegisterPropertyCategory(const ACategory, APropertyName: string);
-/// <summary>어느 분류에도 없는 속성이 들어갈 분류('' 면 분류 없이 맨 위 — 지금까지와 같음). 델파이는 Miscellaneous.</summary>
+/// <summary>Category for properties in none ('' puts them at the top without a category, as before). Delphi uses Miscellaneous.</summary>
 procedure SetDefaultPropertyCategory(const ACategory: string);
 
 implementation

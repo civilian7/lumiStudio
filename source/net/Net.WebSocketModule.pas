@@ -1,14 +1,14 @@
 ﻿unit Net.WebSocketModule;
 
 {
-  WebSocket 모듈 시스템(HTTP 모듈 Net.HttpModule 과 대칭).
+  WebSocket module system (symmetric to the HTTP modules Net.HttpModule).
 
-  - IWebSocketModule.Install(서버) 안에서 모듈이 자신의 WebSocket 라우트를 등록한다. WebSocket 은 HTTP 서버의 라우트
-    하나다(Net.WebSocket.Server): 같은 포트, 미들웨어, TLS 를 쓴다.
-  - TWebSocketModules 레지스트리에 unit initialization 에서 셀프 등록 → 앱은
-    TWebSocketModules.InstallAll(서버) 한 번이면 끝(개별 wiring 없음).
-  - 경로 하나에 처리기를 거는 모듈은 TWsEndpointModule 이다. 받을 Origin, 한도, 하위 프로토콜까지 정하려면
-    TWebSocketSetup 을 받는 WebSocketEndpoint 를 쓴다.
+  - A module registers its own WebSocket routes inside IWebSocketModule.Install(server). WebSocket is one route of the
+    HTTP server (Net.WebSocket.Server): it uses the same port, middleware and TLS.
+  - Self-registration in the TWebSocketModules registry in unit initialization → the app is done with one call of
+    TWebSocketModules.InstallAll(server) (no individual wiring).
+  - The module that attaches handlers to one path is TWsEndpointModule. To also set accepted Origins, limits and
+    subprotocols, use the WebSocketEndpoint that takes a TWebSocketSetup.
 }
 
 interface
@@ -28,27 +28,27 @@ uses
 
 type
   /// <summary>
-  ///   WebSocket 모듈: WS 핸들러 묶음을 서버에 스스로 설치한다.
+  ///   WebSocket module: installs a set of WS handlers on a server by itself.
   /// </summary>
   IWebSocketModule = interface
   ['{8C3D1F2A-7B6E-4A1C-9D5E-1F2A3B4C5D6E}']
-    /// <summary>모듈 이름. 기본 구현은 클래스 이름이다.</summary>
+    /// <summary>Module name. The default implementation is the class name.</summary>
     function  GetName: string;
-    /// <summary>설치 순서. 작을수록 먼저 설치된다(기본 100).</summary>
+    /// <summary>Installation order. Smaller installs first (default 100).</summary>
     function  GetPriority: Integer;
-    /// <summary>서버에 이 모듈의 WS 핸들러를 설치한다.</summary>
+    /// <summary>Installs this module's WS handlers on the server.</summary>
     procedure Install(const AServer: THttpServer);
 
-    /// <summary>모듈 이름(진단/열거용)</summary>
+    /// <summary>Module name (for diagnostics/enumeration)</summary>
     property Name: string read GetName;
-    /// <summary>설치 순서. 작을수록 먼저 설치된다.</summary>
+    /// <summary>Installation order. Smaller installs first.</summary>
     property Priority: Integer read GetPriority;
   end;
 
-  /// <summary>WS 모듈 인스턴스를 생성하는 팩토리(레지스트리 셀프 등록에 사용).</summary>
+  /// <summary>Factory that creates a WS module instance (used for self-registration in the registry).</summary>
   TWebSocketModuleFactory = reference to function: IWebSocketModule;
 
-  /// <summary>WS 모듈 편의 베이스. Name/Priority 기본값 제공, Install 만 구현.</summary>
+  /// <summary>Convenience base for WS modules. Provides Name/Priority defaults; only Install is implemented.</summary>
   TWebSocketModule = class abstract(TInterfacedObject, IWebSocketModule)
   protected
     function  GetName: string; virtual;
@@ -57,7 +57,7 @@ type
   end;
 
   /// <summary>
-  ///   경로 하나의 WebSocket 엔드포인트 모듈. 같은 경로에 둘을 걸면 먼저 설치된 것이 받는다.
+  ///   WebSocket endpoint module of one path. If two are attached to the same path, the one installed first receives.
   /// </summary>
   TWsEndpointModule = class(TWebSocketModule)
   private
@@ -70,21 +70,21 @@ type
     function  GetPriority: Integer; override;
     procedure Install(const AServer: THttpServer); override;
   public
-    /// <summary>경로 스코프 엔드포인트 모듈 생성</summary>
-    /// <param name="APath">핸드셰이크 경로. 라우터의 무늬다(Net.Http.Router)</param>
-    /// <param name="AOnMessage">메시지 수신 콜백</param>
-    /// <param name="AOnOpen">연결 콜백(선택)</param>
-    /// <param name="AOnClose">닫힘 콜백(선택)</param>
-    /// <param name="APriority">설치 순서</param>
+    /// <summary>Creates a path-scoped endpoint module</summary>
+    /// <param name="APath">Handshake path. A router pattern (Net.Http.Router)</param>
+    /// <param name="AOnMessage">Message received callback</param>
+    /// <param name="AOnOpen">Connection callback (optional)</param>
+    /// <param name="AOnClose">Close callback (optional)</param>
+    /// <param name="APriority">Installation order</param>
     constructor Create(const APath: string; const AOnMessage: TWebSocketMessageEvent;
       const AOnOpen: TWebSocketEvent = nil; const AOnClose: TWebSocketEndEvent = nil;
       const APriority: Integer = 100); overload;
-    /// <summary>받을 Origin, 한도, 하위 프로토콜, 받아들이는 훅까지 정한다.</summary>
+    /// <summary>Sets even the accepted Origins, limits, subprotocols and accept hook.</summary>
     constructor Create(const APath: string; const ASetup: TWebSocketSetup; const APriority: Integer = 100); overload;
   end;
 
   /// <summary>
-  ///   WebSocket 모듈 레지스트리. 모듈을 셀프 등록하고 서버에 일괄 설치한다.
+  ///   WebSocket module registry. Modules register themselves and are installed on a server together.
   /// </summary>
   TWebSocketModules = class
   strict private
@@ -93,24 +93,24 @@ type
     class constructor Create;
     class destructor Destroy;
   public
-    /// <summary>모듈 팩토리를 등록한다(보통 unit initialization 에서 호출).</summary>
+    /// <summary>Registers a module factory (usually called in unit initialization).</summary>
     class procedure RegisterModule(const AFactory: TWebSocketModuleFactory); static;
-    /// <summary>등록된 모든 모듈을 Priority 순으로 서버에 설치한다.</summary>
+    /// <summary>Installs all registered modules on the server in Priority order.</summary>
     class procedure InstallAll(const AServer: THttpServer); static;
-    /// <summary>등록된 모듈 팩토리 개수.</summary>
+    /// <summary>Number of registered module factories.</summary>
     class function Count: Integer; static;
-    /// <summary>등록을 모두 비운다(주로 테스트용).</summary>
+    /// <summary>Clears all registrations (mainly for tests).</summary>
     class procedure Clear; static;
   end;
 
-/// <summary>단일 WS 모듈을 서버에 설치하는 헬퍼.</summary>
+/// <summary>Helper that installs a single WS module on a server.</summary>
 procedure InstallWsModule(const AServer: THttpServer; const AModule: IWebSocketModule);
 
-/// <summary>경로 스코프 WebSocket 엔드포인트 모듈 팩토리.</summary>
+/// <summary>Factory of a path-scoped WebSocket endpoint module.</summary>
 function WebSocketEndpoint(const APath: string; const AOnMessage: TWebSocketMessageEvent;
   const AOnOpen: TWebSocketEvent = nil; const AOnClose: TWebSocketEndEvent = nil;
   const APriority: Integer = 100): IWebSocketModule; overload;
-/// <summary>받을 Origin, 한도, 하위 프로토콜, 받아들이는 훅까지 정한 엔드포인트의 모듈.</summary>
+/// <summary>Module of an endpoint with accepted Origins, limits, subprotocols and accept hook set.</summary>
 function WebSocketEndpoint(const APath: string; const ASetup: TWebSocketSetup;
   const APriority: Integer = 100): IWebSocketModule; overload;
 

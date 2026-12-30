@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   JSON 내보내기 라이터 — 객체 배열 [{"col":val,...}]. Typed 옵션 시 ColumnType 으로
-///   숫자/불리언/null 을 원시 출력하고, 아니면 전부 문자열로 출력한다.
+///   JSON export writer — an array of objects [{"col":val,...}]. With the Typed option, numbers, booleans and null
+///   are written raw by ColumnType; otherwise everything is written as strings.
 /// </summary>
 unit Data.Export.Json;
 

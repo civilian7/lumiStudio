@@ -1,9 +1,10 @@
 ﻿/// <summary>
-///   MD5(RFC 1321) — 스트리밍 계산기와 한 번에 계산하는 함수.
+///   MD5 (RFC 1321): a streaming calculator and one-shot functions.
 /// </summary>
 /// <remarks>
-///   <b>암호용이 아니다.</b> 충돌을 만들 수 있다 — 파일 지문·변경 감지·중복 제거·옛 프로토콜(HTTP Digest·NTLM 등)
-///   호환에만 쓴다. 블록 변환은 x64/x86 완전 언롤 어셈블러(RTL THashMD5 대비 약 4배)이고, 그 밖의 CPU 는 Pascal 로 돈다.
+///   Not for cryptography. Collisions can be made. Use it only for file fingerprints, change detection,
+///   deduplication and compatibility with old protocols (HTTP Digest, NTLM etc.). The block transform is fully
+///   unrolled assembler on x64/x86 (about 4 times faster than RTL THashMD5); other CPUs run Pascal.
 /// </remarks>
 unit System.Hash.Crypto.MD5;
 
@@ -19,11 +20,11 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>16바이트 MD5 다이제스트.</summary>
+  /// <summary>16-byte MD5 digest.</summary>
   TMD5Digest = TDigest16;
 
   /// <summary>
-  ///   스트리밍 MD5 계산기(값 타입). Init → Update(여러 번) → Final.
+  ///   Streaming MD5 calculator (value type). Init → Update (many) → Final.
   /// </summary>
   TMD5Value = record
   strict private
@@ -32,17 +33,17 @@ type
     FBufLen: Integer;
     FTotalLen: UInt64;
   public
-    /// <summary>초기 상태로 되돌린다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Resets to the initial state. Must be called before use.</summary>
     procedure Init;
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>패딩을 붙여 다이제스트를 낸다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Appends padding and produces the digest. Init is needed before reuse.</summary>
     function Final: TMD5Digest;
-    /// <summary>메모리 블록의 MD5.</summary>
+    /// <summary>MD5 of a memory block.</summary>
     class function Hash(const AData; ALen: NativeInt): TMD5Digest; static;
-    /// <summary>바이트 배열의 MD5.</summary>
+    /// <summary>MD5 of a byte array.</summary>
     class function HashBytes(const AData: TArray<Byte>): TMD5Digest; static;
   end;
 

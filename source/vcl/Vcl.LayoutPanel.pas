@@ -1,16 +1,16 @@
 ﻿/// <summary>
-///   <b>사용자가 런타임에 배치를 바꿀 수 있는</b> 격자 컨테이너.
+///   A grid container whose layout the user can change at run time.
 /// </summary>
 /// <remarks>
-///   <see cref="TGridPanel"/> 이 이미 하는 일(열·행 밴드, 셀 고정, 병합) 위에 두 가지를 얹는다 —
-///   <b>편집 모드</b>에서 자식을 끌어 다른 칸으로 옮기는 것, 그리고 그 배치를 <b>저장·복원</b>하는 것.
-///   <para>주의: DevExpress <c>LayoutControl</c> 이 채우던 자리다. 새로 만들지 않고 격자 패널을
-///   상속한 이유는, 배치 계산·병합·밴드 크기 규칙이 이미 검증돼 있기 때문이다 —
-///   같은 규칙을 두 벌 두면 한쪽만 고쳐지는 날이 온다.</para>
+///   Adds two things on top of what <see cref="TGridPanel"/> already does (column/row bands, cell fixing, merging):
+///   dragging children to other cells in edit mode, and saving and restoring that layout.
+///   <para>Warning: the place DevExpress <c>LayoutControl</c> filled. Instead of writing anew it inherits the grid
+///   panel, because the layout calculation, merging and band size rules are already proven — with two sets of the same
+///   rules, the day comes when only one gets fixed.</para>
 ///
-///   <para>주의: <b>편집 모드일 때만</b> 마우스를 가로챈다. 켜면 투명한 덮개(오버레이)를 자식들 위에
-///   올려 클릭을 받는다 — 그러지 않으면 클릭이 자식 컨트롤에게 먼저 가서 끌기가 시작되지
-///   않는다(버튼을 끌려고 누르면 버튼이 눌린다). 끄면 덮개를 감춰 평소처럼 동작한다.</para>
+///   <para>Warning: it intercepts the mouse only in edit mode. When on, a transparent cover (overlay) is put
+///   over the children to receive clicks — otherwise clicks go to child controls first and dragging does not start
+///   (pressing a button to drag it presses the button). When off, the cover is hidden and it behaves as usual.</para>
 /// </remarks>
 unit Vcl.LayoutPanel;
 
@@ -23,7 +23,7 @@ uses
   System.Types,
   Vcl.WinControls,
   Vcl.Graphics,
-  Vcl.Controls,          { TCustomControl — 덮개(오버레이)의 베이스 }
+  Vcl.Controls,          { TCustomControl: base of the cover (overlay) }
   Vcl.Direct2D,
   Vcl.GridPanel;
 {$ENDREGION}
@@ -32,16 +32,16 @@ type
   TLayoutPanel = class;
 
   /// <summary>
-  ///   편집 모드에서 마우스를 받는 <b>투명 덮개</b>. 끌기 안내선도 여기에 그린다.
+  ///   Transparent cover receiving the mouse in edit mode. The drag guide line is drawn here too.
   /// </summary>
-  /// <remarks>주의: 따로 둔 이유는 <see cref="TLayoutPanel"/> 이 컨테이너라 자기 위의 클릭을
-  ///   받지 못하기 때문이다 — 자식이 먼저 가져간다.</remarks>
+  /// <remarks>Warning: it is separate because <see cref="TLayoutPanel"/> is a container and does not receive clicks
+  ///   over itself — the children take them first.</remarks>
   TLayoutOverlay = class(TCustomControl)
   public
     destructor Destroy; override;
   private
     FOwnerPanel: TLayoutPanel;
-    { 덮개를 띄우기 직전 떠 둔 패널 모습 — 덮개가 이것을 바탕으로 그린다. }
+    { The panel appearance captured just before showing the cover: the cover draws on top of this. }
     FSnapshot: TBitmap;
   protected
     procedure CancelPointerTracking; override;
@@ -54,7 +54,7 @@ type
     function AutomationKind: TAutomationKind; override;
   end;
 
-  /// <summary>런타임 배치 편집이 가능한 격자 컨테이너.</summary>
+  /// <summary>A grid container with run-time layout editing.</summary>
   [ComponentPlatforms(pfidWindows)]
   TLayoutPanel = class(TGridPanel)
   private
@@ -66,46 +66,46 @@ type
 
     FOnLayoutChanged: TNotifyEvent;
     procedure SetCustomizing(AValue: Boolean);
-    { 덮개 아래 자식들의 모습을 떠 둔다(덮개를 잠깐 감춘 채). }
+    { Captures the appearance of the children under the cover (hiding the cover briefly). }
     procedure TakeOverlaySnapshot;
-    { 이 패널의 클라이언트 영역 모습을 ATarget(크기를 맞춰 둔)에 뜬다. }
+    { Captures the appearance of this panel's client area into ATarget (already sized). }
     function  CaptureClient(ATarget: Vcl.Graphics.TBitmap): Boolean;
   protected
     procedure Resize; override;
-    /// <summary>배치가 사용자 조작으로 바뀐 뒤 <see cref="OnLayoutChanged"/> 를 낸다.</summary>
+    /// <summary>Raises <see cref="OnLayoutChanged"/> after the layout changes by user action.</summary>
     procedure DoLayoutChanged; virtual;
-    /// <summary>클라이언트 좌표가 가리키는 칸(열·행). 격자 밖이면 둘 다 -1.</summary>
+    /// <summary>Cell (column, row) at client coordinates. Both -1 outside the grid.</summary>
     procedure CellAt(AX, AY: Integer; out ACol, ARow: Integer);
-    /// <summary>그 자리에 놓여 있는 자식(없으면 nil).</summary>
+    /// <summary>The child placed there (nil if none).</summary>
     function  ChildAt(AX, AY: Integer): TControl;
   public
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>
-    ///   현재 배치를 JSON 으로 뽑습니다 — 자식 <c>Name</c> 과 칸·병합 수를 담습니다.
+    ///   Exports the current layout as JSON: holds child <c>Name</c>, cell and span counts.
     /// </summary>
-    /// <returns>배치 JSON.</returns>
+    /// <returns>Layout JSON.</returns>
     /// <remarks>
-    ///   주의: 이름이 <b>없는</b> 자식은 담기지 않습니다 — 복원할 때 짝을 찾을 수 없기 때문입니다.
-    ///   런타임에 만든 컨트롤이라면 <c>Name</c> 을 지어 주십시오.
+    ///   Warning: children without a name are not included — no match can be found when restoring. Give a
+    ///   <c>Name</c> to controls created at run time.
     /// </remarks>
     function  SaveLayout: string;
     /// <summary>
-    ///   <see cref="SaveLayout"/> 이 만든 JSON 으로 배치를 되돌립니다.
+    ///   Restores the layout from JSON made by <see cref="SaveLayout"/>.
     /// </summary>
-    /// <param name="AJson">저장해 둔 JSON. 빈 문자열이면 아무 일도 하지 않습니다.</param>
-    /// <remarks>JSON 에 없는 자식은 건드리지 않습니다(새로 생긴 컨트롤이 사라지지 않게).</remarks>
+    /// <param name="AJson">Saved JSON. Does nothing if an empty string.</param>
+    /// <remarks>Children not in the JSON are not touched (so newly added controls do not disappear).</remarks>
     procedure LoadLayout(const AJson: string);
   published
     /// <summary>
-    ///   <b>편집 모드</b> — 켜면 자식을 끌어 다른 칸으로 옮길 수 있습니다(기본 False).
+    ///   Edit mode: when on, children can be dragged to other cells (default False).
     /// </summary>
     /// <remarks>
-    ///   주의: 켜져 있는 동안 자식들은 <b>클릭을 받지 못합니다</b>(덮개가 마우스를 가져갑니다).
-    ///   편집이 끝나면 반드시 끄십시오.
+    ///   Warning: while on, children receive no clicks (the cover takes the mouse).
+    ///   Be sure to turn it off when done editing.
     /// </remarks>
     property Customizing: Boolean read FCustomizing write SetCustomizing default False;
-    /// <summary>사용자가 자식을 옮겨 배치가 바뀐 뒤 발생합니다.</summary>
+    /// <summary>Raised after the user moves a child and the layout changes.</summary>
     property OnLayoutChanged: TNotifyEvent read FOnLayoutChanged write FOnLayoutChanged;
   end;
 

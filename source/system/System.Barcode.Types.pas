@@ -1,10 +1,10 @@
 ﻿/// <summary>
-///   바코드 공용 타입 — 심볼로지·기하·옵션. VCL 을 알지 않는다(엔진 계층).
+///   Common barcode types: symbology, geometry, options. Does not know the VCL (engine layer).
 /// </summary>
 /// <remarks>
-///   기하 좌표의 단위는 <b>모듈</b>이다(1 모듈 = 1.0). 네이티브 셰임이 libzint 의
-///   벡터 출력을 그렇게 정규화해 준다 — 그래야 렌더러가 "모듈 몇 개짜리 바"인지
-///   정수로 알고 정수 픽셀 스냅을 할 수 있다(인쇄 판독성의 전제).
+///   The unit of geometry coordinates is modules (1 module = 1.0). The native shim normalizes libzint's vector
+///   output that way: then the renderer knows as an integer "how many modules wide is this bar" and can snap to
+///   integer pixels (the premise of print readability).
 /// </remarks>
 unit System.Barcode.Types;
 
@@ -16,14 +16,13 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>바코드 심볼로지.</summary>
+  /// <summary>Barcode symbology.</summary>
   /// <remarks>
-  ///   주의: <b>서수는 append-only 다.</b> published 프로퍼티의 enum 서수는 <c>.dfm</c> 에
-  ///   저장되므로, 중간에 끼워 넣거나 정렬하면 기존 폼의 바코드 종류가 조용히 바뀐다.
-  ///   새 심볼로지는 <b>반드시 끝에 추가</b>한다 — zint id 순서와 어긋나도 그렇게 한다.
-  ///   <para>zint 상수를 그대로 노출하지 않는 이유도 같다: zint 업그레이드로 번호가
-  ///   바뀌어도 우리 서수는 고정이어야 한다. 대응은 <see cref="BARCODE_ZINT_ID"/>
-  ///   표 하나가 맡는다.</para>
+  ///   Warning: ordinals are append-only. The enum ordinal of a published property is stored in the <c>.dfm</c>,
+  ///   so inserting in the middle or sorting silently changes the barcode kind of existing forms.
+  ///   A new symbology must be added at the end, even if that disagrees with the zint id order.
+  ///   <para>zint constants are not exposed for the same reason: even if numbers change in a zint upgrade, our ordinals
+  ///   must stay fixed. The single <see cref="BARCODE_ZINT_ID"/> table handles the mapping.</para>
   /// </remarks>
   TBarcodeSymbology = (
     bcsCode11,                   // Code 11
@@ -132,13 +131,13 @@ type
   );
 
 const
-  { zint output_options 비트 — vendor/backend/zint.h 와 짝이다.
-    주의: 값을 여기 두는 이유: 호출부가 매직 넘버를 쓰면 zint 업그레이드 때 어디를 고쳐야
-    하는지 알 수 없다. 바뀌는 값은 한 곳에만 있어야 한다. }
-  BC_OUT_BIND            = $00002;   // 위아래 경계 바(스택형 사이 포함)
-  BC_OUT_BOX             = $00004;   // 심볼 둘레 상자
-  BC_OUT_QUIET_ZONES     = $00800;   // 규격 quiet zone 추가(지정 여백에 더해서)
-  BC_OUT_NO_QUIET_ZONES  = $01000;   // 기본 quiet zone 까지 없앤다
+  { zint output_options bits: pairs with vendor/backend/zint.h.
+    Warning: why the values are here: if callers use magic numbers, one cannot know what to fix when upgrading zint.
+    Values that change must be in only one place. }
+  BC_OUT_BIND            = $00002;   // Upper and lower boundary bars (including between stacked rows)
+  BC_OUT_BOX             = $00004;   // Box around the symbol
+  BC_OUT_QUIET_ZONES     = $00800;   // Adds the specification quiet zone (in addition to the given margin)
+  BC_OUT_NO_QUIET_ZONES  = $01000;   // Removes even the default quiet zone
 
   BARCODE_ZINT_ID: array[TBarcodeSymbology] of Integer = (
     1,                           // BARCODE_CODE11
@@ -352,7 +351,7 @@ const
     'EAN-13 Composite'
   );
 type
-  /// <summary>사각형(바·모듈). 좌표·크기 단위는 모듈.</summary>
+  /// <summary>Rectangle (bar/module). Coordinates and sizes are in modules.</summary>
   TBarcodeRect = record
     X: Single;
     Y: Single;
@@ -360,42 +359,42 @@ type
     H: Single;
   end;
 
-  /// <summary>육각형 모듈 — MaxiCode 전용.</summary>
+  /// <summary>Hexagonal module: MaxiCode only.</summary>
   TBarcodeHexagon = record
     CX: Single;
     CY: Single;
-    Diameter: Single;   // 짧은(최소) 지름
+    Diameter: Single;   // Short (minimum) diameter
     Rotation: Integer;  // 0/90/180/270
   end;
 
-  /// <summary>원 — MaxiCode 중앙 과녁 등.</summary>
+  /// <summary>Circle: MaxiCode central bullseye etc.</summary>
   TBarcodeCircle = record
     CX: Single;
     CY: Single;
     Diameter: Single;
-    Width: Single;      // 둘레 두께. 0 이면 채움
+    Width: Single;      // Perimeter thickness. 0 means filled
   end;
 
-  /// <summary>사람이 읽는 텍스트(HRT) 한 조각.</summary>
+  /// <summary>One piece of human readable text (HRT).</summary>
   TBarcodeText = record
-    X: Single;          // Align 기준
-    Y: Single;          // baseline 기준
-    FontSize: Single;   // 모듈 단위 — 렌더러가 배율만 곱하면 된다
-    Align: Integer;     // 0=가운데 1=왼쪽 2=오른쪽
+    X: Single;          // Relative to Align
+    Y: Single;          // Relative to the baseline
+    FontSize: Single;   // In modules: the renderer only has to multiply by the scale
+    Align: Integer;     // 0=center 1=left 2=right
     Rotation: Integer;
     Text: string;
   end;
 
-  /// <summary>인코딩 결과 기하. 값 레코드라 캐시·스레드 이동이 자유롭다.</summary>
+  /// <summary>Encoded result geometry. A value record, so it can be cached and moved between threads freely.</summary>
   /// <remarks>
-  ///   실패해도 예외를 던지지 않는다 — <see cref="ErrorCode"/> 를 본다. 디자이너에서
-  ///   잘못된 데이터를 넣어도 폼이 죽으면 안 되기 때문이다.
+  ///   Does not raise even on failure: look at <see cref="ErrorCode"/>. Because the form must not die when wrong data is
+  ///   entered in the designer.
   /// </remarks>
   TBarcodeGeometry = record
-    /// <summary>전체 크기(모듈 단위).</summary>
+    /// <summary>Total size (in modules).</summary>
     Width: Single;
     Height: Single;
-    /// <summary>2D 모듈 격자. 1D 는 Rows=1.</summary>
+    /// <summary>2D module grid. 1D has Rows=1.</summary>
     Rows: Integer;
     Columns: Integer;
 
@@ -404,33 +403,33 @@ type
     Circles: TArray<TBarcodeCircle>;
     Texts: TArray<TBarcodeText>;
 
-    /// <summary>0=성공. 1~4=경고(결과는 유효). 5 이상=실패(기하 없음).</summary>
+    /// <summary>0=success. 1 to 4=warning (the result is valid). 5 or more=failure (no geometry).</summary>
     ErrorCode: Integer;
-    /// <summary>zint 가 알린 사유. 성공이면 빈 문자열.</summary>
+    /// <summary>Reason reported by zint. Empty string on success.</summary>
     ErrorText: string;
 
-    /// <summary>실패(ErrorCode >= 5)가 아니면 True — 그릴 수 있다는 뜻.</summary>
+    /// <summary>True unless failed (ErrorCode >= 5): meaning it can be drawn.</summary>
     function IsValid: Boolean;
-    /// <summary>그릴 요소가 하나라도 있는지.</summary>
+    /// <summary>Whether there is at least one element to draw.</summary>
     function IsEmpty: Boolean;
   end;
 
 
-  /// <summary>심볼로지 능력 — zint 가 알려 주는 값이다(우리가 목록으로 갖지 않는다).</summary>
+  /// <summary>Symbology capabilities: values reported by zint (we do not keep them as a list).</summary>
   /// <remarks>
-  ///   "이 심볼로지가 매트릭스인가", "GS1 데이터를 받는가" 같은 판정을 호출부가
-  ///   하드코딩 목록으로 들고 있으면 zint 업그레이드마다 어긋난다. 아는 쪽에 묻는다.
+  ///   If callers keep judgments such as "is this symbology a matrix" or "does it take GS1 data" in hard-coded lists,
+  ///   they go out of step at every zint upgrade. Ask the one that knows.
   /// </remarks>
   TBarcodeCap = (
-    bccHrt,              // 사람이 읽는 텍스트를 낸다
-    bccStackable,        // 스택형
-    bccEanUpc,           // EAN/UPC 계열
-    bccComposite,        // Composite 데이터 가능
-    bccEci,              // ECI 지원
-    bccGs1,              // GS1 데이터 지원
-    bccDotty,            // 점 출력 가능
-    bccQuietZones,       // 기본 quiet zone 을 갖는다
-    bccFixedRatio,       // 가로세로 비가 고정(매트릭스형 힌트)
+    bccHrt,              // Outputs human readable text
+    bccStackable,        // Stacked
+    bccEanUpc,           // EAN/UPC family
+    bccComposite,        // Composite data possible
+    bccEci,              // ECI supported
+    bccGs1,              // GS1 data supported
+    bccDotty,            // Dot output possible
+    bccQuietZones,       // Has a default quiet zone
+    bccFixedRatio,       // Fixed aspect ratio (matrix hint)
     bccReaderInit,       // Reader Initialisation
     bccFullMultibyte,
     bccMask,
@@ -438,60 +437,59 @@ type
     bccCompliantHeight,
     bccBindable
   );
-  /// <summary>TBarcodeCap 값들의 집합이다.</summary>
+  /// <summary>A set of TBarcodeCap values.</summary>
   TBarcodeCaps = set of TBarcodeCap;
 
-  /// <summary>인코딩 옵션. 기본값(Default)이면 zint 기본을 쓴다.</summary>
+  /// <summary>Encoding options. The default value (Default) uses zint defaults.</summary>
   TBarcodeOptions = record
-    /// <summary>심볼 높이(모듈). 0 이면 zint 기본.</summary>
+    /// <summary>Symbol height (modules). 0 means zint default.</summary>
     Height: Integer;
-    /// <summary>좌우 여백(모듈). -1 이면 zint 기본(심볼로지별 quiet zone).</summary>
+    /// <summary>Left and right margin (modules). -1 means zint default (per-symbology quiet zone).</summary>
     WhitespaceWidth: Integer;
-    /// <summary>상하 여백(모듈). -1 이면 zint 기본.</summary>
+    /// <summary>Top and bottom margin (modules). -1 means zint default.</summary>
     WhitespaceHeight: Integer;
-    /// <summary>테두리 두께(모듈).</summary>
+    /// <summary>Border thickness (modules).</summary>
     BorderWidth: Integer;
-    /// <summary>zint output_options 비트.</summary>
+    /// <summary>zint output_options bits.</summary>
     OutputOptions: Integer;
     /// <summary>zint input_mode.</summary>
     InputMode: Integer;
-    /// <summary>Extended Channel Interpretation. 0=없음.</summary>
+    /// <summary>Extended Channel Interpretation. 0=none.</summary>
     Eci: Integer;
-    /// <summary>심볼로지별 특수 옵션(오류정정 수준 등). 0 이면 zint 기본.</summary>
+    /// <summary>Per-symbology special options (error correction level etc.). 0 means zint default.</summary>
     Option1: Integer;
     Option2: Integer;
     Option3: Integer;
-    /// <summary>HRT 표시 여부.</summary>
+    /// <summary>Whether to show HRT.</summary>
     ShowText: Boolean;
 
     /// <summary>
-    ///   1차 메시지. 빈 문자열이면 지정하지 않은 것이다.
+    ///   Primary message. An empty string means not specified.
     /// </summary>
     /// <remarks>
-    ///   <para>두 군데서 쓴다:</para>
-    ///   <para>① <b>GS1 Composite</b>(<c>bcs*Cc</c>) — <b>선형 성분</b>의 데이터가 여기
-    ///   들어가고, <c>Encode</c> 의 <c>AData</c> 는 <b>2D 성분</b>이 된다. 순서를 뒤집기
-    ///   쉬운데, 비우면 <c>No primary (linear component)</c> 로 실패하므로 조용히
-    ///   틀리지는 않는다.</para>
-    ///   <para>② <b>MaxiCode 모드 2·3</b> — 우편번호·국가코드·서비스코드를 이어 붙인
-    ///   구조화 캐리어 메시지.</para>
-    ///   <para>주의: 127바이트(UTF-8)까지다. 넘으면 <b>잘리지 않고 인코딩이 실패</b>한다 —
-    ///   잘린 채 성공하면 전혀 다른 코드가 나온다.</para>
+    ///   <para>Used in two places:</para>
+    ///   <para>(1) GS1 Composite (<c>bcs*Cc</c>): the data of the linear component goes here, and
+    ///   <c>Encode</c>'s <c>AData</c> becomes the 2D component. The order is easy to reverse, but leaving it empty
+    ///   fails with <c>No primary (linear component)</c>, so it does not go wrong silently.</para>
+    ///   <para>(2) MaxiCode modes 2 and 3: the structured carrier message concatenating postal code, country code
+    ///   and service code.</para>
+    ///   <para>Warning: up to 127 bytes (UTF-8). Exceeding it fails encoding rather than truncating:
+    ///   succeeding when truncated would produce a completely different code.</para>
     /// </remarks>
     Primary: string;
 
-    /// <summary>zint 기본을 그대로 쓰는 옵션.</summary>
+    /// <summary>Options using zint defaults as they are.</summary>
     class function Create: TBarcodeOptions; static;
   end;
 
-/// <summary>심볼로지의 사람이 읽는 이름.</summary>
-/// <param name="ASymbology">대상 심볼로지.</param>
-/// <returns>표시 이름(영문 — zint 원문 주석에서 왔다).</returns>
+/// <summary>Human readable name of a symbology.</summary>
+/// <param name="ASymbology">Target symbology.</param>
+/// <returns>Display name (English, taken from the zint source comments).</returns>
 function BarcodeName(ASymbology: TBarcodeSymbology): string;
 
-/// <summary>zint 능력 비트를 델파이 집합으로 옮긴다.</summary>
-/// <param name="ABits">네이티브가 돌려준 ZINT_CAP_* 비트.</param>
-/// <returns>대응하는 능력 집합.</returns>
+/// <summary>Converts zint capability bits to a Delphi set.</summary>
+/// <param name="ABits">ZINT_CAP_* bits returned by the native side.</param>
+/// <returns>The corresponding capability set.</returns>
 function BarcodeCapsFromBits(ABits: Cardinal): TBarcodeCaps;
 
 implementation

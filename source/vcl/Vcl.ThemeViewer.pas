@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   테마 색상 관리 컨트롤. 현재 테마의 색 토큰을 목록+스와치로 표시하고,
-///   클릭 시 색상 선택 → 즉시 반영(라이브 프리뷰) + JSON 저장을 제공합니다.
-///   색 선택은 TDialogService.SelectColor(자체 구현 — 테마와 맞는다)를 쓴다.
+///   Theme color management control. Shows the color tokens of the current theme as a list with swatches, and on
+///   click offers color selection → immediate application (live preview) + JSON saving.
+///   Color selection uses TDialogService.SelectColor (own implementation — it matches the theme).
 /// </summary>
 unit Vcl.ThemeViewer;
 
@@ -24,7 +24,7 @@ uses
 
 type
   /// <summary>
-  ///   D2D 테마 색 관리 컨트롤. TScrollControl 기반.
+  ///   D2D theme color management control. Based on TScrollControl.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TThemeViewer = class(TScrollControl, IAccessibleControl)
@@ -47,8 +47,8 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure ThemeChanged; override;
 
-    // IAccessibleControl — 테마 편집 패널(색 토큰 목록)을 UIA Group(컨테이너)으로 노출.
-    // 내부 색 행 항목의 UIA 노출은 백로그 — 컨테이너 역할만 제공.
+    // IAccessibleControl — exposes the theme editing panel (color token list) as a UIA Group (container).
+    // UIA exposure of the inner color row items is in the backlog — only the container role is provided.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -74,15 +74,15 @@ type
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>
-    ///   토큰 목록을 다시 읽고 갱신합니다.
+    ///   Reads the token list again and refreshes.
     /// </summary>
     procedure Reload;
     /// <summary>
-    ///   현재 테마 색상을 JSON 파일로 저장합니다. 내부적으로 SaveToStream 을 사용합니다.
+    ///   Saves the current theme colors to a JSON file. Uses SaveToStream internally.
     /// </summary>
     procedure SaveToFile(const AFileName: string);
     /// <summary>
-    ///   현재 테마 색상을 JSON 으로 스트림에 씁니다.
+    ///   Writes the current theme colors to a stream as JSON.
     /// </summary>
     procedure SaveToStream(AStream: TStream);
   published

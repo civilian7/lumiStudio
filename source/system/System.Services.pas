@@ -1,5 +1,6 @@
 ﻿/// <summary>
-///   Windows 서비스를 나열하고, 상태를 보고, 시작하고 정지합니다. 상태가 바뀌는 것을 알리는 컴포넌트가 함께 있습니다.
+///   Lists Windows services, shows their state, starts and stops them. Comes with a component that reports state
+///   changes.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -7,9 +8,9 @@
 ///   if TServices.Find('MSSQLSERVER', Info) and (Info.State = svStopped) then
 ///     TServices.Start('MSSQLSERVER');
 ///   </code>
-///   <para>목록과 상태는 관리자가 아니어도 볼 수 있다. 시작과 정지는 대개 관리자 권한이 필요하고, 없으면
-///   <see cref="EServiceError"/> 가 난다(<c>ErrorCode</c> 5).</para>
-///   <para>서비스 이름은 표시 이름이 아니라 짧은 이름(<c>EventLog</c>)이고, 대소문자를 가리지 않는다.</para>
+///   <para>Lists and states are visible without administrator rights. Starting and stopping usually need administrator
+///   rights; without them <see cref="EServiceError"/> is raised (<c>ErrorCode</c> 5).</para>
+///   <para>A service name is the short name (<c>EventLog</c>), not the display name, and is case-insensitive.</para>
 /// </remarks>
 unit System.Services;
 
@@ -23,72 +24,72 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>시작과 정지가 끝나기를 기다리는 기본 시간(ms).</summary>
+  /// <summary>Default time (ms) to wait for start and stop to finish.</summary>
   SERVICE_DEFAULT_TIMEOUT = 30000;
 
 type
-  /// <summary>서비스를 다루지 못했을 때의 예외. <c>ErrorCode</c> 는 Windows 오류 코드.</summary>
+  /// <summary>Exception when a service cannot be handled. <c>ErrorCode</c> is the Windows error code.</summary>
   EServiceError = class(EOSError);
-  /// <summary>정한 시간 안에 시작이나 정지가 끝나지 않았다. 서비스는 계속하고 있을 수 있다.</summary>
+  /// <summary>Start or stop did not finish within the given time. The service may still be at it.</summary>
   EServiceTimeout = class(EServiceError);
 
-  /// <summary>서비스의 상태. <c>svUnknown</c> 은 얻지 못했다는 뜻이다.</summary>
+  /// <summary>State of a service. <c>svUnknown</c> means it could not be obtained.</summary>
   TServiceState = (svUnknown, svStopped, svStartPending, svStopPending, svRunning, svContinuePending, svPausePending,
     svPaused);
 
-  /// <summary>시작 유형. <c>ssUnknown</c> 은 얻지 못했다는 뜻이다(<see cref="TServiceInfo.ConfigError"/>).</summary>
+  /// <summary>Start type. <c>ssUnknown</c> means it could not be obtained (<see cref="TServiceInfo.ConfigError"/>).</summary>
   TServiceStart = (ssUnknown, ssAutomatic, ssAutomaticDelayed, ssManual, ssDisabled, ssBoot, ssSystem);
 
-  /// <summary>지금 상태.</summary>
+  /// <summary>Current state.</summary>
   TServiceStatus = record
     State: TServiceState;
-    /// <summary>서비스가 도는 프로세스. 정지했으면 0. 여러 서비스가 한 프로세스를 함께 쓸 수 있다.</summary>
+    /// <summary>Process the service runs in. 0 if stopped. Several services may share one process.</summary>
     ProcessId: Cardinal;
-    /// <summary>정지한 까닭의 Windows 오류 코드. 1066 이면 <c>ServiceExitCode</c> 에 서비스가 정한 값이 있다.</summary>
+    /// <summary>Windows error code for why it stopped. If 1066, <c>ServiceExitCode</c> holds the value the service set.</summary>
     ExitCode: Cardinal;
     ServiceExitCode: Cardinal;
     CanStop: Boolean;
     CanPause: Boolean;
-    /// <summary>시작이나 정지가 나아갈 때마다 늘어나는 값과, 다음 소식까지 걸린다고 알린 시간(ms).</summary>
+    /// <summary>A value that increases as start or stop progresses, and the announced time until the next news (ms).</summary>
     CheckPoint: Cardinal;
     WaitHint: Cardinal;
   end;
 
-  /// <summary>서비스 하나.</summary>
+  /// <summary>One service.</summary>
   TServiceInfo = record
     ServiceName: string;
     DisplayName: string;
     Status: TServiceStatus;
 
     /// <summary>
-    ///   아래의 설정을 얻지 못한 까닭의 Windows 오류 코드. 0 이면 얻었다. 0 이 아니면 아래는 비어 있고, 그것은
-    ///   "없음"이 아니라 "모름"이다.
+    ///   Windows error code for why the settings below could not be obtained. 0 if obtained. If non-zero the ones below
+    ///   are empty, meaning "unknown", not "none".
     /// </summary>
     ConfigError: Cardinal;
     StartType: TServiceStart;
-    /// <summary>실행 계정(<c>LocalSystem</c>, <c>NT AUTHORITY\NetworkService</c> …).</summary>
+    /// <summary>Run account (<c>LocalSystem</c>, <c>NT AUTHORITY\NetworkService</c> …).</summary>
     Account: string;
-    /// <summary>실행 파일과 인자.</summary>
+    /// <summary>Executable and arguments.</summary>
     CommandLine: string;
-    /// <summary>설명. 설명은 서비스의 자원 파일에서 오므로 다른 설정을 얻었어도 못 얻을 수 있다(<c>DescriptionError</c>).</summary>
+    /// <summary>Description. It comes from the service's resource file, so it may fail even when other settings were obtained (<c>DescriptionError</c>).</summary>
     Description: string;
-    /// <summary>설명을 얻지 못한 까닭의 Windows 오류 코드. 0 인데 비었으면 설명이 없는 서비스다.</summary>
+    /// <summary>Windows error code for why the description could not be obtained. 0 and empty means the service has none.</summary>
     DescriptionError: Cardinal;
-    /// <summary>먼저 돌고 있어야 하는 서비스들.</summary>
+    /// <summary>Services that must be running first.</summary>
     Dependencies: TArray<string>;
-    /// <summary>먼저 돌고 있어야 하는 서비스 묶음들.</summary>
+    /// <summary>Service groups that must be running first.</summary>
     DependencyGroups: TArray<string>;
 
     function State: TServiceState;
     function IsRunning: Boolean;
-    /// <summary>설정을 얻었는지.</summary>
+    /// <summary>Whether the settings were obtained.</summary>
     function ConfigKnown: Boolean;
   end;
 
-  /// <summary>시작이나 정지를 얼마나 더 기다릴지 정한다.</summary>
+  /// <summary>Decides how much longer to wait for start or stop.</summary>
   /// <remarks>
-  ///   정한 시간이 지나면 그만두지만, 서비스가 나아가고 있다고 알리면(<c>CheckPoint</c> 가 바뀌면) 그때부터 서비스가 말한
-  ///   시간(<c>WaitHint</c>)만큼은 더 기다린다. 그래도 정한 시간의 10배를 넘기지 않는다.
+  ///   Gives up after the given time, but if the service reports progress (<c>CheckPoint</c> changes), waits at least
+  ///   the time the service said (<c>WaitHint</c>) from then. Still never beyond 10 times the given time.
   /// </remarks>
   TServiceWait = record
   strict private
@@ -99,64 +100,64 @@ type
     FSeen: Boolean;
   public
     class function Start(ATimeoutMs: Cardinal; ATick: UInt64): TServiceWait; static;
-    /// <summary>더 기다릴지. 상태를 물을 때마다 부른다.</summary>
+    /// <summary>Whether to wait more. Call each time the state is asked.</summary>
     function Continues(ACheckPoint, AWaitHint: Cardinal; ATick: UInt64): Boolean;
-    /// <summary>다음에 상태를 물을 때까지 쉴 시간(ms).</summary>
+    /// <summary>Time (ms) to rest before asking the state again.</summary>
     class function PauseMs(AWaitHint: Cardinal): Cardinal; static;
   end;
 
-  /// <summary>서비스 조회와 시작, 정지.</summary>
+  /// <summary>Service query, start and stop.</summary>
   TServices = class
   public
-    /// <summary>서비스 모두.</summary>
-    /// <param name="AWithConfig">시작 유형, 계정, 설명, 의존 관계도 읽는다. False 면 이름과 상태만 읽어 빠르고, <c>ConfigError</c> 는 -1(묻지 않음)이다.</param>
-    /// <param name="ADrivers">장치 드라이버도 넣는다.</param>
+    /// <summary>All services.</summary>
+    /// <param name="AWithConfig">Reads start type, account, description and dependencies too. If False only name and state are read, which is fast, and <c>ConfigError</c> is -1 (not asked).</param>
+    /// <param name="ADrivers">Includes device drivers.</param>
     class function List(AWithConfig: Boolean = True; ADrivers: Boolean = False): TArray<TServiceInfo>; static;
-    /// <summary>서비스 하나를 찾는다. 없으면 False, 볼 수 없으면 예외.</summary>
+    /// <summary>Finds one service. False if none, exception if it cannot be viewed.</summary>
     class function Find(const AService: string; out AInfo: TServiceInfo): Boolean; static;
-    /// <summary>그 서비스가 있는지.</summary>
+    /// <summary>Whether the service exists.</summary>
     class function Exists(const AService: string): Boolean; static;
-    /// <summary>지금 상태. 그런 서비스가 없으면 예외.</summary>
+    /// <summary>Current state. Exception if there is no such service.</summary>
     class function Status(const AService: string): TServiceStatus; static;
-    /// <summary>이 서비스가 돌아야 도는 서비스들. 정지할 차례대로.</summary>
-    /// <param name="AActiveOnly">지금 돌고 있는 것만.</param>
+    /// <summary>Services that run only if this one runs, in the order to stop them.</summary>
+    /// <param name="AActiveOnly">Only those running now.</param>
     class function Dependents(const AService: string; AActiveOnly: Boolean = False): TArray<string>; static;
 
-    /// <summary>시작하고, 돌 때까지 기다린다. 이미 돌고 있으면 그대로 돌아온다. 의존하는 서비스는 Windows 가 먼저 시작한다.</summary>
-    /// <param name="ATimeoutMs">기다릴 시간. 0 이면 시작하라고만 하고 기다리지 않는다. <see cref="TServiceWait"/> 참조.</param>
-    /// <exception cref="EServiceError">권한이 없거나, 사용 안 함이거나, 시작하다가 정지한 경우</exception>
-    /// <exception cref="EServiceTimeout">시간 안에 시작이 끝나지 않은 경우</exception>
+    /// <summary>Starts and waits until running. Returns as is if already running. Windows starts dependencies first.</summary>
+    /// <param name="ATimeoutMs">Time to wait. If 0, only asks to start without waiting. See <see cref="TServiceWait"/>.</param>
+    /// <exception cref="EServiceError">No rights, disabled, or it stopped while starting</exception>
+    /// <exception cref="EServiceTimeout">Start did not finish in time</exception>
     class procedure Start(const AService: string; const AArguments: TArray<string> = nil;
       ATimeoutMs: Cardinal = SERVICE_DEFAULT_TIMEOUT); static;
-    /// <summary>정지하고, 정지할 때까지 기다린다. 이미 정지했으면 그대로 돌아온다.</summary>
-    /// <param name="AWithDependents">이 서비스에 의존해 돌고 있는 서비스도 먼저 정지한다. False 인데 그런 서비스가 있으면 아무것도 정지하지 않고 예외가 난다.</param>
-    /// <param name="ATimeoutMs">서비스마다 기다릴 시간. 0 이면 정지하라고만 하고 기다리지 않는다. <c>AWithDependents</c> 와 함께 쓰면 의존 서비스는 기본 시간을 기다린다.</param>
-    /// <returns>함께 정지한 서비스들, 정지한 차례대로. 다시 시작할 때는 거꾸로 한다.</returns>
-    /// <remarks>권한은 하나도 정지하기 전에 모두 확인한다.</remarks>
+    /// <summary>Stops and waits until stopped. Returns as is if already stopped.</summary>
+    /// <param name="AWithDependents">Stops the running services depending on this one first. If False and there are such services, nothing is stopped and an exception is raised.</param>
+    /// <param name="ATimeoutMs">Time to wait per service. If 0, only asks to stop without waiting. Used with <c>AWithDependents</c>, dependent services wait the default time.</param>
+    /// <returns>Services stopped along with it, in stop order. Restart them in reverse.</returns>
+    /// <remarks>Rights are all checked before stopping even one.</remarks>
     class function Stop(const AService: string; AWithDependents: Boolean = False;
       ATimeoutMs: Cardinal = SERVICE_DEFAULT_TIMEOUT): TArray<string>; static;
-    /// <summary>정지했다가 시작한다. 함께 정지한 의존 서비스도 다시 시작한다.</summary>
+    /// <summary>Stops and then starts. Dependent services stopped with it are started again too.</summary>
     class procedure Restart(const AService: string; ATimeoutMs: Cardinal = SERVICE_DEFAULT_TIMEOUT); static;
-    /// <summary>그 상태가 될 때까지 기다린다. 시간 안에 되면 True.</summary>
+    /// <summary>Waits until that state is reached. True if reached in time.</summary>
     class function WaitFor(const AService: string; AState: TServiceState; ATimeoutMs: Cardinal): Boolean; static;
   end;
 
-  /// <summary>서비스의 상태가 바뀐 일 하나.</summary>
+  /// <summary>One change of a service state.</summary>
   TServiceChange = record
     ServiceName: string;
-    /// <summary>바뀌기 전의 상태. 없던 서비스가 생겼으면 <c>svUnknown</c>.</summary>
+    /// <summary>State before the change. <c>svUnknown</c> if a new service appeared.</summary>
     OldState: TServiceState;
     State: TServiceState;
-    /// <summary>알린 순간에 읽은 상태. 그 사이에 또 바뀌었으면 <c>State</c> 와 다를 수 있다.</summary>
+    /// <summary>State read at the moment of notification. May differ from <c>State</c> if it changed again meanwhile.</summary>
     Status: TServiceStatus;
   end;
 
   TServiceChangeEvent = procedure(Sender: TObject; const AChange: TServiceChange) of object;
 
-  /// <summary>서비스들의 상태가 바뀌는 것을 알린다. 관리자가 아니어도 된다.</summary>
+  /// <summary>Reports state changes of services. Administrator rights not needed.</summary>
   /// <remarks>
-  ///   켤 때 없는 서비스가 있으면 예외가 난다. 켠 뒤에 서비스가 삭제되면 <c>OnError</c> 로 알리고, 다시 설치되면
-  ///   <c>OnChange</c> 가 온다(<c>OldState = svUnknown</c>).
+  ///   Raises an exception if a service does not exist when turning on. If a service is deleted after turning on,
+  ///   <c>OnError</c> reports it, and when it is installed again <c>OnChange</c> comes (<c>OldState = svUnknown</c>).
   /// </remarks>
   TServiceMonitor = class(TSystemMonitor)
   strict private
@@ -172,15 +173,15 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
   published
-    /// <summary>감시할 서비스의 이름, 한 줄에 하나.</summary>
+    /// <summary>Names of services to watch, one per line.</summary>
     property Services: TStrings read FServices write SetServices;
 
-    /// <summary>상태가 바뀌었을 때. 켤 때의 상태는 알리지 않는다.</summary>
+    /// <summary>When a state changed. The state at turn-on is not reported.</summary>
     property OnChange: TServiceChangeEvent read FOnChange write FOnChange;
   end;
 
 const
-  /// <summary><see cref="TServices.List"/> 가 설정을 묻지 않았을 때의 <c>ConfigError</c>.</summary>
+  /// <summary><c>ConfigError</c> when <see cref="TServices.List"/> did not ask for settings.</summary>
   SERVICE_CONFIG_NOT_ASKED = Cardinal(-1);
 
 resourcestring

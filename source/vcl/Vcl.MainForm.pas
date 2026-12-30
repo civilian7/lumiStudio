@@ -1,12 +1,12 @@
 ﻿unit Vcl.MainForm;
 
-/// <summary>새 SC 앱의 메인 폼 셸 — 프레임리스 캡션바(TFramelessForm 상속으로 자동
-/// 제공) + 캡션바 내장 메뉴바 + 툴바 + 상태바 + 좌측 사이드바(리사이즈 그립 포함)를
-/// 조립한다. 중앙 콘텐츠는 베이스가 자동 생성하는 ContentPanel 을 재사용한다.
-/// DataChat 도메인 요소(DB/커밋 패널 등)는 포함하지 않는다.</summary>
+/// <summary>Main form shell of a new SC app: assembles a frameless caption bar (provided automatically by
+/// inheriting TFramelessForm) + a menu bar built into the caption bar + a toolbar + a status bar + a left sidebar
+/// (with a resize grip). The central content reuses the ContentPanel that the base creates automatically.
+/// It contains no DataChat domain elements (DB/commit panels and the like).</summary>
 /// <remarks>
-///   <b>사용법</b>: 이 클래스를 직접 인스턴스화하지 않는다. 앱의 최종 폼이 이를 상속하고
-///   Build* 4개를 오버라이드한 뒤, 자기 생성자에서 반드시 <c>BuildFrame</c>을 명시 호출한다:
+///   <c>Usage</c>: do not instantiate this class directly. The app's final form inherits it, overrides the
+///   four Build* methods, and must call <c>BuildFrame</c> explicitly in its own constructor:
 ///   <code>
 ///   constructor TFormMain.Create(AOwner: TComponent);
 ///   begin
@@ -14,9 +14,9 @@
 ///     BuildFrame;
 ///   end;
 ///   </code>
-///   TMainForm.Create 자체는 BuildFrame 을 호출하지 않는다(가상 메서드 조기 디스패치 방지).
-///   창 위치는 PositionKey='main' 으로, 사이드바 폭/표시는 DoClose 에서 System.Settings[layout]에
-///   저장된다.
+///   TMainForm.Create itself does not call BuildFrame (to avoid early dispatch of virtual methods).
+///   The window position is saved with PositionKey='main', and the sidebar width and visibility are saved to
+///   System.Settings[layout] in DoClose.
 /// </remarks>
 
 interface
@@ -38,61 +38,74 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>셸의 판 자리 빌더 — <see cref="TWorkbench.AddPanel"/> 을 얇게 감싼 문법이다.</summary>
+  /// <summary>Panel slot builder of the shell: a thin syntax wrapper over <see cref="TWorkbench.AddPanel"/>.</summary>
   IShellPanels = interface
     ['{6D90F046-4551-4161-82B4-E16B8D1B66FF}']
-    /// <summary>판 하나를 만든다. 처음 불릴 때 워크벤치가 서고, 이후는 <c>TWorkbench.AddPanel</c> 을 부를 뿐이다.</summary>
-    /// <param name="AId">판 식별자(저장·명령 이름의 근거). 겹치면 <c>EWorkbenchError</c>.</param>
-    /// <param name="ACaption">판 제목.</param>
-    /// <param name="AIcon">아이콘 이름(<c>SvgIcons</c>). 비워도 된다.</param>
-    /// <param name="AArea">기본으로 놓일 영역.</param>
-    /// <returns>만든 판. 앱은 여기에 제 컨트롤을 붙인다.</returns>
+    /// <summary>Creates one panel and returns it. The workbench is set up on the first call; after that it just calls
+/// <c>TWorkbench.AddPanel</c>.</summary>
+    /// <param name="AId">Panel identifier (the basis of saving and command names). A duplicate raises
+    /// <c>EWorkbenchError</c>.</param>
+    /// <param name="ACaption">Panel title.</param>
+    /// <param name="AIcon">Icon name (<c>SvgIcons</c>). May be empty.</param>
+    /// <param name="AArea">Area where it is placed by default.</param>
+    /// <returns>The created panel. The app attaches its own controls to it.</returns>
     function  Add(const AId, ACaption, AIcon: string; AArea: TWorkbenchArea): TWorkbenchPanel;
-    /// <summary>배치를 적어 둘 설정 절을 정한다. 기본은 <c>layout</c>, 비우면 저장하지 않는다.</summary>
-    /// <param name="AValue">설정 절 이름.</param>
-    /// <returns>메서드 체인용으로 자기 자신.</returns>
+    /// <summary>Sets the settings section where the layout is recorded. The default is <c>layout</c>; if empty, nothing
+/// is saved.</summary>
+    /// <param name="AValue">Settings section name.</param>
+    /// <returns>Itself, for method chaining.</returns>
     function  SettingsSection(const AValue: string): IShellPanels;
   end;
 
-  /// <summary>캡션바 오른쪽 단추 자리 빌더 — 켜기만 하면 셸이 단추를 만들고 동작까지 잇는다.</summary>
-  /// <remarks>주의: 설정(톱니) 단추는 켜지 않아도 늘 선다(<see cref="TMainForm.BuildSettingsButton"/>).</remarks>
+  /// <summary>Builder for the button slots on the right of the caption bar: just turn one on and the shell creates the
+/// button and wires up its action.</summary>
+  /// <remarks>Warning: the settings (gear) button is always present even if not turned on
+  /// (<see cref="TMainForm.BuildSettingsButton"/>).</remarks>
   IShellCaption = interface
     ['{0C1E5B7A-6F43-4D2B-9E58-3A7C2D41B9E6}']
-    /// <summary>도움말 단추(「?」)를 켭니다 — 설정 단추 왼쪽에 서고, 누르면 <c>THelpMode.Enter</c>(Ctrl+F1 과 같은 도움말 모드)에 들어갑니다.</summary>
-    /// <returns>메서드 체인용으로 자기 자신.</returns>
-    /// <remarks>동작을 바꾸려면 <see cref="TMainForm.OnCaptionHelp"/> 를 겁니다.</remarks>
+    /// <summary>Turns on the help button ("?"): it stands to the left of the settings button, and clicking it enters
+/// <c>THelpMode.Enter</c> (the same help mode as Ctrl+F1).</summary>
+    /// <returns>Itself, for method chaining.</returns>
+    /// <remarks>To change the behavior, assign <see cref="TMainForm.OnCaptionHelp"/>.</remarks>
     function  Help: IShellCaption;
-    /// <summary>「로그인」 단추를 켭니다 — <b>기본 로그인 창</b>(아이디·비밀번호)을 쓰고, 확인은 <paramref name="AAuthenticate"/> 에 맡깁니다.</summary>
-    /// <param name="AAuthenticate">아이디·비밀번호를 확인할 손. 주의: 필수 — 기본 창은 확인 없이 아무 이름이나 통과시키지 않는다.</param>
-    /// <returns>메서드 체인용으로 자기 자신.</returns>
-    /// <remarks>단추는 「?」·톱니 왼쪽에 섭니다. 로그인 상태는 <see cref="TMainForm.Login"/> 으로 읽고 알립니다.</remarks>
+    /// <summary>Turns on the login button ("로그인"): uses the <c>default login window</c> (ID and password) and leaves
+/// the check to <paramref name="AAuthenticate"/>.</summary>
+    /// <param name="AAuthenticate">Handler that checks the ID and password. Warning: required. The default window
+    /// does not let any name through unchecked.</param>
+    /// <returns>Itself, for method chaining.</returns>
+    /// <remarks>The button stands to the left of "?" and the gear. Read and report the login state with
+    /// <see cref="TMainForm.Login"/>.</remarks>
     function  Login(const AAuthenticate: TLoginAuthenticateFunc): IShellCaption; overload;
-    /// <summary>「로그인」 단추를 켭니다 — 누르면 등록한 로그인 창 클래스를 띄웁니다.</summary>
-    /// <param name="ADialogClass">띄울 창. 로그인 방식(계정 서버·SSO 등)은 그 창이 정한다.</param>
-    /// <returns>메서드 체인용으로 자기 자신.</returns>
+    /// <summary>Turns on the login button ("로그인"): clicking it opens the registered login window class.</summary>
+    /// <param name="ADialogClass">Window to open. That window decides the login method (account server, SSO, etc.).</param>
+    /// <returns>Itself, for method chaining.</returns>
     function  Login(ADialogClass: TLoginDialogClass): IShellCaption; overload;
   end;
 
-  /// <summary><see cref="TMainForm.ConfigureShell"/> 이 받는 빌더 — 캡션바 단추 자리와 판 자리.</summary>
+  /// <summary>Builder received by <see cref="TMainForm.ConfigureShell"/>: caption bar button slots and panel
+/// slots.</summary>
   IShellBuilder = interface
     ['{622647D4-CC95-4F3B-A77A-BDAA8B449DE2}']
-    /// <summary>캡션바 오른쪽 단추 자리.</summary>
-    /// <returns>단추를 켜는 빌더.</returns>
+    /// <summary>Button slots on the right of the caption bar.</summary>
+    /// <returns>Builder that turns buttons on.</returns>
     function  Caption: IShellCaption;
-    /// <summary>도구 창(판) 등록 자리. 판을 하나라도 더하면 워크벤치가 서고 종전 사이드바 훅은 불리지 않습니다.</summary>
-    /// <returns>판을 더하는 빌더.</returns>
+    /// <summary>Registration point for tool windows (panels). Adding even one panel sets up the workbench, and the old
+/// sidebar hooks are not called.</summary>
+    /// <returns>Builder that adds panels.</returns>
     function  Panels: IShellPanels;
   end;
 
-  /// <summary>메뉴바를 어디에 둘지.</summary>
+  /// <summary>Where to put the menu bar.</summary>
   TMenuBarPlacement = (
-    /// <summary>캡션바 안(기본) — 제목 줄 한 줄에 메뉴를 올려 세로 자리를 아낀다.</summary>
+    /// <summary>Inside the caption bar (default): puts the menu on the single title line to save vertical space.</summary>
     mbpCaption,
-    /// <summary>캡션바 아래 한 줄 — 일반 윈도우 앱처럼 제목 줄과 메뉴 줄을 나눈다.</summary>
+    /// <summary>One line below the caption bar: separates the title line and the menu line like an ordinary Windows
+/// app.</summary>
     mbpBelowCaption
   );
 
-  /// <summary>프레임리스 메인 폼의 셸이다. 파생 폼이 <see cref="BuildFrame"/> 을 호출해 메뉴·툴바·상태바와 본문 주변의 판을 조립한다.</summary>
+  /// <summary>Shell of a frameless main form. A derived form calls <see cref="BuildFrame"/> to assemble the menu,
+/// toolbar, status bar and the panels around the content.</summary>
   TMainForm = class(TFramelessForm)
   private
     FHelpButton: TCaptionButtonItem;
@@ -103,7 +116,8 @@ type
     FMenuBarPlacement: TMenuBarPlacement;
     FShowHelpButton: Boolean;
     FShowLogin: Boolean;
-    // 주의: 거꾸로 둔다(기본 False = 저장함) — CreateNew 로 만들어 이 클래스의 Create 를 타지 않는 앱도 종전 동작을 얻는다.
+    // Warning: kept inverted (default False = saves), so that apps created with CreateNew, which bypass this class's
+// Create, also get the previous behavior.
     FSkipSidebarLayout: Boolean;
     FWorkbench: TWorkbench;
 
@@ -123,213 +137,247 @@ type
     FStatusBar: TStatusBar;
     FToolBar: TToolBar;
 
-    /// <summary>레이아웃 크기 설정값(<b>96dpi 논리값</b>)을 현재 배율의 물리 px 로 읽는다.</summary>
-    /// <param name="AKey"><c>layout</c> 절의 키.</param>
-    /// <param name="ADefault96">값이 없을 때 쓸 96dpi 논리값.</param>
-    /// <returns>현재 배율로 올린 px.</returns>
+    /// <summary>Reads a layout size setting (a <c>96dpi logical value</c>) as physical px at the current scale.</summary>
+    /// <param name="AKey">Key in the <c>layout</c> section.</param>
+    /// <param name="ADefault96">96dpi logical value to use when there is no value.</param>
+    /// <returns>px scaled up to the current scale.</returns>
     /// <remarks>
-    ///   주의: 사이드바 폭과 <b>같은 규칙</b>이다 — 앱이 제 패널(출력 창·보조 판)의 크기를 적을 때도
-    ///   이 짝을 쓰면 배율이 다른 화면을 오가도 폭이 불어나거나 줄지 않는다.
+    ///   Warning: <c>the same rule</c> as the sidebar width. When the app records the size of its own panels (output
+    ///   window, auxiliary panel) with this pair too, the width does not grow or shrink when moving between screens
+    ///   with different scales.
     /// </remarks>
     function  ReadLayoutSize(const AKey: string; ADefault96: Integer): Integer;
-    /// <summary>물리 px 크기를 96dpi 논리값으로 내려 <c>layout</c> 절의 <paramref name="AKey"/> 에 적는다.</summary>
-    /// <param name="AKey"><c>layout</c> 절의 키.</param>
-    /// <param name="APhysical">현재 배율의 물리 px.</param>
+    /// <summary>Converts a physical px size down to a 96dpi logical value and writes it to <paramref name="AKey"/> in the
+/// <c>layout</c> section.</summary>
+    /// <param name="AKey">Key in the <c>layout</c> section.</param>
+    /// <param name="APhysical">Physical px at the current scale.</param>
     procedure WriteLayoutSize(const AKey: string; APhysical: Integer);
 
-    /// <summary>사이드바 컨테이너 하나를 만든다 — 폭·표시를 설정에서 되살리고 리사이즈 그립을 단다.</summary>
-    /// <param name="AAlign">붙일 쪽. <c>alLeft</c> 또는 <c>alRight</c>.</param>
-    /// <param name="AWidthKey">폭을 적어 둘 설정 열쇠(<c>layout</c> 절).</param>
-    /// <param name="AVisibleKey">보임을 적어 둘 설정 열쇠.</param>
-    /// <param name="ADefaultWidth">설정에 없을 때 쓸 폭 — <b>96dpi 논리값</b>이다.</param>
-    /// <param name="ADefaultVisible">설정에 없을 때 보일 것인가.</param>
-    /// <returns>만든 컨테이너. 앱은 여기에 제 컨트롤을 붙인다.</returns>
+    /// <summary>Creates one sidebar container: restores width and visibility from the settings and adds a resize
+/// grip.</summary>
+    /// <param name="AAlign">Side to attach to. <c>alLeft</c> or <c>alRight</c>.</param>
+    /// <param name="AWidthKey">Settings key to record the width (<c>layout</c> section).</param>
+    /// <param name="AVisibleKey">Settings key to record the visibility.</param>
+    /// <param name="ADefaultWidth">Width to use when not in the settings: a <c>96dpi logical value</c>.</param>
+    /// <param name="ADefaultVisible">Whether to show it when not in the settings.</param>
+    /// <returns>The created container. The app attaches its own controls to it.</returns>
     /// <remarks>
-    ///   주의: <b>좌우가 이 한 곳을 함께 쓴다</b> — DPI 셈과 설정 영속화가 두 벌이 되면 한쪽만
-    ///   고쳐져 배율이 다른 화면에서 한쪽 사이드바만 폭이 어긋난다.
-    ///   주의: 그립의 <b>끄는 방향</b>은 <see cref="TResizeGrip"/> 이 부모의 <c>Align</c> 을 보고
-    ///   스스로 정한다 — 여기서 부호를 다루지 않는다.
+    ///   Warning: <c>left and right share this one place</c>. If the DPI arithmetic and settings persistence were
+    ///   duplicated, only one side would get fixed, and one sidebar's width would be off on a screen with a
+    ///   different scale.
+    ///   Warning: the grip's <c>drag direction</c> is decided by <see cref="TResizeGrip"/> itself from the parent's
+    ///   <c>Align</c>; the sign is not handled here.
     /// </remarks>
     function CreateSidebarContainer(AAlign: TAlign; const AWidthKey, AVisibleKey: string;
       ADefaultWidth: Integer; ADefaultVisible: Boolean): TPanel;
-    /// <summary>사이드바 하나의 폭·표시를 설정에 적는다(<see cref="DoClose"/> 가 부른다).</summary>
+    /// <summary>Writes one sidebar's width and visibility to the settings (called by <see cref="DoClose"/>).</summary>
     procedure SaveSidebarState(APanel: TPanel; const AWidthKey, AVisibleKey: string);
 
-    /// <summary>메뉴바를 캡션바 높이의 <b>세로 가운데</b>에 놓는다.</summary>
+    /// <summary>Places the menu bar at the <c>vertical center</c> of the caption bar height.</summary>
     /// <remarks>
-    ///   주의: <b>메뉴바는 자기 높이를 스스로 정한다</b> — <c>TMenuBar.DoItemLayout</c> 이
-    ///   글꼴에서 높이를 끌어내 매 배치마다 다시 넣는다(앱 줌을 따라가야 해서 그렇다).
-    ///   그래서 <c>SetBounds</c> 로 캡션바 높이를 주거나 <c>akBottom</c> 으로 늘려 두어도
-    ///   곧바로 되돌려지고, <c>Top</c> 만 0 으로 남아 <b>메뉴가 캡션바 위쪽에 달라붙는다</b>
-    ///   (캡션 26px 에 메뉴 18px 이면 아래로 8px 이 빈다).
-    ///   높이를 되돌려 주는 쪽을 고치면 줌 대응이 깨지므로, <b>놓는 쪽</b>에서 가운데로 민다.
+    ///   Warning: <c>the menu bar decides its own height</c>: <c>TMenuBar.DoItemLayout</c> derives the height from
+    ///   the font and sets it again on every layout (it has to follow the app zoom).
+    ///   So even if it is given the caption bar height with <c>SetBounds</c> or stretched with <c>akBottom</c>, it is
+    ///   reverted right away and only <c>Top</c> stays 0, so <c>the menu sticks to the top of the caption bar</c>
+    ///   (with a 26px caption and an 18px menu, 8px is left empty below).
+    ///   Fixing the side that reverts the height would break zoom handling, so <c>the side that places it</c> pushes
+    ///   it to the center.
     /// </remarks>
     procedure CenterMenuBar; virtual;
-    /// <summary>메뉴바가 스스로 높이를 바꾸면 다시 가운데로 민다.</summary>
+    /// <summary>Pushes the menu bar back to the center when it changes its height by itself.</summary>
     procedure MenuBarResized(ASender: TObject);
 
-    /// <summary>메뉴 구성. 하위 클래스가 오버라이드해 MenuBar.AddMenu(...) 로 채운다.</summary>
+    /// <summary>Builds the menus. Subclasses override it and fill them with MenuBar.AddMenu(...).</summary>
     procedure BuildMenus; virtual;
     /// <summary>
-    ///   캡션바 오른쪽 끝의 <b>설정 버튼</b>을 만든다. 기본으로 하나 붙는다.
+    ///   Creates the <c>settings button</c> at the right end of the caption bar. One is attached by default.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>caSettings</c> 는 <c>TCustomForm.DispatchCaptionButton</c> 이 이미 아는
-    ///   동작이다 — 누르면 <c>TThemeSelector</c> 가 열려 테마·언어를 그 자리에서 갈아
-    ///   끼우고, 맨 아래 「환경설정...」 을 고르면 <c>OnCaptionSettings</c> 가 발화한다.
-    ///   무엇을 보일지는 <c>CaptionSettingsSections</c>, 테마 목록은
-    ///   <c>CaptionThemeNames</c> 로 앱이 좁힐 수 있다.
-    ///   주의: 필요 없으면 이것을 재정의해 비워 두면 된다 — 버튼을 만들지 않는 것이
-    ///   나중에 <c>FSettingsButton</c> 을 숨기는 것보다 자국이 적다.
+    ///   Warning: <c>caSettings</c> is an action that <c>TCustomForm.DispatchCaptionButton</c> already knows:
+    ///   clicking it opens <c>TThemeSelector</c>, which switches theme and language on the spot, and choosing
+    ///   "환경설정..." at the bottom fires <c>OnCaptionSettings</c>.
+    ///   The app can narrow what is shown with <c>CaptionSettingsSections</c> and the theme list with
+    ///   <c>CaptionThemeNames</c>.
+    ///   Warning: if you do not need it, override this and leave it empty. Not creating the button leaves fewer
+    ///   traces than hiding <c>FSettingsButton</c> later.
     /// </remarks>
     procedure BuildSettingsButton; virtual;
-    /// <summary>캡션바의 <b>도움말 단추</b>(「?」)를 만든다 — 빌더의 <c>Caption.Help</c> 로 켰을 때만 불린다.</summary>
+    /// <summary>Creates the <c>help button</c> ("?") of the caption bar. Called only when turned on with the builder's
+/// <c>Caption.Help</c>.</summary>
     /// <remarks>
-    ///   주의: 설정 단추 <b>뒤에</b> 불린다 — <c>cbaRight</c> 는 올린 차례의 반대로 쌓이므로 「?」 가 톱니 왼쪽에 선다.
-    ///   앱이 뒤에 올리는 항목(계정 등)은 다시 그 왼쪽이라 아이콘 단추끼리 붙어 선다.
-    ///   주의: 툴팁의 단축키 글자는 <c>THelpMode.ShortCut</c> 에서 읽는다 — 진입 키를 바꾸면 툴팁이 따라온다.
+    ///   Warning: called <c>after</c> the settings button. <c>cbaRight</c> stacks in the reverse of the order added,
+    ///   so "?" stands to the left of the gear. Items the app adds later (account etc.) go further left, so the icon
+    ///   buttons stand together.
+    ///   Warning: the shortcut text of the tooltip is read from <c>THelpMode.ShortCut</c>, so changing the entry key
+    ///   changes the tooltip too.
     /// </remarks>
     procedure BuildHelpButton; virtual;
-    /// <summary>캡션바의 <b>「로그인」 단추</b>를 만든다 — 빌더의 <c>Caption.Login</c> 으로 켰을 때만 불린다.</summary>
-    /// <remarks>주의: 「?」 뒤에 불린다 — 그래서 [로그인] [?] [톱니] 차례로 선다.</remarks>
+    /// <summary>Creates the <c>login button</c> ("로그인") of the caption bar. Called only when turned on with the
+/// builder's <c>Caption.Login</c>.</summary>
+    /// <remarks>Warning: called after "?", so they stand in the order [login] [?] [gear].</remarks>
     procedure BuildLoginButton; virtual;
-    /// <summary>도움말 단추가 눌렸다. <see cref="OnCaptionHelp"/> 가 걸려 있으면 그것을, 아니면 <c>THelpMode.Enter</c> 를 부른다.</summary>
+    /// <summary>The help button was clicked. Calls <see cref="OnCaptionHelp"/> if assigned, otherwise
+/// <c>THelpMode.Enter</c>.</summary>
     procedure DoCaptionHelp; virtual;
-    /// <summary>좌측 사이드바 내용 구성. 하위 클래스가 오버라이드해 SidebarContainer 에
-    /// 컨트롤을 부착한다. 기본 구현은 컨테이너(+리사이즈 그립)만 만들고 내용은 비워둔다.</summary>
+    /// <summary>Builds the left sidebar content. Subclasses override it and attach controls to SidebarContainer.
+    /// The default implementation creates only the container (+ resize grip) and leaves the content empty.</summary>
     procedure BuildSidebar; virtual;
-    /// <summary>우측 사이드바 내용 구성 — 좌측과 같은 규칙이되 <b>기본은 감춰져 있다</b>.</summary>
+    /// <summary>Builds the right sidebar content: the same rules as the left, except that it is <c>hidden by
+/// default</c>.</summary>
     /// <remarks>
-    ///   주의: <b>기본이 감춤인 까닭</b>: 이 셸을 쓰는 앱 대부분은 우측 판이 없다. 좌측처럼
-    ///   기본으로 보이면 <b>그 앱들의 본문이 아무 내용도 없는 판에게 자리를 내준다</b>.
-    ///   쓰는 앱은 <c>RightSidebarContainer.Visible := True</c> 한 줄이면 된다.
-    ///   <para>주의: 컨테이너는 <b>만들어 둔다</b>(감추기만 한다) — 안 만들면 쓰려는 앱이
-    ///   <c>Align</c> 순서·DPI 폭·설정 열쇠를 <b>제 손으로 다시 적어야</b> 하고, 그러면
-    ///   좌우가 서로 다른 규칙으로 갈린다.</para>
-    ///   <para>주의: <b>본문(alClient)보다 먼저</b> 불린다(<see cref="BuildFrame"/>) — 좌우가
-    ///   자리를 잡은 뒤라야 본문이 남은 자리를 온전히 먹는다.</para>
+    ///   Warning: <c>why hidden is the default</c>: most apps using this shell have no right panel. If it showed by
+    ///   default like the left one, <c>the content of those apps would give up space to a panel with nothing in
+    ///   it</c>. An app that uses it needs just the one line <c>RightSidebarContainer.Visible := True</c>.
+    ///   <para>Warning: the container <c>is created</c> (only hidden). Otherwise an app that wants it would have to
+    ///   <c>write again by hand</c> the <c>Align</c> order, DPI width and settings keys, and left and right would
+    ///   then diverge into different rules.</para>
+    ///   <para>Warning: called <c>before the content (alClient)</c> (<see cref="BuildFrame"/>): only after left and
+    ///   right have taken their places does the content fill exactly the remaining space.</para>
     /// </remarks>
     procedure BuildRightSidebar; virtual;
-    /// <summary>상태바 패널 구성. 하위 클래스가 오버라이드해 (StatusBar as IStatusService).SetPanel(...) 로 채운다.</summary>
+    /// <summary>Builds the status bar panels. Subclasses override it and fill them with
+/// (StatusBar as IStatusService).SetPanel(...).</summary>
     procedure BuildStatusBar; virtual;
     /// <summary>
-    ///   본문 <b>아래쪽 판</b>(출력 창·로그 창 같은 것)을 만드는 자리. 기본은 아무것도 만들지 않는다.
+    ///   Place to create a panel at the <c>bottom</c> of the content (an output window, log window and the like). By
+    ///   default it creates nothing.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="BuildStatusBar"/> 뒤, <b>사이드바보다 먼저</b> 불린다 — <c>ContentPanel</c> 에
-    ///   <c>alBottom</c> 으로 얹으면 좌우 사이드바 <b>아래로 창 폭 전체</b>를 차지한다. 사이드바
-    ///   사이에만 두려면 본문을 지을 때 만든다.
+    ///   Warning: called after <see cref="BuildStatusBar"/> and <c>before the sidebars</c>. Put it on
+    ///   <c>ContentPanel</c> with <c>alBottom</c> and it takes <c>the whole window width below</c> the left and right
+    ///   sidebars. To keep it between the sidebars only, create it when building the content.
     /// </remarks>
     procedure BuildBottomPanel; virtual;
-    /// <summary>상태바를 <b>만든다</b>. 파생 상태바를 쓰려면 재정의한다.</summary>
-    /// <returns>폼이 소유하고 <c>Parent = Self</c> 인 상태바. 여백·패널 구성은 <see cref="BuildFrame"/> 이 이어서 한다.</returns>
+    /// <summary><c>Creates</c> the status bar. Override it to use a derived status bar.</summary>
+    /// <returns>A status bar owned by the form with <c>Parent = Self</c>. <see cref="BuildFrame"/> goes on to set up
+    /// the margins and panels.</returns>
     /// <remarks>
-    ///   주의: 앱 고유 패널(연결 상태 등)을 상속으로 더한 상태바를 쓰는 앱을 위한 자리다 — 재정의하지
-    ///   않으면 <c>TStatusBar</c> 를 만든다. 파생 타입으로 다루려면 재정의 안에서 받은 결과를
-    ///   제 필드에 따로 보관한다.
+    ///   Warning: this is for apps that use a status bar with app-specific panels (connection state etc.) added by
+    ///   inheritance. Without an override a <c>TStatusBar</c> is created. To work with it as the derived type, keep
+    ///   the result separately in your own field inside the override.
     /// </remarks>
     function  CreateStatusBar: TStatusBar; virtual;
-    /// <summary>메뉴바를 <b>만든다</b>. 파생 메뉴바를 쓰려면 재정의한다.</summary>
-    /// <returns>폼이 소유하고 <c>Parent = CaptionBar</c> 인 메뉴바.</returns>
+    /// <summary><c>Creates</c> the menu bar. Override it to use a derived menu bar.</summary>
+    /// <returns>A menu bar owned by the form with <c>Parent = CaptionBar</c>.</returns>
     /// <remarks>
-    ///   키보드 활성화·자리·크기 따라가기와 <see cref="BuildMenus"/> 는 <see cref="BuildFrame"/> 이 이어서 한다 —
-    ///   재정의는 만들기만 한다.
+    ///   <see cref="BuildFrame"/> goes on to do keyboard activation, placement, size tracking and
+    ///   <see cref="BuildMenus"/>; the override only creates.
     /// </remarks>
     function  CreateMenuBar: TMenuBar; virtual;
-    /// <summary>캡션바 아래 툴바 줄을 <b>만든다</b>. 기본은 <c>alTop</c> 툴바 하나다.</summary>
-    /// <returns>주 툴바(<see cref="ToolBar"/>, <see cref="BuildToolButtons"/> 가 채운다). <c>nil</c> 이면 툴바 없는 셸이다.</returns>
+    /// <summary><c>Creates</c> the toolbar row below the caption bar. The default is one <c>alTop</c> toolbar.</summary>
+    /// <returns>The main toolbar (<see cref="ToolBar"/>, filled by <see cref="BuildToolButtons"/>). <c>nil</c> means
+    /// a shell without a toolbar.</returns>
     /// <remarks>
-    ///   여러 줄(밴드 컨테이너 등)을 쓰는 앱이 재정의한다 — 그 안에서 줄을 다 만들고 주 툴바 하나를 돌려준다.
-    ///   주의: <c>nil</c> 을 돌려주면 <see cref="BuildToolButtons"/> 를 부르지 않는다.
+    ///   Apps that use several rows (a band container etc.) override it: create all the rows inside and return one
+    ///   main toolbar.
+    ///   Warning: if <c>nil</c> is returned, <see cref="BuildToolButtons"/> is not called.
     /// </remarks>
     function  CreateToolBars: TToolBar; virtual;
-    /// <summary>판 자리 워크벤치를 <b>만든다</b> — <see cref="ConfigureShell"/> 에서 판을 처음 더할 때 한 번 불린다.</summary>
-    /// <returns>폼이 소유하고 <c>ContentPanel</c> 에 <c>alClient</c> 로 얹힌 워크벤치.</returns>
+    /// <summary><c>Creates</c> the panel slot workbench. Called once, when the first panel is added in
+/// <see cref="ConfigureShell"/>.</summary>
+    /// <returns>A workbench owned by the form and placed on <c>ContentPanel</c> with <c>alClient</c>.</returns>
     /// <remarks>
-    ///   주의: <c>Parent</c> 를 걸어 돌려준다 — 판의 명령이 폼 명령 스코프에 들어가려면 판을 더하기 전에 폼에 닿아 있어야 한다.
-    ///   <c>SettingsSection</c> 은 부른 쪽(빌더)이 정한다.
+    ///   Warning: return it with <c>Parent</c> set. For panel commands to enter the form command scope, it must be
+    ///   connected to the form before panels are added.
+    ///   The caller (builder) sets <c>SettingsSection</c>.
     /// </remarks>
     function  CreateWorkbench: TWorkbench; virtual;
-    /// <summary>판을 하나도 더하지 않아도 워크벤치를 세울 것인가. 기본은 <c>False</c>.</summary>
-    /// <returns><c>True</c> 면 <see cref="BuildFrame"/> 이 <see cref="ConfigureShell"/> 뒤에 <see cref="CreateWorkbench"/> 를 부른다.</returns>
+    /// <summary>Whether to set up the workbench even if no panel is added. The default is <c>False</c>.</summary>
+    /// <returns>If <c>True</c>, <see cref="BuildFrame"/> calls <see cref="CreateWorkbench"/> after
+    /// <see cref="ConfigureShell"/>.</returns>
     /// <remarks>
-    ///   워크벤치를 늘 쓰는 셸(판을 <c>.dfm</c> 에 두거나 실행 중에 더하는 셸)이 재정의한다. 그런 셸은 판이 없어도
-    ///   옛 사이드바 경로(<see cref="BuildSidebar"/> 등)를 타지 않는다.
+    ///   Overridden by shells that always use the workbench (shells that put panels in the <c>.dfm</c> or add them at
+    ///   run time). Such a shell does not take the old sidebar path (<see cref="BuildSidebar"/> etc.) even with no
+    ///   panels.
     /// </remarks>
     function  UsesWorkbench: Boolean; virtual;
-    /// <summary>툴바 버튼 구성. 하위 클래스가 오버라이드해 ToolBar.AddButton(...) 로 채운다.</summary>
+    /// <summary>Builds the toolbar buttons. Subclasses override it and fill them with ToolBar.AddButton(...).</summary>
     procedure BuildToolButtons; virtual;
 
-    /// <summary>셸의 판 자리를 선언한다 — <see cref="BuildFrame"/> 맨 앞에서 불린다. 기본은 빈 구현.</summary>
-    /// <param name="AShell">판을 등록하는 빌더. <c>AShell.Panels.Add(...)</c> 로 판을 하나라도 만들면
-    /// 워크벤치가 서고, 옛 사이드바·아래 판(<c>BuildSidebar</c> 등)은 만들지 않는다.</param>
+    /// <summary>Declares the panel slots of the shell. Called at the very start of <see cref="BuildFrame"/>. The default
+/// is an empty implementation.</summary>
+    /// <param name="AShell">Builder that registers panels. Creating even one panel with <c>AShell.Panels.Add(...)</c>
+    /// sets up the workbench, and the old sidebar and bottom panel (<c>BuildSidebar</c> etc.) are not created.</param>
     /// <remarks>
-    ///   주의: <c>BuildFrame</c> 은 앱 생성자(또는 <c>CreateControls</c>)가 부른다 — 판에 내용을 지을 때
-    ///   필요한 앱 필드는 그 전에 채워 둔다.
-    ///   주의: 빌더는 이 호출 안에서만 유효하다 — 필드에 보관하지 않는다.
+    ///   Warning: <c>BuildFrame</c> is called by the app constructor (or <c>CreateControls</c>): fill the app fields
+    ///   needed to build panel content before that.
+    ///   Warning: the builder is valid only inside this call. Do not keep it in a field.
     /// </remarks>
     procedure ConfigureShell(const AShell: IShellBuilder); virtual;
 
-    /// <summary>종료 시 사이드바 폭/표시를 System.Settings[layout]에 저장(리뷰 I4).</summary>
+    /// <summary>Saves the sidebar width and visibility to System.Settings[layout] on exit.</summary>
     procedure DoClose(var Action: TCloseAction); override;
-    /// <summary>창 테두리 여백을 맞춘다 — 툴바·상태바의 좌·우·아래 여백도 콘텐츠 패널과 같게 둔다.</summary>
-    /// <remarks>주의: 툴바·상태바는 폼 직계 자식이라 콘텐츠 패널의 여백을 따라오지 않는다. 따로 1px 를 박아 두면
-    ///   운영체제가 테두리를 그리는 창(Win11, 크기를 바꿀 수 있는 창)에서 그 틈으로 폼 배경이 선처럼 비친다.</remarks>
+    /// <summary>Adjusts the window border margins: gives the toolbar and status bar the same left, right and bottom
+/// margins as the content panel.</summary>
+    /// <remarks>Warning: the toolbar and status bar are direct children of the form, so they do not follow the content
+    ///   panel margins. Hard-coding a separate 1px would let the form background show through the gap like a line on
+    ///   windows where the operating system draws the border (Win11, resizable windows).</remarks>
     procedure UpdateFrameMargins; override;
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>캡션바·메뉴바·툴바·상태바·사이드바를 조립한다. 반드시 앱 최종 폼의
-    /// 생성자에서 inherited Create 이후 명시적으로 호출해야 한다(클래스 문서 참조).</summary>
+    /// <summary>Assembles the caption bar, menu bar, toolbar, status bar and sidebars. It must be called explicitly in
+    /// the constructor of the app's final form, after inherited Create (see the class documentation).</summary>
     procedure BuildFrame; virtual;
 
     /// <summary>
-    ///   F10·Alt(<c>SC_KEYMENU</c>)를 누르면 Windows 시스템 메뉴 대신 <b>메뉴바를 키보드로 연다</b>.
-    ///   기본은 <c>False</c>(종전 동작 — 시스템 메뉴).
+    ///   Pressing F10 or Alt (<c>SC_KEYMENU</c>) <c>opens the menu bar with the keyboard</c> instead of the Windows
+    ///   system menu. The default is <c>False</c> (the previous behavior: the system menu).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>메뉴바가 있는 셸이면 켜는 편이 맞다.</b> 프레임리스 폼에는 표준 메뉴(<c>TMenu</c>)가
-    ///   없어, 그대로 두면 F10 이 이동·크기·닫기 시스템 메뉴를 띄워 우리 메뉴 활성화를 가로챈다.
-    ///   주의: 옵트인인 까닭: 이 셸을 쓰는 앱들이 지금 F10 의 시스템 메뉴 동작을 받고 있다 — 기본을
-    ///   바꾸면 그 앱들의 키 동작이 말없이 달라진다.
-    ///   주의: 메뉴바가 아직 없으면(<see cref="BuildFrame"/> 전) 종전대로 흘려보낸다.
+    ///   Warning: <c>a shell with a menu bar should turn it on.</c> A frameless form has no standard menu
+    ///   (<c>TMenu</c>), so left as is, F10 opens the move/size/close system menu and takes over activation of our
+    ///   menu.
+    ///   Warning: why it is opt-in: apps using this shell currently get the system menu behavior of F10. Changing the
+    ///   default would silently change their key behavior.
+    ///   Warning: while there is no menu bar yet (before <see cref="BuildFrame"/>), it is passed through as before.
     /// </remarks>
     property KeyMenuActivatesMenuBar: Boolean read FKeyMenuActivatesMenuBar write SetKeyMenuActivatesMenuBar;
-    /// <summary>캡션바의 도움말 단추 항목. 빌더의 <c>Caption.Help</c> 로 켰을 때만 <c>Assigned</c>.</summary>
+    /// <summary>Help button item of the caption bar. <c>Assigned</c> only when turned on with the builder's
+/// <c>Caption.Help</c>.</summary>
     property HelpButton: TCaptionButtonItem read FHelpButton;
-    /// <summary>캡션바의 로그인 항목. 빌더의 <c>Caption.Login</c> 으로 켰을 때만 <c>Assigned</c>.</summary>
-    /// <remarks>창 밖에서 상태가 바뀌면(저장된 로그인 갱신·만료) <c>Login.SignedIn</c>/<c>SignedOut</c> 으로 알리고,
-    ///   바뀐 것은 <c>Login.OnSignedIn</c>/<c>OnSignedOut</c> 으로 받는다. 카드는 <c>Login.PopupFactory</c> 로 갈아 끼운다.</remarks>
+    /// <summary>Login item of the caption bar. <c>Assigned</c> only when turned on with the builder's
+/// <c>Caption.Login</c>.</summary>
+    /// <remarks>When the state changes outside the window (refresh or expiry of a saved login), report it with
+    ///   <c>Login.SignedIn</c>/<c>SignedOut</c>, and receive changes with <c>Login.OnSignedIn</c>/<c>OnSignedOut</c>.
+    ///   Replace the card with <c>Login.PopupFactory</c>.</remarks>
     property Login: TLoginCaption read FLogin;
-    /// <summary>캡션바 안에 표시할 메뉴를 담는다. <see cref="BuildMenus"/> 에서 항목을 채운다.</summary>
+    /// <summary>Holds the menu shown inside the caption bar. Fill in the items in <see cref="BuildMenus"/>.</summary>
     property MenuBar: TMenuBar read FMenuBar;
-    /// <summary>메뉴바 자리 — 캡션바 안(기본) 또는 캡션바 아래 한 줄.</summary>
-    /// <remarks>주의: <see cref="BuildFrame"/> 전에 정한다 — 지은 뒤에 바꾸면 반영되지 않는다.</remarks>
+    /// <summary>Menu bar position: inside the caption bar (default) or one line below the caption bar.</summary>
+    /// <remarks>Warning: set it before <see cref="BuildFrame"/>. Changing it after building has no effect.</remarks>
     property MenuBarPlacement: TMenuBarPlacement read FMenuBarPlacement write FMenuBarPlacement;
     /// <summary>
-    ///   사이드바(워크벤치를 쓰면 도킹 배치 전체)의 폭·보임을 설정에서 되살리고 닫을 때 적을 것인가. 기본은 <c>True</c>.
+    ///   Whether to restore the sidebar (with a workbench, the whole docking layout) width and visibility from the
+    ///   settings and record them on close. The default is <c>True</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 사용자가 「종료 시 레이아웃 저장」을 끌 수 있는 앱을 위한 손잡이다. <c>False</c> 면 사이드바는
-    ///   <b>기본 폭·기본 보임</b>으로 지어지고 닫을 때 아무것도 적지 않는다.
-    ///   주의: <see cref="BuildFrame"/> <b>전에</b> 정해야 읽기에도 반영된다(파생 생성자에서 <c>BuildFrame</c> 을 부르기 전).
+    ///   Warning: a knob for apps where the user can turn off "save layout on exit". If <c>False</c>, the sidebar is
+    ///   built with <c>default width and default visibility</c> and nothing is recorded on close.
+    ///   Warning: it must be set <c>before</c> <see cref="BuildFrame"/> to affect reading too (before the derived
+    ///   constructor calls <c>BuildFrame</c>).
     /// </remarks>
     property PersistSidebarLayout: Boolean read GetPersistSidebarLayout write SetPersistSidebarLayout;
-    /// <summary>캡션바의 설정 버튼 항목. <see cref="BuildSettingsButton"/> 이 만든다.</summary>
+    /// <summary>Settings button item of the caption bar. Created by <see cref="BuildSettingsButton"/>.</summary>
     property SettingsButton: TCaptionButtonItem read FSettingsButton;
-    /// <summary>우측 사이드바 컨테이너. <b>기본은 <c>Visible = False</c></b>(<see cref="BuildRightSidebar"/>).</summary>
+    /// <summary>Right sidebar container. <c>The default is <c>Visible = False</c></c>
+/// (<see cref="BuildRightSidebar"/>).</summary>
     property RightSidebarContainer: TPanel read FRightSidebarContainer;
-    /// <summary>본문 왼쪽에 앱 컨트롤을 붙이는 패널이다. 워크벤치를 쓰면 <c>nil</c> 이다.</summary>
+    /// <summary>Panel to the left of the content where app controls are attached. <c>nil</c> when a workbench is
+/// used.</summary>
     property SidebarContainer: TPanel read FSidebarContainer;
-    /// <summary>폼 아래쪽에 상태 패널을 표시한다. <see cref="BuildStatusBar"/> 에서 패널을 채운다.</summary>
+    /// <summary>Shows status panels at the bottom of the form. Fill the panels in <see cref="BuildStatusBar"/>.</summary>
     property StatusBar: TStatusBar read FStatusBar;
-    /// <summary>캡션바 아래에 도구 버튼을 표시한다. <see cref="BuildToolButtons"/> 에서 버튼을 채운다.</summary>
+    /// <summary>Shows tool buttons below the caption bar. Fill the buttons in <see cref="BuildToolButtons"/>.</summary>
     property ToolBar: TToolBar read FToolBar;
-    /// <summary>판 자리 워크벤치. <see cref="ConfigureShell"/> 에서 판을 하나라도 만들었을 때만 <c>Assigned</c>.</summary>
+    /// <summary>Panel slot workbench. <c>Assigned</c> only when at least one panel was created in
+/// <see cref="ConfigureShell"/>.</summary>
     property Workbench: TWorkbench read FWorkbench;
 
-    /// <summary>캡션바 도움말 단추를 눌렀을 때 기본 동작(<c>THelpMode.Enter</c>) 대신 부를 처리기.</summary>
-    /// <remarks>주의: 걸지 않으면 Ctrl+F1 과 <b>같은 진입점</b>으로 들어간다 — 두 길이 갈리면 한쪽만 고쳐진다.</remarks>
+    /// <summary>Handler to call instead of the default action (<c>THelpMode.Enter</c>) when the caption bar help button
+/// is clicked.</summary>
+    /// <remarks>Warning: if not assigned, it goes through the <c>same entry point</c> as Ctrl+F1. If the two paths
+    /// diverged, only one would get fixed.</remarks>
     property OnCaptionHelp: TNotifyEvent read FOnCaptionHelp write FOnCaptionHelp;
   end;
 

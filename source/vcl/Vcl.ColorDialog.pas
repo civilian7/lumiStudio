@@ -1,15 +1,17 @@
 ﻿/// <summary>
-///   색 선택 대화상자 — 시스템 <c>ChooseColor</c> 대신 자체 구현.
+///   Color selection dialog: our own implementation instead of the system <c>ChooseColor</c>.
 /// </summary>
 /// <remarks>
-///   <para>배치·동작을 Windows 표준 색 대화상자에 맞춘다: 기본 색 48칸, 사용자 지정 색 16칸,
-///   색상×채도 평면과 명도 바, HSL/RGB 숫자 입력, [사용자 지정 색에 추가].
-///   숫자 범위도 같다(색상 0~239, 채도·명도 0~240) — 눈에 익은 값이 그대로 보인다.</para>
+///   <para>Layout and behavior follow the Windows standard color dialog: 48 basic color cells, 16 custom color cells,
+///   a hue×saturation plane and a luminance bar, HSL/RGB numeric input, [Add to Custom Colors].
+///   The number ranges are the same too (hue 0 to 239, saturation and luminance 0 to 240), so familiar values show
+///   as they are.</para>
 ///
-///   <para>주의: 시스템 대화상자를 테마에 맞출 방법이 없어서 만든 것이다. DWM 은 캡션바만 바꾸고,
-///   본문은 comdlg32 의 옛 템플릿이라 uxtheme 다크가 먹지 않는다(밝기만 따라간다).
-///   훅으로 <c>WM_CTLCOLOR*</c> 를 가로채도 버튼·그룹박스는 uxtheme 이 직접 그려 반쪽이 된다.
-///   <see cref="Vcl.PrinterSetupDialog"/> 가 같은 이유로 먼저 자체 구현으로 갔다.</para>
+///   <para>Warning: it was made because there is no way to fit the system dialog to the theme. DWM changes only the
+///   caption bar, and the body is comdlg32's old template where uxtheme dark does not take effect (only brightness
+///   follows). Even intercepting <c>WM_CTLCOLOR*</c> with a hook, buttons and group boxes are drawn by uxtheme
+///   directly and it is half done. <see cref="Vcl.PrinterSetupDialog"/> went to its own implementation first for the
+///   same reason.</para>
 /// </remarks>
 unit Vcl.ColorDialog;
 
@@ -31,20 +33,20 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>색 선택 대화상자.</summary>
+  /// <summary>Color selection dialog.</summary>
   TColorDialog = class(TReadyDialog)
   private
     FBasicGrid: TSwatchGrid;
     FCustomGrid: TSwatchGrid;
     FField: THueSatField;
     FBar: TLuminanceBar;
-    { 주의: <b>패널이 아니라 견본 격자(1×1)다.</b> <c>TPanel</c> 로 두면 색이 나오지 않는다 —
-      <c>DrawContainerFrame</c> 이 <c>ResolveStyleColor(스타일.Bg, Color, …)</c> 로 배경을 푸는데
-      <b>스타일시트의 배경이 <c>Color</c> 를 이겨서</b>, 색을 아무리 대입해도 늘 테마 배경
-      (흰색)으로 칠해진다.
-      주의: <b><c>TPaintBox</c> 는 쓸 수 없다</b> — 그 유닛은 <c>FBControls.Widgets</c> 소속이라
-      <c>FBControls</c> 에서 참조하면 <c>E2199</c>(유닛이 두 패키지에 겹침)가 난다. 같은
-      패키지의 견본 격자가 이미 단색 칸 하나를 정확히 그리므로 그것을 쓴다. }
+    { Warning: it is a sample grid (1×1), not a panel. As a <c>TPanel</c> no color appears:
+      <c>DrawContainerFrame</c> resolves the background with <c>ResolveStyleColor(style.Bg, Color, …)</c>, and the
+      style sheet background wins over <c>Color</c>, so however the color is assigned it is always painted with the
+      theme background (white).
+      Warning: <c>TPaintBox</c> cannot be used: that unit belongs to <c>FBControls.Widgets</c>, so referencing it
+      from <c>FBControls</c> gives <c>E2199</c> (a unit overlapping two packages). The sample grid of the same
+      package already draws exactly one solid cell, so it is used. }
     FPreview: TSwatchGrid;
     FBtnAdd: TButton;
     FFooter: TDialogFooter;
@@ -58,17 +60,17 @@ type
 
     FColor: TColor;
     FConfirmed: Boolean;
-    /// <summary>다음에 채울 사용자 지정 색 칸 — Windows 처럼 앞에서부터 돌아가며 채운다.</summary>
+    /// <summary>Custom color cell to fill next: filled in rotation from the front, as in Windows.</summary>
     FCustomNext: Integer;
-    /// <summary>갱신 중 재진입 차단 — 한 값을 바꾸면 나머지가 따라 바뀌기 때문.</summary>
+    /// <summary>Blocks re-entry during an update, because changing one value changes the rest.</summary>
     FUpdating: Boolean;
 
     procedure BuildContent;
-    /// <summary>현재 색을 모든 표시(평면·바·숫자·미리보기)에 반영한다.</summary>
+    /// <summary>Reflects the current color in all displays (plane, bar, numbers, preview).</summary>
     procedure SyncFromColor(AKeepHueSat: Boolean = False);
-    /// <summary>평면·바의 HLS 로 현재 색을 다시 만든다.</summary>
+    /// <summary>Rebuilds the current color from the HLS of the plane and bar.</summary>
     procedure SyncFromHLS;
-    /// <summary>숫자 칸에서 값을 읽는다. 비었거나 범위 밖이면 기본값으로 막는다.</summary>
+    /// <summary>Reads a value from a number field. If empty or out of range, the default is used.</summary>
     function  ReadEdit(AEdit: TEdit; AMax: Integer; ADefault: Integer): Integer;
 
     procedure DoFieldChange(ASender: TObject);
@@ -85,19 +87,19 @@ type
     procedure CreateControls; override;
   public
     /// <summary>
-    ///   색을 고릅니다. 사용자가 확인을 누르면 <paramref name="AColor"/> 에 고른 색이 담깁니다.
+    ///   Chooses a color. When the user presses OK, <paramref name="AColor"/> holds the chosen color.
     /// </summary>
-    /// <param name="AColor">들어올 때는 처음 선택할 색, 나갈 때는 고른 색.</param>
+    /// <param name="AColor">On entry the initially selected color, on exit the chosen color.</param>
     /// <param name="ACustom">
-    ///   사용자 지정 색 16칸. 넘기면 그대로 채워 보여 주고, 대화상자에서 추가한 색이 반영돼
-    ///   돌아온다 — 호출자가 보관했다 다음에 다시 넘기면 이어서 쓸 수 있다.
+    ///   16 custom color cells. If passed, they are shown filled, and colors added in the dialog are reflected on
+    ///   return: the caller can keep them and pass them again next time to continue.
     /// </param>
-    /// <returns>확인을 눌렀으면 True.</returns>
+    /// <returns>True if OK was pressed.</returns>
     class function Execute(var AColor: TColor;
       var ACustom: TArray<TColor>): Boolean; overload; static;
-    /// <summary>사용자 지정 색을 보관하지 않는 간단한 형태.</summary>
-    /// <param name="AColor">들어올 때는 처음 선택할 색, 나갈 때는 고른 색.</param>
-    /// <returns>확인을 눌렀으면 True.</returns>
+    /// <summary>Simple form that does not keep custom colors.</summary>
+    /// <param name="AColor">On entry the initially selected color, on exit the chosen color.</param>
+    /// <returns>True if OK was pressed.</returns>
     class function Execute(var AColor: TColor): Boolean; overload; static;
   end;
 

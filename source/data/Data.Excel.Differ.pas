@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   Excel Smart Import — Phase 4: 새 XLSX 데이터와 DB 데이터 diff.
-///   PK 기준으로 행별 매칭 → INSERT/UPDATE/DELETE 후보 분류.
-///   결과는 동기화 다이얼로그가 사용자에게 제시.
+///   Excel Smart Import — Phase 4: diff between new XLSX data and DB data.
+///   Matches rows by PK and classifies them as INSERT/UPDATE/DELETE candidates.
+///   The sync dialog presents the result to the user.
 /// </summary>
 unit Data.Excel.Differ;
 
@@ -19,7 +19,7 @@ uses
 
 type
   /// <summary>
-  ///   한 시트의 diff 요약.
+  ///   Diff summary of one sheet.
   /// </summary>
   TSheetDiff = record
     SheetName: string;
@@ -30,37 +30,37 @@ type
     DeleteCount: Integer;
     UnchangedCount: Integer;
     Error: string;
-    { 미리보기용 — 처음 일부 변경 행만 (UI 부담 회피) }
-    SampleInserts: TArray<string>;  // PK 값
+    { for preview — only the first few changed rows (to keep the UI light) }
+    SampleInserts: TArray<string>;  // PK value
     SampleUpdates: TArray<string>;
     SampleDeletes: TArray<string>;
   end;
 
   /// <summary>
-  ///   전체 워크북 diff.
+  ///   Diff of the whole workbook.
   /// </summary>
   TWorkbookDiff = record
     FilePath: string;
     Entry: TManifestEntry;
     Sheets: TArray<TSheetDiff>;
     Error: string;
-    /// <summary>모든 시트의 INSERT 후보 합계.</summary>
+    /// <summary>Total INSERT candidates of all sheets.</summary>
     function TotalInserts: Integer;
-    /// <summary>모든 시트의 UPDATE 후보 합계.</summary>
+    /// <summary>Total UPDATE candidates of all sheets.</summary>
     function TotalUpdates: Integer;
-    /// <summary>모든 시트의 DELETE 후보 합계.</summary>
+    /// <summary>Total DELETE candidates of all sheets.</summary>
     function TotalDeletes: Integer;
   end;
 
-  /// <summary>XLSX 시트를 DB 테이블과 PK 기준으로 대조한다.</summary>
+  /// <summary>Compares an XLSX sheet with a DB table by PK.</summary>
   TExcelDiffer = class
   private
-    const MAX_SAMPLE = 10;  // 미리보기 PK 샘플 개수
+    const MAX_SAMPLE = 10;  // number of preview PK samples
     class function ReadCellAsString(ASheet: HXlsxSheet; ARow, ACol: Integer): string; static;
     class procedure DiffSheet(AProvider: IDatabaseProvider; ABook: HXlsxBook; const AManTable: TManifestTable; out ASheetDiff: TSheetDiff); static;
   public
     /// <summary>
-    ///   매니페스트 + XLSX 파일로 diff 분석.
+    ///   Diff analysis from a manifest + XLSX file.
     /// </summary>
     class function Diff(AProvider: IDatabaseProvider; const AEntry: TManifestEntry): TWorkbookDiff; static;
   end;

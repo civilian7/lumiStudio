@@ -1,9 +1,9 @@
 ﻿unit Vcl.MarkdownEditor;
 
 {******************************************************************************
-  TMarkdownEditor — 편집 중 마크업이 보이지 않는 마크다운 WYSIWYG 편집기.
-  내부에 TWebView 를 호스팅해 TipTap(ProseMirror) 기반 웹 번들(Vcl.MarkdownEditor.res 의
-  MDEDITOR_BUNDLE)을 띄운다. 델파이 ↔ JS 는 한 줄 JSON(design §8) — System.Json 으로 만들고 읽는다.
+  TMarkdownEditor: a markdown WYSIWYG editor in which the markup is not visible while editing.
+  It hosts a TWebView inside and runs a TipTap (ProseMirror) based web bundle (MDEDITOR_BUNDLE in
+  Vcl.MarkdownEditor.res). Delphi and JS talk in one-line JSON (design §8), built and read with System.Json.
 ******************************************************************************}
 
 interface
@@ -12,50 +12,49 @@ interface
 uses
   Vcl.EditTarget,
   Vcl.ActionTargets,
-  System.SysUtils,   { TBytes — TMarkdownImageEvent 의 PNG 바이트 }
+  System.SysUtils,   { TBytes: PNG bytes of TMarkdownImageEvent }
   System.Classes,
   System.UITypes,
   System.Async,
   Vcl.Controls,
   Vcl.Direct2D,
-  { 주의: <b>서식 갈래는 여기가 아니라 저기 있다</b>. 이 유닛에는 웹 번들이 통째로
-    박혀 있어서(리소스 지시어로 2.1MB), 그 열거형 하나 때문에 이 유닛을 <c>uses</c> 하면
-    <b>번들까지 링크</b>된다 — 위지윅 편집기를 한 번도 만들지 않는 프로그램도 그렇다.
-    <c>Vcl.MarkdownTypes</c> 에는 리소스도 의존도 없다. }
+  { Warning: <c>the format kinds are not here but over there</c>. This unit has the whole web bundle embedded
+    (2.1MB through a resource directive), so putting this unit in <c>uses</c> for that one enumeration <c>links the
+    bundle too</c>, even in a program that never creates the WYSIWYG editor.
+    <c>Vcl.MarkdownTypes</c> has neither resources nor dependencies. }
   Vcl.MarkdownTypes,
   Vcl.Edge;
 {$ENDREGION}
 
 type
-  /// <summary>내보낼 HTML 의 갈래.</summary>
+  /// <summary>Kind of HTML to export.</summary>
   /// <remarks>
-  ///   주의: <c>mefNaver</c> 는 <b>인라인 style</b> 판이다 — 네이버 스마트에디터를 비롯한 웹
-  ///   편집기 대부분이 붙여넣은 HTML 에서 <c>&lt;style&gt;</c>·외부 CSS·<c>class</c> 를 전부
-  ///   버리기 때문이다. 그래서 살아남는 <c>style</c> 속성에 모양을 녹여 넣는다.
-  ///   주의: <c>mefFile</c> 은 혼자 열리는 문서 하나(<c>&lt;style&gt;</c> 포함).
+  ///   Warning: <c>mefNaver</c> is the <c>inline style</c> version, because most web editors, including Naver
+  ///   SmartEditor, discard all <c>&lt;style&gt;</c>, external CSS and <c>class</c> from pasted HTML. So the look is
+  ///   baked into the surviving <c>style</c> attributes.
+  ///   Warning: <c>mefFile</c> is one document that opens on its own (includes <c>&lt;style&gt;</c>).
   /// </remarks>
   TMarkdownExportFormat = (
     mefFile,
     mefNaver
   );
 
-  /// <summary><see cref="TMarkdownEditor.OnExportHtml"/> — 요청한 HTML 이 왔다.</summary>
-  /// <param name="ASender">이 컴포넌트 자신.</param>
-  /// <param name="AFormat">요청했던 갈래.</param>
-  /// <param name="AHtml">본문 HTML.</param>
-  /// <param name="AImageCount"><c>mefNaver</c> 에서 <b>빼낸</b> 그림 수(파일 판은 0).</param>
+  /// <summary><see cref="TMarkdownEditor.OnExportHtml"/>: the requested HTML has arrived.</summary>
+  /// <param name="ASender">This component itself.</param>
+  /// <param name="AFormat">The kind requested.</param>
+  /// <param name="AHtml">Body HTML.</param>
+  /// <param name="AImageCount">Number of images <c>taken out</c> in <c>mefNaver</c> (0 for the file version).</param>
   TMarkdownExportEvent = procedure(ASender: TObject; AFormat: TMarkdownExportFormat;
     const AHtml: string; AImageCount: Integer) of object;
 
-  /// <summary>표 조작 명령(<see cref="TMarkdownEditor.TableCommand"/>).</summary>
+  /// <summary>Table editing commands (<see cref="TMarkdownEditor.TableCommand"/>).</summary>
   /// <remarks>
-  ///   주의: <b><c>mdtMakeEditable</c> 이 이 컴포넌트의 표 정책을 지탱한다.</b> 문서를 열면 표는
-  ///   <b>원문을 그대로 붙잡은 읽기 전용 노드</b>로 들어온다 — 손대지 않은 표가 저장에서 한
-  ///   글자도 달라지지 않게 하기 위해서다. 이 명령은 <b>지금 커서가 가리키는 표 하나만</b>
-  ///   편집 가능한 구조로 바꾸고, 그때부터 그 표만 다시 적힌다. 나머지 표는 그대로 나간다.
-  ///   <para>주의: <c>mdtInsert</c> 를 뺀 나머지는 커서가 <b>편집 가능한 표 안</b>에 있어야 뜻이
-  ///   있다(<see cref="TMarkdownEditor.IsInTable"/>). 그 밖에서 부르면 아무 일도 하지
-  ///   않는다.</para>
+  ///   Warning: <c><c>mdtMakeEditable</c> supports this component's table policy.</c> When a document is opened,
+  ///   tables come in as <c>read-only nodes that hold the source text as is</c>, so that an untouched table does not
+  ///   change by a single character on save. This command turns <c>only the one table the cursor points at</c> into
+  ///   an editable structure, and from then on only that table is rewritten. The other tables go out as they were.
+  ///   <para>Warning: except <c>mdtInsert</c>, the commands mean something only when the cursor is <c>inside an
+  ///   editable table</c> (<see cref="TMarkdownEditor.IsInTable"/>). Called elsewhere they do nothing.</para>
   /// </remarks>
   TMarkdownTableCommand = (
     mdtInsert,
@@ -67,156 +66,161 @@ type
     mdtColumnAfter,
     mdtColumnDelete,
     mdtDeleteTable,
-    /// <summary>편집 중인 표를 <b>지금 내용 그대로</b> 읽기 전용으로 되돌린다 — <c>mdtMakeEditable</c> 의 짝.</summary>
+    /// <summary>Returns the table being edited to read-only <c>with its current content</c>: the counterpart of
+/// <c>mdtMakeEditable</c>.</summary>
     /// <remarks>
-    ///   주의: 이것이 없으면 편집으로 바꾼 표는 계속 그 상태로 남아 문서의 다른 표와 생김새가
-    ///   달라지고, 되돌릴 방법이 없다.
-    ///   주의: <b>저장 결과는 달라지지 않는다</b> — 어느 쪽이든 같은 마크다운으로 나간다. 이것은
-    ///   「무엇으로 저장되는가」가 아니라 「지금 무엇을 만지고 있는가」를 되돌리는 명령이다.
-    ///   주의: 새 값은 <b>끝에</b> 더한다 — 중간에 넣으면 서수가 밀려 저장된 값의 뜻이 달라진다.
+    ///   Warning: without this, a table turned editable stays that way, looks different from the other tables in the
+    ///   document, and cannot be turned back.
+    ///   Warning: <c>the save result does not change</c>: either way the same markdown goes out. This command reverts
+    ///   "what you are handling now", not "what it is saved as".
+    ///   Warning: add new values <c>at the end</c>. Inserting in the middle shifts the ordinals and changes the
+    ///   meaning of saved values.
     /// </remarks>
     mdtEndEdit,
-    /// <summary>커서가 든 <b>열 전체</b>를 왼쪽 정렬로.</summary>
+    /// <summary>Left-aligns the <c>whole column</c> that holds the cursor.</summary>
     /// <remarks>
-    ///   주의: <b>정렬은 칸이 아니라 <u>열</u>의 성질이다</b> — 마크다운 표는 구분선 한 줄
-    ///   (<c>| :--- | :---: |</c>)에 열마다 하나씩만 적을 수 있고, 칸마다 다르게 적을 자리가
-    ///   없다. 그래서 이 명령은 커서가 든 열의 <b>모든 칸</b>을 함께 바꾼다.
-    ///   <para>주의: <c>mdtAlignNone</c> 은 「왼쪽」이 아니라 <b>「정하지 않음」</b>이다 — 구분선이
-    ///   <c>---</c> 그대로 나가므로, 손대지 않은 열의 원문이 보존된다.</para>
+    ///   Warning: <c>alignment is a property of a <u>column</u>, not a cell</c>: a markdown table can state it only
+    ///   once per column in the single delimiter line (<c>| :--- | :---: |</c>), and there is no place to state it
+    ///   per cell. So this command changes <c>every cell</c> of the column holding the cursor.
+    ///   <para>Warning: <c>mdtAlignNone</c> is not "left" but <c>"unspecified"</c>: the delimiter line goes out as
+    ///   plain <c>---</c>, so the source of an untouched column is preserved.</para>
     /// </remarks>
     mdtAlignLeft,
-    /// <summary>커서가 든 열 전체를 가운데 정렬로.</summary>
+    /// <summary>Centers the whole column that holds the cursor.</summary>
     mdtAlignCenter,
-    /// <summary>커서가 든 열 전체를 오른쪽 정렬로.</summary>
+    /// <summary>Right-aligns the whole column that holds the cursor.</summary>
     mdtAlignRight,
-    /// <summary>커서가 든 열의 정렬을 지운다(「정하지 않음」).</summary>
+    /// <summary>Removes the alignment of the column that holds the cursor ("unspecified").</summary>
     mdtAlignNone
   );
 
-  /// <summary><see cref="TMarkdownTableCommand"/> → 프로토콜의 <c>command</c> 문자열.</summary>
+  /// <summary><see cref="TMarkdownTableCommand"/> to the protocol's <c>command</c> string.</summary>
   TMarkdownTableCommandHelper = record helper for TMarkdownTableCommand
-    /// <summary>페이지 프로토콜의 <c>command</c> 문자열(예: <c>addRowAfter</c>)을 돌려준다.</summary>
+    /// <summary>Returns the <c>command</c> string of the page protocol (e.g. <c>addRowAfter</c>).</summary>
     function ToString: string;
   end;
 
-  /// <summary>편집 영역에 떨어진 파일 하나를 어떻게 다룰지.</summary>
-  /// <remarks>주의: <b>이 갈림을 정하는 곳은 페이지 한 곳</b>이다(<c>web\mdeditor\src\main.ts</c> 의
-  ///   <c>dropKindOf</c>). 이 컴포넌트도 호스트 앱도 확장자를 다시 판정하지 않는다 — 두 벌로
-  ///   만들면 반드시 어긋난다.</remarks>
+  /// <summary>How to handle one file dropped on the editing area.</summary>
+  /// <remarks>Warning: <c>the page is the single place that decides this</c> (<c>dropKindOf</c> in
+  ///   <c>web\mdeditor\src\main.ts</c>). Neither this component nor the host app judges the extension again: two
+  ///   copies would inevitably diverge.</remarks>
   TMarkdownDropKind = (
     mdkImage,
     mdkOther
   );
 
-  /// <summary>끌어다 놓은 파일 하나.</summary>
+  /// <summary>One dragged and dropped file.</summary>
   TMarkdownDropItem = record
-    /// <summary>이 파일을 어떻게 다룰지(<see cref="TMarkdownDropKind"/>).</summary>
+    /// <summary>How to handle this file (<see cref="TMarkdownDropKind"/>).</summary>
     Kind: TMarkdownDropKind;
-    /// <summary>원본 파일 이름. <b>경로는 없다</b> — 브라우저가 주지 않는다.</summary>
+    /// <summary>Original file name. <c>There is no path</c>: the browser does not give it.</summary>
     Name: string;
-    /// <summary>원본 바이트 수. <see cref="Data"/> 가 비었을 때 그 이유를 설명하는 데 쓴다.</summary>
+    /// <summary>Original byte count. Used to explain why when <see cref="Data"/> is empty.</summary>
     Size: Int64;
-    /// <summary>원본 바이트. <see cref="Kind"/> 가 <c>mdkImage</c> 이고 크기 상한 안일 때만
-    ///   채워진다 — 그 밖에는 길이 0 이다.</summary>
+    /// <summary>Original bytes. Filled only when <see cref="Kind"/> is <c>mdkImage</c> and within the size limit;
+    ///   otherwise the length is 0.</summary>
     Data: TArray<Byte>;
   end;
 
-  /// <summary>편집 영역에 파일이 떨어졌다.</summary>
-  /// <param name="ASender">신호를 낸 편집기.</param>
-  /// <param name="AItems">떨어진 파일들. 순서는 사용자가 끈 순서다.</param>
+  /// <summary>Files were dropped on the editing area.</summary>
+  /// <param name="ASender">The editor that raised the signal.</param>
+  /// <param name="AItems">The dropped files, in the order the user dragged them.</param>
   TMarkdownDropEvent = procedure(ASender: TObject; const AItems: TArray<TMarkdownDropItem>) of object;
 
-  /// <summary>찾기 결과가 갱신됐다.</summary>
-  /// <param name="ASender">신호를 낸 편집기.</param>
-  /// <param name="AMatchCount">문서 전체의 일치 개수.</param>
-  /// <param name="ACurrentIndex">지금 강조된 것이 몇 번째인가 — <b>1부터</b>. 0 이면 없다.</param>
-  /// <remarks>주의: 찾기·바꾸기를 부른 직후뿐 아니라 <b>사용자가 글자를 칠 때마다</b> 발생할 수
-  ///   있다(타이핑으로 일치 개수가 달라지기 때문). 다만 <b>값이 바뀔 때만</b> 온다.</remarks>
+  /// <summary>The find result was updated.</summary>
+  /// <param name="ASender">The editor that raised the signal.</param>
+  /// <param name="AMatchCount">Number of matches in the whole document.</param>
+  /// <param name="ACurrentIndex">Which one is highlighted now, <c>counting from 1</c>. 0 means none.</param>
+  /// <remarks>Warning: it can fire not only right after find or replace is called but <c>every time the user
+  ///   types</c> (typing changes the match count). It only comes <c>when the values change</c>.</remarks>
   TMarkdownFindResultEvent = procedure(ASender: TObject; AMatchCount, ACurrentIndex: Integer) of object;
 
-  /// <summary>사용자에게 한 줄로 알려야 할 일이 생겼다.</summary>
-  /// <param name="ASender">신호를 낸 편집기.</param>
-  /// <param name="AText">그대로 보여 줄 한 줄(한글). 비어 있지 않다.</param>
-  /// <remarks>주의: <b>마크다운으로 적을 자리가 없어 접힌 편집</b>을 알린다 — 지금은 표 칸 안의
-  ///   여러 문단이 저장할 때 한 줄로 접히는 경우다. 말없이 접으면 「저장하면 되돌아온다」가
-  ///   되어 사용자가 고장으로 읽는다.
-  ///   <para>주의: <b>같은 글은 되풀이해 오지 않는다</b> — 페이지가 글이 달라질 때만 보낸다.</para>
-  ///   <para>주의: 처리하지 않아도 저장 자체는 정상이다.</para></remarks>
+  /// <summary>Something came up that must be told to the user in one line.</summary>
+  /// <param name="ASender">The editor that raised the signal.</param>
+  /// <param name="AText">One line to show as is (in Korean). Not empty.</param>
+  /// <remarks>Warning: reports <c>an edit that was folded because markdown has no way to write it</c>: currently,
+  ///   several paragraphs inside a table cell are folded into one line on save. Folding silently would look like
+  ///   "it comes back after saving" and the user would read it as a fault.
+  ///   <para>Warning: <c>the same text does not come repeatedly</c>: the page sends it only when the text
+  ///   changes.</para>
+  ///   <para>Warning: saving itself works even if this is not handled.</para></remarks>
   TMarkdownNoticeEvent = procedure(ASender: TObject; const AText: string) of object;
 
-  /// <summary>페이지가 구운 <b>그림</b>을 클립보드에 넣어 달라 — 괘선 표의 「이미지로 복사」.</summary>
-  /// <param name="ASender">신호를 낸 편집기.</param>
-  /// <param name="APng">PNG 바이트. 비어 있으면 굽기에 실패한 것이므로 아무 일도 하지 않는다.</param>
+  /// <summary>Asks to put the <c>image</c> rendered by the page on the clipboard: "copy as image" of a box-drawing
+/// table.</summary>
+  /// <param name="ASender">The editor that raised the signal.</param>
+  /// <param name="APng">PNG bytes. If empty, rendering failed, so nothing is done.</param>
   /// <remarks>
-  ///   <para>주의: <b>클립보드에 손대는 것은 호스트다</b> — <see cref="OnCopyText"/> 와 같은
-  ///   까닭이다(브라우저의 클립보드 API 는 권한·포커스에 걸린다). 페이지는 그리기만 한다.</para>
-  ///   <para>주의: <b>괘선 표를 글자로 붙이면 어긋난다</b>. 고정폭 글꼴과 「한글 = 두 칸」을
-  ///   전제로 맞춘 것이라 받는 쪽 글꼴이 다르면 통째로 틀어지므로, 보이는 그대로 옮기려면
-  ///   그림이어야 한다.</para>
-  ///   <para>주의: 걸지 않으면 그 단추는 아무 일도 하지 않는다.</para>
+  ///   <para>Warning: <c>the host is what touches the clipboard</c>, for the same reason as
+  ///   <see cref="OnCopyText"/> (the browser clipboard API depends on permissions and focus). The page only
+  ///   draws.</para>
+  ///   <para>Warning: <c>a box-drawing table pasted as text gets misaligned</c>. It is laid out assuming a
+  ///   fixed-pitch font and "Hangul = two columns", so a different font on the receiving side breaks it entirely; to
+  ///   move it as seen it must be an image.</para>
+  ///   <para>Warning: if not assigned, that button does nothing.</para>
   /// </remarks>
   TMarkdownImageEvent = procedure(ASender: TObject; const APng: TBytes) of object;
 
-  /// <summary>사용자가 미리보기의 링크를 눌렀다 — 바깥 브라우저로 열기 직전.</summary>
-  /// <param name="ASender">신호를 낸 편집기.</param>
-  /// <param name="AUrl">문서에 적혀 있던 주소. 편집기가 이미 <b>여는 것이 안전한 꼴</b>인지
-  ///   걸러낸 뒤이며(http·https·mailto 만 지난다), 여기서 바꿔도 된다.</param>
-  /// <param name="AHandled">True 로 두면 편집기가 <b>아무것도 하지 않는다</b> — 소비자가
-  ///   직접 처리했다는 뜻이다. 기본 False 라 그대로 두면 시스템 기본 브라우저로 열린다.</param>
-  /// <remarks>주의: <b>이 창은 그 주소로 가지 않는다</b> — 편집기가 웹 페이지로 바뀌는 것은
-  ///   설계상 금지다. 여는 것은 언제나 <b>바깥</b> 브라우저다.</remarks>
+  /// <summary>The user clicked a link in the preview: just before it is opened in an external browser.</summary>
+  /// <param name="ASender">The editor that raised the signal.</param>
+  /// <param name="AUrl">Address written in the document. The editor has already filtered that it is <c>in a form
+  ///   safe to open</c> (only http, https and mailto pass). It may be changed here.</param>
+  /// <param name="AHandled">If set to True, the editor <c>does nothing</c>, meaning the consumer handled it. The
+  ///   default is False, so left as is it opens in the system default browser.</param>
+  /// <remarks>Warning: <c>this window does not go to that address</c>: turning the editor into a web page is
+  ///   forbidden by design. Opening is always in an <c>external</c> browser.</remarks>
   TMarkdownOpenLinkEvent = procedure(ASender: TObject; var AUrl: string;
     var AHandled: Boolean) of object;
 
-  /// <summary>편집 중 마크업이 보이지 않는 마크다운 WYSIWYG 편집기.</summary>
+  /// <summary>Markdown WYSIWYG editor in which the markup is not visible while editing.</summary>
   /// <remarks>
-  ///   내부에서 <see cref="TWebView"/> 로 TipTap(ProseMirror) 기반 페이지를 띄운다
-  ///   (<c>Vcl.MarkdownEditor.res</c> 의 <c>MDEDITOR_BUNDLE</c>).
-  ///   <para>주의: <b>왕복에서 표기가 정규화된다.</b> 내용은 같아도 파일이 달라질 수 있다 —
-  ///   <c>_기울임_</c>→<c>*기울임*</c>, <c>+ 목록</c>→<c>- 목록</c>, setext 제목→<c>#</c>,
-  ///   참조 링크 정의 소멸 등(전체 표는 <c>web\mdeditor\README.md</c>). <b>원문을 그대로
-  ///   보존해야 하는 문서에는 쓰지 않는다</b> — 그때는 <c>TCodeEditor</c> + 미리보기
-  ///   조합을 쓴다.</para>
-  ///   <para>주의: <b>참조 스타일 이미지</b>(<c>![a][1]</c> + <c>[1]: url</c>)는 정의 블록이
-  ///   저장 후 사라진다 — 이미지 자체 텍스트(<c>![a][1]</c>)는 남지만 다시 열면 정의 없는
-  ///   참조가 되어 이미지가 깨진다.</para>
-  ///   <para>주의: <b>표 편집은 하이브리드다.</b> 문서를 열면 표는 <b>전부</b> 원문을 그대로
-  ///   붙잡은 읽기 전용 노드로 들어온다 — 그래야 손대지 않은 표가 저장에서 한 글자도
-  ///   달라지지 않는다. <see cref="TableCommand"/> 의 <c>mdtMakeEditable</c> 을 부르면
-  ///   <b>그 표 하나만</b> 편집 가능한 구조로 바뀌고, 그때부터 그 표만 다시 적힌다.
-  ///   <b>열 너비는 저장되지 않는다</b>(마크다운 문법에 적을 자리가 없다) — 마우스로 끌어
-  ///   맞춘 폭은 문서를 다시 열면 내용에 맞춰 다시 잡힌다.</para>
-  ///   <para>주의: <b>링크는 클릭해도 열리지 않는다</b>(설계 §11). <c>openOnClick</c> 을 끈 것만으론
-  ///   부족했다 — 읽기전용이 아닐 때는 그 설정이 무력화돼, 실제로 막는 것은 페이지가 캡처
-  ///   단계에서 앵커 클릭 자체를 가로채는 <c>preventDefault</c> 다(<c>main.ts</c>). 붙여넣은
-  ///   링크를 눌렀다고 편집기가 웹 페이지로 바뀌는 일은 없다.</para>
-  ///   <para>주의: <b>인라인 HTML 은 렌더되지 않는다</b>(페이지가 <c>html:false</c> 로 연다) —
-  ///   신뢰할 수 없는 문서(외부에서 들어온 필드)를 열 수 있어 일부러 껐다. <c>&lt;b&gt;</c>·
-  ///   <c>&lt;u&gt;</c> 같은 태그가 글자 그대로 화면에 보인다.</para>
-  ///   <para>주의: 링크 URL 입력은 페이지가 <c>window.prompt</c> 로 받는다 — 호스트가 스크립트
-  ///   대화상자를 막아 두면 조용히 아무 일도 일어나지 않는다.</para>
-  ///   <para>주의: <b>사용자가 F5·Ctrl+R 로 페이지를 새로고침할 수 있다</b> — WebView2 의
-  ///   가속키를 끄는 설정이 없다(<c>TWebView.SetSetting</c> 계열은 <c>contextMenus</c>·
-  ///   <c>devTools</c>·<c>scriptDialogs</c>·<c>zoomControl</c>·<c>statusBar</c>·
-  ///   <c>defaultBackgroundColor</c> 여섯 개만 노출하고 가속키 항목이 없다). 새로고침으로
-  ///   페이지가 다시 뜨면 <c>ready</c> 가 다시 오고 그 자리에서 <c>HandleWebMessage</c>
-  ///   가 무조건 현재 <see cref="Markdown"/> 을 다시 밀어 넣는다 — <b>다만 새로고침
-  ///   직전 최대 ~200ms 동안의 타이핑은 페이지의 디바운스 타이머와 함께 죽으므로
-  ///   되밀린 값에 반영되지 않는다.</b> "내용이 전혀 안 사라진다"는 뜻이 아니다.</para>
-  ///   <para>주의: <b>페이지가 준비될 때까지는 테마색 판이 웹뷰를 가린다</b> — Windows 가
-  ///   다크 모드면 WebView2 가 그것을 물려받아 <b>우리 문서가 올라오기 전의 빈 문서를
-  ///   검게 칠하기</b> 때문이다(1.6초). 웹뷰 자체는 계속 보이는 상태로 두고 위만
-  ///   가린다 — 감추면 창이 만들어지지 않아 페이지가 아예 로드되지 않는다. <c>ready</c>
-  ///   가 오지 않아도 8초 뒤에는 무조건 걷고 경고를 남긴다.</para>
-  ///   <para>주의: <b>스크린샷 붙여넣기·그림 끌어다 놓기는 「알려 주기」까지만 한다</b> —
-  ///   파일을 만드는 것은 앱이다. 클립보드에 그림이 있는 붙여넣기는
-  ///   <see cref="OnImagePasteRequest"/> 로, 떨어진 파일은 <see cref="OnDropFiles"/> 로
-  ///   알려 오고, 앱이 파일을 떨군 뒤 <see cref="InsertImage"/> 로 본문에 넣는다.
-  ///   <b>둘 다 앱이 처리하지 않으면 아무 일도 일어나지 않는다</b>(페이지는 브라우저 기본
-  ///   동작을 이미 막았다 — 그러지 않으면 그림이 거대한 <c>data:</c> URL 로 파일에 박힌다).</para>
-  ///   <para>주의: <see cref="TWebView.IsRuntimeInstalled"/> 가 False 면(WebView2 런타임
-  ///   미설치) 편집할 수 없다 — 설치 안내만 D2D 로 그리고 <c>Enabled</c> 가 False 로
-  ///   내려간다. 평문 편집기로 떨어지는 대체 경로는 없다.</para>
+  ///   Internally it shows a TipTap (ProseMirror) based page with <see cref="TWebView"/>
+  ///   (<c>MDEDITOR_BUNDLE</c> in <c>Vcl.MarkdownEditor.res</c>).
+  ///   <para>Warning: <c>notation is normalized in the round trip.</c> The file may change though the content is the
+  ///   same: <c>_italic_</c> to <c>*italic*</c>, <c>+ list</c> to <c>- list</c>, setext headings to <c>#</c>,
+  ///   reference link definitions disappear, and so on (the full table is in <c>web\mdeditor\README.md</c>). <c>Do
+  ///   not use it for documents whose source must be preserved as is</c>; use <c>TCodeEditor</c> + preview
+  ///   then.</para>
+  ///   <para>Warning: for <c>reference-style images</c> (<c>![a][1]</c> + <c>[1]: url</c>), the definition block
+  ///   disappears after saving: the image text itself (<c>![a][1]</c>) stays, but on reopening it is a reference
+  ///   without a definition and the image is broken.</para>
+  ///   <para>Warning: <c>table editing is hybrid.</c> When a document is opened, <c>all</c> tables come in as
+  ///   read-only nodes that hold the source text as is, so an untouched table does not change by a single character
+  ///   on save. Calling <c>mdtMakeEditable</c> of <see cref="TableCommand"/> turns <c>only that one table</c> into
+  ///   an editable structure, and from then on only that table is rewritten.
+  ///   <c>Column widths are not saved</c> (markdown syntax has no place for them): widths adjusted by dragging with
+  ///   the mouse are recalculated from the content when the document is reopened.</para>
+  ///   <para>Warning: <c>links do not open when clicked</c> (design §11). Turning off <c>openOnClick</c> was not
+  ///   enough: that setting has no effect when not read-only, and what actually blocks is the
+  ///   <c>preventDefault</c> with which the page intercepts the anchor click itself in the capture phase
+  ///   (<c>main.ts</c>). Clicking a pasted link never turns the editor into a web page.</para>
+  ///   <para>Warning: <c>inline HTML is not rendered</c> (the page opens with <c>html:false</c>). It is off on
+  ///   purpose because untrusted documents (fields from outside) may be opened. Tags such as <c>&lt;b&gt;</c> and
+  ///   <c>&lt;u&gt;</c> show on screen as literal text.</para>
+  ///   <para>Warning: the page takes link URL input with <c>window.prompt</c>: if the host blocks script dialogs,
+  ///   nothing happens, silently.</para>
+  ///   <para>Warning: <c>the user can reload the page with F5 or Ctrl+R</c>: there is no setting to turn off
+  ///   WebView2 accelerator keys (the <c>TWebView.SetSetting</c> family exposes only <c>contextMenus</c>,
+  ///   <c>devTools</c>, <c>scriptDialogs</c>, <c>zoomControl</c>, <c>statusBar</c> and
+  ///   <c>defaultBackgroundColor</c>, and has no accelerator key item). When a reload brings the page up again,
+  ///   <c>ready</c> comes again and <c>HandleWebMessage</c> unconditionally pushes the current
+  ///   <see cref="Markdown"/> back in. <c>However, up to ~200ms of typing just before the reload dies with the
+  ///   page's debounce timer and is not reflected in the pushed value.</c> It does not mean that nothing at all is
+  ///   lost.</para>
+  ///   <para>Warning: <c>until the page is ready, a panel in the theme color covers the web view</c>, because in
+  ///   Windows dark mode WebView2 inherits it and <c>paints the empty document black before our document
+  ///   arrives</c>. The web view itself stays visible and is only covered from above: hiding it would keep the
+  ///   window from being created and the page would not load at all. Even if <c>ready</c> does not come, the cover
+  ///   is removed unconditionally after 8 seconds and a warning is logged.</para>
+  ///   <para>Warning: <c>screenshot paste and image drag-and-drop only go as far as notifying</c>: the app creates
+  ///   the file. A paste with an image on the clipboard is reported by <see cref="OnImagePasteRequest"/> and dropped
+  ///   files by <see cref="OnDropFiles"/>; the app writes the file and then inserts it into the text with
+  ///   <see cref="InsertImage"/>.
+  ///   <c>If the app handles neither, nothing happens</c> (the page has already blocked the browser default action;
+  ///   otherwise the image would be embedded in the file as a huge <c>data:</c> URL).</para>
+  ///   <para>Warning: if <see cref="TWebView.IsRuntimeInstalled"/> is False (the WebView2 runtime is not installed),
+  ///   editing is impossible: only an installation notice is drawn with D2D and <c>Enabled</c> goes False. There is
+  ///   no fallback to a plain text editor.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TMarkdownEditor = class(TCustomControl, IEditTarget, IUndoTarget, IFindTarget, IFormatTarget)
@@ -225,8 +229,8 @@ type
     FBundleDir: string;
     FCanRedo: Boolean;
     FCanUndo: Boolean;
-    { 동기 왕복 한 번의 결과를 받아 두는 자리. FClipboardReceived 가 「선택이 있어서 실제로
-      받았다」를 가른다 — 빈 문자열은 「빈 선택」과 구별되지 않는다. }
+    { Holds the result of one synchronous round trip. FClipboardReceived distinguishes "there was a selection and it
+      was actually received": an empty string cannot be told apart from an empty selection. }
     FClipboardReceived: Boolean;
     FClipboardText: string;
     FDocToken: Integer;
@@ -235,8 +239,8 @@ type
     FFindCurrentIndex: Integer;
     FFindMatchCase: Boolean;
     FFindMatchCount: Integer;
-    { 마지막으로 찾은 말 — FindNext/FindPrev 가 이것을 다시 보낸다. 주의: 문서를 갈아 끼워도
-      비우지 않는다: 「찾던 말」은 문서의 성질이 아니라 사용자의 의도다. }
+    { The last searched text: FindNext/FindPrev send it again. Warning: it is not cleared even when the document is
+      replaced: "what was being searched" is the user's intent, not a property of the document. }
     FFindText: string;
     FInClipboardRequest: Boolean;
     FInFlush: Boolean;
@@ -256,8 +260,8 @@ type
     FOnRawTable: Boolean;
     FReadOnly: Boolean;
     FReady: Boolean;
-    { 코드 블록 구문 색 여섯 — TColors.SysNone 이면 보내지 않는다(페이지의 기본값이 산다).
-      자세한 것은 published 의 <c>SyntaxKeywordColor</c> 설명. }
+    { Six code block syntax colors: a TColors.SysNone one is not sent (the page default stays).
+      See the description of the published <c>SyntaxKeywordColor</c> for details. }
     FSyntaxAttributeColor: TColor;
     FSyntaxCommentColor: TColor;
     FBodyFontName: string;
@@ -266,8 +270,8 @@ type
     FSyntaxNameColor: TColor;
     FSyntaxNumberColor: TColor;
     FSyntaxStringColor: TColor;
-    { 화면 배율(%). 100 이 기본이고 웹뷰의 ZoomFactor 로 넘어간다. }
-    { 지금 화면에 보이는 자리 — 페이지가 viewPlace 로 알려 준다. 소스 화면으로 돌아갈 때 쓴다. }
+    { Screen scale (%). 100 is the default; it goes to the web view's ZoomFactor. }
+    { Place visible on screen now: the page reports it with viewPlace. Used when returning to the source view. }
     FActiveHeadingText: string;
     FActiveHeadingLevel: Integer;
     FActiveHeadingOrdinal: Integer;
@@ -291,44 +295,41 @@ type
     FOnOutlineClosed: TNotifyEvent;
     FOnReady: TNotifyEvent;
 
-    /// <summary>내부 <see cref="TWebView.OnAcceleratorKey"/> 를 그대로 재공개한다 —
-    ///   <c>ASender</c> 만 내부 웹뷰가 아니라 <c>Self</c> 로 바꿔 준다(앱은 안쪽에 웹뷰가
-    ///   있다는 사실을 몰라야 한다).</summary>
+    /// <summary>Re-exposes the inner <see cref="TWebView.OnAcceleratorKey"/> as is, changing only <c>ASender</c> from
+    ///   the inner web view to <c>Self</c> (the app must not need to know that there is a web view inside).</summary>
     procedure HandleAcceleratorKey(ASender: TObject; AKey: Word; AShift: TShiftState;
       var AForwardToHost: Boolean);
-    /// <summary>탐색 실패를 로그로 남기고, 번들 밖 URL 로 끝났으면 되돌린다(설계 §11).</summary>
+    /// <summary>Logs a navigation failure, and reverts if it ended on a URL outside the bundle (design §11).</summary>
     procedure HandleNavigationCompleted(ASender: TObject; ASuccess: Boolean; AStatusCode: Integer);
-    /// <summary>소스 URL 을 <see cref="FLastSourceUri"/> 에 기억하고, 번들 밖이면 되돌린다.</summary>
-    /// <remarks>주의: <see cref="FReady"/> 는 여기서 건드리지 않는다 — 같은 URL 재탐색(새로고침)이나
-    ///   fragment 이동에서는 이 이벤트가 아예 오지 않거나(새로고침, WebView2 규정) JS 상태가
-    ///   그대로 살아 있는 채로 온다(fragment 이동). 그런데도 여기서 <c>FReady := False</c> 를
-    ///   세우면 fragment 이동에서 다시는 True 로 못 돌아와 편집기가 영구히 무응답이 된다
-    ///   (실측하지 않은 회귀였다 — 재리뷰가 잡았다). 재탐색 처리는 <c>HandleWebMessage</c>
-    ///   의 <c>ready</c> 분기가 전담한다.</remarks>
+    /// <summary>Remembers the source URL in <see cref="FLastSourceUri"/> and reverts if it is outside the
+/// bundle.</summary>
+    /// <remarks>Warning: <see cref="FReady"/> is not touched here: on renavigation to the same URL (reload) or a
+    ///   fragment move, this event either does not come at all (reload, per WebView2 rules) or comes with the JS
+    ///   state still alive (fragment move). Setting <c>FReady := False</c> here anyway would, on a fragment move,
+    ///   never get back to True, leaving the editor permanently unresponsive. Renavigation is handled entirely by
+    ///   the <c>ready</c> branch of <c>HandleWebMessage</c>.</remarks>
     procedure HandleSourceChanged(ASender: TObject; const AUri: string);
-    /// <summary>페이지가 <c>ready</c>·<c>changed</c>·<c>clipboardText</c>·<c>editState</c>
-    ///   로 보낸 메시지를 받는다.</summary>
+    /// <summary>Receives the messages the page sends as <c>ready</c>, <c>changed</c>, <c>clipboardText</c> and
+    ///   <c>editState</c>.</summary>
     /// <remarks>
-    ///   주의: <c>ready</c> 는 조건 없이 <see cref="Markdown"/> 을 다시 밀어 넣는다 —
-    ///   왜 새로 떴는지(최초 로드·§11 되돌리기·BundleDir 교체·사용자의 새로고침) 가리지
-    ///   않는 것이 핵심이다. 진입로별로 "이번엔 밀어야 하나"를 따로 판단하던 이전 설계가
-    ///   진입로 하나(같은 URL 새로고침)를 빠뜨려 원래 결함을 재현했었다.
-    ///   <para>주의: <c>changed</c> 는 <c>docToken</c> 이 <c>FDocToken</c> 과 <b>다르면</b>
-    ///   버린다 — <see cref="FlushPendingChanges"/> 가 여는 동기 대기 창(메시지 펌프가
-    ///   도는 동안) 안에서 호스트가 재진입해 다른 문서로 전환했을 때, 뒤늦게 도착하는
-    ///   「이미 떠난 문서」의 <c>changed</c> 가 방금 불러온 새 문서의 <see cref="Markdown"/>
-    ///   을 덮어쓰는 것을 막는다. 버려지는 내용은 사후 진단을 위해 두 토큰 값·길이와
-    ///   함께 로그로 남긴다(그 이상 구할 방법은 없다 — <see cref="FlushPendingChanges"/>
-    ///   XML doc 참조).</para>
-    ///   <para>주의: <c>docToken</c> 필드 자체가 <b>없으면</b>(이 표식을 모르는 낡은 번들)
-    ///   불일치로 보지 않고 <b>받아들인다</b> — 그러지 않으면 낡은 <c>BundleDir</c> 를
-    ///   가리키는 것만으로 모든 타이핑이 조용히 사라지는 블랙홀이 된다. 대신 매번
-    ///   경고 로그를 남긴다.</para>
+    ///   Warning: <c>ready</c> pushes <see cref="Markdown"/> in again unconditionally. The point is not to
+    ///   distinguish why the page came up anew (first load, §11 revert, BundleDir replacement, user reload). Judging
+    ///   separately per entry path whether to push this time could miss a path (reload of the same URL).
+    ///   <para>Warning: <c>changed</c> is discarded if its <c>docToken</c> <c>differs</c> from <c>FDocToken</c>. This
+    ///   keeps a late <c>changed</c> of an already abandoned document from overwriting the <see cref="Markdown"/> of
+    ///   the newly loaded one, when the host reentered and switched documents inside the synchronous wait opened by
+    ///   <see cref="FlushPendingChanges"/> (while the message pump runs). The discarded content is logged with both
+    ///   token values and the length for later diagnosis (there is no way to rescue more; see the
+    ///   <see cref="FlushPendingChanges"/> XML doc).</para>
+    ///   <para>Warning: if the <c>docToken</c> field itself <c>is absent</c> (an old bundle that does not know this
+    ///   mark), it is not treated as a mismatch but <c>accepted</c>: otherwise merely pointing to an old
+    ///   <c>BundleDir</c> would make a black hole where all typing silently disappears. A warning is logged each
+    ///   time instead.</para>
     /// </remarks>
     procedure HandleWebMessage(ASender: TObject; const AJson: string);
-    /// <summary>구문 색이 <b>하나라도</b> 지정돼 있는가 — 하나도 없으면 페이지에 보내지 않는다.</summary>
+    /// <summary>Whether <c>at least one</c> syntax color is set: if none is, nothing is sent to the page.</summary>
     function  HasSyntaxColors: Boolean;
-    /// <summary>구문 색 하나를 바꾸고, 준비돼 있으면 페이지에 다시 밀어 넣는다.</summary>
+    /// <summary>Changes one syntax color and, if ready, pushes it to the page again.</summary>
     procedure SetSyntaxColor(var AField: TColor; AValue: TColor);
     procedure SetSyntaxAttributeColor(AValue: TColor);
     procedure SetSyntaxCommentColor(AValue: TColor);
@@ -339,51 +340,55 @@ type
     procedure SetSyntaxNumberColor(AValue: TColor);
     procedure SetSyntaxStringColor(AValue: TColor);
     procedure SetZoomPercent(AValue: Integer);
-    /// <summary>URL 이 <c>mdedit.local</c> 번들 안인지(빈 문자열·about:blank 는 초기 상태로 허용).</summary>
+    /// <summary>Whether the URL is inside the <c>mdedit.local</c> bundle (an empty string and about:blank are allowed as
+/// the initial state).</summary>
     function  IsAllowedUri(const AUri: string): Boolean;
-    /// <summary>페이지에서 온 메시지가 <b>지금 실린 문서</b> 것인지 <c>docToken</c> 으로 가른다.</summary>
-    /// <param name="AHasToken">메시지에 <c>docToken</c> 필드가 있었는지.</param>
-    /// <param name="AToken">그 값(없었으면 무시된다).</param>
-    /// <param name="AWhat">로그에 남길 메시지 설명(예: <c>changed(본문 길이=12)</c>).</param>
-    /// <remarks>주의: 필드 자체가 <b>없으면</b> 낡은 번들로 보고 <b>받아들인다</b> —
-    ///   <see cref="HandleWebMessage"/> 의 설명 참조. <c>TJsonObject</c> 를 인자로 받지 않고
-    ///   값으로 푸는 것은 <c>System.Json</c> 을 <c>interface</c> 의 <c>uses</c> 로 끌어올리지
-    ///   않기 위해서다.</remarks>
+    /// <summary>Determines by <c>docToken</c> whether a message from the page belongs to the <c>document loaded
+/// now</c>.</summary>
+    /// <param name="AHasToken">Whether the message had a <c>docToken</c> field.</param>
+    /// <param name="AToken">Its value (ignored if absent).</param>
+    /// <param name="AWhat">Message description for the log (e.g. <c>changed(body length=12)</c>).</param>
+    /// <remarks>Warning: if the field itself <c>is absent</c>, it is taken as an old bundle and <c>accepted</c>: see
+    ///   the description of <see cref="HandleWebMessage"/>. It takes plain values rather than a <c>TJsonObject</c>
+    ///   so that <c>System.Json</c> does not have to be raised into the <c>interface</c> <c>uses</c>.</remarks>
     function  IsCurrentDoc(AHasToken: Boolean; AToken: Integer; const AWhat: string): Boolean;
-    /// <summary>BundleDir 우선, 없으면 리소스 zip 을 서빙하고 같은 URL 로 탐색한다(설계 §7).</summary>
+    /// <summary>Serves BundleDir first, otherwise the resource zip, and navigates to the same URL (design §7).</summary>
     procedure LoadBundle;
-    /// <summary><c>editCommand</c> 하나를 페이지로 보낸다(<c>undo</c>·<c>redo</c>·<c>selectAll</c>).</summary>
+    /// <summary>Sends one <c>editCommand</c> to the page (<c>undo</c>, <c>redo</c>, <c>selectAll</c>).</summary>
     procedure PostEditCommand(const ACommand: string);
-    /// <summary><c>find</c> 하나를 페이지로 보낸다 — 찾은 말·대소문자 구분을 함께 기억한다.</summary>
+    /// <summary>Sends one <c>find</c> to the page, remembering the searched text and case sensitivity.</summary>
     function  PostFind(const AText: string; ABackward, AMatchCase: Boolean): Boolean;
-    /// <summary><c>replace</c> 하나를 페이지로 보낸다. <see cref="ReplaceCurrent"/>·
-    ///   <see cref="ReplaceAll"/> 의 공통 구현.</summary>
+    /// <summary>Sends one <c>replace</c> to the page. Common implementation of <see cref="ReplaceCurrent"/> and
+    ///   <see cref="ReplaceAll"/>.</summary>
     function  PostReplace(const AText, AReplaceWith: string; AAll, AMatchCase: Boolean): Boolean;
-    /// <summary><c>setAssetsBase</c> 하나를 페이지로 보낸다(본문은 다시 보내지 않는다).</summary>
+    /// <summary>Sends one <c>setAssetsBase</c> to the page (the text is not sent again).</summary>
     procedure PushAssetsBase;
-    /// <summary><c>setMarkdown</c> 을 페이지로 보낸다. 현재 <see cref="FReadOnly"/> 와 새
-    ///   <see cref="FDocToken"/> 을 함께 싣는다.</summary>
+    /// <summary>Sends <c>setMarkdown</c> to the page, carrying the current <see cref="FReadOnly"/> and a new
+    ///   <see cref="FDocToken"/>.</summary>
     procedure PushMarkdown(const AValue: string);
-    /// <summary>현재 <see cref="FReadOnly"/> 를 <c>setReadOnly</c> 하나로 보낸다(문서는 다시 보내지 않는다).</summary>
+    /// <summary>Sends the current <see cref="FReadOnly"/> as one <c>setReadOnly</c> (the document is not sent
+/// again).</summary>
     procedure PushReadOnly;
-    /// <summary>글꼴·구문 색을 <c>setTheme</c> 로 보낸다(바탕·글자 색은 웹뷰가 --sc-* 로 심는다). 준비 전이면 아무 일도 하지 않는다.</summary>
+    /// <summary>Sends the font and syntax colors with <c>setTheme</c> (background and text colors are injected by the web
+/// view as --sc-*). Does nothing before ready.</summary>
     procedure PushTheme;
-    /// <summary><see cref="LoadBundle"/> 을 한 틱 미뤄 다시 부른다(네이티브 콜백 재진입 회피).</summary>
+    /// <summary>Calls <see cref="LoadBundle"/> again one tick later (avoids reentrancy from a native callback).</summary>
     procedure RedirectToBundle;
-    /// <summary>선택 영역의 마크다운을 <b>동기 왕복</b>으로 받아 Windows 클립보드에 넣는다.
-    ///   <see cref="CopyToClipboard"/>·<see cref="CutToClipboard"/> 의 공통 구현.</summary>
-    /// <param name="ACut">True 면 페이지가 보낸 뒤 그 선택을 지운다(잘라내기).</param>
+    /// <summary>Gets the markdown of the selection with a <c>synchronous round trip</c> and puts it on the Windows
+    ///   clipboard. Common implementation of <see cref="CopyToClipboard"/> and <see cref="CutToClipboard"/>.</summary>
+    /// <param name="ACut">If True, the page deletes the selection after sending it (cut).</param>
     function  RequestClipboardText(ACut: Boolean): Boolean;
     procedure SetBundleDir(const AValue: string);
-    /// <summary>문서가 놓인 폴더를 가상 호스트에 매핑하고 기억한다(빈 값이면 매핑하지 않는다).</summary>
-    /// <summary>지금 유효한 자산 기준 URL — <see cref="DocumentBaseUrl"/> 이 있으면 그것,
-    ///   없고 폴더가 있으면 가상 호스트, 둘 다 없으면 빈 문자열.</summary>
+    /// <summary>Maps the folder of the document to a virtual host and remembers it (an empty value maps
+/// nothing).</summary>
+    /// <summary>The asset base URL in effect now: <see cref="DocumentBaseUrl"/> if present, otherwise the virtual
+    ///   host if there is a folder, otherwise an empty string.</summary>
     function  EffectiveAssetsBase: string;
     procedure SetDocumentBaseUrl(const AValue: string);
     procedure SetDocumentFolder(const AValue: string);
     procedure SetMarkdown(const AValue: string);
     procedure SetModified(AValue: Boolean);
-    /// <summary>지금 목차 설정을 페이지에 보낸다(준비 전이면 아무 일도 하지 않는다).</summary>
+    /// <summary>Sends the current table of contents settings to the page (does nothing before ready).</summary>
     procedure PostOutlineVisible;
     procedure SetOutlineVisible(AValue: Boolean);
     procedure SetReadOnly(AValue: Boolean);
@@ -394,935 +399,928 @@ type
     function  GetOnExternalFileDrop: TWebViewFilesEvent;
     procedure SetOnExternalFileDrop(AValue: TWebViewFilesEvent);
   protected
-    /// <summary>런타임 설치 여부를 한 번 점검하고, 있으면 번들을 띄운다.</summary>
+    /// <summary>Checks once whether the runtime is installed and, if so, brings up the bundle.</summary>
     /// <remarks>
-    ///   주의: 설치 확인은 <b>여기(핸들 생성 시점)에서 딱 한 번</b> 한다 — 디자인타임에는
-    ///   하지 않는다(<c>TWebView</c> 자신도 같은 이유로 <c>CreateWnd</c> 에서 가드한다).
+    ///   Warning: the installation check is done <c>exactly once here (at handle creation)</c>, never at design time
+    ///   (<c>TWebView</c> itself also guards in <c>CreateWnd</c> for the same reason).
     /// </remarks>
     procedure CreateWnd; override;
-    /// <summary><see cref="OnAcceleratorKey"/> 이벤트 디스패처.</summary>
+    /// <summary>Dispatcher of the <see cref="OnAcceleratorKey"/> event.</summary>
     procedure DoAcceleratorKey(AKey: Word; AShift: TShiftState; var AForwardToHost: Boolean); virtual;
-    /// <summary><see cref="OnChange"/> 이벤트 디스패처.</summary>
+    /// <summary>Dispatcher of the <see cref="OnChange"/> event.</summary>
     procedure DoChange; virtual;
-    /// <summary><see cref="OnDropFiles"/> 이벤트 디스패처.</summary>
+    /// <summary>Dispatcher of the <see cref="OnDropFiles"/> event.</summary>
     procedure DoDropFiles(const AItems: TArray<TMarkdownDropItem>); virtual;
-    /// <summary>포커스를 받으면 곧바로 안쪽 웹뷰로 넘긴다.</summary>
+    /// <summary>On receiving focus, passes it straight to the inner web view.</summary>
     /// <remarks>
-    ///   주의: <b>이것이 없으면 <c>SetFocus</c> 를 불러도 글자를 칠 수 없다.</b> 이 컨트롤은
-    ///   웹뷰를 자식으로 안고 있는 껍데기라, 포커스가 껍데기에 머무르면 키 입력이 페이지에
-    ///   닿지 않는다 — 증상은 「앱을 띄우고 바로 타이핑하면 아무것도 안 써진다」이고,
-    ///   빌드로도 리뷰로도 드러나지 않는다(첫 키가 메뉴바로 간다).
-    ///   <para><see cref="TWebView.DoEnter"/> 가 그다음을 맡아 페이지 안쪽 요소까지
-    ///   넣어 준다. 아직 <c>ready</c> 전이면 그쪽이 조용히 물러나므로, 호스트는 보통
-    ///   <see cref="OnReady"/> 에서 <c>SetFocus</c> 를 부른다.</para>
+    ///   Warning: <c>without this you cannot type even after calling <c>SetFocus</c>.</c> This control is a shell
+    ///   holding the web view as a child, so if focus stays on the shell, key input does not reach the page. The
+    ///   symptom is that typing right after starting the app writes nothing, and neither a build nor a review reveals
+    ///   it (the first key goes to the menu bar).
+    ///   <para><see cref="TWebView.DoEnter"/> takes over from there and passes focus to the element inside the page.
+    ///   Before <c>ready</c> it quietly backs off, so the host usually calls <c>SetFocus</c> in
+    ///   <see cref="OnReady"/>.</para>
     /// </remarks>
     procedure DoEnter; override;
-    /// <summary><see cref="OnContextMenu"/> 이벤트 디스패처.</summary>
+    /// <summary>Dispatcher of the <see cref="OnContextMenu"/> event.</summary>
     procedure DoContextMenu; virtual;
-    /// <summary><see cref="OnExportHtml"/> 이벤트 디스패처.</summary>
+    /// <summary>Dispatcher of the <see cref="OnExportHtml"/> event.</summary>
     procedure DoExportHtml(AFormat: TMarkdownExportFormat; const AHtml: string;
       AImageCount: Integer); virtual;
-    /// <summary><see cref="OnCopyText"/> 이벤트 디스패처.</summary>
+    /// <summary>Dispatcher of the <see cref="OnCopyText"/> event.</summary>
     procedure DoCopyText(const AText: string); virtual;
-    /// <summary><see cref="OnCopyImage"/> 이벤트 디스패처.</summary>
+    /// <summary>Dispatcher of the <see cref="OnCopyImage"/> event.</summary>
     procedure DoCopyImage(const APng: TBytes); virtual;
-    /// <summary><see cref="OnDocumentLoaded"/> 이벤트 디스패처.</summary>
+    /// <summary>Dispatcher of the <see cref="OnDocumentLoaded"/> event.</summary>
     procedure DoDocumentLoaded; virtual;
-    /// <summary><see cref="OnRequestPaste"/> 이벤트 디스패처.</summary>
+    /// <summary>Dispatcher of the <see cref="OnRequestPaste"/> event.</summary>
     procedure DoRequestPaste; virtual;
-    /// <summary><see cref="OnFindResult"/> 이벤트 디스패처.</summary>
+    /// <summary>Dispatcher of the <see cref="OnFindResult"/> event.</summary>
     procedure DoFindResult(AMatchCount, ACurrentIndex: Integer); virtual;
-    /// <summary><see cref="OnImagePasteRequest"/> 이벤트 디스패처.</summary>
+    /// <summary>Dispatcher of the <see cref="OnImagePasteRequest"/> event.</summary>
     procedure DoImagePasteRequest; virtual;
-    /// <summary><see cref="OnNotice"/> 이벤트 디스패처.</summary>
+    /// <summary>Dispatcher of the <see cref="OnNotice"/> event.</summary>
     procedure DoNotice(const AText: string); virtual;
-    /// <summary><see cref="OnOpenLink"/> 이벤트 디스패처 — 아무도 처리하지 않으면
-    ///   시스템 기본 브라우저로 연다.</summary>
+    /// <summary>Dispatcher of the <see cref="OnOpenLink"/> event: if nobody handles it, opens in the system default
+    ///   browser.</summary>
     procedure DoOpenLink(const AUrl: string); virtual;
-    /// <summary><see cref="OnOutlineClosed"/> 이벤트 디스패처.</summary>
+    /// <summary>Dispatcher of the <see cref="OnOutlineClosed"/> event.</summary>
     procedure DoOutlineClosed; virtual;
-    /// <summary><see cref="OnReady"/> 이벤트 디스패처.</summary>
+    /// <summary>Dispatcher of the <see cref="OnReady"/> event.</summary>
     procedure DoReady; virtual;
-    /// <summary>런타임 미설치 안내를 D2D 로 그린다. 편집기가 정상이면 자식 웹뷰가
-    ///   전체를 덮으므로 여기서 그릴 것이 없다.</summary>
+    /// <summary>Draws the runtime-not-installed notice with D2D. When the editor is fine the child web view covers
+    ///   everything, so there is nothing to draw here.</summary>
     procedure Paint; override;
   public
-    /// <summary>내부 <see cref="TWebView"/> 를 만들어 자식으로 붙이고 콜백을 건다.</summary>
+    /// <summary>Creates the inner <see cref="TWebView"/>, attaches it as a child and sets the callbacks.</summary>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>내부 웹뷰로 가는 콜백을 먼저 끊은 뒤 해제한다.</summary>
+    /// <summary>Cuts the callbacks into the inner web view first, then frees it.</summary>
     destructor Destroy; override;
 
-    /// <summary>미리보기를 <b>호스트가 알려 준 자리</b>로 옮깁니다.</summary>
-    /// <param name="AHeadingText">캐럿 바로 위 제목의 글자. 비면 <paramref name="ARatio"/> 만 쓴다.</param>
-    /// <param name="AHeadingLevel">그 제목의 단계(1~6).</param>
-    /// <param name="AHeadingOrdinal">같은 (단계, 글자)의 제목이 여럿일 때 몇 번째인가(0부터).</param>
-    /// <param name="ARatio">문서에서의 대략 위치(0~1) — 제목을 못 찾았을 때 쓴다.</param>
+    /// <summary>Moves the preview to <c>the place the host reports</c>.</summary>
+    /// <param name="AHeadingText">Text of the heading just above the caret. If empty, only <paramref name="ARatio"/>
+    /// is used.</param>
+    /// <param name="AHeadingLevel">Level of that heading (1~6).</param>
+    /// <param name="AHeadingOrdinal">Which one it is when several headings share (level, text), from 0.</param>
+    /// <param name="ARatio">Approximate position in the document (0~1), used when the heading is not found.</param>
     /// <remarks>
-    ///   주의: <b>줄 번호를 넘기지 않는다</b> — 줄을 문서 안 위치로 바꾸려면 호스트와 페이지가
-    ///   <b>블록 나누는 규칙이 같다</b>고 가정해야 하고, 그 가정은 한쪽 규칙이 달라지는 날
-    ///   <b>아무 오류도 없이 엉뚱한 자리로</b> 뛴다. 제목은 <b>글자로</b> 맞추므로 그런 가정을
-    ///   하지 않는다 — 못 찾으면 못 찾은 것을 알고 비례 위치로 떨어진다.
-    ///   <para>주의: <b>문서가 실린 뒤에 부른다</b>(<see cref="OnDocumentLoaded"/>) — 준비 전에
-    ///   부르면 <b>조용히 버려진다</b>. 대기열을 두지 않는 것은 뒤늦게 실행되는 이동이
-    ///   「언제 적 위치인지」 알 수 없기 때문이다.</para>
-    ///   <para>주의: 포커스는 가져오지 않는다 — 자리만 옮긴다.</para>
+    ///   Warning: <c>no line number is passed</c>: to turn a line into a position in the document, you would have to
+    ///   assume that the host and page <c>split blocks by the same rules</c>, and on the day one side's rules change
+    ///   that assumption jumps <c>to the wrong place without any error</c>. Headings are matched <c>by text</c>, so
+    ///   no such assumption is made: when not found, it knows that and falls back to the proportional position.
+    ///   <para>Warning: <c>call it after the document is loaded</c> (<see cref="OnDocumentLoaded"/>). Called before
+    ///   ready it is <c>silently discarded</c>. There is no queue because a move executed late cannot tell how old
+    ///   its position is.</para>
+    ///   <para>Warning: does not take focus; only moves the place.</para>
     /// </remarks>
     procedure ScrollToPlace(const AHeadingText: string;
       AHeadingLevel, AHeadingOrdinal: Integer; ARatio: Double);
-    /// <summary>지정한 서식(굵게·기울임·제목·목록·링크·코드·인용)을 현재 커서/선택 영역에
-    ///   적용합니다.</summary>
-    /// <param name="AFormat">적용할 서식.</param>
-    /// <remarks>준비 전이거나 <see cref="ReadOnly"/> 중이면 아무 일도 하지 않습니다 — 페이지도
-    ///   같은 조건을 한 번 더 확인합니다(레이스에 대비한 이중 방어).</remarks>
+    /// <summary>Applies the given format (bold, italic, heading, list, link, code, quote) to the current cursor or
+    ///   selection.</summary>
+    /// <param name="AFormat">Format to apply.</param>
+    /// <remarks>Does nothing before ready or while <see cref="ReadOnly"/>. The page checks the same condition once
+    ///   more (double defense against races).</remarks>
     procedure ApplyFormat(AFormat: TMarkdownFormat);
-    /// <summary>선택한 부분을 <b>마크다운 원문</b>으로 Windows 클립보드에 넣습니다.</summary>
-    /// <returns>실제로 클립보드에 넣었으면 True. 선택이 비었거나, 준비 전이거나, 동기 왕복이
-    ///   실패했거나(낡은 번들 등), 이미 다른 동기 왕복이 진행 중이면 False.</returns>
+    /// <summary>Puts the selection on the Windows clipboard as <c>markdown source</c>.</summary>
+    /// <returns>True if actually put on the clipboard. False if the selection is empty, it is not ready, the
+    /// synchronous round trip failed (old bundle etc.), or another synchronous round trip is already in
+    /// progress.</returns>
     /// <remarks>
-    ///   주의: <b>클립보드를 다루는 것은 호스트(이 컴포넌트)다 — 페이지가 아니다.</b> 페이지는
-    ///   선택 영역을 마크다운으로 직렬화해 돌려줄 뿐이고, Windows 클립보드에 넣는 것은 여기서
-    ///   한다. <b>브라우저 클립보드 권한 문제를 이 경로에서 찾지 말 것</b> — 애초에 그 API 를
-    ///   쓰지 않는다. 그렇게 만든 이유: <c>document.execCommand('paste')</c> 는 Chromium 이
-    ///   웹 콘텐츠에 아예 막았고, <c>navigator.clipboard</c> 계열은 <b>문서가 포커스를 가져야</b>
-    ///   동작하는데(아니면 <c>NotAllowedError: Document is not focused</c>) 이 메서드가 불리는
-    ///   자리는 <b>앱의 메뉴</b>라 그 순간 포커스는 페이지에 없다.
-    ///   <para>주의: <b>클립보드에 들어가는 것은 마크다운 원문이다</b>(<c>**굵게**</c> 처럼
-    ///   기호가 그대로 보이는 텍스트) — 서식 있는 텍스트나 HTML 이 아니다. 이 컴포넌트가
-    ///   편집하는 것이 마크다운이고, 다른 앱으로 옮길 때 쓸모 있는 형태도 그것이다.</para>
-    ///   <para>주의: <b>편집기 <u>안에서</u> 서식째 옮길 때는 <c>Ctrl+C</c>/<c>Ctrl+V</c> 를
-    ///   쓴다.</b> 그 키는 페이지(브라우저)가 직접 처리하므로 이 왕복을 타지 않고 ProseMirror
-    ///   의 서식 있는 클립보드 데이터를 그대로 주고받는다. 이 메서드로 복사한 것을
-    ///   <see cref="PasteFromClipboard"/> 로 다시 넣으면 <b>마크다운 기호가 글자 그대로</b>
-    ///   들어간다(그쪽 설명 참조).</para>
-    ///   <para>주의: <b>동기 왕복이다</b> — <see cref="FlushPendingChanges"/> 와 같은
-    ///   <c>ExecuteScriptSync</c> 경로를 쓰므로 <b>대기 중 메시지 펌프가 돈다</b>. 그 함정
-    ///   (대기 중 폼이 해제될 수 있는 자리에서는 부르지 말 것)이 여기에도 그대로 적용된다 —
-    ///   <see cref="FlushPendingChanges"/> 의 「그래도 남는 위험」 참조.</para>
-    ///   <para><see cref="ReadOnly"/> 중에도 동작합니다 — 복사는 문서를 바꾸지 않습니다.</para>
+    ///   Warning: <c>the host (this component) handles the clipboard, not the page.</c> The page only serializes the
+    ///   selection to markdown and returns it; putting it on the Windows clipboard happens here. <c>Do not look for
+    ///   browser clipboard permission problems on this path</c>: that API is not used at all. The reason:
+    ///   Chromium blocks <c>document.execCommand('paste')</c> for web content altogether, and the
+    ///   <c>navigator.clipboard</c> family works only <c>when the document has focus</c> (otherwise
+    ///   <c>NotAllowedError: Document is not focused</c>), while this method is called from an <c>app menu</c>, so
+    ///   focus is not on the page at that moment.
+    ///   <para>Warning: <c>what goes on the clipboard is markdown source</c> (text with the symbols visible, like
+    ///   <c>**bold**</c>), not rich text or HTML. What this component edits is markdown, and that is also the useful
+    ///   form when moving it to another app.</para>
+    ///   <para>Warning: <c>to move content with formatting <u>inside</u> the editor, use <c>Ctrl+C</c>/<c>Ctrl+V</c>.
+    ///   </c> The page (browser) handles those keys directly, so they do not take this round trip and exchange
+    ///   ProseMirror's rich clipboard data as is. If what was copied with this method is put back with
+    ///   <see cref="PasteFromClipboard"/>, <c>the markdown symbols go in as literal text</c> (see its
+    ///   description).</para>
+    ///   <para>Warning: <c>it is a synchronous round trip</c>: it uses the same <c>ExecuteScriptSync</c> path as
+    ///   <see cref="FlushPendingChanges"/>, so <c>the message pump runs while waiting</c>. That trap (do not call it
+    ///   where the form can be freed while waiting) applies here too: see the remaining risk described at
+    ///   <see cref="FlushPendingChanges"/>.</para>
+    ///   <para>Works during <see cref="ReadOnly"/> too: copying does not change the document.</para>
     /// </remarks>
     function  CopyToClipboard: Boolean;
-    /// <summary>선택한 부분을 <b>마크다운 원문</b>으로 클립보드에 넣고 문서에서 지웁니다.</summary>
-    /// <returns>실제로 클립보드에 넣었으면 True(그때만 지워집니다). <see cref="ReadOnly"/>
-    ///   중이면 아무 일도 하지 않고 False.</returns>
+    /// <summary>Puts the selection on the clipboard as <c>markdown source</c> and deletes it from the
+/// document.</summary>
+    /// <returns>True if actually put on the clipboard (only then is it deleted). During <see cref="ReadOnly"/> it
+    ///   does nothing and returns False.</returns>
     /// <remarks>
-    ///   클립보드에 들어가는 것·누가 클립보드를 다루는지는 <see cref="CopyToClipboard"/> 와
-    ///   같습니다.
-    ///   <para>주의: <b>지우는 것은 페이지 쪽 편집이라 <see cref="Modified"/> 는 곧바로 서지 않는다</b>
-    ///   — 보통의 편집과 똑같이 ~200ms 디바운스된 <c>changed</c> 가 뒤따라 오면서 반영된다
-    ///   (<see cref="OnChange"/> 도 그때 발생). 이 메서드가 돌아온 직후에 문서를 저장하면 그
-    ///   삭제가 빠질 수 있다 — 그런 자리에서는 <see cref="FlushPendingChanges"/> 를 먼저 부를 것.</para>
-    ///   <para>주의: 페이지는 <b>보내고 나서</b> 지운다 — 직렬화·전송이 실패하면 선택은 그대로
-    ///   남는다. 그 반대 순서였다면 "클립보드에도 없고 문서에도 없는" 상태가 생긴다.
-    ///   다만 <b>지운 뒤에 클립보드 쓰기가 실패</b>하거나(다른 앱이 클립보드를 잠근 경우),
-    ///   <c>ExecuteScriptSync</c> 의 잔여 경합(<see cref="FlushPendingChanges"/> 참조)으로
-    ///   응답이 이 호출보다 늦게 도착하면 <b>지워졌는데 False 가 나올 수</b> 있다 — 그때도
-    ///   사용자는 실행취소(<see cref="Undo"/>·<c>Ctrl+Z</c>)로 되돌릴 수 있다.</para>
+    ///   What goes on the clipboard and who handles the clipboard are the same as in
+    ///   <see cref="CopyToClipboard"/>.
+    ///   <para>Warning: <c>the deletion is a page-side edit, so <see cref="Modified"/> is not set right away</c>:
+    ///   as with an ordinary edit, it is reflected when the <c>changed</c> debounced by ~200ms follows
+    ///   (<see cref="OnChange"/> fires then too). Saving the document right after this method returns may miss the
+    ///   deletion: in such places call <see cref="FlushPendingChanges"/> first.</para>
+    ///   <para>Warning: the page deletes <c>after sending</c>: if serialization or transfer fails, the selection
+    ///   stays. The reverse order would create a state where it is neither on the clipboard nor in the document.
+    ///   However, if <c>writing the clipboard fails after deletion</c> (another app locked the clipboard), or the
+    ///   response arrives after this call because of the residual race of <c>ExecuteScriptSync</c> (see
+    ///   <see cref="FlushPendingChanges"/>), <c>it can be deleted and still return False</c>; even then the user can
+    ///   get it back with undo (<see cref="Undo"/>, <c>Ctrl+Z</c>).</para>
     /// </remarks>
     function  CutToClipboard: Boolean;
-    /// <summary>본문에서 글자를 찾아 <b>강조</b>하고 그 자리로 선택 영역을 옮깁니다.</summary>
-    /// <param name="AText">찾을 글자. 빈 문자열이면 <see cref="FindClear"/> 와 같습니다.</param>
-    /// <param name="ABackward">True 면 뒤쪽(위)으로 찾습니다.</param>
-    /// <param name="AMatchCase">True 면 대소문자를 구분합니다.</param>
-    /// <returns>페이지로 보냈으면 True. <see cref="Ready"/> 전이거나 웹뷰가 없으면 False.</returns>
+    /// <summary>Finds text in the body, <c>highlights</c> it and moves the selection there.</summary>
+    /// <param name="AText">Text to find. An empty string is the same as <see cref="FindClear"/>.</param>
+    /// <param name="ABackward">If True, searches backward (upward).</param>
+    /// <param name="AMatchCase">If True, case sensitive.</param>
+    /// <returns>True if sent to the page. False before <see cref="Ready"/> or without a web view.</returns>
     /// <remarks>
-    ///   주의: <b>「찾았는가」를 돌려주지 않습니다 — 이것은 비동기입니다.</b> True 는 「요청을
-    ///   보냈다」까지이고, 몇 개를 찾았는지는 페이지가 <see cref="OnFindResult"/> 로 알려
-    ///   옵니다(그때 <see cref="FindMatchCount"/>·<see cref="FindCurrentIndex"/> 도
-    ///   갱신됩니다). 이 반환값으로 「없습니다」를 알리면 <b>언제나 틀립니다</b>.
-    ///   <para>주의: <b>같은 <paramref name="AText"/> 로 다시 부르면 「다음/이전」이 됩니다</b> —
-    ///   그것이 <see cref="FindNext"/>·<see cref="FindPrev"/> 의 구현입니다. 글자나
-    ///   <paramref name="AMatchCase"/> 가 <b>달라지면</b> 새 검색으로 보고 그 순간의 커서
-    ///   자리를 기준 삼아 그 뒤 첫 일치를 고릅니다 — 그래서 찾을 내용을 한 글자씩 치는
-    ///   동안 커서가 문서 안을 제멋대로 튀지 않습니다.</para>
-    ///   <para>주의: <b>문서를 전혀 바꾸지 않습니다</b> — 강조는 ProseMirror decoration 이라
-    ///   본문에도 실행취소 이력에도 남지 않고, 따라서 <see cref="Modified"/> 가 서지
-    ///   않습니다. 「찾기만 했는데 수정됨이 되는」 일은 구조적으로 없습니다. 다만
-    ///   <b>선택 영역(커서)은 옮깁니다</b> — 찾은 자리를 보여 주고, 이어서
-    ///   <see cref="ReplaceCurrent"/> 가 무엇을 바꿀지 눈에 보이게 하기 위해서입니다.</para>
-    ///   <para>주의: <see cref="ReadOnly"/> 중에도 동작합니다 — 문서를 바꾸지 않기 때문입니다.</para>
-    ///   <para>주의: <b>표(<c>rawTable</c>)와 그림(<c>rawImage</c>) 안의 글자는 찾히지 않습니다</b> —
-    ///   그 둘은 원문을 속성에 통째로 들고 있는 원자 노드라 본문 텍스트가 아닙니다.</para>
+    ///   Warning: <c>it does not return whether it was found: this is asynchronous.</c> True means only that the
+    ///   request was sent; the page reports how many were found with <see cref="OnFindResult"/> (and
+    ///   <see cref="FindMatchCount"/> and <see cref="FindCurrentIndex"/> are updated then). Announcing "not found"
+    ///   from this return value is <c>always wrong</c>.
+    ///   <para>Warning: <c>calling again with the same <paramref name="AText"/> means next/previous</c>: that is how
+    ///   <see cref="FindNext"/> and <see cref="FindPrev"/> are implemented. If the text or
+    ///   <paramref name="AMatchCase"/> <c>differs</c>, it is a new search that takes the cursor position at that
+    ///   moment as the reference and picks the first match after it, so the cursor does not jump around the document
+    ///   while the search text is typed one character at a time.</para>
+    ///   <para>Warning: <c>it does not change the document at all</c>: the highlight is a ProseMirror decoration,
+    ///   left neither in the text nor in the undo history, so <see cref="Modified"/> is not set. Becoming modified by
+    ///   merely searching cannot happen structurally. It does <c>move the selection (cursor)</c>, to show the found
+    ///   place and make visible what a following <see cref="ReplaceCurrent"/> will replace.</para>
+    ///   <para>Warning: works during <see cref="ReadOnly"/> too, since it does not change the document.</para>
+    ///   <para>Warning: <c>text inside tables (<c>rawTable</c>) and images (<c>rawImage</c>) is not found</c>: both
+    ///   are atomic nodes that hold the whole source in an attribute, so it is not body text.</para>
     /// </remarks>
     function  Find(const AText: string; ABackward, AMatchCase: Boolean): Boolean;
-    /// <summary>찾기 강조를 지웁니다. 문서는 건드리지 않습니다.</summary>
-    /// <returns>페이지로 보냈으면 True.</returns>
-    /// <remarks>주의: 찾기 막대를 닫을 때 반드시 부르십시오 — 부르지 않으면 강조가 남아, 사용자는
-    ///   그것을 문서에 칠해진 무엇으로 읽습니다.</remarks>
+    /// <summary>Clears the find highlight. Does not touch the document.</summary>
+    /// <returns>True if sent to the page.</returns>
+    /// <remarks>Warning: be sure to call it when closing the find bar: otherwise the highlight stays and the user
+    ///   reads it as something painted on the document.</remarks>
     function  FindClear: Boolean;
-    /// <summary>마지막으로 찾던 말로 <b>다음</b> 것을 찾습니다.</summary>
-    /// <returns>보냈으면 True. 아직 한 번도 찾은 적이 없으면(찾던 말이 없으면) False.</returns>
-    /// <remarks>주의: 찾던 말은 <b>문서를 갈아 끼워도 남습니다</b> — 사용자의 의도이지 문서의
-    ///   성질이 아니기 때문입니다. 다만 페이지 쪽 기준점은 새 문서에서 커서 자리로 다시
-    ///   잡히므로, 새 문서에서는 커서 뒤 첫 일치부터 시작합니다.</remarks>
+    /// <summary>Finds the <c>next</c> one for the last searched text.</summary>
+    /// <returns>True if sent. False if nothing has been searched yet (there is no searched text).</returns>
+    /// <remarks>Warning: the searched text <c>remains even when the document is replaced</c>, because it is the
+    ///   user's intent, not a property of the document. The page-side reference point is set again at the cursor in
+    ///   the new document, so in a new document it starts from the first match after the cursor.</remarks>
     function  FindNext: Boolean;
-    /// <summary>마지막으로 찾던 말로 <b>이전</b> 것을 찾습니다.</summary>
-    /// <returns><see cref="FindNext"/> 와 같은 계약입니다.</returns>
+    /// <summary>Finds the <c>previous</c> one for the last searched text.</summary>
+    /// <returns>The same contract as <see cref="FindNext"/>.</returns>
     function  FindPrev: Boolean;
-    /// <summary>대기 중인 사용자 편집을 지금 즉시 거둬들입니다.</summary>
+    /// <summary>Collects the pending user edits right now.</summary>
     /// <returns>
-    ///   <b>「이 편집기에 남아 있는 편집이 없다」면 True</b> — 거둬들였거나, 애초에 거둘 것이
-    ///   없었거나 둘 중 하나다. 대기 중이던 편집이 있었으면 반환 시점에 이미
-    ///   <see cref="Markdown"/>·<see cref="OnChange"/> 에 반영돼 있다.
-    ///   <b>True/False 로 「거둘 것이 있었는지」를 판별할 수 없다</b> — 그것이 필요하면
-    ///   호출 전후로 <see cref="Markdown"/>·<see cref="Modified"/> 를 직접 비교할 것.
-    ///   <para>주의: <b>페이지가 아직 <u>없는</u> 것은 실패가 아니다</b>. <see cref="Ready"/> 가
-    ///   아니거나 웹뷰가 없거나 해제 중이면 <b>페이지에서 돌던 자바스크립트 자체가 없었으므로</b>
-    ///   거둘 편집도 있을 수 없다 — 그래서 <b>True</b> 다. False 로 답하면 그 값을 「대기 중인
-    ///   편집을 못 거뒀다」로 읽은 호스트가 <b>닫기를 영영 거절</b>한다: 미리보기를 한 번도
-    ///   열지 않은 탭이 하나라도 있으면 앱이 종료되지 않는다.</para>
-    ///   <para>주의: <b>False 면 문서를 전환하지 말 것.</b> False 는 <b>지금은 거둘 수 없다</b>는
-    ///   뜻이다 — <b>①재진입</b>(바깥 호출이 이미 최신 값을 거두는 중)이거나 <b>②페이지가
-    ///   응답하지 못했다</b>(스크립트 실패 — 낡은 번들이라 <c>window.__mdEditorFlush</c> 가
-    ///   없는 경우 등. <u>대기 중인 편집이 페이지에 그대로 살아 있다</u>). 호출자는 이 둘을
-    ///   구별할 수 없고, ②에서 그대로 <c>Markdown :=</c> 새 문서로 넘어가면
-    ///   <c>setMarkdown</c> 이 그 대기 타이머를 취소해(<c>main.ts</c> 의
-    ///   <c>sendChanged.cancel()</c>) <b>살아 있던 편집을 파괴한다</b>.
-    ///   그래서 안전한 규칙은 하나다: <b>False 면 전환을 중단하고, 사용자에게 알리거나
-    ///   나중에 다시 시도한다.</b> ①이었다면 전환을 미룬 대가는 한 번의 헛걸음뿐이지만,
-    ///   ②에서 밀어붙인 대가는 <b>돌이킬 수 없는 편집 소실</b>이다.</para>
+    ///   True if <c>there is no edit left in this editor</c>: either it was collected or there was nothing to
+    ///   collect. If there was a pending edit, it is already reflected in <see cref="Markdown"/> and
+    ///   <see cref="OnChange"/> on return.
+    ///   <c>True/False cannot tell whether there was something to collect</c>: if you need that, compare
+    ///   <see cref="Markdown"/> or <see cref="Modified"/> before and after the call yourself.
+    ///   <para>Warning: <c>the page not existing <u>yet</u> is not a failure</c>. If not <see cref="Ready"/>, there
+    ///   is no web view, or it is being freed, <c>there was no JavaScript running in the page at all</c>, so there
+    ///   can be no edit to collect: hence <c>True</c>. If it answered False, a host that reads it as "the pending
+    ///   edit could not be collected" would <c>refuse to close forever</c>: with even one tab whose preview was
+    ///   never opened, the app would not exit.</para>
+    ///   <para>Warning: <c>if False, do not switch documents.</c> False means <c>it cannot be collected now</c>:
+    ///   either (1) <c>reentrancy</c> (an outer call is already collecting the latest value) or (2) <c>the page could
+    ///   not respond</c> (script failure, e.g. an old bundle without <c>window.__mdEditorFlush</c>; <u>the pending
+    ///   edit is still alive in the page</u>). The caller cannot tell the two apart, and in case (2), going on to
+    ///   <c>Markdown :=</c> a new document makes <c>setMarkdown</c> cancel the pending timer
+    ///   (<c>sendChanged.cancel()</c> in <c>main.ts</c>) and <c>destroy the live edit</c>.
+    ///   So there is one safe rule: <c>if False, abort the switch, and tell the user or retry later.</c> In case
+    ///   (1), the price of postponing is one wasted step, but the price of pushing on in case (2) is <c>an
+    ///   irreversible loss of edits</c>.</para>
     /// </returns>
     /// <remarks>
-    ///   주의: <b>왜 필요한가</b>: 페이지는 <c>changed</c> 를 ~200ms 디바운스해서 보낸다
-    ///   (<c>web\mdeditor\src\protocol.ts</c> 의 <c>debounce</c>). 그 200ms 안에 호스트가
-    ///   <see cref="Markdown"/> 을 새 문서로 갈아 끼우면 <c>setMarkdown</c> 이 대기 중이던
-    ///   그 타이머를 취소시켜(<c>main.ts</c> 의 <c>sendChanged.cancel()</c>) <b>마지막
-    ///   타이핑이 호스트에 영영 도달하지 못한다</b> — 이전 편집기는 <c>OnChange</c> 가
-    ///   동기라 이 창이 없었다. <b>문서를 다른 것으로 바꾸기 직전에 반드시</b> 이 메서드를
-    ///   먼저 불러 그 창을 없앤다.
-    ///   <para>주의: <b>호출 순서 계약(전부 지킬 것 — 지키지 않으면 이 메서드를 불러도
-    ///   편집이 사라진다)</b>:
+    ///   Warning: <c>why it is needed</c>: the page sends <c>changed</c> debounced by ~200ms (<c>debounce</c> in
+    ///   <c>web\mdeditor\src\protocol.ts</c>). If the host replaces <see cref="Markdown"/> with a new document within
+    ///   those 200ms, <c>setMarkdown</c> cancels the pending timer (<c>sendChanged.cancel()</c> in <c>main.ts</c>)
+    ///   and <c>the last typing never reaches the host</c>. An editor with a synchronous <c>OnChange</c> has no such
+    ///   window. <c>Always call this method first, just before changing the document to another</c>, to remove that
+    ///   window.
+    ///   <para>Warning: <c>call order contract (keep all of it, or edits are lost even though this method is
+    ///   called)</c>:
     ///   <list type="number">
-    ///   <item><see cref="OnChange"/> 가 <b>연결된 상태</b>에서 부를 것 — 거둬들인 편집은
-    ///     <c>OnChange</c> 로만 통지된다. <c>OnChange := nil</c> 로 끊어 둔 구간 <b>안</b>에서
-    ///     부르면 값은 <see cref="Markdown"/> 에 들어가지만 앱은 통보받지 못하고, 곧이어
-    ///     구간이 대입하는 다른 값에 조용히 덮인다.</item>
-    ///   <item>이 호출이 끝난 <b>직후에</b> <see cref="Markdown"/> := 새 문서를 대입할 것.
-    ///     순서를 <c>Markdown :=</c> 다음으로 미루면 의미가 없다.</item>
-    ///   <item><see cref="OnChange"/> 핸들러 <b>안에서 부르지 말 것</b> — 재진입은 안전하게
-    ///     무시되지만(아래), 그 안에서 부른다는 것 자체가 순서가 뒤바뀌었다는 신호다.</item>
-    ///   <item>문서를 실제로 전환하는 <b>드문 순간에만</b> 부를 것 — 매번 최소 한 번의
-    ///     동기 스크립트 왕복 비용이 든다. 키 입력·선택 변경·페인트 경로에서 부르지 말 것.</item>
+    ///   <item>Call it with <see cref="OnChange"/> <c>connected</c>: collected edits are reported only through
+    ///     <c>OnChange</c>. Called <c>inside</c> a section that detached it with <c>OnChange := nil</c>, the value
+    ///     goes into <see cref="Markdown"/> but the app is not notified, and it is then silently overwritten by the
+    ///     other value that section assigns.</item>
+    ///   <item><c>Right after</c> this call returns, assign <see cref="Markdown"/> := the new document. Moving the
+    ///     call after <c>Markdown :=</c> makes it meaningless.</item>
+    ///   <item><c>Do not call it inside</c> an <see cref="OnChange"/> handler: reentrancy is safely ignored
+    ///     (below), but calling it there is itself a sign that the order is reversed.</item>
+    ///   <item>Call it <c>only at the rare moments</c> of actually switching documents: each call costs at least one
+    ///     synchronous script round trip. Do not call it on key input, selection change or paint paths.</item>
     ///   </list></para>
-    ///   <para>주의: <b>재진입은 안전하게 무시된다</b> — flush 가 이미 진행 중이면(펌프가 도는
-    ///   동안 다른 코드가 다시 부르거나, 방금 거둔 <c>changed</c> 의 <c>OnChange</c> 안에서
-    ///   다시 부르는 경우 모두) 아무 일도 하지 않고 False 를 반환한다. 바깥 호출이 이미
-    ///   최신 값을 손에 넣는 중이므로 안전하다.</para>
-    ///   <para>주의: <b>구현</b>: 페이지의 <c>window.__mdEditorFlush()</c>(<c>web\mdeditor\src\
-    ///   main.ts</c>)를 <see cref="TWebView.ExecuteScriptSync"/> 로 직접 호출한다. 그
-    ///   함수는 대기 중인 디바운스가 <b>실제로 걸려 있을 때만</b>(<c>pending()</c>) 그것을
-    ///   취소하고 현재 마크다운을 <b>지금 이 자리에서</b> 보통의 <c>changed</c> 채널
-    ///   (<see cref="TWebView.OnWebMessage"/>)로 동기적으로 내보낸다 — 대기 중이 아니면
-    ///   아무것도 보내지 않는다. <b>이 조건이 없으면</b> 매번 문서를 왕복 재직렬화해
-    ///   되쓰는 셈이 되어(강조 기호·목록 기호 등 표기가 바뀐다 — <c>web\mdeditor\
-    ///   README.md</c> 의 「그 밖의 정규화」 표 참조) <b>사용자가 손도 안 댄 문서까지
-    ///   「수정됨」으로 만든다</b>(이 컴포넌트가 실제로 겪은 회귀). <see cref="TWebView"/>
-    ///   는 이 동기 호출이 도는 동안 도착하는 메시지를 큐에 모아 뒀다가 호출이 끝나는
-    ///   순간(가장 바깥 호출의 꼬리, <c>FSyncScriptDepth</c> 설명 참조) 정상 경로로
-    ///   처리하므로, 대기 중이던 편집이 있었다면 이 메서드가 돌아올 때는
-    ///   <see cref="Markdown"/> 과 <see cref="OnChange"/> 가 이미 최신이다. <b>타이머가
-    ///   저절로 터지길 기다리지 않는다</b> — <c>Promise</c>+<c>setTimeout</c> 로 디바운스가
-    ///   끝나길 잠들어 기다리면 대기 시간이 실제로 배리어가 된다는 보장이 없다. 응답 자체는 본문을 싣지 않는 작은 확인 문자열(<c>'true'</c>)이라
-    ///   <see cref="TWebView.ExecuteScriptSync"/> 의 4096자 버퍼 한계와 무관하다(본문은
-    ///   길이 제한 없는 <c>OnWebMessage</c> 채널을 그대로 탄다). 주의: 반환값을 정할 때
-    ///   <c>ExecuteScriptSync</c> 자체의 <c>Boolean</c> 만 보면 안 된다 — 스크립트가
-    ///   예외를 던지면 WebView2 가 문자열 <c>"null"</c>(4자)을 주는데 그것도 길이 &gt; 0
-    ///   이라 <c>True</c> 로 잡힌다. 그래서 돌아온 문자열이 정확히 <c>'true'</c> 인지도
-    ///   함께 확인한다(낡은 번들이라 <c>window.__mdEditorFlush</c> 자체가 없을 때 이
-    ///   경로로 실패가 드러난다).</para>
-    ///   <para>주의: <b>재진입 오염 방지(docToken)</b> — <c>ExecuteScriptSync</c> 는 대기
-    ///   중 <b>메시지 펌프를 돈다</b>(<c>WebViewContext::ExecuteScriptSync</c> 가
-    ///   <c>PumpWaitForEvent</c> 로 그 스레드의 모든 메시지를 꺼내 디스패치한다 — 소스로
-    ///   확인했고, 돌지 않게 할 방법은 그 네이티브 구현에 없다). 그 짧은 틈에 다른
-    ///   메시지가 앱 코드를 태워 <b>호스트가 다른 문서로 전환</b>할 수 있다 — 그러면
-    ///   이 호출이 원래 기다리던 「옛 문서」의 <c>changed</c> 가 새 문서를 밀어 넣은
-    ///   뒤에 도착해 그 내용을 덮어쓸 수 있다. 그래서 페이지의 <c>setMarkdown</c> 마다
-    ///   내부 문서 표식(<c>docToken</c>)을 새로 발급해 함께 보내고, 페이지는 그 값을
-    ///   「지금 실린 문서」표식으로 들고 있다가 모든 <c>changed</c> 에 그대로 실어
-    ///   돌려준다 — 자기 표식과 다른 <c>changed</c> 는 버린다. 그 결과 재진입으로
-    ///   문서가 전환돼도 「옛 문서의 <b>내용</b>이 새 문서에 기록되는」<b>오염</b>은
-    ///   구조적으로 막힌다.</para>
-    ///   <para>주의: <b>그런데 버려지는 것은 「낡은 내용」이 아니라 문서 A 에 대한 <u>진짜
-    ///   미저장 편집</u>이다</b> — 오염을 막은 대가로 그 편집은 <b>어디로도 가지 않고
-    ///   사라진다</b>. 이 표식은 컴포넌트 내부에서만 도는 불투명한 일련번호라, 버릴 때
-    ///   호스트에 "이 내용은 원래 문서 A 것이었다"고 알려 줘도 앱은 그 A 가 지금 자신이
-    ///   추적하는 어떤 논리적 문서에 대응하는지 알 방법이 없다 — <b>그래서 이 소실을
-    ///   막는 실질적 방법은 딱 하나, 위 호출 순서 계약(문서를 바꾸기 직전에 반드시
-    ///   먼저 호출)뿐이다.</b> 계약대로 부르면 노출 창은 이 한 번의 동기 호출이 도는
-    ///   시간으로 좁혀진다(≈ 한 번의 스크립트 왕복). 그리고 <b>WebView2 는 스크립트
-    ///   완료 이벤트와 웹 메시지 이벤트의 상대 순서를 문서로 보장하지 않는다</b> — 웹
-    ///   메시지가 안쪽 펌프 루프가 큐를 비운 <u>뒤</u>에 도착하면 이 메서드는 <c>True</c>
-    ///   를 주고도 아무것도 거두지 못하고, 뒤늦게 온 <c>changed</c> 는 <c>docToken</c>
-    ///   불일치로 버려진다 — 실측하지 못한 낮은 확률의 잔여 경합이다.</para>
-    ///   <para>주의: <b>그래도 남는 위험</b> — 이것은 결국
-    ///   <see cref="TWebView.ExecuteScriptSync"/> 동기 대기라는 사실 자체가 주는 위험(위 펌프)이 남는다:
-    ///   대기 중 메시지 펌프가 폼 파괴 메시지(예: <c>TCustomForm.Release</c> 의
-    ///   <c>CM_RELEASE</c>)를 디스패치하면 복귀 후 이미 해제된 컨트롤을 만질 수 있다.
-    ///   <c>CloseQuery</c> 로 막는 방어는 <c>Application.Terminate</c>·
-    ///   <c>WM_QUERYENDSESSION</c>·부모가 이 폼을 임의 시점에 <c>Free</c> 하는 경로를
-    ///   타지 않는다 — <b>이 메서드가 실행되는 동안 폼이 해제될 수 있는 자리(부모가
-    ///   언제든 자식을 지울 수 있는 구조 등)에서는 쓰지 말 것.</b></para>
+    ///   <para>Warning: <c>reentrancy is safely ignored</c>: if a flush is already in progress (other code calling
+    ///   again while the pump runs, or a call inside the <c>OnChange</c> of the <c>changed</c> just collected), it
+    ///   does nothing and returns False. It is safe because the outer call is already getting the latest
+    ///   value.</para>
+    ///   <para>Warning: <c>implementation</c>: it calls the page's <c>window.__mdEditorFlush()</c>
+    ///   (<c>web\mdeditor\src\main.ts</c>) directly with <see cref="TWebView.ExecuteScriptSync"/>. That function,
+    ///   <c>only when a pending debounce is actually set</c> (<c>pending()</c>), cancels it and sends the current
+    ///   markdown <c>right here and now</c>, synchronously, on the ordinary <c>changed</c> channel
+    ///   (<see cref="TWebView.OnWebMessage"/>); when nothing is pending it sends nothing. <c>Without this
+    ///   condition</c> every call would reserialize the document in a round trip and write it back (notation such as
+    ///   emphasis and list symbols changes; see the table of other normalizations in
+    ///   <c>web\mdeditor\README.md</c>), <c>marking as modified even documents the user never touched</c>.
+    ///   <see cref="TWebView"/> queues the messages that arrive while this synchronous call runs and processes them
+    ///   on the normal path the moment the call ends (the tail of the outermost call, see the
+    ///   <c>FSyncScriptDepth</c> description), so if there was a pending edit, <see cref="Markdown"/> and
+    ///   <see cref="OnChange"/> are already up to date when this method returns. It <c>does not wait for the timer
+    ///   to fire by itself</c>: sleeping with <c>Promise</c>+<c>setTimeout</c> until the debounce ends would give no
+    ///   guarantee that the waiting time really acts as a barrier. The response itself is a small acknowledgment
+    ///   string without the text (<c>'true'</c>), so it is unrelated to the 4096-character buffer limit of
+    ///   <see cref="TWebView.ExecuteScriptSync"/> (the text goes on the <c>OnWebMessage</c> channel, which has no
+    ///   length limit). Warning: when deciding the return value, the <c>Boolean</c> of <c>ExecuteScriptSync</c>
+    ///   alone is not enough: if the script throws, WebView2 gives the string <c>"null"</c> (4 characters), which
+    ///   also has length &gt; 0 and counts as <c>True</c>. So it also checks that the returned string is exactly
+    ///   <c>'true'</c> (this is where the failure shows when an old bundle has no
+    ///   <c>window.__mdEditorFlush</c>).</para>
+    ///   <para>Warning: <c>preventing reentrancy contamination (docToken)</c>: <c>ExecuteScriptSync</c> <c>pumps
+    ///   messages</c> while waiting (<c>WebViewContext::ExecuteScriptSync</c> takes and dispatches all messages of
+    ///   the thread with <c>PumpWaitForEvent</c>, and that native implementation offers no way to stop it). In that
+    ///   short gap another message can run app code and <c>the host can switch to another document</c>; then the
+    ///   <c>changed</c> of the old document that this call was waiting for could arrive after the new document was
+    ///   pushed and overwrite its content. So each <c>setMarkdown</c> to the page issues a new internal document
+    ///   mark (<c>docToken</c>) and sends it along; the page keeps it as the mark of the document loaded now and
+    ///   returns it with every <c>changed</c>, and a <c>changed</c> with a different mark is discarded. As a result,
+    ///   even if the document is switched by reentrancy, the <c>contamination</c> where <c>content</c> of the old
+    ///   document is written into the new one is structurally blocked.</para>
+    ///   <para>Warning: <c>but what is discarded is not stale content but <u>real unsaved edits</u> of document
+    ///   A</c>: as the price of preventing contamination, those edits <c>go nowhere and disappear</c>. The mark is
+    ///   an opaque serial number used only inside the component, so even if the host were told on discard that "this
+    ///   content belonged to document A", the app could not know which logical document it now tracks that A
+    ///   corresponds to. <c>So there is only one practical way to prevent this loss: the call order contract above
+    ///   (always call first, just before changing the document).</c> Called per the contract, the exposure window
+    ///   narrows to the duration of this one synchronous call (about one script round trip). And <c>WebView2 does
+    ///   not document a guaranteed relative order of the script completion event and the web message event</c>: if
+    ///   the web message arrives <u>after</u> the inner pump loop has emptied the queue, this method can return
+    ///   <c>True</c> having collected nothing, and the late <c>changed</c> is discarded for a <c>docToken</c>
+    ///   mismatch. This is a low-probability residual race.</para>
+    ///   <para>Warning: <c>the remaining risk</c>: this is in the end a synchronous wait in
+    ///   <see cref="TWebView.ExecuteScriptSync"/>, and the risk that brings (the pump above) remains: if the pump
+    ///   dispatches a form destruction message while waiting (e.g. <c>CM_RELEASE</c> of <c>TCustomForm.Release</c>),
+    ///   an already freed control may be touched after returning. A <c>CloseQuery</c> defense does not cover
+    ///   <c>Application.Terminate</c>, <c>WM_QUERYENDSESSION</c> or a parent calling <c>Free</c> on this form at an
+    ///   arbitrary time: <c>do not use it where the form can be freed while this method runs (such as a structure
+    ///   where the parent can delete the child at any time).</c></para>
     /// </remarks>
     function  FlushPendingChanges: Boolean;
-    /// <summary>커서 자리에 그림 하나를 넣습니다(선택이 있으면 대체).</summary>
-    /// <param name="AMarkdown">파일에 그대로 남을 마크다운 원문
-    ///   (예: <c>![스크린샷](note.assets/image-001.png)</c>). 비면 아무 일도 하지 않습니다.</param>
-    /// <param name="ARelativePath">그 마크다운에 적힌 <b>상대</b> 경로. 화면에 보여줄 절대
-    ///   URL 은 페이지가 <see cref="DocumentFolder"/> 를 기준으로 만듭니다.</param>
-    /// <param name="AAltText">대체 텍스트. <b>비우지 마십시오</b>(접근성).</param>
-    /// <returns>페이지로 보냈으면 True. <see cref="ReadOnly"/> 중이거나 <see cref="Ready"/>
-    ///   전이면 False.</returns>
+    /// <summary>Inserts one image at the cursor (replaces the selection, if any).</summary>
+    /// <param name="AMarkdown">Markdown source that stays in the file as is
+    ///   (e.g. <c>![screenshot](note.assets/image-001.png)</c>). If empty, nothing happens.</param>
+    /// <param name="ARelativePath">The <c>relative</c> path written in that markdown. The page builds the absolute
+    ///   URL to display from <see cref="DocumentFolder"/>.</param>
+    /// <param name="AAltText">Alternative text. <c>Do not leave it empty</c> (accessibility).</param>
+    /// <returns>True if sent to the page. False during <see cref="ReadOnly"/> or before <see cref="Ready"/>.</returns>
     /// <remarks>
-    ///   주의: <b>이 컴포넌트는 파일을 만들지 않습니다.</b> 그림을 어디에 어떤 이름으로 떨굴지는
-    ///   문서를 아는 호스트 앱의 몫이고, 여기서는 이미 만들어진 파일을 가리키는 마크다운을
-    ///   본문에 넣기만 합니다.
-    ///   <para>주의: <b>글자로 넣는 <see cref="PasteFromClipboard"/> 와 다릅니다 — 바꿔 쓰지 마십시오.</b>
-    ///   <c>insertText</c> 경로로 <c>![alt](경로)</c> 를 넣으면 마크다운 직렬화기가 <c>[</c>·
-    ///   <c>]</c> 를 이스케이프해 파일에 <c>!\[alt\](경로)</c> 가 남습니다 — 그림이 안 보이는
-    ///   정도가 아니라 <b>파일이 깨집니다</b>. 그래서 이미지 전용 경로가 따로 있습니다.</para>
-    ///   <para>주의: <b>비동기입니다</b> — <see cref="Markdown"/>·<see cref="OnChange"/> 는 뒤따르는
-    ///   <c>changed</c>(~200ms 디바운스)로 갱신됩니다.</para>
+    ///   Warning: <c>this component does not create files.</c> Where and under what name to write the image is up to
+    ///   the host app, which knows the document; here only the markdown pointing to an already created file is put
+    ///   into the text.
+    ///   <para>Warning: <c>it differs from <see cref="PasteFromClipboard"/>, which inserts as literal text: do not
+    ///   swap them.</c> Putting <c>![alt](path)</c> through the <c>insertText</c> path makes the markdown serializer
+    ///   escape <c>[</c> and <c>]</c>, leaving <c>!\[alt\](path)</c> in the file: not just an invisible image but <c>a
+    ///   broken file</c>. That is why there is a separate image path.</para>
+    ///   <para>Warning: <c>it is asynchronous</c>: <see cref="Markdown"/> and <see cref="OnChange"/> are updated by
+    ///   the following <c>changed</c> (debounced by ~200ms).</para>
     /// </remarks>
     function  InsertImage(const AMarkdown, ARelativePath, AAltText: string): Boolean;
-    /// <summary>WebView2 런타임이 이 컴퓨터에 설치돼 있는지 확인합니다.</summary>
+    /// <summary>Checks whether the WebView2 runtime is installed on this computer.</summary>
     /// <remarks>
-    ///   <c>class function</c> 이라 편집기 인스턴스 없이도 <c>TMarkdownEditor.
-    ///   IsRuntimeInstalled</c> 로 바로 물을 수 있다 — 편집기를 만들기(폼에 얹기) 전에
-    ///   설치 안내부터 보여줄지 앱이 미리 정할 때 쓴다. 내부적으로
-    ///   <see cref="TWebView.IsRuntimeInstalled"/> 를 그대로 옮긴 것이다(그 문서의
-    ///   delayed 로드 예외 처리도 그대로 적용된다 — DLL 이 없어도 예외 없이 False).
-    ///   <para>주의: <b>이것과 <see cref="Ready"/>·<see cref="RuntimeMissing"/> 은 서로 다른
-    ///   질문에 답한다 — 바꿔 쓰지 말 것.</b> 이 메서드는 "이 컴퓨터에 런타임이 깔려
-    ///   있는가"(OS 상태, 인스턴스와 무관)를 묻는다. <see cref="RuntimeMissing"/> 은
-    ///   "이 특정 인스턴스가 그 런타임을 실제로 못 찾아 편집기를 못 띄웠는가"를 묻고,
-    ///   <see cref="Ready"/> 는 "그 인스턴스가 지금 이 순간 문서를 주고받을 수 있는가"
-    ///   (런타임이 있어도 페이지 로드 중이면 False)를 묻는다.</para>
+    ///   It is a <c>class function</c>, so you can ask with <c>TMarkdownEditor.IsRuntimeInstalled</c> without an
+    ///   editor instance: used when the app decides, before creating the editor (putting it on a form), whether to
+    ///   show an installation notice first. Internally it just forwards
+    ///   <see cref="TWebView.IsRuntimeInstalled"/> (its handling of the delayed load exception applies too: False
+    ///   without an exception even if the DLL is missing).
+    ///   <para>Warning: <c>this, <see cref="Ready"/> and <see cref="RuntimeMissing"/> answer different questions: do
+    ///   not swap them.</c> This method asks "is the runtime installed on this computer" (OS state, independent of
+    ///   instances). <see cref="RuntimeMissing"/> asks "did this particular instance actually fail to find the
+    ///   runtime and so could not bring up the editor", and <see cref="Ready"/> asks "can that instance exchange
+    ///   documents right now" (False while the page is loading even with the runtime present).</para>
     /// </remarks>
     class function IsRuntimeInstalled: Boolean;
-    /// <summary>Windows 클립보드의 텍스트를 커서 자리에 넣습니다(선택이 있으면 대체).</summary>
-    /// <returns>클립보드에 텍스트가 있어 페이지로 보냈으면 True. <see cref="ReadOnly"/> 중이거나
-    ///   준비 전이거나 클립보드에 텍스트가 없으면 False.</returns>
+    /// <summary>Inserts the Windows clipboard text at the cursor (replaces the selection, if any).</summary>
+    /// <returns>True if the clipboard had text and it was sent to the page. False during <see cref="ReadOnly"/>,
+    ///   before ready, or if the clipboard has no text.</returns>
     /// <remarks>
-    ///   주의: <b>클립보드를 읽는 것은 호스트(이 컴포넌트)다</b> — 이유는
-    ///   <see cref="CopyToClipboard"/> 참조. 페이지는 받은 문자열을 넣기만 한다.
-    ///   <para>주의: <b>글자 그대로 들어간다 — 마크다운으로 다시 해석하지 않는다.</b>
-    ///   <c>**굵게**</c> 를 붙여넣으면 굵은 글씨가 아니라 별표까지 그대로 보인다. 클립보드에
-    ///   우연히 낀 <c>*</c>·<c>-</c> 가 서식으로 둔갑해 <b>사용자가 복사한 텍스트가 조용히
-    ///   달라지는</b> 것을 막기 위해서다(페이지의 <c>transformPastedText: false</c> 와 같은
-    ///   결정). 편집기 안에서 서식째 옮기려면 <c>Ctrl+C</c>/<c>Ctrl+V</c> 를 쓴다 — 그 경로는
-    ///   페이지(브라우저)가 직접 처리해 서식이 보존된다.</para>
-    ///   <para>여러 줄 텍스트는 줄마다 문단으로 나뉘어 들어갑니다(코드 블록 안에서는 줄바꿈
-    ///   그대로). CRLF 는 LF 로 맞춰집니다.</para>
-    ///   <para>주의: <b>비동기다</b> — 메시지를 보내기만 하고 돌아온다. 반영은 페이지가 처리한
-    ///   뒤이고, <see cref="Markdown"/>·<see cref="OnChange"/> 는 뒤따르는 <c>changed</c>
-    ///   (~200ms 디바운스)로 갱신된다.</para>
+    ///   Warning: <c>the host (this component) reads the clipboard</c>; for the reason see
+    ///   <see cref="CopyToClipboard"/>. The page only inserts the string it receives.
+    ///   <para>Warning: <c>it goes in literally: it is not reinterpreted as markdown.</c> Pasting <c>**bold**</c>
+    ///   shows the asterisks, not bold text. This keeps a stray <c>*</c> or <c>-</c> in the clipboard from turning
+    ///   into formatting and <c>silently changing the text the user copied</c> (the same decision as the page's
+    ///   <c>transformPastedText: false</c>). To move content with formatting inside the editor, use
+    ///   <c>Ctrl+C</c>/<c>Ctrl+V</c>: the page (browser) handles that path directly and formatting is
+    ///   preserved.</para>
+    ///   <para>Multiline text goes in as one paragraph per line (inside a code block, the line breaks stay as is).
+    ///   CRLF is converted to LF.</para>
+    ///   <para>Warning: <c>it is asynchronous</c>: it only sends the message and returns. The change appears after
+    ///   the page processes it, and <see cref="Markdown"/> and <see cref="OnChange"/> are updated by the following
+    ///   <c>changed</c> (debounced by ~200ms).</para>
     /// </remarks>
     function  PasteFromClipboard: Boolean;
-    /// <summary>편집 중인 문서를 인쇄합니다 — 브라우저의 인쇄 미리보기가 뜹니다.</summary>
-    /// <returns>페이지로 인쇄 명령을 보냈으면 True. <see cref="Ready"/> 전이면 False.</returns>
+    /// <summary>Prints the document being edited: the browser's print preview appears.</summary>
+    /// <returns>True if the print command was sent to the page. False before <see cref="Ready"/>.</returns>
     /// <remarks>
-    ///   주의: <b>인쇄를 실제로 부르는 것은 페이지다</b>(<c>window.print()</c>) — 이 메서드는
-    ///   그 명령을 실어 보내기만 합니다. 그래서 프린터 선택·용지·여백·미리보기는 전부
-    ///   <b>WebView2(Edge)의 인쇄 창</b>이 담당하고, 이 컴포넌트는 관여하지 않습니다.
-    ///   앱이 따로 「프린터 설정」 대화상자를 띄울 필요가 없습니다.
-    ///   <para>주의: <b>인쇄되는 모양은 페이지의 <c>@media print</c> 규칙이 정합니다</b>
-    ///   (<c>web\mdeditor\src\style.css</c>). 편집 크롬(찾기 강조·선택 테두리)은 빠지고,
-    ///   코드 블록 배경·표 테두리는 <c>print-color-adjust: exact</c> 로 살려 둡니다 —
-    ///   그것이 없으면 브라우저가 배경색을 통째로 지웁니다.</para>
-    ///   <para>주의: <b>True 는 「보냈다」이지 「대화상자가 떴다」가 아닙니다.</b> 창을 띄우는
-    ///   것은 브라우저이고 그 결과는 호스트로 돌아오지 않습니다 — 알 길이 없습니다.
-    ///   아주 오래된 WebView2 런타임에는 인쇄 미리보기 자체가 없어 <c>window.print()</c>
-    ///   가 <b>예외도 오류도 없이 조용히 무시</b>되는데, 그때도 이 메서드는 True 입니다.
-    ///   그런 환경까지 받쳐야 한다면 네이티브에 <c>ICoreWebView2_16.ShowPrintUI</c> 를
-    ///   내는 길이 따로 있습니다(지금 <c>lumiwebview.dll</c> 에는 없습니다).</para>
-    ///   <para>주의: <see cref="ReadOnly"/> 중에도 됩니다 — 인쇄는 문서를 바꾸지 않습니다
-    ///   (<see cref="SelectAll"/> 과 같은 취급).</para>
-    ///   <para>주의: <b>거두기(<see cref="FlushPendingChanges"/>)가 필요 없습니다</b> — 인쇄는
-    ///   호스트가 들고 있는 <see cref="Markdown"/> 이 아니라 <b>페이지의 화면</b>을 그대로
-    ///   찍습니다. 방금 친 글자는 이미 그 화면에 있습니다.</para>
+    ///   Warning: <c>the page is what actually calls printing</c> (<c>window.print()</c>); this method only sends the
+    ///   command. So printer selection, paper, margins and preview are all handled by the <c>WebView2 (Edge) print
+    ///   window</c>, and this component is not involved. The app need not show its own "printer setup" dialog.
+    ///   <para>Warning: <c>the printed look is decided by the page's <c>@media print</c> rules</c>
+    ///   (<c>web\mdeditor\src\style.css</c>). Editing chrome (find highlight, selection border) is left out, and code
+    ///   block backgrounds and table borders are kept with <c>print-color-adjust: exact</c>: without it the browser
+    ///   removes background colors entirely.</para>
+    ///   <para>Warning: <c>True means "sent", not "the dialog appeared".</c> The browser shows the window and the
+    ///   result does not come back to the host: there is no way to know. A very old WebView2 runtime has no print
+    ///   preview at all and <c>window.print()</c> is <c>silently ignored with no exception or error</c>, and this
+    ///   method is still True then. If such environments must be supported, there is another route through native
+    ///   <c>ICoreWebView2_16.ShowPrintUI</c> (not in <c>lumiwebview.dll</c> now).</para>
+    ///   <para>Warning: works during <see cref="ReadOnly"/> too: printing does not change the document
+    ///   (treated like <see cref="SelectAll"/>).</para>
+    ///   <para>Warning: <c>no collecting (<see cref="FlushPendingChanges"/>) is needed</c>: printing captures the
+    ///   <c>page's screen</c> as is, not the <see cref="Markdown"/> held by the host. Just typed characters are
+    ///   already on that screen.</para>
     /// </remarks>
     function  Print: Boolean;
-    /// <summary>되돌린 편집을 다시 실행합니다.</summary>
-    /// <remarks><see cref="ReadOnly"/> 중이면 아무 일도 하지 않습니다. 비동기입니다
-    ///   (<see cref="PasteFromClipboard"/> 의 같은 항목 참조).</remarks>
+    /// <summary>Redoes an undone edit.</summary>
+    /// <remarks>Does nothing during <see cref="ReadOnly"/>. It is asynchronous
+    ///   (see the same item of <see cref="PasteFromClipboard"/>).</remarks>
     procedure Redo;
-    /// <summary>문서 전체에서 찾은 것을 <b>모두</b> 바꿉니다.</summary>
-    /// <param name="AText">찾을 글자. 비면 아무 일도 하지 않습니다.</param>
-    /// <param name="AReplaceWith">바꿔 넣을 글자. 빈 문자열이면 「지우기」입니다.</param>
-    /// <param name="AMatchCase">True 면 대소문자를 구분합니다.</param>
-    /// <returns>페이지로 보냈으면 True. <see cref="ReadOnly"/> 중이거나 <see cref="Ready"/>
-    ///   전이면 False.</returns>
+    /// <summary>Replaces <c>all</c> matches in the whole document.</summary>
+    /// <param name="AText">Text to find. If empty, nothing happens.</param>
+    /// <param name="AReplaceWith">Text to put in. An empty string means delete.</param>
+    /// <param name="AMatchCase">If True, case sensitive.</param>
+    /// <returns>True if sent to the page. False during <see cref="ReadOnly"/> or before <see cref="Ready"/>.</returns>
     /// <remarks>
-    ///   주의: <b>한 트랜잭션</b>으로 바꿉니다 — 실행취소(<see cref="Undo"/>) 한 번이면 전부
-    ///   되돌아옵니다.
-    ///   <para>주의: <b>비동기입니다</b> — <see cref="Markdown"/>·<see cref="OnChange"/> 는 뒤따르는
-    ///   <c>changed</c>(~200ms 디바운스)로 갱신됩니다. 바꾼 직후에 저장한다면
-    ///   <see cref="FlushPendingChanges"/> 를 먼저 부르십시오(이 앱의 저장 관문이 이미 그렇게
-    ///   되어 있습니다).</para>
-    ///   <para>주의: <b>몇 개를 바꿨는지 돌려주지 않습니다.</b> 알아야 한다면 부르기 <b>전에</b>
-    ///   <see cref="FindMatchCount"/> 를 읽으십시오 — 바꾼 뒤의 값은 0(또는 바꿔 넣은 글자가
-    ///   찾던 글자를 품고 있으면 그만큼)입니다.</para>
+    ///   Warning: replaces in <c>one transaction</c>: a single undo (<see cref="Undo"/>) brings everything back.
+    ///   <para>Warning: <c>it is asynchronous</c>: <see cref="Markdown"/> and <see cref="OnChange"/> are updated by
+    ///   the following <c>changed</c> (debounced by ~200ms). If you save right after replacing, call
+    ///   <see cref="FlushPendingChanges"/> first (the app's save gate already does so).</para>
+    ///   <para>Warning: <c>it does not return how many were replaced.</c> If you need to know, read
+    ///   <see cref="FindMatchCount"/> <c>before</c> calling: after replacing, the value is 0 (or, if the replacement
+    ///   contains the searched text, that many).</para>
     /// </remarks>
     function  ReplaceAll(const AText, AReplaceWith: string; AMatchCase: Boolean): Boolean;
-    /// <summary>지금 강조된 <b>하나</b>를 바꾸고 다음 것으로 넘어갑니다.</summary>
-    /// <param name="AText">찾을 글자. 비면 아무 일도 하지 않습니다.</param>
-    /// <param name="AReplaceWith">바꿔 넣을 글자.</param>
-    /// <param name="AMatchCase">True 면 대소문자를 구분합니다.</param>
-    /// <returns><see cref="ReplaceAll"/> 과 같은 계약입니다.</returns>
+    /// <summary>Replaces the <c>one</c> highlighted now and moves on to the next.</summary>
+    /// <param name="AText">Text to find. If empty, nothing happens.</param>
+    /// <param name="AReplaceWith">Text to put in.</param>
+    /// <param name="AMatchCase">If True, case sensitive.</param>
+    /// <returns>The same contract as <see cref="ReplaceAll"/>.</returns>
     /// <remarks>
-    ///   아직 찾은 것이 없으면 먼저 찾은 뒤 그 첫 번째를 바꿉니다 — 「바꾸기」를 곧바로
-    ///   눌러도 아무 일이 안 일어나는 상태가 없습니다.
-    ///   <para>주의: <b>바꿔 넣는 글자가 찾던 글자를 품고 있으면 제자리를 맴돕니다</b>
-    ///   (예: <c>a</c> → <c>aa</c>). 이것은 모든 편집기가 같으므로 여기서 막지 않습니다 —
-    ///   <see cref="ReplaceAll"/> 은 한 번에 끝나므로 영향이 없습니다.</para>
-    ///   <para>주의: 바꿔 넣은 글자는 바뀐 자리의 <b>서식(마크)을 물려받습니다</b> — 굵은 글씨를
-    ///   바꾸면 굵게 남습니다.</para>
+    ///   If nothing has been found yet, it finds first and then replaces the first one: there is no state where
+    ///   pressing replace right away does nothing.
+    ///   <para>Warning: <c>if the replacement contains the searched text, it goes round in place</c>
+    ///   (e.g. <c>a</c> to <c>aa</c>). All editors behave so, so it is not blocked here;
+    ///   <see cref="ReplaceAll"/> finishes in one pass and is unaffected.</para>
+    ///   <para>Warning: the inserted text <c>inherits the formatting (marks)</c> of the replaced place: replacing
+    ///   bold text leaves it bold.</para>
     /// </remarks>
     function  ReplaceCurrent(const AText, AReplaceWith: string; AMatchCase: Boolean): Boolean;
-    /// <summary>지금 본문을 HTML 로 바꿔 달라고 <b>부탁합니다</b> — 결과는
-    ///   <see cref="OnExportHtml"/> 로 옵니다.</summary>
-    /// <param name="AFormat">갈래(<see cref="TMarkdownExportFormat"/>).</param>
-    /// <remarks>주의: 핸들러를 걸지 않으면 아무 일도 일어나지 않습니다. 읽기 전용에서도 됩니다 —
-    ///   내보내기는 문서를 바꾸지 않습니다.</remarks>
+    /// <summary><c>Asks</c> for the current text to be converted to HTML: the result comes in
+    ///   <see cref="OnExportHtml"/>.</summary>
+    /// <param name="AFormat">Kind (<see cref="TMarkdownExportFormat"/>).</param>
+    /// <remarks>Warning: if no handler is assigned, nothing happens. Works in read-only too: exporting does not
+    ///   change the document.</remarks>
     procedure RequestExportHtml(AFormat: TMarkdownExportFormat);
-    /// <summary>지금 보이는 대로 <b>PDF 파일</b>로 저장합니다.</summary>
-    /// <param name="AFileName">쓸 파일 경로.</param>
-    /// <returns>성공하면 True.</returns>
-    /// <remarks>주의: <b>동기이며 최대 30초 블록됩니다</b>(<see cref="TWebView.PrintToPdf"/>).
-    ///   주의: 찾기 강조 같은 <b>편집 표시는 나오지 않습니다</b> — 페이지의 <c>@media print</c> 가
-    ///   그것을 걷어내고, 어두운 테마여도 흰 바탕으로 나갑니다.</remarks>
+    /// <summary>Saves what is visible now to a <c>PDF file</c>.</summary>
+    /// <param name="AFileName">Path of the file to write.</param>
+    /// <returns>True on success.</returns>
+    /// <remarks>Warning: <c>it is synchronous and blocks up to 30 seconds</c> (<see cref="TWebView.PrintToPdf"/>).
+    ///   Warning: <c>editing marks</c> such as find highlights do not appear: the page's <c>@media print</c> removes
+    ///   them, and it goes out on a white background even with a dark theme.</remarks>
     function  ExportToPdf(const AFileName: string): Boolean;
-    /// <summary>고른 부분을 지웁니다 — <b>클립보드는 건드리지 않습니다</b>.</summary>
+    /// <summary>Deletes the selection: <c>the clipboard is not touched</c>.</summary>
     /// <remarks>
-    ///   주의: <see cref="CutToClipboard"/> 와의 차이가 전부다: 잘라내기는 클립보드에 든 것을
-    ///   덮어쓰지만 이것은 그대로 둔다. 「복사해 둔 것을 잃지 않고 지우기」가 필요한 자리
-    ///   (편집 메뉴의 「삭제」)를 위한 것이다.
-    ///   주의: <see cref="ReadOnly"/> 중이면 아무 일도 하지 않습니다. 고른 것이 없어도 마찬가지입니다.
-    ///   비동기입니다(<see cref="PasteFromClipboard"/> 의 같은 항목 참조).
+    ///   Warning: this is the whole difference from <see cref="CutToClipboard"/>: cut overwrites what is on the
+    ///   clipboard, but this leaves it. It is for places that need deletion without losing what was copied
+    ///   ("delete" in the edit menu).
+    ///   Warning: does nothing during <see cref="ReadOnly"/>, or when nothing is selected.
+    ///   It is asynchronous (see the same item of <see cref="PasteFromClipboard"/>).
     /// </remarks>
     procedure DeleteSelection;
-    /// <summary>문서 전체를 선택합니다.</summary>
-    /// <remarks><see cref="ReadOnly"/> 중에도 동작합니다 — 선택은 문서를 바꾸지 않고,
-    ///   복사하려면 먼저 골라야 합니다.</remarks>
+    /// <summary>Selects the whole document.</summary>
+    /// <remarks>Works during <see cref="ReadOnly"/> too: selecting does not change the document, and you must select
+    ///   before copying.</remarks>
     procedure SelectAll;
-    // IEditTarget — 툴바·메뉴의 표준 편집 액션이 이 편집기에도 닿게 한다.
-    /// <summary>잘라낼 수 있으면 True.</summary>
+    // IEditTarget: lets the standard edit actions of toolbars and menus reach this editor too.
+    /// <summary>True if cut is possible.</summary>
     function  CanCut: Boolean;
-    /// <summary>복사할 수 있으면 True.</summary>
+    /// <summary>True if it can copy.</summary>
     function  CanCopy: Boolean;
-    /// <summary>붙여넣을 수 있으면 True.</summary>
+    /// <summary>True if it can paste.</summary>
     function  CanPaste: Boolean;
-    /// <summary>지울 수 있으면 True.</summary>
+    /// <summary>True if it can delete.</summary>
     function  CanDelete: Boolean;
-    /// <summary>전체 선택할 수 있으면 True.</summary>
+    /// <summary>True if it can select all.</summary>
     function  CanSelectAll: Boolean;
-    /// <summary>잘라낸다.</summary>
+    /// <summary>Cuts.</summary>
     procedure EditCut;
-    /// <summary>복사한다.</summary>
+    /// <summary>Copies.</summary>
     procedure EditCopy;
-    /// <summary>붙여넣는다.</summary>
+    /// <summary>Pastes.</summary>
     procedure EditPaste;
-    /// <summary>지운다.</summary>
+    /// <summary>Deletes.</summary>
     procedure EditDelete;
-    /// <summary>전체를 선택한다.</summary>
+    /// <summary>Selects all.</summary>
     procedure EditSelectAll;
-    // IUndoTarget — CanUndo·CanRedo 는 프로퍼티라 계약 메서드를 다른 이름으로 잇는다.
+    // IUndoTarget: CanUndo and CanRedo are properties, so the contract methods are connected under other names.
     function  IUndoTarget.CanUndo = UndoTargetCanUndo;
     function  IUndoTarget.CanRedo = UndoTargetCanRedo;
-    /// <summary>되돌릴 편집이 있으면 True.</summary>
+    /// <summary>True if there is an edit to undo.</summary>
     function  UndoTargetCanUndo: Boolean;
-    /// <summary>다시 실행할 편집이 있으면 True.</summary>
+    /// <summary>True if there is an edit to redo.</summary>
     function  UndoTargetCanRedo: Boolean;
-    /// <summary>마지막 편집을 되돌린다.</summary>
+    /// <summary>Undoes the last edit.</summary>
     procedure EditUndo;
-    /// <summary>되돌린 편집을 다시 실행한다.</summary>
+    /// <summary>Redoes the undone edit.</summary>
     procedure EditRedo;
-    /// <summary>찾기 명령을 할 수 있는가(IFindTarget).</summary>
+    /// <summary>Whether the find command can be done (IFindTarget).</summary>
     function  CanFind(ACommand: TFindCommand): Boolean;
-    /// <summary>찾기 명령을 수행한다(IFindTarget).</summary>
+    /// <summary>Performs the find command (IFindTarget).</summary>
     procedure ExecuteFind(ACommand: TFindCommand);
-    /// <summary>서식 명령을 할 수 있는가(IFormatTarget). 마크다운에 없는 밑줄과 정렬은 False.</summary>
+    /// <summary>Whether the format command can be done (IFormatTarget). Underline and alignment, which markdown lacks,
+/// are False.</summary>
     function  CanFormat(ACommand: TFormatCommand): Boolean;
-    /// <summary>False — 페이지가 커서 자리의 서식을 알려 주지 않는다(IFormatTarget).</summary>
+    /// <summary>False: the page does not report the formatting at the cursor (IFormatTarget).</summary>
     function  HasFormat(ACommand: TFormatCommand): Boolean;
-    /// <summary>서식을 걸거나 푼다(IFormatTarget).</summary>
+    /// <summary>Applies or removes formatting (IFormatTarget).</summary>
     procedure ExecuteFormat(ACommand: TFormatCommand);
-    /// <summary>커서 자리에 <b>크기를 정해</b> 표를 넣습니다.</summary>
-    /// <param name="ARows">머리글 줄을 <b>포함한</b> 줄 수(1~100. 벗어나면 잘립니다).</param>
-    /// <param name="ACols">열 수(1~100. 벗어나면 잘립니다).</param>
+    /// <summary>Inserts a table <c>of a given size</c> at the cursor.</summary>
+    /// <param name="ARows">Number of rows <c>including</c> the header row (1~100; clipped if outside).</param>
+    /// <param name="ACols">Number of columns (1~100; clipped if outside).</param>
     /// <remarks>
-    ///   주의: <c>TableCommand(mdtInsert)</c> 와 같은 일을 하되 <b>크기를 정할 수 있습니다</b> —
-    ///   그쪽은 기본 크기(3×3)로 넣습니다.
-    ///   <para>주의: <b>비동기입니다</b> — 보내고 돌아옵니다. 결과는 <see cref="OnChange"/> 로 옵니다.</para>
-    ///   <para>주의: 크기를 사용자에게 물으려면 <c>Vcl.TableSizePicker</c> 의 <c>PickTableSize</c> 를
-    ///   쓰십시오 — MS Word 식 격자를 팝업으로 띄웁니다.</para>
+    ///   Warning: does the same as <c>TableCommand(mdtInsert)</c> but <c>the size can be set</c>: that one inserts at
+    ///   the default size (3×3).
+    ///   <para>Warning: <c>it is asynchronous</c>: it sends and returns. The result comes in
+    ///   <see cref="OnChange"/>.</para>
+    ///   <para>Warning: to ask the user for the size, use <c>PickTableSize</c> of <c>Vcl.TableSizePicker</c>: it
+    ///   pops up an MS Word style grid.</para>
     /// </remarks>
     procedure InsertTable(ARows, ACols: Integer);
-    /// <summary>커서 자리에 <b>마크다운을 해석해서</b> 넣습니다(조각글·서식 조각).</summary>
-    /// <param name="AMarkdown">넣을 마크다운 원문. 비어 있으면 아무 일도 하지 않습니다.</param>
-    /// <returns>보냈으면 True. 준비 전이거나 읽기 전용이면 False.</returns>
+    /// <summary>Inserts at the cursor, <c>interpreting the markdown</c> (snippets and formatted fragments).</summary>
+    /// <param name="AMarkdown">Markdown source to insert. If empty, nothing happens.</param>
+    /// <returns>True if sent. False before ready or in read-only.</returns>
     /// <remarks>
-    ///   주의: <b><see cref="PasteFromClipboard"/>·<c>insertText</c> 와 정반대입니다 — 바꿔 쓰지
-    ///   마십시오.</b> 그쪽은 받은 글을 <b>글자 그대로</b> 넣습니다(클립보드에 우연히 낀
-    ///   <c>**</c> 를 서식으로 오인하지 않으려는 것이라 그쪽에서는 그것이 맞습니다).
-    ///   이쪽은 <b>서식으로 쓰라고 만들어 둔 마크다운</b>을 받으므로 해석하는 것이 맞습니다 —
-    ///   표는 표로, 목록은 목록으로 들어가야 그 자리에서 바로 보입니다.
-    ///   <para>주의: 글자로 넣으면 저장할 때 <b>파일이 깨집니다</b>: 마크다운 직렬화기의
-    ///   <c>esc()</c> 가 <c>|</c>·<c>[</c> 를 이스케이프해 표가 <c>\|</c> 투성이가 됩니다
-    ///   (<see cref="InsertImage"/> 가 겪은 것과 같은 계열).</para>
-    ///   <para>주의: <b>비동기입니다</b> — 결과는 <see cref="OnChange"/> 로 옵니다.</para>
+    ///   Warning: <c>this is the exact opposite of <see cref="PasteFromClipboard"/> and <c>insertText</c>: do not
+    ///   swap them.</c> Those insert the received text <c>literally</c> (so that a stray <c>**</c> in the clipboard is
+    ///   not mistaken for formatting, which is right for them). This one receives <c>markdown made to be used as
+    ///   formatting</c>, so interpreting it is right: a table must go in as a table and a list as a list, to show
+    ///   immediately in place.
+    ///   <para>Warning: inserted as literal text it <c>breaks the file</c> on save: the markdown serializer's
+    ///   <c>esc()</c> escapes <c>|</c> and <c>[</c>, leaving the table full of <c>\|</c>
+    ///   (the same kind as with <see cref="InsertImage"/>).</para>
+    ///   <para>Warning: <c>it is asynchronous</c>: the result comes in <see cref="OnChange"/>.</para>
     /// </remarks>
     function  InsertMarkdown(const AMarkdown: string): Boolean;
-    /// <summary>글을 <b>코드 블록 하나로</b> 넣습니다.</summary>
-    /// <param name="AText">넣을 글. 줄바꿈은 코드 블록 안의 <b>내용</b>으로 그대로 남습니다.</param>
-    /// <param name="ALanguage">울타리에 적을 언어 이름. <b>확실하지 않으면 비웁니다</b>.</param>
-    /// <returns>보냈으면 True. 준비 전이거나 읽기 전용이거나 글이 비었으면 False.</returns>
+    /// <summary>Inserts text <c>as one code block</c>.</summary>
+    /// <param name="AText">Text to insert. Line breaks stay as <c>content</c> inside the code block.</param>
+    /// <param name="ALanguage">Language name to write on the fence. <c>Leave empty if not sure</c>.</param>
+    /// <returns>True if sent. False before ready, in read-only, or if the text is empty.</returns>
     /// <remarks>
-    ///   주의: <b>글자 붙여넣기로는 이것을 만들 수 없습니다</b> — 그쪽은 줄마다 문단을 만들어
-    ///   코드가 본문으로 흩어집니다. 그래서 통로를 따로 둡니다.
-    ///   <para>주의: 언어 이름은 highlight.js 가 아는 것이라야 강조가 됩니다. 모르는 이름을 주면
-    ///   강조 없이 그려지고, <b>틀린 이름</b>을 주면 엉뚱한 낱말이 키워드 색으로 칠해집니다 —
-    ///   그래서 「모르면 빈 문자열」이 옳은 기본값입니다.</para>
-    ///   <para>주의: <b>비동기입니다</b> — 결과는 <see cref="OnChange"/> 로 옵니다.</para>
+    ///   Warning: <c>pasting as text cannot produce this</c>: that makes a paragraph per line and scatters the code
+    ///   into the body. So there is a separate route.
+    ///   <para>Warning: the language name must be one highlight.js knows to get highlighting. An unknown name is
+    ///   drawn without highlighting, and a <c>wrong name</c> paints unrelated words in keyword color; so an empty
+    ///   string when unknown is the right default.</para>
+    ///   <para>Warning: <c>it is asynchronous</c>: the result comes in <see cref="OnChange"/>.</para>
     /// </remarks>
     function  InsertCodeBlock(const AText, ALanguage: string): Boolean;
-    /// <summary>표 조작 명령 하나를 실행합니다(표 삽입·표 편집·행/열 추가·삭제).</summary>
-    /// <param name="ACommand">실행할 명령.</param>
+    /// <summary>Runs one table command (insert table, edit table, add or delete rows and columns).</summary>
+    /// <param name="ACommand">Command to run.</param>
     /// <remarks>
-    ///   준비 전이거나 <see cref="ReadOnly"/> 중이면 아무 일도 하지 않습니다 — 페이지도 같은
-    ///   조건을 한 번 더 확인합니다(레이스에 대비한 이중 방어).
-    ///   <para>주의: <b>비동기입니다</b> — 보내고 돌아옵니다. 결과는 <see cref="OnChange"/> 로 옵니다.</para>
-    ///   <para>주의: <c>mdtInsert</c> 를 뺀 나머지는 커서가 <b>편집 가능한 표 안</b>에 있어야
-    ///   뜻이 있습니다(<see cref="IsInTable"/>). <c>mdtMakeEditable</c> 은 커서가 <b>읽기 전용
-    ///   표</b>를 가리킬 때만 뜻이 있습니다(<see cref="IsOnRawTable"/>). 그 밖에서 부르면
-    ///   조용히 아무 일도 하지 않으므로, 호스트가 그 두 프로퍼티로 메뉴를 잠가야
-    ///   「눌렀는데 아무 일도 없다」가 되지 않습니다.</para>
-    ///   <para>주의: <b>열 너비는 저장되지 않습니다.</b> 마크다운 문법에 폭을 적을 자리가 없어,
-    ///   마우스로 끌어 맞춘 폭은 문서를 다시 열면 내용에 맞춰 다시 잡힙니다.</para>
+    ///   Does nothing before ready or during <see cref="ReadOnly"/>. The page checks the same condition once more
+    ///   (double defense against races).
+    ///   <para>Warning: <c>it is asynchronous</c>: it sends and returns. The result comes in
+    ///   <see cref="OnChange"/>.</para>
+    ///   <para>Warning: except <c>mdtInsert</c>, the commands mean something only when the cursor is <c>inside an
+    ///   editable table</c> (<see cref="IsInTable"/>). <c>mdtMakeEditable</c> means something only when the cursor
+    ///   points at a <c>read-only table</c> (<see cref="IsOnRawTable"/>). Called elsewhere they silently do nothing,
+    ///   so the host must disable menus with those two properties to avoid "clicked but nothing happens".</para>
+    ///   <para>Warning: <c>column widths are not saved.</c> Markdown syntax has no place to write widths, so widths
+    ///   adjusted by dragging with the mouse are recalculated from the content when the document is reopened.</para>
     /// </remarks>
     procedure TableCommand(ACommand: TMarkdownTableCommand);
-    /// <summary>마지막 편집을 되돌립니다.</summary>
-    /// <remarks><see cref="ReadOnly"/> 중이면 아무 일도 하지 않습니다. 비동기입니다
-    ///   (<see cref="PasteFromClipboard"/> 의 같은 항목 참조).</remarks>
+    /// <summary>Undoes the last edit.</summary>
+    /// <remarks>Does nothing during <see cref="ReadOnly"/>. It is asynchronous
+    ///   (see the same item of <see cref="PasteFromClipboard"/>).</remarks>
     procedure Undo;
-    /// <summary>지금 <see cref="Redo"/> 할 것이 있는지(메뉴·툴바를 켜고 끄는 데 쓴다).</summary>
+    /// <summary>Whether there is something to <see cref="Redo"/> now (used to enable menus and toolbars).</summary>
     /// <remarks>
-    ///   주의: <b>페이지가 알려 준 값을 그대로 들고 있는 것이다</b> — 물어보는 게 아니라 페이지가
-    ///   <c>editState</c> 로 <b>바뀔 때만</b> 밀어 준다(키 입력마다 보내면 호스트가 메뉴를
-    ///   계속 다시 그린다). 그래서 아주 짧은 동안 실제와 어긋날 수 있다.
-    ///   <para>주의: <b><see cref="Ready"/> 전에는 항상 False 다</b> — "할 것이 없다"가 아니라
-    ///   "아직 모른다"는 뜻이다. 그동안 메뉴가 잠기는 것이 맞다(편집기가 뜨지도 않았는데
-    ///   실행취소가 켜져 있으면 눌러도 아무 일이 안 일어난다).</para>
+    ///   Warning: <c>it holds the value the page reported</c>: it does not ask; the page pushes it with
+    ///   <c>editState</c> <c>only on change</c> (sending on every key input would make the host redraw menus
+    ///   constantly). So it can differ from reality for a very short time.
+    ///   <para>Warning: <c>before <see cref="Ready"/> it is always False</c>: that means "not known yet", not
+    ///   "nothing to do". It is right that the menu is disabled meanwhile (if undo were enabled before the editor is
+    ///   even up, clicking would do nothing).</para>
     /// </remarks>
     property CanRedo: Boolean read FCanRedo;
-    /// <summary>지금 <see cref="Undo"/> 할 것이 있는지(메뉴·툴바를 켜고 끄는 데 쓴다).</summary>
-    /// <remarks><see cref="CanRedo"/> 와 같은 계약이다 — 그쪽 설명 참조.</remarks>
+    /// <summary>Whether there is something to <see cref="Undo"/> now (used to enable menus and toolbars).</summary>
+    /// <remarks>The same contract as <see cref="CanRedo"/>: see its description.</remarks>
     property CanUndo: Boolean read FCanUndo;
-    /// <summary>편집 중인 문서가 놓인 폴더 — 본문의 <b>상대 경로 이미지</b>를 화면에 보여줄
-    ///   기준입니다. 빈 문자열이면 상대 경로 이미지는 깨진 채로 보입니다.</summary>
+    /// <summary>Folder where the document being edited lives: the base for displaying <c>relative path images</c> in
+    ///   the text. If an empty string, relative path images appear broken.</summary>
     /// <remarks>
-    ///   주의: <b>왜 필요한가</b>: 이 편집기의 페이지는 번들 출처에서 돌기 때문에,
-    ///   <c>![](note.assets/a.png)</c> 를 그대로 <c>&lt;img src&gt;</c> 에 넣으면 <b>번들</b> 쪽에서
-    ///   찾다가 늘 실패합니다 — 파일은 문서 옆에 멀쩡히 있는데 화면에는 깨진 그림만 나옵니다.
-    ///   그렇다고 마크다운에 절대 경로를 적을 수는 없습니다(그 글자가 그대로 파일에 남습니다).
-    ///   그래서 이 폴더를 WebView2 가상 호스트에 매핑하고, <b>화면에 쓰는 URL 만</b> 그것으로
-    ///   절대화합니다. 파일에 남는 글자는 언제나 상대 경로 그대로입니다.
-    ///   <para>주의: <b>문서를 열거나 「다른 이름으로 저장」한 직후에 세우십시오</b> —
-    ///   <see cref="Markdown"/> 을 대입하기 <b>전에</b> 세워야 그 문서의 그림이 처음부터
-    ///   보입니다. 나중에 바꾸면 이미 화면에 있는 그림은 다시 계산되지 않습니다(다음 번
-    ///   <see cref="Markdown"/> 대입 때 반영됩니다).</para>
-    ///   <para>주의: 이 폴더 <b>아래</b>만 페이지에서 읽을 수 있습니다. URL 의 <c>..</c> 는 브라우저가
-    ///   매핑에 닿기 전에 정규화하므로 폴더 밖으로 빠져나갈 수 없습니다.</para>
+    ///   Warning: <c>why it is needed</c>: the editor page runs from the bundle origin, so putting
+    ///   <c>![](note.assets/a.png)</c> into <c>&lt;img src&gt;</c> as is looks for it <c>in the bundle</c> and always
+    ///   fails: the file sits fine next to the document but only a broken image shows. Yet an absolute path cannot be
+    ///   written in the markdown (that text stays in the file).
+    ///   So this folder is mapped to a WebView2 virtual host, and <c>only the URL used on screen</c> is made absolute
+    ///   with it. The text left in the file is always the relative path as is.
+    ///   <para>Warning: <c>set it right after opening a document or "save as"</c>: set it <c>before</c> assigning
+    ///   <see cref="Markdown"/> so that the document's images show from the start. Changing it later does not
+    ///   recompute images already on screen (it takes effect at the next <see cref="Markdown"/> assignment).</para>
+    ///   <para>Warning: the page can read only <c>under</c> this folder. The browser normalizes <c>..</c> in URLs
+    ///   before it reaches the mapping, so it cannot escape the folder.</para>
     /// </remarks>
     property DocumentFolder: string read FDocumentFolder write SetDocumentFolder;
-    /// <summary>문서가 <b>웹에서</b> 왔을 때 상대 경로의 기준이 될 URL(끝에 <c>/</c> 를 붙여 주십시오).</summary>
+    /// <summary>URL to be the base of relative paths when the document came <c>from the web</c> (please end it with
+    /// <c>/</c>).</summary>
     /// <remarks>
-    ///   주의: <b>URL 로 연 문서에는 폴더가 없습니다</b> — <see cref="DocumentFolder"/> 는 로컬
-    ///    폴더를 가상 호스트에 매핑하는 장치라 여기에 쓸 수 없습니다. 그대로 두면 그 문서의
-    ///    <c>![](docs/a.png)</c> 같은 <b>상대 경로 그림이 전부 깨집니다</b> — 원본 서버에는
-    ///    멀쩡히 있는데도 그렇습니다(예: GitHub README 를 URL 로 열 때).
-    ///   <para>주의: 이 값이 서 있으면 <see cref="DocumentFolder"/> 보다 <b>먼저</b> 쓰입니다.
-    ///    한 문서가 파일이면서 동시에 웹 문서일 수는 없으므로 둘이 다툴 일은 없습니다.</para>
-    ///   <para>주의: <b>파일에 남는 글자는 달라지지 않습니다</b> — 절대화는 화면에 쓰는 URL 에만
-    ///    적용됩니다(<see cref="DocumentFolder"/> 와 같은 규약).</para>
+    ///   Warning: <c>a document opened by URL has no folder</c>: <see cref="DocumentFolder"/> is a device that maps a
+    ///    local folder to a virtual host and cannot be used here. Left alone, all <c>relative path images</c> such as
+    ///    <c>![](docs/a.png)</c> in that document <c>break</c>, even though they are fine on the origin server (e.g.
+    ///    opening a GitHub README by URL).
+    ///   <para>Warning: if this value is set, it is used <c>before</c> <see cref="DocumentFolder"/>.
+    ///    A document cannot be a file and a web document at once, so the two never conflict.</para>
+    ///   <para>Warning: <c>the text left in the file does not change</c>: absolutizing applies only to the URL used
+    ///    on screen (the same convention as <see cref="DocumentFolder"/>).</para>
     /// </remarks>
     property DocumentBaseUrl: string read FDocumentBaseUrl write SetDocumentBaseUrl;
-    /// <summary>지금 강조된 것이 <b>몇 번째</b>인지 — 1부터. 0 이면 지금 것이 없습니다.</summary>
-    /// <remarks><see cref="FindMatchCount"/> 와 같은 계약입니다 — 그쪽 설명 참조.</remarks>
+    /// <summary><c>Which one</c> is highlighted now, counting from 1. 0 means there is no current one.</summary>
+    /// <remarks>The same contract as <see cref="FindMatchCount"/>: see its description.</remarks>
     property FindCurrentIndex: Integer read FFindCurrentIndex;
-    /// <summary>마지막 찾기가 문서에서 찾아낸 개수(막대에 「3 / 12」를 그리는 데 씁니다).</summary>
+    /// <summary>Number the last find located in the document (used to draw "3 / 12" on the bar).</summary>
     /// <remarks>
-    ///   주의: <b>페이지가 알려 준 값을 그대로 들고 있는 것</b>입니다 — <see cref="CanUndo"/> 와
-    ///   같은 구조라, <see cref="Find"/> 가 돌아온 <b>직후에는 아직 옛 값</b>입니다. 실제
-    ///   갱신은 <see cref="OnFindResult"/> 가 발생하는 시점입니다.
-    ///   <para>주의: 사용자가 글자를 치면 개수가 달라지므로 이 값도 따라 바뀝니다.</para>
+    ///   Warning: <c>it holds the value the page reported</c>: the same structure as <see cref="CanUndo"/>, so <c>right
+    ///   after</c> <see cref="Find"/> returns it is <c>still the old value</c>. The actual update is when
+    ///   <see cref="OnFindResult"/> fires.
+    ///   <para>Warning: the count changes when the user types, so this value changes too.</para>
     /// </remarks>
     property FindMatchCount: Integer read FFindMatchCount;
-    /// <summary>커서가 <b>편집 가능한</b> 표 안에 있는지(행·열 명령을 켜고 끄는 데 씁니다).</summary>
+    /// <summary>Whether the cursor is inside an <c>editable</c> table (used to enable row and column
+/// commands).</summary>
     /// <remarks>
-    ///   주의: <b>페이지가 알려 준 값을 그대로 들고 있는 것</b>입니다 — <see cref="CanUndo"/> 와
-    ///   같은 계약이라, 페이지가 <c>editState</c> 로 <b>바뀔 때만</b> 밀어 줍니다. 다만
-    ///   이 값은 <b>커서만 움직여도</b> 바뀌므로 문서가 바뀔 때뿐 아니라 선택이 옮겨질 때도
-    ///   옵니다.
-    ///   <para>주의: <b><see cref="Ready"/> 전에는 항상 False</b> — "표 안이 아니다"가 아니라
-    ///   "아직 모른다"는 뜻입니다.</para>
+    ///   Warning: <c>it holds the value the page reported</c>: the same contract as <see cref="CanUndo"/>, so the page
+    ///   pushes it with <c>editState</c> <c>only on change</c>. However, this value changes <c>just by moving the
+    ///   cursor</c>, so it comes not only when the document changes but also when the selection moves.
+    ///   <para>Warning: <c>before <see cref="Ready"/> it is always False</c>: it means "not known yet", not "not in
+    ///   a table".</para>
     /// </remarks>
     property IsInTable: Boolean read FInTable;
-    /// <summary>커서가 <b>읽기 전용 표</b>(원문을 그대로 붙잡은 표)를 가리키고 있는지 —
-    ///   <c>mdtMakeEditable</c> 을 켤 조건입니다.</summary>
-    /// <remarks><see cref="IsInTable"/> 과 같은 계약입니다 — 그쪽 설명 참조.
-    ///   <para>주의: 둘은 동시에 True 가 되지 않습니다 — 표는 읽기 전용이거나 편집 가능하거나
-    ///   둘 중 하나입니다.</para></remarks>
+    /// <summary>Whether the cursor points at a <c>read-only table</c> (a table holding its source as is): the condition
+    ///   for enabling <c>mdtMakeEditable</c>.</summary>
+    /// <remarks>The same contract as <see cref="IsInTable"/>: see its description.
+    ///   <para>Warning: the two are never True at once: a table is either read-only or editable.</para></remarks>
     property IsOnRawTable: Boolean read FOnRawTable;
-    /// <summary>지금 <b>고른 것이 있는지</b>(빈 커서가 아닌지).</summary>
+    /// <summary>Whether <c>something is selected</c> now (not an empty cursor).</summary>
     /// <remarks>
-    ///   주의: 잘라내기·복사·삭제를 켤 조건입니다. <see cref="IsInTable"/> 과 같은 계약이라
-    ///   페이지가 <c>editState</c> 로 <b>바뀔 때만</b> 밀어 줍니다.
-    ///   주의: <b>낡은 번들에서는 항상 True</b> 입니다 — 그 번들은 이 값을 보내지 않으므로,
-    ///   막는 쪽(False)으로 두면 셋이 영영 잠겨 메뉴가 통째로 죽습니다.
+    ///   Warning: the condition for enabling cut, copy and delete. The same contract as <see cref="IsInTable"/>, so
+    ///   the page pushes it with <c>editState</c> <c>only on change</c>.
+    ///   Warning: <c>with an old bundle it is always True</c>: that bundle does not send this value, so keeping it on
+    ///   the blocking side (False) would lock the three forever and kill the whole menu.
     /// </remarks>
     property HasSelection: Boolean read FHasSelection;
-    /// <summary>커서가 놓인 줄(1부터). <b>0 이면 아직 모른다</b>.</summary>
+    /// <summary>Line where the cursor is (from 1). <c>0 means not known yet</c>.</summary>
     /// <remarks>
-    ///   주의: <b>화면의 줄이지 마크다운 원문의 줄이 아닙니다</b> — 보이는 대로 고치는
-    ///   편집기라 사용자가 세는 「줄」은 문단·목록 항목 같은 <b>블록의 차례</b>입니다.
-    ///   원문 줄 번호를 주면 표나 코드 블록에서 화면과 어긋나 오히려 헷갈립니다.
-    ///   주의: <see cref="IsInTable"/> 과 같은 계약이라 커서만 움직여도 갱신됩니다.
+    ///   Warning: <c>it is a screen line, not a markdown source line</c>: in an editor that edits what you see, the
+    ///   "line" the user counts is the order of <c>blocks</c> such as paragraphs and list items. Giving source line
+    ///   numbers would diverge from the screen in tables or code blocks and be more confusing.
+    ///   Warning: the same contract as <see cref="IsInTable"/>, so it updates just by moving the cursor.
     /// </remarks>
     property CaretLine: Integer read FCaretLine;
-    /// <summary>커서가 그 블록 안에서 몇 번째 칸인지(1부터). <b>0 이면 아직 모른다</b>.</summary>
+    /// <summary>Which column the cursor is at within that block (from 1). <c>0 means not known yet</c>.</summary>
     property CaretColumn: Integer read FCaretColumn;
-    /// <summary>편집기가 준비돼 Markdown 을 대입할 수 있는 상태인지.</summary>
+    /// <summary>Whether the editor is ready so that Markdown can be assigned.</summary>
     /// <remarks>
-    ///   주의: 페이지가 <c>ready</c> 핸드셰이크를 마치기 전까지는 <see cref="RuntimeMissing"/>
-    ///   이 False(런타임은 있다)여도 이 값은 계속 False 다 — 탐색·초기화가 비동기라
-    ///   True 가 되기까지 시간이 걸린다. "런타임이 없어서 못 쓴다"를 판별하려면 이
-    ///   값이 아니라 <see cref="RuntimeMissing"/> 을 볼 것(폼이 뜬 직후 한 틱만 기다리면
-    ///   되지만, 페이지 로드까지 기다릴 필요는 없다).
+    ///   Warning: until the page completes the <c>ready</c> handshake this stays False even if
+    ///   <see cref="RuntimeMissing"/> is False (the runtime exists): navigation and initialization are asynchronous,
+    ///   so it takes time to become True. To tell "unusable because there is no runtime", look at
+    ///   <see cref="RuntimeMissing"/> instead (waiting one tick right after the form shows is enough; no need to wait
+    ///   for the page to load).
     /// </remarks>
     property Ready: Boolean read FReady;
-    /// <summary>밀어 넣은 문서를 페이지가 <b>아직 다 세우지 못했는지</b>.</summary>
+    /// <summary>Whether the page has <c>not yet finished building</c> the pushed document.</summary>
     /// <remarks>
-    ///   <para><see cref="Markdown"/> 을 넣는 순간 True 가 되고, 페이지가 그 문서의 상태를
-    ///   돌려보내면 False 가 되면서 <see cref="OnDocumentLoaded"/> 가 발생합니다.</para>
-    ///   <para>주의: <b>긴 문서는 여기서 몇 초가 걸린다</b> — 마크다운을 파싱해 문서 트리를 세우는
-    ///   일이 페이지 쪽에서 벌어지기 때문입니다. 그동안 호스트의 UI 는 <b>멈추지 않으므로</b>
-    ///   (그 일은 웹뷰가 한다) 「도는 중」 표시를 띄울 수 있고, <b>띄워야 합니다</b> —
-    ///   그러지 않으면 사용자에게는 빈 편집기가 한참 떠 있는 것으로 보입니다.</para>
-    ///   <para>주의: <b>이 값이 내려오기를 <u>기다리지</u> 마십시오.</b> 대기 루프를 돌면 그 안에서
-    ///   메시지 펌프가 돌아 재진입이 생깁니다. <see cref="OnDocumentLoaded"/> 로 받으십시오.</para>
-    ///   <para>주의: 페이지가 답하지 못하면(번들 오류·런타임 문제) <b>영영 True 로 남습니다</b> —
-    ///   표시를 띄우는 쪽이 시간 제한을 함께 두어야 합니다.</para>
+    ///   <para>It becomes True the moment <see cref="Markdown"/> is set, and when the page returns that document's
+    ///   state it becomes False and <see cref="OnDocumentLoaded"/> fires.</para>
+    ///   <para>Warning: <c>a long document takes several seconds here</c>, because parsing markdown and building the
+    ///   document tree happens on the page side. The host UI <c>does not stop</c> meanwhile (the web view does the
+    ///   work), so you can show a busy indicator, and you <c>should</c>: otherwise the user sees an empty editor for
+    ///   a long while.</para>
+    ///   <para>Warning: <c><u>do not wait</u> for this value to drop.</c> A wait loop pumps messages inside and causes
+    ///   reentrancy. Use <see cref="OnDocumentLoaded"/>.</para>
+    ///   <para>Warning: if the page cannot answer (bundle error, runtime problem), it <c>stays True forever</c>: the
+    ///   side showing the indicator must also set a time limit.</para>
     /// </remarks>
     property Loading: Boolean read FLoading;
-    /// <summary>편집기 <b>안쪽</b>에 문서 목차를 보일지.</summary>
+    /// <summary>Whether to show the document outline <c>inside</c> the editor.</summary>
     /// <remarks>
-    ///   <para>주의: <b>목차는 페이지가 그린다 — 호스트가 그리지 않습니다.</b> 페이지는 이미 문서
-    ///   트리를 갖고 있어 제목을 다시 파싱할 필요가 없고, 누르면 그 자리로 굴리는 것도,
-    ///   보고 있는 절을 따라 강조하는 것도 거기서만 됩니다. 호스트가 원문을 따로 세어
-    ///   「N 번째 제목」으로 주고받으면 <b>두 셈이 같다는 가정</b> 위에 서게 되어, 한쪽 규칙만
-    ///   달라지는 날 엉뚱한 자리로 뛰면서 <b>아무 오류도 나지 않습니다</b>.</para>
-    ///   <para>주의: 준비 전에 넣어 두면 보관했다가 준비될 때 함께 보냅니다 — 탭을 여는 순간
-    ///   설정을 넣어도 놓치지 않습니다.</para>
-    ///   <para>주의: <b>편집기마다 따로</b>입니다. 앱 전체의 설정으로 쓰려면 호스트가 열려 있는
-    ///   편집기 전부에 같은 값을 넣어야 합니다.</para>
+    ///   <para>Warning: <c>the page draws the outline; the host does not.</c> The page already has the document tree
+    ///   and need not parse headings again, and scrolling to a clicked place and highlighting the section being viewed
+    ///   work only there. If the host counted the source separately and exchanged "the Nth heading", it would rest on
+    ///   <c>the assumption that both counts agree</c>, and the day one side's rule changes it would jump to the wrong
+    ///   place <c>without any error</c>.</para>
+    ///   <para>Warning: if set before ready, it is stored and sent when ready: setting it at the moment a tab opens is
+    ///   not lost.</para>
+    ///   <para>Warning: <c>it is per editor</c>. To use it as an app-wide setting, the host must set the same value on
+    ///   all open editors.</para>
     /// </remarks>
     property OutlineVisible: Boolean read FOutlineVisible write SetOutlineVisible;
-    /// <summary>이 인스턴스가 WebView2 런타임을 찾지 못해 편집기를 띄우지 못했는지.</summary>
+    /// <summary>Whether this instance could not find the WebView2 runtime and so could not bring up the
+/// editor.</summary>
     /// <remarks>
-    ///   주의: <b>왜 필요한가</b> — 이 값으로 앱이 "저장할 때 파일을 그대로 되쓸지,
-    ///   편집기가 돌려준 값을 쓸지"를 가른다(런타임이 없으면 페이지가 아예 없으므로
-    ///   <see cref="Markdown"/> 은 읽어 들인 원문 그대로 고정된다 — 편집기가 그것을
-    ///   바꿀 방법이 없다). 이 판정이 조용히 틀리면 사용자 파일이 달라진다.
-    ///   <para>주의: <b>내부 <c>Enabled</c> 를 훔쳐보지 말 것.</b> <c>CreateWnd</c> 가 런타임
-    ///   미설치일 때 <c>Enabled := False</c> 로 내리는 것은 D2D 설치 안내를 그리기 위한
-    ///   내부 부작용(<see cref="Paint"/> 참조)이지 공개 계약이 아니다 — 앱이 다른 이유로
-    ///   <c>Enabled</c> 를 바꿀 수도 있고, 이 필드명이 바뀌거나 그리기 방식이 달라지면
-    ///   그 우회는 조용히 깨진다. 이 프로퍼티가 바로 그 판정을 대신하는 공개 창구다.</para>
-    ///   <para>주의: <b>핸들이 만들어지기 전(<c>CreateWnd</c> 실행 전)에는 항상 False 다</b> —
-    ///   "런타임이 있다"는 뜻이 아니라 "아직 판정하지 않았다"는 뜻이다. 폼을 보인 직후
-    ///   한 틱(예: <c>PostMessage</c>) 뒤에 읽을 것 — 생성자 직후에는 핸들이 없어
-    ///   아직 확정되지 않았다.</para>
-    ///   <para>디자인타임(<c>csDesigning</c>)에는 판정 자체를 하지 않으므로 항상
-    ///   False 다.</para>
+    ///   Warning: <c>why it is needed</c>: with this value the app decides whether, on save, to write the file back as
+    ///   is or to use the value the editor returned (without a runtime there is no page at all, so
+    ///   <see cref="Markdown"/> stays fixed at the source that was read; the editor has no way to change it). If this
+    ///   judgment is silently wrong, the user's file changes.
+    ///   <para>Warning: <c>do not peek at the internal <c>Enabled</c>.</c> <c>CreateWnd</c> setting
+    ///   <c>Enabled := False</c> when the runtime is not installed is an internal side effect for drawing the D2D
+    ///   installation notice (see <see cref="Paint"/>), not a public contract: the app may change <c>Enabled</c> for
+    ///   other reasons, and if the field name or drawing method changes, that workaround silently breaks. This
+    ///   property is the public way to make that judgment.</para>
+    ///   <para>Warning: <c>before the handle is created (before <c>CreateWnd</c> runs) it is always False</c>: that
+    ///   does not mean "the runtime exists" but "not judged yet". Read it one tick (e.g. <c>PostMessage</c>) after
+    ///   showing the form: right after the constructor there is no handle, so it is not settled yet.</para>
+    ///   <para>At design time (<c>csDesigning</c>) no judgment is made at all, so it is always False.</para>
     /// </remarks>
     property RuntimeMissing: Boolean read FNoRuntime;
   published
-    /// <summary>번들을 읽을 폴더. 비면 패키지 리소스를 쓴다(기본).</summary>
-    /// <remarks>개발 중 새로고침이나 런타임 교체를 위한 문이다.</remarks>
+    /// <summary>Folder to read the bundle from. If empty, package resources are used (default).</summary>
+    /// <remarks>A door for reloading during development or replacing at run time.</remarks>
     property BundleDir: string read FBundleDir write SetBundleDir;
-    /// <summary>화면 맨 위를 지나간 <b>마지막 제목</b>의 글자. 그보다 위를 보고 있으면 빈 문자열.</summary>
-    /// <remarks>주의: 소스 화면으로 돌아갈 때 <b>같은 절로 옮기는 데</b> 쓴다 —
-    ///   <see cref="ScrollToPlace"/> 의 반대 방향이고 규칙도 같다(줄 번호가 아니라 글자로 맞춘다).
-    ///   <para>주의: <b>커서가 아니라 스크롤 위치</b>다. 미리보기에서 사용자가 하는 일은
-    ///   <b>스크롤</b>이지 커서 옮기기가 아니라, 커서가 든 절(<c>editState</c>)을 쓰면 값이 그대로
-    ///   멈춰 있다. 그래서 페이지가 <c>viewPlace</c> 로 <b>스크롤할 때마다</b> 민다.</para>
-    ///   <para>주의: 제목을 못 찾는 경우가 흔하므로 <see cref="ActivePlaceRatio"/> 를 함께 본다.</para></remarks>
+    /// <summary>Text of the <c>last heading</c> that passed the top of the screen. An empty string when looking above
+/// it.</summary>
+    /// <remarks>Warning: used to <c>move to the same section</c> when returning to the source view: the opposite
+    ///   direction of <see cref="ScrollToPlace"/>, with the same rule (matched by text, not line number).
+    ///   <para>Warning: it is the <c>scroll position, not the cursor</c>. What the user does in a preview is
+    ///   <c>scrolling</c>, not moving the cursor, so using the section holding the cursor (<c>editState</c>) would
+    ///   leave the value stuck. So the page pushes it with <c>viewPlace</c> <c>on every scroll</c>.</para>
+    ///   <para>Warning: failing to find the heading is common, so look at <see cref="ActivePlaceRatio"/> too.</para></remarks>
     property ActiveHeadingText: string read FActiveHeadingText;
-    /// <summary>그 제목의 단계(1~6). 없으면 0.</summary>
+    /// <summary>Level of that heading (1~6). 0 if none.</summary>
     property ActiveHeadingLevel: Integer read FActiveHeadingLevel;
-    /// <summary>같은 (단계, 글자)의 제목 중 몇 번째인가(0부터).</summary>
+    /// <summary>Which one among the headings with the same (level, text) (from 0).</summary>
     property ActiveHeadingOrdinal: Integer read FActiveHeadingOrdinal;
-    /// <summary>미리보기를 스크롤한 <b>비율</b>(0~1). 제목을 못 찾았을 때 쓴다.</summary>
-    /// <remarks>주의: 제목이 <b>있어도</b> 함께 온다 — 제목 없는 문서, 첫 제목 위쪽을 보고 있는
-    ///   경우가 흔하고 그때 「모르니 그대로 둔다」로 두면 화면이 엉뚱한 자리에 남는다.</remarks>
+    /// <summary><c>Ratio</c> (0~1) the preview is scrolled. Used when the heading is not found.</summary>
+    /// <remarks>Warning: it comes along <c>even when there is a heading</c>: documents without headings, or viewing
+    ///   above the first heading, are common, and leaving things as they are because it is unknown would leave the
+    ///   screen at the wrong place.</remarks>
     property ActivePlaceRatio: Double read FActivePlaceRatio;
-    /// <summary>미리보기 화면의 <b>확대 비율</b>(%). 기본 100.</summary>
+    /// <summary><c>Zoom ratio</c> (%) of the preview screen. Default 100.</summary>
     /// <remarks>
-    ///   주의: 웹뷰의 <c>ZoomFactor</c> 로 그대로 넘어간다 — 브라우저의 Ctrl+휠 확대와 같은 것이라
-    ///   글자뿐 아니라 그림·표·다이어그램까지 함께 커진다.
-    ///   <para>주의: <b>준비 전에 줘도 된다</b> — 웹뷰가 값을 들고 있다가 만들어질 때 먹인다.</para>
-    ///   <para>주의: 10 아래로는 내려가지 않는다 — 0 을 넘기면 화면이 사라지는데 웹뷰는 그것을
-    ///   거르지 않는다.</para>
+    ///   Warning: passed to the web view's <c>ZoomFactor</c> as is: the same as the browser's Ctrl+wheel zoom, so not
+    ///   only text but images, tables and diagrams grow too.
+    ///   <para>Warning: <c>it may be given before ready</c>: the web view holds the value and applies it when
+    ///   created.</para>
+    ///   <para>Warning: it does not go below 10: passing 0 would make the screen disappear, and the web view does not
+    ///   filter that.</para>
     /// </remarks>
     property ZoomPercent: Integer read FZoomPercent write SetZoomPercent default 100;
-    /// <summary>미리보기 <b>본문</b>의 글꼴 묶음. 비우면 페이지 기본을 씁니다.</summary>
+    /// <summary>Font stack of the preview <c>body</c>. If empty, the page default is used.</summary>
     /// <remarks>
-    ///   주의: <b>CSS <c>font-family</c> 를 그대로</b> 받습니다 — 이름 하나여도 되고
-    ///   <c>'D2Coding', 'Malgun Gothic', sans-serif</c> 처럼 묶음이어도 됩니다.
-    ///   주의: <b>비우는 것과 없는 이름을 주는 것은 다릅니다.</b> 비우면 페이지의 대체 글꼴이
-    ///   살고, 없는 이름을 주면 브라우저가 그 뒤를 찾다가 제 기본 글꼴로 떨어집니다 —
-    ///   한글이 빠진 글꼴 하나만 적으면 <b>한글만 다른 글꼴</b>로 나옵니다.
-    ///   주의: 코드 블록에는 <b>먹지 않습니다</b> — 그쪽은 고정폭이라야 합니다.
+    ///   Warning: takes <c>a CSS <c>font-family</c> as is</c>: one name is fine, or a stack like
+    ///   <c>'D2Coding', 'Malgun Gothic', sans-serif</c>.
+    ///   Warning: <c>leaving it empty differs from giving a nonexistent name.</c> Empty keeps the page's fallback
+    ///   fonts; a nonexistent name makes the browser look further and fall back to its own default font: listing just
+    ///   one font without Hangul makes <c>only the Hangul come out in another font</c>.
+    ///   Warning: it <c>does not apply</c> to code blocks: they must be fixed pitch.
     /// </remarks>
     property BodyFontName: string read FBodyFontName write SetBodyFontName;
-    /// <summary>미리보기 본문의 글자 크기(<b>px</b>). 0 이면 페이지 기본(14px).</summary>
-    /// <remarks>주의: pt 가 아니라 <b>px</b> 입니다 — 페이지의 다른 크기가 전부 이 값의 배수(em)라,
-    ///   pt 로 받아 환산하면 배수들이 어긋납니다.</remarks>
+    /// <summary>Font size of the preview body (<c>px</c>). 0 means the page default (14px).</summary>
+    /// <remarks>Warning: it is <c>px</c>, not pt: all other sizes of the page are multiples (em) of this value, so
+    ///   taking pt and converting would throw the multiples off.</remarks>
     property BodyFontSize: Integer read FBodyFontSize write SetBodyFontSize default 0;
-    /// <summary>코드 블록의 <b>예약어</b> 색. <c>TColors.SysNone</c>(기본)이면 페이지의 기본 팔레트를 쓴다.</summary>
+    /// <summary>Color of <c>keywords</c> in code blocks. <c>TColors.SysNone</c> (default) uses the page's default
+/// palette.</summary>
     /// <remarks>
-    ///   주의: <b>이 여섯은 소스 화면과 미리보기의 색을 맞추라고 있다</b>. 미리보기는 highlight.js
-    ///   토큰으로, 소스 화면은 편집기 강조 정의로 칠하는데 팔레트가 서로 달라 그대로 두면 같은
-    ///   코드가 두 색으로 보인다. 호스트가 <b>제 색을 내려보내</b> 한쪽을 기준으로 삼는다.
-    ///   <para>주의: <b>여섯인 까닭</b>: 페이지의 강조 규칙이 highlight.js 토큰 수십 개를 이 여섯
-    ///   갈래로 묶어 두었다(<c>--md-syn-*</c>). 더 잘게 나누려면 페이지의 규칙부터 나눠야 한다.</para>
-    ///   <para>주의: <c>TColors.SysNone</c> 이면 <b>보내지 않는다</b> — 값을 하나도 주지 않은 소비자는
-    ///   페이지의 기본 팔레트를 쓴다. 일부만 주면 준 것만 바뀐다.</para>
+    ///   Warning: <c>these six exist to match the colors of the source view and the preview</c>. The preview paints
+    ///   with highlight.js tokens and the source view with editor highlight definitions; their palettes differ, so
+    ///   left alone the same code looks two colors. The host <c>sends down its own colors</c> to make one side the
+    ///   reference.
+    ///   <para>Warning: <c>why six</c>: the page's highlight rules group dozens of highlight.js tokens into these six
+    ///   kinds (<c>--md-syn-*</c>). Splitting finer needs the page rules split first.</para>
+    ///   <para>Warning: <c>TColors.SysNone</c> is <c>not sent</c>: a consumer that gives no value uses the page's
+    ///   default palette. Giving only some changes only those.</para>
     /// </remarks>
     property SyntaxKeywordColor: TColor read FSyntaxKeywordColor write SetSyntaxKeywordColor default TColors.SysNone;
-    /// <summary>코드 블록의 <b>문자열·정규식</b> 색. <see cref="SyntaxKeywordColor"/> 참조.</summary>
+    /// <summary>Color of <c>strings and regular expressions</c> in code blocks. See
+/// <see cref="SyntaxKeywordColor"/>.</summary>
     property SyntaxStringColor: TColor read FSyntaxStringColor write SetSyntaxStringColor default TColors.SysNone;
-    /// <summary>코드 블록의 <b>숫자·기호·메타</b> 색. <see cref="SyntaxKeywordColor"/> 참조.</summary>
+    /// <summary>Color of <c>numbers, symbols and meta</c> in code blocks. See
+/// <see cref="SyntaxKeywordColor"/>.</summary>
     property SyntaxNumberColor: TColor read FSyntaxNumberColor write SetSyntaxNumberColor default TColors.SysNone;
-    /// <summary>코드 블록의 <b>주석</b> 색. <see cref="SyntaxKeywordColor"/> 참조.</summary>
+    /// <summary>Color of <c>comments</c> in code blocks. See <see cref="SyntaxKeywordColor"/>.</summary>
     property SyntaxCommentColor: TColor read FSyntaxCommentColor write SetSyntaxCommentColor default TColors.SysNone;
-    /// <summary>코드 블록의 <b>함수·클래스 이름</b> 색. <see cref="SyntaxKeywordColor"/> 참조.</summary>
+    /// <summary>Color of <c>function and class names</c> in code blocks. See <see cref="SyntaxKeywordColor"/>.</summary>
     property SyntaxNameColor: TColor read FSyntaxNameColor write SetSyntaxNameColor default TColors.SysNone;
-    /// <summary>코드 블록의 <b>속성·변수·태그 이름</b> 색. <see cref="SyntaxKeywordColor"/> 참조.</summary>
+    /// <summary>Color of <c>attribute, variable and tag names</c> in code blocks. See
+/// <see cref="SyntaxKeywordColor"/>.</summary>
     property SyntaxAttributeColor: TColor read FSyntaxAttributeColor write SetSyntaxAttributeColor default TColors.SysNone;
-    /// <summary>편집 중인 내용(마크다운).</summary>
+    /// <summary>Content being edited (markdown).</summary>
     /// <remarks>
-    ///   주의: <see cref="Ready"/> 전에 대입한 값은 그대로 보관했다가 페이지가 <c>ready</c>
-    ///   를 보내는 순간 적용한다.
-    ///   <para>주의: 사용자가 한 번이라도 편집하면(<see cref="OnChange"/> 발생) 이후 이 값은
-    ///   항상 LF 줄바꿈이다 — 페이지가 돌려주는 <c>changed</c> 본문이 항상 LF 다(왕복
-    ///   정규화). 대입할 때 CRLF 를 썼어도 편집되기 전까지는 그 값 그대로 남는다.</para>
-    ///   <para>주의: <c>published</c> 지만 <c>stored False</c> 다 — 런타임 문서 내용이라 폼을
-    ///   저장할 때 <c>.dfm</c> 에 통째로 들어가는 것을 막았다. 그래서 <b>오브젝트
-    ///   인스펙터에 입력해도 폼을 다시 열면 사라진다</b>(저장되지 않을 뿐 편집 자체는
-    ///   된다) — 디자인타임 값이 아니라 런타임에 앱이 채우는 값이다.</para>
-    ///   <para>주의: <b>같은 값을 다시 대입하는 것은 「아무 일도 안 하기」가 아니다.</b>
-    ///   동일값 가드가 <b>없다</b> — 값이 같아도 <see cref="Modified"/> 가 False 로 내려가고
-    ///   페이지에 <c>setMarkdown</c> 이 다시 나간다. 그 <c>setMarkdown</c> 은 대기 중이던
-    ///   디바운스를 취소하므로(<c>main.ts</c> 의 <c>sendChanged.cancel()</c>) <b>아직
-    ///   전달되지 않은 타이핑·커서 위치·실행취소 이력이 사라진다</b>. 「어차피 같은
-    ///   값이니 안전하겠지」 하고 되대입하지 말 것 — 꼭 다시 실어야 한다면 앞서
-    ///   <see cref="FlushPendingChanges"/> 를 부르는 계약을 그대로 지킨다.
-    ///   <b>가드를 두지 않은 이유</b>: 값이 같을 때 건너뛰면 「이 문서를 원래 내용으로
-    ///   되돌려라」라는 대입이 조용히 무시되어, 앱은 되돌린 줄 아는데 화면에는 사용자의
-    ///   편집이 남는다 — 어느 쪽을 택해도 놀랄 자리가 생기므로, <b>덜 조용한 쪽</b>(항상
-    ///   대입대로 동작)을 남기고 그 대가를 여기 적어 둔다.</para>
+    ///   Warning: a value assigned before <see cref="Ready"/> is kept and applied the moment the page sends
+    ///   <c>ready</c>.
+    ///   <para>Warning: once the user edits even once (<see cref="OnChange"/> fires), this value always has LF line
+    ///   breaks: the <c>changed</c> body the page returns is always LF (round-trip normalization). Even if you assigned
+    ///   CRLF, it stays that value until edited.</para>
+    ///   <para>Warning: it is <c>published</c> but <c>stored False</c>: it is run-time document content, so it was
+    ///   kept from going wholesale into the <c>.dfm</c> when the form is saved. So <c>what you type in the object
+    ///   inspector disappears when the form is reopened</c> (editing works, it just is not saved): it is a value the
+    ///   app fills at run time, not a design-time value.</para>
+    ///   <para>Warning: <c>assigning the same value again is not "doing nothing".</c> There is <c>no</c> same-value
+    ///   guard: even with an equal value, <see cref="Modified"/> drops to False and <c>setMarkdown</c> goes to the
+    ///   page again. That <c>setMarkdown</c> cancels the pending debounce (<c>sendChanged.cancel()</c> in
+    ///   <c>main.ts</c>), so <c>typing not yet delivered, the cursor position and the undo history disappear</c>. Do
+    ///   not reassign thinking it is the same value and therefore safe: if you must load it again, keep the contract of
+    ///   calling <see cref="FlushPendingChanges"/> first.
+    ///   <c>Why there is no guard</c>: skipping on an equal value would silently ignore an assignment meaning "restore
+    ///   this document to the original content", so the app believes it restored while the user's edits remain on
+    ///   screen. Either choice can surprise, so the <c>less silent one</c> (always act on the assignment) was kept and
+    ///   its price is written here.</para>
     /// </remarks>
     property Markdown: string read FMarkdown write SetMarkdown stored False;
-    /// <summary>사용자가 편집한 뒤 True. 저장하면 앱이 False 로 내린다.</summary>
-    /// <remarks>런타임 상태라 <c>stored False</c> 다 — <see cref="Markdown"/> 과 같은 이유로
-    ///   디자이너에 넣은 값은 <c>.dfm</c> 에 남지 않는다.</remarks>
+    /// <summary>True after the user edits. The app sets it to False when it saves.</summary>
+    /// <remarks>Run-time state, so <c>stored False</c>: for the same reason as <see cref="Markdown"/>, a value set in
+    ///   the designer is not left in the <c>.dfm</c>.</remarks>
     property Modified: Boolean read FModified write SetModified stored False;
-    /// <summary>True 면 편집을 막는다.</summary>
+    /// <summary>If True, editing is blocked.</summary>
     /// <remarks>
-    ///   페이지로 <c>setReadOnly</c> 메시지 하나만 보낸다 — 문서를 다시 보내지 않으므로
-    ///   입력 중이던 내용·커서·실행취소 이력을 건드리지 않는다.
-    ///   <para>이 값은 폼의 정적 설정으로 의미가 있어(예: 읽기전용 뷰어로 배치)
-    ///   <see cref="Markdown"/>·<see cref="Modified"/> 와 달리 보통의 <c>default False</c>
-    ///   로 <c>.dfm</c> 에 저장된다.</para>
+    ///   Sends just one <c>setReadOnly</c> message to the page: the document is not sent again, so the content being
+    ///   typed, the cursor and the undo history are not touched.
+    ///   <para>This value makes sense as a static form setting (e.g. placed as a read-only viewer), so unlike
+    ///   <see cref="Markdown"/> and <see cref="Modified"/> it is saved to the <c>.dfm</c> with an ordinary
+    ///   <c>default False</c>.</para>
     /// </remarks>
     property ReadOnly: Boolean read FReadOnly write SetReadOnly default False;
 
-    /// <summary>바깥(윈도우 탐색기·다른 앱)에서 끌어온 것을 <b>페이지가 받을지</b>. 기본 True.</summary>
+    /// <summary>Whether <c>the page receives</c> things dragged from outside (Windows Explorer, other apps). Default
+/// True.</summary>
     /// <remarks>
-    ///   주의: 내부 <see cref="TWebView.AllowExternalDrop"/> 를 그대로 재공개한다 — 앱은 안쪽에
-    ///   웹뷰가 있다는 것을 몰라도 된다.
-    ///   주의: <b>끄면 드롭이 호스트 창으로 떨어진다.</b> 페이지가 주는 <see cref="OnDropFiles"/> 는
-    ///   브라우저의 <c>File</c> 객체라 <b>이름만 있고 경로가 없는데</b>, 「이 파일을 열어라」에는
-    ///   경로가 필요하다. 그림처럼 <b>내용</b>이 필요한 쪽은 켜 둔 채로 두어야 한다.
+    ///   Warning: re-exposes the inner <see cref="TWebView.AllowExternalDrop"/> as is: the app need not know there is
+    ///   a web view inside.
+    ///   Warning: <c>if turned off, the drop falls on the host window.</c> The <see cref="OnDropFiles"/> the page
+    ///   gives is the browser's <c>File</c> object, which <c>has a name but no path</c>, while "open this file" needs
+    ///   a path. Cases that need the <c>content</c>, like images, must leave it on.
     /// </remarks>
     property AllowExternalDrop: Boolean read GetAllowExternalDrop write SetAllowExternalDrop default True;
 
-    /// <summary>바깥에서 끌어온 파일을 <b>호스트가 직접</b> 받는다(전체 경로). 기본 False.</summary>
+    /// <summary>Files dragged from outside are received <c>by the host directly</c> (full path). Default
+/// False.</summary>
     /// <remarks>
-    ///   주의: 내부 <see cref="TWebView.AcceptHostFileDrop"/> 를 그대로 재공개한다.
-    ///   주의: <b>켜면 페이지의 파일 드롭이 죽는다</b> — <see cref="OnDropFiles"/> 로 오던 그림 삽입이
-    ///   더는 오지 않고, 대신 <see cref="OnExternalFileDrop"/> 로 <b>경로</b>가 온다. 그림도 호스트가
-    ///   경로로 읽어 처리해야 한다.
+    ///   Warning: re-exposes the inner <see cref="TWebView.AcceptHostFileDrop"/> as is.
+    ///   Warning: <c>when on, the page's file drop is dead</c>: image insertion that came through
+    ///   <see cref="OnDropFiles"/> no longer comes; instead a <c>path</c> comes through
+    ///   <see cref="OnExternalFileDrop"/>. The host must also read images by path and handle them.
     /// </remarks>
     property AcceptHostFileDrop: Boolean read GetAcceptHostFileDrop write SetAcceptHostFileDrop default False;
-    /// <summary>호스트가 받은 외부 파일 드롭 — <b>전체 경로</b>가 온다.</summary>
+    /// <summary>External file drop received by the host: the <c>full path</c> comes.</summary>
     property OnExternalFileDrop: TWebViewFilesEvent read GetOnExternalFileDrop write SetOnExternalFileDrop;
 
-    /// <summary>편집기(내부 페이지)에 포커스가 있는 동안 눌린 키를 호스트가 가져갈지
-    ///   결정합니다.</summary>
-    /// <param name="ASender">이 컴포넌트 자신(<b>내부 웹뷰가 아니다</b> — 앱은 안쪽에
-    ///   웹뷰가 있다는 사실을 몰라도 된다).</param>
-    /// <param name="AKey">가상 키 코드(<c>VK_*</c>, 문자는 <c>Ord('S')</c> 처럼 대문자).</param>
-    /// <param name="AShift">눌려 있는 보조키.</param>
-    /// <param name="AForwardToHost">True 로 바꾸면 페이지가 그 키를 받지 못하고 루트
-    ///   폼의 창으로 <c>WM_KEYDOWN</c> 이 배달된다. 들어올 때는 항상 False.</param>
+    /// <summary>Decides whether the host takes a key pressed while the editor (inner page) has focus.</summary>
+    /// <param name="ASender">This component itself (<c>not the inner web view</c>: the app need not know there is a
+    ///   web view inside).</param>
+    /// <param name="AKey">Virtual key code (<c>VK_*</c>; letters in upper case as in <c>Ord('S')</c>).</param>
+    /// <param name="AShift">Modifier keys pressed.</param>
+    /// <param name="AForwardToHost">Set to True and the page does not get the key, and <c>WM_KEYDOWN</c> is delivered
+    ///   to the root form window. Always False on entry.</param>
     /// <remarks>
-    ///   내부 <see cref="TWebView.OnAcceleratorKey"/> 를 그대로 재공개한 것이다 —
-    ///   시그니처·계약이 완전히 같다. <see cref="TWebView"/> 가 아직 없을 때(생성
-    ///   전이거나 <see cref="TWebView.IsRuntimeInstalled"/> 가 False 라 만들어지지
-    ///   않았을 때)는 이 이벤트 자체가 발생하지 않는다 — 그런 상황에는 애초에 페이지도,
-    ///   키를 가로챌 대상도 없기 때문이다. 언제 대입하든(생성 전이든 실행 중이든)
-    ///   안전하다 — 값을 저장만 해 두었다가 실제 키 이벤트가 올 때 그 시점의 값을 쓴다.
-    ///   <para>주의: <b>기본 동작은 「아무 키도 안 가져온다」다 — 그대로 둘 것.</b>
-    ///   이 컴포넌트가 편집에 쓰는 키(<c>Ctrl+B</c>·<c>I</c>·<c>C</c>·<c>V</c>·<c>X</c>·
-    ///   <c>Z</c>·<c>Y</c> 등)를 짐작해서 가져가면 WYSIWYG 편집(굵게·복사·붙여넣기·
-    ///   실행취소 …)이 말없이 죽는다. <b>무엇을 가져갈지는 앱이 정한다.</b></para>
-    ///   <para>주의: <b><c>AForwardToHost := True</c> 만으로는 부족하다.</b> 그것은
-    ///   「페이지가 키를 안 먹게 하고 루트 폼 창으로 <c>WM_KEYDOWN</c> 을 배달하는」
-    ///   데까지다 — <b>그 키를 실제로 처리하는 코드가 폼에 따로 있어야 한다</b>(진짜
-    ///   <c>TAction.ShortCut</c>, 또는 <c>KeyPreview</c> + <c>OnKeyDown</c>). 주의:
-    ///   <c>TCustomForm.IsShortCut</c> 경로(메뉴·액션리스트의 단축키 처리)는 <b>막다른
-    ///   길</b>이다 — 거기서 키가 소비되면 <c>OnKeyDown</c> 자체가 불리지 않는다. 배선
-    ///   방법은 <see cref="TWebView.OnAcceleratorKey"/> 의 XML doc 예제를 그대로 참고할 것.</para>
-    ///   <para>주의: <b>핸들러는 WebView2 의 키 이벤트 스택 한복판에서 동기로 돈다.</b>
-    ///   <c>AForwardToHost</c> 만 세우고 곧바로 나갈 것 — <b>그 안에서 폼·컨트롤을
-    ///   해제하거나(<c>Free</c>·<c>Release</c>·<c>Close</c>) 모달 대화상자를 띄우거나
-    ///   <see cref="FlushPendingChanges"/> 를 부르지 마라.</b> 폼이 그 안에서 해제되면
-    ///   네이티브가 돌아올 자리가 사라져 해제된 컨텍스트 위에서 계속 실행되고(UAF),
-    ///   모달 루프나 동기 스크립트 호출은 이 키 이벤트 스택 위에 그대로 얹혀 같은
-    ///   위험을 낳는다.</para>
-    ///   <para>주의: <c>AShift</c> 비교는 <c>ssCtrl in AShift</c> 대신 <c>AShift = [ssCtrl]</c>
-    ///   처럼 <b>집합 전체를 비교</b>할 것 — <c>in</c> 만 보면 <c>Ctrl+Shift+S</c> 같은
-    ///   조합까지 함께 가로챈다.</para>
+    ///   Re-exposes the inner <see cref="TWebView.OnAcceleratorKey"/> as is, with exactly the same signature and
+    ///   contract. While there is no <see cref="TWebView"/> yet (before creation, or not created because
+    ///   <see cref="TWebView.IsRuntimeInstalled"/> is False), this event does not fire at all, since there is neither
+    ///   a page nor a target to intercept keys then. Assigning it at any time (before creation or while running) is
+    ///   safe: the value is just stored and used as of the time an actual key event arrives.
+    ///   <para>Warning: <c>the default behavior is "take no key": leave it.</c> If you take keys this component uses
+    ///   for editing by guessing (<c>Ctrl+B</c>, <c>I</c>, <c>C</c>, <c>V</c>, <c>X</c>, <c>Z</c>, <c>Y</c>, etc.),
+    ///   WYSIWYG editing (bold, copy, paste, undo ...) silently dies. <c>The app decides what to take.</c></para>
+    ///   <para>Warning: <c><c>AForwardToHost := True</c> alone is not enough.</c> That only keeps the page from
+    ///   consuming the key and delivers <c>WM_KEYDOWN</c> to the root form window: <c>the form must separately have
+    ///   code that actually handles the key</c> (a real <c>TAction.ShortCut</c>, or <c>KeyPreview</c> +
+    ///   <c>OnKeyDown</c>). Warning: the <c>TCustomForm.IsShortCut</c> path (shortcut handling of menus and action
+    ///   lists) is a <c>dead end</c>: if the key is consumed there, <c>OnKeyDown</c> is not called at all. For wiring,
+    ///   follow the example in the XML doc of <see cref="TWebView.OnAcceleratorKey"/>.</para>
+    ///   <para>Warning: <c>the handler runs synchronously in the middle of WebView2's key event stack.</c> Just set
+    ///   <c>AForwardToHost</c> and leave at once: <c>inside it do not free forms or controls (<c>Free</c>,
+    ///   <c>Release</c>, <c>Close</c>), show a modal dialog, or call <see cref="FlushPendingChanges"/>.</c> If the
+    ///   form is freed there, the place the native code returns to is gone and execution continues on a freed context
+    ///   (UAF); a modal loop or synchronous script call sits on top of this key event stack and creates the same
+    ///   danger.</para>
+    ///   <para>Warning: compare <c>AShift</c> <c>as a whole set</c>, as in <c>AShift = [ssCtrl]</c>, rather than
+    ///   <c>ssCtrl in AShift</c>: looking only with <c>in</c> also intercepts combinations like
+    ///   <c>Ctrl+Shift+S</c>.</para>
     /// </remarks>
     property OnAcceleratorKey: TWebViewAccelKeyEvent read FOnAcceleratorKey write FOnAcceleratorKey;
-    /// <summary>편집 페이지에서 본문이 바뀌었다고 알려 오면 불린다. <see cref="Markdown"/> 은 이미 새 값이다.</summary>
-    /// <remarks>주의: 코드에서 <c>Markdown</c> 에 대입할 때는 불리지 않는다 — 페이지가 보낸 변경에만 반응한다.</remarks>
+    /// <summary>Called when the editing page reports that the text changed. <see cref="Markdown"/> already holds the new
+/// value.</summary>
+    /// <remarks>Warning: not called when code assigns <c>Markdown</c>: it reacts only to changes sent by the
+    /// page.</remarks>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
-    /// <summary>편집 영역(또는 그 페이지)에 파일이 떨어졌습니다.</summary>
-    /// <param name="ASender">이 컴포넌트 자신.</param>
-    /// <param name="AItems">떨어진 파일들. <c>Kind</c> 가 <c>mdkImage</c> 인 것만 <c>Data</c> 에
-    ///   바이트가 실립니다.</param>
+    /// <summary>Files were dropped on the editing area (or its page).</summary>
+    /// <param name="ASender">This component itself.</param>
+    /// <param name="AItems">The dropped files. Only those whose <c>Kind</c> is <c>mdkImage</c> carry bytes in
+    ///   <c>Data</c>.</param>
     /// <remarks>
-    ///   주의: <b>이 컴포넌트는 아무것도 하지 않습니다 — 넣을지 말지는 앱이 정합니다.</b> 파일을
-    ///   어디에 떨굴지(문서 옆인지 임시 폴더인지), 저장 안 된 문서를 어떻게 다룰지는 문서를
-    ///   아는 쪽만 답할 수 있습니다. 앱은 파일을 만든 뒤 <see cref="InsertImage"/> 로 넣습니다.
-    ///   <para>주의: <b><c>mdkOther</c> 를 말없이 버리지 마십시오.</b> 사용자는 끌어다 놓았는데
-    ///   아무 일도 안 일어나면 고장으로 읽습니다 — 최소한 상태줄에는 남기십시오.</para>
-    ///   <para>주의: <c>Kind</c> 가 <c>mdkImage</c> 인데 <c>Data</c> 가 비어 있을 수 있습니다 —
-    ///   크기 상한(8MB)을 넘었거나 읽지 못한 경우입니다. <c>Size</c> 로 그 사실을 알릴 수 있습니다.</para>
-    ///   <para>주의: <b>이 핸들러는 페이지 메시지 처리 스택 위에서 돕니다</b> — 안에서 모달
-    ///   대화상자를 띄우는 것은 됩니다(웹 메시지는 창 메시지로 미뤄져 오므로
-    ///   <see cref="OnAcceleratorKey"/> 같은 네이티브 콜백 스택이 아닙니다). 다만 그동안
-    ///   메시지 펌프가 도니, 돌아왔을 때 이 편집기·폼이 아직 살아 있는지 확인하십시오.</para>
+    ///   Warning: <c>this component does nothing: the app decides whether to insert.</c> Where to write the file
+    ///   (next to the document or in a temp folder) and how to handle an unsaved document can only be answered by the
+    ///   side that knows the document. The app creates the file and then inserts it with <see cref="InsertImage"/>.
+    ///   <para>Warning: <c>do not silently discard <c>mdkOther</c>.</c> The user dragged and dropped, and if nothing
+    ///   happens reads it as a fault: at least leave it in the status line.</para>
+    ///   <para>Warning: <c>Kind</c> may be <c>mdkImage</c> while <c>Data</c> is empty: the size limit (8MB) was
+    ///   exceeded or it could not be read. <c>Size</c> lets you report that fact.</para>
+    ///   <para>Warning: <c>this handler runs on the page message processing stack</c>: showing a modal dialog inside
+    ///   is fine (web messages are deferred into window messages, so this is not a native callback stack like
+    ///   <see cref="OnAcceleratorKey"/>). However, the message pump runs meanwhile, so on return check that this
+    ///   editor and form are still alive.</para>
     /// </remarks>
     property OnDropFiles: TMarkdownDropEvent read FOnDropFiles write FOnDropFiles;
-    /// <summary>본문에서 <b>오른쪽 단추</b>를 눌렀습니다 — 앱이 자기 팝업 메뉴를 띄웁니다.</summary>
-    /// <param name="ASender">이 컴포넌트 자신.</param>
+    /// <summary>The <c>right button</c> was pressed in the body: the app shows its own popup menu.</summary>
+    /// <param name="ASender">This component itself.</param>
     /// <remarks>
-    ///   주의: <b>좌표는 오지 않습니다 — <c>Mouse.CursorPos</c> 를 쓰십시오.</b> 페이지의 CSS px 를
-    ///   화면 좌표로 옮기려면 DPI 와 웹뷰 확대율을 함께 셈해야 하는데, 어긋나면 메뉴가 엉뚱한
-    ///   자리에 뜹니다. 방금 그 자리를 눌러서 이 신호가 온 것이므로 마우스 자리가 언제나 답입니다.
-    ///   주의: 이 신호가 왔다는 것은 페이지가 <b>브라우저 기본 메뉴를 이미 막았다</b>는 뜻입니다 —
-    ///   걸지 않으면 오른쪽 단추는 아무 일도 하지 않습니다.
+    ///   Warning: <c>no coordinates come: use <c>Mouse.CursorPos</c>.</c> Converting the page's CSS px to screen
+    ///   coordinates requires accounting for DPI and the web view zoom together, and if off, the menu appears in the
+    ///   wrong place. The signal came because that spot was just pressed, so the mouse position is always the answer.
+    ///   Warning: this signal means the page <c>has already blocked the browser's default menu</c>: if not assigned,
+    ///   the right button does nothing.
     /// </remarks>
     property OnContextMenu: TNotifyEvent read FOnContextMenu write FOnContextMenu;
-    /// <summary>페이지가 <b>이 글을 클립보드에 넣어 달라</b>고 부탁합니다(코드 블록의 「복사」).</summary>
-    /// <remarks>주의: 클립보드에 손대는 것은 <b>호스트</b>입니다 — 브라우저의 클립보드 API 는
-    ///   권한·포커스에 걸립니다. 걸지 않으면 그 단추는 아무 일도 하지 않습니다.</remarks>
+    /// <summary>The page asks to <c>put this text on the clipboard</c> (the code block's "copy").</summary>
+    /// <remarks>Warning: the <c>host</c> is what touches the clipboard: the browser clipboard API depends on
+    ///   permissions and focus. If not assigned, that button does nothing.</remarks>
     property OnCopyText: TMarkdownNoticeEvent read FOnCopyText write FOnCopyText;
-    /// <summary>페이지가 <b>이 그림을 클립보드에 넣어 달라</b>고 부탁합니다(괘선 표의 「이미지로 복사」).</summary>
-    /// <remarks>주의: 자세한 것은 <see cref="TMarkdownImageEvent"/> 를 보십시오.</remarks>
+    /// <summary>The page asks to <c>put this image on the clipboard</c> ("copy as image" of a box-drawing
+/// table).</summary>
+    /// <remarks>Warning: for details see <see cref="TMarkdownImageEvent"/>.</remarks>
     property OnCopyImage: TMarkdownImageEvent read FOnCopyImage write FOnCopyImage;
-    /// <summary>밀어 넣은 문서를 페이지가 <b>다 세웠습니다</b>(<see cref="Loading"/> 이 False 로 내려감).</summary>
+    /// <summary>The page <c>has finished building</c> the pushed document (<see cref="Loading"/> drops to
+/// False).</summary>
     /// <remarks>
-    ///   <para>「도는 중」 표시를 <b>내리는 자리</b>입니다. 긴 문서에서는 <see cref="Markdown"/> 을
-    ///   넣은 뒤 몇 초 뒤에 옵니다.</para>
-    ///   <para>주의: <b>문서를 넣을 때마다</b> 옵니다 — 파일 열기뿐 아니라 되돌리기·재로드도 포함입니다.</para>
-    ///   <para>주의: <b>페이지가 답하지 못하면 오지 않습니다.</b> 이 신호만 믿고 표시를 띄우면
-    ///   그 표시가 영영 남으므로, 띄우는 쪽이 <b>시간 제한을 함께</b> 두어야 합니다.</para>
-    ///   <para>주의: <see cref="OnReady"/> 와 다릅니다 — 그쪽은 <b>편집기</b>가 처음 준비된 것이고,
-    ///   이쪽은 <b>문서 하나</b>가 실린 것입니다.</para>
+    ///   <para>This is the place to <c>take down</c> the busy indicator. For a long document it comes several seconds
+    ///   after <see cref="Markdown"/> is set.</para>
+    ///   <para>Warning: it comes <c>every time a document is pushed</c>: not only on opening a file but also on revert
+    ///   and reload.</para>
+    ///   <para>Warning: <c>it does not come if the page cannot answer.</c> Showing an indicator relying only on this
+    ///   signal leaves it up forever, so the side showing it must <c>also set a time limit</c>.</para>
+    ///   <para>Warning: differs from <see cref="OnReady"/>: that one is the <c>editor</c> becoming ready for the first
+    ///   time, this one is <c>one document</c> being loaded.</para>
     /// </remarks>
     property OnDocumentLoaded: TNotifyEvent read FOnDocumentLoaded write FOnDocumentLoaded;
-    /// <summary>페이지가 <b>지금 커서 자리에</b> 붙여넣어 달라고 부탁합니다(코드 블록의 「붙여넣기」).</summary>
-    /// <remarks>주의: 커서는 페이지가 이미 옮겨 두었습니다 — 호스트는 메뉴의 「붙여넣기」와 같은
-    ///   길로 처리하면 됩니다.</remarks>
+    /// <summary>The page asks to paste <c>at the current cursor position</c> (the code block's "paste").</summary>
+    /// <remarks>Warning: the page has already moved the cursor: the host just handles it the same way as the menu's
+    ///   "paste".</remarks>
     property OnRequestPaste: TNotifyEvent read FOnRequestPaste write FOnRequestPaste;
-    /// <summary><see cref="RequestExportHtml"/> 이 부탁한 HTML 이 왔습니다.</summary>
+    /// <summary>The HTML requested by <see cref="RequestExportHtml"/> has arrived.</summary>
     /// <remarks>
-    ///   주의: <b>비동기다</b> — 요청과 도착이 갈려 있다. 페이지가 본문을 HTML 로 바꾸는 일은
-    ///   호스트가 동기로 기다릴 만한 일이 아니고(문서가 크면 그동안 창이 멈춘다),
-    ///   <c>ExecuteScriptSync</c> 는 결과 버퍼가 짧아 본문 길이의 글을 담지 못한다.
-    ///   주의: <c>AImageCount</c> 가 0 이 아니면 <b>그림을 뺐다</b>는 뜻이다 — 사용자에게 알릴 것.
+    ///   Warning: <c>it is asynchronous</c>: request and arrival are separate. Converting the body to HTML in the page
+    ///   is not something the host should wait for synchronously (a large document would freeze the window meanwhile),
+    ///   and <c>ExecuteScriptSync</c> has a short result buffer that cannot hold text the length of the body.
+    ///   Warning: if <c>AImageCount</c> is not 0, <c>images were removed</c>: tell the user.
     /// </remarks>
     property OnExportHtml: TMarkdownExportEvent read FOnExportHtml write FOnExportHtml;
-    /// <summary>찾기 결과가 갱신됐습니다 — <see cref="FindMatchCount"/>·
-    ///   <see cref="FindCurrentIndex"/> 가 이 시점에 새 값이 됩니다.</summary>
+    /// <summary>The find result was updated: <see cref="FindMatchCount"/> and <see cref="FindCurrentIndex"/> take new
+    ///   values at this point.</summary>
     /// <remarks>
-    ///   주의: <b>이것 말고 결과를 알 길이 없습니다.</b> <see cref="Find"/> 는 비동기라
-    ///   「보냈다」만 돌려줍니다 — 「몇 개를 찾았다」·「하나도 없다」를 사용자에게 알리는
-    ///   자리는 여기 하나입니다.
-    ///   <para>주의: <b>찾기를 부르지 않아도 발생합니다</b> — 질의가 살아 있는 동안 사용자가 글자를
-    ///   치면 개수가 달라지므로 그때마다 다시 알려 옵니다(값이 바뀔 때만).</para>
-    ///   <para>주의: 문서를 갈아 끼우면(<see cref="Markdown"/> 대입) 개수 0 으로 한 번 발생합니다 —
-    ///   옛 문서의 개수를 호스트가 그대로 들고 있지 않게 하기 위해서입니다.</para>
+    ///   Warning: <c>there is no other way to know the result.</c> <see cref="Find"/> is asynchronous and returns only
+    ///   "sent": this is the one place to tell the user "found N" or "none".
+    ///   <para>Warning: <c>it fires even without calling find</c>: while a query is alive, typing changes the count,
+    ///   so it reports again each time (only when the values change).</para>
+    ///   <para>Warning: when the document is replaced (assigning <see cref="Markdown"/>), it fires once with count 0,
+    ///   so that the host does not keep holding the old document's count.</para>
     /// </remarks>
     property OnFindResult: TMarkdownFindResultEvent read FOnFindResult write FOnFindResult;
-    /// <summary>사용자가 <b>그림이 든 클립보드</b>를 붙여넣었습니다 — 앱이 이어받아 처리합니다.</summary>
-    /// <param name="ASender">이 컴포넌트 자신.</param>
+    /// <summary>The user pasted a <c>clipboard holding an image</c>: the app takes over and handles it.</summary>
+    /// <param name="ASender">This component itself.</param>
     /// <remarks>
-    ///   주의: <b>바이트는 오지 않습니다 — Windows 클립보드에서 직접 읽으십시오.</b> 수 MB 짜리
-    ///   비트맵을 페이지→호스트 메시지로 나르지 않는 것이 이 설계의 요점입니다. 이 신호가
-    ///   왔다는 것은 페이지가 브라우저 기본 붙여넣기(본문에 거대한 <c>data:</c> URL 을 심는
-    ///   것)를 이미 막았다는 뜻이므로, <b>앱이 처리하지 않으면 붙여넣기는 아무 일도 일어나지
-    ///   않습니다</b>.
-    ///   <para>주의: <b>글자 붙여넣기에는 오지 않습니다</b> — 클립보드에 <c>text/plain</c> 이 함께
-    ///   있으면 페이지가 가로채지 않고 보통의 붙여넣기로 흘려보냅니다(엑셀 셀처럼 글자와
-    ///   그림을 같이 싣는 경우에 글자를 잃지 않기 위해서입니다).</para>
-    ///   <para>주의: <see cref="ReadOnly"/> 중에는 발생하지 않습니다.</para>
+    ///   Warning: <c>no bytes come: read them from the Windows clipboard directly.</c> The point of this design is not
+    ///   to carry a bitmap of several MB as a page-to-host message. This signal means the page has already blocked the
+    ///   browser's default paste (which plants a huge <c>data:</c> URL in the body), so <c>if the app does not handle
+    ///   it, pasting does nothing</c>.
+    ///   <para>Warning: <c>it does not come for text paste</c>: if the clipboard also has <c>text/plain</c>, the page
+    ///   does not intercept and lets it pass as an ordinary paste (so that text is not lost when text and image are
+    ///   carried together, as with Excel cells).</para>
+    ///   <para>Warning: does not fire during <see cref="ReadOnly"/>.</para>
     /// </remarks>
     property OnImagePasteRequest: TNotifyEvent read FOnImagePasteRequest write FOnImagePasteRequest;
-    /// <summary>사용자에게 한 줄로 알려야 할 일이 생겼습니다(상태 표시줄 자리).</summary>
-    /// <param name="ASender">이 컴포넌트 자신.</param>
-    /// <remarks>주의: <see cref="TMarkdownNoticeEvent"/> 설명 참조 — 지금은 <b>마크다운으로
-    ///   적을 자리가 없어 접힌 편집</b>(표 칸 안의 여러 문단)을 알립니다. 처리하지 않아도
-    ///   저장 자체는 정상입니다.</remarks>
+    /// <summary>Something came up that must be told to the user in one line (a status bar spot).</summary>
+    /// <param name="ASender">This component itself.</param>
+    /// <remarks>Warning: see the description of <see cref="TMarkdownNoticeEvent"/>: currently it reports <c>an edit
+    ///   folded because markdown has no way to write it</c> (several paragraphs inside a table cell). Saving itself
+    ///   works even if this is not handled.</remarks>
     property OnNotice: TMarkdownNoticeEvent read FOnNotice write FOnNotice;
-    /// <summary>사용자가 미리보기의 <b>링크를 눌렀을 때</b> — 열기 직전에 옵니다.</summary>
+    /// <summary>When the user <c>clicks a link</c> in the preview: comes just before opening.</summary>
     /// <remarks>
-    ///   주의: <b>걸지 않아도 됩니다</b> — 그대로 두면 시스템 기본 브라우저의 새 탭에서 열립니다.
-    ///   막거나 앱 안에서 처리하려면 <c>AHandled := True</c> 로 둡니다.
-    ///   <para>주의: <b>이 창은 그 주소로 가지 않습니다.</b> 링크를 눌러 편집기가 웹 페이지로
-    ///    바뀌는 것은 설계상 금지이고, 그 금지는 이 기능이 생겨도 그대로입니다.</para>
-    ///   <para>주의: <b>안전한 꼴만 옵니다</b> — <c>http</c>·<c>https</c>·<c>mailto</c> 가
-    ///    아닌 주소는 편집기가 <b>먼저 버립니다</b>(문서는 바깥에서 들어오므로
-    ///    <c>javascript:</c>·<c>file:</c> 를 그대로 넘기면 문서가 이 프로그램에게 무엇이든
-    ///    시킬 수 있는 통로가 됩니다).</para>
+    ///   Warning: <c>need not be assigned</c>: left alone it opens in a new tab of the system default browser. To
+    ///   block it or handle it in the app, set <c>AHandled := True</c>.
+    ///   <para>Warning: <c>this window does not go to that address.</c> Turning the editor into a web page by clicking
+    ///    a link is forbidden by design, and that stays with this feature.</para>
+    ///   <para>Warning: <c>only safe forms come</c>: addresses other than <c>http</c>, <c>https</c> and <c>mailto</c>
+    ///    are <c>discarded first</c> by the editor (documents come from outside, so passing <c>javascript:</c> or
+    ///    <c>file:</c> as is would be a channel for a document to make this program do anything).</para>
     /// </remarks>
     property OnOpenLink: TMarkdownOpenLinkEvent read FOnOpenLink write FOnOpenLink;
-    /// <summary>사용자가 <b>목차 판의 닫기 단추</b>로 목차를 닫았을 때.</summary>
+    /// <summary>When the user closed the outline with the <c>close button of the outline panel</c>.</summary>
     /// <remarks>
-    ///   주의: <b>이것을 처리하지 않으면 메뉴가 고장 난 것처럼 보입니다.</b> 「목차 보기」의 체크는
-    ///    호스트가 든 깃발을 비추는데, 페이지에서만 닫히면 그 깃발이 켜진 채로 남습니다 —
-    ///    화면에는 목차가 없는데 메뉴에는 켜져 있고, 그다음 「목차」를 누르면 <b>끄는 동작</b>이
-    ///    되어 아무 일도 일어나지 않습니다.
-    ///   <para>주의: 이 이벤트가 오면 <see cref="OutlineVisible"/> 은 <b>이미 False</b> 입니다 —
-    ///    되돌려 보내지 않으므로 앱은 제 상태만 맞추면 됩니다.</para>
+    ///   Warning: <c>not handling this makes the menu look broken.</c> The check of "show outline" reflects a flag the
+    ///    host holds, and if it closes only in the page, that flag stays on: the screen has no outline but the menu
+    ///    shows it on, and the next click on "outline" becomes <c>turning it off</c>, so nothing happens.
+    ///   <para>Warning: when this event comes, <see cref="OutlineVisible"/> is <c>already False</c>. Nothing is sent
+    ///    back, so the app only has to adjust its own state.</para>
     /// </remarks>
     property OnOutlineClosed: TNotifyEvent read FOnOutlineClosed write FOnOutlineClosed;
-    /// <summary>편집기가 준비돼 Markdown 을 대입할 수 있게 됐을 때.</summary>
+    /// <summary>When the editor is ready and Markdown can be assigned.</summary>
     property OnReady: TNotifyEvent read FOnReady write FOnReady;
 
   public

@@ -5,11 +5,11 @@ unit Reporting.FunctionLibrary;
 
     <functions xmlns="https://lumistudio.dev/schema/report-functions/1" version="1">
       <function name="ROUND">
-        <description lang="ko">소수 자릿수에서 반올림</description>
+        <description lang="ko">"소수 자릿수에서 반올림"</description>
         <description lang="en">Rounds at a number of decimals</description>
       </function>
       <function name="VAT" kind="number" parameters="amount, rate" expression="ROUND(amount * NVL(rate, 0.1), 0)">
-        <description lang="ko">부가세</description>
+        <description lang="ko">"부가세"</description>
       </function>
       <function name="GRADE" kind="text" parameters="amount">
         <script>return amount >= 1000 ? "A" : "B";</script>

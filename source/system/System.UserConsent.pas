@@ -1,9 +1,9 @@
 ﻿/// <summary>
-///   Windows Hello(지문·얼굴·PIN)로 사용자 신원을 확인하는 정적 래퍼. 비밀번호 입력이나 로그인
-///   대신 생체 인증으로 사용자 동의를 받고자 할 때 사용한다. 내부적으로 WinRT
-///   UserConsentVerifier 를 데스크톱 창 핸들(HWND)에 연결(IUserConsentVerifierInterop)해, 동의
-///   다이얼로그가 끝날 때까지 STA 메시지 펌프로 대기하며 동기적으로 결과를 돌려준다.
-///   IUserConsentVerifierInterop 바인딩은 Delphi RTL 이 제공하지 않아 이 유닛에서 직접 선언한다.
+///   Static wrapper that verifies the user's identity with Windows Hello (fingerprint, face, PIN). Use it to get the
+///   user's consent by biometrics instead of password entry or login. Internally it connects the WinRT
+///   UserConsentVerifier to a desktop window handle (HWND) through IUserConsentVerifierInterop, waits with an STA
+///   message pump until the consent dialog ends, and returns the result synchronously.
+///   The Delphi RTL does not provide the IUserConsentVerifierInterop binding, so this unit declares it itself.
 /// </summary>
 unit System.UserConsent;
 
@@ -15,7 +15,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>Windows Hello 사용자 동의 사용 가능 여부.</summary>
+  /// <summary>Availability of Windows Hello user consent.</summary>
   TUserConsentAvailability = (
     ucaAvailable,
     ucaDeviceNotPresent,
@@ -25,7 +25,7 @@ type
     ucaNotSupported
   );
 
-  /// <summary>Windows Hello 사용자 동의 검증 결과.</summary>
+  /// <summary>Result of the Windows Hello user consent verification.</summary>
   TUserConsentResult = (
     ucrVerified,
     ucrDeviceNotPresent,
@@ -38,35 +38,38 @@ type
     ucrError
   );
 
-  /// <summary>TUserConsentAvailability 문자열/판정 헬퍼.</summary>
+  /// <summary>TUserConsentAvailability string/test helper.</summary>
   TUserConsentAvailabilityHelper = record helper for TUserConsentAvailability
-    /// <summary>Windows Hello 사용자 동의 사용 가능 상태를 소문자 문자열로 반환한다. 그 외 값은 'not-supported' 를 반환한다.</summary>
+    /// <summary>Returns the Windows Hello user consent availability as a lowercase string. Other values return
+/// 'not-supported'.</summary>
     function ToString: string;
-    /// <summary>ucaAvailable 여부.</summary>
+    /// <summary>Whether it is ucaAvailable.</summary>
     function IsAvailable: Boolean;
   end;
 
-  /// <summary>TUserConsentResult 문자열/판정 헬퍼.</summary>
+  /// <summary>TUserConsentResult string/test helper.</summary>
   TUserConsentResultHelper = record helper for TUserConsentResult
-    /// <summary>Windows Hello 사용자 동의 검증 결과를 소문자 문자열로 반환한다. 그 외 값은 'error' 를 반환한다.</summary>
+    /// <summary>Returns the Windows Hello user consent verification result as a lowercase string. Other values return
+/// 'error'.</summary>
     function ToString: string;
-    /// <summary>ucrVerified 여부(인증 성공).</summary>
+    /// <summary>Whether it is ucrVerified (authentication succeeded).</summary>
     function IsVerified: Boolean;
   end;
 
-  /// <summary>Windows Hello 사용자 동의 검증 정적 래퍼.</summary>
+  /// <summary>Static wrapper for Windows Hello user consent verification.</summary>
   TUserConsent = class
   public
-    /// <summary>현재 장치/사용자에서 Windows Hello 동의를 쓸 수 있는지 확인한다. 미지원 OS 나
-    ///   초기화 실패 시 ucaNotSupported 를 반환한다(예외를 던지지 않는다).</summary>
+    /// <summary>Checks whether Windows Hello consent can be used on the current device/user. Returns ucaNotSupported on
+    ///   an unsupported OS or when initialization fails (does not raise an exception).</summary>
     class function CheckAvailability: TUserConsentAvailability;
-    /// <summary>CheckAvailability = ucaAvailable 의 단축.</summary>
+    /// <summary>Shorthand for CheckAvailability = ucaAvailable.</summary>
     class function IsAvailable: Boolean;
-    /// <summary>Windows Hello 다이얼로그를 띄워 사용자 동의(지문·얼굴·PIN)를 받는다. 다이얼로그가
-    ///   끝날 때까지 대기한다(메시지 펌프 유지). 성공 시 ucrVerified.</summary>
-    /// <param name="AMessage">다이얼로그에 표시할 안내 문구(예: '로그인하려면 인증하세요').</param>
-    /// <param name="AWindow">동의 다이얼로그를 연결할 창 핸들. 0 이면 대화상자의 주인 창(System.DialogOwner), 그것도 없으면 활성 창.</param>
-    /// <returns>검증 결과. 미지원/오류는 ucrNotSupported/ucrError.</returns>
+    /// <summary>Shows the Windows Hello dialog and obtains the user's consent (fingerprint, face, PIN). Waits until the
+    ///   dialog ends (the message pump keeps running). ucrVerified on success.</summary>
+    /// <param name="AMessage">Text to show in the dialog (e.g. '로그인하려면 인증하세요').</param>
+    /// <param name="AWindow">Window handle to attach the consent dialog to. 0 means the dialog owner window
+    /// (System.DialogOwner), and if there is none, the active window.</param>
+    /// <returns>Verification result. Unsupported/error gives ucrNotSupported/ucrError.</returns>
     class function Verify(const AMessage: string; AWindow: HWND = 0): TUserConsentResult;
   end;
 

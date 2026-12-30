@@ -77,12 +77,12 @@ type
     property FromLine: Integer read FFromLine write FFromLine;
     property GuideLineOffset: Integer read FGuideLineOffset write FGuideLineOffset;
     property IndentLevel: Integer read FIndentLevel write FIndentLevel;
-    // 언어 계층(AddD2DFoldRange)이 추가한 사용자 정의 fold — 베이스 rescan/ClearAll(AKeepCustom) 이 보존한다
-    /// <summary>접힘 상태 표시 텍스트(IsCustom 전용). 비어 있으면 시작 줄 원문을 표시.
-    ///  예: --@region '이름' fold 는 이름만 표시.</summary>
+    // User-defined folds added by the language layer (AddD2DFoldRange): preserved by the base rescan/ClearAll(AKeepCustom)
+    /// <summary>Text shown when folded (IsCustom only). If empty, the original start line is shown.
+    ///  E.g. a --@region 'name' fold shows only the name.</summary>
     property CustomCollapsedText: string read FCustomCollapsedText write FCustomCollapsedText;
-    /// <summary>거터 세로 트리선 표시 여부. 이름 있는 사용자 region(--@region)은 글리프만 표시 —
-    ///  한 컬럼에서 SQL 문장 폴딩 트리선과 겹치는 문제 방지.</summary>
+    /// <summary>Whether the gutter vertical tree line is shown. A named user region (--@region) shows only the glyph:
+    ///  prevents overlap with the SQL statement folding tree line in the same column.</summary>
     function TreeLineVisible: Boolean;
     property IsCustom: Boolean read FIsCustom write FIsCustom default False;
     property IsExtraTokenFound: Boolean read FIsExtraTokenFound write FIsExtraTokenFound default False;

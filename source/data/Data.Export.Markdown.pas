@@ -1,4 +1,4 @@
-﻿/// <summary>Markdown 파이프 테이블 내보내기 라이터.</summary>
+﻿/// <summary>Markdown pipe table export writer.</summary>
 unit Data.Export.Markdown;
 
 interface

@@ -6,12 +6,12 @@ uses
   System.Classes, System.UITypes, Vcl.TextEditor.Glyph, Vcl.TextEditor.Scroll.Hint, Vcl.TextEditor.Scroll.Shadow, Vcl.TextEditor.Types;
 
 const
-  { 주의: <c>soAutoHide</c> 를 기본에서 뺀다 — 에디터·메모는 내용이 넘치는 한
-    <b>항상 보이는</b> 것이 이 저장소의 규약이다(<c>TScrollController</c> 의
-    "AutoHide=False 면 … 에디터/메모" 주석, <c>TMemo</c> 동작).
-    켜 두었더니 읽기 전용이라 포커스를 받지 않는 뷰(갤러리 소스 탭)에서
-    내용이 넘쳐도 바가 나타나지 않았다 — 가로 바는 맨 아래라 우연히 지나갈 일조차 없다.
-    오버레이로 두고 싶으면 호스트가 <c>Scroll.Options</c> 에 다시 넣으면 된다. }
+  { Warning: <c>soAutoHide</c> is left out of the default: the convention of this repository is that an editor or memo
+    is always visible as long as the content overflows (the "if AutoHide=False … editor/memo" comment of
+    <c>TScrollController</c>, the behavior of <c>TMemo</c>). With it on, a read-only view that does not receive
+    focus did not show the bar even though the content overflowed: the horizontal bar is at the very bottom, so one
+    never even passes over it by chance.
+    A host that wants an overlay can put it back into <c>Scroll.Options</c>. }
   TEXTEDITOR_DEFAULT_SCROLL_OPTIONS = [soAutoDisableScrollButtons, soShowVerticalScrollHint,
     soWheelClickMove];
 
@@ -48,33 +48,32 @@ type
   published
     property Bars: System.UITypes.TScrollStyle read FBars write SetBars default System.UITypes.TScrollStyle.ssBoth;
     /// <summary>
-    ///   마지막 줄 <b>아래 빈 자리</b>를 누르면 커서를 문서 끝으로 옮길 것인가.
-    ///   기본 <c>True</c>(예전 동작). <c>False</c> 면 그 자리의 클릭은 <b>아무 일도 하지 않는다</b>.
+    ///   Whether clicking the empty area below the last line moves the cursor to the end of the document.
+    ///   Default <c>True</c> (the old behavior). If <c>False</c>, a click there does nothing.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>「문서 끝」이 곧 「왼쪽 끝」인 문서가 많다.</b> 글 파일은 대개 줄바꿈으로 끝나므로
-    ///   편집기의 진짜 마지막 줄은 <b>빈 줄</b>이고, 그 끝은 1칸이다. 그래서 긴 줄의 오른쪽을
-    ///   보고 있다가 아래 빈 자리를 누르면 커서를 보여 주려고 화면이 <b>맨 왼쪽으로 끌려간다</b>
-    ///   — 읽던 자리를 잃는다(사용자 신고 2026-09-14).
-    ///   <para>주의: <see cref="PastEndOfFileLines"/> 로 <b>일부러</b> 빈 자리를 둔 화면에서는 그 자리가
-    ///   「숨 트일 여백」이지 문서의 일부가 아니므로, 눌러도 가만히 있는 편이 맞다.</para>
+    ///   Warning: in many documents "end of document" is also "far left". Text files usually end with a line
+    ///   break, so the editor's real last line is empty and its end is column 1. So while looking at the
+    ///   right side of long lines, clicking the empty area below drags the screen to the far left to show
+    ///   the cursor, and the reading position is lost.
+    ///   <para>Warning: on screens that leave empty space on purpose with <see cref="PastEndOfFileLines"/>,
+    ///   that space is "breathing room", not part of the document, so it is better to do nothing on a click.</para>
     /// </remarks>
     property ClickPastEndOfFile: Boolean read FClickPastEndOfFile write FClickPastEndOfFile default True;
     property Hint: TTextEditorScrollHint read FHint write SetHint;
     property Indicator: TTextEditorGlyph read FIndicator write SetIndicator;
     property Options: TTextEditorScrollOptions read FOptions write SetOptions default TEXTEDITOR_DEFAULT_SCROLL_OPTIONS;
     /// <summary>
-    ///   <c>soPastEndOfFileMarker</c> 가 켜졌을 때 마지막 줄 뒤로 더 굴릴 <b>줄 수</b>.
-    ///   <c>0</c>(기본)이면 예전처럼 <b>한 화면</b>만큼.
+    ///   The number of lines to scroll further past the last line when <c>soPastEndOfFileMarker</c> is on.
+    ///   <c>0</c> (default) means one screen.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>「한 화면」이 늘 맞는 값은 아니다.</b> 그것은 코드 편집기의 관습이고
-    ///   (VS Code 의 <c>scrollBeyondLastLine</c>), 옆에 <b>같은 글을 그리는 다른 판</b>이
-    ///   놓이는 화면 — 마크다운 편집기의 나란히 보기 같은 — 에서는 두 판의 끝이 한 화면씩
-    ///   어긋나 <b>같은 자리를 보고 있지 않은 것처럼</b> 보인다(사용자 지시 2026-09-14:
-    ///   「에디터의 마지막 줄 아래 여백을 미리보기와 맞추자」).
-    ///   <para>주의: 그렇다고 0 으로 돌아가면 끝줄이 <b>창 밑변에 붙어</b> 답답해진다 —
-    ///   그래서 「끄거나 한 화면」이 아니라 <b>몇 줄</b>을 정할 수 있게 둔다.</para>
+    ///   Warning: "one screen" is not always right. It is the convention of code editors (VS Code's
+    ///   <c>scrollBeyondLastLine</c>), and on a screen with another panel drawing the same text beside it,
+    ///   such as the side-by-side view of a Markdown editor, the ends of the two panels differ by one screen and
+    ///   they look as if they are not showing the same place.
+    ///   <para>Warning: going back to 0 makes the last line stick to the bottom of the window, which feels
+    ///   cramped: so instead of "off or one screen", a number of lines can be set.</para>
     /// </remarks>
     property PastEndOfFileLines: Integer read FPastEndOfFileLines write SetPastEndOfFileLines default 0;
     property Shadow: TTextEditorScrollShadow read FShadow write FShadow;

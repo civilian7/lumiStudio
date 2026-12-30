@@ -1,22 +1,26 @@
 ﻿/// <summary>
-///   폼 안 대화상자 — 폼(또는 그 안의 판) 위에 그려 두고, 대화상자처럼 띄운다.
+///   In-form dialog: drawn on a form (or a panel in it) and shown like a dialog.
 /// </summary>
 /// <remarks>
-///   레거시 코드가 폼에 패널을 넣어 두고 <c>Visible</c> 로 켜고 끄며 대화상자처럼 쓰던 것을 공식으로 대신한다. 그 편법이 퍼진
-///   까닭은 디자이너에서 그 자리에 바로 그릴 수 있어서다 — 그 편의는 그대로 두고 동작만 대화상자답게 한다:
+///   The official replacement for legacy code that put a panel on a form and switched it on and off with
+///   <c>Visible</c> to use it like a dialog. That trick spread because it can be drawn right there in the designer —
+///   that convenience is kept and only the behavior is made dialog-like:
 ///   <list type="bullet">
-///     <item>디자인할 때는 패널이다. 실행하면 숨은 채로 시작한다.</item>
-///     <item>띄우면 <b>부모</b>(놓인 자리)를 어둡게 덮고 가운데에 뜬다. 부모의 다른 컨트롤은 입력을 받지 않는다 — 폼에 놓으면
-///       폼 전체(테두리 없는 폼의 캡션바는 빼고 — 창은 옮기고 줄일 수 있다), 워크스페이스의 화면 하나에 놓으면 그 화면만 막고 다른 탭은 그대로 쓴다.</item>
-///     <item>Esc 는 취소(안에 Cancel 단추가 있으면 그것이 먼저). Enter 는 안의 Default 단추.</item>
-///     <item>안의 <c>TButton</c>·<c>TDialogFooter</c> 단추의 <c>ModalResult</c> 는 폼이 아니라 이 대화상자가 받는다
-///       (<see cref="IModalScope"/>).</item>
+///     <item>At design time it is a panel. At run time it starts hidden.</item>
+///     <item>When shown it darkens the parent (where it was placed) and appears centered. Other controls of the
+///       parent receive no input — placed on a form, the whole form (except the caption bar of a borderless form, so
+///       the window can be moved and resized); placed on one screen of a workspace, only that screen is blocked and
+///       other tabs work as usual.</item>
+///     <item>Esc cancels (a Cancel button inside takes precedence). Enter is the Default button inside.</item>
+///     <item>The <c>ModalResult</c> of <c>TButton</c>/<c>TDialogFooter</c> buttons inside is received by this dialog,
+///       not the form (<see cref="IModalScope"/>).</item>
 ///   </list>
-///   <c>ShowModal</c> 은 결과가 날 때까지 기다린다(메시지는 계속 돈다). 기다리지 않으려면 <c>Open(콜백)</c>.
-///   주의: 검증 후 거부는 대화상자의 <c>ModalResult</c> 로 — 핸들러에서 <c>dlgX.ModalResult := mrNone</c>
-///     (폼의 <c>ModalResult</c> 가 아니다). <c>OnCloseQuery</c> 로 막아도 된다.
-///   주의: VCL <c>TButton</c> 은 이 계약을 모른다 — 폼의 <c>ModalResult</c> 를 세운다. 안에는 SC 단추를 쓴다.
-///   주의: 부모 밖(같은 폼의 다른 판)의 컨트롤은 막지 않는다 — 막을 범위가 곧 놓은 자리다.
+///   <c>ShowModal</c> waits until there is a result (messages keep running). To not wait, use <c>Open(callback)</c>.
+///   Warning: rejection after validation is done with the dialog's <c>ModalResult</c> — in the handler
+///     <c>dlgX.ModalResult := mrNone</c> (not the form's <c>ModalResult</c>). Blocking with <c>OnCloseQuery</c> also works.
+///   Warning: VCL <c>TButton</c> does not know this contract — it sets the form's <c>ModalResult</c>. Use SC buttons inside.
+///   Warning: controls outside the parent (other panels of the same form) are not blocked — the blocked range is
+///     where it was placed.
 /// </remarks>
 unit Vcl.InlineDialog;
 
@@ -38,10 +42,10 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>닫기 전에 묻는다. <c>ACanClose := False</c> 면 닫지 않고 그대로 둔다.</summary>
+  /// <summary>Asks before closing. <c>ACanClose := False</c> leaves it open.</summary>
   TInlineDialogCloseQuery = procedure(Sender: TObject; AResult: TModalResult; var ACanClose: Boolean) of object;
 
-  /// <summary>폼 안 대화상자. 그리는 법은 패널과 같고, 띄우는 법은 대화상자와 같다.</summary>
+  /// <summary>In-form dialog. It is drawn like a panel and shown like a dialog.</summary>
   [ComponentPlatforms(pfidWindows)]
   TInlineDialog = class(TPanel, IModalScope)
   strict private
@@ -71,25 +75,25 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>띄우고 결과가 날 때까지 기다린다.</summary>
-    /// <returns>닫은 결과. 폼이 먼저 사라지거나 앱이 끝나면 <c>mrCancel</c>.</returns>
+    /// <summary>Shows it and waits until there is a result.</summary>
+    /// <returns>The closing result. <c>mrCancel</c> if the form disappears first or the app ends.</returns>
     function ShowModal: TModalResult;
-    /// <summary>띄우고 바로 돌아온다. 닫히면 <paramref name="AOnClose"/> 가 결과를 받는다.</summary>
+    /// <summary>Shows it and returns at once. When closed, <paramref name="AOnClose"/> receives the result.</summary>
     procedure Open(const AOnClose: TProc<TModalResult> = nil);
-    /// <summary>결과를 주고 닫는다(<c>OnCloseQuery</c> 가 막을 수 있다).</summary>
+    /// <summary>Gives a result and closes (<c>OnCloseQuery</c> may block it).</summary>
     procedure Close(AResult: TModalResult = mrCancel);
-    /// <summary>떠 있는가.</summary>
+    /// <summary>Whether it is up.</summary>
     property IsOpen: Boolean read FOpen;
-    /// <summary>결과. <c>mrNone</c> 이 아닌 값을 넣으면 닫는다 — 단추의 <c>ModalResult</c> 가 여기로 온다.</summary>
+    /// <summary>The result. Assigning a value other than <c>mrNone</c> closes it: a button's <c>ModalResult</c> comes here.</summary>
     property ModalResult: TModalResult read FModalResult write SetModalResult;
   published
-    /// <summary>덮개의 어두운 정도(0~255).</summary>
+    /// <summary>Darkness of the cover (0 to 255).</summary>
     property BackdropOpacity: Byte read FBackdropOpacity write FBackdropOpacity default 96;
-    /// <summary>닫기 전에 묻는다.</summary>
+    /// <summary>Asks before closing.</summary>
     property OnCloseQuery: TInlineDialogCloseQuery read FOnCloseQuery write FOnCloseQuery;
-    /// <summary>띄운 뒤.</summary>
+    /// <summary>After showing.</summary>
     property OnOpen: TNotifyEvent read FOnOpen write FOnOpen;
-    /// <summary>닫은 뒤.</summary>
+    /// <summary>After closing.</summary>
     property OnClose: TNotifyEvent read FOnClose write FOnClose;
   end;
 

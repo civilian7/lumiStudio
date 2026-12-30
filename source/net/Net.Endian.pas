@@ -2,20 +2,23 @@
 {                                                                              }
 {       Delphi network library                                                          }
 {                                                                              }
-{       엔디안 변환 — byte-swap + host↔BE/LE + 버퍼 read/write 헬퍼           }
+{       Endian conversion: byte-swap + host↔BE/LE + buffer read/write helpers           }
 {                                                                              }
 {******************************************************************************}
 unit Net.Endian;
 
 {
-  의존성 없는 엔디안 유틸. 프로토콜별로 흩어진 손코딩(MQTT/DNS/Packet)을 한 곳으로 수렴.
-  - Swap16/32/64: 단순 바이트 반전.
-  - HostToBE/BEToHost: 호스트↔네트워크(빅엔디안). 현재 타깃(x64=LE)에선 스왑.
-  - HostToLE/LEToHost: 호스트↔리틀엔디안. x64 에선 항등이나 의도를 명시(이식/가독, 향후 크로스플랫폼).
-  - 버퍼 Write*/Read* : TBytes 끝에 추가 / 오프셋 전진하며 읽기(범위 밖이면 0 + 오프셋 보정).
+  Endian utilities with no dependencies. Gathers the hand-written code scattered across protocols (MQTT/DNS/Packet)
+  into one place.
+  - Swap16/32/64: plain byte reversal.
+  - HostToBE/BEToHost: host↔network (big-endian). A swap on the current target (x64=LE).
+  - HostToLE/LEToHost: host↔little-endian. Identity on x64, but states the intent (porting/readability, future
+    cross-platform).
+  - Buffer Write*/Read*: append to the end of a TBytes / read while advancing the offset (out of range gives 0 and
+    the offset is adjusted).
 
-  주의: 현재 빌드 타깃은 Win64(리틀엔디안)이므로 HostToLE 계열은 무변환. 빅엔디안 CPU 로
-  확장될 경우 host-endianness 분기(컴파일러 IFDEF)는 'host <-> BE/LE' 리전에 추가한다.
+  Warning: the current build target is Win64 (little-endian), so the HostToLE family does no conversion. If extended
+  to big-endian CPUs, add the host-endianness branches (compiler IFDEF) to the 'host <-> BE/LE' regions.
 }
 
 interface
@@ -26,73 +29,73 @@ uses
 {$ENDREGION}
 
 // ── byte swap ──────────────────────────────────────────────────────────────
-/// <summary>16비트 값의 바이트 순서 반전</summary>
+/// <summary>Reverses the byte order of a 16-bit value</summary>
 function Swap16(const AValue: UInt16): UInt16; inline;
-/// <summary>32비트 값의 바이트 순서 반전</summary>
+/// <summary>Reverses the byte order of a 32-bit value</summary>
 function Swap32(const AValue: UInt32): UInt32; inline;
-/// <summary>64비트 값의 바이트 순서 반전</summary>
+/// <summary>Reverses the byte order of a 64-bit value</summary>
 function Swap64(const AValue: UInt64): UInt64; inline;
 
 // ── host ↔ big-endian(network) ──────────────────────────────────────────────
-/// <summary>호스트 → 빅엔디안(네트워크 순서) 16비트 변환. 리틀엔디안 호스트에선 바이트 반전</summary>
+/// <summary>Converts host → big-endian (network order), 16-bit. Reverses bytes on a little-endian host</summary>
 function HostToBE16(const AValue: UInt16): UInt16; inline;
-/// <summary>호스트 → 빅엔디안(네트워크 순서) 32비트 변환. 리틀엔디안 호스트에선 바이트 반전</summary>
+/// <summary>Converts host → big-endian (network order), 32-bit. Reverses bytes on a little-endian host</summary>
 function HostToBE32(const AValue: UInt32): UInt32; inline;
-/// <summary>호스트 → 빅엔디안(네트워크 순서) 64비트 변환. 리틀엔디안 호스트에선 바이트 반전</summary>
+/// <summary>Converts host → big-endian (network order), 64-bit. Reverses bytes on a little-endian host</summary>
 function HostToBE64(const AValue: UInt64): UInt64; inline;
-/// <summary>빅엔디안(네트워크 순서) → 호스트 16비트 변환. 리틀엔디안 호스트에선 바이트 반전</summary>
+/// <summary>Converts big-endian (network order) → host, 16-bit. Reverses bytes on a little-endian host</summary>
 function BEToHost16(const AValue: UInt16): UInt16; inline;
-/// <summary>빅엔디안(네트워크 순서) → 호스트 32비트 변환. 리틀엔디안 호스트에선 바이트 반전</summary>
+/// <summary>Converts big-endian (network order) → host, 32-bit. Reverses bytes on a little-endian host</summary>
 function BEToHost32(const AValue: UInt32): UInt32; inline;
-/// <summary>빅엔디안(네트워크 순서) → 호스트 64비트 변환. 리틀엔디안 호스트에선 바이트 반전</summary>
+/// <summary>Converts big-endian (network order) → host, 64-bit. Reverses bytes on a little-endian host</summary>
 function BEToHost64(const AValue: UInt64): UInt64; inline;
 
 // ── host ↔ little-endian ────────────────────────────────────────────────────
-/// <summary>호스트 → 리틀엔디안 16비트 변환. 리틀엔디안 호스트에선 값 그대로</summary>
+/// <summary>Converts host → little-endian, 16-bit. The value unchanged on a little-endian host</summary>
 function HostToLE16(const AValue: UInt16): UInt16; inline;
-/// <summary>호스트 → 리틀엔디안 32비트 변환. 리틀엔디안 호스트에선 값 그대로</summary>
+/// <summary>Converts host → little-endian, 32-bit. The value unchanged on a little-endian host</summary>
 function HostToLE32(const AValue: UInt32): UInt32; inline;
-/// <summary>호스트 → 리틀엔디안 64비트 변환. 리틀엔디안 호스트에선 값 그대로</summary>
+/// <summary>Converts host → little-endian, 64-bit. The value unchanged on a little-endian host</summary>
 function HostToLE64(const AValue: UInt64): UInt64; inline;
-/// <summary>리틀엔디안 → 호스트 16비트 변환. 리틀엔디안 호스트에선 값 그대로</summary>
+/// <summary>Converts little-endian → host, 16-bit. The value unchanged on a little-endian host</summary>
 function LEToHost16(const AValue: UInt16): UInt16; inline;
-/// <summary>리틀엔디안 → 호스트 32비트 변환. 리틀엔디안 호스트에선 값 그대로</summary>
+/// <summary>Converts little-endian → host, 32-bit. The value unchanged on a little-endian host</summary>
 function LEToHost32(const AValue: UInt32): UInt32; inline;
-/// <summary>리틀엔디안 → 호스트 64비트 변환. 리틀엔디안 호스트에선 값 그대로</summary>
+/// <summary>Converts little-endian → host, 64-bit. The value unchanged on a little-endian host</summary>
 function LEToHost64(const AValue: UInt64): UInt64; inline;
 
-// ── 버퍼 write(TBytes 끝에 추가) ─────────────────────────────────────────────
-/// <summary>1바이트를 버퍼 끝에 추가</summary>
+// ── buffer write (appends to the end of a TBytes) ─────────────────────────────────────────────
+/// <summary>Appends 1 byte to the end of the buffer</summary>
 procedure WriteU8(var ABuf: TBytes; const AValue: Byte);
-/// <summary>바이트 배열을 버퍼 끝에 추가. 빈 배열이면 아무것도 하지 않는다</summary>
+/// <summary>Appends a byte array to the end of the buffer. Does nothing for an empty array</summary>
 procedure WriteBytes(var ABuf: TBytes; const AData: TBytes);
-/// <summary>16비트 값을 빅엔디안으로 버퍼 끝에 추가</summary>
+/// <summary>Appends a 16-bit value to the end of the buffer as big-endian</summary>
 procedure WriteU16BE(var ABuf: TBytes; const AValue: UInt16);
-/// <summary>32비트 값을 빅엔디안으로 버퍼 끝에 추가</summary>
+/// <summary>Appends a 32-bit value to the end of the buffer as big-endian</summary>
 procedure WriteU32BE(var ABuf: TBytes; const AValue: UInt32);
-/// <summary>64비트 값을 빅엔디안으로 버퍼 끝에 추가</summary>
+/// <summary>Appends a 64-bit value to the end of the buffer as big-endian</summary>
 procedure WriteU64BE(var ABuf: TBytes; const AValue: UInt64);
-/// <summary>16비트 값을 리틀엔디안으로 버퍼 끝에 추가</summary>
+/// <summary>Appends a 16-bit value to the end of the buffer as little-endian</summary>
 procedure WriteU16LE(var ABuf: TBytes; const AValue: UInt16);
-/// <summary>32비트 값을 리틀엔디안으로 버퍼 끝에 추가</summary>
+/// <summary>Appends a 32-bit value to the end of the buffer as little-endian</summary>
 procedure WriteU32LE(var ABuf: TBytes; const AValue: UInt32);
-/// <summary>64비트 값을 리틀엔디안으로 버퍼 끝에 추가</summary>
+/// <summary>Appends a 64-bit value to the end of the buffer as little-endian</summary>
 procedure WriteU64LE(var ABuf: TBytes; const AValue: UInt64);
 
-// ── 버퍼 read(AOffset 전진; 범위 밖이면 0 반환) ──────────────────────────────
-/// <summary>버퍼의 AOffset 위치 1바이트를 읽고 AOffset 을 1 전진한다. 주의: 범위 밖이면 0 을 돌려주되 AOffset 은 그대로 전진하므로, 오프셋만 보고는 실패를 알 수 없다</summary>
+// ── buffer read (advances AOffset; returns 0 out of range) ──────────────────────────────
+/// <summary>Reads 1 byte at AOffset of the buffer and advances AOffset by 1. Warning: out of range it returns 0 but AOffset still advances, so failure cannot be detected from the offset alone</summary>
 function ReadU8(const ABuf: TBytes; var AOffset: Integer): Byte;
-/// <summary>버퍼의 AOffset 위치에서 빅엔디안 16비트 값을 읽고 AOffset 을 2 전진한다. 범위 밖 바이트는 0 으로 읽는다</summary>
+/// <summary>Reads a big-endian 16-bit value at AOffset of the buffer and advances AOffset by 2. Out-of-range bytes read as 0</summary>
 function ReadU16BE(const ABuf: TBytes; var AOffset: Integer): UInt16;
-/// <summary>버퍼의 AOffset 위치에서 빅엔디안 32비트 값을 읽고 AOffset 을 4 전진한다. 범위 밖 바이트는 0 으로 읽는다</summary>
+/// <summary>Reads a big-endian 32-bit value at AOffset of the buffer and advances AOffset by 4. Out-of-range bytes read as 0</summary>
 function ReadU32BE(const ABuf: TBytes; var AOffset: Integer): UInt32;
-/// <summary>버퍼의 AOffset 위치에서 빅엔디안 64비트 값을 읽고 AOffset 을 8 전진한다. 범위 밖 바이트는 0 으로 읽는다</summary>
+/// <summary>Reads a big-endian 64-bit value at AOffset of the buffer and advances AOffset by 8. Out-of-range bytes read as 0</summary>
 function ReadU64BE(const ABuf: TBytes; var AOffset: Integer): UInt64;
-/// <summary>버퍼의 AOffset 위치에서 리틀엔디안 16비트 값을 읽고 AOffset 을 2 전진한다. 범위 밖 바이트는 0 으로 읽는다</summary>
+/// <summary>Reads a little-endian 16-bit value at AOffset of the buffer and advances AOffset by 2. Out-of-range bytes read as 0</summary>
 function ReadU16LE(const ABuf: TBytes; var AOffset: Integer): UInt16;
-/// <summary>버퍼의 AOffset 위치에서 리틀엔디안 32비트 값을 읽고 AOffset 을 4 전진한다. 범위 밖 바이트는 0 으로 읽는다</summary>
+/// <summary>Reads a little-endian 32-bit value at AOffset of the buffer and advances AOffset by 4. Out-of-range bytes read as 0</summary>
 function ReadU32LE(const ABuf: TBytes; var AOffset: Integer): UInt32;
-/// <summary>버퍼의 AOffset 위치에서 리틀엔디안 64비트 값을 읽고 AOffset 을 8 전진한다. 범위 밖 바이트는 0 으로 읽는다</summary>
+/// <summary>Reads a little-endian 64-bit value at AOffset of the buffer and advances AOffset by 8. Out-of-range bytes read as 0</summary>
 function ReadU64LE(const ABuf: TBytes; var AOffset: Integer): UInt64;
 
 implementation

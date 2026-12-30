@@ -1,16 +1,18 @@
 ﻿/// <summary>
-///   떠 있는 워크스페이스 호스트 창 — 얇은 캡션바(활성 화면 제목·「메인으로」·「핀」·팔레트)와 선택적인 한 줄 상태줄을 가진
-///   소유 창 없는 최상위 창.
+///   Floating workspace host window: a top-level window without an owner window, with a thin caption bar (active screen
+///   title, "to main", "pin", palette) and an optional one-line status line.
 /// </summary>
 /// <remarks>
-///   <para>창 자체는 그릇이다. 닫기·메인으로·핀·Alt/F10·옮기기 끝은 사건으로 내보내고, 정책은 워크스페이스
-///   (<c>AppShell.Workspace</c>)가 정한다.</para>
-///   <para>주의: 소유 창이 없다(<c>WndParent = 0</c>, <c>WS_EX_APPWINDOW</c>) — 매인 창은 늘 주인 위에 떠서 메인을 앞으로
-///   가져올 수 없고, 작업 표시줄·Alt+Tab 에도 따로 서지 않는다.</para>
-///   <para>주의: 명령 범위는 메인 폼에 맡긴다 — <c>ICommandScope</c> 가 메인 폼의 관리자를 돌려주고, 이 창이 받은 단축키는
-///   메인 폼(<c>ShortCutForm</c>)으로도 흘려보낸다. 그래서 떠 있는 창에서도 셸 명령의 단축키가 그대로 듣는다.</para>
-///   <para>주의: 「핀」은 <c>FormStyle</c> 을 바꾸지 않고 <c>SetWindowPos(HWND_TOPMOST)</c> 로 한다 — <c>FormStyle</c> 을
-///   바꾸면 창 핸들을 다시 만들어 안의 화면이 흔들린다.</para>
+///   <para>The window itself is a container. Close, to main, pin, Alt/F10 and end of move are sent out as events, and
+///   the workspace (<c>AppShell.Workspace</c>) decides the policy.</para>
+///   <para>Warning: there is no owner window (<c>WndParent = 0</c>, <c>WS_EX_APPWINDOW</c>): an owned window always
+///   floats over its owner so the main one cannot be brought forward, and it does not appear separately on the taskbar
+///   or Alt+Tab.</para>
+///   <para>Warning: command scope is left to the main form: <c>ICommandScope</c> returns the main form's manager, and
+///   shortcuts this window receives are also passed on to the main form (<c>ShortCutForm</c>). So shell command
+///   shortcuts work as they are in floating windows.</para>
+///   <para>Warning: "pin" is done with <c>SetWindowPos(HWND_TOPMOST)</c> without changing <c>FormStyle</c>: changing
+///   <c>FormStyle</c> recreates the window handle and shakes the screen inside.</para>
 /// </remarks>
 unit AppShell.Workspace.Window;
 
@@ -36,13 +38,13 @@ uses
 type
   TWorkspaceWindow = class;
 
-  /// <summary>떠 있는 창을 끄는 동안의 알림. <c>ACursor</c> 는 화면 좌표.</summary>
+  /// <summary>Notification while a floating window is dragged. <c>ACursor</c> is in screen coordinates.</summary>
   TWorkspaceWindowMoveEvent = procedure(ASender: TWorkspaceWindow; const ACursor: TPoint) of object;
-  /// <summary>떠 있는 창 끌기가 끝났다. <c>ACancelled</c> 면 제자리로 돌아왔다(Esc).</summary>
+  /// <summary>Dragging of a floating window ended. If <c>ACancelled</c>, it returned to its place (Esc).</summary>
   TWorkspaceWindowMoveEndEvent = procedure(ASender: TWorkspaceWindow; const ACursor: TPoint;
     ACancelled: Boolean) of object;
 
-  /// <summary>떠 있는 워크스페이스 호스트 창(유닛 머리 참조).</summary>
+  /// <summary>Floating workspace host window (see the top of the unit).</summary>
   TWorkspaceWindow = class(TFramelessForm, ICommandScope)
   private
     FBtnMain: TCaptionButtonItem;
@@ -79,58 +81,63 @@ type
     procedure WMSizing(var AMessage: TMessage); message WM_SIZING;
     procedure WMSysCommand(var AMessage: TWMSysCommand); message WM_SYSCOMMAND;
 
-    /// <summary>명령 범위는 메인 폼의 것이다(유닛 머리 참조).</summary>
+    /// <summary>The command scope is that of the main form (see the top of the unit).</summary>
     function  ICommandScope.CommandScope = MainCommandScope;
   protected
-    /// <summary>소유 창 없는 최상위 창으로 만든다.</summary>
+    /// <summary>Makes it a top-level window without an owner window.</summary>
     procedure CreateParams(var AParams: TCreateParams); override;
-    /// <summary>이 창의 단축키가 없으면 메인 폼의 단축키로 넘긴다.</summary>
+    /// <summary>If this window has no such shortcut, passes it to the main form's shortcuts.</summary>
     function  ShortCutForm: Vcl.Base.Forms.TForm; override;
   public
-    /// <summary>빈 창을 만든다. 보이지 않은 채로 둔다 — 자리를 잡은 뒤 워크스페이스가 띄운다.</summary>
-    /// <param name="AHostId">호스트 ID(= 셸 코어의 작업 창 ID).</param>
-    /// <param name="AMainForm">명령 범위·단축키를 맡길 메인 폼.</param>
+    /// <summary>Creates an empty window. It is left invisible: the workspace shows it after positioning it.</summary>
+    /// <param name="AHostId">Host ID (= the shell core's work window ID).</param>
+    /// <param name="AMainForm">Main form to which command scope and shortcuts are left.</param>
     constructor CreateHost(AHostId: Integer; AMainForm: TCustomWinForm);
-    /// <summary>닫기 요청을 사건으로 넘긴다 — 정책(돌려보내기·함께 닫기)은 워크스페이스가 정하고 창을 직접 푼다.</summary>
+    /// <summary>Passes a close request as an event: the workspace decides the policy (return or close together) and frees
+/// the window directly.</summary>
     function  CloseQuery: Boolean; override;
-    /// <summary>캡션 단추의 풍선 도움말을 지금 언어로 다시 단다.</summary>
+    /// <summary>Attaches the caption button tooltips again in the current language.</summary>
     procedure ApplyLanguage;
-    /// <summary>상태줄 문구를 바꾼다.</summary>
+    /// <summary>Changes the status line text.</summary>
     procedure SetStatusText(const AText: string);
-    /// <summary>상태줄 문구.</summary>
+    /// <summary>Status line text.</summary>
     function  StatusText: string;
-    /// <summary>포커스를 빼앗지 않고 띄운다. 폼의 보이기 처리(활성화·자리 보정)는 하지 않는다.</summary>
+    /// <summary>Shows without stealing focus. Does not do the form's show handling (activation, position
+/// correction).</summary>
     procedure ShowInactive;
 
-    /// <summary>호스트 ID.</summary>
+    /// <summary>Host ID.</summary>
     property HostId: Integer read FHostId;
-    /// <summary>캡션바에 명령 팔레트 검색 상자를 둔다(기본 False) — 팔레트를 붙이는 쪽이 켠다.</summary>
+    /// <summary>Puts a command palette search box in the caption bar (default False): whoever attaches the palette turns
+/// it on.</summary>
     property PaletteBox: Boolean read FPaletteBox write SetPaletteBox;
-    /// <summary>메인 폼.</summary>
+    /// <summary>Main form.</summary>
     property MainForm: TCustomWinForm read FMainForm;
     /// <summary>
-    ///   모달로 띄울 때 주인 창. 정하면 작업 표시줄에 따로 서지 않고 그 창 위에 뜬다. nil 이면 소유 창 없는 최상위 창.
+    ///   Owner window when shown modally. If set, it does not appear separately on the taskbar and floats over that
+    ///   window. If nil, a top-level window without owner.
     /// </summary>
     property ModalOwner: TCustomWinForm read FModalOwner write SetModalOwner;
     /// <summary>
-    ///   화면 하나만 담는 창(일반 창·모달) — 메인으로 보내기·고정·검색 단추를 감춘다. 탭 줄은 호스트 뷰가 감춘다.
+    ///   Window holding just one screen (ordinary window or modal): hides the send-to-main, pin and search buttons. The
+    ///   host view hides the tab strip.
     /// </summary>
     property SingleScreen: Boolean read FSingleScreen write SetSingleScreen;
-    /// <summary>항상 위에 둘 것인가(「핀」).</summary>
+    /// <summary>Whether to keep it always on top ("pin").</summary>
     property Pinned: Boolean read FPinned write SetPinned;
-    /// <summary>한 줄 상태줄을 보일 것인가.</summary>
+    /// <summary>Whether to show the one-line status line.</summary>
     property StatusVisible: Boolean read GetStatusVisible write SetStatusVisible;
-    /// <summary>창이 활성화됐다(<c>WM_ACTIVATE</c>).</summary>
+    /// <summary>The window was activated (<c>WM_ACTIVATE</c>).</summary>
     property OnActivated: TNotifyEvent read FOnActivated write FOnActivated;
-    /// <summary>닫기를 요청받았다(닫기 단추·Alt+F4).</summary>
+    /// <summary>A close was requested (close button, Alt+F4).</summary>
     property OnCloseRequest: TNotifyEvent read FOnCloseRequest write FOnCloseRequest;
-    /// <summary>Alt 나 F10 을 눌렀다 — 팔레트를 메뉴 모드로 연다.</summary>
+    /// <summary>Alt or F10 was pressed: opens the palette in menu mode.</summary>
     property OnKeyMenu: TNotifyEvent read FOnKeyMenu write FOnKeyMenu;
-    /// <summary>캡션을 끌어 옮기기를 끝냈다.</summary>
+    /// <summary>Finished moving by dragging the caption.</summary>
     property OnMoveEnd: TWorkspaceWindowMoveEndEvent read FOnMoveEnd write FOnMoveEnd;
-    /// <summary>「메인으로」 단추를 눌렀다.</summary>
+    /// <summary>The "to main" button was pressed.</summary>
     property OnMoveToMain: TNotifyEvent read FOnMoveToMain write FOnMoveToMain;
-    /// <summary>캡션을 끌어 옮기는 중이다.</summary>
+    /// <summary>Being moved by dragging the caption.</summary>
     property OnMoving: TWorkspaceWindowMoveEvent read FOnMoving write FOnMoving;
   end;
 

@@ -47,14 +47,14 @@ uses
   Insight.Docs;
 {$ENDREGION}
 
-{ what the property is for, without what is said to those who work on the control: the notes from "주의:" on, the
+{ what the property is for, without what is said to those who work on the control: the notes from "Warning:" on, the
   comment's markup, the ruler over a group of properties }
 function UserWords(const AComment: string): string;
 begin
   Result := AComment;
   if Result.StartsWith('--') or Result.StartsWith('==') then
     Exit('');
-  for var Mark in ['주의:', 'Note:'] do
+  for var Mark in ['Warning:', 'Note:', '주의:'] do
   begin
     var At := Pos(Mark, Result);
     if At > 0 then

@@ -1,19 +1,17 @@
 ﻿/// <summary>
-///   체크박스·라디오·펼치기 토글 <b>글리프의 단일 출처(SSOT)</b>.
+///   Single source (SSOT) of the check box, radio and expand toggle glyphs.
 /// </summary>
 /// <remarks>
-///   지금까지 같은 개념의 글리프를 컨트롤마다 따로 그려서 모양이 서로 달랐다 —
-///   <c>TCheckBox</c> 는 외곽선 + accent 체크, 목록의 체크 상자는 채운 박스 + 흰 체크,
-///   그리드는 또 다른 모양이었다(리뷰 359: "공통사항이고 여러 곳에서 쓰니 공통화해야 함").
-///   여기서 한 번만 그리고 모든 컨트롤이 이것을 호출한다.
+///   Glyphs of the same concept used to be drawn separately by each control, so their shapes differed -
+///   <c>TCheckBox</c> an outline + accent check, the check box of lists a filled box + white check, and the grid
+///   yet another shape. Here they are drawn once and every control calls this.
 ///
-///   <para><b>체크마크는 선이 아니라 폴리곤</b>이다. 두 개의 <c>DrawLine</c> 으로 그리면 이음매가
-///   마이터 처리되지 않아 굵기가 들쭉날쭉해 보인다(리뷰 108: "선의 굵기가 일정하지 않음").
-///   폴리곤으로 채우면 어느 크기·DPI 에서도 두께가 균일하다.</para>
+///   <para><b>The check mark is a polygon, not lines.</b> Drawn with two <c>DrawLine</c> calls, the joint is not
+///   mitered and the thickness looks uneven. Filled as a polygon the thickness is uniform at any size and DPI.</para>
 ///
-///   <para><b>펼치기 토글은 전역 정책 + 개별 오버라이드</b>다(리뷰 19-20). 기본은 원형 chevron
-///   이고, <see cref="TGlyphs.DefaultExpandGlyph"/> 를 바꾸면 이 헬퍼를 쓰는 모든 컨트롤이
-///   한 번에 바뀐다. 컨트롤이 자기 값을 지정하면 그쪽이 이긴다.</para>
+///   <para><b>The expand toggle is a global policy + individual override.</b> The default is a circled chevron, and
+///   changing <see cref="TGlyphs.DefaultExpandGlyph"/> changes all controls using this helper at once. If a control
+///   sets its own value, that one wins.</para>
 /// </remarks>
 unit Vcl.Glyphs;
 
@@ -32,37 +30,37 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>체크박스의 세 가지 상태.</summary>
+  /// <summary>The three states of a check box.</summary>
   TCheckGlyphState = (
     cgsUnchecked,
     cgsChecked,
-    /// <summary>부분 선택(자식 일부만 체크) — 가운데 가로 막대로 표시한다.</summary>
+    /// <summary>Partial selection (only some children checked) - shown as a horizontal bar in the middle.</summary>
     cgsIndeterminate
   );
 
-  /// <summary>펼치기/접기 토글의 모양.</summary>
+  /// <summary>Shape of the expand and collapse toggle.</summary>
   TExpandGlyphKind = (
-    /// <summary>전역 설정(<see cref="TGlyphs.DefaultExpandGlyph"/>)을 따른다. 컨트롤 기본값.</summary>
+    /// <summary>Follows the global setting (<see cref="TGlyphs.DefaultExpandGlyph"/>). The control default.</summary>
     egkDefault,
-    /// <summary>원 안에 chevron(&gt; / v).</summary>
+    /// <summary>A chevron (&gt; / v) in a circle.</summary>
     egkCircleChevron,
-    /// <summary>모서리가 살짝 둥근 사각 안에 + / − (전통적 트리 스타일).</summary>
+    /// <summary>+ / − inside a square with slightly rounded corners (traditional tree style).</summary>
     egkRoundRectSign,
-    /// <summary>테두리도 배경도 없이 chevron 만(&gt; / v) — 윈도우 탐색기의 트리와 같다.</summary>
-    /// <remarks>주의: <c>egkCircleChevron</c> 과 그림은 같고 <b>둘레가 없다</b>. 둘레가 빠진 만큼
-    ///   글리프를 키워야 같은 크기로 읽힌다 — 그 보정은 <c>DrawExpand</c> 안에 있다.</remarks>
+    /// <summary>Only the chevron (&gt; / v), without border or background - same as the tree of Windows Explorer.</summary>
+    /// <remarks>Warning: same picture as <c>egkCircleChevron</c> but without the surround. With the surround gone the
+    ///   glyph must be enlarged to read as the same size - that correction is inside <c>DrawExpand</c>.</remarks>
     egkChevron,
-    /// <summary>아무것도 그리지 않는다 — 계층을 <b>들여쓰기만으로</b> 보이는 목록.</summary>
+    /// <summary>Draws nothing - lists that show hierarchy by indentation only.</summary>
     /// <remarks>
-    ///   주의: <b>노드가 「펼칠 수 없게」되는 것이 아니다</b> — 표시만 없다. 접기/펴기는 키보드와
-    ///   더블클릭으로 여전히 되고, 접근성에도 「펼칠 수 있음」으로 그대로 나간다.
-    ///   <para>문서 목차·분류 목록처럼 <b>항상 펼쳐 두는</b> 트리에서 쓴다. 그런 곳의 토글은
-    ///   누를 일이 없는데 자리를 차지하고, 글자를 오른쪽으로 밀어 목록의 왼쪽 끝을 흐린다.</para>
+    ///   Warning: the node does not become "unexpandable" - only the mark is gone. Collapsing and expanding still work
+    ///   with keyboard and double click, and accessibility still reports it as "expandable".
+    ///   <para>Used in trees always kept expanded, such as a document table of contents or a category list. There the
+    ///   toggle takes space without ever being pressed and pushes text right, blurring the left edge of the list.</para>
     /// </remarks>
     egkNone
   );
 
-  /// <summary>공용 글리프 렌더러. 인스턴스를 만들지 않는다.</summary>
+  /// <summary>Shared glyph renderer. No instance is created.</summary>
   TGlyphs = class
   strict private
     class var FDefaultExpandGlyph: TExpandGlyphKind;
@@ -71,70 +69,70 @@ type
     class function ScaleW(AValue: Single; APPI: Integer): Single; static;
   public
     /// <summary>
-    ///   체크박스 글리프(박스 + 체크/부분표시)를 그린다. 사각형 안에 정사각으로 맞춘다.
+    ///   Draws the check box glyph (box + check or partial mark). Fitted as a square inside the rectangle.
     /// </summary>
-    /// <param name="AD2D">캔버스.</param>
-    /// <param name="ARect">글리프를 놓을 영역. 짧은 변에 맞춰 정사각으로 축소한다.</param>
-    /// <param name="AState">체크 상태.</param>
-    /// <param name="AHot">마우스 호버 여부.</param>
-    /// <param name="AEnabled">활성 여부. False 면 흐리게 그린다.</param>
-    /// <param name="APPI">현재 DPI.</param>
+    /// <param name="AD2D">Canvas.</param>
+    /// <param name="ARect">Area for the glyph. Shrunk to a square fitting the short side.</param>
+    /// <param name="AState">Check state.</param>
+    /// <param name="AHot">Whether the mouse hovers.</param>
+    /// <param name="AEnabled">Whether enabled. Drawn faint if False.</param>
+    /// <param name="APPI">Current DPI.</param>
     class procedure DrawCheckBox(AD2D: TD2DCanvas; const ARect: TRect;
       AState: TCheckGlyphState; AHot, AEnabled: Boolean; APPI: Integer); static;
 
-    /// <summary>라디오 글리프(원 + 가운데 점)를 그린다.</summary>
-    /// <param name="AD2D">캔버스.</param>
-    /// <param name="ARect">글리프를 놓을 영역. 짧은 변에 맞춰 정원으로 축소한다.</param>
-    /// <param name="AChecked">선택 여부.</param>
-    /// <param name="AHot">마우스 호버 여부.</param>
-    /// <param name="AEnabled">활성 여부.</param>
-    /// <param name="APPI">현재 DPI.</param>
+    /// <summary>Draws the radio glyph (circle + center dot).</summary>
+    /// <param name="AD2D">Canvas.</param>
+    /// <param name="ARect">Area for the glyph. Shrunk to a circle fitting the short side.</param>
+    /// <param name="AChecked">Whether selected.</param>
+    /// <param name="AHot">Whether the mouse hovers.</param>
+    /// <param name="AEnabled">Whether enabled.</param>
+    /// <param name="APPI">Current DPI.</param>
     class procedure DrawRadio(AD2D: TD2DCanvas; const ARect: TRect;
       AChecked, AHot, AEnabled: Boolean; APPI: Integer); static;
 
-    /// <summary>켜고 끄는 <b>스위치</b> 글리프(둥근 트랙 + 흰 썸)를 그린다.</summary>
-    /// <param name="AD2D">캔버스.</param>
-    /// <param name="ARect">글리프 영역. 트랙이 이 사각을 꽉 채운다.</param>
-    /// <param name="AChecked">켜짐이면 True — 썸이 오른쪽, 트랙이 강조색.</param>
-    /// <param name="AHot">마우스 호버 여부.</param>
-    /// <param name="AEnabled">활성 여부.</param>
-    /// <param name="APPI">현재 DPI.</param>
+    /// <summary>Draws the on/off switch glyph (round track + white thumb).</summary>
+    /// <param name="AD2D">Canvas.</param>
+    /// <param name="ARect">Glyph area. The track fills this rectangle.</param>
+    /// <param name="AChecked">True when on - the thumb on the right and the track in the accent color.</param>
+    /// <param name="AHot">Whether the mouse hovers.</param>
+    /// <param name="AEnabled">Whether enabled.</param>
+    /// <param name="APPI">Current DPI.</param>
     /// <remarks>
-    ///   주의: 색은 <c>TSwitch</c> 의 기본값과 같다(꺼짐 border.strong · 켜짐 accent · 썸 text.inverse ·
-    ///   호버는 흰색 쪽으로 14%) — 목록 안의 스위치와 단독 스위치가 다른 물건처럼 보이면 안 된다.
-    ///   애니메이션은 없다(목록 행마다 진행률을 둘 이유가 없다).
+    ///   Warning: the colors equal the defaults of <c>TSwitch</c> (off border.strong, on accent, thumb text.inverse,
+    ///   hover 14% toward white) - a switch in a list and a standalone switch must not look like different things.
+    ///   There is no animation (no reason to keep progress per list row).
     /// </remarks>
     class procedure DrawSwitch(AD2D: TD2DCanvas; const ARect: TRect;
       AChecked, AHot, AEnabled: Boolean; APPI: Integer); static;
 
-    /// <summary>펼치기/접기 토글을 그린다.</summary>
-    /// <param name="AD2D">캔버스.</param>
-    /// <param name="ARect">글리프 영역.</param>
-    /// <param name="AExpanded">펼쳐진 상태면 True.</param>
-    /// <param name="AHot">마우스 호버 여부.</param>
-    /// <param name="APPI">현재 DPI.</param>
-    /// <param name="AKind">모양. egkDefault(기본)면 전역 설정을 따른다.</param>
-    /// <param name="AColor">글리프 색. clDefault 면 테마 'toggle.fg'.</param>
+    /// <summary>Draws the expand and collapse toggle.</summary>
+    /// <param name="AD2D">Canvas.</param>
+    /// <param name="ARect">Glyph area.</param>
+    /// <param name="AExpanded">True if expanded.</param>
+    /// <param name="AHot">Whether the mouse hovers.</param>
+    /// <param name="APPI">Current DPI.</param>
+    /// <param name="AKind">Shape. egkDefault (default) follows the global setting.</param>
+    /// <param name="AColor">Glyph color. clDefault is the theme's 'toggle.fg'.</param>
     class procedure DrawExpand(AD2D: TD2DCanvas; const ARect: TRect;
       AExpanded, AHot: Boolean; APPI: Integer;
       AKind: TExpandGlyphKind = egkDefault; AColor: TColor = clDefault); static;
 
 
-    /// <summary>슬라이더·바가 값을 가리키는 <b>삼각 마커</b>를 그린다.</summary>
-    /// <param name="AD2D">캔버스.</param>
-    /// <param name="ARect">마커를 놓을 영역. 이 안에 꽉 차게 그린다.</param>
-    /// <param name="ADirection">뾰족한 쪽. 0=왼쪽, 1=위, 2=오른쪽, 3=아래.</param>
-    /// <param name="AColor">마커 색.</param>
+    /// <summary>Draws the triangular marker by which sliders and bars point at a value.</summary>
+    /// <param name="AD2D">Canvas.</param>
+    /// <param name="ARect">Area for the marker. Drawn to fill it.</param>
+    /// <param name="ADirection">The pointed side. 0=left, 1=up, 2=right, 3=down.</param>
+    /// <param name="AColor">Marker color.</param>
     /// <remarks>
-    ///   주의: 컨트롤마다 삼각형을 직접 그리면 크기·비율이 조금씩 달라진다 — 값을 가리키는
-    ///   표시는 어느 컨트롤에서든 같아 보여야 하므로 여기서 한 번에 그린다.
+    ///   Warning: if each control drew its own triangle, size and ratio would differ a little - a mark pointing at a
+    ///   value must look the same in every control, so it is drawn here once.
     /// </remarks>
     class procedure DrawMarker(AD2D: TD2DCanvas; const ARect: TRect;
       ADirection: Integer; AColor: TColor); static;
 
     /// <summary>
-    ///   펼치기/접기 토글의 <b>전역 기본 모양</b>. 개별 컨트롤이 egkDefault 를 쓰는 한
-    ///   이 값을 바꾸면 앱 전체가 한 번에 바뀐다. 기본 <c>egkCircleChevron</c>.
+    ///   Global default shape of the expand and collapse toggle. As long as individual controls use egkDefault,
+    ///   changing this value changes the whole app at once. Default <c>egkCircleChevron</c>.
     /// </summary>
     class property DefaultExpandGlyph: TExpandGlyphKind
       read FDefaultExpandGlyph write FDefaultExpandGlyph;

@@ -1,19 +1,20 @@
 ﻿/// <summary>
-///   MyBatis 스타일 SQL 매퍼. 외부 XML 파일에 SQL 을 두고 dynamic SQL +
-///     named parameter 바인딩을 지원한다.
-///   지원 요소:
+///   MyBatis-style SQL mapper. Keeps SQL in external XML files and supports dynamic SQL +
+///     named parameter binding.
+///   Supported elements:
 ///     <c>&lt;mapper namespace=&quot;&quot;&gt;</c> · <c>&lt;sql id=&quot;&quot;&gt;</c> · <c>&lt;include refid=&quot;&quot;/&gt;</c>
 ///     <c>&lt;select|insert|update|delete id=&quot;&quot;&gt;</c>
 ///     <c>&lt;if test=&quot;&quot;&gt;</c> · <c>&lt;choose&gt;</c>+<c>&lt;when&gt;</c>/<c>&lt;otherwise&gt;</c>
-///     <c>&lt;where&gt;</c>(선행 AND/OR 제거) · <c>&lt;set&gt;</c>(말미 , 제거) · <c>&lt;trim&gt;</c>(prefix/suffix/overrides)
+///     <c>&lt;where&gt;</c> (removes a leading AND/OR) · <c>&lt;set&gt;</c> (removes a trailing ,) ·
+///     <c>&lt;trim&gt;</c> (prefix/suffix/overrides)
 ///     <c>&lt;foreach collection item open close separator&gt;</c>
-///   파라미터:
-///     <c>#{name}</c> → <c>:name</c> 바인딩(안전, 자동 escape) — 값은 dictionary 조회
-///     <c>${name}</c> → 직접 치환(주의: SQL injection) — 테이블·컬럼 이름 전용
-///   test 식(OGNL 부분집합):
-///     값 truthy : <c>name</c> (있고 not null + 빈 문자열·0 아님)
-///     비교       : <c>name == null</c> · <c>!= null</c> · <c>== &apos;txt&apos;</c> · <c>&gt; 0</c> · <c>&gt;=</c> · <c>&lt;</c> · <c>&lt;=</c> · <c>!=</c>
-///     논리       : <c>and</c>/<c>or</c>/<c>!</c> · 괄호 그룹
+///   Parameters:
+///     <c>#{name}</c> → <c>:name</c> binding (safe, automatic escape) — the value is looked up in the dictionary
+///     <c>${name}</c> → direct substitution (Warning: SQL injection) — for table and column names only
+///   test expression (subset of OGNL):
+///     truthy value : <c>name</c> (present and not null + not an empty string or 0)
+///     comparison   : <c>name == null</c> · <c>!= null</c> · <c>== &apos;txt&apos;</c> · <c>&gt; 0</c> · <c>&gt;=</c> · <c>&lt;</c> · <c>&lt;=</c> · <c>!=</c>
+///     logic        : <c>and</c>/<c>or</c>/<c>!</c> · parenthesized groups
 /// </summary>
 unit Data.Sql.MyBatis;
 
@@ -46,11 +47,11 @@ resourcestring
   SStatementLostCondition = 'statement "%s": 조건이 모두 빠져 WHERE 없는 UPDATE·DELETE 가 되었습니다. 모든 행을 바꾸는 문장은 조건 없이 따로 쓰거나 AllowsAllRows 를 켜세요';
 
 type
-  /// <summary>매퍼 XML 로드, statement 조회 및 동적 SQL 처리 중 발생하는 오류.</summary>
+  /// <summary>Errors raised while loading mapper XML, looking up statements and processing dynamic SQL.</summary>
   EMyBatisError = class(Exception);
 
   /// <summary>
-  ///   매퍼 statement 의 종류. 원본 XML 태그명(select/insert/update/delete)으로부터 채워진다.
+  ///   Kind of a mapper statement. Filled from the original XML tag name (select/insert/update/delete).
   /// </summary>
   TMyBatisStmtKind = (
     skSelect,
@@ -60,7 +61,7 @@ type
   );
 
   /// <summary>
-  ///   파라미터 dictionary. test 식 평가에도 사용.
+  ///   Parameter dictionary. Also used to evaluate test expressions.
   /// </summary>
   TMyBatisParams = class
   strict private
@@ -70,87 +71,99 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>지정한 이름에 SQL 바인딩용 텍스트를 저장한다.</summary>
+    /// <summary>Stores text for SQL binding under the given name.</summary>
     procedure SetStr(const AName, AValue: string);
-    /// <summary>지정한 이름에 64비트 정수 파라미터를 저장한다.</summary>
+    /// <summary>Stores a 64-bit integer parameter under the given name.</summary>
     procedure SetInt(const AName: string; AValue: Int64);
-    /// <summary>지정한 이름에 불리언 파라미터를 저장한다. 내부 정수 값은 True 면 1, False 면 0 이다.</summary>
+    /// <summary>Stores a boolean parameter under the given name. The internal integer value is 1 for True and 0 for
+/// False.</summary>
     procedure SetBool(const AName: string; AValue: Boolean);
-    /// <summary>지정한 이름에 배정밀도 실수 파라미터를 저장한다.</summary>
+    /// <summary>Stores a double-precision real parameter under the given name.</summary>
     procedure SetFloat(const AName: string; AValue: Double);
-    /// <summary>지정한 이름에 바인딩할 날짜와 시각을 저장한다.</summary>
+    /// <summary>Stores the date and time to bind under the given name.</summary>
     procedure SetDateTime(const AName: string; AValue: TDateTime);
-    /// <summary>지정한 이름에 바이트 배열을 Blob 파라미터로 저장한다.</summary>
-    /// <remarks>주의: 입력 배열을 공유하므로 저장 후 배열의 바이트를 수정하면 바인딩 값도 바뀐다.</remarks>
+    /// <summary>Stores a byte array as a Blob parameter under the given name.</summary>
+    /// <remarks>Warning: the input array is shared, so modifying its bytes after storing also changes the bound
+    /// value.</remarks>
     procedure SetBlob(const AName: string; const AData: TBytes);
-    /// <summary>지정한 이름을 SQL NULL 을 바인딩하는 파라미터로 등록한다.</summary>
+    /// <summary>Registers the given name as a parameter that binds SQL NULL.</summary>
     procedure SetNull(const AName: string);
     /// <summary>
-    ///   범용 파라미터 설정. 이미 만들어진 <see cref="TParamValue"/> 를 타입 분기 없이 그대로 저장한다
-    ///   (예: Blob 등 전용 Set 메서드가 없는 값이나, 외부 브리지가 이미 값 종류를 판별해 둔 경우).
+    ///   General parameter setter. Stores an already made <see cref="TParamValue"/> as is without type branching
+    ///   (e.g. a value with no dedicated Set method such as Blob, or when an external bridge has already
+    ///   determined the value kind).
     /// </summary>
-    /// <param name="AName">파라미터 키. <c>AValue.Name</c> 은 무시되고 이 이름으로 저장된다.</param>
-    /// <param name="AValue">저장할 값(Kind 포함 그대로 보존).</param>
+    /// <param name="AName">Parameter key. <c>AValue.Name</c> is ignored and it is stored under this name.</param>
+    /// <param name="AValue">Value to store (preserved as is, including Kind).</param>
     procedure SetParam(const AName: string; const AValue: TParamValue);
     /// <summary>
-    ///   foreach 용 컬렉션. 항목은 텍스트로 저장(편의).
+    ///   Collection for foreach. Items are stored as text (convenience).
     /// </summary>
     procedure SetList(const AName: string; const AItems: TArray<string>); overload;
-    /// <summary><c>&lt;foreach&gt;</c> 에서 순회할 정수 컬렉션을 입력 순서대로 저장한다.</summary>
+    /// <summary>Stores, in input order, an integer collection to be iterated by <c>&lt;foreach&gt;</c>.</summary>
     procedure SetList(const AName: string; const AItems: TArray<Int64>); overload;
     /// <summary>
-    ///   범용 foreach 컬렉션. 항목을 <see cref="TParamValue"/> 그대로 저장해 Blob 을 포함한
-    ///   모든 파라미터 종류를 <c>&lt;foreach&gt;</c> 로 순회할 수 있게 한다.
+    ///   General foreach collection. Stores items as <see cref="TParamValue"/> as is, so that all parameter kinds
+    ///   including Blob can be iterated with <c>&lt;foreach&gt;</c>.
     /// </summary>
-    /// <param name="AName">컬렉션 키(<c>&lt;foreach collection=""&gt;</c> 와 매칭).</param>
-    /// <param name="AValues">순서대로 바인딩될 값 배열.</param>
+    /// <param name="AName">Collection key (matched with <c>&lt;foreach collection=""&gt;</c>).</param>
+    /// <param name="AValues">Array of values bound in order.</param>
     procedure SetListValues(const AName: string; const AValues: TArray<TParamValue>);
 
-    /// <summary>지정한 이름으로 단일 값이나 컬렉션이 등록돼 있으면 True 를 반환한다.</summary>
+    /// <summary>Returns True if a single value or a collection is registered under the given name.</summary>
     function Has(const AName: string): Boolean;
-    /// <summary>지정한 이름으로 컬렉션이 등록돼 있으면 True 를 반환한다. 빈 컬렉션도 포함한다.</summary>
+    /// <summary>Returns True if a collection is registered under the given name. Includes an empty
+/// collection.</summary>
     function HasList(const AName: string): Boolean;
-    /// <summary>지정한 이름의 단일 값이 없거나 SQL NULL 이면 True 를 반환한다.</summary>
-    /// <remarks>주의: 같은 이름으로 컬렉션만 등록돼 있으면 <c>Has</c> 와 <c>IsNull</c> 이 모두 True 를 반환한다.</remarks>
+    /// <summary>Returns True if there is no single value of the given name or it is SQL NULL.</summary>
+    /// <remarks>Warning: if only a collection is registered under the name, both <c>Has</c> and <c>IsNull</c>
+    /// return True.</remarks>
     function IsNull(const AName: string): Boolean;
-    /// <summary>등록된 단일 값을 <c>AValue</c> 에 담고 True 를 반환한다. SQL NULL 도 조회된다.</summary>
+    /// <summary>Puts the registered single value into <c>AValue</c> and returns True. SQL NULL is found
+/// too.</summary>
     function TryGet(const AName: string; out AValue: TParamValue): Boolean;
-    /// <summary>등록된 컬렉션을 <c>AItems</c> 에 담고 True 를 반환한다. 빈 컬렉션도 조회된다.</summary>
+    /// <summary>Puts the registered collection into <c>AItems</c> and returns True. An empty collection is found
+/// too.</summary>
     function TryGetList(const AName: string; out AItems: TArray<TParamValue>): Boolean;
 
-    /// <summary>불리언과 정수는 0 이 아니면 True 이고, 텍스트는 대소문자 구분 없이 <c>true</c> 이거나 <c>1</c> 이면 True 이다. 단일 값이 없거나 지원하지 않는 타입이면 기본값을 반환한다.</summary>
-    /// <remarks>주의: SQL NULL 과 그 밖의 텍스트는 기본값과 관계없이 False 를 반환한다.</remarks>
+    /// <summary>Booleans and integers are True if not 0; text is True if it is <c>true</c> or <c>1</c>, case
+/// ignored. Returns the default value if there is no single value or the type is unsupported.</summary>
+    /// <remarks>Warning: SQL NULL and other text return False regardless of the default value.</remarks>
     function AsBool(const AName: string; ADefault: Boolean = False): Boolean;
-    /// <summary>실수·정수·불리언을 실수로 읽고, 텍스트는 소수점 문자 <c>.</c> 로 해석한다. 값이 없거나 변환할 수 없으면 기본값을 반환한다.</summary>
+    /// <summary>Reads reals, integers and booleans as a real; text is parsed with <c>.</c> as the decimal point.
+/// Returns the default value if there is no value or it cannot be converted.</summary>
     function AsFloat(const AName: string; ADefault: Double = 0): Double;
-    /// <summary>정수·불리언을 정수로 읽고, 실수는 소수부를 버리며, 텍스트는 정수로 해석한다. 값이 없거나 지원하지 않는 타입 또는 해석할 수 없는 텍스트면 기본값을 반환한다.</summary>
+    /// <summary>Reads integers and booleans as an integer, truncates the fraction of reals, and parses text as an
+/// integer. Returns the default value if there is no value, the type is unsupported or the text cannot be
+/// parsed.</summary>
     function AsInt(const AName: string; ADefault: Int64 = 0): Int64;
-    /// <summary>단일 값을 문자열로 읽고, 불리언은 <c>true</c> 또는 <c>false</c> 로 표시한다. 단일 값이 없으면 기본값을 반환한다.</summary>
-    /// <remarks>주의: SQL NULL 은 기본값과 관계없이 빈 문자열을 반환한다.</remarks>
+    /// <summary>Reads a single value as a string; booleans show as <c>true</c> or <c>false</c>. Returns the default
+/// value if there is no single value.</summary>
+    /// <remarks>Warning: SQL NULL returns an empty string regardless of the default value.</remarks>
     function AsString(const AName: string; const ADefault: string = ''): string;
   end;
 
   /// <summary>
-  ///   <c>&lt;resultMap&gt;</c> 의 <c>&lt;result&gt;</c> 항목 하나 — 컬럼명 → 필드 별칭 + 타입 힌트.
+  ///   One <c>&lt;result&gt;</c> item of a <c>&lt;resultMap&gt;</c> — column name → field alias + type hint.
   /// </summary>
   TResultMapping = record
-    /// <summary>DB 컬럼명.</summary>
+    /// <summary>DB column name.</summary>
     Column: string;
-    /// <summary>대상 필드명(별칭).</summary>
+    /// <summary>Target field name (alias).</summary>
     Prop: string;
-    /// <summary>javaType 힌트로부터 변환된 타입. 힌트가 없거나 알 수 없으면 ftUnknown.</summary>
+    /// <summary>Type converted from the javaType hint. ftUnknown if there is no hint or it is unknown.</summary>
     FieldType: TFieldType;
   end;
 
   /// <summary>
-  ///   MyBatis 매퍼 facade. 한 인스턴스에 여러 mapper 파일 로드 가능.
+  ///   MyBatis mapper facade. Several mapper files can be loaded into one instance.
   /// </summary>
   TMyBatis = class
   private
     FStatements: TObjectDictionary<string, TObject>;   // string → TNode (root)
     FFragments: TObjectDictionary<string, TObject>;    // sql fragments
     FKinds: TDictionary<string, TMyBatisStmtKind>;   // 'namespace.id' → statement kind
-    FResultMaps: TDictionary<string, TArray<TResultMapping>>;   // 'namespace.resultMapId' → 매핑 배열
+    FResultMaps: TDictionary<string, TArray<TResultMapping>>;   // 'namespace.resultMapId' → array of mappings
     FStmtResultMap: TDictionary<string, string>;                  // statement fqId → resultMap fqId
     FAllowsAllRows: Boolean;
     FDatabaseId: string;
@@ -163,102 +176,106 @@ type
     constructor Create;
     destructor Destroy; override;
     /// <summary>
-    ///   이 매퍼가 돌 DB 종류(sqlite, postgresql, mysql, oracle, sqlserver, odbc). Xml 을 읽기 전에 정한다:
-    ///   <c>databaseId=".."</c> 가 붙은 문장은 일치할 때만 등록되고 같은 id 의 일반 문장보다 우선한다.
+    ///   DB kind this mapper runs against (sqlite, postgresql, mysql, oracle, sqlserver, odbc). Set before reading
+    ///   the Xml: a statement with <c>databaseId=".."</c> is registered only when it matches, and takes precedence
+    ///   over a plain statement with the same id.
     /// </summary>
     property DatabaseId: string read FDatabaseId write FDatabaseId;
     /// <summary>
-    ///   <c>&lt;where&gt;</c> 나 <c>&lt;if&gt;</c> 안의 조건이 모두 빠져 WHERE 가 없어진 UPDATE·DELETE 를 허락한다.
-    ///   기본은 False 이고 그런 문장은 <see cref="EMyBatisError"/> 를 낸다. 처음부터 WHERE 를 쓰지 않은 문장은 이 값과 관계없이
-    ///   그대로 나온다.
+    ///   Allows UPDATE and DELETE whose WHERE disappeared because all the conditions inside <c>&lt;where&gt;</c> or
+    ///   <c>&lt;if&gt;</c> dropped out. Default False, and such statements raise <see cref="EMyBatisError"/>. A
+    ///   statement written without WHERE from the start comes out as is regardless of this value.
     /// </summary>
     property AllowsAllRows: Boolean read FAllowsAllRows write FAllowsAllRows;
 
     /// <summary>
-    ///   매퍼 XML 파일 로드. UTF-8 가정. 루트가 <c>&lt;mapper&gt;</c> 이면 그 자식 statement 들을,
-    ///   루트가 곧바로 <c>&lt;select|insert|update|delete&gt;</c> 하나면 단일 statement 로 등록한다
-    ///   (이 경우 id 는 빈 문자열).
+    ///   Loads a mapper XML file. UTF-8 assumed. If the root is <c>&lt;mapper&gt;</c>, its child statements are
+    ///   registered; if the root is directly one <c>&lt;select|insert|update|delete&gt;</c>, it is registered as a
+    ///   single statement (the id is then an empty string).
     /// </summary>
     procedure LoadMapperFile(const AFilePath: string);
     /// <summary>
-    ///   매퍼 XML 문자열 로드. 단일 statement 루트 지원은 <see cref="LoadMapperFile"/> 참조.
+    ///   Loads a mapper XML string. For single statement root support see <see cref="LoadMapperFile"/>.
     /// </summary>
     /// <exception cref="EMyBatisError">
-    ///   루트가 <c>&lt;mapper&gt;</c> 도 아니고 단일 statement 태그도 아니거나,
-    ///   단일 statement 모드인데 루트가 2개 이상이면 발생
+    ///   Raised if the root is neither <c>&lt;mapper&gt;</c> nor a single statement tag, or there are two or more
+    ///   roots in single statement mode
     /// </exception>
     procedure LoadMapperString(const AXml: string);
 
     /// <summary>
-    ///   statement id 로 등록된 statement 의 종류(select/insert/update/delete)를 조회한다.
+    ///   Looks up the kind (select/insert/update/delete) of the statement registered under a statement id.
     /// </summary>
-    /// <param name="AStmtId">'namespace.id' (단일 statement 모드는 빈 문자열)</param>
-    /// <returns>등록된 statement 의 종류</returns>
-    /// <exception cref="EMyBatisError">AStmtId 로 등록된 statement 가 없으면 발생</exception>
+    /// <param name="AStmtId">'namespace.id' (an empty string in single statement mode)</param>
+    /// <returns>Kind of the registered statement</returns>
+    /// <exception cref="EMyBatisError">Raised if no statement is registered under AStmtId</exception>
     function StatementKind(const AStmtId: string): TMyBatisStmtKind;
 
     /// <summary>
-    ///   statement id 가 이 매퍼에 등록돼 있는지 조회한다. 예외를 던지지 않는 존재 확인용.
+    ///   Looks up whether a statement id is registered in this mapper. An existence check that does not raise.
     /// </summary>
-    /// <param name="AStmtId">'namespace.id' (단일 statement 모드는 빈 문자열)</param>
-    /// <returns>등록돼 있으면 True.</returns>
+    /// <param name="AStmtId">'namespace.id' (an empty string in single statement mode)</param>
+    /// <returns>True if registered.</returns>
     function HasStatement(const AStmtId: string): Boolean;
 
     /// <summary>
-    ///   statement 트리에 등장하는 모든 <c>#{name}</c> 파라미터 이름을 등장 순서·중복제거로 정적 수집한다.
-    ///     dynamic SQL(<c>&lt;if&gt;</c>/<c>&lt;choose&gt;</c>/<c>&lt;foreach&gt;</c> 등) 은 조건을 평가하지
-    ///     않고 모든 분기를 방문하므로, 결과는 "이 statement 를 실행할 때 나올 수 있는 모든 파라미터 이름"의
-    ///     상집합(superset)이다. <c>&lt;foreach&gt;</c> 의 item 별칭은 루프 지역 변수라 제외하고, 대신
-    ///     collection 이름(외부 파라미터)을 포함한다.
+    ///   Statically collects all <c>#{name}</c> parameter names appearing in the statement tree, in order of
+    ///     appearance and without duplicates.
+    ///     Dynamic SQL (<c>&lt;if&gt;</c>/<c>&lt;choose&gt;</c>/<c>&lt;foreach&gt;</c> etc.) is visited in all
+    ///     branches without evaluating conditions, so the result is a superset of "all parameter names that can
+    ///     appear when this statement is executed". The item alias of <c>&lt;foreach&gt;</c> is a loop-local
+    ///     variable and excluded; the collection name (an external parameter) is included instead.
     /// </summary>
-    /// <param name="AStmtId">'namespace.id' (단일 statement 모드는 빈 문자열)</param>
-    /// <returns>등장 순서대로 중복 제거된 파라미터 이름 배열.</returns>
-    /// <exception cref="EMyBatisError">AStmtId 로 등록된 statement 가 없으면 발생</exception>
+    /// <param name="AStmtId">'namespace.id' (an empty string in single statement mode)</param>
+    /// <returns>Array of parameter names, deduplicated, in order of appearance.</returns>
+    /// <exception cref="EMyBatisError">Raised if no statement is registered under AStmtId</exception>
     function StatementParamNames(const AStmtId: string): TArray<string>;
 
     /// <summary>
-    ///   statement id 에 연결된 <c>&lt;resultMap&gt;</c> 의 컬럼→필드 매핑을 조회한다.
+    ///   Looks up the column→field mapping of the <c>&lt;resultMap&gt;</c> linked to a statement id.
     /// </summary>
-    /// <param name="AStmtId">'namespace.id' (단일 statement 모드는 빈 문자열)</param>
-    /// <returns>매핑 배열. statement 가 resultMap 을 참조하지 않으면 빈 배열.</returns>
+    /// <param name="AStmtId">'namespace.id' (an empty string in single statement mode)</param>
+    /// <returns>Array of mappings. An empty array if the statement references no resultMap.</returns>
     function ResultMapOf(const AStmtId: string): TArray<TResultMapping>;
 
     /// <summary>
-    ///   statement id 로 동적 SQL 을 빌드. 외부 params 와 함께 ordered 바인딩 반환.
+    ///   Builds dynamic SQL by statement id. Returns ordered bindings along with the external params.
     /// </summary>
     /// <param name="AStmtId">
-    ///   'namespace.id' 또는 같은 namespace 안이면 'id'
+    ///   'namespace.id', or 'id' within the same namespace
     /// </param>
     /// <param name="AParams">
-    ///   파라미터 (#{} 와 test 식 평가에 사용)
+    ///   Parameters (used for #{} and test expression evaluation)
     /// </param>
     /// <param name="AOutParams">
-    ///   SQL 의 :name placeholder 순서대로 채워진 바인딩 배열
+    ///   Binding array filled in the order of the :name placeholders of the SQL
     /// </param>
     function BuildSQL(const AStmtId: string; AParams: TMyBatisParams; out AOutParams: TArray<TParamValue>): string;
 
     /// <summary>
-    ///   SELECT 실행 + 풀 결과.
+    ///   SELECT execution + full result.
     /// </summary>
     function Query(AConn: IDatabaseConnection; const AStmtId: string; AParams: TMyBatisParams): TQueryResult;
     /// <summary>
-    ///   단일 정수 셀 조회.
+    ///   Queries a single integer cell.
     /// </summary>
     function QueryInt(AConn: IDatabaseConnection; const AStmtId: string; AParams: TMyBatisParams): Int64;
     /// <summary>
-    ///   INSERT/UPDATE/DELETE 를 실행하고 바꾼 행 수를 돌려준다. 파라미터가 없는 여러 문장이면 모두 실행하고 -1(알 수 없음)이다. 행을 읽기만 하는 문장도 -1 이다.
+    ///   Executes INSERT/UPDATE/DELETE and returns the number of changed rows. Several statements without
+    ///   parameters are all executed and give -1 (unknown). A statement that only reads rows gives -1 too.
     /// </summary>
-    /// <exception cref="EDatabaseError">문장이 실패함</exception>
+    /// <exception cref="EDatabaseError">The statement failed</exception>
     function Execute(AConn: IDatabaseConnection; const AStmtId: string; AParams: TMyBatisParams): Int64;
   end;
 
   /// <summary>
-  ///   프로세스 전역 매퍼 레지스트리(싱글톤). 앱 초기화 시점에 매퍼 XML 을 한 번(또는 여러 번)
-  ///   로드해두면, 이후 어디서든 <see cref="Instance"/> 로 같은 누적 <see cref="TMyBatis"/> 에 접근한다.
-  ///   스레드 안전성: <see cref="LoadFolder"/> / <see cref="LoadString"/> / <see cref="Clear"/> 는
-  ///   앱 초기화 구간에서 단일 스레드로만 호출한다. 조회(<see cref="Mapper"/> / <see cref="HasStatement"/>)는
-  ///   로드가 모두 끝난 뒤 값이 더 이상 바뀌지 않는다는 전제 하에서만 다중 스레드로 안전하다 —
-  ///   로드와 조회를 동시에 수행하는 것은 지원하지 않는다.
+  ///   Process-wide mapper registry (singleton). Load the mapper XML once (or several times) at app
+  ///   initialization, and afterwards access the same accumulated <see cref="TMyBatis"/> anywhere through
+  ///   <see cref="Instance"/>.
+  ///   Thread safety: <see cref="LoadFolder"/> / <see cref="LoadString"/> / <see cref="Clear"/> are called from a
+  ///   single thread only during app initialization. Lookups (<see cref="Mapper"/> / <see cref="HasStatement"/>)
+  ///   are safe from multiple threads only on the premise that the values no longer change after all loading is
+  ///   finished — loading and looking up at the same time is not supported.
   /// </summary>
   TMyBatisRegistry = class
   strict private
@@ -268,50 +285,52 @@ type
     class destructor Destroy;
   private
     FMb: TMyBatis;
-    FSources: TList<string>;                          // 읽은 매퍼 XML 들(읽은 순서)
-    FForDatabase: TObjectDictionary<string, TMyBatis>;  // DB 종류별로 읽은 매퍼(databaseId 적용)
+    FSources: TList<string>;                          // the mapper XMLs read (in the order read)
+    FForDatabase: TObjectDictionary<string, TMyBatis>;  // mappers read per DB kind (databaseId applied)
   public
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>프로세스 전역 싱글톤 인스턴스.</summary>
+    /// <summary>Process-wide singleton instance.</summary>
     class function Instance: TMyBatisRegistry;
 
     /// <summary>
-    ///   지정 폴더 바로 아래의 <c>*.xml</c> 파일을 모두(하위 폴더 제외) 순회하며 매퍼로 로드해
-    ///   기존에 누적된 매퍼에 추가한다.
+    ///   Loads as mappers all <c>*.xml</c> files directly under the given folder (subfolders excluded) and adds
+    ///   them to the already accumulated mapper.
     /// </summary>
-    /// <param name="AFolder">매퍼 XML 파일들이 있는 폴더 경로.</param>
-    /// <exception cref="EDirectoryNotFoundException">폴더가 없으면 발생.</exception>
-    /// <exception cref="EMyBatisError">XML 파싱 실패 시 발생.</exception>
+    /// <param name="AFolder">Path of the folder containing the mapper XML files.</param>
+    /// <exception cref="EDirectoryNotFoundException">Raised if the folder does not exist.</exception>
+    /// <exception cref="EMyBatisError">Raised when XML parsing fails.</exception>
     procedure LoadFolder(const AFolder: string);
     /// <summary>
-    ///   매퍼 XML 문자열 하나를 로드해 기존에 누적된 매퍼에 추가한다.
+    ///   Loads one mapper XML string and adds it to the already accumulated mapper.
     /// </summary>
-    /// <param name="AXml">매퍼 XML 전체 내용.</param>
-    /// <exception cref="EMyBatisError">XML 파싱 실패 시 발생.</exception>
+    /// <param name="AXml">The whole mapper XML content.</param>
+    /// <exception cref="EMyBatisError">Raised when XML parsing fails.</exception>
     procedure LoadString(const AXml: string);
     /// <summary>
-    ///   누적된 매퍼를 모두 비운다(내부 <see cref="TMyBatis"/> 를 새로 만들어 교체).
+    ///   Empties the whole accumulated mapper (creates a new internal <see cref="TMyBatis"/> and replaces it).
     /// </summary>
     /// <remarks>
-    ///   이전에 <see cref="Mapper"/> 로 얻어둔 참조는 이 호출 이후 무효(dangling)가 된다.
+    ///   A reference obtained earlier with <see cref="Mapper"/> becomes invalid (dangling) after this call.
     /// </remarks>
     procedure Clear;
 
-    /// <summary>누적된 전역 매퍼 인스턴스. 소유권은 레지스트리에 있으므로 호출측에서 Free 하지 않는다.</summary>
+    /// <summary>The accumulated global mapper instance. The registry owns it, so the caller does not Free
+/// it.</summary>
     /// <remarks>
-    ///   반환값은 레지스트리 소유 참조다. <see cref="Clear"/> 를 호출하면 내부 매퍼가 재생성되므로,
-    ///   Clear 이전에 얻어둔 이 참조는 무효(dangling)가 된다 — 매번 Mapper 를 다시 얻어 사용하라.
+    ///   The return value is a reference owned by the registry. Calling <see cref="Clear"/> recreates the internal
+    ///   mapper, so this reference obtained before Clear becomes invalid (dangling) — get Mapper again each time.
     /// </remarks>
     function Mapper: TMyBatis;
     /// <summary>
-    ///   DB 종류(<c>sqlite</c>, <c>postgresql</c> ..)에 맞춰 읽은 매퍼: <c>databaseId</c> 가 붙은 문장은 이 DB 일 때만
-    ///   들어가고 같은 id 의 일반 문장보다 앞선다. 로드가 끝난 뒤 처음 부를 때 만들어 두고 쓴다.
+    ///   Mapper read for the DB kind (<c>sqlite</c>, <c>postgresql</c> ..): statements with <c>databaseId</c>
+    ///   are included only for this DB and take precedence over plain statements with the same id. Created at the
+    ///   first call after loading is finished, and then reused.
     /// </summary>
     function MapperFor(const ADatabaseId: string): TMyBatis;
-    /// <summary>statement id 가 전역 매퍼에 등록돼 있는지 조회한다.</summary>
-    /// <param name="AStmtId">'namespace.id' (단일 statement 모드는 빈 문자열)</param>
+    /// <summary>Looks up whether a statement id is registered in the global mapper.</summary>
+    /// <param name="AStmtId">'namespace.id' (an empty string in single statement mode)</param>
     function HasStatement(const AStmtId: string): Boolean;
   end;
 

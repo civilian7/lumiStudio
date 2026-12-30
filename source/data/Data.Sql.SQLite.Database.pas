@@ -23,9 +23,9 @@ type
   /// </summary>
   TSQLiteDatabase = class
   private
-    { 스키마 메타데이터 캐시 — DLL 호출 + JSON 파싱 중복 제거.
-      DDL 실행/Close 시 InvalidateSchemaCache 로 전체 무효화된다.
-      FMetaCS 로 보호 (메타데이터 조회와 동일한 락). }
+    { Schema metadata cache — removes duplicate DLL calls + JSON parsing.
+      Invalidated wholly by InvalidateSchemaCache on DDL execution/Close.
+      Protected by FMetaCS (the same lock as metadata queries). }
     FCacheColumns: TDictionary<string, TColumnInfoArray>;
     FCacheForeignKeys: TDictionary<string, TForeignKeyInfoArray>;
     FCacheIndexes: TDictionary<string, TIndexInfoArray>;
@@ -45,26 +45,26 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   스키마 메타데이터 캐시를 전체 무효화합니다 (모든 테이블).
-    ///   DDL 실행 후 / 연결 종료 시 / 명시적 새로고침 시 호출.
+    ///   Invalidates the whole schema metadata cache (all tables).
+    ///   Called after DDL execution / at connection end / on explicit refresh.
     /// </summary>
     procedure InvalidateSchemaCache;
     /// <summary>
-    ///   특정 테이블의 스키마 메타데이터 캐시만 무효화합니다.
-    ///   테이블 목록 캐시도 함께 무효화 (테이블 추가/삭제 가능성).
+    ///   Invalidates only the schema metadata cache of a particular table.
+    ///   The table list cache is invalidated too (a table may have been added or deleted).
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     procedure InvalidateTableSchemaCache(const ATable: string);
 
     /// <summary>
-    ///   메타 핸들 접근 직렬화 — 메타데이터 조회(GetTables/GetColumns 등)가
-    ///   여러 스레드에서 동시에 호출될 때 lumisqlite.dll 내부 stmt 공유 상태 corruption
-    ///   방지. Database 인스턴스당 하나의 CS.
+    ///   Serializes access to the metadata handle — prevents corruption of lumisqlite.dll's internal stmt shared
+    ///   state when metadata queries (GetTables/GetColumns etc.) are called from several threads at once.
+    ///   One CS per Database instance.
     /// </summary>
     procedure LockMeta;
-    /// <summary>메타데이터 접근을 직렬화하기 위해 획득한 락을 해제합니다.</summary>
+    /// <summary>Releases the lock acquired to serialize metadata access.</summary>
     procedure UnlockMeta;
 
     /// <summary>
@@ -80,8 +80,9 @@ type
     ///   Passphrase of an encrypted file. A new or empty file is encrypted from its first byte.
     /// </param>
     /// <remarks>
-    ///   주의: 열쇠가 있으면 <c>LumiSqlite_OPEN_WAL</c> 은 무시합니다. 있는 파일의 <c>journal_mode</c> 는 그대로이고 새 파일은
-    ///   <c>delete</c> 입니다. 암호화되지 않은 파일이면 예외가 나고 파일은 바뀌지 않습니다.
+    ///   Warning: with a key, <c>LumiSqlite_OPEN_WAL</c> is ignored. The <c>journal_mode</c> of an existing file
+    ///   stays as is and a new file is
+    ///   <c>delete</c>. If the file is not encrypted, an exception is raised and the file does not change.
     /// </remarks>
     procedure Open(const AFilePath: string; AFlags: Integer = LumiSqlite_OPEN_READWRITE or LumiSqlite_OPEN_CREATE or LumiSqlite_OPEN_WAL; const AKey: string = '');
 
@@ -113,14 +114,14 @@ type
     /// </summary>
     function ErrorMessage: string;
 
-    /// <summary>주 연결에서 <c>BEGIN IMMEDIATE</c>로 즉시 쓰기 트랜잭션을 시작합니다.</summary>
+    /// <summary>Starts an immediate write transaction on the primary connection with <c>BEGIN IMMEDIATE</c>.</summary>
     procedure BeginTransaction;
-    /// <summary>주 연결의 현재 트랜잭션을 확정합니다.</summary>
+    /// <summary>Commits the current transaction of the primary connection.</summary>
     procedure Commit;
-    /// <summary>주 연결의 현재 트랜잭션에서 변경한 내용을 되돌립니다.</summary>
+    /// <summary>Rolls back the changes made in the current transaction of the primary connection.</summary>
     procedure Rollback;
-    /// <summary>주 연결이 자동 커밋 모드인지 확인합니다.</summary>
-    /// <remarks>주의: 연결이 닫혀 있어도 True를 반환합니다.</remarks>
+    /// <summary>Checks whether the primary connection is in autocommit mode.</summary>
+    /// <remarks>Warning: returns True even if the connection is closed.</remarks>
     function IsAutoCommit: Boolean;
 
     /// <summary>
@@ -145,10 +146,12 @@ type
     /// </param>
     procedure SetPragma(const AName, AValue: string);
 
-    /// <summary>주 연결의 현재 저널 모드 이름을 반환합니다. 연결이 닫혀 있으면 빈 문자열을 반환합니다.</summary>
+    /// <summary>Returns the name of the current journal mode of the primary connection. An empty string if the
+/// connection is closed.</summary>
     function GetJournalMode: string;
-    /// <summary>주 연결에 지정한 저널 모드의 적용을 요청합니다.</summary>
-    /// <remarks>주의: 호출에 성공해도 기존 모드가 유지될 수 있습니다. 적용된 모드는 <see cref="GetJournalMode"/>로 확인합니다.</remarks>
+    /// <summary>Requests the primary connection to apply the given journal mode.</summary>
+    /// <remarks>Warning: the existing mode may be kept even if the call succeeds. Check the applied mode with
+    /// <see cref="GetJournalMode"/>.</remarks>
     procedure SetJournalMode(const AMode: string);
 
     /// <summary>
@@ -202,39 +205,40 @@ type
     function GetTableSQL(const ATable: string): string;
 
     /// <summary>
-    ///   테이블 통합 상세 정보 (구조, FK, Unique, Check, Collate, Generated)
+    ///   Unified table detail information (structure, FK, Unique, Check, Collate, Generated)
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     /// <returns>
-    ///   TTableDetail 레코드
+    ///   TTableDetail record
     /// </returns>
     function GetTableInfo(const ATable: string): TTableDetail;
 
-    /// <summary>주 연결에서 데이터베이스를 재구성하여 사용하지 않는 공간을 회수합니다.</summary>
+    /// <summary>Rebuilds the database on the primary connection to reclaim unused space.</summary>
     procedure Vacuum;
-    /// <summary>주 연결에서 쿼리 계획에 쓰이는 테이블 및 인덱스 통계를 수집합니다.</summary>
+    /// <summary>Collects table and index statistics used for query planning on the primary connection.</summary>
     procedure Analyze;
-    /// <summary>메타데이터 조회용 핸들로 데이터베이스 무결성을 검사하고 결과를 문자열로 반환합니다. 연결이 닫혀 있으면 빈 문자열을 반환합니다.</summary>
+    /// <summary>Checks database integrity with the metadata query handle and returns the result as a string. An empty
+/// string if the connection is closed.</summary>
     function IntegrityCheck: string;
 
     { ── Comment / Metadata ── }
 
     /// <summary>
-    ///   _sc_metadata 테이블이 존재하는지 확인합니다.
+    ///   Checks whether the _sc_metadata table exists.
     /// </summary>
     function CommentTableExists: Boolean;
     /// <summary>
-    ///   _sc_metadata 테이블을 생성합니다.
+    ///   Creates the _sc_metadata table.
     /// </summary>
     procedure CommentTableEnsure;
     /// <summary>
-    ///   comment를 설정합니다. AComment가 빈 문자열이면 삭제.
+    ///   Sets a comment. Deletes it if AComment is an empty string.
     /// </summary>
     procedure SetComment(const AType, AName, ASubName, AComment: string);
     /// <summary>
-    ///   comment를 조회합니다.
+    ///   Queries a comment.
     /// </summary>
     function GetComment(const AType, AName, ASubName: string): string;
 
@@ -247,8 +251,8 @@ type
     ///   Set encryption key. Must be called right after Open.
     /// </summary>
     /// <remarks>
-    ///   주의: 새 파일에는 쓸 수 없습니다. 열쇠 없이 연 <c>Open</c> 이 이미 평문 파일을 만들었으므로 예외가 납니다.
-    ///   열쇠는 <c>Open</c> 의 <c>AKey</c> 로 주십시오.
+    ///   Warning: cannot be used on a new file. <c>Open</c> without a key has already created a plain-text file,
+    ///   so an exception is raised. Give the key with the <c>AKey</c> of <c>Open</c>.
     /// </remarks>
     /// <param name="AKey">
     ///   Passphrase
@@ -259,9 +263,11 @@ type
     ///   Change encryption key (re-encrypt entire database)
     /// </summary>
     /// <remarks>
-    ///   주의: 이 연결의 열쇠만 바뀝니다. 같은 파일의 다른 연결(풀에 있는 것 포함)은 옛 열쇠로 남아, 그 뒤의 문장이 모두
-    ///   "file is not a database" 로 실패합니다. 혼자 연 연결에서 부르고, 나머지는 새 비밀번호로 다시 여십시오.
-    ///   다른 연결이 쓰는 중이거나 트랜잭션 안이면 예외가 나고 파일은 그대로입니다.
+    ///   Warning: only this connection's key changes. Other connections to the same file (including those in a
+    ///   pool) keep the old key, and all their later statements fail with "file is not a database". Call it on a
+    ///   connection opened alone, and reopen the others with the new password.
+    ///   If another connection is using it or inside a transaction, an exception is raised and the file stays as
+    ///   is.
     /// </remarks>
     /// <param name="ANewKey">
     ///   New passphrase. Empty string to decrypt.
@@ -272,8 +278,9 @@ type
     ///   One-shot backup to file. Blocks until complete.
     /// </summary>
     /// <remarks>
-    ///   암호화 DB 의 백업은 같은 비밀번호로 암호화됩니다. 임시 이름으로 다 쓴 뒤 제 이름으로 바꾸므로, 실패하면 있던 파일이
-    ///   그대로입니다. 다른 연결이 쓰는 동안에도 한 시점의 내용입니다.
+    ///   A backup of an encrypted DB is encrypted with the same password. It is written completely under a
+    ///   temporary name and then renamed to the real name, so on failure the existing file stays as is. Even while
+    ///   other connections are writing, it is the content at one point in time.
     /// </remarks>
     /// <param name="ADestPath">
     ///   Destination file path
@@ -284,8 +291,9 @@ type
     ///   Restore database from a backup file. Blocks until complete.
     /// </summary>
     /// <remarks>
-    ///   주의: 암호화 DB 에는 같은 비밀번호의 백업만 되돌립니다. 비밀번호가 다르거나 암호화되지 않은 백업이면 예외가 나고 DB 는
-    ///   그대로입니다.
+    ///   Warning: only a backup with the same password can be restored into an encrypted DB. If the password
+    ///   differs or the backup is unencrypted, an exception is raised and the DB
+    ///   stays as is.
     /// </remarks>
     /// <param name="ASrcPath">
     ///   Source backup file path
@@ -476,30 +484,33 @@ type
     /// </summary>
     class function GetCipherNames: TArray<string>; static;
 
-    /// <summary>주 연결 핸들이 할당되어 있으면 True를 반환합니다.</summary>
+    /// <summary>Returns True if the primary connection handle is allocated.</summary>
     property Connected: Boolean read GetConnected;
-    /// <summary>연결을 열 때 전달한 데이터베이스 경로입니다. 연결이 닫혀 있으면 빈 문자열입니다.</summary>
+    /// <summary>The database path passed when the connection was opened. An empty string if the connection is
+/// closed.</summary>
     property FilePath: string read FFilePath;
-    /// <summary>SQL 실행에 사용하는 주 연결의 SQLite 핸들입니다. 연결이 닫혀 있으면 nil입니다.</summary>
+    /// <summary>SQLite handle of the primary connection used for SQL execution. nil if the connection is
+/// closed.</summary>
     property Handle: HSQLiteDB read FHandle;
-    /// <summary>메타데이터 조회에 사용하는 SQLite 핸들입니다. 별도 연결이 없으면 주 연결 핸들을 반환합니다.</summary>
+    /// <summary>SQLite handle used for metadata queries. Returns the primary connection handle if there is no
+/// separate connection.</summary>
     property MetaHandle: HSQLiteDB read GetMetaHandle;
-    /// <summary>구 이름 — <see cref="MetaHandle"/> 를 쓰십시오(당분간 유지).</summary>
+    /// <summary>Old name — use <see cref="MetaHandle"/> (kept for the time being).</summary>
     /// <remarks>
-    ///   주의: 두 번째 연결은 <b>메타데이터 조회 전용</b>인데 이름이 worker 라, 실제로 일을
-    ///   하는 primary 와 주객이 뒤바뀌어 읽혔다. 바깥 코드가 깨지지 않도록 구 이름을
-    ///   당분간 남겨 둔다.
+    ///   Warning: the second connection is for metadata queries only but was named worker, so it read as if
+    ///   it and the primary, which actually does the work, had swapped roles. The old name is kept for the time
+    ///   being so outside code does not break.
     /// </remarks>
     property WorkerHandle: HSQLiteDB read GetMetaHandle;
   end;
 
 type
-  /// <summary>SQLite DB 연결 직후 호출되는 hook — 상위(app)가 사용자 정의 SQL 함수
-  /// (예: ai_embed) 를 등록하는 확장 지점. db 레이어는 app 에 의존하지 않는다.</summary>
+  /// <summary>Hook called right after an SQLite DB connection — an extension point where the upper layer (app)
+  /// registers user-defined SQL functions (e.g. ai_embed). The db layer does not depend on the app.</summary>
   TSQLiteDBPostOpenHook = procedure(ADatabase: TSQLiteDatabase);
 
 var
-  /// <summary>연결 직후 1회 호출. app 이 initialization 에서 설정한다(미설정 시 무동작).</summary>
+  /// <summary>Called once right after connecting. The app sets it in initialization (no-op if not set).</summary>
   GSQLiteDBPostOpenHook: TSQLiteDBPostOpenHook = nil;
 
 implementation

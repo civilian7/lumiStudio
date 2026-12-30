@@ -1,17 +1,17 @@
 ﻿/// <summary>
-///   레코드 한 건을 항목 하나로 보이는 DB 연동 목록 컨트롤 — 리스트 뷰·카드 뷰·썸네일·타임라인·간이 차트.
+///   DB-bound list controls showing one record as one item — list view, card view, thumbnails, timeline, simple chart.
 /// </summary>
 /// <remarks>
-///   다섯 컨트롤이 같은 계약을 쓴다: <c>DataSource</c> 에 이으면 데이터셋의 모든 레코드를 읽어 항목으로 만들고,
-///   데이터셋이 열리거나 닫히거나 내용이 바뀔 때마다 다시 읽는다. 고른 항목과 데이터셋의 현재 레코드는
-///   서로를 따라간다. 레코드를 고치는 길은 두지 않는다 — 읽기 전용 보기다.
-///   <para>주의: 전 레코드를 <b>읽으려면 커서를 옮겨야 한다.</b> 옮기는 동안 같은 데이터 소스의 다른 컨트롤이
-///   따라오지 않게 막고 끝나면 제자리로 되돌리는 일은 <c>TDataSetCursor</c> 의 스캔 구간이 맡는다.
-///   데이터셋의 <c>AfterScroll</c> 은 그 사이에도 레코드마다 발생한다.</para>
-///   <para>주의: 편집·삽입 중에는 다시 읽지 않는다 — 커서를 옮기면 미완성 편집이 조기에 확정된다.
-///   편집이 끝난 뒤의 통지에서 읽는다.</para>
-///   <para>주의: 항목 수는 데이터셋의 <c>RecordCount</c> 다. 나눠 가져오는 데이터셋은 지금까지 가져온
-///   레코드만 항목이 된다.</para>
+///   The five controls use the same contract: linked to <c>DataSource</c> they read all records of the dataset into
+///   items, and reread whenever the dataset opens, closes or its content changes. The selected item and the dataset's
+///   current record follow each other. There is no way to edit records — they are read-only views.
+///   <para>Warning: reading all records requires moving the cursor. <c>TDataSetCursor</c>'s scan section keeps other
+///   controls of the same data source from following while moving, and returns to the original place at the end.
+///   The dataset's <c>AfterScroll</c> still fires for every record meanwhile.</para>
+///   <para>Warning: they do not reread during edit or insert — moving the cursor would commit an unfinished edit
+///   early. They read on the notification after editing ends.</para>
+///   <para>Warning: the item count is the dataset's <c>RecordCount</c>. In a dataset that fetches in pieces, only the
+///   records fetched so far become items.</para>
 /// </remarks>
 unit Vcl.DbListCtrls;
 
@@ -33,42 +33,44 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>레코드를 읽어 항목을 다시 만들라는 요청.</summary>
-  /// <param name="ACursor">스캔 구간이 열린 커서. 데이터셋이 닫혀 있으면 nil.</param>
-  /// <param name="ACount">읽을 레코드 수. 닫혀 있으면 0.</param>
+  /// <summary>Request to read records and rebuild the items.</summary>
+  /// <param name="ACursor">Cursor with an open scan section. nil if the dataset is closed.</param>
+  /// <param name="ACount">Number of records to read. 0 if closed.</param>
   TDBListLoadEvent = procedure(const ACursor: IDataCursor; ACount: Integer) of object;
 
-  /// <summary>컨트롤의 선택을 그 레코드로 옮기라는 요청.</summary>
-  /// <param name="ARow">레코드 순번(0부터). 가리킬 레코드가 없으면 -1.</param>
+  /// <summary>Request to move the control's selection to that record.</summary>
+  /// <param name="ARow">Record ordinal (from 0). -1 if there is no record to point at.</param>
   TDBListRowEvent = procedure(ARow: Integer) of object;
 
   /// <summary>
-  ///   레코드 목록 컨트롤 다섯이 함께 쓰는 데이터 링크 — 언제 다시 읽고 언제 선택을 맞출지를 한 곳에서 정한다.
+  ///   Data link shared by the five record list controls — decides in one place when to reread and when to match the
+  ///   selection.
   /// </summary>
   /// <remarks>
-  ///   주의: 스캔이 끝나며 나가는 「데이터셋이 바뀌었다」 통지는 메아리다. 그것에 다시 읽으면 읽기가 읽기를
-  ///   불러 끝나지 않는다 — <c>IsScanEcho</c> 와 읽는 중 표시 둘로 걸러 낸다.
+  ///   Warning: the "dataset changed" notification sent when a scan ends is an echo. Rereading on it would make reads
+  ///   call reads forever — it is filtered by <c>IsScanEcho</c> and a reading flag.
   /// </remarks>
   TDBListLink = class(TDataLink)
   strict private
     FControl: TWinControl;
     FCursor: IDataCursor;
     FCursorDataSet: TDataSet;
-    { 미뤄 둔 다시 읽기가 대기열에 있는가 — 소멸할 때 걷어 낼지를 이것으로 안다. }
+    { Whether a postponed reread is in the queue — tells whether to remove it on destruction. }
     FDeferred: Boolean;
     FOnLoad: TDBListLoadEvent;
     FOnSelectRow: TDBListRowEvent;
-    { 지금 레코드를 읽는 중인가 — 그동안 오는 통지는 우리가 낸 것이다. }
+    { Whether records are being read now — notifications arriving meanwhile are ones we raised. }
     FReading: Boolean;
-    { 읽어 둔 행의 지문(행 번호 → 지문), 마지막으로 읽었을 때의 레코드 수, 편집이 막 끝났다는 표시 —
-      DataSetChanged 가 「내용이 바뀌었는가」를 가리는 데 쓴다. }
+    { Fingerprints of the rows read (row number → fingerprint), record count at the last read, a mark that editing just
+      ended — DataSetChanged uses them to decide whether the content changed. }
     FRowHashes: TDictionary<Integer, Cardinal>;
     FLoadedCount: Integer;
     FEditEnded: Boolean;
     FRebuildCount: Integer;
-    { 읽지 못하고 넘긴 변경이 있는가(편집 중이었다). }
+    { Whether there is a change skipped without reading (was editing). }
     FStale: Boolean;
-    { 선택과 현재 레코드를 맞추는 중인가 — 맞추다 생긴 통지가 반대쪽을 다시 움직이지 않게 한다. }
+    { Whether selection and current record are being matched — keeps the notification raised while matching from moving
+      the other side again. }
     FSyncing: Boolean;
     function  Cursor: IDataCursor;
     procedure DeferredRebuild;
@@ -82,69 +84,70 @@ type
     procedure LayoutChanged; override;
     procedure RecordChanged(AField: TField); override;
   public
-    /// <summary>링크를 만든다.</summary>
-    /// <param name="AControl">이 링크를 가진 컨트롤.</param>
-    /// <param name="AOnLoad">항목을 다시 만드는 메서드.</param>
-    /// <param name="AOnSelectRow">선택을 옮기는 메서드. 선택 개념이 없는 컨트롤은 nil.</param>
+    /// <summary>Creates the link.</summary>
+    /// <param name="AControl">Control that has this link.</param>
+    /// <param name="AOnLoad">Method that rebuilds the items.</param>
+    /// <param name="AOnSelectRow">Method that moves the selection. nil for controls without the concept of selection.</param>
     constructor Create(AControl: TWinControl; AOnLoad: TDBListLoadEvent; AOnSelectRow: TDBListRowEvent);
-    /// <summary>대기열에 남은 다시 읽기를 걷어 내고 링크를 끊는다. 데이터셋은 건드리지 않는다.</summary>
+    /// <summary>Removes rereads left in the queue and cuts the link. Does not touch the dataset.</summary>
     destructor Destroy; override;
 
-    /// <summary>현재 레코드의 필드 값을 날짜·시각으로 읽는다.</summary>
-    /// <param name="AFieldIndex">필드 순번. 범위 밖이면 0 을 돌려준다.</param>
-    /// <returns>값. Null 이거나 날짜로 바꿀 수 없으면 0.</returns>
+    /// <summary>Reads a field value of the current record as date/time.</summary>
+    /// <param name="AFieldIndex">Field ordinal. Returns 0 if out of range.</param>
+    /// <returns>Value. 0 if Null or not convertible to a date.</returns>
     function  CurrentDateTime(AFieldIndex: Integer): TDateTime;
-    /// <summary>현재 레코드의 필드 값을 실수로 읽는다.</summary>
-    /// <param name="AFieldIndex">필드 순번. 범위 밖이면 0 을 돌려준다.</param>
-    /// <returns>값. Null 이거나 숫자로 바꿀 수 없으면 0.</returns>
+    /// <summary>Reads a field value of the current record as a float.</summary>
+    /// <param name="AFieldIndex">Field ordinal. Returns 0 if out of range.</param>
+    /// <returns>Value. 0 if Null or not convertible to a number.</returns>
     function  CurrentFloat(AFieldIndex: Integer): Double;
-    /// <summary>필드 이름들을 필드 순번으로 바꾼다.</summary>
-    /// <param name="ANames">필드 이름들.</param>
-    /// <returns>같은 길이의 순번 배열. 없는 필드는 -1.</returns>
+    /// <summary>Converts field names to field ordinals.</summary>
+    /// <param name="ANames">Field names.</param>
+    /// <returns>Array of ordinals of the same length. -1 for a missing field.</returns>
     function  FieldIndices(const ANames: TArray<string>): TArray<Integer>;
-    /// <summary>필드의 표시 이름. 없는 필드면 적어 준 이름을 그대로 돌려준다.</summary>
-    /// <param name="AFieldIndex">필드 순번.</param>
-    /// <param name="AName">필드가 없을 때 쓸 이름.</param>
-    /// <returns>표시 이름.</returns>
+    /// <summary>Display name of a field. Returns the given name as is for a missing field.</summary>
+    /// <param name="AFieldIndex">Field ordinal.</param>
+    /// <param name="AName">Name to use if there is no field.</param>
+    /// <returns>Display name.</returns>
     function  FieldLabel(AFieldIndex: Integer; const AName: string): string;
-    /// <summary>한 레코드의 BLOB 필드를 바이트로 읽는다. 읽은 뒤 커서를 제자리로 되돌린다.</summary>
-    /// <param name="ARow">레코드 순번(0부터).</param>
-    /// <param name="AFieldName">필드 이름.</param>
-    /// <returns>바이트. 필드가 없거나 그 레코드로 갈 수 없으면(편집 중) nil.</returns>
+    /// <summary>Reads a BLOB field of one record as bytes. Restores the cursor afterwards.</summary>
+    /// <param name="ARow">Record ordinal (from 0).</param>
+    /// <param name="AFieldName">Field name.</param>
+    /// <returns>Bytes. nil if there is no field or it cannot go to that record (editing).</returns>
     function  ReadBytes(ARow: Integer; const AFieldName: string): TBytes;
-    /// <summary>레코드를 전부 읽어 항목을 다시 만들고 선택을 현재 레코드에 맞춘다.</summary>
-    /// <remarks>주의: 편집·삽입 중에는 읽지 않고 표시만 해 둔다 — 편집이 끝난 뒤의 통지가 읽는다.</remarks>
+    /// <summary>Reads all records, rebuilds the items and matches the selection to the current record.</summary>
+    /// <remarks>Warning: does not read during edit or insert, only marks it — the notification after editing ends reads.</remarks>
     procedure Rebuild;
-    /// <summary>스캔 구간 안에서 커서를 그 레코드로 옮긴다.</summary>
-    /// <param name="ARow">레코드 순번(0부터).</param>
-    /// <returns>그 레코드 위에 있으면 True.</returns>
+    /// <summary>Moves the cursor to that record inside a scan section.</summary>
+    /// <param name="ARow">Record ordinal (from 0).</param>
+    /// <returns>True if it is on that record.</returns>
     function  SeekRow(ARow: Integer): Boolean;
-    /// <summary>컨트롤의 선택을 데이터셋의 현재 레코드로 옮긴다.</summary>
+    /// <summary>Moves the control's selection to the dataset's current record.</summary>
     procedure SyncSelection;
-    /// <summary>사용자가 항목을 골랐다 — 데이터셋을 그 레코드로 옮긴다.</summary>
-    /// <param name="ARow">고른 레코드 순번(0부터). 음수면 아무 일도 하지 않는다.</param>
-    /// <remarks>주의: 편집·삽입 중에는 옮기지 않고 선택을 현재 레코드로 되돌린다 — 옮기면 편집이 확정된다.</remarks>
+    /// <summary>The user picked an item — moves the dataset to that record.</summary>
+    /// <param name="ARow">Picked record ordinal (from 0). Nothing happens if negative.</param>
+    /// <remarks>Warning: during edit or insert it does not move and returns the selection to the current record — moving would commit the edit.</remarks>
     procedure UserSelected(ARow: Integer);
-    /// <summary>화면에 보이도록 설정된 필드의 이름들(필드 매핑을 비워 둔 컨트롤의 기본값).</summary>
-    /// <returns>필드 이름 배열. 데이터셋이 닫혀 있으면 빈 배열.</returns>
+    /// <summary>Names of the fields set to be visible (default for controls with empty field mapping).</summary>
+    /// <returns>Array of field names. Empty if the dataset is closed.</returns>
     function  VisibleFieldNames: TArray<string>;
 
-    /// <summary>항목을 다시 만든 횟수 — 다시 그리기가 다시 읽기를 부르지 않는지 재는 데 쓴다.</summary>
+    /// <summary>Number of times the items were rebuilt — used to check that repainting does not trigger rereading.</summary>
     property RebuildCount: Integer read FRebuildCount;
   end;
 
-  /// <summary>레코드 한 건이 항목 한 줄인 리스트 뷰.</summary>
+  /// <summary>List view where one record is one item row.</summary>
   /// <remarks>
-  ///   첫 컬럼은 <see cref="CaptionField"/>, 둘째 컬럼부터는 <see cref="SubItemFields"/> 에 적은 차례다.
-  ///   둘 다 비우면 화면에 보이는 필드 전부를 필드 차례대로 쓴다.
-  ///   컬럼을 하나도 만들어 두지 않았으면 필드의 표시 이름으로 컬럼을 만든다.
-  ///   <para>주의: 머리글 정렬은 항목 순서만 바꾼다. 항목과 레코드의 짝은 <see cref="RecordOfItem"/> 이 안다 —
-  ///   항목 번호를 레코드 번호로 쓰면 정렬한 뒤 다른 레코드를 가리킨다.</para>
+  ///   The first column is <see cref="CaptionField"/>; from the second column on, the order written in
+  ///   <see cref="SubItemFields"/>.
+  ///   If both are empty, all visible fields are used in field order.
+  ///   If no column was created, columns are made with the fields' display names.
+  ///   <para>Warning: header sorting only changes item order. <see cref="RecordOfItem"/> knows the pairing of item and
+  ///   record — using the item number as a record number points at another record after sorting.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBListView = class(TListView)
   strict private
-    { 컬럼을 우리가 만들었을 때의 필드 구성. 비어 있으면 컬럼은 앱의 것이라 손대지 않는다. }
+    { Field configuration when we made the columns. If empty, the columns belong to the app and are not touched. }
     FAutoColumnKey: string;
     FCaptionField: string;
     FLink: TDBListLink;
@@ -165,46 +168,47 @@ type
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>데이터 연결을 끊고 컨트롤을 없앤다.</summary>
+    /// <summary>Cuts the data connection and destroys the control.</summary>
     destructor Destroy; override;
 
-    /// <summary>항목이 보이는 레코드의 순번(0부터).</summary>
-    /// <param name="AItemIndex">항목 인덱스.</param>
-    /// <returns>레코드 순번. 범위 밖이면 -1.</returns>
+    /// <summary>Ordinal (from 0) of the record the item shows.</summary>
+    /// <param name="AItemIndex">Item index.</param>
+    /// <returns>Record ordinal. -1 if out of range.</returns>
     function  RecordOfItem(AItemIndex: Integer): Integer;
-    /// <summary>레코드를 지금 다시 읽는다 — 통지 없이 바뀐 내용을 반영할 때 부른다.</summary>
+    /// <summary>Rereads the records now — call it to reflect changes made without notification.</summary>
     procedure ReloadRecords;
 
-    /// <summary>항목을 다시 만든 횟수.</summary>
+    /// <summary>Number of times the items were rebuilt.</summary>
     property RebuildCount: Integer read GetRebuildCount;
   published
-    /// <summary>첫 컬럼(항목 캡션)에 보일 필드.</summary>
+    /// <summary>Field to show in the first column (item caption).</summary>
     property CaptionField: string read FCaptionField write SetCaptionField;
-    /// <summary>레코드를 가져올 데이터 소스.</summary>
+    /// <summary>Data source to get records from.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>둘째 컬럼부터 보일 필드 이름들. <c>;</c> 로 구분해 컬럼 차례대로 적는다.</summary>
+    /// <summary>Field names to show from the second column on. Separated by <c>;</c> in column order.</summary>
     property SubItemFields: string read FSubItemFields write SetSubItemFields;
 
-    /// <summary>선택이 바뀐 뒤 발생한다. 그 전에 데이터셋이 고른 레코드로 옮겨져 있다.</summary>
+    /// <summary>Fired after the selection changes. Before that the dataset has been moved to the picked record.</summary>
     property OnSelect: TNotifyEvent read FUserOnSelect write FUserOnSelect;
   end;
 
-  /// <summary>레코드 한 건이 카드 한 장인 카드 뷰.</summary>
+  /// <summary>Card view where one record is one card.</summary>
   /// <remarks>
-  ///   카드의 제목은 <see cref="CaptionField"/>, 그 아래 줄들은 <see cref="DataFields"/> 에 적은 차례다.
-  ///   둘 다 비우면 화면에 보이는 필드 전부를 제목 없이 쌓는다.
-  ///   <para>주의: 조상의 <c>Fields</c>(줄 이름)와 <c>TitleField</c> 는 이 컨트롤이 필드의 표시 이름으로
-  ///   채운다 — 직접 적은 값은 필드 구성이 바뀔 때 덮인다.</para>
+  ///   The card title is <see cref="CaptionField"/>; the lines below follow the order written in
+  ///   <see cref="DataFields"/>.
+  ///   If both are empty, all visible fields are stacked without a title.
+  ///   <para>Warning: this control fills the ancestor's <c>Fields</c> (line names) and <c>TitleField</c> with the
+  ///   fields' display names — values written by hand are overwritten when the field configuration changes.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBCardView = class(TCardView)
   strict private
     FCaptionField: string;
     FDataFields: string;
-    { 줄 이름을 채웠을 때의 필드 구성 — 같으면 줄 이름을 다시 쓰지 않는다. }
+    { Field configuration when the line names were filled — if the same, the line names are not rewritten. }
     FLineKey: string;
     FLink: TDBListLink;
     FUserOnGetValue: TCardGetValueEvent;
@@ -228,40 +232,41 @@ type
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>데이터 연결을 끊고 컨트롤을 없앤다.</summary>
+    /// <summary>Cuts the data connection and destroys the control.</summary>
     destructor Destroy; override;
 
-    /// <summary>레코드를 지금 다시 읽는다 — 통지 없이 바뀐 내용을 반영할 때 부른다.</summary>
+    /// <summary>Rereads the records now — call it to reflect changes made without notification.</summary>
     procedure ReloadRecords;
 
-    /// <summary>카드를 다시 만든 횟수.</summary>
+    /// <summary>Number of times the cards were rebuilt.</summary>
     property RebuildCount: Integer read GetRebuildCount;
   published
-    /// <summary>카드 제목으로 보일 필드. 비우면 제목 없이 모든 줄을 이름과 함께 보인다.</summary>
+    /// <summary>Field to show as the card title. If empty, all lines are shown with names and no title.</summary>
     property CaptionField: string read FCaptionField write SetCaptionField;
-    /// <summary>제목 아래에 쌓을 필드 이름들. <c>;</c> 로 구분해 줄 차례대로 적는다.</summary>
+    /// <summary>Field names to stack below the title. Separated by <c>;</c> in line order.</summary>
     property DataFields: string read FDataFields write SetDataFields;
-    /// <summary>레코드를 가져올 데이터 소스.</summary>
+    /// <summary>Data source to get records from.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>고른 카드 번호(-1 = 없음). 바꾸면 데이터셋이 그 레코드로 옮겨진다.</summary>
-    /// <remarks>주의: 현재 레코드가 정하는 값이라 폼 파일에 저장하지 않는다.</remarks>
+    /// <summary>Number of the selected card (-1 = none). Changing it moves the dataset to that record.</summary>
+    /// <remarks>Warning: the current record decides this value, so it is not saved to the form file.</remarks>
     property SelectedIndex: Integer read GetSelectedIndex write SetSelectedIndex stored False;
 
-    /// <summary>카드의 한 줄에 보일 값을 손볼 기회. <c>AValue</c> 에 필드의 표시 글자가 들어 있다.</summary>
+    /// <summary>Chance to adjust the value shown in one line of a card. <c>AValue</c> holds the field's display text.</summary>
     property OnGetValue: TCardGetValueEvent read FUserOnGetValue write FUserOnGetValue;
   end;
 
-  /// <summary>레코드 한 건이 썸네일 하나인 썸네일 뷰.</summary>
+  /// <summary>Thumbnail view where one record is one thumbnail.</summary>
   /// <remarks>
-  ///   그림은 <see cref="PathField"/>(파일 경로)나 <see cref="ImageField"/>(BLOB)에서 온다. 둘 다 적으면
-  ///   경로가 이긴다.
-  ///   <para>주의: BLOB 은 <b>셀이 화면에 들어올 때</b> 그 레코드로 가서 읽는다 — 전 레코드의 그림을 미리
-  ///   메모리에 올리지 않는다. 편집 중에는 다른 레코드로 갈 수 없어 그 셀은 편집이 끝날 때까지 비어 있다.</para>
-  ///   <para>주의: BLOB 을 쓸 때는 다시 읽을 때마다 썸네일 캐시를 비운다 — 캐시의 열쇠가 레코드 순번이라
-  ///   내용이 바뀐 것을 달리 알 길이 없다.</para>
+  ///   The picture comes from <see cref="PathField"/> (file path) or <see cref="ImageField"/> (BLOB). If both are
+  ///   written, the path wins.
+  ///   <para>Warning: a BLOB is read by going to that record when the cell comes on screen — pictures of all records
+  ///   are not loaded into memory in advance. While editing it cannot go to another record, so that cell stays empty
+  ///   until editing ends.</para>
+  ///   <para>Warning: with BLOBs the thumbnail cache is cleared on each reread — the cache key is the record ordinal,
+  ///   so there is no other way to know the content changed.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBThumbView = class(TThumbView)
@@ -292,42 +297,43 @@ type
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>데이터 연결을 끊고 컨트롤을 없앤다.</summary>
+    /// <summary>Cuts the data connection and destroys the control.</summary>
     destructor Destroy; override;
 
-    /// <summary>레코드를 지금 다시 읽는다 — 통지 없이 바뀐 내용을 반영할 때 부른다.</summary>
+    /// <summary>Rereads the records now — call it to reflect changes made without notification.</summary>
     procedure ReloadRecords;
 
-    /// <summary>항목을 다시 만든 횟수.</summary>
+    /// <summary>Number of times the items were rebuilt.</summary>
     property RebuildCount: Integer read GetRebuildCount;
   published
-    /// <summary>셀 아래 캡션으로 보일 필드. 비우고 <see cref="PathField"/> 를 쓰면 파일 이름이 캡션이다.</summary>
+    /// <summary>Field to show as the caption under a cell. If empty and <see cref="PathField"/> is used, the file name is the caption.</summary>
     property CaptionField: string read FCaptionField write SetCaptionField;
-    /// <summary>레코드를 가져올 데이터 소스.</summary>
+    /// <summary>Data source to get records from.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>그림 바이트가 든 BLOB 필드.</summary>
+    /// <summary>BLOB field holding the picture bytes.</summary>
     property ImageField: string read FImageField write SetImageField;
-    /// <summary>그림 파일의 경로가 든 필드.</summary>
+    /// <summary>Field holding the path of the picture file.</summary>
     property PathField: string read FPathField write SetPathField;
-    /// <summary>캡션 아래 부제목으로 보일 필드. <c>SubCaptionHeight</c> 가 0 보다 커야 화면에 나온다.</summary>
+    /// <summary>Field to show as the subtitle under the caption. It appears only when <c>SubCaptionHeight</c> is greater than 0.</summary>
     property SubCaptionField: string read FSubCaptionField write SetSubCaptionField;
 
-    /// <summary>항목을 손볼 기회. <c>AItem</c> 에 레코드에서 읽은 값이 들어 있다.</summary>
+    /// <summary>Chance to adjust an item. <c>AItem</c> holds the values read from the record.</summary>
     property OnGetItem: TThumbGetItemEvent read FUserOnGetItem write FUserOnGetItem;
-    /// <summary>그림 바이트를 손볼 기회. <c>AData</c> 에 <see cref="ImageField"/> 에서 읽은 바이트가 들어 있다.</summary>
+    /// <summary>Chance to adjust the picture bytes. <c>AData</c> holds the bytes read from <see cref="ImageField"/>.</summary>
     property OnGetThumbnailData: TThumbDataEvent read FUserOnGetThumbnailData write FUserOnGetThumbnailData;
-    /// <summary>선택이 바뀐 뒤 발생한다. 그 전에 데이터셋이 고른 레코드로 옮겨져 있다.</summary>
+    /// <summary>Fired after the selection changes. Before that the dataset has been moved to the picked record.</summary>
     property OnSelectionChange: TNotifyEvent read FUserOnSelectionChange write FUserOnSelectionChange;
   end;
 
-  /// <summary>레코드 한 건이 항목 하나인 타임라인.</summary>
+  /// <summary>Timeline where one record is one item.</summary>
   /// <remarks>
-  ///   <see cref="TimeField"/> 가 시각, <see cref="TitleField"/> 가 제목, <see cref="DescriptionField"/> 가 설명이다.
-  ///   <see cref="EndTimeField"/> 에 값이 있는 레코드는 기간 항목이 된다.
-  ///   항목은 데이터셋의 레코드 차례대로 놓인다 — 시각 순으로 보이려면 데이터셋을 그렇게 정렬한다.
+  ///   <see cref="TimeField"/> is the time, <see cref="TitleField"/> the title, <see cref="DescriptionField"/> the
+  ///   description.
+  ///   A record with a value in <see cref="EndTimeField"/> becomes a period item.
+  ///   Items are placed in the dataset's record order — to show them in time order, sort the dataset that way.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBTimeLine = class(TTimeLine)
@@ -360,42 +366,43 @@ type
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>데이터 연결을 끊고 컨트롤을 없앤다.</summary>
+    /// <summary>Cuts the data connection and destroys the control.</summary>
     destructor Destroy; override;
 
-    /// <summary>레코드를 지금 다시 읽는다 — 통지 없이 바뀐 내용을 반영할 때 부른다.</summary>
+    /// <summary>Rereads the records now — call it to reflect changes made without notification.</summary>
     procedure ReloadRecords;
 
-    /// <summary>항목을 다시 만든 횟수.</summary>
+    /// <summary>Number of times the items were rebuilt.</summary>
     property RebuildCount: Integer read GetRebuildCount;
   published
-    /// <summary>레코드를 가져올 데이터 소스.</summary>
+    /// <summary>Data source to get records from.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>설명으로 보일 필드.</summary>
+    /// <summary>Field to show as the description.</summary>
     property DescriptionField: string read FDescriptionField write SetDescriptionField;
-    /// <summary>기간의 끝 시각이 든 필드. 비우거나 값이 Null 인 레코드는 시점 항목이다.</summary>
+    /// <summary>Field holding the end time of a period. If empty, or a record with a Null value, it is a point item.</summary>
     property EndTimeField: string read FEndTimeField write SetEndTimeField;
-    /// <summary>선택 항목 인덱스(-1 = 없음). 바꾸면 데이터셋이 그 레코드로 옮겨진다.</summary>
-    /// <remarks>주의: 현재 레코드가 정하는 값이라 폼 파일에 저장하지 않는다.</remarks>
+    /// <summary>Index of the selected item (-1 = none). Changing it moves the dataset to that record.</summary>
+    /// <remarks>Warning: the current record decides this value, so it is not saved to the form file.</remarks>
     property SelectedIndex: Integer read GetSelectedIndex write SetSelectedIndex stored False;
-    /// <summary>항목의 시각이 든 날짜·시각 필드.</summary>
+    /// <summary>Date/time field holding the item's time.</summary>
     property TimeField: string read FTimeField write SetTimeField;
-    /// <summary>제목으로 보일 필드.</summary>
+    /// <summary>Field to show as the title.</summary>
     property TitleField: string read FTitleField write SetTitleField;
 
-    /// <summary>항목을 손볼 기회(색·아이콘 등). <c>AItem</c> 에 레코드에서 읽은 값이 들어 있다.</summary>
+    /// <summary>Chance to adjust an item (color, icon and so on). <c>AItem</c> holds the values read from the record.</summary>
     property OnGetItem: TTimelineGetItemEvent read FUserOnGetItem write FUserOnGetItem;
   end;
 
-  /// <summary>한 숫자 필드의 값을 레코드 차례대로 계열 하나에 싣는 간이 차트.</summary>
+  /// <summary>Simple chart loading the values of one numeric field into one series in record order.</summary>
   /// <remarks>
-  ///   값은 <b>첫 계열</b>(<c>Series[0]</c>)에 들어간다. 계열이 없으면 하나 만든다 — 종류와 색은 그 계열의
-  ///   프로퍼티로 정한다. <see cref="CategoryField"/> 를 적으면 범주 라벨도 레코드에서 채운다.
-  ///   <para>주의: 차트에는 선택 표시가 없다. 첫 계열의 지점을 누르면 데이터셋이 그 레코드로 옮겨지지만,
-  ///   데이터셋이 옮겨졌다고 차트에 표시되는 것은 없다.</para>
+  ///   Values go into the first series (<c>Series[0]</c>). If there is no series one is created — set kind and color
+  ///   with that series' properties. If <see cref="CategoryField"/> is written, category labels are also filled from
+  ///   records.
+  ///   <para>Warning: the chart has no selection indication. Clicking a point of the first series moves the dataset to
+  ///   that record, but nothing is marked on the chart when the dataset moves.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBMiniChart = class(TMiniChart)
@@ -416,23 +423,23 @@ type
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>데이터 연결을 끊고 컨트롤을 없앤다.</summary>
+    /// <summary>Cuts the data connection and destroys the control.</summary>
     destructor Destroy; override;
 
-    /// <summary>레코드를 지금 다시 읽는다 — 통지 없이 바뀐 내용을 반영할 때 부른다.</summary>
+    /// <summary>Rereads the records now — call it to reflect changes made without notification.</summary>
     procedure ReloadRecords;
 
-    /// <summary>계열 값을 다시 만든 횟수.</summary>
+    /// <summary>Number of times the series values were rebuilt.</summary>
     property RebuildCount: Integer read GetRebuildCount;
   published
-    /// <summary>범주 라벨로 쓸 필드. 비우면 <c>Categories</c> 를 건드리지 않는다.</summary>
+    /// <summary>Field to use as category labels. If empty, <c>Categories</c> is not touched.</summary>
     property CategoryField: string read FCategoryField write SetCategoryField;
-    /// <summary>레코드를 가져올 데이터 소스.</summary>
+    /// <summary>Data source to get records from.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>계열 값이 든 숫자 필드. Null 이거나 숫자가 아닌 값은 0 으로 싣는다.</summary>
+    /// <summary>Numeric field holding the series values. Null or non-numeric values are loaded as 0.</summary>
     property ValueField: string read FValueField write SetValueField;
   end;
 

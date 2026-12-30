@@ -1,5 +1,6 @@
-﻿/// <summary>미니 CSS 스타일시트 파서 — layout.Css 문자열을 해석해 figure 모델 필드(제목/부제/축
-/// 제목·라벨/배경)에 적용한다. 셀렉터·선언 기반의 매우 단순한 부분집합만 지원(중첩·상속·우선순위 없음).</summary>
+﻿/// <summary>Mini CSS stylesheet parser: interprets the layout.Css string and applies it to figure model fields
+/// (title, subtitle, axis titles and labels, background). Supports only a very simple subset based on selectors and
+/// declarations (no nesting, inheritance or precedence).</summary>
 unit Charting.Css;
 
 interface
@@ -9,12 +10,13 @@ uses
   Charting.Figure;
 {$ENDREGION}
 
-/// <summary>CSS 스타일시트 문자열을 해석해 figure 의 모델 필드(제목/부제/축 제목·라벨/배경)에 적용한다.
-/// 지원 셀렉터: .title .subtitle .axis-title .axis-label .plot .paper (+ 방향 한정
-/// .x-axis-title/.y-axis-title/.x-axis-label/.y-axis-label). 지원 속성: color, background-color,
-/// font-family, font-size, font-weight. 알 수 없는 셀렉터·속성은 조용히 무시한다(향후 호환).</summary>
-/// <param name="ACss">CSS 스타일시트 문자열. 빈 문자열이면 아무 동작도 하지 않는다.</param>
-/// <param name="AFigure">스타일을 적용할 대상 figure.</param>
+/// <summary>Interprets a CSS stylesheet string and applies it to the figure's model fields (title, subtitle, axis
+/// titles and labels, background). Supported selectors: .title .subtitle .axis-title .axis-label .plot .paper (+
+/// direction-specific .x-axis-title/.y-axis-title/.x-axis-label/.y-axis-label). Supported properties: color,
+/// background-color, font-family, font-size, font-weight. Unknown selectors and properties are silently ignored
+/// (forward compatibility).</summary>
+/// <param name="ACss">CSS stylesheet string. Does nothing if empty.</param>
+/// <param name="AFigure">The figure to apply the style to.</param>
 procedure ApplyCss(const ACss: string; AFigure: TChartFigure);
 
 implementation

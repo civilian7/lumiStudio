@@ -1,14 +1,16 @@
 ﻿/// <summary>
-///   레코드 목록을 통째로 그리는 DB 연동 컨트롤 — 트리·조직도·칸반·간트·일정표 (피벗은 Vcl.DbPivotLink).
+///   DB-bound controls that draw a whole record list — tree, organization chart, kanban, Gantt, schedule (pivot is
+///   Vcl.DbPivotLink).
 /// </summary>
 /// <remarks>
-///   레코드 하나가 항목 하나(노드·상자·카드·작업·일정)다. 데이터셋이 열리거나 내용이 바뀌면 항목을 다시 만들고,
-///   항목을 고르면 데이터셋이 그 레코드로 가며, 데이터셋이 움직이면 그 레코드의 항목이 골라진다.
-///   <para>주의: 항목은 <b>키 값</b>으로 레코드를 찾는다(<c>KeyField</c>). 레코드 번호는 정렬·재조회 뒤에 다른
-///   레코드를 가리키므로, <c>KeyField</c> 를 비워 두면 다시 만들기 전까지의 번호에 기대게 된다 — 쓰기(칸반 이동·
-///   일정 끌기)를 쓸 화면이면 반드시 지정한다.</para>
-///   <para>주의: <c>First</c>·<c>Last</c>·<c>Locate</c> 는 「전부 바뀌었다」로 통지되므로 그때마다 전 레코드를 다시
-///   읽는다. 코드에서 레코드를 많이 오갈 때는 <c>DisableControls</c> 로 감싼다.</para>
+///   One record is one item (node, box, card, task, appointment). When the dataset opens or its content changes the
+///   items are rebuilt; picking an item moves the dataset to that record, and when the dataset moves the item of that
+///   record is selected.
+///   <para>Warning: items find their records by key value (<c>KeyField</c>). Record numbers point at other records
+///   after sorting or requerying, so leaving <c>KeyField</c> empty relies on the numbers until the next rebuild —
+///   always set it on screens that write (kanban move, schedule drag).</para>
+///   <para>Warning: <c>First</c>, <c>Last</c> and <c>Locate</c> are notified as "everything changed", so all records
+///   are reread each time. When moving through records a lot in code, wrap it in <c>DisableControls</c>.</para>
 /// </remarks>
 unit Vcl.DbBoardCtrls;
 
@@ -33,31 +35,31 @@ uses
 type
   TDBBoardBinder = class;
 
-  /// <summary>항목 하나가 가리키는 레코드.</summary>
+  /// <summary>Record one item points at.</summary>
   TDBBoardRecord = record
-    /// <summary>식별 문자열 — 키 필드 값의 글자꼴. 키가 없거나 NULL 이면 <c>#레코드번호</c>.</summary>
+    /// <summary>Identifying string — text form of the key field value. <c>#record number</c> if there is no key or it is NULL.</summary>
     Id: string;
-    /// <summary>키 필드 값 원본(<c>Locate</c> 에 그대로 넘긴다). 키가 없으면 Null.</summary>
+    /// <summary>Original key field value (passed to <c>Locate</c> as is). Null if there is no key.</summary>
     Key: Variant;
-    /// <summary>항목을 만들 때의 레코드 번호(1부터).</summary>
+    /// <summary>Record number (from 1) at the time the item was built.</summary>
     RecNo: Integer;
-    /// <summary>항목을 만들 때 읽은 레코드의 지문(<c>RecordFingerprint</c>).</summary>
+    /// <summary>Fingerprint (<c>RecordFingerprint</c>) of the record read when the item was built.</summary>
     Hash: Cardinal;
   end;
 
-  /// <summary>항목을 다시 만들라는 요청. 커서가 nil 이면 데이터셋이 닫힌 것이라 비우기만 한다.</summary>
-  /// <param name="ACursor">스캔 구간이 열린 커서, 또는 nil.</param>
+  /// <summary>Request to rebuild the items. A nil cursor means the dataset closed, so only clear.</summary>
+  /// <param name="ACursor">Cursor with an open scan section, or nil.</param>
   TDBBoardBuildEvent = procedure(const ACursor: IDataCursor) of object;
 
-  /// <summary>현재 레코드의 항목을 고르라는 요청.</summary>
-  /// <param name="AId">현재 레코드의 식별 문자열. 레코드가 없으면 빈 문자열.</param>
+  /// <summary>Request to select the item of the current record.</summary>
+  /// <param name="AId">Identifying string of the current record. Empty string if there is no record.</param>
   TDBBoardSelectEvent = procedure(const AId: string) of object;
 
-  /// <summary>편집 상태에 올린 레코드에 값을 쓰는 본문.</summary>
-  /// <param name="ADataSet">대상 레코드 위에서 편집 상태인 데이터셋.</param>
+  /// <summary>Body that writes values to a record put into edit state.</summary>
+  /// <param name="ADataSet">Dataset in edit state on the target record.</param>
   TDBBoardWriteProc = reference to procedure(ADataSet: TDataSet);
 
-  /// <summary>데이터셋 통지를 <see cref="TDBBoardBinder"/> 로 넘기는 링크.</summary>
+  /// <summary>Link that forwards dataset notifications to <see cref="TDBBoardBinder"/>.</summary>
   TDBBoardDataLink = class(TDataLink)
   strict private
     FBinder: TDBBoardBinder;
@@ -69,20 +71,23 @@ type
     procedure LayoutChanged; override;
     procedure RecordChanged(AField: TField); override;
   public
-    /// <summary>링크를 만든다.</summary>
-    /// <param name="ABinder">통지를 받을 바인더. 소유하지 않는다.</param>
+    /// <summary>Creates the link.</summary>
+    /// <param name="ABinder">Binder that receives the notifications. Not owned.</param>
     constructor Create(ABinder: TDBBoardBinder);
   end;
 
   /// <summary>
-  ///   이 유닛의 컨트롤들이 함께 쓰는 데이터셋 연결 — 언제 다시 만들지, 어느 레코드가 어느 항목인지, 쓰기를 맡는다.
+  ///   Dataset connection shared by the controls of this unit — handles when to rebuild, which record is which item,
+  ///   and writing.
   /// </summary>
   /// <remarks>
-  ///   조상이 저마다 달라 공통 조상을 둘 수 없으므로 컨트롤이 하나씩 들고 일을 넘긴다.
-  ///   <para>주의: 다시 만들기는 <b>탐색 상태에서만</b> 한다. 편집·삽입 중에 레코드를 훑으면 커서 이동이 미완성 편집을
-  ///   저장시킨다. 편집이 끝나면(<c>Post</c>·<c>Cancel</c>) 데이터셋이 다시 맞추면서 「바뀌었다」를 보내고, 그때 만든다.</para>
-  ///   <para>주의: 입력 처리(마우스·키) 도중에 온 요청은 <b>처리가 끝난 뒤</b>로 미룬다. 조상의 처리기가 항목 포인터를
-  ///   쥔 채 이벤트를 내므로, 그 안에서 항목을 지우면 돌아가서 해제된 항목을 읽는다.</para>
+  ///   The ancestors all differ and there can be no common ancestor, so each control holds one and delegates.
+  ///   <para>Warning: rebuilding happens only in browse state. Walking records during edit or insert would make cursor
+  ///   movement save the unfinished edit. When editing ends (<c>Post</c>, <c>Cancel</c>) the dataset resynchronizes
+  ///   and sends "changed", and it builds then.</para>
+  ///   <para>Warning: requests that arrive during input handling (mouse, keys) are postponed until handling ends. The
+  ///   ancestor's handlers fire events while holding item pointers, so deleting items inside them would make them
+  ///   read freed items on return.</para>
   /// </remarks>
   TDBBoardBinder = class
   strict private
@@ -97,8 +102,8 @@ type
     FOwner: TComponent;
     FPending: Boolean;
     FReading: Boolean;
-    { 읽어 둔 행의 지문(행 번호 → 지문), 마지막으로 읽었을 때의 레코드 수, 편집이 막 끝났다는 표시,
-      미뤄 둔 다시 읽기가 있는지 — LinkDataChanged 참조. }
+    { Fingerprints of the rows read (row number → fingerprint), record count at the last read, a mark that editing just
+      ended, and whether a postponed reread exists — see LinkDataChanged. }
     FRowHashes: TDictionary<Integer, Cardinal>;
     FLoadedCount: Integer;
     FEditEnded: Boolean;
@@ -107,93 +112,96 @@ type
     function  CurrentId(ADataSet: TDataSet): string;
     function  GetDataSet: TDataSet;
     function  GetDataSource: TDataSource;
-    /// <summary>데이터셋 커서를 그 레코드로 옮긴다. 키로 찾고, 키가 없으면 레코드 번호로 간다.</summary>
+    /// <summary>Moves the dataset cursor to that record. Finds it by key, or goes by record number if there is no key.</summary>
     function  Seek(ADataSet: TDataSet; const ARecord: TDBBoardRecord): Boolean;
     procedure QueuedRebuild;
     procedure SetDataSource(AValue: TDataSource);
     procedure SetKeyField(const AValue: string);
   public
-    /// <summary>바인더를 만든다.</summary>
-    /// <param name="AOwner">이 바인더를 든 컨트롤. 해제 통지와 해제 중 판정에 쓴다.</param>
-    /// <param name="AOnBuild">항목을 다시 만드는 처리기.</param>
-    /// <param name="AOnSelect">현재 레코드의 항목을 고르는 처리기.</param>
+    /// <summary>Creates the binder.</summary>
+    /// <param name="AOwner">Control holding this binder. Used for free notification and to tell whether it is being destroyed.</param>
+    /// <param name="AOnBuild">Handler that rebuilds the items.</param>
+    /// <param name="AOnSelect">Handler that selects the item of the current record.</param>
     constructor Create(AOwner: TComponent; AOnBuild: TDBBoardBuildEvent; AOnSelect: TDBBoardSelectEvent);
-    /// <summary>링크를 끊고 해제한다. 데이터셋은 건드리지 않는다.</summary>
+    /// <summary>Cuts the link and frees itself. Does not touch the dataset.</summary>
     destructor Destroy; override;
 
-    /// <summary>입력 처리 구간을 연다. 이 안에서 온 다시 만들기 요청은 <see cref="EndInput"/> 까지 미뤄진다.</summary>
+    /// <summary>Opens an input handling section. Rebuild requests arriving inside are postponed to <see cref="EndInput"/>.</summary>
     procedure BeginInput;
-    /// <summary>입력 처리 구간을 닫고, 미뤄 둔 다시 만들기가 있으면 한다.</summary>
+    /// <summary>Closes the input handling section and does a postponed rebuild if there is one.</summary>
     procedure EndInput;
-    /// <summary>지금 레코드에 쓸 수 있는가 — 열려 있고, 수정할 수 있고, 탐색 상태다.</summary>
-    /// <returns>쓸 수 있으면 True.</returns>
+    /// <summary>Whether the current record can be written — open, modifiable and in browse state.</summary>
+    /// <returns>True if it can be written.</returns>
     function  CanWrite: Boolean;
-    /// <summary>항목 ↔ 레코드 대응을 비운다. 다시 만들기 처리기가 옛 항목을 지우기 전에 부른다.</summary>
+    /// <summary>Empties the item ↔ record mapping. Called by the rebuild handler before deleting the old items.</summary>
     procedure ClearRecords;
-    /// <summary>항목이 가리키는 레코드를 찾는다.</summary>
-    /// <param name="AItem">항목 객체.</param>
-    /// <param name="ARecord">찾은 레코드.</param>
-    /// <returns>이 바인더가 만든 항목이면 True.</returns>
+    /// <summary>Finds the record an item points at.</summary>
+    /// <param name="AItem">Item object.</param>
+    /// <param name="ARecord">The record found.</param>
+    /// <returns>True if it is an item this binder made.</returns>
     function  Find(AItem: TObject; out ARecord: TDBBoardRecord): Boolean;
-    /// <summary>항목의 식별 문자열.</summary>
-    /// <param name="AItem">항목 객체.</param>
-    /// <returns>식별 문자열. 이 바인더가 만든 항목이 아니면 빈 문자열.</returns>
+    /// <summary>Identifying string of an item.</summary>
+    /// <param name="AItem">Item object.</param>
+    /// <returns>Identifying string. Empty string if it is not an item this binder made.</returns>
     function  IdOf(AItem: TObject): string;
-    /// <summary>데이터셋을 그 항목의 레코드로 옮긴다. 편집 중이거나 다시 만드는 중이면 하지 않는다.</summary>
-    /// <param name="AItem">사용자가 고른 항목.</param>
-    /// <remarks>레코드를 찾지 못하면(그 사이 지워졌다) 항목을 다시 만든다.</remarks>
+    /// <summary>Moves the dataset to that item's record. Not done while editing or rebuilding.</summary>
+    /// <param name="AItem">Item the user picked.</param>
+    /// <remarks>If the record is not found (deleted in the meantime), the items are rebuilt.</remarks>
     procedure GotoRecord(AItem: TObject);
-    /// <summary>링크가 「열림·닫힘」을 알릴 때 부른다.</summary>
+    /// <summary>Called when the link reports "opened/closed".</summary>
     procedure LinkActiveChanged;
-    /// <summary>링크가 「내용이 바뀌었다」를 알릴 때 부른다.</summary>
+    /// <summary>Called when the link reports "content changed".</summary>
     procedure LinkDataChanged;
-    /// <summary>링크가 「커서가 움직였다」를 알릴 때 부른다.</summary>
+    /// <summary>Called when the link reports "cursor moved".</summary>
     procedure LinkScrolled;
-    /// <summary>링크가 편집 상태의 변화를 알린다.</summary>
+    /// <summary>The link reports a change of edit state.</summary>
     procedure LinkEditingChanged;
-    /// <summary>컨트롤의 <c>Notification</c> 에서 부른다 — 데이터 소스가 해제되면 연결을 끊는다.</summary>
-    /// <param name="AComponent">해제되는 컴포넌트.</param>
+    /// <summary>Called from the control's <c>Notification</c> — cuts the connection when the data source is freed.</summary>
+    /// <param name="AComponent">Component being freed.</param>
     procedure SourceRemoved(AComponent: TComponent);
-    /// <summary>커서를 그 행으로 옮기고 레코드 식별 정보를 읽는다.</summary>
-    /// <param name="ACursor">스캔 중인 커서.</param>
-    /// <param name="ARow">0부터 센 행.</param>
-    /// <param name="ARecord">읽은 식별 정보.</param>
-    /// <returns>그 행으로 옮겼으면 True. False 면 스캔을 그만둔다.</returns>
+    /// <summary>Moves the cursor to that row and reads the record identification.</summary>
+    /// <param name="ACursor">Cursor being scanned.</param>
+    /// <param name="ARow">Row counted from 0.</param>
+    /// <param name="ARecord">Identification read.</param>
+    /// <returns>True if it moved to that row. False means stop the scan.</returns>
     function  ReadRecord(const ACursor: IDataCursor; ARow: Integer; out ARecord: TDBBoardRecord): Boolean;
-    /// <summary>항목을 다시 만든다. 편집 중이면 하지 않고, 입력 처리 중이면 미룬다.</summary>
+    /// <summary>Rebuilds the items. Not done while editing; postponed during input handling.</summary>
     procedure Rebuild;
-    /// <summary>항목이 가리키는 레코드를 적어 둔다.</summary>
-    /// <param name="AItem">방금 만든 항목.</param>
-    /// <param name="ARecord">그 레코드의 식별 정보.</param>
+    /// <summary>Notes the record an item points at.</summary>
+    /// <param name="AItem">The item just made.</param>
+    /// <param name="ARecord">Identification of that record.</param>
     procedure Remember(AItem: TObject; const ARecord: TDBBoardRecord);
-    /// <summary>현재 레코드의 항목을 고르게 한다.</summary>
+    /// <summary>Has the item of the current record selected.</summary>
     procedure SyncSelection;
-    /// <summary>항목의 레코드를 찾아 편집 → 쓰기 → 저장한다.</summary>
-    /// <param name="AItem">대상 항목.</param>
-    /// <param name="AWrite">필드에 값을 쓰는 본문.</param>
-    /// <returns>저장했으면 True.</returns>
-    /// <exception cref="EDatabaseError">저장이 거부되면 편집을 취소한 뒤 그대로 올린다.</exception>
-    /// <remarks>성공하든 실패하든 끝에 항목을 다시 만든다 — 화면이 저장된 상태를 보이게 한다.</remarks>
+    /// <summary>Finds an item's record, then edits → writes → saves.</summary>
+    /// <param name="AItem">Target item.</param>
+    /// <param name="AWrite">Body that writes values to the fields.</param>
+    /// <returns>True if saved.</returns>
+    /// <exception cref="EDatabaseError">If the save is refused, the edit is canceled and the exception is passed up as is.</exception>
+    /// <remarks>Whether it succeeds or fails, the items are rebuilt at the end — so that the screen shows the saved state.</remarks>
     function  WriteRecord(AItem: TObject; const AWrite: TDBBoardWriteProc): Boolean;
 
-    /// <summary>항목을 다시 만든 횟수.</summary>
+    /// <summary>Number of times the items were rebuilt.</summary>
     property BuildCount: Integer read FBuildCount;
-    /// <summary>연결된 데이터셋. 없으면 nil.</summary>
+    /// <summary>Connected dataset. nil if none.</summary>
     property DataSet: TDataSet read GetDataSet;
-    /// <summary>연결된 데이터 소스.</summary>
+    /// <summary>Connected data source.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>레코드를 식별하는 필드 이름.</summary>
+    /// <summary>Name of the field that identifies a record.</summary>
     property KeyField: string read FKeyField write SetKeyField;
-    /// <summary>지금 항목을 다시 만드는 중인가.</summary>
+    /// <summary>Whether the items are being rebuilt now.</summary>
     property Reading: Boolean read FReading;
   end;
 
-  /// <summary>레코드 하나를 노드 하나로 그리는 트리. <c>KeyField</c>·<c>ParentField</c> 로 계층을 만든다.</summary>
+  /// <summary>Tree drawing one record as one node. The hierarchy is built with <c>KeyField</c> and <c>ParentField</c>.</summary>
   /// <remarks>
-  ///   부모 값이 NULL 이거나 그 키의 레코드가 없으면 뿌리가 된다. 서로를 부모로 가리키는 레코드도 뿌리로 올린다.
-  ///   펼침 상태는 다시 만들어도 키로 이어진다.
-  ///   <para>주의: <c>KeyField</c> 가 없으면 계층을 만들 수 없어 전부 뿌리가 되고, 선택 동기화는 레코드 번호에 기댄다.</para>
-  ///   <para>주의: 노드 이름을 그 자리에서 고치거나 끌어 옮긴 것은 데이터셋에 쓰지 않는다 — 다음에 다시 만들 때 사라진다.</para>
+  ///   A record whose parent value is NULL or has no record with that key becomes a root. Records pointing at each
+  ///   other as parents are also raised to roots.
+  ///   The expanded state carries over by key across rebuilds.
+  ///   <para>Warning: without <c>KeyField</c> no hierarchy can be built, so all become roots, and selection sync
+  ///   relies on record numbers.</para>
+  ///   <para>Warning: renaming a node in place or dragging it is not written to the dataset — it is gone at the next
+  ///   rebuild.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBTreeView = class(TTreeView)
@@ -222,41 +230,43 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>데이터 연결을 끊고 해제한다.</summary>
+    /// <summary>Cuts the data connection and frees itself.</summary>
     destructor Destroy; override;
 
-    /// <summary>노드가 가리키는 레코드의 식별 문자열(키 값).</summary>
-    /// <param name="ANode">노드.</param>
-    /// <returns>키 값의 글자꼴. 데이터에서 온 노드가 아니면 빈 문자열.</returns>
+    /// <summary>Identifying string (key value) of the record a node points at.</summary>
+    /// <param name="ANode">Node.</param>
+    /// <returns>Text form of the key value. Empty string if the node did not come from data.</returns>
     function  NodeId(ANode: TTreeNode): string;
-    /// <summary>노드를 다시 만든 횟수.</summary>
-    /// <returns>지금까지의 횟수.</returns>
+    /// <summary>Number of times the nodes were rebuilt.</summary>
+    /// <returns>Count so far.</returns>
     function  RebuildCount: Integer;
-    /// <summary>데이터셋을 다시 읽어 노드를 새로 만든다.</summary>
+    /// <summary>Rereads the dataset and makes new nodes.</summary>
     procedure RefreshData;
   published
-    /// <summary>처음 보는 노드를 펼친 채로 만들지. 기본 True.</summary>
+    /// <summary>Whether nodes seen for the first time are made expanded. Default True.</summary>
     property AutoExpand: Boolean read FAutoExpand write FAutoExpand default True;
-    /// <summary>노드 글자가 될 필드.</summary>
+    /// <summary>Field that becomes the node text.</summary>
     property CaptionField: string read FCaptionField write SetCaptionField;
-    /// <summary>레코드를 읽어 올 데이터 소스.</summary>
+    /// <summary>Data source to read records from.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>레코드를 식별하는 필드.</summary>
+    /// <summary>Field that identifies a record.</summary>
     property KeyField: string read GetKeyField write SetKeyField;
-    /// <summary>부모 레코드의 키를 담은 필드.</summary>
+    /// <summary>Field holding the key of the parent record.</summary>
     property ParentField: string read FParentField write SetParentField;
-    /// <summary>노드의 보조 글자가 될 필드(선택).</summary>
+    /// <summary>Field that becomes the node's secondary text (optional).</summary>
     property SubTextField: string read FSubTextField write SetSubTextField;
   end;
 
-  /// <summary>레코드 하나를 상자 하나로 그리는 조직도. <c>KeyField</c>·<c>ParentField</c> 로 계층을 만든다.</summary>
+  /// <summary>Organization chart drawing one record as one box. The hierarchy is built with <c>KeyField</c> and <c>ParentField</c>.</summary>
   /// <remarks>
-  ///   계층 규칙은 <see cref="TDBTreeView"/> 와 같다.
-  ///   <para>주의: <c>KeyField</c> 가 없으면 전부 최상위 상자가 되고, 선택 동기화는 레코드 번호에 기댄다.</para>
-  ///   <para>주의: 접근성(UIA) 경로로 고른 상자는 데이터셋을 옮기지 않는다 — 조상이 그 길에 끼어들 자리를 주지 않는다.</para>
+  ///   The hierarchy rules are the same as <see cref="TDBTreeView"/>.
+  ///   <para>Warning: without <c>KeyField</c> all become top-level boxes, and selection sync relies on record
+  ///   numbers.</para>
+  ///   <para>Warning: a box picked through the accessibility (UIA) path does not move the dataset — the ancestor gives
+  ///   no place to step into that path.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBOrgChart = class(TOrgChart)
@@ -282,47 +292,51 @@ type
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>데이터 연결을 끊고 해제한다.</summary>
+    /// <summary>Cuts the data connection and frees itself.</summary>
     destructor Destroy; override;
 
-    /// <summary>상자가 가리키는 레코드의 식별 문자열(키 값).</summary>
-    /// <param name="ANode">상자.</param>
-    /// <returns>키 값의 글자꼴. 데이터에서 온 상자가 아니면 빈 문자열.</returns>
+    /// <summary>Identifying string (key value) of the record a box points at.</summary>
+    /// <param name="ANode">Box.</param>
+    /// <returns>Text form of the key value. Empty string if the box did not come from data.</returns>
     function  NodeId(ANode: TOrgNode): string;
-    /// <summary>상자를 다시 만든 횟수.</summary>
-    /// <returns>지금까지의 횟수.</returns>
+    /// <summary>Number of times the boxes were rebuilt.</summary>
+    /// <returns>Count so far.</returns>
     function  RebuildCount: Integer;
-    /// <summary>데이터셋을 다시 읽어 상자를 새로 만든다.</summary>
+    /// <summary>Rereads the dataset and makes new boxes.</summary>
     procedure RefreshData;
   published
-    /// <summary>상자의 이름이 될 필드.</summary>
+    /// <summary>Field that becomes the box name.</summary>
     property CaptionField: string read FCaptionField write SetCaptionField;
-    /// <summary>레코드를 읽어 올 데이터 소스.</summary>
+    /// <summary>Data source to read records from.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>레코드를 식별하는 필드.</summary>
+    /// <summary>Field that identifies a record.</summary>
     property KeyField: string read GetKeyField write SetKeyField;
-    /// <summary>부모 레코드의 키를 담은 필드.</summary>
+    /// <summary>Field holding the key of the parent record.</summary>
     property ParentField: string read FParentField write SetParentField;
-    /// <summary>이름 아래 작은 글자(직책 등)가 될 필드(선택).</summary>
+    /// <summary>Field that becomes the small text below the name (job title and so on) (optional).</summary>
     property SubTextField: string read FSubTextField write SetSubTextField;
   end;
 
-  /// <summary>레코드 하나를 카드 하나로 그리는 칸반. <c>StatusField</c> 값이 카드가 놓일 열을 정한다.</summary>
+  /// <summary>Kanban drawing one record as one card. The <c>StatusField</c> value decides the column the card goes to.</summary>
   /// <remarks>
-  ///   열은 <see cref="TKanbanColumn.Key"/> 로 맞춘다. 키를 비워 둔 열은 머리글(<c>Caption</c>)로 맞춘다.
-  ///   대소문자는 가리지 않는다. 카드를 다른 열로 끌면 그 열의 키(없으면 머리글)를 <c>StatusField</c> 에 쓰고 저장한다.
-  ///   <para>주의: 어느 열과도 맞지 않는 상태 값의 레코드는 <b>카드가 없다</b>. <see cref="AutoColumns"/> 를 켜면
-  ///   그런 값마다 열을 만들어 붙인다.</para>
-  ///   <para>주의: 열 안의 카드 순서는 데이터셋 순서다. 같은 열 안에서 자리를 바꾼 것은 저장할 곳이 없어 다음에 다시
-  ///   만들 때 데이터셋 순서로 돌아간다.</para>
-  ///   <para>주의: 다시 만들 때 카드를 전부 지우고 새로 놓으므로 <c>OnCardRemoved</c> 가 카드마다 온다 —
-  ///   「사용자가 지웠다」가 아니다. <see cref="IsRebuilding"/> 으로 가른다.</para>
-  ///   <para>주의: 카드 추가·삭제·제목 고치기는 데이터셋에 쓰지 않으므로 기본값을 꺼 두었다. 켜려면
-  ///   <c>OnAddRequest</c>·<c>OnDeleteRequest</c>·<c>OnEditRequest</c> 에서 데이터셋을 직접 고친다.</para>
-  ///   <para>주의: <c>KeyField</c> 가 없으면 카드는 다시 만든 시점의 레코드 번호로 레코드를 찾는다.</para>
+  ///   Columns are matched by <see cref="TKanbanColumn.Key"/>. A column with an empty key is matched by its header
+  ///   (<c>Caption</c>).
+  ///   Case is ignored. Dragging a card to another column writes that column's key (or the header if none) to
+  ///   <c>StatusField</c> and saves.
+  ///   <para>Warning: a record whose status value matches no column has no card. Turning on
+  ///   <see cref="AutoColumns"/> creates and appends a column for each such value.</para>
+  ///   <para>Warning: card order within a column is dataset order. Reordering within a column has nowhere to be
+  ///   saved, so at the next rebuild it reverts to dataset order.</para>
+  ///   <para>Warning: a rebuild removes all cards and places them anew, so <c>OnCardRemoved</c> comes for every card
+  ///   — it does not mean "the user deleted it". Tell them apart with <see cref="IsRebuilding"/>.</para>
+  ///   <para>Warning: adding, deleting and retitling cards are not written to the dataset, so they are off by default.
+  ///   To turn them on, modify the dataset yourself in <c>OnAddRequest</c>, <c>OnDeleteRequest</c> and
+  ///   <c>OnEditRequest</c>.</para>
+  ///   <para>Warning: without <c>KeyField</c> a card finds its record by the record number at the time of the
+  ///   rebuild.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBKanban = class(TKanban)
@@ -356,60 +370,60 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>데이터 연결을 끊고 해제한다.</summary>
+    /// <summary>Cuts the data connection and frees itself.</summary>
     destructor Destroy; override;
 
-    /// <summary>열이 뜻하는 상태 값 — 열의 키, 키가 비었으면 머리글.</summary>
-    /// <param name="AColumn">열.</param>
-    /// <returns><c>StatusField</c> 와 견주고, 카드를 옮겼을 때 쓰는 값.</returns>
+    /// <summary>Status value a column stands for — the column's key, or the header if the key is empty.</summary>
+    /// <param name="AColumn">Column.</param>
+    /// <returns>Value compared with <c>StatusField</c> and written when a card is moved.</returns>
     function  ColumnStatus(AColumn: TKanbanColumn): string;
-    /// <summary>지금 카드를 다시 만드는 중인가. <c>OnCardRemoved</c> 에서 사용자 삭제와 가를 때 본다.</summary>
-    /// <returns>다시 만드는 중이면 True.</returns>
+    /// <summary>Whether cards are being rebuilt now. Check it in <c>OnCardRemoved</c> to tell it from a user delete.</summary>
+    /// <returns>True if rebuilding.</returns>
     function  IsRebuilding: Boolean;
-    /// <summary>카드를 다시 만든 횟수.</summary>
-    /// <returns>지금까지의 횟수.</returns>
+    /// <summary>Number of times the cards were rebuilt.</summary>
+    /// <returns>Count so far.</returns>
     function  RebuildCount: Integer;
-    /// <summary>데이터셋을 다시 읽어 카드를 새로 놓는다.</summary>
+    /// <summary>Rereads the dataset and places new cards.</summary>
     procedure RefreshData;
   published
-    /// <summary>열과 맞지 않는 상태 값을 만나면 그 값으로 열을 만들어 붙일지. 기본 False.</summary>
+    /// <summary>Whether to create and append a column with the value when a status value matching no column is met. Default False.</summary>
     property AutoColumns: Boolean read FAutoColumns write FAutoColumns default False;
-    /// <summary>카드 제목이 될 필드.</summary>
+    /// <summary>Field that becomes the card title.</summary>
     property CaptionField: string read FCaptionField write SetCaptionField;
-    /// <summary>레코드를 읽어 올 데이터 소스.</summary>
+    /// <summary>Data source to read records from.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>레코드를 식별하는 필드. 카드의 <c>Key</c> 에도 이 값이 들어간다.</summary>
+    /// <summary>Field that identifies a record. This value also goes into the card's <c>Key</c>.</summary>
     property KeyField: string read GetKeyField write SetKeyField;
-    /// <summary>카드가 놓일 레인의 키를 담은 필드(선택). 레인을 옮기면 이 필드에 쓴다.</summary>
+    /// <summary>Field holding the key of the lane the card goes to (optional). Moving lanes writes to this field.</summary>
     property LaneField: string read FLaneField write SetLaneField;
-    /// <summary>카드가 놓일 열을 정하는 필드. 카드를 다른 열로 옮기면 이 필드에 쓴다.</summary>
+    /// <summary>Field that decides the column the card goes to. Moving a card to another column writes to this field.</summary>
     property StatusField: string read FStatusField write SetStatusField;
-    /// <summary>카드 본문(제목 아래 작은 글자)이 될 필드(선택).</summary>
+    /// <summary>Field that becomes the card body (small text below the title) (optional).</summary>
     property TextField: string read FTextField write SetTextField;
 
-    /// <summary>Delete 키로 카드를 지울 수 있는지. 데이터셋에 쓰지 않으므로 기본 False.</summary>
+    /// <summary>Whether the Delete key can remove a card. Default False, as it is not written to the dataset.</summary>
     property AllowCardDelete default False;
-    /// <summary>카드 제목을 그 자리에서 고칠 수 있는지. 데이터셋에 쓰지 않으므로 기본 False.</summary>
+    /// <summary>Whether the card title can be edited in place. Default False, as it is not written to the dataset.</summary>
     property AllowCardEdit default False;
-    /// <summary>카드에 그릴 단추. 데이터셋에 쓰지 않으므로 기본은 없음.</summary>
+    /// <summary>Buttons drawn on cards. Default none, as they are not written to the dataset.</summary>
     property CardButtons default [];
-    /// <summary>열 머리글에 카드 추가 단추를 그릴지. 데이터셋에 쓰지 않으므로 기본 False.</summary>
+    /// <summary>Whether to draw an add-card button on column headers. Default False, as it is not written to the dataset.</summary>
     property ShowAddButton default False;
   end;
 
-  /// <summary>레코드 하나를 작업 한 줄로 그리는 간트.</summary>
+  /// <summary>Gantt drawing one record as one task row.</summary>
   /// <remarks>
-  ///   작업 순서는 데이터셋 순서다. 시작이 NULL 이면 끝 날짜를, 둘 다 NULL 이면 오늘을 쓴다 — 줄 수가 레코드 수와
-  ///   같아야 줄과 레코드가 어긋나지 않는다.
-  ///   <para><c>DependsOnField</c> 에는 선행 작업 레코드의 <b>키 값</b>을 넣는다. <c>KeyField</c> 가 없으면
-  ///   레코드 번호(1부터)로 읽는다.</para>
-  ///   <para>주의: 조상에 막대를 끄는 동작이 없어 <b>읽기 전용</b>이다.</para>
-  ///   <para>주의: <c>OnTaskClick</c> 은 데이터셋이 그 레코드로 가기 <b>전에</b> 온다 — 조상이 이벤트를 직접 쏘아
-  ///   끼어들 수 없다. 처리기에서는 넘어온 작업을 쓴다.</para>
-  ///   <para>주의: <c>KeyField</c> 가 없으면 선택 동기화는 레코드 번호에 기댄다.</para>
+  ///   Task order is dataset order. If the start is NULL the end date is used, and if both are NULL today — the number
+  ///   of rows must equal the number of records so that rows and records do not get out of step.
+  ///   <para><c>DependsOnField</c> holds the key value of the predecessor task record. Without <c>KeyField</c> it is
+  ///   read as a record number (from 1).</para>
+  ///   <para>Warning: the ancestor has no bar dragging, so it is read-only.</para>
+  ///   <para>Warning: <c>OnTaskClick</c> comes before the dataset goes to that record — the ancestor fires the event
+  ///   directly, so there is no way to step in. Use the task passed to the handler.</para>
+  ///   <para>Warning: without <c>KeyField</c> selection sync relies on record numbers.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBGantt = class(TGantt)
@@ -441,49 +455,51 @@ type
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>데이터 연결을 끊고 해제한다.</summary>
+    /// <summary>Cuts the data connection and frees itself.</summary>
     destructor Destroy; override;
 
-    /// <summary>작업을 다시 만든 횟수.</summary>
-    /// <returns>지금까지의 횟수.</returns>
+    /// <summary>Number of times the tasks were rebuilt.</summary>
+    /// <returns>Count so far.</returns>
     function  RebuildCount: Integer;
-    /// <summary>데이터셋을 다시 읽어 작업을 새로 만든다.</summary>
+    /// <summary>Rereads the dataset and makes new tasks.</summary>
     procedure RefreshData;
-    /// <summary>작업이 가리키는 레코드의 식별 문자열(키 값).</summary>
-    /// <param name="ATask">작업.</param>
-    /// <returns>키 값의 글자꼴. 데이터에서 온 작업이 아니면 빈 문자열.</returns>
+    /// <summary>Identifying string (key value) of the record a task points at.</summary>
+    /// <param name="ATask">Task.</param>
+    /// <returns>Text form of the key value. Empty string if the task did not come from data.</returns>
     function  TaskId(ATask: TGanttTask): string;
   published
-    /// <summary>작업 이름이 될 필드.</summary>
+    /// <summary>Field that becomes the task name.</summary>
     property CaptionField: string read FCaptionField write SetCaptionField;
-    /// <summary>레코드를 읽어 올 데이터 소스.</summary>
+    /// <summary>Data source to read records from.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>선행 작업 레코드의 키를 담은 필드(선택).</summary>
+    /// <summary>Field holding the key of the predecessor task record (optional).</summary>
     property DependsOnField: string read FDependsOnField write SetDependsOnField;
-    /// <summary>끝 날짜 필드. NULL 이면 시작과 같게 둔다.</summary>
+    /// <summary>End date field. If NULL, same as the start.</summary>
     property FinishField: string read FFinishField write SetFinishField;
-    /// <summary>레코드를 식별하는 필드.</summary>
+    /// <summary>Field that identifies a record.</summary>
     property KeyField: string read GetKeyField write SetKeyField;
-    /// <summary>진행률 필드(선택).</summary>
+    /// <summary>Progress field (optional).</summary>
     property ProgressField: string read FProgressField write SetProgressField;
-    /// <summary>진행률 필드가 0~100 인지. False(기본)면 0~1 로 읽는다.</summary>
+    /// <summary>Whether the progress field is 0~100. False (default) reads it as 0~1.</summary>
     property ProgressPercent: Boolean read FProgressPercent write SetProgressPercent default False;
-    /// <summary>시작 날짜 필드.</summary>
+    /// <summary>Start date field.</summary>
     property StartField: string read FStartField write SetStartField;
   end;
 
-  /// <summary>레코드 하나를 일정 하나로 그리는 일정표.</summary>
+  /// <summary>Schedule drawing one record as one appointment.</summary>
   /// <remarks>
-  ///   시작이 NULL 인 레코드는 일정을 만들지 않는다(달력에 놓을 자리가 없다). 끝이 NULL 이면 시작과 같게 둔다.
-  ///   일정을 끌어 옮기거나 길이를 바꾸면 <c>StartField</c>·<c>FinishField</c> 에 쓰고 저장한다.
-  ///   <para>주의: 일정을 누르면 데이터셋이 그 레코드로 가지만, <b>데이터셋이 움직여도 일정이 골라지지는 않는다</b> —
-  ///   조상의 <c>SelectedEvent</c> 에 세터가 없다.</para>
-  ///   <para>주의: <c>OnEventClick</c>·<c>OnEventChanged</c> 는 데이터셋이 움직이거나 저장되기 <b>전에</b> 온다 —
-  ///   조상이 이벤트를 직접 쏘아 끼어들 수 없다.</para>
-  ///   <para>주의: <c>KeyField</c> 가 없으면 일정은 다시 만든 시점의 레코드 번호로 레코드를 찾는다.</para>
+  ///   A record with a NULL start makes no appointment (there is no place for it on the calendar). A NULL end is the
+  ///   same as the start.
+  ///   Dragging an appointment or changing its length writes to <c>StartField</c> and <c>FinishField</c> and saves.
+  ///   <para>Warning: clicking an appointment moves the dataset to that record, but moving the dataset does not select
+  ///   an appointment — the ancestor's <c>SelectedEvent</c> has no setter.</para>
+  ///   <para>Warning: <c>OnEventClick</c> and <c>OnEventChanged</c> come before the dataset moves or saves — the
+  ///   ancestor fires the events directly, so there is no way to step in.</para>
+  ///   <para>Warning: without <c>KeyField</c> an appointment finds its record by the record number at the time of the
+  ///   rebuild.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBScheduler = class(TScheduler)
@@ -511,13 +527,13 @@ type
     procedure SetStartField(const AValue: string);
   protected
     /// <summary>
-    ///   데이터 소스가 있으면 일정을 <c>.dfm</c> 에 쓰지 않는다 — 일정은 레코드에서 다시 만들어진다.
+    ///   If there is a data source, appointments are not written to the <c>.dfm</c> — they are rebuilt from records.
     /// </summary>
     /// <remarks>
-    ///   주의: 디자이너에서 데이터셋이 열려 있으면 <c>Events</c> 가 레코드로 차 있다. 그것을 쓰면 폼을 열 때마다
-    ///   같은 일정이 .dfm 에서 한 번, 데이터셋에서 한 번 들어온다.
+    ///   Warning: if the dataset is open in the designer, <c>Events</c> is filled from records. Writing that would
+    ///   bring the same appointment in once from the .dfm and once from the dataset every time the form opens.
     /// </remarks>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <returns>True if it should be written.</returns>
     function  IsEventsStored: Boolean; override;
     procedure UIAElementInvoke(const AId: Integer); override;
     procedure UIAElementSelect(const AId: Integer); override;
@@ -526,40 +542,40 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>데이터 연결을 끊고 해제한다.</summary>
+    /// <summary>Cuts the data connection and frees itself.</summary>
     destructor Destroy; override;
 
-    /// <summary>일정이 가리키는 레코드의 식별 문자열(키 값).</summary>
-    /// <param name="AEvent">일정.</param>
-    /// <returns>키 값의 글자꼴. 데이터에서 온 일정이 아니면 빈 문자열.</returns>
+    /// <summary>Identifying string (key value) of the record an appointment points at.</summary>
+    /// <param name="AEvent">Appointment.</param>
+    /// <returns>Text form of the key value. Empty string if the appointment did not come from data.</returns>
     function  EventId(AEvent: TSchedulerEvent): string;
-    /// <summary>일정의 지금 시작·끝을 그 레코드에 쓰고 저장한다. 끌기가 끝나면 스스로 부른다.</summary>
-    /// <param name="AEvent">코드로 시각을 바꾼 일정.</param>
-    /// <returns>저장했으면 True. 쓸 수 없는 데이터셋이면 False 이고 일정은 저장된 값으로 돌아간다.</returns>
-    /// <exception cref="EDatabaseError">저장이 거부되면 편집을 취소하고 일정을 되돌린 뒤 그대로 올린다.</exception>
+    /// <summary>Writes the appointment's current start and end to its record and saves. Called by itself when a drag ends.</summary>
+    /// <param name="AEvent">Appointment whose time was changed from code.</param>
+    /// <returns>True if saved. For a dataset that cannot be written, False and the appointment returns to the saved values.</returns>
+    /// <exception cref="EDatabaseError">If the save is refused, the edit is canceled, the appointment reverted and the exception passed up as is.</exception>
     function  PostEvent(AEvent: TSchedulerEvent): Boolean;
-    /// <summary>일정을 다시 만든 횟수.</summary>
-    /// <returns>지금까지의 횟수.</returns>
+    /// <summary>Number of times the appointments were rebuilt.</summary>
+    /// <returns>Count so far.</returns>
     function  RebuildCount: Integer;
-    /// <summary>데이터셋을 다시 읽어 일정을 새로 만든다.</summary>
+    /// <summary>Rereads the dataset and makes new appointments.</summary>
     procedure RefreshData;
   published
-    /// <summary>종일 일정 여부를 담은 불리언 필드(선택).</summary>
+    /// <summary>Boolean field holding whether it is an all-day appointment (optional).</summary>
     property AllDayField: string read FAllDayField write SetAllDayField;
-    /// <summary>일정 제목이 될 필드.</summary>
+    /// <summary>Field that becomes the appointment title.</summary>
     property CaptionField: string read FCaptionField write SetCaptionField;
-    /// <summary>레코드를 읽어 올 데이터 소스.</summary>
+    /// <summary>Data source to read records from.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>끝 시각 필드. 일정의 길이를 바꾸면 이 필드에 쓴다.</summary>
+    /// <summary>End time field. Changing an appointment's length writes to this field.</summary>
     property FinishField: string read FFinishField write SetFinishField;
-    /// <summary>레코드를 식별하는 필드.</summary>
+    /// <summary>Field that identifies a record.</summary>
     property KeyField: string read GetKeyField write SetKeyField;
-    /// <summary>일정 주인의 <c>Resources</c> 인덱스를 담은 정수 필드(선택).</summary>
+    /// <summary>Integer field holding the <c>Resources</c> index of the appointment's owner (optional).</summary>
     property ResourceField: string read FResourceField write SetResourceField;
-    /// <summary>시작 시각 필드. 일정을 옮기면 이 필드에 쓴다.</summary>
+    /// <summary>Start time field. Moving an appointment writes to this field.</summary>
     property StartField: string read FStartField write SetStartField;
   end;
 

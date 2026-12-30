@@ -697,7 +697,8 @@ type
     FCount: Integer;
     FSortedNames: PJsonStringSortIndexArray;
     FFirstUnsortedNameIndex: Integer;
-    // FItems·FNames·FSortedNames 는 한 블록 안의 세 구역이다(InternApplyCapacity). 블록이 지금 몇 칸짜리인가.
+    // FItems, FNames and FSortedNames are three regions within one block (InternApplyCapacity). How many slots the block
+// has now.
     FBlockCapacity: Integer;
     FLastValueItem: PJsonDataValue;
     procedure UpdateLastValueItem(const Name: string; Item: PJsonDataValue);
@@ -1142,14 +1143,15 @@ function SetJsonGlobalAutoConvertDoubleStringFormatSettings(GlobalFormatSettings
 function SetJsonThreadAutoConvertDoubleStringFormatSettings(ThreadFormatSettings: PFormatSettings): PFormatSettings;
 
 /// <summary>
-///   문자열 값을 숫자로 자동 변환할 때(<c>I[]</c>·<c>L[]</c>·<c>F[]</c>)와 <b>같은 규칙·같은 FormatSettings</b> 로
-///   실수 변환을 시도합니다. 예외를 내지 않습니다.
+///   Tries to convert to a float by the same rules and FormatSettings as automatic conversion of a string value
+///   to a number (<c>I[]</c>, <c>L[]</c>, <c>F[]</c>). Raises no exception.
 /// </summary>
-/// <param name="AValue">변환할 문자열</param>
-/// <param name="AResult">성공하면 변환한 값</param>
-/// <returns>자동 변환이 <c>EConvertError</c> 를 내지 않을 문자열이면 True</returns>
+/// <param name="AValue">String to convert</param>
+/// <param name="AResult">Converted value on success</param>
+/// <returns>True if the string is one for which automatic conversion would not raise <c>EConvertError</c></returns>
 /// <remarks>
-///   형이 갈리는 값을 읽는 쪽(<c>System.JsonHelpers</c> 의 <c>SafeInt</c> 등)이 게터의 예외를 잡는 대신 미리 판정하는 데 쓴다.
+///   Used by readers of values whose type varies (<c>SafeInt</c> of <c>System.JsonHelpers</c> etc.) to judge in advance
+///   instead of catching a getter's exception.
 /// </remarks>
 function JsonTryConvertStrToFloat(const AValue: string; out AResult: Double): Boolean;
 

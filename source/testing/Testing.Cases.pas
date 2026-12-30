@@ -32,8 +32,8 @@ uses
 {$ENDREGION}
 
 type
-  { [Tests]: 테스트 클래스 표시. 그 public 메서드 중 [Test] 나 [TestData] 가 붙은 것이 테스트다. 클래스는 유닛의
-    initialization 에서 RegisterTests([T...]) 로 등록해야 실행된다.
+  { [Tests]: marks a test class. Among its public methods, those with [Test] or [TestData] are tests. The class runs
+    only if registered with RegisterTests([T...]) in the unit's initialization.
     [Tests] TPriceTests = class public [Test] procedure RefusesNegative; end; }
   TestsAttribute = class(TCustomAttribute);
 
@@ -83,7 +83,7 @@ type
   TearDownAttribute = class(TCustomAttribute);
   { class procedures, once for the class: before its first test and after its last }
   SetupAllAttribute = class(TCustomAttribute);
-  { [TearDownAll]: 클래스의 마지막 테스트 뒤에 한 번 부르는 class 프로시저 }
+  { [TearDownAll]: class procedure called once after the last test of the class }
   TearDownAllAttribute = class(TCustomAttribute);
 
   { a test, or a class of them, that does not run: told as ignored }
@@ -116,8 +116,8 @@ type
     class procedure ExpectErrorWindow; static;
   end;
 
-{ 실행할 테스트 클래스를 등록한다. 테스트 유닛의 initialization 에서 부른다: RegisterTests([TPriceTests]); 그 유닛은
-  테스트 프로그램의 uses 에도 있어야 한다 }
+{ Registers the test classes to run. Call it in the test unit's initialization: RegisterTests([TPriceTests]); the unit
+  must also be in the test program's uses }
 procedure RegisterTests(const AClasses: array of TClass);
 
 { ---- for the runner (LumiTests) ---- }

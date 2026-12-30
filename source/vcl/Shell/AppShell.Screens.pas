@@ -1,14 +1,14 @@
 ﻿unit AppShell.Screens;
 
 /// <summary>
-///   화면 레지스트리. 화면코드로 무엇을 만들지만 알고, <b>어디에 얹을지는 앱이 정한다</b>.
+///   Screen registry. Knows only what to create by screen code; <b>the app decides where to put it</b>.
 /// </summary>
 /// <remarks>
-///   <para>주의: <b>여는 시점이 진짜 관문이다.</b> 메뉴에서 숨기는 것은 UX이고
-///   <c>OpenScreen</c> 은 코드·즐겨찾기·최근 항목·명령 팔레트에서도 불린다.</para>
-///   <para>주의: <b>열린 인스턴스를 추적하지 않는다</b> — 중복 열기 처리는 앱 셸의 일이다.</para>
-///   <para>주의: <b>VCL 을 uses 하지 않는다</b> — 무엇을 어디에 얹을지는 앱이 정하므로, 이 유닛은
-///   <c>TComponent</c> 한 장만 넘겨주고 빠진다.</para>
+///   <para>Warning: <b>the time of opening is the real gate.</b> Hiding from the menu is UX, and <c>OpenScreen</c> is
+///   also called from code, favorites, recent items and the command palette.</para>
+///   <para>Warning: <b>does not track open instances</b>: handling duplicate opening is the app shell's job.</para>
+///   <para>Warning: <b>does not use VCL</b>: since the app decides what to put where, this unit only hands over one
+///   <c>TComponent</c> and steps out.</para>
 /// </remarks>
 
 interface
@@ -21,67 +21,69 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>화면 인스턴스 하나를 만드는 팩토리.</summary>
+  /// <summary>Factory that creates one screen instance.</summary>
   /// <remarks>
-  ///   주의: <b>반드시 인스턴스를 돌려준다 — <c>nil</c> 은 계약 위반이다.</b> 조건에 따라
-  ///   만들지 말지를 정하고 싶다면 팩토리 안에서 가르지 말고, 그 조건을 화면 권한으로
-  ///   옮긴다(<c>OpenScreen</c> 이 열기 전에 <c>paView</c> 를 본다).
+  ///   Warning: <b>always return an instance: <c>nil</c> is a contract violation.</b> If you want to decide by condition
+  ///   whether to create, do not branch inside the factory but move the condition into the screen permission
+  ///   (<c>OpenScreen</c> looks at <c>paView</c> before opening).
   /// </remarks>
   TScreenFactory = reference to function: TComponent;
 
-  /// <summary>화면 인스턴스를 화면에 얹는 앱 훅.</summary>
+  /// <summary>App hook that puts a screen instance on screen.</summary>
   /// <remarks>
-  ///   주의: MDI 자식·탭 도킹·모달 중 무엇으로 얹을지는 이 훅 안에서 앱이 정한다 — 이 유닛은
-  ///   관여하지 않는다.
+  ///   Warning: whether to put it as an MDI child, tab dock or modal is decided by the app inside this hook: this unit
+  ///   does not take part.
   /// </remarks>
   TScreenOpenProc = reference to procedure(const ACode: string; AInstance: TComponent);
 
-  /// <summary>화면 레지스트리의 전역 설정 홀더.</summary>
+  /// <summary>Holder of the global settings of the screen registry.</summary>
   TScreens = class
   strict private
     class var FOnOpen: TScreenOpenProc;
     class var FOwner: TComponent;
   public
-    /// <summary>화면 인스턴스를 화면에 얹는 앱 훅. 걸지 않으면 <c>OpenScreen</c> 은
-    ///   인스턴스를 만든 뒤 곧바로 해제하고 <c>False</c> 를 돌려준다.</summary>
+    /// <summary>App hook that puts a screen instance on screen. If not set, <c>OpenScreen</c> creates
+    ///   the instance, frees it right away and returns <c>False</c>.</summary>
     class property OnOpen: TScreenOpenProc read FOnOpen write FOnOpen;
-    /// <summary>클래스 오버로드로 등록한 화면을 생성할 때 넘길 <c>Owner</c>.
-    ///   지정하지 않으면 <c>nil</c> — 수명은 <c>OnOpen</c> 을 받은 앱이 진다.</summary>
+    /// <summary><c>Owner</c> to pass when creating a screen registered with the class overload.
+    ///   If not specified, <c>nil</c>: the app that received <c>OnOpen</c> is responsible for the lifetime.</summary>
     class property Owner: TComponent read FOwner write FOwner;
   end;
 
-/// <summary>화면코드에 컴포넌트 클래스를 등록한다.</summary>
-/// <param name="ACode">화면코드. 대소문자를 가리지 않는다.</param>
-/// <param name="AClass">열 때 <c>AClass.Create(TScreens.Owner)</c> 로 생성할 클래스.</param>
+/// <summary>Registers a component class under a screen code.</summary>
+/// <param name="ACode">Screen code. Case-insensitive.</param>
+/// <param name="AClass">Class to create with <c>AClass.Create(TScreens.Owner)</c> when opening.</param>
 procedure RegisterScreen(const ACode: string; AClass: TComponentClass); overload;
 
-/// <summary>화면코드에 팩토리를 등록한다. 생성 방식을 직접 통제해야 할 때 쓴다.</summary>
-/// <param name="ACode">화면코드. 대소문자를 가리지 않는다.</param>
-/// <param name="AFactory">인스턴스를 만들어 돌려주는 함수.</param>
+/// <summary>Registers a factory under a screen code. Used when the way of creating must be controlled
+/// directly.</summary>
+/// <param name="ACode">Screen code. Case-insensitive.</param>
+/// <param name="AFactory">Function that creates and returns an instance.</param>
 procedure RegisterScreen(const ACode: string; const AFactory: TScreenFactory); overload;
 
-/// <summary>화면코드가 등록돼 있는가.</summary>
+/// <summary>Whether the screen code is registered.</summary>
 function  ScreenRegistered(const ACode: string): Boolean;
 
-/// <summary>등록된 모든 화면코드.</summary>
+/// <summary>All registered screen codes.</summary>
 function  ScreenCodes: TArray<string>;
 
-/// <summary>화면코드의 팩토리를 찾는다 — 권한 검사·<c>OnOpen</c> 없이 만들기만 할 때(앱 셸 화면 레지스트리).</summary>
-/// <param name="ACode">화면코드. 대소문자를 가리지 않는다.</param>
-/// <param name="AFactory">찾은 팩토리.</param>
-/// <returns>등록돼 있으면 <c>True</c>.</returns>
-/// <remarks>주의: 권한을 보지 않는다. 여는 관문(<c>paView</c>)은 부르는 쪽이 먼저 지난다.</remarks>
+/// <summary>Finds the factory of a screen code: when only creating without permission check or <c>OnOpen</c> (app
+/// shell screen registry).</summary>
+/// <param name="ACode">Screen code. Case-insensitive.</param>
+/// <param name="AFactory">Found factory.</param>
+/// <returns><c>True</c> if registered.</returns>
+/// <remarks>Warning: does not look at permissions. The caller passes the opening gate (<c>paView</c>) first.</remarks>
 function  TryScreenFactory(const ACode: string; out AFactory: TScreenFactory): Boolean;
 
-/// <summary>화면을 연다.</summary>
-/// <param name="ACode">열 화면코드.</param>
-/// <returns><c>True</c> 면 인스턴스를 만들어 <c>TScreens.OnOpen</c> 에 넘겼다.</returns>
+/// <summary>Opens a screen.</summary>
+/// <param name="ACode">Screen code to open.</param>
+/// <returns><c>True</c> means the instance was created and handed to <c>TScreens.OnOpen</c>.</returns>
 /// <remarks>
-///   <para>순서는 ①등록 확인 → ②<c>Allowed(ACode, paView)</c> → ③팩토리 실행 →
-///   ④<c>OnOpen</c> 호출이다. 주의: ②가 ③보다 먼저인 이유는, 만들고 나서 거부하면 그
-///   인스턴스를 누가 해제할지가 애매해지기 때문이다.</para>
-///   <para>어느 단계든 실패하면 <c>False</c> 를 돌려주고 경고를 남긴다. 팩토리가 예외를
-///   던지면 잡아 로그에 남긴다 — 메뉴 클릭 한 번이 앱을 죽이지 않게 한다.</para>
+///   <para>The order is (1) check registration → (2) <c>Allowed(ACode, paView)</c> → (3) run the factory → (4) call
+///   <c>OnOpen</c>. Warning: the reason (2) comes before (3) is that refusing after creating would make it unclear who
+///   frees the instance.</para>
+///   <para>If any step fails, returns <c>False</c> and leaves a warning. If the factory raises an exception, it is
+///   caught and logged: so that one menu click does not kill the app.</para>
 /// </remarks>
 function  OpenScreen(const ACode: string): Boolean;
 

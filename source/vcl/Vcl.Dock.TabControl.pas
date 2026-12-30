@@ -1,18 +1,18 @@
 ﻿unit Vcl.Dock.TabControl;
 
 {
-  SC 도킹 컴포넌트 — 도크 툴창 전용 탭 컨트롤.
+  SC docking component — tab control for dock tool windows only.
 
-  범용 TPageControl 을 상속해 **도킹에 특화된 탭 드래그**만 얹는다(범용 컨트롤은 무수정).
-    - **탭 줄 안**에서 끄는 동안은 범용 컨트롤의 탭 끌기를 그대로 쓴다 — 탭이 커서를 따라
-      움직이고 이웃 탭의 가운데를 넘으면 자리가 바뀐다(문서 탭과 같은 손맛).
-    - **탭 줄을 벗어나는 순간** 그 끌기를 끝내고 도킹 끌기로 넘긴다. 범용의 detach(내용
-      미리보기 고스트)는 쓰지 않는다 — 프리뷰(존 크기 반투명 사각형 + 도크 가이드)는 도크
-      매니저의 가이드 오버레이가 그린다(캡션 드래그 T4 와 동일 UX). 세로로 끌어내도 된다.
+  Inherits the generic TPageControl and adds only docking-specific tab dragging (the generic control is unmodified).
+    - While dragging within the tab row, the generic control's tab dragging is used as is — the tab moves with the
+      cursor and swaps places past the middle of a neighbor tab (same feel as document tabs).
+    - The moment it leaves the tab row, that drag ends and passes to docking drag. The generic detach (content preview
+      ghost) is not used — the preview (translucent zone-sized rectangle + dock guides) is drawn by the dock manager's
+      guide overlay (same UX as caption drag T4). Dragging out vertically also works.
 
-  도크 사이트가 이 이벤트를 받아 매니저의 패널 드래그 세션·순서 바꾸기로 중계한다.
+  The dock site receives these events and relays them to the manager's panel drag session and reorder.
 
-  설계: LumiReport/docs/design/25-sc-docking-component.md §3(탭 드래그 개선)
+  Design: LumiReport/docs/design/25-sc-docking-component.md §3 (tab drag improvement)
 }
 
 interface
@@ -31,31 +31,31 @@ uses
 type
   TDockTabControl = class;
 
-  /// <summary>탭 드래그 통지. 스크린 좌표를 넘긴다.</summary>
+  /// <summary>Tab drag notification. Passes screen coordinates.</summary>
   TDockTabDragEvent = procedure(ASender: TDockTabControl; ATabIndex: Integer;
     const AScreenPos: TPoint) of object;
 
-  /// <summary>탭 줄 안에서 끌어 순서가 바뀌었다는 통지. 받는 쪽이 자기 목록을 같은 순서로 맞춘다.</summary>
+  /// <summary>Notification that order changed by dragging within the tab row. The receiver matches its list to the same order.</summary>
   TDockTabReorderEvent = procedure(ASender: TDockTabControl; AFromIndex, AToIndex: Integer) of object;
 
   /// <summary>
-  ///   도크 툴창 전용 탭 컨트롤. 탭 줄 안에서는 순서 바꾸기, 벗어나면 도킹 끌기를 통지한다.
+  ///   Tab control for dock tool windows only. Within the tab row it reorders; outside it reports docking drag.
   /// </summary>
   TDockTabControl = class(TPageControl)
   private
-    FDragArmed: Boolean;      // 탭을 눌러 끌기 대기·탭 줄 안 끌기 중
-    FDragging: Boolean;       // 탭 줄을 벗어나 도킹 끌기 중
-    FDragStart: TPoint;       // 누른 지점(클라이언트 좌표)
-    FDragTabIndex: Integer;   // 누른 탭의 처음 자리
-    FDispatching: Integer;    // 끌기 종료 통지를 내는 중(깊이) — Busy 참조
+    FDragArmed: Boolean;      // Waiting to drag after pressing a tab, or dragging within the tab row
+    FDragging: Boolean;       // Docking drag after leaving the tab row
+    FDragStart: TPoint;       // Press point (client coordinates)
+    FDragTabIndex: Integer;   // Original position of the pressed tab
+    FDispatching: Integer;    // Issuing the drag end notification (depth) — see Busy
 
     FOnTabDragEnd: TDockTabDragEvent;
     FOnTabDragMove: TDockTabDragEvent;
     FOnTabDragStart: TDockTabDragEvent;
     FOnTabReorder: TDockTabReorderEvent;
-    /// <summary>범용 끌기가 옮겨 둔 순서를 알린다. 끌던 탭은 활성 탭이다(누를 때 활성이 된다).</summary>
+    /// <summary>Reports the order the generic drag moved. The dragged tab is the active tab (becomes active on press).</summary>
     procedure CommitReorder;
-    /// <summary>좌표가 탭바 띠(탭 줄을 가로지르는 방향) 안인지. 왼쪽·오른쪽 탭 줄이면 x 로 판정된다.</summary>
+    /// <summary>Whether the coordinates are within the tab bar band (across the tab row). For left or right tab rows, judged by x.</summary>
     function  InTabBar(AX, AY: Integer): Boolean;
   protected
     procedure CancelPointerTracking; override;
@@ -63,36 +63,36 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
   public
-    /// <summary>지금 이 컨트롤의 마우스 처리 안에서 끌기 종료를 알리는 중인지.</summary>
-    /// <remarks>주의: 그 통지가 배치를 다시 짜면서 이 컨트롤을 없애려 할 수 있다. True 인 동안 해제하면 처리기가 돌아온 뒤 해제된 자기를 읽는다 — 주인은 해제를 미룬다.</remarks>
+    /// <summary>Whether currently reporting drag end inside this control's mouse handling.</summary>
+    /// <remarks>Warning: that notification may try to remove this control while rebuilding the layout. Freeing while True makes the handler read its freed self on return — the owner defers freeing.</remarks>
     function Busy: Boolean;
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>
-    ///   로컬 좌표가 <b>탭 바 안의 어느 탭</b> 위인지(탭 바 밖이거나 탭이 없으면 −1).
-    ///   같은 그룹 안 탭 순서 변경 판정에 사이트가 쓴다.
+    ///   Which tab in the tab bar the local coordinates are over (-1 if outside the tab bar or no tabs).
+    ///   The site uses it to judge tab reordering within the same group.
     /// </summary>
-    /// <param name="AX">로컬 X.</param>
-    /// <param name="AY">로컬 Y.</param>
-    /// <returns>탭 인덱스 또는 −1.</returns>
+    /// <param name="AX">Local X.</param>
+    /// <param name="AY">Local Y.</param>
+    /// <returns>Tab index or -1.</returns>
     function  TabIndexAtPos(AX, AY: Integer): Integer;
 
-    /// <summary>도킹 끌기 시작(탭 줄을 벗어남). 스크린 좌표를 넘긴다.</summary>
+    /// <summary>Docking drag start (left the tab row). Passes screen coordinates.</summary>
     property OnTabDragStart: TDockTabDragEvent read FOnTabDragStart write FOnTabDragStart;
-    /// <summary>도킹 끌기 이동(매 이동). 스크린 좌표를 넘긴다.</summary>
+    /// <summary>Docking drag move (every move). Passes screen coordinates.</summary>
     property OnTabDragMove: TDockTabDragEvent read FOnTabDragMove write FOnTabDragMove;
-    /// <summary>도킹 끌기 종료(놓음). 스크린 좌표를 넘긴다.</summary>
+    /// <summary>Docking drag end (release). Passes screen coordinates.</summary>
     property OnTabDragEnd: TDockTabDragEvent read FOnTabDragEnd write FOnTabDragEnd;
     /// <summary>
-    ///   탭 줄 안에서 끌어 순서가 바뀐 뒤 — 놓을 때, 또는 탭 줄을 벗어나 도킹 끌기로 넘어가기
-    ///   직전에 — 한 번 발생한다. 이 컨트롤의 탭(시트)은 이미 새 순서이므로 받는 쪽은 자기
-    ///   목록만 맞춘다.
+    ///   Raised once after the order changed by dragging within the tab row — on release, or just before leaving the
+    ///   tab row into docking drag. This control's tabs (sheets) are already in the new order, so the receiver only
+    ///   matches its own list.
     /// </summary>
     property OnTabReorder: TDockTabReorderEvent read FOnTabReorder write FOnTabReorder;
   end;
 
 const
-  /// <summary>탭 줄을 벗어나 도킹 끌기로 넘어가는 임계(96DPI 논리값, 수평·수직 각각). 비교할 때 <c>Sc()</c> 로 올린다.</summary>
+  /// <summary>Threshold to leave the tab row into docking drag (96 DPI logical, horizontal and vertical each). Raised with <c>Sc()</c> when compared.</summary>
   DOCK_TAB_DRAG_THRESHOLD = 6;
 
 implementation

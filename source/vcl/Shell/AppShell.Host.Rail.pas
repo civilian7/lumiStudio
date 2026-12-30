@@ -1,13 +1,16 @@
 ﻿/// <summary>
-///   셸 사이드바의 아이콘 줄 — 워크벤치 영역 바깥 가장자리에 판 아이콘을 세로(아래 영역은 가로)로 늘어놓는다.
+///   Icon strip of the shell sidebar: lines up pane icons vertically (horizontally for the bottom area) at the outer
+///   edge of a workbench area.
 /// </summary>
 /// <remarks>
-///   <para>아이콘을 누르면 그 판을 앞에 낸다. <b>이미 보이는 판의 아이콘</b>을 다시 누르면 영역을 접고 줄만 남긴다.
-///   접힌 채 아무 아이콘이나 누르면 펼치고 그 판을 낸다(VS Code 의 활동 막대와 같다).</para>
-///   <para>줄의 항목은 워크벤치의 판 가운데 <c>DefaultArea</c> 가 이 줄의 영역인 것이다. 판을 끌어 다른 영역으로 옮겨도
-///   아이콘은 기본 영역의 줄에 남는다 — 누르면 판이 지금 있는 자리에서 앞으로 나온다.</para>
-///   <para>주의: 접힘(<see cref="TShellRail.Collapsed"/>)은 줄이 들고 있고 셸 배치 문서(<c>TShellLayout</c>)가
-///   저장한다 — 워크벤치 JSON 에는 넣지 않는다.</para>
+///   <para>Pressing an icon brings its pane forward. Pressing again the <b>icon of a pane already visible</b> collapses
+///   the area and leaves only the strip. Pressing any icon while collapsed expands it and shows that pane (the same as
+///   the VS Code activity bar).</para>
+///   <para>The strip's items are the workbench panes whose <c>DefaultArea</c> is this strip's area. Even if a pane is
+///   dragged to another area, the icon stays in the strip of the default area: pressing it brings the pane forward
+///   where it is now.</para>
+///   <para>Warning: the collapsed state (<see cref="TShellRail.Collapsed"/>) is held by the strip and saved by the
+///   shell layout document (<c>TShellLayout</c>): it is not put in the workbench JSON.</para>
 /// </remarks>
 unit AppShell.Host.Rail;
 
@@ -27,22 +30,24 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>줄의 굵기(세로 줄의 폭·가로 줄의 높이), 96dpi 논리값.</summary>
+  /// <summary>Thickness of the strip (width of a vertical strip, height of a horizontal one), 96dpi logical
+/// value.</summary>
   SHELL_RAIL_SIZE = 40;
 
 type
-  /// <summary>줄에 놓이는 아이콘 하나 — 판 하나에 해당한다.</summary>
+  /// <summary>One icon on the strip: corresponds to one pane.</summary>
   TShellRailItem = record
-    /// <summary>판 ID.</summary>
+    /// <summary>Pane ID.</summary>
     PanelId: string;
-    /// <summary>판 제목(툴팁).</summary>
+    /// <summary>Pane title (tooltip).</summary>
     Caption: string;
-    /// <summary>SVG 아이콘 이름. 비면 제목 첫 글자를 그린다.</summary>
+    /// <summary>SVG icon name. If empty, the first letter of the title is drawn.</summary>
     Icon: string;
   end;
 
   /// <summary>
-  ///   셸 사이드바의 아이콘 줄(D2D). 워크벤치의 공개 API(<c>AreaVisible</c>·<c>ShowPanel</c>·<c>IsPanelShown</c>)만 쓴다.
+  ///   Icon strip of the shell sidebar (D2D). Uses only the workbench's public API (<c>AreaVisible</c>,
+  ///   <c>ShowPanel</c>, <c>IsPanelShown</c>).
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TShellRail = class(TCustomControl)
@@ -61,50 +66,54 @@ type
     procedure SetCollapsed(AValue: Boolean);
     procedure SetWorkbench(AValue: TWorkbench);
   protected
-    /// <summary>접힘이 바뀌었다. <see cref="OnCollapsedChanged"/> 를 부른다.</summary>
+    /// <summary>The collapsed state changed. Calls <see cref="OnCollapsedChanged"/>.</summary>
     procedure DoCollapsedChanged; virtual;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>왼쪽 영역의 줄을 만든다. 워크벤치는 비어 있다.</summary>
+    /// <summary>Makes the strip of the left area. The workbench is empty.</summary>
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>
-    ///   아이콘을 누른 것과 같다 — 접혀 있으면 펼치고 그 판을 내고, 그 판이 이미 보이면 접고, 아니면 그 판을 낸다.
+    ///   The same as pressing the icon: if collapsed, expands and shows the pane; if the pane is already visible,
+    ///   collapses; otherwise shows the pane.
     /// </summary>
-    /// <param name="APanelId">판 ID. 이 줄에 없는 판이어도 워크벤치에 있으면 낸다.</param>
+    /// <param name="APanelId">Pane ID. Even a pane not on this strip is shown if it is on the workbench.</param>
     procedure ActivateItem(const APanelId: string);
-    /// <summary>지금 보이는 판 가운데 이 줄의 첫 판. 없으면 빈 문자열.</summary>
+    /// <summary>The first pane of this strip among the panes visible now. An empty string if none.</summary>
     function  ActivePanelId: string;
-    /// <summary>그 점에 있는 아이콘의 순번. 없으면 -1.</summary>
+    /// <summary>Ordinal of the icon at that point. -1 if none.</summary>
     function  ItemAt(AX, AY: Integer): Integer;
-    /// <summary>아이콘의 사각형(클라이언트 좌표).</summary>
+    /// <summary>Rectangle of an icon (client coordinates).</summary>
     function  ItemRect(AIndex: Integer): TRect;
-    /// <summary>줄의 아이콘들(워크벤치 등록 차례).</summary>
+    /// <summary>Icons of the strip (in workbench registration order).</summary>
     function  Items: TArray<TShellRailItem>;
     /// <summary>
-    ///   워크벤치 쪽에서 영역이 다시 보이게 됐으면(판 명령으로 판을 낸 경우) 접힘을 푼다. 통지는 내지 않는다.
+    ///   If the area became visible again on the workbench side (a pane command showed a pane), clears the collapsed
+    ///   state. No notification.
     /// </summary>
     procedure SyncFromWorkbench;
 
     /// <summary>
-    ///   영역을 접었는가. <c>True</c> 로 두면 영역을 감추고(<c>AreaVisible = False</c>) 줄만 남긴다.
+    ///   Whether the area is collapsed. Setting <c>True</c> hides the area (<c>AreaVisible = False</c>) and leaves only
+    ///   the strip.
     /// </summary>
     property Collapsed: Boolean read FCollapsed write SetCollapsed;
-    /// <summary>판 ID 를 받아 줄에 올릴지 답한다. 비우면 기본 영역이 맞는 판을 모두 올린다.</summary>
+    /// <summary>Receives a pane ID and answers whether to put it on the strip. If empty, all panes whose default area
+/// matches are put on.</summary>
     property ItemFilter: TFunc<string, Boolean> read FItemFilter write FItemFilter;
   published
     property Align;
     property Anchors;
-    /// <summary>이 줄이 맡는 영역. 아래 영역이면 줄이 가로로 놓인다.</summary>
+    /// <summary>Area this strip handles. For the bottom area the strip lies horizontally.</summary>
     property Area: TWorkbenchArea read FArea write SetArea default waLeft;
     property ShowHint default True;
     property Visible;
-    /// <summary>판을 읽고 움직일 워크벤치.</summary>
+    /// <summary>Workbench from which panes are read and moved.</summary>
     property Workbench: TWorkbench read FWorkbench write SetWorkbench;
-    /// <summary>접힘이 바뀌었을 때(아이콘·명령·코드 어느 쪽이든).</summary>
+    /// <summary>When the collapsed state changed (by icon, command or code).</summary>
     property OnCollapsedChanged: TNotifyEvent read FOnCollapsedChanged write FOnCollapsedChanged;
   end;
 

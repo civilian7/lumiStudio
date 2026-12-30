@@ -1,9 +1,10 @@
 ﻿/// <summary>
-///   사람이 적은 수식을 계산하는 <see cref="TMathExpression"/>.
+///   <see cref="TMathExpression"/>, which computes formulas written by people.
 /// </summary>
 /// <remarks>
-///   셈은 십진(<see cref="TDecimal"/>)이라 <c>0.1 + 0.2</c> 는 정확히 0.3 입니다. <c>SQRT</c>, <c>SIN</c> 처럼 십진으로
-///   끝나지 않는 함수만 <c>Double</c> 을 거쳐 유효 숫자 15자리로 돌아옵니다.
+///   Computation is decimal (<see cref="TDecimal"/>), so <c>0.1 + 0.2</c> is exactly 0.3. Only functions that do not
+///   terminate in decimals, such as <c>SQRT</c> and <c>SIN</c>, go through <c>Double</c> and come back with 15
+///   significant digits.
 /// </remarks>
 unit System.MathExpression;
 
@@ -17,37 +18,37 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>식의 길이 한도(글자).</summary>
+  /// <summary>Expression length limit (characters).</summary>
   MathMaxLength = 4096;
-  /// <summary>괄호, 함수, 부호, <c>not</c>, <c>^</c> 가 겹치는 깊이의 한도.</summary>
+  /// <summary>Limit of the nesting depth of parentheses, functions, signs, <c>not</c> and <c>^</c>.</summary>
   MathMaxNesting = 100;
-  /// <summary><see cref="TMathFunctions.Add"/> 의 최대 인수 개수로 주면 몇 개든 받는다.</summary>
+  /// <summary>Given as the maximum argument count of <see cref="TMathFunctions.Add"/>, any number is accepted.</summary>
   MathAnyCount = -1;
 
 type
-  /// <summary>무엇이 잘못되었는지의 갈래.</summary>
+  /// <summary>Kind of what went wrong.</summary>
   TMathErrorKind = (
-    /// <summary>사용자 함수나 콜백이 낸 오류.</summary>
+    /// <summary>Error raised by a user function or callback.</summary>
     mkOther,
-    /// <summary>문법에 맞지 않는 글.</summary>
+    /// <summary>Text that does not fit the grammar.</summary>
     mkSyntax,
-    /// <summary>숫자의 모양이 틀렸거나 쉼표의 뜻을 정할 수 없다.</summary>
+    /// <summary>The form of a number is wrong or the meaning of a comma cannot be decided.</summary>
     mkNumber,
-    /// <summary>없는 함수.</summary>
+    /// <summary>Nonexistent function.</summary>
     mkFunction,
-    /// <summary>인수의 개수.</summary>
+    /// <summary>Number of arguments.</summary>
     mkArguments,
-    /// <summary>값이 없는 변수.</summary>
+    /// <summary>Variable without a value.</summary>
     mkNoValue,
     mkZeroDivide,
-    /// <summary>너무 큰 값.</summary>
+    /// <summary>Value too large.</summary>
     mkTooBig,
-    /// <summary>함수가 받을 수 없는 값: <c>SQRT(-1)</c>.</summary>
+    /// <summary>A value the function cannot take: <c>SQRT(-1)</c>.</summary>
     mkDomain,
-    /// <summary>길이나 깊이의 한도를 넘은 식.</summary>
+    /// <summary>Expression exceeding the length or depth limit.</summary>
     mkLimit);
 
-  /// <summary>수식의 오류. <c>Message</c> 에 무엇이 몇 번째 글자에서 틀렸는지 들어 있습니다.</summary>
+  /// <summary>Formula error. <c>Message</c> says what is wrong at which character.</summary>
   EMathExpression = class(Exception)
   private
     FKind: TMathErrorKind;
@@ -56,74 +57,74 @@ type
   public
     constructor CreateAt(AKind: TMathErrorKind; APosition: Integer; const AReason: string);
     property Kind: TMathErrorKind read FKind;
-    /// <summary>틀린 자리(첫 글자가 1). 0 이면 자리가 없다.</summary>
+    /// <summary>Wrong position (first character is 1). 0 means no position.</summary>
     property Position: Integer read FPosition;
-    /// <summary>자리를 붙이지 않은 문구.</summary>
+    /// <summary>Text without the position.</summary>
     property Reason: string read FReason;
   end;
 
-  /// <summary><see cref="TMathExpression.TryEvaluate"/> 가 돌려주는 오류.</summary>
+  /// <summary>Error returned by <see cref="TMathExpression.TryEvaluate"/>.</summary>
   TMathError = record
     Kind: TMathErrorKind;
-    /// <summary>틀린 자리(첫 글자가 1).</summary>
+    /// <summary>Wrong position (first character is 1).</summary>
     Position: Integer;
-    /// <summary>자리까지 적힌 문구.</summary>
+    /// <summary>Text including the position.</summary>
     Text: string;
   end;
 
   TMathOption = (
-    /// <summary><c>1200 + 10%</c> 를 수학대로 1200.1 로 봅니다. 없으면 계산기처럼 1320 입니다.</summary>
+    /// <summary>Treats <c>1200 + 10%</c> mathematically as 1200.1. Without it, like a calculator, 1320.</summary>
     moPlainPercent);
   TMathOptions = set of TMathOption;
 
   TMathFunction = reference to function(const AArguments: TArray<TDecimal>): TDecimal;
-  /// <summary>변수의 값을 묻는 콜백. 값이 없으면 False.</summary>
-  /// <param name="AName">식에 처음 적힌 그대로의 이름.</param>
+  /// <summary>Callback asking for a variable's value. False if there is no value.</summary>
+  /// <param name="AName">The name as first written in the expression.</param>
   TMathVariableQuery = reference to function(const AName: string; out AValue: TDecimal): Boolean;
 
   TMathStepKind = (
-    /// <summary>변수의 값. 처음 쓰일 때와 값이 달라졌을 때 한 번씩.</summary>
+    /// <summary>Value of a variable. Once when first used and once each time the value changed.</summary>
     skVariable,
     skOperator,
     skFunction,
-    /// <summary>단수 처리: <c>ROUND</c>, <c>ROUNDUP</c>, <c>ROUNDDOWN</c>, <c>TRUNC</c>, <c>CEIL</c>, <c>FLOOR</c>, <c>MROUND</c> 들.</summary>
+    /// <summary>Rounding: <c>ROUND</c>, <c>ROUNDUP</c>, <c>ROUNDDOWN</c>, <c>TRUNC</c>, <c>CEIL</c>, <c>FLOOR</c>, <c>MROUND</c> and the like.</summary>
     skRounding,
-    /// <summary><c>IF</c> 의 조건. 값이 0 이 아니면 참 쪽을 계산했다.</summary>
+    /// <summary>Condition of <c>IF</c>. If the value is not 0, the true side was computed.</summary>
     skChoice);
 
-  /// <summary>계산의 한 단계. <see cref="TMathExpression.Explain"/> 이 계산한 차례대로 돌려줍니다.</summary>
+  /// <summary>One step of a computation. <see cref="TMathExpression.Explain"/> returns them in the order computed.</summary>
   TMathStep = record
   private
     function  Describe(APoint, AGroup, ASeparator: Char): string;
     function  GetDifference: TDecimal;
   public
     Kind: TMathStepKind;
-    /// <summary>변수나 함수의 이름, 또는 연산자. 왼쪽 값의 비율을 더하고 빼는 것은 <c>+%</c> 와 <c>-%</c>.</summary>
+    /// <summary>Name of the variable or function, or the operator. Adding or subtracting a ratio of the left value is <c>+%</c> and <c>-%</c>.</summary>
     Name: string;
-    /// <summary>오류의 자리와 같은 자리: 연산자나 이름의 첫 글자(1부터).</summary>
+    /// <summary>Same position as that of errors: the first character of the operator or name (from 1).</summary>
     Position: Integer;
-    /// <summary>식에 적힌 그대로의 부분: <c>price * qty</c>.</summary>
+    /// <summary>The part as written in the expression: <c>price * qty</c>.</summary>
     Source: string;
-    /// <summary>셈에 들어간 값. 변수, <c>and</c>, <c>or</c>, <c>IF</c> 에는 없습니다.</summary>
+    /// <summary>Values that went into the computation. None for variables, <c>and</c>, <c>or</c>, <c>IF</c>.</summary>
     Arguments: TArray<TDecimal>;
-    /// <summary>나온 값.</summary>
+    /// <summary>Resulting value.</summary>
     Value: TDecimal;
-    /// <summary>이 단계에서 자릿수를 잃지 않았는지. 단수 처리가 값을 바꿨거나, 나누어떨어지지 않았거나, <c>Double</c> 을
-    ///   거친 함수면 False. 사용자 함수는 알 수 없어 True 입니다.</summary>
+    /// <summary>Whether no digits were lost in this step. False if rounding changed the value, the division did not
+    ///   terminate, or a function went through <c>Double</c>. User functions are unknown, so True.</summary>
     IsExact: Boolean;
-    /// <summary>단수 처리의 단위와 방식: <c>ROUNDDOWN(x, -1)</c> 은 <c>10 Down</c>. 다른 단계에서는 채우지 않은 규칙입니다.</summary>
+    /// <summary>Unit and mode of rounding: <c>ROUNDDOWN(x, -1)</c> is <c>10 Down</c>. An unfilled rule in other steps.</summary>
     Rule: TRoundingRule;
-    /// <summary>한 줄로: <c>price * qty = 1234.5 * 3 = 3703.5</c>. 어림값 앞에는 <c>=</c> 대신 <c>≈</c> 가 오고,
-    ///   비교와 <c>IF</c> 는 <c>→</c> 로 잇습니다: <c>qty &gt; 5 → 3 &gt; 5 → 0</c>.</summary>
+    /// <summary>In one line: <c>price * qty = 1234.5 * 3 = 3703.5</c>. Before an approximate value <c>≈</c> comes instead of
+    ///   <c>=</c>, and comparisons and <c>IF</c> are joined with <c>→</c>: <c>qty &gt; 5 → 3 &gt; 5 → 0</c>.</summary>
     function  ToString: string;
-    /// <summary>값을 <paramref name="AFormat"/> 의 소수점과 천 단위 기호로 적습니다.</summary>
+    /// <summary>Writes a value with the decimal and thousands symbols of <paramref name="AFormat"/>.</summary>
     function  ToText(const AFormat: TFormatSettings): string;
-    /// <summary>단수 처리로 바뀐 만큼(뒤 - 앞). 다른 단계는 0.</summary>
+    /// <summary>Amount changed by rounding (after - before). 0 for other steps.</summary>
     property Difference: TDecimal read GetDifference;
   end;
 
-  /// <summary>애플리케이션이 더하는 함수의 모음. 식을 만들 때 넘깁니다.</summary>
-  /// <remarks>식은 만들 때 필요한 함수를 가져가므로, 만든 뒤에는 모음을 해제해도 됩니다.</remarks>
+  /// <summary>Set of functions the application adds. Passed when creating an expression.</summary>
+  /// <remarks>An expression takes the functions it needs when created, so the set may be freed afterwards.</remarks>
   TMathFunctions = class
   private type
     TItem = record
@@ -136,35 +137,39 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    /// <summary>함수를 더합니다. 같은 이름이 있으면 바꿉니다.</summary>
-    /// <param name="AName">이름. 대소문자를 가리지 않습니다.</param>
-    /// <param name="AMinCount">인수의 최소 개수.</param>
-    /// <param name="AMaxCount">최대 개수. <see cref="MathAnyCount"/> 면 한도가 없습니다.</param>
-    /// <param name="AFunction">값을 구하는 코드. <c>EMathExpression.Create</c> 로 낸 예외에는 식의 자리가 붙습니다.</param>
-    /// <exception cref="EMathExpression">이름으로 쓸 수 없거나 원래 있는 함수일 때, 개수가 맞지 않을 때.</exception>
+    /// <summary>Adds a function. Replaces one of the same name.</summary>
+    /// <param name="AName">Name. Case-insensitive.</param>
+    /// <param name="AMinCount">Minimum number of arguments.</param>
+    /// <param name="AMaxCount">Maximum number. No limit if <see cref="MathAnyCount"/>.</param>
+    /// <param name="AFunction">Code computing the value. Exceptions from <c>EMathExpression.Create</c> get the position in the expression attached.</param>
+    /// <exception cref="EMathExpression">Not usable as a name or a built-in function, or the counts do not fit.</exception>
     procedure Add(const AName: string; AMinCount, AMaxCount: Integer; const AFunction: TMathFunction);
   end;
 
-  /// <summary>한 번 풀어 두고 변수만 바꿔 여러 번 계산하는 수식.</summary>
+  /// <summary>A formula parsed once and computed many times by changing only the variables.</summary>
   /// <remarks>
-  ///   <para><b>연산자</b>(약한 것부터): <c>or</c>, <c>and</c>, <c>not</c>, 비교(<c>= &lt;&gt; &lt; &lt;= &gt; &gt;=</c>),
-  ///   <c>+ -</c>, <c>* / div mod</c>, 부호, <c>^</c>, <c>%</c>. <c>^</c> 는 오른쪽부터 묶이고 부호보다 강해
-  ///   <c>-2^2</c> 는 -4 입니다. 비교의 결과는 1 이나 0 이고, 0 이 아니면 참입니다.</para>
-  ///   <para><b>백분율.</b> <c>10%</c> 는 0.1 입니다. 다만 더하기·빼기의 바로 오른쪽에 혼자 오면 왼쪽 값의 비율입니다:
-  ///   <c>1200 + 10%</c> 는 1320, <c>1200 + (10%)</c> 와 <c>1200 + 10% * 1</c> 은 1200.1. <c>moPlainPercent</c> 로 끕니다.</para>
-  ///   <para><b>나누기.</b> 자릿수는 <see cref="TDecimal"/> 을 따릅니다. <c>div</c> 는 몫을 0 쪽으로 버리고 <c>mod</c> 의 부호는
-  ///   왼쪽을 따르며, 소수에도 됩니다: <c>7.5 mod 2</c> 는 1.5.</para>
-  ///   <para><b>단수 처리.</b> <c>ROUND</c>, <c>ROUNDUP</c>, <c>ROUNDDOWN</c>, <c>TRUNC</c> 의 둘째 인수는 자릿수이고 방향은
-  ///   엑셀과 같습니다: 음수에서도 <c>ROUND</c> 의 0.5 와 <c>ROUNDUP</c> 은 0 에서 먼 쪽, <c>ROUNDDOWN</c> 은 0 쪽입니다.
-  ///   <c>MROUND</c>, <c>MROUNDUP</c>, <c>MROUNDDOWN</c> 은 같은 방향이고 둘째 인수가 단위입니다: 10원 미만 버림은
-  ///   <c>ROUNDDOWN(x, -1)</c> 이나 <c>MROUNDDOWN(x, 10)</c>. <c>CEIL</c> 과 <c>FLOOR</c> 도 단위를 받고, 음수에서 큰 쪽과
-  ///   작은 쪽으로 갑니다.</para>
-  ///   <para><b>숫자 글.</b> 코드에 적는 식은 로캘과 상관없이 소수점이 <c>.</c>, 인수 구분이 <c>,</c> 입니다.
-  ///   <c>TFormatSettings</c> 를 넘기면 그 소수점과 천 단위 기호로 읽고, 둘 중 하나가 쉼표이면 인수는 <c>;</c> 로만
-  ///   나눕니다. <c>MAX(1,234)</c> 처럼 어느 쪽인지 알 수 없으면 오류입니다.</para>
-  ///   <para><b>스레드.</b> 풀어 둔 식은 계산할 때 바뀌지 않습니다. <see cref="Calculate"/> 는 여러 스레드가 한 식으로 함께
-  ///   불러도 되고, <see cref="Value"/> 도 그동안 변수를 바꾸지 않으면 그렇습니다. 콜백과 사용자 함수가 여러 스레드에서
-  ///   불리는 것은 그 코드의 몫입니다.</para>
+  ///   <para>Operators (weakest first): <c>or</c>, <c>and</c>, <c>not</c>, comparison
+  ///   (<c>= &lt;&gt; &lt; &lt;= &gt; &gt;=</c>), <c>+ -</c>, <c>* / div mod</c>, sign, <c>^</c>, <c>%</c>.
+  ///   <c>^</c> groups from the right and is stronger than sign, so <c>-2^2</c> is -4. A comparison results in 1 or 0,
+  ///   and non-zero is true.</para>
+  ///   <para>Percent. <c>10%</c> is 0.1. But when it stands alone immediately right of an addition or
+  ///   subtraction it is a ratio of the left value: <c>1200 + 10%</c> is 1320, <c>1200 + (10%)</c> and
+  ///   <c>1200 + 10% * 1</c> are 1200.1. Turn off with <c>moPlainPercent</c>.</para>
+  ///   <para>Division. Digits follow <see cref="TDecimal"/>. <c>div</c> truncates the quotient toward 0 and the
+  ///   sign of <c>mod</c> follows the left side; they work on decimals too: <c>7.5 mod 2</c> is 1.5.</para>
+  ///   <para>Rounding. The second argument of <c>ROUND</c>, <c>ROUNDUP</c>, <c>ROUNDDOWN</c>, <c>TRUNC</c> is
+  ///   the number of digits, and directions are as in Excel: for negatives too, the 0.5 of <c>ROUND</c> and
+  ///   <c>ROUNDUP</c> go away from 0 and <c>ROUNDDOWN</c> toward 0. <c>MROUND</c>, <c>MROUNDUP</c>,
+  ///   <c>MROUNDDOWN</c> have the same directions with a unit as second argument: dropping under 10 won is
+  ///   <c>ROUNDDOWN(x, -1)</c> or <c>MROUNDDOWN(x, 10)</c>. <c>CEIL</c> and <c>FLOOR</c> take a unit too, and go to the
+  ///   larger and smaller side for negatives.</para>
+  ///   <para>Number text. An expression written in code uses <c>.</c> as decimal point and <c>,</c> as argument
+  ///   separator regardless of locale. When <c>TFormatSettings</c> is passed, its decimal and thousands symbols are
+  ///   used, and if either is a comma, arguments are separated only with <c>;</c>. If it cannot be told which is which,
+  ///   as in <c>MAX(1,234)</c>, it is an error.</para>
+  ///   <para>Threads. A parsed expression does not change when computed. <see cref="Calculate"/> may be called
+  ///   by several threads together on one expression, and so may <see cref="Value"/> while no variables are changed.
+  ///   Callbacks and user functions being called from several threads are the business of that code.</para>
   /// </remarks>
   TMathExpression = class
   private type
@@ -174,12 +179,12 @@ type
 
     TInstruction = record
       Code: TCode;
-      { 상수·변수·함수의 번호, 또는 건너뛸 자리 }
+      { Number of a constant, variable or function, or the place to jump to }
       Target: Integer;
       ArgumentCount: Integer;
-      { 오류가 가리킬 글자 }
+      { Character the error points to }
       Position: Integer;
-      { 이 셈에 드는 식의 부분. Explain 이 쓴다 }
+      { Part of the expression this computation takes. Used by Explain }
       SourceStart: Integer;
       SourceEnd: Integer;
     end;
@@ -201,7 +206,7 @@ type
     FFunctions: TArray<TUserFunction>;
     FStackSize: Integer;
     FVariables: TArray<TVariable>;
-    { 대문자로 바꾼 이름 → FVariables 의 번호 }
+    { Uppercased name → number in FVariables }
     FVariableMap: TDictionary<string, Integer>;
     FOnVariable: TMathVariableQuery;
 
@@ -217,72 +222,73 @@ type
     function  GetVariables: TArray<string>;
     procedure SetItem(const AName: string; const AValue: TDecimal);
   public
-    /// <summary>식을 풉니다. 숫자는 로캘과 상관없이 <c>1234.5</c> 꼴입니다.</summary>
-    /// <exception cref="EMathExpression">식이 틀렸을 때.</exception>
+    /// <summary>Parses an expression. Numbers are in <c>1234.5</c> form regardless of locale.</summary>
+    /// <exception cref="EMathExpression">The expression is wrong.</exception>
     constructor Create(const AText: string; AOptions: TMathOptions = []; AFunctions: TMathFunctions = nil); overload;
-    /// <summary>사용자가 친 식을 풉니다. 숫자는 <paramref name="AFormat"/> 의 소수점과 천 단위 기호로 읽습니다.</summary>
-    /// <exception cref="EMathExpression">식이 틀렸을 때.</exception>
+    /// <summary>Parses a user-typed expression. Numbers use the decimal and thousands symbols of <paramref name="AFormat"/>.</summary>
+    /// <exception cref="EMathExpression">The expression is wrong.</exception>
     constructor Create(const AText: string; const AFormat: TFormatSettings; AOptions: TMathOptions = [];
       AFunctions: TMathFunctions = nil); overload;
     destructor Destroy; override;
 
-    /// <summary>식 하나를 바로 계산합니다: <c>TMathExpression.Evaluate('1200*3+10%')</c>.</summary>
-    /// <exception cref="EMathExpression">식이 틀렸거나 계산할 수 없을 때.</exception>
+    /// <summary>Computes one expression at once: <c>TMathExpression.Evaluate('1200*3+10%')</c>.</summary>
+    /// <exception cref="EMathExpression">The expression is wrong or cannot be computed.</exception>
     class function Evaluate(const AText: string; AOptions: TMathOptions = []): TDecimal; overload; static;
-    /// <summary>사용자가 친 식을 바로 계산합니다.</summary>
-    /// <exception cref="EMathExpression">식이 틀렸거나 계산할 수 없을 때.</exception>
+    /// <summary>Computes a user-typed expression at once.</summary>
+    /// <exception cref="EMathExpression">The expression is wrong or cannot be computed.</exception>
     class function Evaluate(const AText: string; const AFormat: TFormatSettings; AOptions: TMathOptions = []): TDecimal;
       overload; static;
-    /// <summary><see cref="Evaluate"/> 와 같고, 예외 대신 False 와 오류를 돌려줍니다. 실패하면 값은 0 입니다.</summary>
+    /// <summary>Like <see cref="Evaluate"/>, but returns False and the error instead of raising. The value is 0 on failure.</summary>
     class function TryEvaluate(const AText: string; out AValue: TDecimal; out AError: string;
       AOptions: TMathOptions = []): Boolean; overload; static;
     class function TryEvaluate(const AText: string; const AFormat: TFormatSettings; out AValue: TDecimal;
       out AError: string; AOptions: TMathOptions = []): Boolean; overload; static;
-    /// <summary>오류의 갈래와 자리까지 받습니다.</summary>
+    /// <summary>Also receives the error's kind and position.</summary>
     class function TryEvaluate(const AText: string; const AFormat: TFormatSettings; out AValue: TDecimal;
       out AError: TMathError; AOptions: TMathOptions = []): Boolean; overload; static;
 
-    /// <summary>변수의 값을 콜백에만 물어 계산합니다. 식에 넣어 둔 값과 <see cref="OnVariable"/> 은 보지 않습니다.</summary>
-    /// <remarks>식을 고치지 않으므로 여러 스레드가 함께 부를 수 있습니다.</remarks>
-    /// <exception cref="EMathExpression">계산할 수 없을 때.</exception>
+    /// <summary>Computes asking only the callback for variable values. Stored values and <see cref="OnVariable"/> are ignored.</summary>
+    /// <remarks>The expression is not changed, so several threads may call it together.</remarks>
+    /// <exception cref="EMathExpression">It cannot be computed.</exception>
     function  Calculate(const AQuery: TMathVariableQuery): TDecimal;
-    /// <summary>넣어 둔 변수의 값을 모두 지웁니다.</summary>
+    /// <summary>Clears all stored variable values.</summary>
     procedure ClearValues;
-    /// <summary><see cref="Value"/> 를 구하면서 과정도 돌려줍니다: 변수의 값, 셈 하나하나, 단수 처리의 앞뒤.</summary>
-    /// <param name="ASteps">계산한 차례대로. 계산이 오류로 끝나도 그때까지의 단계가 들어 있습니다. 계산하지 않은 <c>IF</c> 의
-    ///   다른 쪽은 없습니다.</param>
-    /// <remarks>어느 단수 처리에서 값이 갈렸는지 찾고 계산의 근거로 남기는 데 씁니다. 부르지 않으면 계산이 느려지지
-    ///   않습니다.</remarks>
-    /// <exception cref="EMathExpression">계산할 수 없을 때.</exception>
+    /// <summary>Gets <see cref="Value"/> and returns the process too: variable values, each operation, before and after rounding.</summary>
+    /// <param name="ASteps">In the order computed. Even if computation ends in an error, the steps up to then are there.
+    ///   The other side of an <c>IF</c> that was not computed is not there.</param>
+    /// <remarks>Used to find which rounding made the value differ and to keep the basis of a computation. Computation
+    ///   is not slowed unless called.</remarks>
+    /// <exception cref="EMathExpression">It cannot be computed.</exception>
     function  Explain(out ASteps: TArray<TMathStep>): TDecimal; overload;
-    /// <summary><see cref="Calculate"/> 와 같고 과정도 돌려줍니다. 여러 스레드가 함께 부를 수 있습니다.</summary>
+    /// <summary>Like <see cref="Calculate"/> and returns the process too. Several threads may call it together.</summary>
     function  Explain(const AQuery: TMathVariableQuery; out ASteps: TArray<TMathStep>): TDecimal; overload;
-    /// <summary>식이 이 변수를 쓰는지.</summary>
+    /// <summary>Whether the expression uses this variable.</summary>
     function  HasVariable(const AName: string): Boolean;
-    /// <summary>계산하고, 예외 대신 False 와 오류를 돌려줍니다.</summary>
-    /// <remarks>주의: 사용자 함수나 콜백이 낸 <c>EMathExpression</c> 이 아닌 예외는 그대로 나간다.</remarks>
+    /// <summary>Computes, returning False and the error instead of raising.</summary>
+    /// <remarks>Warning: exceptions from user functions or callbacks that are not <c>EMathExpression</c> go out as
+    /// they are.</remarks>
     function  TryGetValue(out AValue: TDecimal; out AError: string): Boolean;
 
-    /// <summary>계산한 값을 <c>Currency</c> 로.</summary>
-    /// <exception cref="ERangeError">소수가 넷째 자리를 넘거나 범위를 넘을 때. 식에서 <c>ROUND</c> 하십시오.</exception>
+    /// <summary>The computed value as <c>Currency</c>.</summary>
+    /// <exception cref="ERangeError">The fraction goes beyond the fourth place or it is out of range. <c>ROUND</c> in the expression.</exception>
     property AsCurrency: Currency read GetAsCurrency;
-    /// <summary>계산한 값에 가장 가까운 <c>Double</c>.</summary>
-    /// <exception cref="ERangeError">범위를 넘을 때.</exception>
+    /// <summary>The <c>Double</c> nearest the computed value.</summary>
+    /// <exception cref="ERangeError">Out of range.</exception>
     property AsFloat: Double read GetAsFloat;
-    /// <summary>계산한 값을 정수로.</summary>
-    /// <exception cref="ERangeError">소수가 있거나 범위를 넘을 때.</exception>
+    /// <summary>The computed value as an integer.</summary>
+    /// <exception cref="ERangeError">It has a fraction or is out of range.</exception>
     property AsInteger: Int64 read GetAsInteger;
-    /// <summary>변수의 값. 이름은 대소문자를 가리지 않습니다.</summary>
-    /// <remarks>식이 쓰지 않는 이름에 넣는 것은 무시합니다 — 어느 변수를 쓸지 모르는 사용자의 식에 아는 값을 모두 넣을 수
-    ///   있습니다. 넣지 않은 변수를 읽으면 오류입니다.</remarks>
+    /// <summary>Value of a variable. Names are case-insensitive.</summary>
+    /// <remarks>Setting a name the expression does not use is ignored: you can set all known values into a user's
+    ///   expression without knowing which variables it uses. Reading a variable never set is an error.</remarks>
     property Values[const AName: string]: TDecimal read GetItem write SetItem; default;
     property Source: string read FSource;
-    /// <summary>계산한 값. 읽을 때마다 계산합니다.</summary>
-    /// <exception cref="EMathExpression">계산할 수 없을 때. 값이 없는 변수도 0 으로 보지 않고 오류입니다.</exception>
+    /// <summary>Computed value. Computed every time it is read.</summary>
+    /// <exception cref="EMathExpression">It cannot be computed. A variable without a value is an error, not 0.</exception>
     property Value: TDecimal read GetValue;
-    /// <summary>식이 쓰는 변수의 이름. 나온 차례대로, 처음 적힌 모양으로.</summary>
+    /// <summary>Names of the variables the expression uses, in order of appearance, as first written.</summary>
     property Variables: TArray<string> read GetVariables;
-    /// <summary>값을 넣지 않은 변수를 묻습니다. 식에 나올 때마다 부릅니다.</summary>
+    /// <summary>Asks for a variable with no value set. Called every time it appears in the expression.</summary>
     property OnVariable: TMathVariableQuery read FOnVariable write FOnVariable;
   end;
 

@@ -1,17 +1,21 @@
 ﻿/// <summary>
-///   셸 서비스 구현 — 명령·메뉴·툴바·사이드바·상태바·팔레트·설정·테마·알림을 셸 폼의 부분 위에 짓는다.
+///   Shell service implementation: builds commands, menu, toolbar, sidebar, status bar, palette, settings, theme and
+///   notifications over the parts of the shell form.
 /// </summary>
 /// <remarks>
-///   <para>셸 폼(<c>TShellForm</c>)이 <see cref="TShellServiceHost"/> 를 만들어 <c>BuildFrame</c> 끝에 뿌리를 등록하고,
-///   소멸자에서 기여를 모두 되돌린 <b>뒤</b> 등록을 푼다.</para>
-///   <para>넣는 메서드는 모두 <c>IContribution</c> 을 돌려주고, 표식에는 그때의 확장 문맥(<c>TAddOnScope</c>)이
-///   붙는다. 되돌리면 넣은 UI 가 <b>남김없이</b> 빠진다 — 메뉴 항목·구분선·툴바 단추·밴드·판(도크에서 닫고 뷰를 풀고
-///   <c>view.panel.*</c> 명령을 지운다)·상태 패널·팔레트 항목.</para>
-///   <para>주의: 서비스는 부분(메뉴바·워크벤치 …)을 날 포인터로 본다. 셸 폼이 그 부분보다 먼저 서비스를 거두므로
-///   (<see cref="TShellServiceHost.Shutdown"/>) 그 뒤에 확장이 남은 참조로 부르면 아무 일도 하지 않는다.</para>
-///   <para>주의: 확장은 서비스 참조를 셸 폼보다 오래 붙들지 않는다 — 셸을 거둔 뒤에는 서비스가 문맥(부분·기여 목록)을
-///   잃는다. 알림 구독자는 <c>Destroyed</c> 를 받으면 참조를 놓는다.</para>
-///   <para>주의: 메인 스레드 전용이다.</para>
+///   <para>The shell form (<c>TShellForm</c>) creates <see cref="TShellServiceHost"/> and registers the root at the end
+///   of <c>BuildFrame</c>, and in the destructor unregisters <b>after</b> undoing all contributions.</para>
+///   <para>All methods that put something in return <c>IContribution</c>, and the token carries the add-on context
+///   (<c>TAddOnScope</c>) of that time. Undoing removes the inserted UI <b>without a trace</b>: menu items and
+///   separators, toolbar buttons, bands, panes (closed in the dock, view freed and <c>view.panel.*</c> command
+///   deleted), status panels, palette items.</para>
+///   <para>Warning: the services see the parts (menu bar, workbench …) by raw pointers. The shell form withdraws the
+///   services before the parts (<see cref="TShellServiceHost.Shutdown"/>), so an add-on calling with a leftover
+///   reference afterwards does nothing.</para>
+///   <para>Warning: an add-on does not hold a service reference longer than the shell form: after the shell is
+///   withdrawn, a service loses its context (parts, contribution list). A notification subscriber releases the
+///   reference when it receives <c>Destroyed</c>.</para>
+///   <para>Warning: main thread only.</para>
 /// </remarks>
 unit AppShell.Host.Services;
 
@@ -45,25 +49,25 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>표준 상태 패널.</summary>
+  /// <summary>Standard status panels.</summary>
   TShellStandardPanel = (
-    /// <summary><c>shell.message</c> — 문구·명령 힌트(늘어남).</summary>
+    /// <summary><c>shell.message</c>: texts and command hints (stretches).</summary>
     sspMessage,
-    /// <summary><c>shell.user</c> — 로그인 사용자·역할.</summary>
+    /// <summary><c>shell.user</c>: logged-in user and role.</summary>
     sspUser,
-    /// <summary><c>shell.server</c> — 연결·오프라인.</summary>
+    /// <summary><c>shell.server</c>: connection and offline.</summary>
     sspServer,
-    /// <summary><c>shell.progress</c> — 내려받기·비동기 명령 진행.</summary>
+    /// <summary><c>shell.progress</c>: progress of downloads and asynchronous commands.</summary>
     sspProgress,
-    /// <summary><c>shell.zoom</c> — 앱 줌.</summary>
+    /// <summary><c>shell.zoom</c>: app zoom.</summary>
     sspZoom
   );
 
-  /// <summary>표준 상태 패널 묶음.</summary>
+  /// <summary>Set of standard status panels.</summary>
   TShellStandardPanels = set of TShellStandardPanel;
 
   /// <summary>
-  ///   서비스 구현이 함께 보는 셸 부분과 기여 목록. 셸 폼이 만들고 채운다.
+  ///   Shell parts and contribution list that the service implementations share. The shell form creates and fills it.
   /// </summary>
   TShellHostContext = class
   private
@@ -85,57 +89,60 @@ type
     procedure PanelShownChanged(ASender: TWorkbenchPanel; AShown: Boolean);
     procedure SetRail(AArea: TWorkbenchArea; AValue: TShellRail);
   public
-    /// <summary>문맥을 만든다. 부분은 만든 뒤에 채운다.</summary>
+    /// <summary>Creates the context. Parts are filled in after creation.</summary>
     constructor Create(AForm: TFramelessForm);
     destructor Destroy; override;
 
-    /// <summary>폼 범위 명령 관리자.</summary>
+    /// <summary>Form-scope command manager.</summary>
     function  Commands: TCommandManager;
-    /// <summary>명령을 찾는다 — 폼 범위가 먼저, 없으면 전역.</summary>
+    /// <summary>Finds a command: form scope first, then global.</summary>
     function  FindCommand(const AId: string): TCommand;
-    /// <summary>명령을 실행한다. 없거나 꺼져 있으면 False.</summary>
+    /// <summary>Runs a command. False if it does not exist or is disabled.</summary>
     function  ExecuteCommand(const AId: string; const AParams: IValue): Boolean;
-    /// <summary>판의 보임 통지를 셸이 받게 잇는다(앞에 걸린 처리기는 그대로 이어 부른다).</summary>
+    /// <summary>Connects so that the shell receives the visibility notification of a pane (the handler attached before is
+/// still chained).</summary>
     procedure HookPanel(APanel: TWorkbenchPanel);
-    /// <summary><see cref="HookPanel"/> 을 되돌린다.</summary>
+    /// <summary>Undoes <see cref="HookPanel"/>.</summary>
     procedure UnhookPanel(APanel: TWorkbenchPanel);
-    /// <summary>모든 판의 통지를 되돌린다(셸을 거둘 때).</summary>
+    /// <summary>Restores the notifications of all panes (when withdrawing the shell).</summary>
     procedure UnhookAll;
     /// <summary>
-    ///   판 하나를 뺀다 — 셸 통지를 되돌리고 워크벤치에서 판·도크 패널·<c>view.panel.&lt;ID&gt;</c> 명령을 걷는다
-    ///   (<c>TWorkbench.RemovePanel</c>). 판 위의 뷰도 판과 함께 풀린다. 같은 ID 로 다시 더할 수 있다.
+    ///   Removes one pane: restores the shell notification and removes the pane, dock panel and
+    ///   <c>view.panel.&lt;ID&gt;</c> command from the workbench (<c>TWorkbench.RemovePanel</c>). The view on the pane
+    ///   is freed with it. It can be added again with the same ID.
     /// </summary>
     procedure RemovePanel(const AId: string);
-    /// <summary>판이 늘거나 줄었다 — 셸이 배치를 다시 놓고 줄을 다시 그린다.</summary>
+    /// <summary>A pane was added or removed: the shell relays the layout and redraws the strips.</summary>
     procedure PanelsChanged;
 
-    /// <summary>살아 있는가. 셸이 거둔 뒤에는 False — 서비스는 아무 일도 하지 않는다.</summary>
+    /// <summary>Whether it is alive. False after the shell withdraws it: the services do nothing.</summary>
     property Alive: Boolean read FAlive write FAlive;
-    /// <summary>바 밴드 그릇.</summary>
+    /// <summary>Bar band container.</summary>
     property Bars: TBarContainer read FBars write FBars;
-    /// <summary>셸을 짓는 중인가 — 그동안은 판이 늘어도 배치를 다시 놓지 않는다(짓기 끝에 한 번).</summary>
+    /// <summary>Whether the shell is being built: meanwhile the layout is not redone when panes are added (once at the end
+/// of building).</summary>
     property Building: Boolean read FBuilding write FBuilding;
-    /// <summary>모든 기여 표식.</summary>
+    /// <summary>All contribution tokens.</summary>
     property Contributions: TContributionList read FContributions;
-    /// <summary>셸 폼.</summary>
+    /// <summary>Shell form.</summary>
     property Form: TFramelessForm read FForm;
-    /// <summary>메뉴바.</summary>
+    /// <summary>Menu bar.</summary>
     property MenuBar: TMenuBar read FMenuBar write FMenuBar;
-    /// <summary>영역의 줄. 없으면 nil.</summary>
+    /// <summary>The strip of an area. nil if none.</summary>
     property Rails[AArea: TWorkbenchArea]: TShellRail read GetRail write SetRail;
-    /// <summary>상태바.</summary>
+    /// <summary>Status bar.</summary>
     property StatusBar: TStatusBar read FStatusBar write FStatusBar;
-    /// <summary>워크벤치.</summary>
+    /// <summary>Workbench.</summary>
     property Workbench: TWorkbench read FWorkbench write FWorkbench;
-    /// <summary>워크스페이스 자리(정보 막대를 얹는다).</summary>
+    /// <summary>Workspace place (info bars are put on it).</summary>
     property Workspace: TWinControl read FWorkspace write FWorkspace;
-    /// <summary>판의 보임이 바뀌었다(사이드바 서비스가 뷰를 늦게 만든다).</summary>
+    /// <summary>The visibility of a pane changed (the sidebar service creates views late).</summary>
     property OnPanelShown: TWorkbenchShownEvent read FOnPanelShown write FOnPanelShown;
-    /// <summary>판이 늘거나 줄었다.</summary>
+    /// <summary>A pane was added or removed.</summary>
     property OnPanelsChanged: TProc read FOnPanelsChanged write FOnPanelsChanged;
   end;
 
-  /// <summary>명령 서비스 — 셸 폼 범위의 <c>TCommandManager</c> 위.</summary>
+  /// <summary>Command service: on the shell-form-scope <c>TCommandManager</c>.</summary>
   TShellCommandService = class(TInterfacedObject, ICommandServices)
   private type
     TEntry = record
@@ -158,7 +165,7 @@ type
   public
     constructor Create(ACtx: TShellHostContext);
     destructor Destroy; override;
-    /// <summary>관리자 훅을 되돌리고 구독자에게 사라짐을 알린다.</summary>
+    /// <summary>Restores the manager hooks and tells subscribers it is going away.</summary>
     procedure Shutdown;
 
     function  Add(const ADef: TCommandDef; const AHandler: ICommandHandler): IContribution;
@@ -169,7 +176,8 @@ type
     procedure RemoveNotifier(AIndex: Integer);
   end;
 
-  /// <summary>메뉴 서비스 — 앱이 메뉴바에 둔 슬롯(이름이 <c>plugin-slot</c> 이거나 <c>-plugin-slot</c> 으로 끝나는 항목) 뒤에 넣는다.</summary>
+  /// <summary>Menu service: inserts after the slot the app placed in the menu bar (an item named <c>plugin-slot</c> or
+/// ending with <c>-plugin-slot</c>).</summary>
   TShellMenuService = class(TInterfacedObject, IMenuServices)
   private type
     TEntry = record
@@ -196,7 +204,7 @@ type
   public
     constructor Create(ACtx: TShellHostContext);
     destructor Destroy; override;
-    /// <summary>이름이 슬롯 표식인가.</summary>
+    /// <summary>Whether the name is a slot mark.</summary>
     class function IsSlotName(const AName: string): Boolean; static;
 
     function  AddItem(const ASlot: string; const AItem: TMenuContribution): IContribution;
@@ -204,7 +212,7 @@ type
     procedure Rebuild;
   end;
 
-  /// <summary>툴바 서비스 — <c>TBarContainer</c> 의 밴드와 명령 단추.</summary>
+  /// <summary>Toolbar service: bands and command buttons of <c>TBarContainer</c>.</summary>
   TShellToolbarService = class(TInterfacedObject, IToolbarServices)
   private type
     TButton = record
@@ -241,7 +249,8 @@ type
     function  Bands: TArray<string>;
   end;
 
-  /// <summary>사이드바 서비스 — 판은 워크벤치 판, 아이콘은 줄. 뷰는 판이 처음 보일 때 만든다.</summary>
+  /// <summary>Sidebar service: panes are workbench panes, icons are the strip. A view is created when the pane is first
+/// shown.</summary>
   TShellSidebarService = class(TInterfacedObject, ISidebarServices)
   private
     FCreated: TList<string>;
@@ -261,7 +270,7 @@ type
     function  Pages: TArray<string>;
   end;
 
-  /// <summary>상태바 서비스 — 표준 패널(<c>shell.*</c>)과 확장 패널.</summary>
+  /// <summary>Status bar service: standard panels (<c>shell.*</c>) and add-on panels.</summary>
   TShellStatusService = class(TInterfacedObject, IStatusServices)
   private
     FCtx: TShellHostContext;
@@ -271,7 +280,7 @@ type
     procedure RemoveOwnPanel(const APanelId: string);
   public
     constructor Create(ACtx: TShellHostContext);
-    /// <summary>표준 패널을 세운다(이미 있으면 그대로). 셸이 짓는 중에 부른다.</summary>
+    /// <summary>Sets up the standard panels (leaves them if they exist). Called while the shell is being built.</summary>
     procedure EnsureStandard(APanels: TShellStandardPanels);
 
     function  AddPanel(const APanelId: string; AAlignment: TAlignment; AWidth: Integer;
@@ -282,12 +291,13 @@ type
   end;
 
   /// <summary>
-  ///   팔레트 서비스 — 캡션바 검색 상자 + <c>TCommandView</c> 하나에 셸 명령과 공급자 항목을 함께 싣는다.
+  ///   Palette service: caption bar search box + one <c>TCommandView</c> carrying both shell commands and provider
+  ///   items.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>TCommandView</c> 는 명령 관리자 하나만 읽는다. 그래서 팔레트 전용 관리자에 대리 명령을 만든다 —
-  ///   셸 명령은 이름으로 실행하는 대리, 공급자 항목은 <c>Invoke</c> 를 부르는 대리다. 대리는 열 때와 글자가 바뀔 때마다
-  ///   다시 뜬다(공급자 결과는 검색어에 따라 다르다).
+  ///   Warning: <c>TCommandView</c> reads only one command manager. So proxy commands are made in a palette-only
+  ///   manager: for a shell command a proxy that runs by name, for a provider item a proxy that calls <c>Invoke</c>.
+  ///   Proxies are rebuilt on opening and whenever the text changes (provider results depend on the search term).
   /// </remarks>
   TShellPaletteService = class(TInterfacedObject, IPaletteServices)
   private type
@@ -313,39 +323,42 @@ type
   public
     constructor Create(ACtx: TShellHostContext);
     destructor Destroy; override;
-    /// <summary>캡션바 검색 상자에 팔레트를 붙인다(셸이 짓는 중에 한 번).</summary>
-    /// <param name="APlaceholder">검색 상자의 안내문.</param>
+    /// <summary>Attaches the palette to the caption bar search box (once, while the shell is being built).</summary>
+    /// <param name="APlaceholder">Hint text of the search box.</param>
     procedure Attach(const APlaceholder: string);
-    /// <summary>검색 상자에서 떼고 뷰를 푼다(셸을 거둘 때, 검색 상자보다 먼저).</summary>
+    /// <summary>Detaches from the search box and frees the view (when withdrawing the shell, before the search
+/// box).</summary>
     procedure Detach;
-    /// <summary>대리 명령을 다시 뜬다.</summary>
-    /// <param name="AQuery">공급자에게 넘길 검색어.</param>
+    /// <summary>Rebuilds the proxy commands.</summary>
+    /// <param name="AQuery">Search term to pass to providers.</param>
     procedure Refresh(const AQuery: string);
     /// <summary>
-    ///   다른 창(떠 있는 워크스페이스 창)의 검색 상자에도 같은 팔레트를 붙인다 — 같은 대리 명령을 본다.
+    ///   Attaches the same palette to the search box of another window (a floating workspace window) too: it sees the
+    ///   same proxy commands.
     /// </summary>
-    /// <param name="ABox">붙일 검색 상자.</param>
-    /// <param name="APlaceholder">안내문.</param>
+    /// <param name="ABox">Search box to attach to.</param>
+    /// <param name="APlaceholder">Hint text.</param>
     procedure AttachBox(ABox: TSearchBox; const APlaceholder: string);
-    /// <summary><see cref="AttachBox"/> 를 되돌린다(그 창을 풀기 전에).</summary>
+    /// <summary>Undoes <see cref="AttachBox"/> (before freeing that window).</summary>
     procedure DetachBox(ABox: TSearchBox);
     /// <summary>
-    ///   그 검색 상자에서 팔레트를 연다. <paramref name="AMenuMode"/> 면 메인 메뉴바의 항목만 싣는다(메뉴바가 없는 떠 있는
-    ///   창에서 Alt·F10 으로 메뉴를 쓰는 길). nil 이면 메인 검색 상자.
+    ///   Opens the palette from that search box. If <paramref name="AMenuMode"/>, only the items of the main menu bar
+    ///   are carried (the way to use the menu with Alt or F10 in a floating window without a menu bar). If nil, the
+    ///   main search box.
     /// </summary>
     procedure ShowIn(ABox: TSearchBox; const AQuery: string; AMenuMode: Boolean);
-    /// <summary>지금 메뉴 모드로 열려 있는가.</summary>
+    /// <summary>Whether it is now open in menu mode.</summary>
     property MenuMode: Boolean read FMenuMode;
-    /// <summary>팔레트 전용 관리자(시험용).</summary>
+    /// <summary>Palette-only manager (for tests).</summary>
     property Manager: TCommandManager read FManager;
-    /// <summary>캡션바 검색 상자에 붙은 명령 뷰(시험용). 팔레트를 껐으면 nil.</summary>
+    /// <summary>Command view attached to the caption bar search box (for tests). nil if the palette is off.</summary>
     property View: TCommandView read FView;
 
     function  AddProvider(const AProvider: IPaletteProvider): IContribution;
     procedure Show(const AQuery: string = '');
   end;
 
-  /// <summary>설정 서비스 — 확장 절 <c>addon.&lt;id&gt;</c> 를 <c>Settings</c> 위에.</summary>
+  /// <summary>Settings service: the add-on section <c>addon.&lt;id&gt;</c> on top of <c>Settings</c>.</summary>
   TShellSettingsService = class(TInterfacedObject, ISettingsServices)
   public
     function  SectionFor(const AAddOnId: string): string;
@@ -357,7 +370,7 @@ type
     procedure WriteBool(const ASection, AKey: string; AValue: Boolean);
   end;
 
-  /// <summary>테마 서비스 — 이름·색 토큰과 바뀜 알림.</summary>
+  /// <summary>Theme service: name, color tokens and change notification.</summary>
   TShellThemeService = class(TInterfacedObject, IThemeServices)
   private
     FNotifiers: TNotifierList<IThemeNotifier>;
@@ -366,9 +379,9 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    /// <summary>테마 관찰을 풀고 구독자에게 사라짐을 알린다.</summary>
+    /// <summary>Releases the theme observation and tells subscribers it is going away.</summary>
     procedure Shutdown;
-    /// <summary>구독자에게 알린다(테마 관찰자가 부른다).</summary>
+    /// <summary>Notifies subscribers (called by the theme observer).</summary>
     procedure NotifyChanged;
 
     function  ThemeName: string;
@@ -378,7 +391,8 @@ type
     procedure RemoveNotifier(AIndex: Integer);
   end;
 
-  /// <summary>알림 서비스 — 토스트는 <c>TToast</c>, 정보 막대는 워크스페이스 위의 <c>TInfoBar</c>.</summary>
+  /// <summary>Notification service: toasts are <c>TToast</c>, info bars are <c>TInfoBar</c> above the
+/// workspace.</summary>
   TShellNotificationService = class(TInterfacedObject, INotificationServices)
   private
     FActions: TDictionary<TInfoBar, string>;
@@ -395,7 +409,8 @@ type
   end;
 
   /// <summary>
-  ///   셸 서비스 묶음 — 구현을 만들고 뿌리 표(<c>TShellServiceTable</c>)에 넣어 등록하고, 거둘 때 차례를 지킨다.
+  ///   Set of shell services: creates the implementations, puts them into the root table (<c>TShellServiceTable</c>) to
+  ///   register, and keeps the order when withdrawing.
   /// </summary>
   TShellServiceHost = class
   private
@@ -417,36 +432,38 @@ type
     FTheme: IThemeServices;
     FToolbars: IToolbarServices;
   public
-    /// <summary>서비스를 만들어 표에 넣는다. 등록은 <see cref="Register"/> 가 한다.</summary>
-    /// <param name="ACtx">셸 문맥.</param>
-    /// <param name="AHostVersion">호스트 앱의 판 문자열.</param>
+    /// <summary>Creates the services and puts them into the table. Registration is done by
+/// <see cref="Register"/>.</summary>
+    /// <param name="ACtx">Shell context.</param>
+    /// <param name="AHostVersion">Version string of the host app.</param>
     constructor Create(ACtx: TShellHostContext; const AHostVersion: string);
     destructor Destroy; override;
 
-    /// <summary>뿌리를 프로세스에 등록한다.</summary>
+    /// <summary>Registers the root with the process.</summary>
     procedure Register;
     /// <summary>
-    ///   거둔다 — 기여를 모두 되돌리고, 뿌리 등록을 풀고, 구독자에게 사라짐을 알리고, 표를 비운다. 두 번 불러도 된다.
+    ///   Withdraws: undoes all contributions, unregisters the root, tells subscribers it is going away and empties the
+    ///   table. May be called twice.
     /// </summary>
     procedure Shutdown;
 
-    /// <summary>명령 서비스.</summary>
+    /// <summary>Command service.</summary>
     property Commands: ICommandServices read FCommands;
-    /// <summary>메뉴 서비스.</summary>
+    /// <summary>Menu service.</summary>
     property Menus: IMenuServices read FMenus;
-    /// <summary>알림 서비스.</summary>
+    /// <summary>Notification service.</summary>
     property Notifications: INotificationServices read FNotifications;
-    /// <summary>팔레트 서비스 구현(셸이 붙이고 뗀다).</summary>
+    /// <summary>Palette service implementation (the shell attaches and detaches it).</summary>
     property PaletteImpl: TShellPaletteService read FPaletteImpl;
-    /// <summary>셸 서비스 뿌리.</summary>
+    /// <summary>Root of the shell services.</summary>
     property Root: IShellServices read FRoot;
-    /// <summary>사이드바 서비스.</summary>
+    /// <summary>Sidebar service.</summary>
     property Sidebar: ISidebarServices read FSidebar;
-    /// <summary>상태바 서비스 구현(셸이 표준 패널을 세운다).</summary>
+    /// <summary>Status bar service implementation (the shell sets up the standard panels).</summary>
     property StatusImpl: TShellStatusService read FStatusImpl;
-    /// <summary>뿌리 표(시험용).</summary>
+    /// <summary>Root table (for tests).</summary>
     property Table: TShellServiceTable read FTable;
-    /// <summary>툴바 서비스.</summary>
+    /// <summary>Toolbar service.</summary>
     property Toolbars: IToolbarServices read FToolbars;
   end;
 

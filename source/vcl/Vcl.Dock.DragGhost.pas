@@ -1,20 +1,20 @@
 ﻿unit Vcl.Dock.DragGhost;
 
 {
-  SC 도킹 컴포넌트 — 드래그 고스트 오버레이.
+  SC docking component — drag ghost overlay.
 
-  툴창을 떼어내(탭/캡션 드래그) 커서를 따라 움직일 때, **실제 도킹 패널만한 크기의 반투명
-  네모박스**를 커서 위치에 띄운다. 사용자가 "무엇을, 어디로" 끌고 있는지 시각으로 알린다.
-  드롭 존 프리뷰(가이드, 호스트 안쪽)와 달리 이 고스트는 화면 어디든 커서를 따라 자유롭게
-  움직인다(호스트 밖으로 떼어낼 때도 보인다).
+  When a tool window is torn off (tab/caption drag) and follows the cursor, a translucent box about the size of the
+  actual dock panel is shown at the cursor. It tells the user visually "what, and to where" they are dragging.
+  Unlike the drop zone preview (guides, inside the host), this ghost moves freely anywhere on screen following the
+  cursor (also visible when torn outside the host).
 
-  [레이어드 톱레벨 창]
-  TGhostWindow 가 창·표면·합성을 전담한다. 그리기는 D2D 다.
+  [Layered top-level window]
+  TGhostWindow handles the window, surface and compositing. Drawing is D2D.
 
-  주의: 32bpp DIB 를 손으로 채우지 않는다 — 그러면 사각형 말고는 <b>아무것도 그릴 수 없다</b>
-    (둥근 모서리도 글자도 그림자도 들어갈 자리가 없다). 캔버스가 D2D 라 그 제약이 없다.
+  Warning: a 32bpp DIB is not filled by hand — then nothing but rectangles could be drawn (no room for rounded
+    corners, text or shadows). The canvas is D2D, so there is no such limit.
 
-  설계: LumiReport/docs/design/25-sc-docking-component.md §3(탭/캡션 드래그 개선)
+  Design: LumiReport/docs/design/25-sc-docking-component.md §3 (tab/caption drag improvement)
 }
 
 interface
@@ -36,53 +36,54 @@ uses
 
 type
   /// <summary>
-  ///   드래그 중 커서를 따라다니는 패널 크기의 반투명 고스트 오버레이 창.
+  ///   Translucent ghost overlay window of panel size that follows the cursor while dragging.
   /// </summary>
   TDockDragGhost = class(TComponent)
   private
     FGhost: TGhostWindow;
-    FSize: TSize;         // 고스트 크기(= 패널 크기)
-    FOffset: TPoint;      // 커서 − 고스트 좌상단(커서가 캡션 안쪽에 오도록)
-    FPPI: Integer;        // 고스트가 뜬 모니터의 배율
-    FThumbnail: TBitmap;  // 캡션 밴드 아래에 그릴 내용 축소판(소유 사본)
+    FSize: TSize;         // Ghost size (= panel size)
+    FOffset: TPoint;      // Cursor - ghost top left (so that the cursor is inside the caption)
+    FPPI: Integer;        // Scale of the monitor the ghost appeared on
+    FThumbnail: TBitmap;  // Content miniature to draw below the caption band (owned copy)
     FVisible: Boolean;
-    /// <summary>현재 크기로 고스트 표면을 그린다(반투명 채움 + 테두리 + 캡션 밴드).</summary>
+    /// <summary>Draws the ghost surface at the current size (translucent fill + border + caption band).</summary>
     procedure Redraw;
     procedure SetThumbnail(AValue: TBitmap);
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>고스트를 켠다 — 패널 크기로 만들어 커서 위치에 표시한다.</summary>
-    /// <param name="ASize">패널(도크 존) 크기.</param>
-    /// <param name="AScreenPos">현재 커서 스크린 좌표.</param>
+    /// <summary>Turns on the ghost — creates it at panel size and shows it at the cursor position.</summary>
+    /// <param name="ASize">Panel (dock zone) size.</param>
+    /// <param name="AScreenPos">Current cursor screen coordinates.</param>
     procedure Show(const ASize: TSize; const AScreenPos: TPoint);
-    /// <summary>커서를 따라 고스트를 옮긴다.</summary>
+    /// <summary>Moves the ghost along with the cursor.</summary>
     procedure MoveTo(const AScreenPos: TPoint);
-    /// <summary>고스트를 z-order 최상단으로 올린다.</summary>
+    /// <summary>Raises the ghost to the top of the z-order.</summary>
     procedure BringToFront;
-    /// <summary>고스트를 숨긴다.</summary>
+    /// <summary>Hides the ghost.</summary>
     procedure Hide;
 
-    /// <summary>표시 중인지.</summary>
+    /// <summary>Whether it is showing.</summary>
     property Active: Boolean read FVisible;
     /// <summary>
-    ///   캡션 밴드 아래에 그릴 내용 축소판(예: <c>PrintWindow</c> 로 뜬 탭 내용). 넣으면 사본을 둔다. nil 이면 빈 상자다.
+    ///   Content miniature to draw below the caption band (e.g. tab content captured with <c>PrintWindow</c>). A copy
+    ///   is kept when set. If nil, it is an empty box.
     /// </summary>
-    /// <remarks>주의: <c>Show</c> 전에 넣는다 — 표면은 <c>Show</c> 가 한 번 굽고, 움직이는 동안은 다시 굽지 않는다.</remarks>
+    /// <remarks>Warning: set it before <c>Show</c> — the surface is baked once by <c>Show</c> and not rebaked while moving.</remarks>
     property Thumbnail: TBitmap read FThumbnail write SetThumbnail;
   end;
 
 const
-  /// <summary>고스트 채움 알파(0~255).</summary>
+  /// <summary>Ghost fill alpha (0~255).</summary>
   GHOST_FILL_ALPHA = 60;
-  /// <summary>고스트 캡션 밴드 알파.</summary>
+  /// <summary>Ghost caption band alpha.</summary>
   GHOST_CAPTION_ALPHA = 130;
-  /// <summary>고스트 테두리 알파.</summary>
+  /// <summary>Ghost border alpha.</summary>
   GHOST_BORDER_ALPHA = 220;
-  /// <summary>고스트 캡션 밴드 높이(96DPI 논리값).</summary>
+  /// <summary>Ghost caption band height (96 DPI logical).</summary>
   GHOST_CAPTION_H = 26;
-  /// <summary>고스트 테두리 두께(96DPI 논리값).</summary>
+  /// <summary>Ghost border thickness (96 DPI logical).</summary>
   GHOST_BORDER_W = 2;
 
 implementation

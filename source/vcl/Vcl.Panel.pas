@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   테마 지원 패널 컨트롤. TPanel 대체용.
+///   Theme-aware panel control. A replacement for TPanel.
 /// </summary>
 unit Vcl.Panel;
 
@@ -22,9 +22,9 @@ uses
   Vcl.UITypes;
 {$ENDREGION}
 
-{ 주의: 가장자리 열거는 Vcl.Controls 에 하나만 있다. 여기에 <b>같은 멤버를 가진 별개의 enum</b> 을
-  두면 소비 유닛의 uses 순서에 따라 beTop 이 서로 다른 타입으로 해석돼 E2010 이 난다.
-  타입 별칭 + 멤버 상수 재노출로, 어느 경로로 들어와도 같은 타입이 된다. }
+{ Warning: there is only one edge enum, in Vcl.Controls. Putting <c>a separate enum with the same members</c> here
+  would make beTop resolve to different types depending on the uses order of the consuming unit and cause E2010.
+  Re-exporting with a type alias + member constants makes it the same type whichever path it comes in by. }
 const
   beTop    = Vcl.Controls.beTop;
   beBottom = Vcl.Controls.beBottom;
@@ -36,29 +36,30 @@ type
   TPanelBorderEdges = Vcl.Controls.TBorderEdges;
 
   /// <summary>
-  ///   테마를 지원하는 경량 패널 컨트롤
+  ///   Theme-aware lightweight panel control
   /// </summary>
-  /// <summary>패널 위에 앱이 직접 그리는 이벤트.</summary>
+  /// <summary>Event for the app to draw directly on the panel.</summary>
   /// <remarks>
-  ///   코드로 람다를 걸 때는 <c>MapEvent</c>(<c>Vcl.ControlEvents.TD2DPaintProc</c>)로 감싸 <c>OnPaint</c> 에 건다.
+  ///   To hang a lambda in code, wrap it with <c>MapEvent</c> (<c>Vcl.ControlEvents.TD2DPaintProc</c>) and assign it to
+  ///   <c>OnPaint</c>.
   /// </remarks>
   TPanelPaintEvent = procedure(ASender: TObject; AD2D: TD2DCanvas) of object;
 
-  /// <summary>패널 캡션을 어디에 그릴지.</summary>
+  /// <summary>Where the panel caption is drawn.</summary>
   TPanelCaptionLayout = (
-    /// 상단 띠(제목). 자식 컨트롤과 겹치지 않는다.
+    /// Top strip (title). Does not overlap child controls.
     pclTop,
-    /// 클라이언트 영역 한가운데. 자식이 있으면 그 위에 겹친다.
+    /// Middle of the client area. Overlaps children if there are any.
     pclCenter,
-    /// 하단 띠. 델파이 <c>VerticalAlignment = taAlignBottom</c> 대응.
+    /// Bottom strip. Corresponds to Delphi <c>VerticalAlignment = taAlignBottom</c>.
     pclBottom
   );
 
   /// <summary>
-  ///   TCustomContainer 를 상속하는 테마 패널.
-  ///   테두리(ShowBorder/BorderColor/BorderEdges/CornerRadius)는 base 에서 관리.
-  ///   Caption/CaptionAlignment/UseThemeColor/OnPaint 는 패널 고유 기능으로 유지.
-  ///   BorderEdges 프로퍼티는 TPanelBorderEdges 타입으로 재노출(하위 호환).
+  ///   Theme panel inheriting TCustomContainer.
+  ///   The border (ShowBorder/BorderColor/BorderEdges/CornerRadius) is managed by the base.
+  ///   Caption/CaptionAlignment/UseThemeColor/OnPaint are kept as panel-specific features.
+  ///   The BorderEdges property is re-exported with the TPanelBorderEdges type (backward compatibility).
   /// </summary>
   TCustomPanel = class(TCustomContainer)
   private
@@ -66,7 +67,7 @@ type
     FCaptionLayout: TPanelCaptionLayout;
     FUseThemeColor: Boolean;
     FShowCaption: Boolean;
-    { 델파이 호환 — 값만 보관한다(선언부 주석 참조) }
+    { Delphi compatibility: only stores the value (see the declaration comments) }
     FFullRepaint: Boolean;
     FLocked: Boolean;
     FDockManager: IDockManager;
@@ -88,14 +89,14 @@ type
     function  IsColorStored: Boolean;
     function  IsDoubleBufferedStored: Boolean;
   private
-    { 델파이의 두 겹 베벨 }
+    { Delphi's double bevel }
     FBevelOuter: TBevelCut;
     FBevelInner: TBevelCut;
     function  GetBevelOuter: TBevelCut;
     procedure SetBevelOuter(AValue: TBevelCut);
     procedure SetBevelInner(AValue: TBevelCut);
     function  IsBevelOuterStored: Boolean;
-    /// <summary>들어간 면의 그늘 — 사각형의 위와 왼쪽에 어두운 선.</summary>
+    /// <summary>Shading of a sunken face: dark lines on the top and left of the rectangle.</summary>
     procedure ShadeEdges(const ARect: TRect);
   strict protected
     procedure DrawBorder(AState: TControlStyleState = ssNormal); override;
@@ -104,104 +105,111 @@ type
     procedure CreateParams(var Params: TCreateParams); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
-    { 부모 색을 따르라고 정하면 테마 색은 놓는다 — 켜진 채면 다음 테마 변경이 부모 색을 덮는다 }
+    { Once told to follow the parent color, drop the theme color: if left on, the next theme change covers the parent color }
     procedure SetParentColor(AValue: Boolean); override;
     function ColorGoesOverStyle: Boolean; override;
     function  ColorIsOwn: Boolean; override;
 
-    // IAccessibleControl — Caption 을 UIA Name 으로 노출(base TCustomContainer override).
+    // IAccessibleControl: exposes Caption as the UIA Name (override of base TCustomContainer).
     function UIAName: string; override;
 
-    { ---- 델파이 TPanel 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
-    /// <summary>캡션의 가로 정렬 — <see cref="CaptionAlignment"/> 의 델파이 이름.</summary>
+    { ---- Delphi TPanel names: migrated code republishes them with <c>property X;</c> ---- }
+    /// <summary>Horizontal alignment of the caption: Delphi name of <see cref="CaptionAlignment"/>.</summary>
     property Alignment: TAlignment read FCaptionAlignment write SetCaptionAlignment stored False;
     /// <summary>
-    ///   캡션의 세로 자리 — <see cref="CaptionLayout"/> 의 델파이 이름. <c>taAlignTop</c> 은 상단 띠,
-    ///   <c>taVerticalCenter</c> 는 한가운데, <c>taAlignBottom</c> 은 하단 띠.
+    ///   Vertical position of the caption: Delphi name of <see cref="CaptionLayout"/>. <c>taAlignTop</c> is the top
+    ///   strip, <c>taVerticalCenter</c> the middle, <c>taAlignBottom</c> the bottom strip.
     /// </summary>
     property VerticalAlignment: TVerticalAlignment read GetVerticalAlignment write SetVerticalAlignment stored False;
-    /// <summary>False 면 캡션을 그리지 않는다(델파이 <c>ShowCaption</c>). 기본 True.</summary>
+    /// <summary>If False, the caption is not drawn (Delphi <c>ShowCaption</c>). Default True.</summary>
     property ShowCaption: Boolean read FShowCaption write SetShowCaption default True;
     /// <summary>
-    ///   바깥 베벨 — <c>Border</c> 를 켜고 끈다. <c>bvNone</c>(기본, 델파이는 <c>bvRaised</c>)은 테두리 없음, <c>bvRaised</c> 는
-    ///   테두리, <c>bvLowered</c> 는 위·왼쪽이 어두운 테두리, <c>bvSpace</c> 는 선 없이 자리만.
+    ///   Outer bevel: turns <c>Border</c> on and off. <c>bvNone</c> (default; Delphi's is <c>bvRaised</c>) is no border,
+    ///   <c>bvRaised</c> a border, <c>bvLowered</c> a border dark on top and left, <c>bvSpace</c> only the room without
+    ///   a line.
     /// </summary>
     /// <remarks>
-    ///   <c>BorderStyle</c> 도 같은 테두리를 켜고 끄므로 둘 다 정하면 나중 것이 이긴다. 색과 모서리는 <c>Border</c> 와
-    ///   스타일시트의 것이다.
+    ///   <c>BorderStyle</c> also turns the same border on and off, so if both are set the later one wins. Color and
+    ///   corners belong to <c>Border</c> and the stylesheet.
     /// </remarks>
     property BevelOuter: TBevelCut read GetBevelOuter write SetBevelOuter stored IsBevelOuterStored default bvNone;
     /// <summary>
-    ///   안쪽 베벨 — 바깥 테두리에서 <c>BorderWidth</c> 만큼 안에 한 줄 더. 기본 <c>bvNone</c>. 자식은 그 안에 놓인다.
+    ///   Inner bevel: one more line <c>BorderWidth</c> inside the outer border. Default <c>bvNone</c>. Children are
+    ///   placed inside it.
     /// </summary>
     property BevelInner: TBevelCut read FBevelInner write SetBevelInner default bvNone;
-    /// <summary>값만 보관한다 — 패널은 늘 통째로 다시 그린다(Direct2D).</summary>
+    /// <summary>Only stores the value: the panel is always redrawn whole (Direct2D).</summary>
     property FullRepaint: Boolean read FFullRepaint write FFullRepaint default True;
-    /// <summary>값만 보관한다 — 델파이에서는 OLE 제자리 활성화 때 툴바 자리를 내주지 않는다는 표시다(플랫폼에 그 개념이 없다).</summary>
+    /// <summary>Only stores the value: in Delphi it marks that room for toolbars is not given up on OLE in-place
+/// activation (the platform has no such concept).</summary>
     property Locked: Boolean read FLocked write FLocked default False;
-    /// <summary>값만 보관한다 — 플랫폼의 도킹은 <c>Vcl.Dock.*</c> 가 하고, 델파이식 도크 매니저는 부르지 않는다.</summary>
+    /// <summary>Only stores the value: platform docking is done by <c>Vcl.Dock.*</c>, and no Delphi-style dock manager is
+/// called.</summary>
     property DockManager: IDockManager read FDockManager write FDockManager;
-    /// <summary>값만 보관한다 — 자식 배치는 플랫폼이 하고(<c>Align</c>·<c>Anchors</c>), 이 이벤트들은 부르지 않는다.</summary>
+    /// <summary>Only stores the value: child layout is done by the platform (<c>Align</c>, <c>Anchors</c>) and these events
+/// are not called.</summary>
     property OnAlignInsertBefore: TAlignInsertBeforeEvent read FOnAlignInsertBefore write FOnAlignInsertBefore;
     property OnAlignPosition: TAlignPositionEvent read FOnAlignPosition write FOnAlignPosition;
-    { BorderStyle 은 TBorderedControl 의 것(Border.Visible) }
+    { BorderStyle is that of TBorderedControl (Border.Visible) }
   public
     constructor Create(AOwner: TComponent); override;
   published
-    /// <summary>패널 위에 직접 그립니다(배경 뒤, 자식 앞). 디자이너에서 지정할 수 있습니다.</summary>
+    /// <summary>Draws directly on the panel (behind the background, before children). Can be set in the designer.</summary>
     /// <remarks>
-    ///   주의: public 에 있어 <b>문서와 어긋나 있었습니다</b> — 디자이너에 나오지도,
-    ///   <c>.dfm</c> 으로 흐르지도 않았습니다. 컴파일은 통과하고 코드로 걸면
-    ///   동작하므로, 폼에 올려 지정할 때가 되어서야 "저장이 안 된다"로 드러납니다.
+    ///   Warning: while public it was <c>out of line with the documentation</c>: it did not appear in the designer nor
+    ///   flow to the <c>.dfm</c>. It compiles and works when hung in code, so it shows as "not saved" only when you come
+    ///   to set it on a form.
     /// </remarks>
     property OnPaint: TPanelPaintEvent read FOnPaint write FOnPaint;
     /// <summary>
-    ///   패널 캡션. 설정하면 패널 내부에 텍스트를 표시합니다.
+    ///   Panel caption. When set, shows text inside the panel.
     /// </summary>
     property Caption;
     /// <summary>
-    ///   캡션 정렬 (기본 taLeftJustify)
+    ///   Caption alignment (default taLeftJustify)
     /// </summary>
     property CaptionAlignment: TAlignment read FCaptionAlignment write SetCaptionAlignment default taLeftJustify;
     /// <summary>
-    ///   캡션을 <b>상단 띠</b>에 그릴지(<c>pclTop</c>, 기본), 클라이언트 영역 한가운데
-    ///   그릴지(<c>pclCenter</c>).
+    ///   Whether to draw the caption in the <c>top strip</c> (<c>pclTop</c>, default) or in the middle of the client
+    ///   area (<c>pclCenter</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: 기본은 상단이다. 클라이언트 <b>전체</b>에 수직 중앙 정렬로 그리면 패널에
-    ///   자식 컨트롤이 있을 때 캡션이 그 위에 겹쳐 찍혀 <b>글자가 두 벌로 보인다</b>.
-    ///   패널의 캡션은 제목이므로 상단이 맞다. 가운데가 필요하면 <c>pclCenter</c>.
+    ///   Warning: the default is top. Drawn vertically centered in the <c>whole</c> client, when the panel has child
+    ///   controls the caption is stamped over them and <c>text looks doubled</c>.
+    ///   The panel's caption is a title, so top is right. If the middle is needed, use <c>pclCenter</c>.
     /// </remarks>
     property CaptionLayout: TPanelCaptionLayout read FCaptionLayout write SetCaptionLayout default pclTop;
     /// <summary>
-    ///   True이면 SCTheme의 BG 색상을 자동 적용합니다.
+    ///   If True, applies the BG color of SCTheme automatically.
     /// </summary>
     property UseThemeColor: Boolean read FUseThemeColor write SetUseThemeColor default True;
     /// <summary>
-    ///   개별 가장자리 테두리 표시. TPanelBorderEdges 타입으로 재노출(하위 호환).
-    ///   내부적으로 base TCustomContainer.BorderEdges(TBorderEdges)에 위임.
+    ///   Individual edge border display. Re-exported with the TPanelBorderEdges type (backward compatibility).
+    ///   Internally delegates to base TCustomContainer.BorderEdges (TBorderEdges).
     /// </summary>
-    { BorderEdges 는 TBorderedControl 이 published 로 제공한다. }
+    { BorderEdges is published by TBorderedControl. }
 
     property Align;
     property AlignWithMargins;
     property Anchors;
-    { 주의: <c>AutoSize</c> 는 <b>이미 동작한다</b> — <c>TWinControl.CanAutoSize</c> 가 자식들의
-      실제 범위(<c>GetControlExtents</c>)에 맞춰 크기를 줄인다. published 가 아니면
-      <c>.dfm</c> 에 <c>AutoSize = True</c> 를 적은 폼이 <b>기동하는 순간</b>
-      <c>EReadError: Property AutoSize does not exist</c> 로 죽는다 — VCL 패널에서 SC 패널로
-      옮긴 자리에서 되풀이되는 함정이다. }
+    { Warning: <c>AutoSize</c> <c>already works</c>: <c>TWinControl.CanAutoSize</c> shrinks the size to the actual
+      extent of the children (<c>GetControlExtents</c>). If not published,
+      a form with <c>AutoSize = True</c> in the <c>.dfm</c> dies <c>the moment it starts</c> with
+      <c>EReadError: Property AutoSize does not exist</c>: a trap that recurs where VCL panels were moved to SC
+      panels. }
     property AutoSize;
     property BiDiMode;
-    /// <summary>테두리와 자식 사이의 안쪽 여백(px). <c>Padding</c> 과 함께 쓰인다.</summary>
+    /// <summary>Inner margin between border and children (px). Used together with <c>Padding</c>.</summary>
     property BorderWidth;
-    /// <summary>배경색. <see cref="UseThemeColor"/> 가 켜져 있으면 테마가 정하므로 <c>.dfm</c> 에 쓰지 않는다.</summary>
-    /// <remarks>색을 정하면 <see cref="UseThemeColor"/> 가 꺼진다 — 켜진 채면 다음 테마 변경이 그 색을 덮는다.</remarks>
+    /// <summary>Background color. If <see cref="UseThemeColor"/> is on, the theme decides it, so it is not written to the
+/// <c>.dfm</c>.</summary>
+    /// <remarks>Setting a color turns <see cref="UseThemeColor"/> off: if left on, the next theme change would cover
+    /// that color.</remarks>
     property Color: TColor read GetPanelColor write SetPanelColor stored IsColorStored;
     property Constraints;
     property DockSite;
     /// <summary>
-    ///   더블 버퍼. 기본 False(D2D 가 스스로 버퍼링한다) — 켰을 때만 <c>.dfm</c> 에 쓴다.
+    ///   Double buffering. Default False (D2D buffers itself): written to the <c>.dfm</c> only when turned on.
     /// </summary>
     property DoubleBuffered stored IsDoubleBufferedStored;
     property DragCursor;
@@ -214,16 +222,16 @@ type
     property Padding;
     property ParentBiDiMode;
     /// <summary>
-    ///   부모의 색을 쓰고, 그 색이 바뀌면 따라간다. 기본 False — 패널은 테마 색으로 태어난다. 켜면
-    ///   <see cref="UseThemeColor"/> 가 꺼지고, <c>Color</c> 를 정하면 이것이 꺼진다.
+    ///   Uses the parent's color and follows when it changes. Default False: a panel is born with the theme color.
+    ///   Turning it on turns <see cref="UseThemeColor"/> off, and setting <c>Color</c> turns this off.
     /// </summary>
     property ParentColor stored IsParentColorStored default False;
     property PopupMenu;
     property TabOrder;
     property TabStop;
-    { 주의: VCL 기본값 그대로 <c>False</c> 다 — 도킹을 쓰는 패널이 <b>생성자에서</b> True 로
-      세운다. 여기서 `default True` 로 재공개하면 <c>.dfm</c> 이 그 값을 저장하지 않게 되어
-      실제 필드는 False 로 남고 도크 매니저가 만들어지지 않는다(그 함정으로 한 번 죽었다). }
+    { Warning: <c>False</c> as the VCL default: a panel using docking sets it to True <c>in its constructor</c>.
+      Republishing it here as `default True` would keep the <c>.dfm</c> from saving that value,
+      so the actual field stays False and no dock manager is created (it died once by that trap). }
     property UseDockManager;
     property Visible;
     property Width;

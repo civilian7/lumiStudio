@@ -16,40 +16,40 @@ uses
 
 const
   { codes of TNetLink.Send, to be added }
-  /// <summary>새 요청의 첫 바이트다. 그 전에 TExchangeLine 의 필드를 정해 둔다.</summary>
+  /// <summary>The first byte of a new request. Set the fields of TExchangeLine before it.</summary>
   SendBegins = 1;
-  /// <summary>이 바이트를 맡은 뒤 enMore 사건을 달라.</summary>
+  /// <summary>Send an enMore event after taking these bytes.</summary>
   SendAsksMore = 2;
-  /// <summary>빈 배열과 함께: 조용한 시간을 처음부터 다시 잰다.</summary>
+  /// <summary>With an empty array: restart measuring the quiet time from the beginning.</summary>
   SendRestartsQuiet = 4;
 
   { codes of the notices }
-  /// <summary>요청을 받을 준비가 되었다(TLS 와 터널까지).</summary>
+  /// <summary>Ready to accept a request (up to TLS and tunnel).</summary>
   enReady = 1;
-  /// <summary>응답의 조각: TAnswerNotice.</summary>
+  /// <summary>A piece of the response: TAnswerNotice.</summary>
   enAnswer = 2;
   enMore = 3;
-  /// <summary>요청이 나가 있는데 조용한 시간이 지났다. 정하는 것은 받는 쪽이다.</summary>
+  /// <summary>A request is outstanding and the quiet time has passed. The receiver decides.</summary>
   enQuiet = 4;
-  /// <summary>쉬는 시간이 지났다.</summary>
+  /// <summary>The idle time has passed.</summary>
   enIdleOver = 5;
 
 type
-  /// <summary>연결 하나에 대해 보내는 쪽과 프로토콜이 함께 보는 것. 연결보다 오래 산다: 주인은 연결이 끝났다는
-  /// 통지(OnDisconnected, OnConnectFailed) 뒤에 해제한다.</summary>
+  /// <summary>What the sending side and the protocol see together for one connection. It outlives the connection: the
+  /// owner frees it after the notification that the connection ended (OnDisconnected, OnConnectFailed).</summary>
   TExchangeLine = class
   public
     { set by the sender before the bytes that begin a request; the protocol looks at them only then }
-    /// <summary>요청의 번호. 0 은 쓰지 않는다.</summary>
+    /// <summary>Number of the request. 0 is not used.</summary>
     Serial: Int64;
     Method: string;
     QuietMs: Integer;
     IdleMs: Integer;
 
     { set by the protocol; to be read when the connection has ended }
-    /// <summary>프로토콜이 맡은 마지막 요청의 번호. 다르면 그 요청은 한 바이트도 나가지 않았다.</summary>
+    /// <summary>Number of the last request the protocol took. If it differs, not one byte of that request went out.</summary>
     Passed: Int64;
-    /// <summary>응답의 첫 바이트가 온 마지막 요청의 번호.</summary>
+    /// <summary>Number of the last request whose first response byte arrived.</summary>
     Answered: Int64;
   end;
 
@@ -57,17 +57,17 @@ type
   public
     Line: TExchangeLine;
     Serial: Int64;
-    /// <summary>낸 때(TDeadlineWheel.Now).</summary>
+    /// <summary>When it was issued (TDeadlineWheel.Now).</summary>
     MadeAt: Int64;
   end;
 
-  /// <summary>한 번에 온 것에 든 응답의 조각. Data 는 chunk 를 푼 본문이다.</summary>
+  /// <summary>The piece of the response contained in what arrived at once. Data is the body with chunking removed.</summary>
   TAnswerNotice = class(TExchangeNotice)
   public
     HasHead: Boolean;
     Head: TWireHead;
     Ended: Boolean;
-    /// <summary>Ended 일 때: 응답이 깨끗이 끝났고 상대가 연결을 두겠다고 했다.</summary>
+    /// <summary>When Ended: the response ended cleanly and the peer said it will keep the connection.</summary>
     Reusable: Boolean;
   end;
 

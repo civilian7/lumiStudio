@@ -1,12 +1,11 @@
 ﻿{ ============================================================================
   Vcl.Shell.Painter — Cell-grid painter (back buffer based).
 
-  텍스트는 Direct2D/DirectWrite(TD2DCanvas)로 그린다. GDI ExtTextOut 은 컬러 이모지
-  글리프(COLR/CBDT)를 그리지 못해 이모지 자리가 빈칸이 됐다 — DirectWrite 는 컬러 글리프와
-  폰트 폴백을 지원한다.
+  Text is drawn with Direct2D/DirectWrite (TD2DCanvas). GDI ExtTextOut cannot draw color emoji glyphs (COLR/CBDT),
+  which left emoji spots blank; DirectWrite supports color glyphs and font fallback.
 
-  구조는 그대로다: TBitmap 백버퍼에 그리고 BlitTo 로 컨트롤에 옮긴다. TD2DCanvas 가
-  ID2D1DCRenderTarget 기반이라 백버퍼의 HDC 에 그대로 바인딩할 수 있다.
+  The structure is unchanged: it draws into a TBitmap back buffer and moves it to the control with BlitTo.
+  TD2DCanvas is based on ID2D1DCRenderTarget, so it can bind directly to the back buffer's HDC.
   ============================================================================ }
 unit Vcl.Shell.Painter;
 
@@ -24,7 +23,8 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>터미널 색 팔레트. ANSI 16색과 기본 전경·배경·선택 색을 담는다.</summary>
+  /// <summary>Terminal color palette. Holds the 16 ANSI colors and default foreground, background and selection
+/// colors.</summary>
   TRataColors = class(TPersistent)
   strict private
     FAnsi: array[0..15] of TColor;
@@ -36,36 +36,37 @@ type
   public
     constructor Create;
     procedure Assign(ASource: TPersistent); override;
-    /// ANSI 색 인덱스(0..15). 범위를 벗어나면 읽을 때 clNone, 쓸 때는 무시한다.
+    /// ANSI color index (0..15). Out of range reads clNone and writes are ignored.
     property Ansi[AIndex: Integer]: TColor read GetAnsi write SetAnsi;
   published
-    /// 기본 전경색.
+    /// Default foreground color.
     property DefaultFg: TColor read FDefaultFg write FDefaultFg default $CCCCCC;
-    /// 기본 배경색. 백버퍼를 새로 만들 때 이 색으로 채운다.
+    /// Default background color. A new back buffer is filled with this color.
     property DefaultBg: TColor read FDefaultBg write FDefaultBg default $000000;
-    /// 선택 영역 배경색.
+    /// Selection background color.
     property Selection: TColor read FSelection write FSelection default $664433;
   end;
 
 /// <summary>
-///   커서 사각형을 VT(DECSCUSR) 스타일에 맞춰 계산한다.
+///   Computes the cursor rectangle according to the VT (DECSCUSR) style.
 ///     0/1 = blinking block, 2 = steady block
 ///     3   = blinking underline, 4 = steady underline
 ///     5   = blinking bar, 6 = steady bar
 /// </summary>
 /// <remarks>
-///   백버퍼 렌더(TRataPainter.DrawEvent)와 화면 오버레이(TTerminal.Paint 의 blink-off 지우기)가
-///   <b>같은 사각형</b>을 써야 한다. 두 곳에 복붙돼 있던 탓에 매핑이 어긋난 채로 남아 있었다.
+///   Back buffer rendering (TRataPainter.DrawEvent) and the screen overlay (blink-off erasing in TTerminal.Paint)
+///   must use the same rectangle. Being copy-pasted in two places, the mapping had stayed mismatched.
 /// </remarks>
-/// <param name="AStyle">DECSCUSR 스타일 코드(렌더 이벤트의 CursorStyle).</param>
-/// <param name="ACol">커서 열.</param>
-/// <param name="ARow">커서 행.</param>
-/// <param name="ACellW">셀 폭(px).</param>
-/// <param name="ACellH">셀 높이(px).</param>
+/// <param name="AStyle">DECSCUSR style code (CursorStyle of the render event).</param>
+/// <param name="ACol">Cursor column.</param>
+/// <param name="ARow">Cursor row.</param>
+/// <param name="ACellW">Cell width (px).</param>
+/// <param name="ACellH">Cell height (px).</param>
 function RataCursorRect(AStyle: Byte; ACol, ARow, ACellW, ACellH: Integer): TRect;
 
 type
-  /// <summary>셀 격자를 백버퍼에 그리는 페인터. 글자는 DirectWrite 로 그리고, 결과는 BlitTo 로 대상 DC 에 옮긴다.</summary>
+  /// <summary>Painter drawing a cell grid into a back buffer. Text is drawn with DirectWrite, and BlitTo moves the
+/// result to the target DC.</summary>
   TRataPainter = class
   strict private
     FFont: TFont;
@@ -75,34 +76,35 @@ type
     FBackBuffer: TBitmap;
     FCols: Integer;
     FRows: Integer;
-    FD2D: TD2DCanvas;   // 텍스트 렌더(DirectWrite) — 컬러 이모지·폰트 폴백
+    FD2D: TD2DCanvas;   // text rendering (DirectWrite): color emoji and font fallback
     procedure RecreateBuffer;
-    /// <summary>현재 폰트를 D2D 캔버스에 적용한다(굵기 지정).</summary>
+    /// <summary>Applies the current font to the D2D canvas (with the given weight).</summary>
     procedure ApplyD2DFont(ABold: Boolean);
   public
     constructor Create;
     destructor Destroy; override;
-    /// <summary>폰트를 복사해 적용하고 셀 크기를 다시 잰다.</summary>
+    /// <summary>Copies and applies the font and remeasures the cell size.</summary>
     procedure SetFont(AFont: TFont);
-    /// <summary>셀 폭·높이를 D2D 로 잰다. 값이 1 미만이면 8x16 으로 대체한다.</summary>
+    /// <summary>Measures cell width and height with D2D. Values below 1 are replaced by 8x16.</summary>
     procedure MeasureCell;
-    /// <summary>격자 크기를 바꾸고 백버퍼를 다시 만든다. 열·행은 최소 1 이다.</summary>
+    /// <summary>Changes the grid size and recreates the back buffer. Columns and rows are at least 1.</summary>
     procedure Resize(ACols, ARows: Integer);
-    /// <summary>렌더 이벤트 하나를 백버퍼에 그린다. 배경은 같은 색 구간(run) 단위로 칠하고 커서는 RataCursorRect 로 계산한다.</summary>
+    /// <summary>Draws one render event into the back buffer. Backgrounds are painted per run of the same color and the
+/// cursor is computed with RataCursorRect.</summary>
     procedure DrawEvent(const AEvent: PRataRenderEvent);
-    /// <summary>백버퍼를 대상 DC 의 ARect 자리에 SRCCOPY 로 복사한다.</summary>
+    /// <summary>Copies the back buffer to ARect of the target DC with SRCCOPY.</summary>
     procedure BlitTo(ATargetDC: HDC; const ARect: TRect);
-    /// 셀 폭(px).
+    /// Cell width (px).
     property CellW: Integer read FCellW;
-    /// 셀 높이(px).
+    /// Cell height (px).
     property CellH: Integer read FCellH;
-    /// 격자 열 수.
+    /// Number of grid columns.
     property Cols: Integer read FCols;
-    /// 격자 행 수.
+    /// Number of grid rows.
     property Rows: Integer read FRows;
-    /// 색 팔레트.
+    /// Color palette.
     property Colors: TRataColors read FColors;
-    /// 그림을 담는 백버퍼 비트맵.
+    /// Back buffer bitmap holding the picture.
     property BackBuffer: TBitmap read FBackBuffer;
   end;
 

@@ -1,15 +1,14 @@
 ﻿/// <summary>
-///   조각 도움말(<c>THelpMode</c>)의 본문을 <b>WebView2</b>(<c>TMarkdownViewer</c>)로
-///   그리는 표시기. <see cref="THelpWebViewer.Install"/> 로 갈아 끼웁니다.
+///   Viewer that draws the body of snippet help (<c>THelpMode</c>) with WebView2
+///   (<c>TMarkdownViewer</c>). Swap it in with <see cref="THelpWebViewer.Install"/>.
 /// </summary>
 /// <remarks>
-///   <para>주의: <b>왜 별도 유닛인가</b>: <c>Vcl.Help</c> 는 <c>FBControls</c> 에 있고
-///   <c>Vcl.MarkdownViewer</c>·<c>Vcl.Edge</c> 는 <c>FBControls.Widgets</c> 에 있다.
-///   Widgets 가 Controls 를 <c>requires</c> 하므로 <c>Vcl.Help</c> 가 뷰어를 직접 쓰면
-///   <b>순환 의존</b>이 된다. 그래서 <c>THelpMode.OnShow</c> 훅에 얹는다.</para>
-///   <para>주의: <b>기본값을 바꾸지 않는다</b> — 부르지 않으면 기본 D2D 표시기가 그대로다.
-///   WebView2 런타임이 없으면 <see cref="Install"/> 가 <c>False</c> 를 돌려주고
-///   역시 기본 표시기가 남는다.</para>
+///   <para>Warning: why a separate unit: <c>Vcl.Help</c> is in <c>FBControls</c>, while
+///   <c>Vcl.MarkdownViewer</c> and <c>Vcl.Edge</c> are in <c>FBControls.Widgets</c>.
+///   Widgets <c>requires</c> Controls, so <c>Vcl.Help</c> using the viewer directly would make a
+///   circular dependency. So it is mounted on the <c>THelpMode.OnShow</c> hook.</para>
+///   <para>Warning: the default is not changed — without calling it, the basic D2D viewer stays. Without the
+///   WebView2 runtime, <see cref="Install"/> returns <c>False</c> and the basic viewer also remains.</para>
 /// </remarks>
 unit Vcl.Help.WebViewer;
 
@@ -24,7 +23,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>도움말 본문 팝업(WebView2). 직접 만들지 말고 <see cref="THelpWebViewer"/> 를 씁니다.</summary>
+  /// <summary>Help body popup (WebView2). Do not create it directly; use <see cref="THelpWebViewer"/>.</summary>
   THelpWebPopup = class(TWinForm)
   private
     FViewer: TMarkdownViewer;
@@ -32,15 +31,15 @@ type
   protected
     procedure CreateParams(var AParams: TCreateParams); override;
   public
-    /// <summary>항상 위에 표시되는 테두리 없는 창을 만들고 WebView2 마크다운 뷰어를 배치한다.</summary>
+    /// <summary>Creates a borderless always-on-top window and places a WebView2 Markdown viewer in it.</summary>
     constructor CreatePopup; reintroduce;
-    /// <summary>본문을 넣고 지정한 화면 좌표 근처에 띄웁니다.</summary>
+    /// <summary>Puts in the body and shows it near the given screen coordinates.</summary>
     procedure ShowAt(const AText: string; const AScreenPos: TPoint);
-    /// <summary>뷰어가 첫 렌더를 마쳤는지.</summary>
+    /// <summary>Whether the viewer has finished its first render.</summary>
     function IsReady: Boolean;
   end;
 
-  /// <summary>WebView2 도움말 표시기.</summary>
+  /// <summary>WebView2 help viewer.</summary>
   THelpWebViewer = class
   strict private
     class var FInstalled: Boolean;
@@ -50,31 +49,30 @@ type
     class procedure ShowHelp(AControl: TControl; const AText: string; const AScreenPos: TPoint); static;
   public
     /// <summary>
-    ///   조각 도움말의 표시기를 WebView2 로 갈아 끼웁니다.
+    ///   Swaps the snippet help viewer for the WebView2 one.
     /// </summary>
     /// <returns>
-    ///   갈아 끼웠으면 <c>True</c>. WebView2 런타임이 없으면 <c>False</c> 이며
-    ///   <b>종전 표시기가 그대로 남습니다</b>.
+    ///   <c>True</c> if swapped. <c>False</c> without the WebView2 runtime, and then
+    ///   the previous viewer stays.
     /// </returns>
     /// <remarks>
-    ///   앱 시작에서 한 번 부릅니다. 두 번 불러도 안전합니다.
-    ///   <para>주의: 부른 뒤 <see cref="Warmup"/> 도 함께 부르십시오 — 안 부르면
-    ///   <b>처음 Ctrl+F1 이 눈에 띄게 늦게</b> 뜹니다.</para>
+    ///   Call once at app startup. Calling twice is safe.
+    ///   <para>Warning: also call <see cref="Warmup"/> afterwards — otherwise
+    ///   the first Ctrl+F1 appears noticeably late.</para>
     /// </remarks>
     class function Install: Boolean; static;
 
     /// <summary>
-    ///   팝업과 WebView2 컨트롤러를 미리 만들어 둡니다.
+    ///   Creates the popup and WebView2 controller in advance.
     /// </summary>
     /// <remarks>
-    ///   주의: WebView2 는 환경 준비에 프로세스당 약 550ms, 컨트롤러 생성에 100~150ms 가
-    ///   든다(<c>docs/guides/sc-html-scope.md</c> 실측). 예열하지 않으면 그 값을
-    ///   <b>사용자가 Ctrl+F1 을 누른 순간에</b> 낸다.
-    ///   <para>기동 직후 유휴에 부르십시오. 두 번째부터는 내용만 갈아 끼우므로 빠릅니다.</para>
+    ///   Warning: WebView2 takes time per process to prepare the environment and to create the controller. Without
+    ///   warming up, that cost is paid at the moment the user presses Ctrl+F1.
+    ///   <para>Call it in idle right after startup. From the second time on only the content is swapped, so it is fast.</para>
     /// </remarks>
     class procedure Warmup; static;
 
-    /// <summary>지금 WebView2 표시기가 걸려 있는지.</summary>
+    /// <summary>Whether the WebView2 viewer is installed now.</summary>
     class property IsInstalled: Boolean read FInstalled;
   end;
 

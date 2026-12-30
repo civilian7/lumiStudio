@@ -1,32 +1,33 @@
 ﻿/// <summary>
-///   확장자 연결(파일 형식 등록·해제) — 「탐색기에서 더블클릭하면 이 앱으로 열기」.
+///   Extension association (registering and removing file types): "double-click in Explorer opens with this app".
 /// </summary>
 /// <remarks>
-///   주의: <b>HKCU 에만 쓴다</b>(<c>HKEY_CURRENT_USER\Software\Classes</c>). HKLM 은 관리자
-///   권한이 필요해 앱을 승격시켜야 하는데, 문서 편집기를 관리자로 돌리면 탐색기에서
-///   끌어다 놓는 것이 <b>막힌다</b>(권한이 다른 프로세스 사이의 드롭은 차단된다).
-///   HKCU 는 권한이 필요 없고 그 사용자에게만 적용돼 남의 설정을 건드리지 않는다.
+///   Warning: writes only to HKCU (<c>HKEY_CURRENT_USER\Software\Classes</c>). HKLM needs administrator rights,
+///   so the app would have to be elevated, and running a document editor as administrator blocks drag and drop
+///   from Explorer (drops between processes of different privilege are blocked).
+///   HKCU needs no privilege and applies only to that user, without touching others' settings.
 ///
-///   주의: <b>시작할 때 말없이 등록하지 않는다.</b> 파일 연결은 <b>사용자가 다른 앱에 준</b>
-///   것일 수 있고, 실행마다 되찾아 오는 프로그램은 그것 자체가 행패다. 설정 창에서
-///   <b>사용자가 켤 때만</b> 등록한다.
+///   Warning: does not register silently at startup. A file association may be something the user gave to
+///   another app, and a program that takes it back on every run is being abusive. Register only when the user
+///   turns it on in a settings window.
 ///
-///   주의: <b>해제는 우리 것만 지운다.</b> 이전에 어떤 앱이 갖고 있었는지는 기록해 두지 않으므로
-///   되돌려 줄 수 없다 — 우리 ProgID 를 지우면 HKLM 의 기본값(있으면)이 다시 드러난다.
+///   Warning: removal deletes only ours. Which app had it before is not recorded, so it cannot be given back:
+///   deleting our ProgID reveals the HKLM default (if any) again.
 ///
-///   주의: <b>등록했다고 열리는 것은 아니다.</b> 사용자가 탐색기의 「연결 프로그램」에서 고른 앱(<c>UserChoice</c>)이
-///   <c>Software\Classes</c> 의 등록을 이긴다. 그 선택은 Windows 가 보호하는 사용자의 것이라 여기서 고치지 않는다.
-///   그 선택이 없어도 <c>FileExts\&lt;확장자&gt;\OpenWithProgids</c> 에 다른 앱이 남아 있으면 Windows 는 등록을 쓰지 않고
-///   어느 앱인지 묻는다. 지금 어떤지는 <see cref="TFileAssoc.State"/> 로 보고, 바꾸는 것은 사용자가 탐색기에서 한다.
+///   Warning: registering does not mean it opens. The app the user chose in Explorer's "Open with"
+///   (<c>UserChoice</c>) wins over the registration in <c>Software\Classes</c>. That choice belongs to the user and is
+///   protected by Windows, so it is not changed here. Even without it, if another app remains in
+///   <c>FileExts\&lt;extension&gt;\OpenWithProgids</c>, Windows does not use the registration and asks which app.
+///   Check the current state with <see cref="TFileAssoc.State"/>; changing it is done by the user in Explorer.
 ///
-///   <para>주의: <b>왜 라이브러리에 있는가</b>: 이 코드에는 앱 고유의 것이 <b>하나도 없다</b> —
-///   확장자·ProgID·표시 이름·아이콘 번호 넷만 다르고 나머지(레지스트리 자리, 우리 것일 때만
-///   지우기, 셸 통지)는 전부 같다. 앱마다 베끼면 그중 하나가 <c>SHChangeNotify</c> 를
-///   빠뜨리는 날이 오고, 그때 증상은 「등록은 됐는데 탐색기가 모른다」로 나타난다.</para>
+///   <para>Warning: why it is in a library: this code has nothing specific to an app. Only the four of
+///   extension, ProgID, display name and icon index differ; the rest (registry location, deleting only when ours,
+///   shell notification) is all the same. Copy it per app and one day one of them will omit
+///   <c>SHChangeNotify</c>, and the symptom is "registered but Explorer does not know".</para>
 ///
-///   <para>주의: <b>URL 프로토콜도 여기 있다</b>(<see cref="TUrlProtocol"/>) — <c>HKCU\Software\Classes\&lt;스킴&gt;</c> 에
-///   <c>URL Protocol</c> 값과 열기 명령을 쓰는 것은 확장자 연결과 같은 자리·같은 규칙(HKCU 만, 사용자가 켤 때만,
-///   우리 것만 지우기)이다. 앱마다 베끼지 않는다.</para>
+///   <para>Warning: URL protocols are here too (<see cref="TUrlProtocol"/>): writing the <c>URL Protocol</c>
+///   value and the open command to <c>HKCU\Software\Classes\&lt;scheme&gt;</c> is the same place and the same rules as
+///   extension association (HKCU only, only when the user turns it on, delete only ours). Do not copy it per app.</para>
 /// </remarks>
 unit System.FileAssoc;
 
@@ -39,194 +40,198 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>연결할 파일 형식 하나 — 앱마다 다른 <b>넷</b>이 전부 여기 있다.</summary>
+  /// <summary>One file type to associate: all four things that differ per app are here.</summary>
   TFileAssocSpec = record
-    /// <summary>확장자. <b>점을 포함</b>한다(예: <c>'.md'</c>).</summary>
+    /// <summary>Extension, including the dot (e.g. <c>'.md'</c>).</summary>
     Extension: string;
-    /// <summary>ProgID. <b>회사·제품·버전</b>을 담아 남의 것과 겹치지 않게 한다(MS 권고).
-    ///   예: <c>'LumiMD.Document.1'</c>.</summary>
+    /// <summary>ProgID. Contains company, product and version so it does not clash with others (MS recommendation).
+    ///   E.g. <c>'LumiMD.Document.1'</c>.</summary>
     ProgId: string;
-    /// <summary>탐색기의 「형식」 칸에 보일 이름(예: <c>'마크다운 문서'</c>).</summary>
+    /// <summary>Name shown in the "Type" column of Explorer (e.g. <c>'마크다운 문서'</c>).</summary>
     TypeName: string;
-    /// <summary>실행 파일 안의 아이콘 번호. 보통 0(첫 아이콘).</summary>
+    /// <summary>Icon index inside the executable. Usually 0 (the first icon).</summary>
     IconIndex: Integer;
 
-    /// <summary>명세 하나를 만든다.</summary>
-    /// <param name="AExtension">점을 포함한 확장자. 점이 없으면 붙여 준다.</param>
+    /// <summary>Creates one specification.</summary>
+    /// <param name="AExtension">Extension including the dot. A dot is added if missing.</param>
     /// <param name="AProgId">ProgID.</param>
-    /// <param name="ATypeName">표시 이름.</param>
-    /// <param name="AIconIndex">아이콘 번호(기본 0).</param>
+    /// <param name="ATypeName">Display name.</param>
+    /// <param name="AIconIndex">Icon index (default 0).</param>
     class function Make(const AExtension, AProgId, ATypeName: string;
       AIconIndex: Integer = 0): TFileAssocSpec; static;
   end;
 
-  /// <summary>그 확장자가 지금 이 실행 파일로 열리나.</summary>
+  /// <summary>Whether that extension now opens with this executable.</summary>
   TFileAssocState = (
-    /// <summary>이 실행 파일은 등록돼 있지 않고, 이 실행 파일로 열리지도 않는다.</summary>
+    /// <summary>This executable is not registered, and it does not open with this executable either.</summary>
     fasNone,
-    /// <summary>등록은 돼 있는데 이 실행 파일로 열리지 않는다. 다른 앱(사용자가 「연결 프로그램」에서 고른 앱 등)으로 열리거나,
-    ///   다룰 앱이 여럿이라 Windows 가 고르라고 묻는다 — 예전에 「연결 프로그램」이 남긴 <c>xxx_auto_file</c> 이 있을 때다.</summary>
+    /// <summary>Registered but does not open with this executable. It opens with another app (such as one the user chose
+    ///   in "Open with"), or Windows asks because several apps can handle it: this happens when an <c>xxx_auto_file</c>
+    ///   left behind by "Open with" exists.</summary>
     fasOverridden,
-    /// <summary>이 실행 파일로 열린다.</summary>
+    /// <summary>Opens with this executable.</summary>
     fasThisExe
   );
 
-  /// <summary>확장자 연결을 등록·해제한다. 상태를 갖지 않는다.</summary>
+  /// <summary>Registers and removes extension associations. Holds no state.</summary>
   TFileAssoc = record
   strict private
-    /// <summary>지금 실행 중인 파일의 전체 경로.</summary>
+    /// <summary>Full path of the running file.</summary>
     class function ExePath: string; static;
-    /// <summary>Windows 가 이 확장자에 쓰는 것(<c>AssocQueryString</c>). 없으면 빈 값.</summary>
+    /// <summary>What Windows uses for this extension (<c>AssocQueryString</c>). Empty if none.</summary>
     class function Query(const AExtension: string; AWhat: Integer): string; static;
-    /// <summary><c>Software\Classes</c> 에 이 실행 파일을 여는 우리 등록이 있나.</summary>
-    /// <param name="ASpec">볼 명세.</param>
-    /// <param name="AUserOnly">현재 사용자 것만 본다. 아니면 모든 사용자 것(설치 파일이 쓴다)도 본다.</param>
+    /// <summary>Whether <c>Software\Classes</c> has our registration opening this executable.</summary>
+    /// <param name="ASpec">Specification to look at.</param>
+    /// <param name="AUserOnly">Look only at the current user's. Otherwise also at all users' (written by installers).</param>
     class function HasOurs(const ASpec: TFileAssocSpec; AUserOnly: Boolean): Boolean; static;
   public
-    /// <summary>Windows 가 이 확장자를 여는 실행 파일. 사용자의 선택까지 반영한 결과다. 없으면 빈 값.</summary>
-    /// <param name="AExtension">점을 포함한 확장자.</param>
+    /// <summary>Executable Windows opens this extension with, reflecting the user's choice too. Empty if none.</summary>
+    /// <param name="AExtension">Extension including the dot.</param>
     class function CurrentExe(const AExtension: string): string; static;
-    /// <summary>Windows 가 이 확장자에 쓰는 ProgID. 없으면 빈 값.</summary>
-    /// <param name="AExtension">점을 포함한 확장자.</param>
+    /// <summary>ProgID Windows uses for this extension. Empty if none.</summary>
+    /// <param name="AExtension">Extension including the dot.</param>
     class function CurrentProgId(const AExtension: string): string; static;
-    /// <summary>본 것들로 상태를 정한다.</summary>
-    /// <param name="ARegistered">우리 등록이 있나.</param>
-    /// <param name="ACurrentExe">Windows 가 이 확장자를 여는 실행 파일.</param>
-    /// <param name="AThisExe">이 실행 파일.</param>
+    /// <summary>Decides the state from what was seen.</summary>
+    /// <param name="ARegistered">Whether our registration exists.</param>
+    /// <param name="ACurrentExe">Executable Windows opens this extension with.</param>
+    /// <param name="AThisExe">This executable.</param>
     class function StateOf(ARegistered: Boolean; const ACurrentExe, AThisExe: string): TFileAssocState; static;
-    /// <summary>지금 상태 — Windows 가 정말 쓰는 앱을 본다.</summary>
-    /// <param name="ASpec">볼 명세.</param>
+    /// <summary>Current state: looks at the app Windows really uses.</summary>
+    /// <param name="ASpec">Specification to look at.</param>
     class function State(const ASpec: TFileAssocSpec): TFileAssocState; static;
 
-    /// <summary>이 확장자가 <b>정말 이 실행 파일로</b> 열리는가(<see cref="State"/> 가 <c>fasThisExe</c>).</summary>
-    /// <param name="ASpec">확인할 명세.</param>
-    /// <returns>이 실행 파일로 열리면 <c>True</c>. 등록만 있고 열리지 않으면 <c>False</c>.</returns>
+    /// <summary>Whether this extension really opens with this executable (<see cref="State"/> is <c>fasThisExe</c>).</summary>
+    /// <param name="ASpec">Specification to check.</param>
+    /// <returns><c>True</c> if it opens with this executable. <c>False</c> if only registered and not opening.</returns>
     /// <remarks>
-    ///   주의: <b>ProgID 가 우리 것인지만 보지 않는다</b> — 실행 파일 경로까지 견준다.
-    ///   앱을 다른 폴더로 옮기거나 새로 설치하면 ProgID 는 그대로인데 명령줄이 <b>없는
-    ///   경로</b>를 가리켜, 더블클릭이 조용히 실패한다. 그때는 「연결 안 됨」으로 봐야
-    ///   다시 등록할 기회가 생긴다.
+    ///   Warning: it does not only check that the ProgID is ours: it compares the executable path too.
+    ///   If the app is moved to another folder or reinstalled, the ProgID stays while the command line points to a
+    ///   nonexistent path, and double-click silently fails. It must then count as "not associated" so there is
+    ///   a chance to register again.
     /// </remarks>
     class function IsRegistered(const ASpec: TFileAssocSpec): Boolean; static;
 
-    /// <summary>확장자를 이 실행 파일에 연결한다(현재 사용자).</summary>
-    /// <param name="ASpec">등록할 명세.</param>
-    /// <remarks>「연결 프로그램」 목록에도 나오게 <c>OpenWithProgids</c> 에 ProgID 를 더한다. 사용자가 다른 앱을 골라
-    ///   두었으면 등록한 뒤에도 <see cref="State"/> 는 <c>fasOverridden</c> 이다.</remarks>
-    /// <exception cref="Exception">레지스트리에 쓸 수 없으면 발생.</exception>
+    /// <summary>Associates the extension with this executable (current user).</summary>
+    /// <param name="ASpec">Specification to register.</param>
+    /// <remarks>Adds the ProgID to <c>OpenWithProgids</c> so it also appears in the "Open with" list. If the user chose
+    ///   another app, <see cref="State"/> is <c>fasOverridden</c> even after registering.</remarks>
+    /// <exception cref="Exception">Raised if the registry cannot be written.</exception>
     class procedure Register(const ASpec: TFileAssocSpec); static;
 
-    /// <summary>연결을 해제한다 — <b>우리 것만</b> 지운다. 다른 앱이 이기고 있어도 우리 등록은 지운다. 등록할 때 덮은 앱이
-    ///   아직 있으면 그 앱으로 되돌린다.</summary>
-    /// <param name="ASpec">해제할 명세.</param>
+    /// <summary>Removes the association: deletes only ours. Our registration is deleted even if another app is
+    ///   winning. If the app overwritten at registration still exists, it is restored to that app.</summary>
+    /// <param name="ASpec">Specification to remove.</param>
     class procedure Unregister(const ASpec: TFileAssocSpec); static;
 
-    /// <summary>원하는 상태로 맞춘다 — 이미 그 상태면 <b>아무것도 하지 않는다</b>.</summary>
-    /// <param name="ASpec">대상 명세.</param>
-    /// <param name="AWanted">연결하고 싶으면 <c>True</c>.</param>
-    /// <returns>우리 등록이 <paramref name="AWanted"/> 대로면 <c>True</c>. 바꾸다
-    ///   실패했으면 <c>False</c>(예외는 밖으로 내보내지 않는다). 등록해도 다른 앱이 이길 수 있으니
-    ///   실제로 열리는지는 <see cref="State"/> 로 본다.</returns>
+    /// <summary>Brings it to the wanted state: does nothing if already in that state.</summary>
+    /// <param name="ASpec">Target specification.</param>
+    /// <param name="AWanted"><c>True</c> to associate.</param>
+    /// <returns><c>True</c> if our registration matches <paramref name="AWanted"/>. <c>False</c> if changing it failed
+    ///   (exceptions are not let out). Another app may win even after registering, so check with <see cref="State"/>
+    ///   whether it really opens.</returns>
     /// <remarks>
-    ///   주의: <b>설정 창이 쓰는 입구</b>다. 창이 닫히는 흐름 안에서 불리므로 예외를 올리면
-    ///   <b>다른 설정까지 반영되지 않은 것처럼</b> 보인다 — 여기서 잡아 로그에 남기고
-    ///   실패를 <c>False</c> 로만 알린다.
-    ///   <para>주의: <b>바뀌지 않았으면 레지스트리를 건드리지 않는다</b> — 설정 창을 열고 확인만
-    ///   눌러도 셸 통지가 나가면 탐색기가 괜히 갱신된다.</para>
+    ///   Warning: this is the entry point used by settings windows. It is called while the window is closing, so
+    ///   raising would make it look as if other settings were not applied either. It catches and logs here and
+    ///   reports failure only as <c>False</c>.
+    ///   <para>Warning: the registry is not touched if nothing changed: if a shell notification went out just
+    ///   from opening the settings window and pressing OK, Explorer would refresh for nothing.</para>
     /// </remarks>
     class function Apply(const ASpec: TFileAssocSpec; AWanted: Boolean): Boolean; static;
   end;
 
-  /// <summary>등록할 URL 프로토콜 하나 — <c>스킴://…</c> 링크를 이 앱으로.</summary>
+  /// <summary>One URL protocol to register: <c>scheme://…</c> links go to this app.</summary>
   TUrlProtocolSpec = record
-    /// <summary>레지스트리 기본값(예: <c>'URL:LumiMD'</c>). 「URL:」로 시작하는 것이 관례다.</summary>
+    /// <summary>Registry default value (e.g. <c>'URL:LumiMD'</c>). It is customary to start with "URL:".</summary>
     DisplayName: string;
-    /// <summary>실행 파일 안의 아이콘 번호. 보통 0(첫 아이콘).</summary>
+    /// <summary>Icon index inside the executable. Usually 0 (the first icon).</summary>
     IconIndex: Integer;
-    /// <summary>스킴 — 소문자, <c>:</c> 없이(예: <c>'lumimd'</c>).</summary>
+    /// <summary>Scheme, lowercase, without <c>:</c> (e.g. <c>'lumimd'</c>).</summary>
     Scheme: string;
-    /// <summary><c>"%1"</c> 앞에 붙일 전용 스위치(예: <c>'--uri'</c>). 주의: 앱이 바로 다음 인자 하나만 URI 로 받게 한다.</summary>
+    /// <summary>Dedicated switch before <c>"%1"</c> (e.g. <c>'--uri'</c>). Warning: the app should take only the next argument as the URI.</summary>
     Switch: string;
 
-    /// <summary>명세 하나를 만든다.</summary>
-    /// <param name="AScheme">스킴(소문자로 바꾼다).</param>
-    /// <param name="ADisplayName">레지스트리 기본값.</param>
-    /// <param name="ASwitch">전용 스위치.</param>
-    /// <param name="AIconIndex">아이콘 번호(기본 0).</param>
+    /// <summary>Creates one specification.</summary>
+    /// <param name="AScheme">Scheme (converted to lowercase).</param>
+    /// <param name="ADisplayName">Registry default value.</param>
+    /// <param name="ASwitch">Dedicated switch.</param>
+    /// <param name="AIconIndex">Icon index (default 0).</param>
     class function Make(const AScheme, ADisplayName, ASwitch: string; AIconIndex: Integer = 0): TUrlProtocolSpec; static;
   end;
 
-  /// <summary>받은 링크 하나 — <c>스킴://경로?이름=값#조각</c> 을 푼 것.</summary>
-  /// <remarks>주의: <b>밖에서 온 값이다</b> — 아무 웹 페이지나 이 앱의 링크를 열 수 있다. 값은 입력으로만 다루고,
-  ///   묻지 않고 지우거나 보내는 일에 쓰지 않는다.</remarks>
+  /// <summary>One received link: <c>scheme://path?name=value#fragment</c> parsed.</summary>
+  /// <remarks>Warning: these are values from outside: any web page can open a link of this app. Treat values only
+  ///   as input, and do not use them to delete or send things without asking.</remarks>
   TUrlLink = record
-    /// <summary>스킴(소문자).</summary>
+    /// <summary>Scheme (lowercase).</summary>
     Scheme: string;
-    /// <summary>경로의 조각들, 퍼센트 부호화를 푼 것. <c>app://open/환자/12</c> 는 <c>open</c>, <c>환자</c>, <c>12</c>.
-    ///   호스트 자리도 첫 조각이다. 빈 조각은 없다(브라우저가 끝에 <c>/</c> 를 붙이기도 한다).</summary>
+    /// <summary>Path segments, percent-decoded. <c>'app://open/환자/12'</c> gives <c>open</c>, <c>'환자'</c>, <c>12</c>.
+    ///   The host position is also the first segment. There are no empty segments (browsers sometimes append a
+    ///   trailing <c>/</c>).</summary>
     Segments: TArray<string>;
-    /// <summary><c>#</c> 뒤.</summary>
+    /// <summary>After <c>#</c>.</summary>
     Fragment: string;
-    /// <summary><c>?</c> 뒤의 이름과 값, 온 순서대로.</summary>
+    /// <summary>Names and values after <c>?</c>, in the order received.</summary>
     Params: TArray<TPair<string, string>>;
 
-    /// <summary>조각들을 <c>/</c> 로 이은 것.</summary>
+    /// <summary>The segments joined with <c>/</c>.</summary>
     function Path: string;
-    /// <summary>이름의 첫 값(대소문자 무시). 없으면 <paramref name="ADefault"/>.</summary>
-    /// <param name="AName">이름.</param>
-    /// <param name="ADefault">없을 때의 값.</param>
+    /// <summary>First value of the name (case-insensitive). <paramref name="ADefault"/> if none.</summary>
+    /// <param name="AName">Name.</param>
+    /// <param name="ADefault">Value when absent.</param>
     function Value(const AName: string; const ADefault: string = ''): string;
-    /// <summary>링크를 푼다. <c>스킴://…</c> 과 <c>스킴:…</c> 둘 다 받는다.</summary>
-    /// <param name="AUri">받은 그대로의 링크.</param>
-    /// <param name="ALink">푼 것.</param>
-    /// <returns>스킴이 없거나 퍼센트 부호화가 깨졌으면 False.</returns>
+    /// <summary>Parses a link. Accepts both <c>scheme://…</c> and <c>scheme:…</c>.</summary>
+    /// <param name="AUri">The link as received.</param>
+    /// <param name="ALink">The parsed result.</param>
+    /// <returns>False if there is no scheme or the percent encoding is broken.</returns>
     class function TryParse(const AUri: string; out ALink: TUrlLink): Boolean; static;
   end;
 
-  /// <summary>그 스킴이 지금 누구에게 등록돼 있나.</summary>
+  /// <summary>To whom the scheme is currently registered.</summary>
   TUrlProtocolState = (
-    /// <summary>아무에게도.</summary>
+    /// <summary>To no one.</summary>
     upsNone,
-    /// <summary>지금 이 실행 파일에.</summary>
+    /// <summary>To this executable.</summary>
     upsThisExe,
-    /// <summary>다른 실행 파일(다른 위치의 같은 앱 포함)에.</summary>
+    /// <summary>To another executable (including the same app in another location).</summary>
     upsOtherExe
   );
 
-  /// <summary>URL 프로토콜을 등록·해제한다(현재 사용자). 상태를 갖지 않는다.</summary>
+  /// <summary>Registers and removes URL protocols (current user). Holds no state.</summary>
   TUrlProtocol = record
   public
-    /// <summary>명령줄의 첫 토큰(실행 파일) — 따옴표로 싸였으면 벗긴다. 비면 빈 값.</summary>
-    /// <param name="ACommand">레지스트리의 열기 명령 원문.</param>
+    /// <summary>First token (executable) of a command line, with quotes removed. Empty if empty.</summary>
+    /// <param name="ACommand">The raw open command in the registry.</param>
     class function  CommandExe(const ACommand: string): string; static;
-    /// <summary>등록된 열기 명령의 실행 파일. 등록이 없으면 빈 값.</summary>
-    /// <param name="ASpec">볼 명세.</param>
+    /// <summary>Executable of the registered open command. Empty if not registered.</summary>
+    /// <param name="ASpec">Specification to look at.</param>
     class function  RegisteredExe(const ASpec: TUrlProtocolSpec): string; static;
-    /// <summary>지금 상태.</summary>
-    /// <param name="ASpec">볼 명세.</param>
-    /// <remarks>주의: <b>실행 파일까지 견준다</b> — 포터블 사본이 여럿이거나 폴더를 옮기면 스킴은 있는데 명령이 다른
-    ///   (또는 없는) 경로를 가리킨다. 그때 「등록됨」으로 보면 다시 등록할 기회가 사라진다.</remarks>
+    /// <summary>Current state.</summary>
+    /// <param name="ASpec">Specification to look at.</param>
+    /// <remarks>Warning: it compares the executable too: with several portable copies or a moved folder, the
+    ///   scheme exists but the command points to a different (or missing) path. Treating that as "registered" removes
+    ///   the chance to register again.</remarks>
     class function  State(const ASpec: TUrlProtocolSpec): TUrlProtocolState; static;
-    /// <summary>이 실행 파일로 등록한다 — 다른 것이 등록돼 있으면 덮는다(사용자가 켠 것이다).</summary>
-    /// <param name="ASpec">등록할 명세.</param>
-    /// <exception cref="Exception">레지스트리에 쓸 수 없으면 발생.</exception>
+    /// <summary>Registers to this executable, overwriting another registration (the user turned it on).</summary>
+    /// <param name="ASpec">Specification to register.</param>
+    /// <exception cref="Exception">Raised if the registry cannot be written.</exception>
     class procedure Register(const ASpec: TUrlProtocolSpec); static;
-    /// <summary>해제한다 — <b>이 실행 파일일 때만</b> 지운다.</summary>
-    /// <param name="ASpec">해제할 명세.</param>
+    /// <summary>Removes: deletes only when it is this executable.</summary>
+    /// <param name="ASpec">Specification to remove.</param>
     class procedure Unregister(const ASpec: TUrlProtocolSpec); static;
-    /// <summary>원하는 상태로 맞춘다 — 이미 그 상태면 아무것도 하지 않는다. 예외를 내보내지 않는다.</summary>
-    /// <param name="ASpec">대상 명세.</param>
-    /// <param name="AWanted">등록하고 싶으면 <c>True</c>.</param>
-    /// <returns>지금 상태가 원하는 것과 같으면 True. 바꾸다 실패했으면 False(로그만).</returns>
+    /// <summary>Brings it to the wanted state: does nothing if already there. Lets no exception out.</summary>
+    /// <param name="ASpec">Target specification.</param>
+    /// <param name="AWanted"><c>True</c> to register.</param>
+    /// <returns>True if the current state matches what is wanted. False if changing failed (logged only).</returns>
     class function  Apply(const ASpec: TUrlProtocolSpec; AWanted: Boolean): Boolean; static;
-    /// <summary>인자들에서 이 앱이 받은 링크를 찾는다 — 전용 스위치 <b>바로 다음</b> 인자 하나만 본다(스위치가 비었으면
-    ///   그 스킴으로 시작하는 첫 인자).</summary>
-    /// <param name="ASpec">등록한 명세.</param>
-    /// <param name="AArgs">명령줄 인자들. 이미 떠 있는 앱이면 <c>Application.OnSecondInstance</c> 가 준 것.</param>
-    /// <param name="ALink">찾은 링크.</param>
-    /// <returns>이 스킴의 링크가 있으면 True.</returns>
+    /// <summary>Finds the link this app received in the arguments: looks only at the one argument right after the
+    ///   dedicated switch (if the switch is empty, the first argument starting with the scheme).</summary>
+    /// <param name="ASpec">Registered specification.</param>
+    /// <param name="AArgs">Command line arguments. For an already running app, those given by
+    ///   <c>Application.OnSecondInstance</c>.</param>
+    /// <param name="ALink">Link found.</param>
+    /// <returns>True if there is a link of this scheme.</returns>
     class function  FindLink(const ASpec: TUrlProtocolSpec; const AArgs: TArray<string>; out ALink: TUrlLink): Boolean; overload; static;
-    /// <summary>이 실행의 명령줄에서 찾는다.</summary>
+    /// <summary>Finds it in the command line of this run.</summary>
     class function  FindLink(const ASpec: TUrlProtocolSpec; out ALink: TUrlLink): Boolean; overload; static;
   end;
 

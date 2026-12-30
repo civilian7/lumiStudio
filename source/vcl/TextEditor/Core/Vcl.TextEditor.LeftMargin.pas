@@ -52,8 +52,9 @@ type
     property Marks: TTextEditorLeftMarginMarks read FMarks write SetMarks;
     property MarksPanel: TTextEditorLeftMarginMarksPanel read FMarksPanel write FMarksPanel;
     property Visible: Boolean read FVisible write SetVisible default True;
-    /// <summary>여백 폭(픽셀).</summary>
-    /// <remarks>주의: <see cref="Autosize"/> 가 켜져 있으면 줄 수와 글꼴로 다시 재므로 .dfm 에 쓰지 않는다.</remarks>
+    /// <summary>Margin width (pixels).</summary>
+    /// <remarks>Warning: when <see cref="Autosize"/> is on it is measured again from the line count and font, so it
+    ///   is not written to the .dfm.</remarks>
     property Width: Integer read FWidth write SetWidth stored IsWidthStored default 50;
   end;
 

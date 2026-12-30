@@ -1,8 +1,8 @@
 ﻿unit Vcl.TextEditor.SQL.PostgreSQL;
 
-/// <summary>PostgreSQL 방언 등록 — uses 에 포함하면 initialization 에서 자동 등록.</summary>
-/// <remarks>호스트가 `uses Vcl.TextEditor.SQL.PostgreSQL;` 하면 TSQLEditor 가
-///  Dialect:=sdPostgreSQL 일 때 이 방언의 키워드/함수를 자동완성에 사용.</remarks>
+/// <summary>Registers the PostgreSQL dialect: registered automatically in initialization when in uses.</summary>
+/// <remarks>When the host writes `uses Vcl.TextEditor.SQL.PostgreSQL;`, TSQLEditor uses this dialect's keywords and
+///  functions for auto completion when Dialect:=sdPostgreSQL.</remarks>
 
 interface
 

@@ -33,7 +33,8 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>처리기가 던지면 그 상태와 글로 답하는 예외. 다른 예외는 글 없는 500 이 된다.</summary>
+  /// <summary>An exception that, when thrown by a handler, answers with that status and text. Other exceptions become a
+/// 500 with no text.</summary>
   EHttpStatus = class(ENetError)
   strict private
     FStatusCode: Integer;
@@ -42,80 +43,86 @@ type
     property StatusCode: Integer read FStatusCode;
   end;
 
-  /// <summary>서버의 한도와 시한. 시작하기 전에 정한다. 0 은 꺼짐이다.</summary>
+  /// <summary>Limits and time limits of the server. Set before starting. 0 means off.</summary>
   THttpServerOptions = record
-    /// <summary>요청 줄부터 빈 줄까지. 넘으면 431.</summary>
+    /// <summary>From the request line to the blank line. Beyond it 431.</summary>
     MaxHeadBytes: Integer;
     MaxHeaderLines: Integer;
-    /// <summary>요청 본문. 넘으면 413. 라우트나 머리 판정이 요청마다 바꿀 수 있다.</summary>
+    /// <summary>Request body. Beyond it 413. A route or the head check can change it per request.</summary>
     MaxBodyBytes: Int64;
-    /// <summary>한 연결에서 아직 답하지 않은 요청의 수. 넘으면 다음 요청을 처리기에 넘기지 않는다.</summary>
+    /// <summary>Number of requests not yet answered on one connection. Beyond it the next request is not handed to the
+/// handler.</summary>
     MaxPipelined: Integer;
     MaxConnections: Integer;
-    /// <summary>머리의 첫 바이트부터 끝까지.</summary>
+    /// <summary>From the first byte of the head to its end.</summary>
     HeadMs: Integer;
-    /// <summary>본문이 이만큼 조용하면 끊는다.</summary>
+    /// <summary>Disconnects if the body is quiet this long.</summary>
     BodyMs: Integer;
-    /// <summary>본문 하나를 다 받는 시간의 합. 본문을 읽기 시작한 때부터(판정이나 100 Continue 를 기다리게 한 시간은 빼고) 센다.
-    ///   넘으면 BodyMs 처럼 끊는다. 머리 판정이 요청마다 바꿀 수 있다. 0(기본)은 없음.</summary>
+    /// <summary>Total time to receive one whole body. Counted from when reading the body starts (excluding the time the
+    ///   check or the 100 Continue made it wait). Beyond it, disconnects as with BodyMs. The head check can change it per
+    ///   request. 0 (default) is none.</summary>
     BodyTotalMs: Integer;
-    /// <summary>다음 요청을 기다리는 시간.</summary>
+    /// <summary>Time to wait for the next request.</summary>
     IdleMs: Integer;
-    /// <summary>답 한 조각(64 KiB)이 나가는 데 드는 시간.</summary>
+    /// <summary>Time for one piece (64 KiB) of an answer to go out.</summary>
     SendMs: Integer;
-    /// <summary>답하고 닫은 뒤 상대가 닫기를 기다리는 시간. 거절한 요청의 나머지 본문을 버리는 동안에는, 아무것도 오지 않아도
-    ///   참는 시간이다.</summary>
+    /// <summary>Time to wait for the peer to close after answering and closing. While discarding the rest of the body of a
+    /// rejected request, it is also the time tolerated with nothing arriving.</summary>
     LingerMs: Integer;
-    /// <summary>거절한 요청의 나머지 본문을 버리는 시간의 합. 양은 묶지 않는다. 0 은 안 된다.</summary>
+    /// <summary>Total time spent discarding the rest of the body of a rejected request. The amount is not capped. 0 is not
+/// allowed.</summary>
     DiscardMs: Integer;
-    /// <summary>업그레이드한 연결에서 맡긴 채 나가지 않은 바이트. 넘으면 srFull. HTTP 응답은 스스로 조각을 나눈다.</summary>
+    /// <summary>Bytes handed over but not yet sent on an upgraded connection. Beyond it srFull. HTTP responses split
+/// themselves into pieces.</summary>
     MaxPendingSend: Integer;
-    /// <summary>아래 프로토콜(TLS)이 준비될 때까지.</summary>
+    /// <summary>Until the protocol below (TLS) is ready.</summary>
     HandshakeMs: Integer;
     Compress: Boolean;
     CompressMinBytes: Integer;
     CompressMaxBytes: Int64;
-    /// <summary>스트림과 파일은 이 크기까지만 메모리에 읽어 압축한다.</summary>
+    /// <summary>Streams and files are read into memory and compressed only up to this size.</summary>
     CompressMaxStreamBytes: Int64;
-    /// <summary>Server 헤더의 값. 비면 내지 않는다.</summary>
+    /// <summary>Value of the Server header. Not sent if empty.</summary>
     ServerName: string;
-    /// <summary>처리기의 예외 글을 500 의 본문에 싣는다. 개발할 때만.</summary>
+    /// <summary>Puts the handler's exception text in the body of the 500. Only during development.</summary>
     ExposeErrors: Boolean;
-    /// <summary>큰 파트와, 파일로 받기로 한 본문을 두는 폴더. 없으면 만든다. 비면 시스템의 임시 폴더 아래.</summary>
+    /// <summary>Folder for large parts and bodies chosen to be received as files. Created if missing. If empty, under the
+/// system temp folder.</summary>
     UploadFolder: string;
-    /// <summary>파트가 이보다 크면 파일로 받는다.</summary>
+    /// <summary>A part larger than this is received as a file.</summary>
     UploadMemoryBytes: Integer;
-    /// <summary>참이면 요청이 끝나도 파트의 임시 파일을 지우지 않는다. 파일로 받은 본문(Request.BodyFile)은 이것과 상관없이
-    ///   지워진다. 그것은 KeepBodyFile 로 옮긴다.</summary>
+    /// <summary>If True, the temp files of parts are not deleted when the request ends. A body received as a file
+    ///   (Request.BodyFile) is deleted regardless. Move that one with KeepBodyFile.</summary>
     KeepUploads: Boolean;
     class function Default: THttpServerOptions; static;
   end;
   PHttpServerOptions = ^THttpServerOptions;
 
-  /// <summary>본문의 종류. hbForm: URL 인코딩 폼. hbParts: multipart 폼.</summary>
+  /// <summary>Kind of body. hbForm: URL-encoded form. hbParts: multipart form.</summary>
   THttpBodyKind = (hbNone, hbBytes, hbForm, hbParts);
 
-  /// <summary>multipart 폼의 파트 하나. 큰 것은 파일에 있고, 그 파일은 요청이 끝나면 지워진다.</summary>
+  /// <summary>One part of a multipart form. Large ones are in a file, and that file is deleted when the request ends.</summary>
   THttpPart = record
     Name: string;
-    /// <summary>보낸 쪽이 적은 파일 이름(경로 없이). 디스크 경로로 쓰지 않는다.</summary>
+    /// <summary>File name the sender wrote (without path). Do not use it as a disk path.</summary>
     FileName: string;
     ContentType: string;
     IsFile: Boolean;
     Size: Int64;
     Headers: THttpHeaders;
-    /// <summary>메모리에 있는 내용. TempFile 이 있으면 비어 있다.</summary>
+    /// <summary>Content in memory. Empty if there is a TempFile.</summary>
     Data: TBytes;
-    /// <summary>내용이 있는 임시 파일.</summary>
+    /// <summary>The temp file holding the content.</summary>
     TempFile: string;
-    /// <summary>내용 전체. 파일에 있으면 읽는다.</summary>
+    /// <summary>The whole content. Read if it is in a file.</summary>
     function Bytes: TBytes;
     function Text: string;
-    /// <summary>파일로 남긴다. 있던 파일은 덮어쓴다.</summary>
+    /// <summary>Keeps it as a file. An existing file is overwritten.</summary>
     procedure SaveTo(const AFileName: string);
   end;
 
-  /// <summary>요청. 값이라 처리기 밖으로 꺼내 가도 된다(임시 파일만은 요청이 끝나면 없어진다).</summary>
+  /// <summary>The request. It is a value, so it may be taken out of the handler (only the temp files disappear when the
+/// request ends).</summary>
   THttpRequest = record
   private
     { empty, or one: every request of a connection holds the same }
@@ -123,62 +130,63 @@ type
     { of BodyFile }
     FFileSize: Int64;
   public
-    /// <summary>대문자.</summary>
+    /// <summary>Upper case.</summary>
     Method: string;
-    /// <summary>받은 그대로의 요청 대상. 절대 주소로 왔으면 경로부터.</summary>
+    /// <summary>The request target as received. If it came as an absolute address, from the path.</summary>
     Target: string;
-    /// <summary>풀고 정규화한 경로. 라우터, 미들웨어, 정적 폴더가 모두 이것을 본다.</summary>
+    /// <summary>The decoded and normalized path. The router, middleware and static folders all look at this.</summary>
     Path: string;
-    /// <summary>물음표 뒤, 풀지 않은 글.</summary>
+    /// <summary>The undecoded text after the question mark.</summary>
     QueryText: string;
-    /// <summary>HTTP/1.x 의 x.</summary>
+    /// <summary>The x of HTTP/1.x.</summary>
     MinorVersion: Integer;
     Headers: THttpHeaders;
-    /// <summary>상대가 연결을 계속 쓰겠다고 했는가.</summary>
+    /// <summary>Whether the peer said it will keep using the connection.</summary>
     KeepAlive: Boolean;
-    /// <summary>다른 프로토콜로 바꾸기를 청하는가.</summary>
+    /// <summary>Whether it asks to switch to another protocol.</summary>
     WantsUpgrade: Boolean;
     Chunked: Boolean;
-    /// <summary>모르면(없거나 chunked) -1.</summary>
+    /// <summary>-1 if unknown (absent or chunked).</summary>
     ContentLength: Int64;
     BodyKind: THttpBodyKind;
-    /// <summary>받은 바이트 그대로. multipart 이거나 파일로 받았으면 비어 있다.</summary>
+    /// <summary>The bytes as received. Empty if multipart or received as a file.</summary>
     Body: TBytes;
-    /// <summary>본문이 있는 파일. 머리 판정이 BodyToFile 을 불렀을 때만 있고, 아니면 빈 글이다. 받은 그대로라 Content-Encoding 도
-    ///   풀지 않았다. 크기는 BodySize. 요청이 끝나면 지워지므로 남기려면 Context.KeepBodyFile 로 옮긴다.</summary>
+    /// <summary>File holding the body. Present only when the head check called BodyToFile, otherwise empty text. It is as
+    /// received, so Content-Encoding is not decoded either. The size is BodySize. It is deleted when the request ends, so
+    /// to keep it move it with Context.KeepBodyFile.</summary>
     BodyFile: string;
     Parts: TArray<THttpPart>;
     Peer: TNetAddress;
-    /// <summary>연결의 번호. 프로세스에서 겹치지 않는다.</summary>
+    /// <summary>Number of the connection. Unique within the process.</summary>
     ConnectionId: Int64;
-    /// <summary>TLS 로 왔는가. 쿠키의 Secure 를 정할 때도 쓴다.</summary>
+    /// <summary>Whether it came over TLS. Also used to decide a cookie's Secure.</summary>
     Secure: Boolean;
-    /// <summary>서버가 듣는 포트.</summary>
+    /// <summary>The port the server listens on.</summary>
     ServerPort: Word;
-    /// <summary>TLS 가 맺은 것: 판, 암호, ALPN, 접속한 이름, 클라이언트 인증서. 평문이면 모두 비어 있다.</summary>
+    /// <summary>What TLS established: version, cipher, ALPN, name connected to, client certificate. All empty if plain.</summary>
     function Security: TNetSecurity;
-    /// <summary>HTTP/1.0 이나 HTTP/1.1.</summary>
+    /// <summary>HTTP/1.0 or HTTP/1.1.</summary>
     function Version: string;
     function Header(const AName: string): string;
-    /// <summary>매개변수를 뗀 미디어 타입.</summary>
+    /// <summary>Media type without parameters.</summary>
     function ContentType: string;
     function Query: TNameValues;
     function Cookies: TNameValues;
-    /// <summary>폼의 값들: URL 인코딩 폼이거나, multipart 의 파일이 아닌 파트.</summary>
+    /// <summary>Form values: of a URL-encoded form, or the non-file parts of multipart.</summary>
     function Form: TNameValues;
-    /// <summary>본문을 UTF-8 글로. 폼이어도 받은 그대로다. multipart 면 빈 글. 파일로 받았으면 예외다: 다 읽어
-    ///   들이지 않으려고 파일로 받은 것이다.</summary>
+    /// <summary>The body as UTF-8 text. As received even for a form. Empty text if multipart. Raises if received as a file:
+    ///   it was received as a file precisely so it would not all be read in.</summary>
     function BodyText: string;
-    /// <summary>본문의 크기. 파일로 받은 본문도 센다. multipart 면 파트의 합.</summary>
+    /// <summary>Size of the body. Counts bodies received as files too. For multipart the sum of the parts.</summary>
     function BodySize: Int64;
     function FindPart(const AName: string; out APart: THttpPart): Boolean;
-    /// <summary>Host 헤더의 이름(IPv6 은 대괄호째).</summary>
+    /// <summary>Name in the Host header (IPv6 with brackets).</summary>
     function HostName: string;
-    /// <summary>Host 헤더의 포트. 적지 않았으면 서버의 포트, 숫자가 아니면 0.</summary>
+    /// <summary>Port of the Host header. The server's port if not written, 0 if not a number.</summary>
     function HostPort: Word;
   end;
 
-  /// <summary>세는 객체. 만든 쪽이 하나를 쥐고 시작한다.</summary>
+  /// <summary>A reference-counted object. The creator starts out holding one.</summary>
   TCountedObject = class
   strict private
     FHolders: Integer;
@@ -190,32 +198,34 @@ type
 
   THttpContext = class;
 
-  /// <summary>본문을 받는 것. 프로토콜 줄에서 불리므로 사용자 코드를 부르지 않는다. 거짓을 돌려주면 400 이다.</summary>
+  /// <summary>Receiver of a body. Called on the protocol queue, so it does not call user code. Returning False gives 400.</summary>
   TBodyCollector = class abstract
   public
-    /// <summary>한 조각. 바이트는 이 호출 동안만 있다.</summary>
+    /// <summary>One piece. The bytes exist only during this call.</summary>
     function Take(AData: PByte; ACount: Integer): Boolean; virtual; abstract;
-    /// <summary>본문이 끝났다. 받은 것을 요청에 넣는다.</summary>
+    /// <summary>The body has ended. Puts what was received into the request.</summary>
     function Finish(AContext: THttpContext): Boolean; virtual; abstract;
-    /// <summary>거짓 뒤에 답할 상태. 보낸 쪽의 잘못이면 400.</summary>
+    /// <summary>Status to answer after False. 400 if it is the sender's fault.</summary>
     function FailStatus: Integer; virtual;
-    /// <summary>파일로 갈 다음 조각. nil 이면 아직 없다. ALast 는 Finish 뒤에: 남은 것 모두.</summary>
+    /// <summary>The next piece to go to the file. nil if none yet. ALast, after Finish: everything left.</summary>
     function TakePiece(ALast: Boolean): TBytes; virtual;
   end;
 
-  /// <summary>업그레이드한 연결을 맡는 쪽. 모두 그 연결의 통지로 불린다. 연결이 끝나면 라이브러리가 해제한다.</summary>
+  /// <summary>Takes charge of an upgraded connection. All are called from that connection's notifications. The library
+/// frees it when the connection ends.</summary>
   TLinkTaker = class abstract
   public
-    /// <summary>101 을 보냈다. 이 뒤로는 새 프로토콜의 연결이다.</summary>
+    /// <summary>101 has been sent. From here on it is a connection of the new protocol.</summary>
     procedure Taken(ALink: TNetLink); virtual;
-    /// <summary>새 프로토콜이 낸 사건.</summary>
+    /// <summary>An event raised by the new protocol.</summary>
     procedure Noticed(ALink: TNetLink; ANotice: TNetNotice); virtual;
-    /// <summary>새 프로토콜이 위로 올린 바이트.</summary>
+    /// <summary>Bytes the new protocol passed up.</summary>
     procedure Received(ALink: TNetLink; const AData: TBytes); virtual;
     procedure Writable(ALink: TNetLink); virtual;
     procedure Disconnected(ALink: TNetLink; const AError: TNetError); virtual;
-    /// <summary>서버가 멈추려 한다. 맡은 것이 다 나간 뒤 끝나게 한다. 기본은 닫기다. 다른 것과 달리 Stop 을 부른 스레드에서, Taken
-    ///   뒤에 온다. 두 번 불릴 수 있다. 시한이 지나면 서버가 끊는다.</summary>
+    /// <summary>The server is about to stop. Finish after what has been taken on has gone out. The default is to close.
+    /// Unlike the others, it comes on the thread that called Stop, after Taken. It may be called twice. When the time
+    /// limit passes the server disconnects.</summary>
     procedure Stopping(ALink: TNetLink); virtual;
   end;
 
@@ -251,27 +261,30 @@ type
     destructor Destroy; override;
   end;
 
-  /// <summary>서버가 보낸 사건의 흐름(SSE). 값처럼 복사하고 아무 스레드에서나 쓴다. 마지막 사본이 없어지면 흐름을 닫는다.</summary>
+  /// <summary>A stream of server-sent events (SSE). Copy it like a value and use it from any thread. The stream closes when
+/// the last copy is gone.</summary>
   TEventStream = record
   strict private
     FHold: IInterface;
   private
     class function Make(const AHold: IInterface): TEventStream; static;
   public
-    /// <summary>줄마다 data 줄 하나. srFull 이면 상대가 느려 버렸고, srClosed 면 끝난 흐름이다.</summary>
+    /// <summary>One data line per line. srFull means the peer was too slow and it was dropped; srClosed means the stream has
+/// ended.</summary>
     function SendData(const AData: string): TSendResult;
-    /// <summary>AEventId 는 id 줄이 된다. 줄바꿈은 이름과 id 에서 뺀다.</summary>
+    /// <summary>AEventId becomes the id line. Line breaks are removed from the name and the id.</summary>
     function SendEvent(const AEvent, AData: string; const AEventId: string = ''): TSendResult;
     function SendComment(const AText: string): TSendResult;
-    /// <summary>끝 표시를 보내고 연결을 닫는다.</summary>
+    /// <summary>Sends the end mark and closes the connection.</summary>
     procedure Close;
     function IsOpen: Boolean;
-    /// <summary>흐름이 끝나면 한 번 불린다: 닫았든, 상대가 떠났든, 서버가 멈췄든. 이미 끝났으면 이 호출 안에서 불린다.</summary>
+    /// <summary>Called once when the stream ends: whether you closed it, the peer left or the server stopped. If it has
+/// already ended, it is called inside this call.</summary>
     procedure OnClosed(const AProc: TProc);
   end;
 
-  /// <summary>응답. 보내기는 하나만 통한다: 둘째부터는 아무것도 하지 않고 거짓이다. 참은 «맡았다»이지 «갔다»가 아니다. 간
-  ///   것은 OnDone 이 알린다.</summary>
+  /// <summary>The response. Only one send works: from the second on nothing happens and it returns False. True means
+  /// "taken", not "gone". OnDone reports what went out.</summary>
   THttpReply = record
   strict private
     FContext: THttpContext;
@@ -287,49 +300,54 @@ type
     class function Make(AContext: THttpContext): THttpReply; static;
   public
     const UnknownLength = Int64(-2);
-    /// <summary>200 부터 599.</summary>
+    /// <summary>200 through 599.</summary>
     property Status: Integer read GetStatus write SetStatus;
-    /// <summary>상태 줄의 문구. 비면 표준 문구.</summary>
+    /// <summary>Reason phrase of the status line. If empty, the standard phrase.</summary>
     property Reason: string read GetReason write SetReason;
     property ContentType: string read GetContentType write SetContentType;
-    /// <summary>쓰면 같은 이름을 모두 바꾸고, 빈 글이면 지운다. 길이와 전송 부호화는 서버가 정하므로 적어도 버린다.</summary>
+    /// <summary>Writing replaces all with the same name; empty text removes them. Length and transfer coding are decided by
+/// the server, so they are discarded even if written.</summary>
     property Headers[const AName: string]: string read GetHeader write SetHeader;
-    /// <summary>같은 이름이 있어도 한 줄 더.</summary>
+    /// <summary>Adds one more line even if the same name exists.</summary>
     procedure AddHeader(const AName, AValue: string);
-    /// <summary>Vary 에 이름을 더한다.</summary>
+    /// <summary>Adds a name to Vary.</summary>
     procedure AddVary(const AName: string);
-    /// <summary>같은 이름의 쿠키를 다시 주면 바뀐다.</summary>
+    /// <summary>Giving a cookie with the same name again replaces it.</summary>
     procedure SetCookie(const ACookie: TReplyCookie); overload;
     procedure SetCookie(const AName, AValue: string); overload;
     function Text(const AText: string): Boolean;
-    /// <summary>이미 만든 JSON 글.</summary>
+    /// <summary>Already built JSON text.</summary>
     function Json(const AText: string): Boolean;
-    /// <summary>배열은 붙잡을 뿐 복사하지 않는다.</summary>
+    /// <summary>Only holds on to the array; does not copy it.</summary>
     function Bytes(const ABytes: TBytes; const AContentType: string = ''): Boolean;
-    /// <summary>스트림의 지금 자리부터 읽어 가며 보낸다. 읽기는 이 연결의 통지에서 돌므로 막혀도 된다. 길이를 주지 않으면 끝까지,
-    ///   UnknownLength 면 크기를 묻지 않고 다 읽을 때까지다. AOwned 면 결과가 무엇이든 끝나고 해제한다. 아니면 OnDone 까지
-    ///   살아 있어야 한다.</summary>
+    /// <summary>Reads from the current position of the stream and sends as it goes. Reading runs in this connection's
+    ///   notifications, so it may block. With no length it goes to the end; with UnknownLength the size is not queried
+    ///   and it reads until done. With AOwned it is freed when finished, whatever the result. Otherwise it must stay
+    ///   alive until OnDone.</summary>
     function Stream(AStream: TStream; AOwned: Boolean = True; ALength: Int64 = -1): Boolean;
-    /// <summary>상태와 글. 글이 비면 표준 문구.</summary>
+    /// <summary>Status and text. If the text is empty, the standard phrase.</summary>
     function SendStatus(AStatus: Integer; const AText: string = ''): Boolean;
     function Redirect(const AUrl: string; AStatus: Integer = 302): Boolean;
-    /// <summary>사건의 흐름을 연다. 이 연결은 그것으로 끝까지 쓴다. 이미 답했으면 끝난 흐름이다.</summary>
+    /// <summary>Opens a stream of events. This connection is used for it to the end. If already answered, it is an ended
+/// stream.</summary>
     function EventStream: TEventStream;
-    /// <summary>101 을 보내고 연결을 다른 프로토콜에 넘긴다. 둘 다 받는 순간부터 라이브러리의 것이다. 요청이 업그레이드를 청하지
-    ///   않았으면 예외다(WantsUpgrade). Upgrade 헤더는 부르는 쪽이 적는다.</summary>
+    /// <summary>Sends 101 and hands the connection to another protocol. Both belong to the library from the moment it
+    ///   receives them. Raises if the request did not ask for an upgrade (WantsUpgrade). The caller writes the Upgrade
+    ///   header.</summary>
     function Upgrade(AProtocol: TNetProtocol; ATaker: TLinkTaker): Boolean;
-    /// <summary>이 응답이 답하는 요청.</summary>
+    /// <summary>The request this response answers.</summary>
     function Request: THttpRequest;
-    /// <summary>이미 답했는가.</summary>
+    /// <summary>Whether it has been answered.</summary>
     function Sent: Boolean;
-    /// <summary>OnHead 에서: 메모리에 있는 본문. 스트림이면 빈 배열.</summary>
+    /// <summary>In OnHead: the body in memory. An empty array for a stream.</summary>
     function Body: TBytes;
-    /// <summary>OnHead 에서: 본문 없이 보낸다.</summary>
+    /// <summary>In OnHead: send without a body.</summary>
     procedure DropBody;
   end;
 
-  /// <summary>나중에 답할 표 한 장. 값처럼 복사하고 아무 스레드에서나 쓴다. 답하지 않은 채 마지막 사본이 없어지면 500 이 나간다.
-  ///   연결이나 서버가 없어진 뒤에 답해도 된다: 거짓을 돌려줄 뿐이다.</summary>
+  /// <summary>A ticket for answering later. Copy it like a value and use it from any thread. If the last copy is gone
+  /// without an answer, a 500 goes out. You may answer after the connection or server is gone: it just returns
+  /// False.</summary>
   TDeferredReply = record
   strict private
     FTicket: IInterface;
@@ -338,30 +356,30 @@ type
     class function Make(AContext: THttpContext): TDeferredReply; static;
   public
     function Send(AStatus: Integer; const AText: string = ''): Boolean;
-    /// <summary>헤더와 다른 보내기. 표가 있는 동안만 쓴다.</summary>
+    /// <summary>Headers and other sends. Use only while the ticket exists.</summary>
     function Reply: THttpReply;
-    /// <summary>표가 있고 아직 답하지 않았는가.</summary>
+    /// <summary>Whether there is a ticket and it has not been answered yet.</summary>
     function IsOpen: Boolean;
-    /// <summary>이 사본을 버린다.</summary>
+    /// <summary>Discards this copy.</summary>
     procedure Clear;
   end;
 
-  /// <summary>요청 하나가 끝난 모습.</summary>
+  /// <summary>How one request ended.</summary>
   THttpEnd = record
-    /// <summary>0 이면 아무도 답하지 않은 채 끝났다.</summary>
+    /// <summary>0 means it ended without anyone answering.</summary>
     Status: Integer;
-    /// <summary>나간 본문 바이트(전송 부호화 전, 압축 뒤). 사건의 흐름은 세지 않는다.</summary>
+    /// <summary>Body bytes sent (before transfer coding, after compression). Event streams are not counted.</summary>
     BodyBytes: Int64;
-    /// <summary>마지막 바이트까지 시스템에 넘겼는가. 상대가 다 읽자마자 연결을 끊으면(TLS 는 종료 알림 없이) 거짓일 수도
-    /// 있다. 참이면 언제나 넘긴 것이다.</summary>
+    /// <summary>Whether it was handed to the system up to the last byte. It can be False if the peer disconnected as soon
+    /// as it had read everything (for TLS without a close notification). True always means handed over.</summary>
     Sent: Boolean;
   end;
 
-  /// <summary>거절한 요청: 해석하지 못했거나, 한도를 넘었거나, 앱의 판정이 거절했다.</summary>
+  /// <summary>A rejected request: could not be parsed, exceeded a limit, or the app's check rejected it.</summary>
   THttpRefusal = record
     Status: Integer;
     Text: string;
-    /// <summary>앱이 거절했는가. 거짓이면 서버의 해석기나 한도.</summary>
+    /// <summary>Whether the app rejected it. If False, the server's parser or limits.</summary>
     ByApp: Boolean;
   end;
 
@@ -370,7 +388,8 @@ type
 
   THttpContextStage = (hsWaiting, hsJudging, hsReading, hsComplete);
 
-  /// <summary>요청 하나. 처리기가 도는 동안만 쓴다. 뒤에 답하려면 Defer, 값이 필요하면 Request 를 복사해 간다.</summary>
+  /// <summary>One request. Use only while the handler runs. To answer later use Defer; if you need a value, copy
+/// Request.</summary>
   THttpContext = class(TCountedObject)
   private
     type
@@ -484,26 +503,28 @@ type
     property Raw: THttpHeaders read FHeaders;
   public
     Request: THttpRequest;
-    /// <summary>경로 매개변수.</summary>
+    /// <summary>A path parameter.</summary>
     Path: TNameValues;
-    /// <summary>맞은 라우트의 패턴.</summary>
+    /// <summary>Pattern of the matched route.</summary>
     RoutePattern: string;
     constructor Create(AConnection: THttpConnection; ANumber: Integer);
     destructor Destroy; override;
-    /// <summary>파일로 받은 본문을 ATarget 으로 옮긴다. 같은 볼륨이면 이름만 바꾸고, 아니면 복사한다. 참이면 옮겼고 이제 부른 쪽의
-    ///   것이다(Request.BodyFile 도 새 자리). 거짓이면 그대로다: 파일로 받지 않았거나, ATarget 이 이미 있거나(덮어쓰지 않는다),
-    ///   폴더가 없거나, 요청이 이미 끝났다. 처리기, OnDone, 나중에 답하는 스레드에서 부른다.</summary>
+    /// <summary>Moves a body received as a file to ATarget. On the same volume it only renames, otherwise it copies. True
+    ///   means moved, and it now belongs to the caller (Request.BodyFile is the new location too). False means unchanged:
+    ///   it was not received as a file, ATarget already exists (not overwritten), the folder does not exist, or the
+    ///   request has already ended. Call it from a handler, OnDone, or a thread that answers later.</summary>
     function KeepBodyFile(const ATarget: string): Boolean;
-    /// <summary>처리기가 돌아간 뒤에 답하겠다. 이미 답했으면 닫힌 표다.</summary>
+    /// <summary>Will answer after the handler returns. If already answered, it is a closed ticket.</summary>
     function Defer: TDeferredReply;
-    /// <summary>머리가 나가기 직전에. 건 순서의 거꾸로 불린다. 응답의 상태와 헤더를 고칠 수 있다. 답하는 스레드에서 돈다.</summary>
+    /// <summary>Just before the head goes out. Called in the reverse of the order added. It can change the response's status
+/// and headers. Runs on the answering thread.</summary>
     procedure OnHead(const AProc: THttpHandler);
-    /// <summary>응답이 끝난 뒤 정확히 한 번, 끊긴 연결에서도.</summary>
+    /// <summary>Exactly once after the response ends, also on a broken connection.</summary>
     procedure OnDone(const AProc: THttpDoneEvent);
     property Reply: THttpReply read GetReply;
-    /// <summary>답했거나 나중에 답하기로 했는가.</summary>
+    /// <summary>Whether it has been answered or deferred to be answered later.</summary>
     function Handled: Boolean;
-    /// <summary>이 요청 동안의 값. 없으면 빈 값이다.</summary>
+    /// <summary>A value for the duration of this request. Empty if absent.</summary>
     property Items[const AName: string]: TValue read GetItem write SetItem;
   end;
 

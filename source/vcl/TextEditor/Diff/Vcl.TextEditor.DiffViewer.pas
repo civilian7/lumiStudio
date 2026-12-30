@@ -2,11 +2,12 @@
 
 {$I Vcl.TextEditor.Defines.inc}
 
-// TextEditor.SCDiffViewer — 나란히 보는 비교 화면(VS Code 비교 편집기 모델).
+// TextEditor.SCDiffViewer: side-by-side compare view (the VS Code compare editor model).
 //
-// 두 편집기에는 <b>원문 그대로</b>를 싣는다. 줄 맞춤은 빈 줄을 끼워 넣지 않고, 짧은 쪽의 헌크 끝에
-// 모자란 줄 수(줄 바꿈이 켜져 있으면 화면 행 수)만큼 <b>빗금 뷰 존</b>을 붙여 맞춘다. 그래서 좌우 ContentHeight 가 같고, 스크롤은
-// 픽셀 그대로 1:1 로 옮기면 된다. 줄 번호·검색·복사가 원문 기준으로 맞는 것이 이 구조의 요점이다.
+// The two editors are loaded with the source text as is. Lines are aligned not by inserting blank lines but by
+// attaching hatched view zones for the missing number of lines (screen rows if word wrap is on) at the end of
+// the shorter side's hunk. So the ContentHeight of both sides is equal, and scrolling is moved 1:1 in pixels.
+// The point of this structure is that line numbers, search and copy match the source.
 
 interface
 
@@ -35,97 +36,116 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>줌이 끝난 뒤 좌우 스크롤을 다시 맞추라는 비교 화면 내부 메시지(자기 창에만 보낸다).</summary>
+  /// <summary>Internal message of the compare view (sent only to its own window) to match the left and right scrolling
+///   again after zooming ends.</summary>
   WM_SCDIFF_RESYNC = WM_APP + $5D1;
-  /// <summary>접힌 줄을 누른(또는 Enter) 뒤 펼치기 메뉴를 띄우라는 비교 화면 내부 메시지(자기 창에만 보낸다).</summary>
-  /// <remarks>WParam 0 비트 = 쪽(0 왼쪽·1 오른쪽), 1 비트 = 키보드로 연 것. LParam = 그 쪽의 0 기반 줄.</remarks>
+  /// <summary>Internal message of the compare view (sent only to its own window) to open the expand menu after a folded
+  ///   line is clicked (or Enter).</summary>
+  /// <remarks>WParam bit 0 = side (0 left, 1 right), bit 1 = opened by keyboard. LParam = 0-based line of that
+  ///   side.</remarks>
   WM_SCDIFF_UNCHANGED_MENU = WM_APP + $5D2;
-  /// <summary>변경 없는 접힌 구간을 위·아래로 한 번에 더 펼치는 줄 수(줄 수라 DPI 와 무관합니다).</summary>
+  /// <summary>Number of lines by which a folded unchanged section is expanded further up or down at a time (a line
+///   count, so independent of DPI).</summary>
   DIFF_EXPAND_STEP = 20;
 
 type
-  /// <summary>비교 화면의 어느 쪽인가 — 왼쪽은 원본(old), 오른쪽은 수정본(new).</summary>
+  /// <summary>Which side of the compare view: left is the original (old), right the modified (new).</summary>
   TDiffSide = (
     dsLeft,
     dsRight
   );
-  /// <summary>비교 화면의 쪽 집합.</summary>
+  /// <summary>Set of sides of the compare view.</summary>
   TDiffSides = set of TDiffSide;
 
-  /// <summary>접힌 변경 없는 구간을 어떻게 펼칠지 — 위쪽 일부·전체·아래쪽 일부.</summary>
+  /// <summary>How to expand a folded unchanged section: part of the top, all, or part of the bottom.</summary>
   TDiffExpandMode = (
     demAbove,
     demAll,
     demBelow
   );
-  /// <summary>펼치는 방식의 집합.</summary>
+  /// <summary>Set of expand modes.</summary>
   TDiffExpandModes = set of TDiffExpandMode;
 
-  /// <summary>좌우 줄 맞춤 칸의 종류.</summary>
+  /// <summary>Kind of left/right line alignment area.</summary>
   TDiffPadKind = (
-    /// <summary>변경 구간 끝의 빗금 칸 — 짧은 쪽에 모자란 행만큼(변경의 일부로 보인다).</summary>
+    /// <summary>Hatched area at the end of a change section: as many rows as the shorter side lacks (it looks like part
+///   of the change).</summary>
     dpkHatch,
-    /// <summary>바뀌지 않은 같은 줄이 좌우에서 다른 행 수로 접혀(줄 바꿈) 생긴 차이를 메우는 빈 칸 — 변경이 아니다.</summary>
+    /// <summary>Blank area filling the difference that arises when unchanged identical lines wrap into different row
+///   counts on the two sides (word wrap): not a change.</summary>
     dpkBlank
   );
 
-  /// <summary>좌우 화면 행을 맞추려고 한쪽 편집기에 붙이는 칸 하나(뷰 존).</summary>
+  /// <summary>One area (view zone) attached to one side's editor to align the left and right screen rows.</summary>
   TDiffPad = record
-    /// <summary>칸을 붙일 쪽.</summary>
+    /// <summary>The side to attach the area to.</summary>
     Side: TDiffSide;
-    /// <summary>칸이 붙는 0 기반 줄 — 칸은 이 줄 <b>위</b>에 놓입니다. 그쪽 줄 수와 같으면 마지막 줄 아래입니다.</summary>
+    /// <summary>0-based line the area is attached to: the area is placed above this line. If equal to the line
+///   count of that side, it is below the last line.</summary>
     Line: Integer;
-    /// <summary>칸 높이(화면 행 수, 1 이상).</summary>
+    /// <summary>Area height (screen rows, 1 or more).</summary>
     Rows: Integer;
-    /// <summary>칸 종류.</summary>
+    /// <summary>Area kind.</summary>
     Kind: TDiffPadKind;
   end;
-  /// <summary>줄 맞춤 칸 목록 — 줄 순서(같은 줄이면 붙이는 순서)대로입니다.</summary>
+  /// <summary>List of line alignment areas, in line order (for the same line, in the order attached).</summary>
   TDiffPads = TArray<TDiffPad>;
 
-  /// <summary>비교 화면이 만든 편집기를 호스트가 꾸밀 기회(글꼴·강조 정의·거터 등).</summary>
-  /// <param name="ASender">비교 화면</param>
-  /// <param name="AEditor">꾸밀 편집기</param>
-  /// <param name="ASide">그 편집기가 놓인 쪽</param>
+  /// <summary>A chance for the host to decorate the editor the compare view made (font, highlight definition, gutter and
+  ///   so on).</summary>
+  /// <param name="ASender">The compare view</param>
+  /// <param name="AEditor">The editor to decorate</param>
+  /// <param name="ASide">The side the editor is on</param>
   TDiffSetupEditorEvent = procedure(ASender: TObject; AEditor: TTextEditor; ASide: TDiffSide) of object;
 
-  /// <summary>변경 구간(또는 전체)을 한쪽에 적용하기 직전 — 호스트가 적용을 대신 맡을 기회.</summary>
-  /// <param name="ASender">비교 화면.</param>
-  /// <param name="ATarget">내용을 받을 쪽. 보내는 쪽은 그 반대편입니다.</param>
-  /// <param name="AStart">받는 쪽에서 갈아 끼울 첫 줄(0 기반, 비교 화면 편집기의 줄 번호). 순수 추가면 넣을 자리 —
-  ///   그 줄 <b>앞</b>에 넣고, 받는 쪽 줄 수와 같으면 끝 뒤에 붙입니다.</param>
-  /// <param name="ACount">받는 쪽에서 지울 줄 수. 0 이면 순수 추가(지울 줄 없음)입니다.</param>
-  /// <param name="ALines">그 자리에 들어갈 보내는 쪽 원문 줄들(공백 무시여도 정규화 전). <b>줄바꿈 문자는 들어 있지
-  ///   않습니다</b> — 호스트가 제 문서의 줄바꿈으로 잇습니다. 비어 있으면 순수 삭제입니다.</param>
-  /// <param name="AHandled">호스트가 적용했으면 True 로 둡니다. 그러면 비교 화면은 같은 바꿈을 제 화면 사본에 비추고
-  ///   (받는 편집기가 읽기 전용이어도) 다시 비교합니다. False 로 두면 비교 화면이 하던 대로 받는 편집기를 고칩니다
-  ///   (읽기 전용이면 아무 일도 하지 않습니다).</param>
+  /// <summary>Right before a change section (or all) is applied to one side: a chance for the host to take over the
+  ///   apply.</summary>
+  /// <param name="ASender">The compare view.</param>
+  /// <param name="ATarget">The side that receives the content. The sending side is the opposite one.</param>
+  /// <param name="AStart">First line to replace on the receiving side (0-based, line numbers of the compare view
+  ///   editor). For a pure addition, the place to insert: insert before that line; if equal to the receiving
+  ///   side's line count, append after the end.</param>
+  /// <param name="ACount">Number of lines to delete on the receiving side. 0 means a pure addition (nothing to
+  ///   delete).</param>
+  /// <param name="ALines">The sending side's source lines to put there (before normalization even when ignoring
+  ///   whitespace). They contain no line break characters: the host joins them with its document's line
+  ///   breaks. Empty means a pure deletion.</param>
+  /// <param name="AHandled">Set to True if the host applied it. The compare view then mirrors the same change in its
+  ///   on-screen copy (even if the receiving editor is read-only) and compares again. Left False, the compare view
+  ///   modifies the receiving editor as usual (does nothing if it is read-only).</param>
   /// <remarks>
-  ///   끝 줄바꿈(글 끝의 줄바꿈 하나)은 넘기지 않습니다 — 호스트가 맡으면 받는 쪽의 끝 줄바꿈은 그대로 남습니다.
-  ///   <para>선택한 줄만 적용할 때(<c>CopyCurrentToRight</c>·<c>CopyCurrentToLeft</c> 에서 줄을 고른 경우)도 한 번만
-  ///   불립니다 — 범위는 고른 첫 행부터 마지막 행까지의 받는 쪽 줄이고, 그 사이의 고르지 않은 변경 줄과 변경 사이의 같은
-  ///   줄은 받는 쪽 원래 줄 그대로 <c>ALines</c> 에 들어 있습니다. 그래서 호스트 문서에서도 실행 취소 한 번으로 돌아옵니다.</para>
-  ///   주의: 핸들러 안에서 <c>SetTexts</c> 로 글을 새로 실으면(호스트의 글이 비교 뒤에 바뀌어 다시 싣는 경우 등) 비교 화면은
-  ///   그 뒤에 아무것도 하지 않습니다 — 넘긴 줄 번호는 옛 글 기준이기 때문입니다.
+  ///   The final line break (a single line break at the end of the text) is not passed: if the host takes over, the
+  ///   receiving side's final line break stays as it is.
+  ///   <para>It is also called only once when applying just the selected lines (when lines are selected in
+  ///   <c>CopyCurrentToRight</c>/<c>CopyCurrentToLeft</c>): the range is the receiving side's lines from the first to
+  ///   the last selected row, and unselected changed lines between them and identical lines between changes are in
+  ///   <c>ALines</c> as the receiving side's original lines. So in the host document too one undo brings it
+  ///   back.</para>
+  ///   Warning: if <c>SetTexts</c> loads new text inside the handler (e.g. reloading because the host's text changed
+  ///   after the comparison), the compare view does nothing after that, because the line numbers passed refer to the
+  ///   old text.
   /// </remarks>
   TDiffApplyHunkEvent = procedure(ASender: TObject; ATarget: TDiffSide; AStart, ACount: Integer;
     const ALines: TArray<string>; var AHandled: Boolean) of object;
 
-  /// <summary>변경 구간의 오른쪽 클릭 메뉴를 띄우기 직전 — 호스트가 제 항목을 더하거나 기본 항목을 고칠 기회.</summary>
-  /// <param name="ASender">비교 화면.</param>
-  /// <param name="AIndex">메뉴를 연 변경 구간(0 기반, <c>ChangeCount</c> 미만).</param>
-  /// <param name="AMenu">기본 항목(적용·내용 복사·옮겨진 짝으로 이동·이전/다음 변경)이 이미 든 메뉴. 항목은 <c>Name</c> 으로
-  ///   찾습니다(<c>miDiffHunkApplyRight</c>·<c>miDiffHunkApplyLeft</c>·<c>miDiffHunkCopyLeft</c>·<c>miDiffHunkCopyRight</c>·
-  ///   <c>miDiffHunkGotoMoved</c>·<c>miDiffHunkPrev</c>·<c>miDiffHunkNext</c> — 받을 수 없는 쪽의 적용과 옮김이 없는 구간의
-  ///   짝 이동은 아예 들지 않습니다).</param>
+  /// <summary>Right before the right-click menu of a change section is shown: a chance for the host to add its items or
+  ///   change the default ones.</summary>
+  /// <param name="ASender">The compare view.</param>
+  /// <param name="AIndex">The change section the menu was opened on (0-based, less than <c>ChangeCount</c>).</param>
+  /// <param name="AMenu">Menu already holding the default items (apply, copy content, go to the moved pair,
+  ///   previous/next change). Items are found by <c>Name</c> (<c>miDiffHunkApplyRight</c>,
+  ///   <c>miDiffHunkApplyLeft</c>, <c>miDiffHunkCopyLeft</c>, <c>miDiffHunkCopyRight</c>, <c>miDiffHunkGotoMoved</c>,
+  ///   <c>miDiffHunkPrev</c>, <c>miDiffHunkNext</c>: apply for a side that cannot receive, and pair navigation for a
+  ///   section without a move, are not there at all).</param>
   /// <remarks>
-  ///   메뉴는 열 때마다 비우고 다시 짓습니다 — 더한 항목은 그 한 번만 삽니다. 주의: 항목의 클릭 핸들러 안에서 이 메뉴를
-  ///   비우거나 해제하지 마십시오(메뉴가 닫히며 그 항목을 아직 잡고 있습니다).
+  ///   The menu is emptied and rebuilt on every opening: added items live only that once. Warning: do not clear or
+  ///   free this menu inside an item's click handler (the menu is still holding the item while closing).
   /// </remarks>
   TDiffHunkMenuEvent = procedure(ASender: TObject; AIndex: Integer; AMenu: TPopupMenu) of object;
 
-  /// <summary>두 편집기 사이의 연결 표시 칸. 좌우의 같은 변경 구간을 띠로 잇습니다.</summary>
-  /// <remarks>배경을 칠한 뒤 <c>OnPaint</c> 를 부릅니다. 띠는 비교 화면이 그립니다.</remarks>
+  /// <summary>The connector area between the two editors. Joins the same change section on the left and right with a
+  ///   band.</summary>
+  /// <remarks>Calls <c>OnPaint</c> after painting the background. The compare view draws the bands.</remarks>
   TDiffConnector = class(TPaintBox)
   private
     FOnLeave: TNotifyEvent;
@@ -133,55 +153,63 @@ type
   protected
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
-    /// <summary>마우스가 칸을 벗어날 때 불립니다(<c>OnMouseLeave</c> 가 재노출돼 있지 않아 따로 둔다).</summary>
+    /// <summary>Called when the mouse leaves the area (kept separate because <c>OnMouseLeave</c> is not
+///   republished).</summary>
     property OnLeave: TNotifyEvent read FOnLeave write FOnLeave;
   end;
 
-  /// <summary>두 글을 나란히 놓고 바뀐 곳을 보여 주는 비교 화면.</summary>
+  /// <summary>A compare view that places two texts side by side and shows what changed.</summary>
   /// <remarks>
-  ///   두 편집기에는 원문을 그대로 싣고, 짧은 쪽에 빗금 뷰 존을 붙여 좌우 높이를 맞춘다. 스크롤은
-  ///   픽셀 단위로 1:1 동기된다. 바뀐 줄은 테마 토큰 diff.* 을 배경에 섞어 칠하고, 수정 줄 안의
-  ///   바뀐 낱말은 한 번 더 진하게 칠한다.
-  ///   <para>줄 바꿈은 <c>WordWrap</c> 하나로 두 편집기에 같이 건다(기본 꺼짐 — 편집기의 WordWrap.Active 는 비교 화면이
-  ///   정한다). 켜면 한 줄이 화면에서 여러 행으로 늘어나고, 같은 글이라도 좌우 폭(분할선·거터 자릿수)이 달라 행 수가
-  ///   갈린다. 그래서 줄 맞춤을 <b>줄 수가 아니라 화면 행 수</b>로 한다 — 변경 구간은 좌우 행 합의 차이만큼 짧은 쪽
-  ///   구간 끝에 빗금 칸을, 바뀌지 않은 같은 줄은 행 수가 다르면 짧은 쪽 그 줄 바로 뒤에 빈 칸(빗금 없음 — 변경이
-  ///   아니다)을 붙인다(<c>DiffAlignPads</c>). 그래야 짝 줄의 윗변이 좌우에서 같은 Y 에 서고 ContentHeight 가 같아
-  ///   픽셀 1:1 스크롤이 그대로 맞는다. 폭·줌·편집·접기로 행 수가 바뀌면 편집기의 OnWrapChanged 를 받아 칸을 다시
-  ///   셈한다(같은 칸이면 다시 걸지 않아 되먹임이 멎는다).</para>
-  ///   <para>하이라이터가 스스로 거는 접기(주석·블록 등)는 비교 화면에서 쓰지 않는다 — 좌우 구조가
-  ///   달라 한쪽만 접히면 높이가 어긋나므로, 그런 접기가 생기면 곧바로 되편다. 변경 없는 구간 접기는
-  ///   비교 화면이 직접 거는 별도의 접기다(HideUnchanged).</para>
-  ///   <para>글은 SetTexts 로만 싣는다 — 편집기의 Lines.Text 를 직접 바꾸면 비교 결과(헌크·빗금 칸)가
-  ///   따라오지 않는다.</para>
-  ///   <para>한쪽에서 줌(Ctrl+휠·Ctrl+ +/−/0)하면 다른 쪽도 같은 배율로 맞춘다 — 줄 높이가 다르면 빗금 칸과
-  ///   ContentHeight 가 어긋나 1:1 스크롤이 깨진다.</para>
-  ///   <para>스크롤 막대는 자리를 예약한다(글자가 막대 밑에 깔리지 않게). 가로 막대는 한쪽이라도 넘치면
-  ///   양쪽 모두 예약한다 — 넘치는 쪽만 예약하면 그쪽 글 영역만 낮아져 최대 세로 위치가 갈리고, 바닥에서
-  ///   좌우 줄이 어긋난다. 재비교·접기·줌·크기·분할선 이동 때 다시 맞춘다.</para>
-  ///   <para>UIA 로는 묶음(urGroup)으로 보고한다 — 글은 자식 편집기가 각자 자기 창으로 노출하므로,
-  ///   여기서 글을 또 내면 같은 내용이 두 번 읽힌다. 대신 연결 칸의 <b>변경 구간</b>을 요소로 낸다 — 구간마다
-  ///   항목 하나(이름 「변경 3/7 · 왼쪽 12–15줄 · 오른쪽 12–16줄」, 값은 수정·추가·삭제, Invoke = 그 변경으로 이동)와
-  ///   그 아래 「오른쪽에 적용」「왼쪽에 적용」 단추(Invoke = <c>CopyHunkToRight</c>·<c>CopyHunkToLeft</c>). 받을 수 없는
-  ///   쪽의 단추는 내지 않는다(화면의 연결 칸 단추와 같다). 구간이 300개를 넘으면 연결 칸에 보이는 구간과 현재
-  ///   변경(<c>CurrentChange</c>)만 낸다 — 요소 목록은 탐색 한 걸음마다 새로 지어지므로 전부 내면 큰 비교에서 보조기술이
-  ///   느려진다.</para>
+  ///   The two editors load the source text as is, and hatched view zones on the shorter side make the two heights
+  ///   equal. Scrolling is synchronized 1:1 in pixels. Changed lines are painted by mixing the theme tokens diff.*
+  ///   into the background, and changed words within modified lines are painted darker once more.
+  ///   <para>Word wrap is applied to both editors together through the single <c>WordWrap</c> (off by default: the
+  ///   compare view decides the editor's WordWrap.Active). When on, one line grows into several rows on screen, and
+  ///   even the same text gets different row counts because the widths differ (split line, gutter digits). So lines
+  ///   are aligned by screen row count, not line count: change sections get a hatched area at the end of the
+  ///   shorter side for the difference of the row sums, and unchanged identical lines with different row counts get
+  ///   a blank area right after that line on the shorter side (no hatching, since it is not a change)
+  ///   (<c>DiffAlignPads</c>). Only then do the tops of paired lines stand at the same Y on both sides and
+  ///   ContentHeight is equal, so 1:1 pixel scrolling works. When row counts change through width, zoom, editing or
+  ///   folding, the editor's OnWrapChanged is received and the areas are recomputed (if the areas are the same they
+  ///   are not re-applied, which stops the feedback).</para>
+  ///   <para>Folding that the highlighter applies by itself (comments, blocks and so on) is not used in the compare
+  ///   view: the left and right structures differ, so folding only one side would break the heights; such folds are
+  ///   unfolded as soon as they arise. Folding unchanged sections is a separate folding the compare view applies
+  ///   itself (HideUnchanged).</para>
+  ///   <para>Load text only with SetTexts: changing an editor's Lines.Text directly leaves the comparison result
+  ///   (hunks, hatched areas) behind.</para>
+  ///   <para>Zooming on one side (Ctrl+wheel, Ctrl+ +/−/0) matches the other to the same scale: with different line
+  ///   heights the hatched areas and ContentHeight disagree and 1:1 scrolling breaks.</para>
+  ///   <para>Scroll bars reserve space (so text is not laid under them). If either side overflows horizontally, both
+  ///   reserve the horizontal bar: reserving only the overflowing side would lower only its text area, the maximum
+  ///   vertical positions would differ, and the lines would drift apart at the bottom. Matched again on re-compare,
+  ///   folding, zoom, resize and split line movement.</para>
+  ///   <para>It reports to UIA as a group (urGroup): the text is exposed by each child editor through its own window,
+  ///   so reporting it again here would read the same content twice. Instead the change sections of the
+  ///   connector area are given as elements: one item per section (name "변경 3/7 · 왼쪽 12–15줄 · 오른쪽 12–16줄",
+  ///   value modified/added/deleted, Invoke = go to that change) with "오른쪽에 적용" and "왼쪽에 적용" buttons under it
+  ///   (Invoke = <c>CopyHunkToRight</c>/<c>CopyHunkToLeft</c>). The button of a side that cannot receive is not given
+  ///   (same as the connector buttons on screen). With more than 300 sections only the sections visible in the
+  ///   connector area and the current change (<c>CurrentChange</c>) are given: the element list is rebuilt on every
+  ///   navigation step, so giving all of them would slow assistive technology on large comparisons.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDiffViewer = class(TCustomControl, IAccessibleControl)
   private type
-    // 한쪽 글의 비교 상태 — 좌우가 같은 규칙으로 다시 비교·복사되도록 쪽마다 하나씩 둔다.
+    // Comparison state of one side's text: one per side so that both are re-compared and copied by the same rules.
     TSideText = record
-      // 마지막으로 알린 글 — 같으면 변경 알림을 내지 않는다.
+      // Text last reported: if the same, no change notification is raised.
       LastText: string;
-      // 문서의 줄바꿈 — 입력·복사로 생기는 줄도 이것을 따른다.
+      // Line break of the document: lines created by input and copy follow it too.
       LineBreak: string;
-      // 마지막 비교 때 편집기 줄 수 — 다르면 아직 다시 비교하지 않은 편집이 있다.
+      // Editor line count at the last comparison: if different, there is an edit not yet re-compared.
       LineCount: Integer;
-      // 비교에 쓴 줄(편집기 줄 그대로, 정규화 전).
+      // Lines used in the comparison (editor lines as is, before normalization).
       Lines: TArray<string>;
-      // 끝 줄바꿈은 편집기 줄로 보이지 않아 실행 취소로 돌아오지 않는다 — 글 끝에 닿은 복사의 앞뒤 글과
-      //   그때의 끝 줄바꿈을 적어 두고, 다시 비교할 때 버퍼가 그 글과 같으면 끝 줄바꿈을 되찾는다.
+      // The final line break is not visible as an editor line, so undo does not bring it back: the text before and after a
+      //   copy that touched the end of the text and the final line break at that time are noted, and if the buffer is
+      //   the same as that text on re-compare, the final line break is restored.
       SnapAfterBreak: string;
       SnapAfterText: string;
       SnapBeforeBreak: string;
@@ -190,11 +218,13 @@ type
       TrailingBreak: string;
     end;
   private
-    // 캐럿이 들어 있는 옮겨진 덩어리(FMoves 인덱스, 없으면 -1) — 연결 칸이 이 짝만 테두리로 잇는다.
+    // The moved block containing the caret (index into FMoves, -1 if none): the connector area links only this pair with
+// an outline.
     FActiveMove: Integer;
     FAddedLines: Integer;
     FAlignedWidth: Integer;
-    // 빗금 칸을 붙일 헌크 — 빈 줄 무시로 FHunks 에서 빠진 헌크도 든다(좌우 줄 맞춤은 무시와 상관없이 지킨다).
+    // Hunks to attach hatched areas to: includes hunks removed from FHunks by ignoring blank lines (left/right line
+// alignment is kept regardless of ignoring).
     FAlignHunks: TDiffHunks;
     FAppSeparator: TToolSeparator;
     FApplyAll: TBarDropdownItem;
@@ -202,7 +232,8 @@ type
     FApplyAllRight: TToolSubItem;
     FApplySeparator: TToolSeparator;
     FApplyTargets: TDiffSides;
-    // 쪽마다 빈 칸(dpkBlank)이 붙은 줄과 그 행 수(X = 줄, Y = 행, 줄 순) — 줄 바꿈일 때만 찬다. TextTopY 가 쓴다.
+    // Per side, the lines with a blank area (dpkBlank) and their row counts (X = line, Y = rows, in line order): filled
+// only with word wrap. Used by TextTopY.
     FBlankRows: array[TDiffSide] of TArray<TPoint>;
     FBtnApplyLeft: TToolItem;
     FBtnApplyRight: TToolItem;
@@ -231,7 +262,7 @@ type
     FIgnoreWhitespaceItem: TToolSubItem;
     FLeft: TTextEditor;
     FLeftKind: TArray<TDiffRowKind>;
-    // 줄마다 그 줄이 든 옮겨진 덩어리(FMoves 인덱스, 없으면 -1).
+    // Per line, the moved block containing it (index into FMoves, -1 if none).
     FLeftMove: TArray<Integer>;
     FLeftRanges: TArray<TDiffCharRanges>;
     FModifiedReadOnly: Boolean;
@@ -263,8 +294,9 @@ type
     FPrevRightWrapChanged: TNotifyEvent;
     FRediffTimer: TTimer;
     FRemovedLines: Integer;
-    // 사용자가 「위로·아래로 N줄 더」로 펴 둔 줄(쪽마다 0 기반 [X, Y]) — 접기를 다시 걸 때 이 줄은 접지 않는다.
-    //   좌우는 같은 줄을 가리킨다(재비교 때 고치지 않은 쪽에서 고친 쪽으로 다시 옮겨 맞춘다).
+    // Lines the user expanded with "N more lines up/down" (per side, 0-based [X, Y]): these lines are not folded when
+    //   folding is applied again. Left and right point to the same lines (on re-compare they are moved from the
+    //   unedited side to the edited side).
     FRevealed: array[TDiffSide] of TArray<TPoint>;
     FRight: TTextEditor;
     FRightKind: TArray<TDiffRowKind>;
@@ -278,14 +310,15 @@ type
     FSummary: TToolText;
     FSyncing: Boolean;
     FTexts: array[TDiffSide] of TSideText;
-    // SetTexts 마다 하나씩 는다 — 호스트 적용 핸들러가 글을 새로 실었는지 알아보는 표식.
+    // Increments on each SetTexts: the mark for telling whether the host's apply handler loaded new text.
     FTextsGen: Integer;
     FTitleLeft: TLabel;
     FTitleRight: TLabel;
     FToolBar: TToolBar;
     FUnchangedMenu: TPopupMenu;
     FWordWrap: Boolean;
-    // 마지막으로 편집기에 붙인 줄 맞춤 칸 — 행 수 변화 알림에서 같은 칸이면 다시 걸지 않는다(되먹임 차단).
+    // Line alignment areas last attached to the editors: on row count change notifications, the same areas are not
+// re-applied (blocks feedback).
     FZonePads: TDiffPads;
     FZoomSource: TTextEditor;
 
@@ -437,7 +470,7 @@ type
     procedure WMSCDiffUnchangedMenu(var AMessage: TMessage); message WM_SCDIFF_UNCHANGED_MENU;
     procedure WMSetFocus(var AMessage: TWMSetFocus); message WM_SETFOCUS;
 
-    // IAccessibleControl — 묶음(urGroup). 근거는 클래스 remarks.
+    // IAccessibleControl: group (urGroup). The grounds are in the class remarks.
     procedure UIAElementExpand(const AId: Integer; AExpand: Boolean);
     procedure UIAElementInvoke(const AId: Integer);
     function  UIAElements: TUIAElements;
@@ -461,404 +494,530 @@ type
     function  UIAValue: string;
   protected
     procedure AlignControls(AControl: TControl; var ARect: TRect); override;
-    /// <summary>언어가 바뀌면 머리 줄 단추의 캡션·툴팁·접근성 이름과 요약 글자를 새 언어로 다시 씁니다.</summary>
+    /// <summary>When the language changes, rewrites the header button captions, tooltips, accessibility names and summary
+///   text in the new language.</summary>
     procedure ApplyLanguage; override;
     procedure ChangeScale(AM, AD: Integer; AIsDpiChange: Boolean); override;
-    /// <summary>현재 변경 구간이 바뀌었음을 알립니다 — <c>OnCurrentChange</c> 를 부릅니다.</summary>
+    /// <summary>Reports that the current change section changed: calls <c>OnCurrentChange</c>.</summary>
     procedure DoCurrentChange; virtual;
-    /// <summary>변경 구간 메뉴에 기본 항목을 다 넣은 뒤 부릅니다 — <c>OnHunkMenu</c> 를 부릅니다.</summary>
-    /// <param name="AIndex">메뉴를 연 변경 구간(0 기반).</param>
-    /// <param name="AMenu">기본 항목이 든 메뉴.</param>
+    /// <summary>Called after all default items are put into the change section menu: calls <c>OnHunkMenu</c>.</summary>
+    /// <param name="AIndex">The change section the menu was opened on (0-based).</param>
+    /// <param name="AMenu">Menu holding the default items.</param>
     procedure DoHunkMenu(const AIndex: Integer; const AMenu: TPopupMenu); virtual;
-    /// <summary>수정본을 다시 비교했음을 알립니다 — <c>OnModifiedChange</c> 를 부릅니다.</summary>
+    /// <summary>Reports that the modified text was compared again: calls <c>OnModifiedChange</c>.</summary>
     procedure DoModifiedChange; virtual;
-    /// <summary>원본을 다시 비교했음을 알립니다 — <c>OnOriginalChange</c> 를 부릅니다.</summary>
+    /// <summary>Reports that the original was compared again: calls <c>OnOriginalChange</c>.</summary>
     procedure DoOriginalChange; virtual;
-    /// <summary>지금 초점이 있는 편집기(없으면 nil). 기준 줄을 셀 캐럿을 고를 때 씁니다.</summary>
-    /// <remarks>시험이 초점 경로를 창 없이 재현하도록 가상으로 둡니다.</remarks>
+    /// <summary>The editor that has focus now (nil if none). Used to pick the caret for counting the reference
+///   line.</summary>
+    /// <remarks>Virtual so that tests can reproduce focus paths without a window.</remarks>
     function  FocusedEditor: TTextEditor; virtual;
     procedure Loaded; override;
-    /// <summary>변경 구간의 오른쪽 클릭 메뉴를 띄웁니다 — 메뉴를 비우고 <c>BuildHunkMenu</c> 로 지은 뒤 그 자리에 엽니다.</summary>
-    /// <param name="AIndex">메뉴를 연 변경 구간(0 기반, 범위 안).</param>
-    /// <param name="AScreenPoint">메뉴를 띄울 화면 좌표.</param>
-    /// <remarks>메뉴는 모달로 돕니다 — 시험이 창 없이 경로를 확인하도록 가상으로 둡니다.</remarks>
+    /// <summary>Shows the right-click menu of a change section: empties the menu, builds it with <c>BuildHunkMenu</c> and
+///   opens it at that place.</summary>
+    /// <param name="AIndex">The change section the menu was opened on (0-based, in range).</param>
+    /// <param name="AScreenPoint">Screen coordinates for the menu.</param>
+    /// <remarks>The menu runs modally: virtual so that tests can check the path without a window.</remarks>
     procedure PopupHunkMenu(const AIndex: Integer; const AScreenPoint: TPoint); virtual;
-    /// <summary>접힌 변경 없는 줄의 펼치기 메뉴(위로 N줄 더 · 모두 펼치기 · 아래로 N줄 더)를 띄웁니다.</summary>
-    /// <param name="ASide">접힌 줄이 있는 쪽.</param>
-    /// <param name="ALine">그 쪽의 0 기반 줄(접힌 구간 머리 줄).</param>
-    /// <param name="AScreenPoint">메뉴를 띄울 화면 좌표.</param>
-    /// <param name="AModes">메뉴에 넣을 방식 — 비어 있지 않고 <c>demAll</c> 하나뿐인 경우는 오지 않습니다(그때는 곧바로 폅니다).</param>
-    /// <remarks>메뉴는 모달로 돕니다 — 시험이 창 없이 경로를 확인하도록 가상으로 둡니다.</remarks>
+    /// <summary>Shows the expand menu of folded unchanged lines (N more lines up, expand all, N more lines down).</summary>
+    /// <param name="ASide">The side with the folded line.</param>
+    /// <param name="ALine">0-based line of that side (header line of the folded section).</param>
+    /// <param name="AScreenPoint">Screen coordinates for the menu.</param>
+    /// <param name="AModes">Modes to put in the menu: never empty or only <c>demAll</c> (then it expands at
+    ///   once).</param>
+    /// <remarks>The menu runs modally: virtual so that tests can check the path without a window.</remarks>
     procedure PopupUnchangedMenu(const ASide: TDiffSide; const ALine: Integer; const AScreenPoint: TPoint;
       const AModes: TDiffExpandModes); virtual;
     procedure Resize; override;
     procedure ThemeChanged; override;
   public
-    /// <summary>머리 줄·개요 막대·두 편집기·스플리터·연결 표시 칸을 만듭니다. 글은 비어 있습니다.</summary>
-    /// <param name="AOwner">소유자. 자식 컨트롤은 이 비교 화면이 소유합니다.</param>
-    /// <remarks>왼쪽 편집기 폭은 창이 생긴 뒤 첫 <c>Resize</c> 에서 절반으로 잡힙니다.</remarks>
+    /// <summary>Creates the header row, overview bar, two editors, splitter and connector area. The text is empty.</summary>
+    /// <param name="AOwner">Owner. The compare view owns the child controls.</param>
+    /// <remarks>The left editor's width is set to half at the first <c>Resize</c> after the window is
+    ///   created.</remarks>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>대기 중인 재비교 타이머를 멈추고 해제합니다.</summary>
+    /// <summary>Stops and frees the pending re-compare timer.</summary>
     destructor Destroy; override;
 
-    /// <summary>변경 구간 하나의 오른쪽 클릭 메뉴 항목을 메뉴 끝에 넣습니다 — 연결 칸·편집기에서 여는 메뉴가 이것으로 지어집니다.</summary>
-    /// <param name="AMenu">항목을 넣을 메뉴. 비우지 않고 끝에 덧붙입니다.</param>
-    /// <param name="AIndex">0 기반 변경 구간 인덱스. 범위 밖이면 아무것도 넣지 않습니다(<c>OnHunkMenu</c> 도 부르지 않음).</param>
+    /// <summary>Appends the right-click menu items of one change section to the end of a menu: the menus opened from the
+///   connector area and editors are built with this.</summary>
+    /// <param name="AMenu">Menu to add the items to. It is not cleared; they are appended.</param>
+    /// <param name="AIndex">0-based change section index. Out of range adds nothing (<c>OnHunkMenu</c> is not called
+    ///   either).</param>
     /// <remarks>
-    ///   차례: 오른쪽에 적용(Alt+→) · 왼쪽에 적용(Alt+←) — 그쪽에 적용할 수 없으면(<c>CopyAllToLeft</c> 의 기준) 넣지 않고, 둘 다
-    ///   없으면 뒤의 구분선도 없습니다 / 왼쪽 내용 복사 · 오른쪽 내용 복사 — 그쪽에 줄이 없으면(순수 추가·삭제) 비활성 /
-    ///   옮겨진 짝으로 이동(Alt+F7) — 구간 안에 옮겨진 줄 덩어리가 있을 때만 / 구분선 / 이전 변경(Shift+F7) · 다음 변경(F7).
-    ///   <para>각 항목은 <b>그 구간</b>에 대해 동작합니다 — 적용은 <c>CopyHunkToRight</c>·<c>CopyHunkToLeft</c>(고른 줄과 상관없이
-    ///   구간 전체), 복사는 <c>CopyHunkToClipboard</c>, 짝 이동은 구간 안 덩어리의 첫 줄에서 짝으로, 이전·다음 변경은 이 구간의
-    ///   앞·뒤 구간으로(끝에서는 처음·마지막으로 돌아감) 갑니다. 단축키 글자는 같은 일을 캐럿 기준으로 하는 키를 보여 줄 뿐입니다.</para>
-    ///   끝에 <c>OnHunkMenu</c> 를 부릅니다.
+    ///   Order: apply to right (Alt+→), apply to left (Alt+←): not added if that side cannot be applied to (the
+    ///   criterion of <c>CopyAllToLeft</c>), and with neither, the following separator is absent too / copy left
+    ///   content, copy right content: disabled if that side has no lines (pure addition or deletion) / go to the moved
+    ///   pair (Alt+F7): only when the section contains a moved line block / separator / previous change (Shift+F7),
+    ///   next change (F7).
+    ///   <para>Each item acts on that section: apply is <c>CopyHunkToRight</c>/<c>CopyHunkToLeft</c> (the whole
+    ///   section regardless of selected lines), copy is <c>CopyHunkToClipboard</c>, pair navigation goes from the
+    ///   first line of the block in the section to the pair, previous/next change go to the sections before and after
+    ///   this one (wrapping to the first or last at the ends). The shortcut text only shows the key that does the same
+    ///   thing relative to the caret.</para>
+    ///   Calls <c>OnHunkMenu</c> at the end.
     /// </remarks>
     procedure BuildHunkMenu(const AMenu: TPopupMenu; const AIndex: Integer);
-    /// <summary>왼쪽(원본) 전체를 오른쪽(수정본) 글로 바꿉니다 — 모든 변경을 한 번에 왼쪽에 적용합니다.</summary>
+    /// <summary>Replaces the whole left (original) with the right (modified) text: applies all changes to the left at
+///   once.</summary>
     /// <remarks>
-    ///   왼쪽에 적용할 수 없으면(<c>ApplyTargets</c> 에 <c>dsLeft</c> 가 없거나, 원본이 읽기 전용인데 <c>OnApplyHunk</c> 도 없으면)
-    ///   아무 일도 하지 않습니다. 정규화 전 원문 줄을 넣고, 줄바꿈 종류(CRLF·LF)는 왼쪽 문서의 것을 지키며, 끝 줄바꿈은
-    ///   오른쪽을 따릅니다. 왼쪽 편집기에서 <b>실행 취소 한 번</b>으로 되살아납니다. 줄이 이미 같으면(끝 줄바꿈만 다른 경우 포함)
-    ///   아무 일도 하지 않습니다.
-    ///   <para><c>OnApplyHunk</c> 가 걸려 있으면 먼저 그것을 부릅니다 — 범위는 왼쪽 전체(<c>AStart</c> = 0, <c>ACount</c> = 왼쪽 줄 수),
-    ///   넣을 줄은 오른쪽 전체입니다. 곧바로 다시 비교하고, 원본 글이 바뀌었으면 <c>OnOriginalChange</c> 가 불립니다.</para>
+    ///   If the left cannot be applied to (<c>ApplyTargets</c> has no <c>dsLeft</c>, or the original is read-only and
+    ///   there is no <c>OnApplyHunk</c>), nothing happens. Inserts the source lines before normalization, keeps the
+    ///   line break kind (CRLF/LF) of the left document, and follows the right for the final line break. In the left
+    ///   editor one undo brings it back. If the lines are already equal (including when only the final line
+    ///   break differs), nothing happens.
+    ///   <para>If <c>OnApplyHunk</c> is assigned, it is called first: the range is the whole left (<c>AStart</c> = 0,
+    ///   <c>ACount</c> = left line count) and the lines to insert are the whole right. It re-compares at once, and if
+    ///   the original text changed, <c>OnOriginalChange</c> is called.</para>
     /// </remarks>
     procedure CopyAllToLeft;
-    /// <summary>오른쪽(수정본) 전체를 왼쪽(원본) 글로 바꿉니다 — 모든 변경을 한 번에 오른쪽에 적용합니다.</summary>
-    /// <remarks><c>CopyAllToLeft</c> 와 방향만 반대입니다 — 수정본 글이 바뀌었으면 <c>OnModifiedChange</c> 가 불립니다.</remarks>
+    /// <summary>Replaces the whole right (modified) with the left (original) text: applies all changes to the right at
+///   once.</summary>
+    /// <remarks>Only the direction is opposite to <c>CopyAllToLeft</c>: if the modified text changed,
+    ///   <c>OnModifiedChange</c> is called.</remarks>
     procedure CopyAllToRight;
-    /// <summary>캐럿이 들어 있는 변경 구간의 오른쪽 내용을 왼쪽(원본)에 적용합니다(Alt+←).</summary>
+    /// <summary>Applies the right content of the change section containing the caret to the left (original)
+///   (Alt+←).</summary>
     /// <remarks>
-    ///   왼쪽에 적용할 수 없으면(<c>CopyAllToLeft</c> 와 같은 기준) 아무 일도 하지 않습니다. 변경 구간을 고르는 규칙은
-    ///   <c>RevertCurrentHunk</c> 와 같습니다(캐럿이 변경 밖이거나 화면 밖이면 아무 일도 하지 않음).
-    ///   그 밖의 동작은 <c>CopyHunkToLeft</c> 와 같습니다.
-    ///   <para>두 편집기 어디서든 Alt+← 를 누르면 이것이 불립니다(왼쪽에 적용할 수 있을 때만 키를 가로챕니다 — 아니면
-    ///   편집기의 Alt+← 그대로).</para>
-    ///   <para><b>줄을 골라 두었으면 고른 줄만</b> 적용합니다. 기준 편집기(초점이 있는 쪽, 없으면 마지막으로 캐럿이 움직인
-    ///   쪽)의 선택이 걸친 줄을 그 쪽 줄 번호로 읽어, 비교 결과의 짝지은 행 가운데 변경 행만 고릅니다(줄을 통째로 고를 때
-    ///   끝이 다음 줄 머리에 놓이면 그 줄은 빼고, 빗금 칸 자리는 행이 없어 건너뜁니다). 고른 행마다 — 수정 짝이면 받는
-    ///   쪽 줄을 보내는 쪽 줄로 바꾸고, 보내는 쪽에만 있으면 받는 쪽 대응 자리에 끼워 넣고, 받는 쪽에만 있으면 지웁니다.
-    ///   선택이 여러 변경에 걸치면 걸친 변경 모두의 고른 행에 적용하고, 고르지 않은 행·같은 줄은 그대로 둡니다.
-    ///   첫 고른 행부터 마지막 고른 행까지를 바꿈 하나로 합치므로 <b>실행 취소 한 번</b>으로 돌아오고 <c>OnApplyHunk</c> 도
-    ///   한 번 불립니다. 고른 줄이 변경에 하나도 걸치지 않으면 아무 일도 하지 않습니다. 고른 글이 없으면(캐럿뿐이면)
-    ///   위의 규칙대로 캐럿의 변경 구간 전체입니다. 줄바꿈 종류·끝 줄바꿈 규칙은 <c>CopyHunkToLeft</c> 와 같습니다 —
-    ///   마지막 고른 행이 비교의 마지막 행이면 끝 줄바꿈 유무가 보내는 쪽을 따릅니다.</para>
+    ///   Does nothing if the left cannot be applied to (same criterion as <c>CopyAllToLeft</c>). The rule for choosing
+    ///   the change section is the same as <c>RevertCurrentHunk</c> (nothing happens if the caret is outside a change
+    ///   or off screen).
+    ///   Otherwise it behaves like <c>CopyHunkToLeft</c>.
+    ///   <para>Pressing Alt+← in either editor calls this (the key is intercepted only when the left can be applied
+    ///   to: otherwise it is the editor's Alt+← as is).</para>
+    ///   <para>If lines are selected, only the selected lines are applied. The lines the selection of the
+    ///   reference editor (the focused side, or else the side where the caret last moved) covers are read as that
+    ///   side's line numbers, and only changed rows among the paired rows of the comparison are picked (when selecting
+    ///   whole lines, if the end lands at the start of the next line that line is left out; hatched areas have no rows
+    ///   and are skipped). For each picked row: for a modification pair the receiving line is replaced with the
+    ///   sending line, if only on the sending side it is inserted at the corresponding place on the receiving side,
+    ///   and if only on the receiving side it is deleted.
+    ///   If the selection spans several changes, the picked rows of all of them are applied, and unpicked rows and
+    ///   identical lines are left as is.
+    ///   From the first to the last picked row it is merged into one change, so one undo brings it back and
+    ///   <c>OnApplyHunk</c> is called once. If the selected lines touch no change, nothing happens. With no selected
+    ///   text (caret only), it is the whole change section of the caret by the rule above. Line break kind and final
+    ///   line break rules are the same as <c>CopyHunkToLeft</c>: if the last picked row is the last row of the
+    ///   comparison, the presence of the final line break follows the sending side.</para>
     /// </remarks>
     procedure CopyCurrentToLeft;
-    /// <summary>캐럿이 들어 있는 변경 구간의 왼쪽 내용을 오른쪽(수정본)에 적용합니다(Alt+→) — <c>RevertCurrentHunk</c> 와 같습니다.</summary>
-    /// <remarks>키 규칙·고른 줄만 적용하는 규칙은 <c>CopyCurrentToLeft</c> 와 방향만 반대입니다.</remarks>
+    /// <summary>Applies the left content of the change section containing the caret to the right (modified) (Alt+→): same
+///   as <c>RevertCurrentHunk</c>.</summary>
+    /// <remarks>Key rules and the rule of applying only selected lines are those of <c>CopyCurrentToLeft</c> with the
+    ///   direction reversed.</remarks>
     procedure CopyCurrentToRight;
-    /// <summary>변경 구간 하나의 한쪽 줄들을 클립보드에 글로 넣습니다 — <c>HunkText</c> 의 글 그대로입니다.</summary>
-    /// <param name="AIndex">0 기반 변경 구간 인덱스.</param>
-    /// <param name="ASide">줄을 읽을 쪽.</param>
-    /// <remarks>인덱스가 범위 밖이거나 그쪽에 줄이 없으면(순수 추가·삭제) 클립보드를 건드리지 않습니다.</remarks>
+    /// <summary>Puts one side's lines of one change section on the clipboard as text: exactly the text of
+///   <c>HunkText</c>.</summary>
+    /// <param name="AIndex">0-based change section index.</param>
+    /// <param name="ASide">Side to read the lines from.</param>
+    /// <remarks>If the index is out of range or that side has no lines (pure addition or deletion), the clipboard is
+    ///   not touched.</remarks>
     procedure CopyHunkToClipboard(const AIndex: Integer; const ASide: TDiffSide);
-    /// <summary>변경 구간 하나의 오른쪽(수정본) 줄을 왼쪽(원본) 편집기의 같은 구간에 갈아 끼웁니다.</summary>
-    /// <param name="AIndex">0 기반 변경 구간 인덱스. 범위 밖이면 아무 일도 하지 않습니다.</param>
+    /// <summary>Swaps the right (modified) lines of one change section into the same section of the left (original)
+///   editor.</summary>
+    /// <param name="AIndex">0-based change section index. Out of range does nothing.</param>
     /// <remarks>
-    ///   왼쪽에 적용할 수 없으면(<c>CopyAllToLeft</c> 와 같은 기준 — 기본은 원본이 읽기 전용이라 불가) 아무 일도 하지 않습니다.
-    ///   정규화 전 원문 줄을 넣고(공백 무시여도), 왼쪽 편집기에서 실행 취소 한 번으로 되살아납니다. 순수 추가 구간이면 줄을
-    ///   넣고, 순수 삭제 구간이면 줄을 지웁니다. 글 끝에 닿은 구간이면 끝 줄바꿈도 오른쪽을 따릅니다. 곧바로 다시 비교하고,
-    ///   원본 글이 바뀌었으면 <c>OnOriginalChange</c> 가 불립니다.
-    ///   <para><c>OnApplyHunk</c> 가 걸려 있으면 먼저 그것을 부르고, 호스트가 맡으면(<c>AHandled</c>) 화면 사본만 맞춥니다.</para>
+    ///   If the left cannot be applied to (same criterion as <c>CopyAllToLeft</c>: by default the original is
+    ///   read-only, so it cannot), nothing happens.
+    ///   Inserts the source lines before normalization (even when ignoring whitespace), and one undo in the left
+    ///   editor brings it back. A pure addition section inserts lines, a pure deletion section deletes lines. For a
+    ///   section touching the end of the text, the final line break follows the right too. Re-compares at once, and if
+    ///   the original text changed, <c>OnOriginalChange</c> is called.
+    ///   <para>If <c>OnApplyHunk</c> is assigned it is called first, and if the host takes over (<c>AHandled</c>), only
+    ///   the on-screen copy is matched.</para>
     /// </remarks>
     procedure CopyHunkToLeft(const AIndex: Integer);
-    /// <summary>변경 구간 하나의 왼쪽(원본) 줄을 오른쪽(수정본) 편집기의 같은 구간에 갈아 끼웁니다 — 그 구간을 원본대로 되돌립니다.</summary>
-    /// <param name="AIndex">0 기반 변경 구간 인덱스. 범위 밖이면 아무 일도 하지 않습니다.</param>
+    /// <summary>Swaps the left (original) lines of one change section into the same section of the right (modified)
+///   editor: reverts that section to the original.</summary>
+    /// <param name="AIndex">0-based change section index. Out of range does nothing.</param>
     /// <remarks>
-    ///   오른쪽에 적용할 수 없으면(기본은 <c>ModifiedReadOnly</c> 라 불가) 아무 일도 하지 않습니다. 나머지는 <c>CopyHunkToLeft</c> 와
-    ///   방향만 반대입니다 — 수정본 글이 바뀌었으면 <c>OnModifiedChange</c> 가 불립니다.
+    ///   If the right cannot be applied to (by default <c>ModifiedReadOnly</c> makes it impossible), nothing happens.
+    ///   The rest is <c>CopyHunkToLeft</c> with the direction reversed: if the modified text changed,
+    ///   <c>OnModifiedChange</c> is called.
     /// </remarks>
     procedure CopyHunkToRight(const AIndex: Integer);
-    /// <summary>접힌 변경 없는 구간을 위쪽 일부·전체·아래쪽 일부만큼 좌우 함께 폅니다(VS Code 「N줄 더 보기」).</summary>
-    /// <param name="ASide">줄 번호를 읽을 쪽.</param>
-    /// <param name="ALine">그 쪽의 0 기반 줄 — 접힌 구간 안의 줄(보통 접힘 글자가 놓인 머리 줄).</param>
-    /// <param name="AMode"><c>demAbove</c> 는 구간 위쪽 <c>DIFF_EXPAND_STEP</c> 줄을, <c>demBelow</c> 는 아래쪽 그만큼을 드러내고
-    ///   나머지는 접힌 채 둡니다. <c>demAll</c> 은 구간 전체를 폅니다.</param>
-    /// <returns>폈으면 True. <c>HideUnchanged</c> 가 꺼졌거나, 그 줄이 접힌 구간이 아니거나, 고를 수 없는 방향이면 False.</returns>
+    /// <summary>Expands a folded unchanged section on both sides together, by part of the top, all, or part of the bottom
+///   (VS Code's "show N more lines").</summary>
+    /// <param name="ASide">Side whose line numbers are read.</param>
+    /// <param name="ALine">0-based line of that side: a line in the folded section (usually the header line with the
+    ///   fold text).</param>
+    /// <param name="AMode"><c>demAbove</c> reveals <c>DIFF_EXPAND_STEP</c> lines at the top of the section,
+    ///   <c>demBelow</c> as many at the bottom, and the rest stays folded. <c>demAll</c> expands the whole
+    ///   section.</param>
+    /// <returns>True if expanded. False if <c>HideUnchanged</c> is off, the line is not a folded section, or the
+    ///   direction cannot be chosen.</returns>
     /// <remarks>
-    ///   구간이 문서 맨 처음에서 시작하면 위로, 문서 끝에서 끝나면 아래로 펼칠 수 없습니다(<c>UnchangedExpandModes</c>).
-    ///   남은 줄이 <c>DIFF_EXPAND_STEP</c> + 1 줄 이하면(한 줄만 접힌 채 남는 접기는 자리만 먹는다) 그 방향은 전체 펼치기와 같습니다.
-    ///   좌우는 같은 줄 수를 펴므로 ContentHeight 가 같게 남습니다. 일부 펼친 줄은 기억해 두었다가 편집 뒤 재비교에서도
-    ///   펼친 채 둡니다. <c>SetTexts</c>·<c>HideUnchanged</c>·<c>ContextLines</c>·무시 옵션을 바꾸면 접기를 처음부터 다시
-    ///   걸어 이 기억도 버립니다. 전체 펼치기는 편집기 거터의 펴기와 같습니다(접기 칸으로 다시 접을 수 있음).
+    ///   A section starting at the very beginning of the document cannot be expanded upward, and one ending at the end
+    ///   cannot be expanded downward (<c>UnchangedExpandModes</c>).
+    ///   If the remaining lines are <c>DIFF_EXPAND_STEP</c> + 1 or fewer (a fold leaving just one line folded only
+    ///   takes space), that direction is the same as expanding all.
+    ///   Both sides expand the same number of lines, so ContentHeight stays equal. Partially expanded lines are
+    ///   remembered and stay expanded after re-comparison following an edit. Changing <c>SetTexts</c>,
+    ///   <c>HideUnchanged</c>, <c>ContextLines</c> or an ignore option applies folding from scratch and discards this
+    ///   memory. Expanding all is the same as expanding with the editor gutter (it can be folded again with the fold
+    ///   mark).
     /// </remarks>
     function  ExpandUnchanged(const ASide: TDiffSide; const ALine: Integer; const AMode: TDiffExpandMode): Boolean;
-    /// <summary>캐럿이 들어 있는 옮겨진 줄 덩어리의 짝(다른 쪽의 같은 덩어리)으로 캐럿을 옮깁니다(Alt+F7).</summary>
-    /// <returns>옮겼으면 True. 캐럿(기준 줄 규칙은 <c>NextChange</c> 와 같음 — 화면 밖이면 캐럿으로 치지 않음)이 옮겨진 덩어리
-    ///   안에 없거나 <c>DetectMoves</c> 가 꺼져 있으면 아무 일도 하지 않고 False.</returns>
+    /// <summary>Moves the caret to the pair (the same block on the other side) of the moved line block containing the
+///   caret (Alt+F7).</summary>
+    /// <returns>True if moved. If the caret (the reference line rule is that of <c>NextChange</c>: a caret off screen
+    ///   does not count) is not inside a moved block or <c>DetectMoves</c> is off, nothing happens and False.</returns>
     /// <remarks>
-    ///   덩어리 안에서 캐럿이 놓인 줄의 순번을 지켜 짝 쪽 같은 순번 줄의 머리에 캐럿을 두고, 그 줄을 화면 위 1/3 자리로
-    ///   스크롤합니다(좌우 스크롤은 함께 움직입니다). 기준 편집기는 짝 쪽으로 바뀌며, 비교 화면에 초점이 있었으면 초점도
-    ///   그쪽 편집기로 옮깁니다. 짝 줄이 접힌 구간에 들 일은 없습니다(옮겨진 줄은 변경 줄이라 접히지 않는다).
-    ///   연결 칸에서 옮겨진 덩어리의 가장자리 표시를 눌러도 같은 일을 합니다(그 덩어리 쪽에서 짝으로).
+    ///   Keeps the ordinal of the caret's line within the block, places the caret at the start of the same ordinal
+    ///   line on the paired side and scrolls that line to the upper third of the screen (both sides scroll together).
+    ///   The reference editor changes to the paired side, and if the compare view had focus, focus moves to that
+    ///   editor too. The paired line never lies in a folded section (moved lines are changed lines, so they are not
+    ///   folded).
+    ///   Clicking the edge mark of a moved block in the connector area does the same (from that block's side to the
+    ///   pair).
     /// </remarks>
     function  GotoMovedPartner: Boolean;
-    /// <summary>변경 구간 하나의 한쪽 줄들을 글로 돌려줍니다.</summary>
-    /// <param name="AIndex">0 기반 변경 구간 인덱스.</param>
-    /// <param name="ASide">줄을 읽을 쪽.</param>
-    /// <returns>그쪽 원문 줄(공백 무시여도 정규화 전)을 플랫폼 기본 줄바꿈(<c>sLineBreak</c>)으로 이은 글 — 마지막 줄 뒤에는
-    ///   줄바꿈을 붙이지 않습니다. 인덱스가 범위 밖이거나 그쪽에 줄이 없으면 빈 문자열.</returns>
-    /// <remarks>다시 비교를 기다리는 편집이 있으면 먼저 다시 비교합니다 — 인덱스는 그 뒤의 구간 목록 기준입니다.</remarks>
+    /// <summary>Returns one side's lines of one change section as text.</summary>
+    /// <param name="AIndex">0-based change section index.</param>
+    /// <param name="ASide">Side to read the lines from.</param>
+    /// <returns>That side's source lines (before normalization even when ignoring whitespace) joined with the platform
+    ///   default line break (<c>sLineBreak</c>): no line break after the last line. An empty string if the index is out
+    ///   of range or that side has no lines.</returns>
+    /// <remarks>If there is an edit awaiting re-comparison, it re-compares first: the index refers to the section list
+    ///   after that.</remarks>
     function  HunkText(const AIndex: Integer; const ASide: TDiffSide): string;
-    /// <summary>그 줄이 칠해질 배경색 — 바뀌지 않았거나 칠하지 않는 줄이면 <c>clNone</c>.</summary>
-    /// <param name="ASide">줄 번호를 읽을 쪽.</param>
-    /// <param name="ALine">그 쪽의 0 기반 줄.</param>
-    /// <returns>옮겨진 줄은 <c>diff.moved</c>, 삭제·수정 줄은 왼쪽 <c>diff.removed.line</c>·오른쪽 <c>diff.added.line</c> 을 배경에 옅게
-    ///   섞은 색. 편집기의 줄 배경 콜백이 이 값을 그대로 씁니다 — 시험·자동화가 화면과 같은 판정을 읽는 통로입니다.</returns>
+    /// <summary>The background color the line will be painted: <c>clNone</c> if unchanged or not painted.</summary>
+    /// <param name="ASide">Side whose line numbers are read.</param>
+    /// <param name="ALine">0-based line of that side.</param>
+    /// <returns>Moved lines get <c>diff.moved</c>; deleted and modified lines get <c>diff.removed.line</c> on the left
+    ///   and <c>diff.added.line</c> on the right, mixed faintly into the background. The editors' line background
+    ///   callback uses this value as is: it is the channel through which tests and automation read the same decision as
+    ///   the screen.</returns>
     function  LineBackground(const ASide: TDiffSide; const ALine: Integer): TColor;
-    /// <summary>그 줄이 든 옮겨진 줄 덩어리.</summary>
-    /// <param name="ASide">줄 번호를 읽을 쪽.</param>
-    /// <param name="ALine">그 쪽의 0 기반 줄.</param>
-    /// <returns><c>Moves</c> 의 0 기반 인덱스. 옮겨진 줄이 아니면 -1.</returns>
+    /// <summary>The moved line block containing the line.</summary>
+    /// <param name="ASide">Side whose line numbers are read.</param>
+    /// <param name="ALine">0-based line of that side.</param>
+    /// <returns>0-based index into <c>Moves</c>. -1 if it is not a moved line.</returns>
     function  MoveAt(const ASide: TDiffSide; const ALine: Integer): Integer;
 
-    /// <summary>기준 줄 뒤의 첫 변경 구간으로 옮기고 그 첫 줄을 화면 위 1/3 자리에 둡니다(F7).</summary>
+    /// <summary>Goes to the first change section after the reference line and places its first line at the upper third of
+///   the screen (F7).</summary>
     /// <remarks>
-    ///   기준 줄은 캐럿이 화면 안에 있으면 캐럿 줄(마지막으로 캐럿이 움직인 편집기 쪽 줄 번호), 스크롤로 캐럿을
-    ///   화면 밖으로 보냈으면 화면 맨 위 줄입니다. 캐럿이 변경 구간 안이면(방금 이동해 온 변경 포함 — 이동은 두
-    ///   편집기 캐럿을 다 옮긴다) 그 다음 변경으로 갑니다. 화면 맨 위가 기준이면 요약의 현재 번호에서 셉니다 —
-    ///   그 변경이 이미 이동 자리(화면 위 1/3) 안에 보이면 그 다음으로, 아직 그 아래면 그 변경으로 갑니다.
-    ///   기준 줄 뒤에 변경이 없으면 처음으로 돌아갑니다. 변경이 없으면 아무 일도 하지 않습니다.
-    ///   <c>CurrentChange</c> 가 바뀌고 <c>OnCurrentChange</c> 가 불립니다.
+    ///   The reference line is the caret line if the caret is on screen (line number on the editor side where the
+    ///   caret last moved), or the top line of the screen if scrolling sent the caret off screen. If the caret is
+    ///   inside a change section (including one just navigated to: navigation moves the carets of both editors), it
+    ///   goes to the next one. With the top of the screen as reference, it counts from the current number of the
+    ///   summary: if that change is already visible at the navigation position (upper third), it goes to the next,
+    ///   and if it is still below, to that change.
+    ///   If there is no change after the reference line, it wraps to the first. With no changes nothing happens.
+    ///   <c>CurrentChange</c> changes and <c>OnCurrentChange</c> is called.
     /// </remarks>
     procedure NextChange;
-    /// <summary>기준 줄 앞의 마지막 변경 구간으로 옮깁니다(Shift+F7).</summary>
-    /// <remarks>기준 줄은 <c>NextChange</c> 와 같습니다. 캐럿이 변경 구간 안이면 그 앞 변경으로 갑니다.
-    ///   화면 맨 위가 기준이면 요약의 현재 번호 앞 변경으로 갑니다.
-    ///   앞에 변경이 없으면 마지막으로 돌아갑니다. 변경이 없으면 아무 일도 하지 않습니다.</remarks>
+    /// <summary>Goes to the last change section before the reference line (Shift+F7).</summary>
+    /// <remarks>The reference line is as for <c>NextChange</c>. If the caret is inside a change section it goes to the
+    ///   one before it. With the top of the screen as reference, it goes to the change before the current number of
+    ///   the summary.
+    ///   If there is no change before, it wraps to the last. With no changes nothing happens.</remarks>
     procedure PrevChange;
-    /// <summary>연결 칸의 세로 좌표가 가리키는 변경 구간을 찾습니다 — 시험·자동화용.</summary>
-    /// <param name="AY">연결 칸의 클라이언트 Y(px).</param>
-    /// <returns>0 기반 변경 구간 인덱스. 띠 밖이면 -1.</returns>
+    /// <summary>Finds the change section that a vertical coordinate of the connector area points to: for tests and
+///   automation.</summary>
+    /// <param name="AY">Client Y of the connector area (px).</param>
+    /// <returns>0-based change section index. -1 outside the bands.</returns>
     function  ProbeHunkAtConnector(const AY: Integer): Integer;
-    /// <summary>연결 칸에 그려지는 적용 단추(→ 오른쪽에 적용 · ← 왼쪽에 적용)의 자리를 돌려줍니다 — 시험·자동화용.</summary>
-    /// <param name="AIndex">0 기반 변경 구간 인덱스.</param>
-    /// <param name="ATarget">내용을 받을 쪽 — <c>dsRight</c> 면 → 단추(띠 왼쪽 가장자리), <c>dsLeft</c> 면 ← 단추(오른쪽 가장자리).</param>
-    /// <returns>연결 칸 클라이언트 좌표의 단추 사각형. 받을 쪽에 적용할 수 없거나(<c>CopyAllToLeft</c> 의 기준) 인덱스가
-    ///   없으면 빈 사각형.</returns>
-    /// <remarks>단추는 마우스가 올라간 띠에만 그려지지만, 누름 판정은 이 사각형으로 합니다.</remarks>
+    /// <summary>Returns the position of the apply buttons drawn in the connector area (→ apply to right, ← apply to
+///   left): for tests and automation.</summary>
+    /// <param name="AIndex">0-based change section index.</param>
+    /// <param name="ATarget">The receiving side: <c>dsRight</c> is the → button (left edge of the band),
+    ///   <c>dsLeft</c> the ← button (right edge).</param>
+    /// <returns>Button rectangle in connector area client coordinates. An empty rectangle if the receiving side cannot
+    ///   be applied to (the criterion of <c>CopyAllToLeft</c>) or the index does not exist.</returns>
+    /// <remarks>The buttons are drawn only on the hovered band, but clicks are tested with this rectangle.</remarks>
     function  ProbeCopyButtonRect(const AIndex: Integer; const ATarget: TDiffSide): TRect;
-    /// <summary>오른쪽에 적용(→) 단추의 자리 — <c>ProbeCopyButtonRect(AIndex, dsRight)</c> 와 같습니다.</summary>
-    /// <param name="AIndex">0 기반 변경 구간 인덱스.</param>
-    /// <returns>연결 칸 클라이언트 좌표의 단추 사각형. 수정본이 읽기 전용이거나 인덱스가 없으면 빈 사각형.</returns>
+    /// <summary>Position of the apply to right (→) button: same as <c>ProbeCopyButtonRect(AIndex, dsRight)</c>.</summary>
+    /// <param name="AIndex">0-based change section index.</param>
+    /// <returns>Button rectangle in connector area client coordinates. An empty rectangle if the modified side is
+    ///   read-only or the index does not exist.</returns>
     function  ProbeRevertButtonRect(const AIndex: Integer): TRect;
-    /// <summary>타이머를 기다리지 않고 두 편집기의 지금 글을 다시 비교합니다.</summary>
+    /// <summary>Compares the current text of the two editors again without waiting for the timer.</summary>
     /// <remarks>
-    ///   편집기 버퍼는 다시 싣지 않으므로 캐럿·선택·실행 취소 기록이 그대로 남습니다. 빗금 칸과(켜져 있으면)
-    ///   변경 없는 구간 접기를 새 결과로 다시 걸고, 스크롤은 고친 쪽 편집기를 기준으로 좌우를 맞춥니다(고친 쪽을
-    ///   모르면 오른쪽). <c>CurrentChange</c> 는 새 변경 수를 넘지 않게 줄이고, 끝에 글이 바뀐 쪽의
-    ///   <c>OnOriginalChange</c>·<c>OnModifiedChange</c> 를 부릅니다.
-    ///   <para>편집 가능한 쪽 편집기에서 글을 고치면 입력이 300ms 멈춘 뒤 이것이 저절로 불립니다.</para>
+    ///   The editor buffers are not reloaded, so caret, selection and undo history stay. The hatched areas and (if on)
+    ///   the folding of unchanged sections are re-applied with the new result, and scrolling is matched based on the
+    ///   edited side's editor (the right if the edited side is unknown). <c>CurrentChange</c> is reduced not to exceed
+    ///   the new change count, and finally <c>OnOriginalChange</c>/<c>OnModifiedChange</c> is called for the side
+    ///   whose text changed.
+    ///   <para>Editing text in an editable side's editor calls this by itself once typing pauses for 300ms.</para>
     /// </remarks>
     procedure RediffNow;
-    /// <summary>캐럿이 들어 있는 변경 구간을 원본대로 되돌립니다 — <c>CopyCurrentToRight</c> 와 같습니다.</summary>
+    /// <summary>Reverts the change section containing the caret to the original: same as
+///   <c>CopyCurrentToRight</c>.</summary>
     /// <remarks>
-    ///   <c>ModifiedReadOnly</c> 가 켜져 있으면(기본) 아무 일도 하지 않습니다. 캐럿(마지막으로 캐럿이 움직인
-    ///   편집기의 것)이 변경 구간 밖이거나 화면 밖에 있으면 아무 일도 하지 않습니다 — 보이지 않는 변경을 되돌리지
-    ///   않게. 이동(F7·연결 칸 클릭)은 캐럿을 그 변경 안에 두므로 이동한 뒤에는 그 변경이 되돌려집니다.
-    ///   오른쪽 편집기의 그 줄들을 원본의 원문 줄(공백 무시여도 정규화 전 글)로 갈아 끼우며, 실행 취소 한 번으로
-    ///   되살아납니다. 되돌린 뒤 곧바로 다시 비교합니다. 줄을 골라 두었으면 고른 줄만 되돌립니다(<c>CopyCurrentToLeft</c> 참조).
+    ///   Does nothing if <c>ModifiedReadOnly</c> is on (default). Does nothing if the caret (of the editor where the
+    ///   caret last moved) is outside a change section or off screen, so that an unseen change is not reverted.
+    ///   Navigation (F7, clicking the connector area) puts the caret inside that change, so after navigating, that
+    ///   change is reverted.
+    ///   The lines of the right editor are swapped with the original's source lines (text before normalization even
+    ///   when ignoring whitespace), and one undo brings them back. It re-compares right after reverting. If lines are
+    ///   selected, only the selected lines are reverted (see <c>CopyCurrentToLeft</c>).
     /// </remarks>
     procedure RevertCurrentHunk;
-    /// <summary>두 글을 비교해 보여 줍니다.</summary>
-    /// <param name="AOldText">원본 — 왼쪽 편집기에 그대로 실립니다.</param>
-    /// <param name="ANewText">수정본 — 오른쪽 편집기에 그대로 실립니다.</param>
-    /// <remarks>줄 맞춤은 빗금 뷰 존으로 하므로 편집기 줄 수는 원문 줄 수와 같습니다.</remarks>
+    /// <summary>Compares two texts and shows them.</summary>
+    /// <param name="AOldText">Original: loaded into the left editor as is.</param>
+    /// <param name="ANewText">Modified: loaded into the right editor as is.</param>
+    /// <remarks>Lines are aligned with hatched view zones, so the editors' line counts equal the source line
+    ///   counts.</remarks>
     procedure SetTexts(const AOldText, ANewText: string);
-    /// <summary>그 줄의 접힌 변경 없는 구간을 어떤 방식으로 펼칠 수 있는지 돌려줍니다.</summary>
-    /// <param name="ASide">줄 번호를 읽을 쪽.</param>
-    /// <param name="ALine">그 쪽의 0 기반 줄.</param>
-    /// <returns>접힌 구간이 아니면(또는 <c>HideUnchanged</c> 가 꺼졌으면) 빈 집합. 접힌 구간이면 <c>demAll</c> 에 더해, 구간이
-    ///   문서 맨 처음에서 시작하지 않으면 <c>demAbove</c>, 문서 끝에서 끝나지 않으면 <c>demBelow</c>.</returns>
-    /// <remarks>남은 줄이 적어 위·아래 펼치기가 전체 펼치기와 같아지는 경우도 그 방향을 넣어 돌려줍니다 — 메뉴는 그때 그 항목을 뺍니다.</remarks>
+    /// <summary>Returns the ways in which the folded unchanged section of a line can be expanded.</summary>
+    /// <param name="ASide">Side whose line numbers are read.</param>
+    /// <param name="ALine">0-based line of that side.</param>
+    /// <returns>An empty set if it is not a folded section (or <c>HideUnchanged</c> is off). For a folded section,
+    ///   <c>demAll</c> plus <c>demAbove</c> if the section does not start at the very beginning of the document and
+    ///   <c>demBelow</c> if it does not end at the end.</returns>
+    /// <remarks>Even when so few lines remain that expanding up or down equals expanding all, that direction is
+    ///   returned too: the menu then leaves that item out.</remarks>
     function  UnchangedExpandModes(const ASide: TDiffSide; const ALine: Integer): TDiffExpandModes;
 
-    /// <summary>수정본에만 있는 줄 수(수정 줄 포함).</summary>
+    /// <summary>Number of lines only in the modified text (including modified lines).</summary>
     property AddedLines: Integer read FAddedLines;
-    /// <summary>지금 두 편집기에 붙어 있는 줄 맞춤 칸(빗금·빈 칸) 목록 — 시험·자동화가 화면과 같은 맞춤을 읽는 통로입니다.</summary>
-    /// <remarks>규칙은 <c>DiffAlignPads</c> 를 보십시오. 줄 바꿈이 꺼져 있으면 변경 구간 끝의 빗금 칸만 듭니다.
-    ///   다시 비교·접기·줄 바꿈 행 수 변화 때 새로 셉니다.</remarks>
+    /// <summary>List of line alignment areas (hatched, blank) now attached to the two editors: the channel through which
+///   tests and automation read the same alignment as the screen.</summary>
+    /// <remarks>For the rules see <c>DiffAlignPads</c>. With word wrap off it holds only the hatched areas at the end
+    ///   of change sections. Recounted on re-compare, folding and row count changes of word wrap.</remarks>
     property AlignPads: TDiffPads read FZonePads;
-    /// <summary>변경 구간(헌크) 수.</summary>
+    /// <summary>Number of change sections (hunks).</summary>
     property ChangeCount: Integer read GetChangeCount;
-    /// <summary>현재 변경 구간의 1 기반 번호. 변경이 없거나 화면 맨 위 아래로 변경이 없으면 0.</summary>
-    /// <remarks>캐럿이 화면 안의 변경 구간에 있으면 그 변경, 아니면 화면 맨 위에 걸친(없으면 그 아래 첫) 변경입니다.
-    ///   이동·캐럿 이동·세로 스크롤·다시 비교 때 다시 셉니다.</remarks>
+    /// <summary>1-based number of the current change section. 0 if there are no changes or none at or below the top of
+///   the screen.</summary>
+    /// <remarks>The change section on screen that has the caret, otherwise the change crossing the top of the screen
+    ///   (or else the first below it).
+    ///   Recounted on navigation, caret movement, vertical scrolling and re-compare.</remarks>
     property CurrentChange: Integer read FCurrent;
-    /// <summary>머리 줄의 툴바 — 앱이 제 단추를 이어 붙이는 자리입니다.</summary>
-    /// <remarks>앱 단추는 <c>AddButton</c> 으로 <b>기본 단추 뒤에</b> 붙입니다(구분선 하나가 이미 있습니다).
-    ///   오른쪽 끝 정렬은 쓰지 않습니다.</remarks>
+    /// <summary>Toolbar of the header row: where the app appends its own buttons.</summary>
+    /// <remarks>Add app buttons with <c>AddButton</c> after the default buttons (there is already one
+    ///   separator).
+    ///   Right-end alignment is not used.</remarks>
     property HeaderToolBar: TToolBar read FToolBar;
-    /// <summary>원본을 싣는 왼쪽 편집기. 편집 가능 여부는 <c>OriginalReadOnly</c> 로 정합니다(기본 읽기 전용).</summary>
-    /// <remarks>주의: <c>OnSetupEditor</c> 밖에서 <c>OnKeyDown</c>·<c>OnCaretChanged</c>·<c>OnMouseUp</c>·<c>OnFoldChanged</c>·
-    ///   <c>OnChangeScale</c>·<c>OnChange</c>·<c>OnContextPopup</c>·<c>OnWrapChanged</c> 를 덮으면 F7 이동·현재 변경 추적·접힌 줄 펴기와 좌우 접기·
-    ///   줌 동기·편집 뒤 재비교·변경 줄의 오른쪽 클릭 메뉴·줄 바꿈 행 맞춤이 사라집니다. 제 핸들러를 체인하려면 <c>OnSetupEditor</c> 안에서 하십시오 — 그때는 비교 화면의
-    ///   핸들러를 걷어 낸 원래 값이 보이고, 끝난 뒤 비교 화면이 호스트 핸들러를 먼저 부르도록 다시 겁니다.</remarks>
+    /// <summary>The left editor that loads the original. Editability is set by <c>OriginalReadOnly</c> (read-only by
+///   default).</summary>
+    /// <remarks>Warning: overwriting <c>OnKeyDown</c>, <c>OnCaretChanged</c>, <c>OnMouseUp</c>,
+    ///   <c>OnFoldChanged</c>, <c>OnChangeScale</c>, <c>OnChange</c>, <c>OnContextPopup</c> or <c>OnWrapChanged</c>
+    ///   outside <c>OnSetupEditor</c> loses F7 navigation, current change tracking, unfolding of folded lines and
+    ///   two-side folding, zoom sync, re-compare after editing, the right-click menu of changed lines and word wrap
+    ///   row alignment. To chain your own handler, do it inside <c>OnSetupEditor</c>: there you see the original value
+    ///   with the compare view's handlers removed, and afterwards they are hooked again so that the compare view calls
+    ///   the host handler first.</remarks>
     property LeftEditor: TTextEditor read FLeft;
-    /// <summary>수정본의 지금 글 — 오른쪽 편집기의 글에 원래 수정본의 끝 줄바꿈을 붙인 것.</summary>
-    /// <remarks>편집기는 끝 줄바꿈을 줄로 보이지 않으므로 따로 기억해 둡니다. 글 끝에 닿은 변경을 되돌리면
-    ///   원본의 끝 줄바꿈을 따릅니다. 앱은 <c>OnModifiedChange</c> 에서 이 값을 읽어 저장합니다.</remarks>
+    /// <summary>Current text of the modified side: the right editor's text with the original final line break of the
+///   modified text appended.</summary>
+    /// <remarks>The editor does not show the final line break as a line, so it is remembered separately. Reverting a
+    ///   change touching the end of the text follows the original's final line break. The app reads this value in
+    ///   <c>OnModifiedChange</c> and saves it.</remarks>
     property ModifiedText: string read GetModifiedText;
-    /// <summary>옮겨진 줄 덩어리 짝 목록(왼쪽 줄 순) — <c>DetectMoves</c> 가 꺼져 있으면 비어 있습니다.</summary>
-    /// <remarks>다시 비교할 때마다 새로 셉니다. 짝은 변경 구간(<c>ChangeCount</c>)과 따로 셉니다 — 옮겨진 줄도 제 변경 구간에
-    ///   그대로 들어 있어 이동(F7)·적용(→·←)은 옮김과 상관없이 같습니다.</remarks>
+    /// <summary>List of moved line block pairs (in left line order): empty if <c>DetectMoves</c> is off.</summary>
+    /// <remarks>Recounted on every re-compare. Pairs are counted apart from change sections (<c>ChangeCount</c>):
+    ///   moved lines are still in their own change sections, so navigation (F7) and apply (→, ←) are the same
+    ///   regardless of moves.</remarks>
     property Moves: TDiffMoves read FMoves;
-    /// <summary>원본의 지금 글 — 왼쪽 편집기의 글에 원래 원본의 끝 줄바꿈을 붙인 것(<c>ModifiedText</c> 의 짝).</summary>
-    /// <remarks><c>OriginalReadOnly</c> 를 끄고 원본을 고치거나 왼쪽에 적용(←)하면 바뀝니다. 앱은 <c>OnOriginalChange</c> 에서
-    ///   이 값을 읽어 저장합니다. 끝 줄바꿈 규칙은 <c>ModifiedText</c> 와 같습니다.</remarks>
+    /// <summary>Current text of the original: the left editor's text with the original final line break of the original
+///   appended (the pair of <c>ModifiedText</c>).</summary>
+    /// <remarks>Changes when <c>OriginalReadOnly</c> is off and the original is edited, or when something is applied
+    ///   to the left (←). The app reads this value in <c>OnOriginalChange</c> and saves it. The final line break rules
+    ///   are the same as <c>ModifiedText</c>.</remarks>
     property OriginalText: string read GetOriginalText;
-    /// <summary>원본에만 있는 줄 수(수정 줄 포함).</summary>
+    /// <summary>Number of lines only in the original (including modified lines).</summary>
     property RemovedLines: Integer read FRemovedLines;
-    /// <summary>수정본을 싣는 오른쪽 편집기.</summary>
-    /// <remarks>주의: 이벤트 체인 규칙은 <c>LeftEditor</c> 와 같습니다 — <c>OnKeyDown</c>·<c>OnCaretChanged</c>·
-    ///   <c>OnMouseUp</c>·<c>OnFoldChanged</c>·<c>OnChangeScale</c>·<c>OnChange</c>·<c>OnContextPopup</c>·<c>OnWrapChanged</c> 는 <c>OnSetupEditor</c> 안에서만 체인하십시오
-    ///   (<c>OnChange</c> 를 덮으면 편집 뒤 재비교가 멈춥니다). 편집 가능 여부는 <c>ModifiedReadOnly</c> 로 정합니다.
-    ///   주의: 글을 통째로 바꿀 때는 <c>Lines.Text</c> 가 아니라 <c>SetTexts</c> 로 하십시오 — <c>Lines.Text</c> 는 <c>OnChange</c> 를
-    ///   내지 않아 비교가 따라오지 않습니다(굳이 그렇게 했다면 <c>RediffNow</c> 를 부르십시오).</remarks>
+    /// <summary>The right editor that loads the modified text.</summary>
+    /// <remarks>Warning: the event chaining rules are the same as for <c>LeftEditor</c>: chain <c>OnKeyDown</c>,
+    ///   <c>OnCaretChanged</c>, <c>OnMouseUp</c>, <c>OnFoldChanged</c>, <c>OnChangeScale</c>, <c>OnChange</c>,
+    ///   <c>OnContextPopup</c> and <c>OnWrapChanged</c> only inside <c>OnSetupEditor</c> (overwriting <c>OnChange</c>
+    ///   stops re-compare after editing). Editability is set by <c>ModifiedReadOnly</c>.
+    ///   Warning: to replace the whole text use <c>SetTexts</c>, not <c>Lines.Text</c>: <c>Lines.Text</c> raises no
+    ///   <c>OnChange</c>, so the comparison does not follow (if you did it anyway, call <c>RediffNow</c>).</remarks>
     property RightEditor: TTextEditor read FRight;
-    /// <summary>머리 줄에 보이는 요약 글자 — <c>'1/2 · +3 −1'</c>(현재/전체 · 추가 줄 · 삭제 줄), 변경이 없으면 <c>'차이 없음'</c>.</summary>
-    /// <remarks><c>CurrentChange</c> 가 0 이면(화면 맨 위 아래로 변경이 없음) 현재 자리에 <c>'–'</c> 가 옵니다.
-    ///   옮겨진 줄 덩어리가 있으면 끝에 <c>' · 이동 n'</c>(짝 수)이 붙습니다 — 앞의 변경 수·줄 수는 옮김과 상관없이 같습니다.
-    ///   시험·자동화가 화면과 같은 글을 읽는 통로입니다.</remarks>
+    /// <summary>Summary text shown in the header row: <c>'1/2 · +3 −1'</c> (current/total, added lines, deleted lines),
+///   <c>'차이 없음'</c> if there are no changes.</summary>
+    /// <remarks>When <c>CurrentChange</c> is 0 (no change at or below the top of the screen), <c>'–'</c> stands in the
+    ///   current place.
+    ///   If there are moved line blocks, <c>' · 이동 n'</c> (number of pairs) is appended at the end: the preceding
+    ///   change and line counts are the same regardless of moves.
+    ///   It is the channel through which tests and automation read the same text as the screen.</remarks>
     property SummaryText: string read GetSummaryText;
   published
-    /// <summary>적용(→·←)을 받을 수 있는 쪽 — 연결 칸 단추·머리 줄 단추·Alt+→/← 단축키·Copy* 메서드가 모두 따릅니다.</summary>
+    /// <summary>Sides that can receive apply (→, ←): the connector buttons, header buttons, Alt+→/← shortcuts and Copy*
+///   methods all follow it.</summary>
     /// <remarks>
-    ///   여기 든 쪽이라도 실제로 받으려면 그 편집기가 고칠 수 있거나(<c>ModifiedReadOnly</c>·<c>OriginalReadOnly</c> 꺼짐)
-    ///   <c>OnApplyHunk</c> 가 걸려 있어야 합니다. 기본은 두 쪽 다 — 읽기 전용 기본값에서는 그래서 아무 단추도 없습니다.
-    ///   호스트가 적용을 맡는 쪽을 하나로 줄이거나, 지금은 받을 수 없는 상태(대상 문서가 읽기 전용 등)일 때 비웁니다.
+    ///   Even a side in here actually receives only if its editor can be modified (<c>ModifiedReadOnly</c>/
+    ///   <c>OriginalReadOnly</c> off) or <c>OnApplyHunk</c> is assigned. The default is both sides: with the read-only
+    ///   defaults there is therefore no button at all.
+    ///   Reduce it to one side when the host takes over the apply, or empty it when nothing can be received now (the
+    ///   target document is read-only and so on).
     /// </remarks>
     property ApplyTargets: TDiffSides read FApplyTargets write SetApplyTargets default [dsLeft, dsRight];
-    /// <summary>변경 없는 구간을 접을 때 변경 앞뒤로 남겨 둘 같은 줄 수(0 이상).</summary>
-    /// <remarks><c>HideUnchanged</c> 가 켜져 있으면 바꾸는 즉시 다시 접습니다(사용자가 펴 둔 구간과 위·아래로 일부 펼친 줄도
-    ///   다시 접힙니다 — 문맥이 바뀌면 구간 경계가 달라져 펼친 줄이 어느 구간의 위·아래였는지가 성립하지 않는다).</remarks>
+    /// <summary>Number of identical lines to leave before and after changes when folding unchanged sections (0 or
+///   more).</summary>
+    /// <remarks>If <c>HideUnchanged</c> is on, changing it re-folds at once (sections the user expanded and lines
+    ///   partially expanded up or down are folded again too: when the context changes, the section boundaries differ
+    ///   and which section's top or bottom an expanded line was no longer holds).</remarks>
     property ContextLines: Integer read FContextLines write SetContextLines default 3;
-    /// <summary>다른 자리로 옮겨진 줄 덩어리(3줄 이상, 비교용 줄이 그대로 같은 것)를 찾아 따로 보일 것인가.</summary>
+    /// <summary>Whether to find line blocks moved elsewhere (3 lines or more, comparison lines exactly equal) and show
+///   them separately.</summary>
     /// <remarks>
-    ///   켜 있으면 옮겨진 줄은 삭제·추가 색 대신 <c>diff.moved</c> 로 칠하고 낱말 강조를 하지 않으며, 연결 칸 가장자리에 그
-    ///   덩어리 표시를 그립니다. 캐럿이 덩어리 안에 있거나 마우스가 표시 위에 있으면 두 자리를 테두리선으로 잇습니다.
-    ///   변경 구간·요약의 추가·삭제 줄 수·이동(F7)·적용은 바뀌지 않고, 요약 끝에 「· 이동 n」이 붙습니다.
-    ///   무시 옵션이 켜 있으면 그 규칙으로 정규화한 줄로 견줍니다. 같은 변경 구간 안의 삭제·추가는 옮김으로 보지 않습니다.
-    ///   <para>기본은 켜짐입니다(VS Code 는 꺼짐) — 칠하는 색과 표시만 더하고 비교 결과·적용은 그대로이며, 문서의 단락을
-    ///   옮기는 일이 잦은 글 비교에서 「지우고 새로 쓴 것」으로 보이는 오해를 막기 때문입니다.</para>
+    ///   When on, moved lines are painted with <c>diff.moved</c> instead of the delete and add colors, get no word
+    ///   highlighting, and the block's mark is drawn at the edge of the connector area. With the caret inside a block
+    ///   or the mouse over the mark, the two places are linked with an outline.
+    ///   Change sections, the added and deleted line counts of the summary, navigation (F7) and apply do not change,
+    ///   and "· 이동 n" is appended to the summary.
+    ///   With ignore options on, lines normalized by those rules are compared. A deletion and addition within the same
+    ///   change section are not regarded as a move.
+    ///   <para>On by default (VS Code has it off): it only adds colors and marks while the comparison result and apply
+    ///   stay the same, and it prevents the misreading as "deleted and newly written" in text comparisons where
+    ///   moving paragraphs is common.</para>
     /// </remarks>
     property DetectMoves: Boolean read FDetectMoves write SetDetectMoves default True;
-    /// <summary>변경 사이의 긴 같은 구간을 접어 <c>ContextLines</c> 줄만 남길 것인가 — 머리 줄 「변경 없는 구간 접기」와 같습니다.</summary>
+    /// <summary>Whether to fold long identical sections between changes leaving only <c>ContextLines</c> lines: same as
+///   the header row "변경 없는 구간 접기".</summary>
     /// <remarks>
-    ///   좌우에서 같은 줄 수를 접어 높이가 맞습니다. 접힌 자리는 「⋯ 변경 없는 줄 N개」 한 줄로 보이며, 거터의 접기
-    ///   칸을 눌러 펼치면 다른 쪽도 같은 구간이 펴집니다. 켜 있는 동안만 편집기의 접기 칸(<c>CodeFolding.Visible</c>)을
-    ///   켭니다. 접힌 줄을 누르거나 그 줄에서 Enter 를 누르면 「위로 20줄 더 펼치기 · 모두 펼치기 · 아래로 20줄 더 펼치기」
-    ///   메뉴가 뜹니다(<c>ExpandUnchanged</c> — 고를 것이 전체뿐이면 메뉴 없이 곧바로 폅니다). 변경 이동(F7)은 변경 줄이
-    ///   접힌 구간 안에 있으면 먼저 폅니다.
-    ///   <para>하이라이터가 주는 접기는 비교 화면에서 쓰지 않는다(좌우 구조가 달라 높이를 맞출 수 없음) —
-    ///   한쪽에서 접히면 곧바로 되폅니다.</para>
+    ///   The same number of lines is folded on both sides so heights match. A folded place shows as one line
+    ///   "⋯ 변경 없는 줄 N개", and clicking the fold mark in the gutter to expand it expands the same section on the
+    ///   other side too. The editors' fold column (<c>CodeFolding.Visible</c>) is turned on only while this is on.
+    ///   Clicking a folded line or pressing Enter on it shows the menu "위로 20줄 더 펼치기 · 모두 펼치기 · 아래로 20줄 더 펼치기"
+    ///   (<c>ExpandUnchanged</c>: if expanding all is the only choice it expands at once without a menu).
+    ///   Change navigation (F7) expands first if the change line is inside a folded section.
+    ///   <para>Folding given by the highlighter is not used in the compare view (left and right structures differ, so
+    ///   heights cannot be matched): if one side gets folded it is unfolded at once.</para>
     /// </remarks>
     property HideUnchanged: Boolean read FHideUnchanged write SetHideUnchanged default False;
-    /// <summary>빈 줄(또는 공백·탭뿐인 줄)만 더하거나 지운 차이를 변경으로 세지 않을 것인가 — 머리 줄 「무시 ▾ › 빈 줄 무시」.</summary>
+    /// <summary>Whether to not count differences that only add or delete blank lines (or lines of only spaces and tabs)
+///   as changes: header row "무시 ▾ › 빈 줄 무시".</summary>
     /// <remarks>
-    ///   비교 결과의 행은 그대로 두고, 양쪽 줄이 모두 비었거나(한쪽만 있으면 그 줄이 빈) 행을 「무시한 행」으로 칩니다.
-    ///   무시한 행만으로 된 변경 구간은 변경 수·이동(F7)·개요 막대·연결 띠·현재 변경에서 빠지고, 무시한 행은 다른 변경 안에
-    ///   있어도 줄 배경을 칠하지 않고 추가·삭제 줄 수에 넣지 않습니다. <b>좌우 줄 맞춤(빗금 칸)은 그대로</b>입니다 — 빈 줄이
-    ///   한쪽에만 있으면 다른 쪽에 빗금 칸이 남습니다. 변경 없는 구간 접기에서 무시한 행은 같은 줄로 치지 않습니다(그 앞뒤로
-    ///   문맥이 남습니다). 비교에만 쓰고 글·적용·<c>ModifiedText</c> 는 원문 그대로입니다.
+    ///   The rows of the comparison result stay as is, and rows where both lines are blank (or the only line is blank)
+    ///   count as "ignored rows".
+    ///   Change sections made only of ignored rows drop out of the change count, navigation (F7), overview bar,
+    ///   connector bands and current change, and ignored rows are not painted with a line background even inside other
+    ///   changes and are not counted in added and deleted lines. Left/right line alignment (hatched areas) stays:
+    ///   a blank line on only one side leaves a hatched area on the other. In folding unchanged sections, ignored rows
+    ///   do not count as identical lines (context remains before and after them). Used only for comparison; text,
+    ///   apply and <c>ModifiedText</c> stay as the source.
     /// </remarks>
     property IgnoreBlankLines: Boolean read FIgnoreBlankLines write SetIgnoreBlankLines default False;
-    /// <summary>대소문자만 다른 줄을 같은 줄로 볼 것인가 — 머리 줄 「무시 ▾ › 대소문자 무시」.</summary>
-    /// <remarks>비교 열쇠를 소문자(문화권 무관)로 맞춥니다. 다른 차이가 있어 수정 줄로 남은 줄의 낱말 강조도 대소문자만 다른
-    ///   낱말은 칠하지 않습니다. 비교에만 쓰고 글·적용은 원문 그대로입니다.</remarks>
+    /// <summary>Whether to regard lines differing only in case as the same: header row "무시 ▾ › 대소문자 무시".</summary>
+    /// <remarks>The comparison key is lowercased (culture independent). Word highlighting of lines that remain
+    ///   modified because of other differences also does not paint words differing only in case. Used only for
+    ///   comparison; text and apply stay as the source.</remarks>
     property IgnoreCase: Boolean read FIgnoreCase write SetIgnoreCase default False;
-    /// <summary>줄 끝 공백·탭 차이만 무시할 것인가 — 머리 줄 「무시 ▾ › 줄 끝 공백 무시」.</summary>
-    /// <remarks><c>IgnoreWhitespace</c> 와 달리 줄 앞과 안쪽 공백 차이는 그대로 변경입니다. <c>IgnoreWhitespace</c> 가 켜 있으면
-    ///   그쪽이 줄 끝까지 덮으므로 이 값은 결과를 바꾸지 않습니다. 비교에만 쓰고 글·적용은 원문 그대로입니다.</remarks>
+    /// <summary>Whether to ignore only trailing space and tab differences: header row "무시 ▾ › 줄 끝 공백 무시".</summary>
+    /// <remarks>Unlike <c>IgnoreWhitespace</c>, leading and inner whitespace differences are still changes. If
+    ///   <c>IgnoreWhitespace</c> is on it covers line ends too, so this value does not change the result. Used only for
+    ///   comparison; text and apply stay as the source.</remarks>
     property IgnoreTrailingWhitespace: Boolean read FIgnoreTrailingWhitespace write SetIgnoreTrailingWhitespace
       default False;
-    /// <summary>공백 차이를 무시하고 비교할 것인가(앞뒤 공백 제거·안쪽 공백·탭 연속을 한 칸으로) — 머리 줄 「무시 ▾ › 공백 무시」.</summary>
-    /// <remarks>공백을 모두 지우지는 않습니다 — <c>'a b'</c> 와 <c>'ab'</c> 는 다릅니다. 무시 옵션을 바꾸면 글은 그대로 두고 비교만
-    ///   다시 하며, 변경 없는 구간 접기는 처음부터 다시 겁니다(펴 둔 구간도 접힙니다).</remarks>
+    /// <summary>Whether to compare ignoring whitespace differences (trimming the ends; runs of inner spaces and tabs into
+///   one space): header row "무시 ▾ › 공백 무시".</summary>
+    /// <remarks>Not all whitespace is removed: <c>'a b'</c> and <c>'ab'</c> differ. Changing an ignore option keeps the
+    ///   text and only compares again, and unchanged-section folding is applied from scratch (expanded sections are
+    ///   folded too).</remarks>
     property IgnoreWhitespace: Boolean read FIgnoreWhitespace write SetIgnoreWhitespace default False;
-    /// <summary>왼쪽(원본) 위에 보일 제목 — 보통 파일 경로나 판 이름.</summary>
-    /// <remarks>넘치면 가운데를 줄여 끝(파일 이름)을 남깁니다. 제목은 편집기 글자 시작 자리에 맞춰 놓입니다.</remarks>
+    /// <summary>Title shown above the left (original): usually a file path or version name.</summary>
+    /// <remarks>If it overflows, the middle is shortened and the end (file name) kept. The title is placed aligned
+    ///   with where the editor text starts.</remarks>
     property LeftTitle: string read GetLeftTitle write SetLeftTitle;
-    /// <summary>수정본(오른쪽 편집기)을 읽기 전용으로 둘 것인가.</summary>
-    /// <remarks>끄면 오른쪽에서 글을 고칠 수 있고, 입력이 멈추면 다시 비교합니다. 연결 칸의 띠에 마우스를 올리면
-    ///   오른쪽에 적용(→) 단추가 띠 왼쪽 가장자리에 보이며 <c>RevertCurrentHunk</c>·<c>CopyHunkToRight</c> 도 동작합니다.
-    ///   켜 있으면 그 단추를 그리지 않습니다 — 단 <c>OnApplyHunk</c> 가 걸려 있으면 호스트가 적용을 맡으므로 그립니다.</remarks>
+    /// <summary>Whether to keep the modified side (right editor) read-only.</summary>
+    /// <remarks>When off, the right text can be edited, and it re-compares when typing pauses. Hovering a band in the
+    ///   connector area shows the apply to right (→) button at the left edge of the band, and <c>RevertCurrentHunk</c>
+    ///   and <c>CopyHunkToRight</c> work too.
+    ///   When on, the button is not drawn: except when <c>OnApplyHunk</c> is assigned, since the host then takes over
+    ///   the apply.</remarks>
     property ModifiedReadOnly: Boolean read FModifiedReadOnly write SetModifiedReadOnly default True;
-    /// <summary>원본(왼쪽 편집기)을 읽기 전용으로 둘 것인가 — <c>ModifiedReadOnly</c> 의 짝.</summary>
-    /// <remarks>끄면 왼쪽에서도 글을 고칠 수 있고, 오른쪽과 같은 규칙으로 입력이 멈추면 다시 비교합니다. 연결 칸의
-    ///   띠에 마우스를 올리면 왼쪽에 적용(←) 단추가 띠 오른쪽 가장자리에 보이며 <c>CopyHunkToLeft</c>·
-    ///   <c>CopyCurrentToLeft</c> 도 동작합니다. 켜 있으면(기본) 그 단추를 그리지 않습니다(<c>OnApplyHunk</c> 가 걸려 있으면 그립니다).</remarks>
+    /// <summary>Whether to keep the original (left editor) read-only: the pair of <c>ModifiedReadOnly</c>.</summary>
+    /// <remarks>When off, the left text can be edited too, and it re-compares when typing pauses, by the same rule as
+    ///   the right. Hovering a band in the connector area shows the apply to left (←) button at the right edge of the
+    ///   band, and <c>CopyHunkToLeft</c> and <c>CopyCurrentToLeft</c> work too. When on (default), the button is not
+    ///   drawn (it is drawn if <c>OnApplyHunk</c> is assigned).</remarks>
     property OriginalReadOnly: Boolean read FOriginalReadOnly write SetOriginalReadOnly default True;
-    /// <summary>오른쪽(수정본) 위에 보일 제목.</summary>
+    /// <summary>Title shown above the right (modified).</summary>
     property RightTitle: string read GetRightTitle write SetRightTitle;
-    /// <summary>머리 줄에 「모두 적용」 드롭다운(모두 오른쪽에 적용·모두 왼쪽에 적용)을 보일 것인가.</summary>
-    /// <remarks>적용할 수 있는 쪽이 하나도 없으면 켜 있어도 보이지 않습니다. 앱에 같은 일을 하는 명령이 이미 있으면
-    ///   (예: 「이 버전으로 되돌리기」) 끄십시오 — 같은 일을 하는 단추가 두 벌이 됩니다. 메서드(<c>CopyAllToRight</c> 등)는
-    ///   이 값과 상관없이 동작합니다.</remarks>
+    /// <summary>Whether to show the "모두 적용" dropdown (apply all to right, apply all to left) in the header row.</summary>
+    /// <remarks>Not shown even when on if no side can be applied to. Turn it off if the app already has a command that
+    ///   does the same (e.g. "revert to this version"): there would be two buttons doing the same thing. The methods
+    ///   (<c>CopyAllToRight</c> and so on) work regardless of this value.</remarks>
     property ShowApplyAll: Boolean read FShowApplyAll write SetShowApplyAll default True;
-    /// <summary>머리 줄(제목·이동 단추·요약·앱 단추)을 보일 것인가.</summary>
+    /// <summary>Whether to show the header row (titles, navigation buttons, summary, app buttons).</summary>
     property ShowHeader: Boolean read FShowHeader write SetShowHeader default True;
-    /// <summary>두 편집기에서 긴 줄을 창 폭에 맞춰 여러 행으로 나눠 보일 것인가(줄 바꿈).</summary>
+    /// <summary>Whether to show long lines in both editors split into several rows to fit the window width (word
+///   wrap).</summary>
     /// <remarks>
-    ///   켜면 두 편집기의 <c>WordWrap.Active</c> 를 함께 켜고(다른 줄 바꿈 옵션은 편집기 기본값 그대로), 가로 스크롤은
-    ///   쓸 일이 없어진다. 좌우 맞춤은 화면 행 기준으로 바뀐다 — 변경 구간은 좌우 행 합의 차이만큼 빗금 칸을, 바뀌지
-    ///   않은 같은 줄이 좌우에서 다른 행 수로 나뉘면 짧은 쪽 그 줄 뒤에 빈 칸을 붙인다(<c>AlignPads</c>). 창 크기·분할선·
-    ///   줌·편집·접기로 행 수가 바뀌면 칸을 다시 센다. 끄면 지금까지와 똑같이 줄 수로 맞춘다.
-    ///   <para>편집기의 <c>WordWrap.Active</c> 를 직접 바꾸지 마십시오 — 비교 화면이 이 값으로 되돌리고, 그 사이 맞춤이 어긋납니다.</para>
+    ///   When on, <c>WordWrap.Active</c> of both editors is turned on together (other wrap options stay at the editor
+    ///   defaults), and horizontal scrolling is no longer needed. Left/right alignment changes to screen rows: change
+    ///   sections get hatched areas for the difference of the row sums, and an unchanged identical line split into
+    ///   different row counts gets a blank area after that line on the shorter side (<c>AlignPads</c>). The areas are
+    ///   recounted when row counts change through window size, split line, zoom, editing or folding. When off, it is
+    ///   aligned by line count as before.
+    ///   <para>Do not change the editors' <c>WordWrap.Active</c> directly: the compare view reverts it to this value,
+    ///   and the alignment is off in between.</para>
     /// </remarks>
     property WordWrap: Boolean read FWordWrap write SetWordWrap default False;
 
-    /// <summary>변경 구간(또는 전체)을 한쪽에 적용하기 직전에 불립니다 — 호스트가 적용을 대신 맡는 자리.</summary>
+    /// <summary>Called right before a change section (or all) is applied to one side: the place for the host to take over
+///   the apply.</summary>
     /// <remarks>
-    ///   걸려 있으면 받는 편집기가 읽기 전용이어도 그쪽 적용 단추(연결 칸 →·←, 머리 줄)와 Alt+→/← 가 살아납니다
-    ///   (<c>ApplyTargets</c> 에 든 쪽만). 비교 화면에 보이는 글이 호스트 문서의 사본일 때 — 원본 문서에 실행 취소 한 걸음으로
-    ///   적용하고 비교 화면에는 결과만 비추고 싶을 때 씁니다. 인자 계약은 <c>TDiffApplyHunkEvent</c> 를 보십시오.
+    ///   When assigned, that side's apply buttons (connector →, ←, header row) and Alt+→/← come alive even if the
+    ///   receiving editor is read-only (only for sides in <c>ApplyTargets</c>). Use it when the text shown in the
+    ///   compare view is a copy of the host document: when you want to apply to the source document as one undo step
+    ///   and only reflect the result in the compare view. For the argument contract see
+    ///   <c>TDiffApplyHunkEvent</c>.
     /// </remarks>
     property OnApplyHunk: TDiffApplyHunkEvent read FOnApplyHunk write SetOnApplyHunk;
-    /// <summary>현재 변경 구간(<c>CurrentChange</c>)이 바뀔 때 불립니다.</summary>
+    /// <summary>Called when the current change section (<c>CurrentChange</c>) changes.</summary>
     property OnCurrentChange: TNotifyEvent read FOnCurrentChange write FOnCurrentChange;
-    /// <summary>변경 구간의 오른쪽 클릭 메뉴를 띄우기 직전에 불립니다 — 호스트가 제 항목을 더하는 자리.</summary>
+    /// <summary>Called right before the right-click menu of a change section is shown: where the host adds its
+    ///   items.</summary>
     /// <remarks>
-    ///   메뉴는 연결 칸의 띠를 오른쪽 클릭하거나, 편집기의 변경 줄 위에서 오른쪽 클릭·메뉴 키(Shift+F10)를 누르면 뜹니다.
-    ///   편집기에 호스트가 <c>PopupMenu</c> 를 걸었거나 호스트의 <c>OnContextPopup</c> 이 처리했으면(<c>OnSetupEditor</c> 에서
-    ///   체인) 편집기 쪽에서는 이 메뉴를 띄우지 않습니다 — 호스트 메뉴를 덮지 않습니다. 인자 계약은
-    ///   <c>TDiffHunkMenuEvent</c>, 기본 항목은 <c>BuildHunkMenu</c> 를 보십시오.
+    ///   The menu appears on right-clicking a band of the connector area, or on right-clicking or pressing the menu
+    ///   key (Shift+F10) on a changed line of an editor.
+    ///   If the host hooked a <c>PopupMenu</c> on the editor or the host's <c>OnContextPopup</c> handled it (chained
+    ///   in <c>OnSetupEditor</c>), this menu is not shown on the editor side: the host menu is not covered. For the
+    ///   argument contract see <c>TDiffHunkMenuEvent</c>, for the default items <c>BuildHunkMenu</c>.
     /// </remarks>
     property OnHunkMenu: TDiffHunkMenuEvent read FOnHunkMenu write FOnHunkMenu;
-    /// <summary>수정본을 고쳐(입력·되돌리기·실행 취소) 다시 비교한 뒤 불립니다 — <c>ModifiedText</c> 가 새 글입니다.</summary>
-    /// <remarks><c>ModifiedText</c> 가 앞서 알린 값과 실제로 달라졌을 때만 불립니다(고쳤다가 제자리로 돌리면 한 번 더).
-    ///   <c>SetTexts</c> 로 글을 새로 실을 때는 불리지 않습니다.</remarks>
+    /// <summary>Called after the modified text is edited (typing, revert, undo) and compared again: <c>ModifiedText</c>
+    ///   is the new text.</summary>
+    /// <remarks>Called only when <c>ModifiedText</c> actually differs from the value last reported (editing and
+    ///   returning to the same text reports once more). Not called when text is loaded anew with
+    ///   <c>SetTexts</c>.</remarks>
     property OnModifiedChange: TNotifyEvent read FOnModifiedChange write FOnModifiedChange;
-    /// <summary>원본을 고쳐(입력·왼쪽에 적용·실행 취소) 다시 비교한 뒤 불립니다 — <c>OriginalText</c> 가 새 글입니다.</summary>
-    /// <remarks>알리는 규칙은 <c>OnModifiedChange</c> 와 같습니다(실제로 달라졌을 때만, <c>SetTexts</c> 에서는 불리지 않음).</remarks>
+    /// <summary>Called after the original is edited (typing, apply to left, undo) and compared again: <c>OriginalText</c>
+    ///   is the new text.</summary>
+    /// <remarks>Reporting rules are those of <c>OnModifiedChange</c> (only when actually different, not for
+    ///   <c>SetTexts</c>).</remarks>
     property OnOriginalChange: TNotifyEvent read FOnOriginalChange write FOnOriginalChange;
-    /// <summary>두 편집기를 꾸밀 기회. 대입하는 순간(적재 중이면 적재 끝에) 왼쪽·오른쪽 한 번씩 불립니다.</summary>
+    /// <summary>A chance to decorate the two editors. Called once each for left and right at the moment of assignment (at
+    ///   the end of loading if loading).</summary>
     /// <remarks>
-    ///   두 편집기에 하이라이터·글꼴을 같이 겁니다. OnCustomLineColors·OnCustomTokenAttribute·OnScroll 은
-    ///   비교 화면이 씁니다(각각 바뀐 줄 배경, 바뀐 낱말 칠하기, 좌우 스크롤 동기) — 이 셋은 체인 저장이
-    ///   없으므로 여기서 덮으면 되돌릴 길이 없습니다. 덮지 마십시오.
-    ///   <para>OnChange·OnKeyDown·OnCaretChanged·OnFoldChanged·OnMouseUp·OnChangeScale·OnContextPopup·OnWrapChanged 은 비교 화면이 먼저 걸어 두고
-    ///   체인합니다 — 호스트가 제 핸들러를 걸려면 이 이벤트 <b>안에서</b> 하십시오(비교 화면이 걷어 낸
-    ///   원래 값이 보입니다). 이 이벤트 밖에서 그대로 대입하면 재비교·F7 이동·현재 변경 추적·접기 동기가
-    ///   사라집니다.</para>
+    ///   Hooks the highlighter and font on both editors alike. OnCustomLineColors, OnCustomTokenAttribute and
+    ///   OnScroll are used by the compare view (changed line backgrounds, painting changed words, left/right scroll
+    ///   sync): these three have no chain storage, so overwriting them here leaves no way back. Do not overwrite them.
+    ///   <para>OnChange, OnKeyDown, OnCaretChanged, OnFoldChanged, OnMouseUp, OnChangeScale, OnContextPopup and
+    ///   OnWrapChanged are hooked first by the compare view and chained: to hook your own handler, do it inside
+    ///   this event (you see the original value with the compare view's removed). Assigning directly outside this
+    ///   event loses re-compare, F7 navigation, current change tracking and fold sync.</para>
     /// </remarks>
     property OnSetupEditor: TDiffSetupEditorEvent read FOnSetupEditor write SetOnSetupEditor;
   end;
 
-/// <summary>좌우 화면 행을 맞출 칸(뷰 존) 목록을 셉니다 — 비교 화면이 편집기에 붙이는 칸을 정하는 순수 함수입니다.</summary>
-/// <param name="AHunks">줄 맞춤을 지킬 변경 구간(왼쪽·오른쪽 줄 순). 구간 밖의 줄은 좌우가 차례로 1:1 짝입니다.</param>
-/// <param name="ALeftCount">왼쪽 비교 줄 수.</param>
-/// <param name="ARightCount">오른쪽 비교 줄 수.</param>
-/// <param name="ALeftRows">왼쪽 줄별 화면 행 수(<c>TTextEditor.LineRowCounts</c> — 접혀 숨은 줄은 0). 비우면 모든 줄을 한 행으로 봅니다.</param>
-/// <param name="ARightRows">오른쪽 줄별 화면 행 수. 규칙은 <c>ALeftRows</c> 와 같습니다.</param>
-/// <returns>붙일 칸 목록. 변경 구간마다 좌우 행 합이 다르면 짧은 쪽의 구간 끝에 그 차이만큼 빗금 칸(<c>dpkHatch</c>),
-///   구간 밖의 짝 줄이 좌우에서 다른 행 수로 접혔으면 짧은 쪽의 그 줄 바로 뒤에 차이만큼 빈 칸(<c>dpkBlank</c>).</returns>
+/// <summary>Computes the list of areas (view zones) that align the left and right screen rows: the pure function that
+///   decides the areas the compare view attaches to the editors.</summary>
+/// <param name="AHunks">Change sections whose line alignment is kept (in left and right line order). Lines outside
+///   sections pair 1:1 in turn on both sides.</param>
+/// <param name="ALeftCount">Left comparison line count.</param>
+/// <param name="ARightCount">Right comparison line count.</param>
+/// <param name="ALeftRows">Screen row count per left line (<c>TTextEditor.LineRowCounts</c>: folded hidden lines are
+///   0). If empty, every line counts as one row.</param>
+/// <param name="ARightRows">Screen row count per right line. Same rules as <c>ALeftRows</c>.</param>
+/// <returns>List of areas to attach. For each change section, if the left and right row sums differ, a hatched area
+///   (<c>dpkHatch</c>) of the difference at the end of the shorter side's section; if paired lines outside sections
+///   wrapped into different row counts, a blank area (<c>dpkBlank</c>) of the difference right after that line on the
+///   shorter side.</returns>
 /// <remarks>
-///   행 배열을 둘 다 비우면(줄 바꿈 꺼짐) 구간마다 줄 수 차이만 보므로 구간 수만큼만 돕니다. 배열이 있으면 줄마다 한 번씩
-///   훑습니다(O(줄 수)). 배열 밖의 줄(재비교 전의 낡은 배열)은 한 행으로 봅니다.
-///   <para>칸이 붙을 줄이 접혀 숨은 줄(행 0)이면 그 뒤의 처음 보이는 줄로 옮깁니다 — 숨은 줄은 높이가 없어 화면 자리는 같고,
-///   숨은 줄에 붙은 칸은 접힘과 함께 사라지기 때문입니다. 같은 쪽·같은 줄·같은 종류의 칸이 잇따르면 하나로 합칩니다.</para>
+///   If both row arrays are empty (word wrap off) only the line count difference per section is considered, so it
+///   loops only as many times as there are sections. With arrays it walks each line once (O(line count)). Lines
+///   outside an array (stale array before re-compare) count as one row.
+///   <para>If the line an area would attach to is a folded hidden line (0 rows), it moves to the next visible line:
+///   hidden lines have no height, so the screen position is the same, and an area attached to a hidden line would
+///   disappear with the fold. Consecutive areas of the same side, line and kind are merged into one.</para>
 /// </remarks>
 function DiffAlignPads(const AHunks: TDiffHunks; const ALeftCount, ARightCount: Integer;
   const ALeftRows, ARightRows: TArray<Integer>): TDiffPads;

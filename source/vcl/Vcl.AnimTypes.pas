@@ -1,14 +1,14 @@
 ﻿/// <summary>
-///   애니메이션 <b>이징(easing)</b>과 <b>값 보간</b>. 순수 계산만 담으며 타이머·컨트롤에
-///   의존하지 않습니다.
+///   Animation easing and value interpolation. Contains only pure computation and depends on no timer or
+///   control.
 /// </summary>
 /// <remarks>
-///   <para>엔진(<c>Vcl.AnimEngine</c>)과 헬퍼(<c>Vcl.Animate</c>)가 공용한다. 계산만 있으므로
-///   테스트하기 쉽고, 애니메이션을 쓰지 않는 코드가 실수로 타이머를 끌고 들어가지 않는다.</para>
+///   <para>Shared by the engine (<c>Vcl.AnimEngine</c>) and the helper (<c>Vcl.Animate</c>). Being computation only,
+///   it is easy to test, and code that does not use animation does not drag in a timer by mistake.</para>
 ///
-///   <para>주의: <b>이징 이름은 관례를 따른다</b> — <c>In</c> 은 느리게 시작, <c>Out</c> 은 느리게 끝,
-///   <c>InOut</c> 은 양끝이 느리다. UI 전환에서 가장 많이 쓰는 것은 <c>ekOutCubic</c> 이다
-///   (누른 즉시 반응하고 부드럽게 멎는 느낌).</para>
+///   <para>Warning: easing names follow convention: <c>In</c> starts slow, <c>Out</c> ends slow, <c>InOut</c>
+///   is slow at both ends. The most used in UI transitions is <c>ekOutCubic</c> (reacts the moment pressed and comes
+///   to rest smoothly).</para>
 /// </remarks>
 unit Vcl.AnimTypes;
 
@@ -21,10 +21,10 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>이징 곡선 종류.</summary>
+  /// <summary>Kind of easing curve.</summary>
   /// <remarks>
-  ///   주의: 앞의 다섯은 <b>옛 <c>SCAnim.TEaseKind</c> 와 이름이 같다</b> — 쓰던 코드가
-  ///   그대로 컴파일되도록 일부러 맞췄다(값 순서는 달라도 되지만 이름은 유지).
+  ///   Warning: the first five have the same names as the old <c>SCAnim.TEaseKind</c>: matched on purpose so
+  ///   existing code compiles unchanged (value order may differ but the names are kept).
   /// </remarks>
   TEaseKind = (
     ekLinear,
@@ -58,89 +58,89 @@ type
     ekInOutBounce
   );
 
-  /// <summary>이징 곡선의 종류를 표시용 영문 이름으로 변환한다.</summary>
+  /// <summary>Converts an easing curve kind to an English display name.</summary>
   TEaseKindHelper = record helper for TEaseKind
-    /// <summary>사람이 읽을 이름(디자인타임 목록·로그용).</summary>
+    /// <summary>Human-readable name (for design-time lists and logs).</summary>
     function ToString: string;
   end;
 
-/// <summary>진행률에 이징 곡선을 적용합니다.</summary>
-/// <param name="AKind">적용할 곡선.</param>
-/// <param name="AT">선형 진행률. 0..1 밖이면 클램프합니다.</param>
-/// <returns>변형된 진행률.</returns>
+/// <summary>Applies the easing curve to the progress.</summary>
+/// <param name="AKind">Curve to apply.</param>
+/// <param name="AT">Linear progress. Clamped if outside 0..1.</param>
+/// <returns>Transformed progress.</returns>
 /// <remarks>
-///   주의: <c>ekInBack</c>·<c>ekOutElastic</c> 계열은 <b>0..1 을 벗어나는 값</b>을 낸다(되튐·처짐이
-///   그 효과의 본질이다). 결과를 좌표·색에 그대로 쓸 때는 호출측이 범위를 감안해야 한다 —
-///   색은 <see cref="LerpColor"/> 가 내부에서 clamp 하므로 안전하다.
+///   Warning: the <c>ekInBack</c> and <c>ekOutElastic</c> families give values outside 0..1 (overshoot and sag
+///   are the essence of the effect). When the result is used directly for coordinates or colors, the caller must
+///   allow for the range: colors are safe because <see cref="LerpColor"/> clamps internally.
 /// </remarks>
 function ApplyEase(AKind: TEaseKind; AT: Single): Single;
 
-/// <summary>두 값을 선형 보간합니다.</summary>
-/// <param name="AFrom">시작값.</param>
-/// <param name="ATo">끝값.</param>
-/// <param name="AT">진행률(범위 제한 없음 — 되튐 이징을 그대로 통과시키기 위해).</param>
+/// <summary>Linearly interpolates two values.</summary>
+/// <param name="AFrom">Start value.</param>
+/// <param name="ATo">End value.</param>
+/// <param name="AT">Progress (no range limit: so overshoot easing passes through).</param>
 function LerpSingle(AFrom, ATo, AT: Single): Single; inline;
 
-/// <summary>두 정수를 선형 보간합니다(반올림). AT 가 NaN 이면 AFrom 을 돌려줍니다.</summary>
+/// <summary>Linearly interpolates two integers (rounded). Returns AFrom if AT is NaN.</summary>
 function LerpInt(AFrom, ATo: Integer; AT: Single): Integer;
 
-/// <summary>두 바이트를 선형 보간합니다(0..255 클램프). AT 가 NaN 이면 AFrom 을 돌려줍니다.</summary>
-/// <remarks><c>Opacity</c> 처럼 바이트 프로퍼티에 쓴다.</remarks>
+/// <summary>Linearly interpolates two bytes (clamped to 0..255). Returns AFrom if AT is NaN.</summary>
+/// <remarks>Used for byte properties like <c>Opacity</c>.</remarks>
 function LerpByte(AFrom, ATo: Byte; AT: Single): Byte;
 
-/// <summary>두 색을 채널별로 보간합니다.</summary>
-/// <param name="AFrom">시작색. <c>clNone</c> 이면 끝색의 투명한 형태로 다룹니다.</param>
-/// <param name="ATo">끝색.</param>
-/// <param name="AT">진행률. 0..1 로 클램프합니다.</param>
-/// <returns>보간된 색.</returns>
+/// <summary>Interpolates two colors channel by channel.</summary>
+/// <param name="AFrom">Start color. If <c>clNone</c>, treated as a transparent form of the end color.</param>
+/// <param name="ATo">End color.</param>
+/// <param name="AT">Progress. Clamped to 0..1.</param>
+/// <returns>Interpolated color.</returns>
 /// <remarks>
-///   <para>주의: <b>시스템 색을 먼저 푼다</b> — <c>clBtnFace</c> 같은 값은 인덱스이지 RGB 가 아니라,
-///   그대로 섞으면 엉뚱한 색이 된다(<c>ColorToRGB</c> 경유).</para>
+///   <para>Warning: system colors are resolved first: values like <c>clBtnFace</c> are indexes, not RGB, and
+///   mixing them as they are gives a wrong color (through <c>ColorToRGB</c>).</para>
 ///
-///   <para>주의: <b>sRGB 직선 보간</b>이다. 감마 보정을 하면 중간색이 더 자연스럽지만, UI 상태
-///   전환처럼 두 색이 가까운 경우에는 차이가 거의 없고 비용만 든다.</para>
+///   <para>Warning: it is linear interpolation in sRGB. Gamma correction makes the intermediate color more
+///   natural, but for close colors such as UI state transitions there is almost no difference and only cost.</para>
 /// </remarks>
 function LerpColor(AFrom, ATo: TColor; AT: Single): TColor;
 
-/// <summary>두 사각형의 각 변을 보간합니다.</summary>
+/// <summary>Interpolates each edge of two rectangles.</summary>
 function LerpRect(const AFrom, ATo: TRect; AT: Single): TRect;
 
-/// <summary>두 점을 보간합니다.</summary>
+/// <summary>Interpolates two points.</summary>
 function LerpPoint(const AFrom, ATo: TPoint; AT: Single): TPoint;
 
 type
   /// <summary>
-  ///   키프레임 하나 — 전체 시간 중 <see cref="Time"/> 지점에서 값이 <see cref="Value"/> 가 됩니다.
+  ///   One keyframe: the value is <see cref="Value"/> at the point <see cref="Time"/> of the whole duration.
   /// </summary>
   /// <remarks>
-  ///   <see cref="Ease"/> 는 <b>직전 프레임에서 이 프레임까지</b>의 구간에 적용된다 —
-  ///   첫 프레임의 Ease 는 앞 구간이 없으므로 쓰이지 않는다.
+  ///   <see cref="Ease"/> applies to the section from the previous frame to this frame: the first frame's Ease
+  ///   is unused because it has no preceding section.
   /// </remarks>
   TAnimKeyframe = record
-    /// <summary>전체 시간 중 위치(0..1). 오름차순으로 넣어야 합니다.</summary>
+    /// <summary>Position within the whole duration (0..1). Must be given in ascending order.</summary>
     Time: Single;
-    /// <summary>이 시점의 값.</summary>
+    /// <summary>Value at this point.</summary>
     Value: Single;
-    /// <summary>직전 프레임에서 여기까지의 이징.</summary>
+    /// <summary>Easing from the previous frame to here.</summary>
     Ease: TEaseKind;
   end;
 
-/// <summary>키프레임 하나를 만듭니다.</summary>
-/// <param name="ATime">전체 시간 중 위치(0..1).</param>
-/// <param name="AValue">이 시점의 값.</param>
-/// <param name="AEase">직전 프레임에서 여기까지의 이징.</param>
+/// <summary>Makes one keyframe.</summary>
+/// <param name="ATime">Position within the whole duration (0..1).</param>
+/// <param name="AValue">Value at this point.</param>
+/// <param name="AEase">Easing from the previous frame to here.</param>
 function Keyframe(ATime, AValue: Single; AEase: TEaseKind = ekLinear): TAnimKeyframe;
 
 /// <summary>
-///   진행률 <paramref name="AT"/> 에서의 키프레임 값을 구합니다.
+///   Gets the keyframe value at progress <paramref name="AT"/>.
 /// </summary>
-/// <param name="AFrames">Time 오름차순 키프레임들. 비어 있으면 0 을 돌려줍니다.</param>
-/// <param name="AT">진행률(0..1). 보통 엔진이 준 값을 그대로 넘깁니다.</param>
+/// <param name="AFrames">Keyframes in ascending Time order. Returns 0 if empty.</param>
+/// <param name="AT">Progress (0..1). Usually pass what the engine gave.</param>
 /// <remarks>
-///   주의: <b>엔진 이징을 켠 채로 쓰면 이징이 두 번 걸린다</b> — 키프레임을 쓸 때는 엔진 쪽을
-///   <c>ekLinear</c> 로 두고, 곡선은 각 프레임의 <c>Ease</c> 로 준다.
+///   Warning: using it with engine easing on applies easing twice: with keyframes keep the engine side at
+///   <c>ekLinear</c> and give the curve through each frame's <c>Ease</c>.
 ///
-///   범위 밖(첫 프레임 이전·마지막 이후)은 양 끝 값으로 자른다.
+///   Outside the range (before the first frame or after the last) it is clipped to the end values.
 /// </remarks>
 function EvalKeyframes(const AFrames: TArray<TAnimKeyframe>; AT: Single): Single;
 

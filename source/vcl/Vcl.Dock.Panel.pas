@@ -1,21 +1,21 @@
 ﻿unit Vcl.Dock.Panel;
 
 {
-  SC 도킹 컴포넌트 — 도킹 단위(툴창) 패널.
+  SC docking component — docking unit (tool window) panel.
 
-  캡션바(제목 + 핀 + 닫기)를 D2D 로 직접 그리고, 그 아래에 콘텐츠 컨트롤 1개를 호스팅한다.
-  도크 사이트(Vcl.Dock.Site)가 이 패널들을 존에 배치하며, 레이아웃 트리(Vcl.Dock.Layout)의
-  패널 ID 와 <see cref="PanelId"/> 로 연결된다.
+  Draws the caption bar (title + pin + close) itself with D2D and hosts one content control below it.
+  Dock sites (Vcl.Dock.Site) place these panels in zones, and they are linked to the panel IDs of the layout tree
+  (Vcl.Dock.Layout) by <see cref="PanelId"/>.
 
-  [SC* 베이스 사용]
-  표준 VCL TPanel 이 아니라 TCustomContainer 를 상속한다 — D2D 렌더·테마 토큰·PerMonitorV2·
-  UIA 를 일관되게 얻기 위함이다(문서 25 원칙).
+  [SC* base use]
+  Inherits TCustomContainer instead of the standard VCL TPanel — to get D2D rendering, theme tokens, PerMonitorV2 and
+  UIA consistently (document 25 principle).
 
-  [콘텐츠 호스팅]
-  Content 에 지정한 컨트롤을 캡션바 아래 영역에 alClient 로 채운다. 콘텐츠는 소유하지 않는다
-  (호출자가 만든 컨트롤을 빌려 쓸 뿐) — 패널 파괴가 콘텐츠를 해제하지 않는다.
+  [Content hosting]
+  The control assigned to Content fills the area below the caption bar with alClient. The content is not owned (it
+  only borrows a control the caller made) — destroying the panel does not free the content.
 
-  설계: LumiReport/docs/design/25-sc-docking-component.md §2·§3
+  Design: LumiReport/docs/design/25-sc-docking-component.md §2·§3
 }
 
 interface
@@ -39,7 +39,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>캡션바에서 눌린 지점의 종류(히트테스트 결과).</summary>
+  /// <summary>Kind of the point pressed on the caption bar (hit test result).</summary>
   TDockPanelHit = (
     dphNone,
     dphCaption,
@@ -50,19 +50,19 @@ type
 
   TDockPanel = class;
 
-  /// <summary>패널 캡션 버튼 이벤트.</summary>
+  /// <summary>Panel caption button event.</summary>
   TDockPanelEvent = procedure(ASender: TDockPanel) of object;
   { [platform] the right button on the caption: the host's menu at that screen point }
   TDockCaptionMenuEvent = procedure(ASender: TDockPanel; const AScreenPos: TPoint) of object;
-  /// <summary>캡션 드래그 시작 통지(플로팅/재도킹의 출발점).</summary>
+  /// <summary>Caption drag start notification (starting point of floating/redocking).</summary>
   TDockPanelDragEvent = procedure(ASender: TDockPanel; const AScreenPos: TPoint) of object;
-  /// <summary>판이 실제로 화면에 보이게 되었거나 가려졌을 때.</summary>
-  /// <param name="ASender">상태가 바뀐 판.</param>
-  /// <param name="AShown">지금 보이면 True.</param>
+  /// <summary>When the panel actually became visible on screen or was hidden.</summary>
+  /// <param name="ASender">Panel whose state changed.</param>
+  /// <param name="AShown">True if visible now.</param>
   TDockShownEvent = procedure(ASender: TDockPanel; AShown: Boolean) of object;
 
   /// <summary>
-  ///   도킹 단위 툴창. 캡션바(제목·핀·닫기) + 콘텐츠 컨트롤 1개.
+  ///   Docking unit tool window. Caption bar (title, pin, close) + one content control.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDockPanel = class(TCustomContainer)
@@ -70,9 +70,9 @@ type
     FAllowedAreas: TDockAreas;
     FAllowedGroups: string;
     FAllowFloat: Boolean;
-    FCaptionColor: TColor;          // 캡션 배경(clNone=테마 tab.active 알파 0.5)
-    FCaptionDividerColor: TColor;   // 캡션 하단 구분선(clNone=테마 border)
-    FCaptionFontColor: TColor;      // 캡션 글자색(clNone=테마 text)
+    FCaptionColor: TColor;          // Caption background (clNone = theme tab.active alpha 0.5)
+    FCaptionDividerColor: TColor;   // Caption bottom divider (clNone = theme border)
+    FCaptionFontColor: TColor;      // Caption text color (clNone = theme text)
     FCaptionHeight: Integer;
     FShowCaptionDivider: Boolean;
     FContent: TControl;
@@ -100,26 +100,26 @@ type
     FOnPinToggle: TDockPanelEvent;
     FOnRedock: TDockPanelEvent;
     FOnShownChanged: TDockShownEvent;
-    /// <summary>판과 모든 조상이 지금 화면에 나와 있는지.</summary>
+    /// <summary>Whether the panel and all ancestors are on screen now.</summary>
     function  IsActuallyShowing: Boolean;
-    /// <summary>96DPI 논리값을 현재 PPI 로 스케일한다.</summary>
+    /// <summary>Scales a 96 DPI logical value to the current PPI.</summary>
     function  Scaled(AValue: Integer): Integer;
-    /// <summary>캡션바 사각형(ShowCaption=False 면 빈 사각형).</summary>
+    /// <summary>Caption bar rectangle (empty if ShowCaption=False).</summary>
     function  CaptionRect: TRect;
-    /// <summary>닫기 버튼 사각형.</summary>
+    /// <summary>Close button rectangle.</summary>
     function  CloseRect: TRect;
-    /// <summary>핀 버튼 사각형.</summary>
+    /// <summary>Pin button rectangle.</summary>
     function  PinRect: TRect;
-    /// <summary>오른쪽에서 AVisibleIndex 번째 단추 자리(보이는 것만 센다).</summary>
+    /// <summary>Position of the AVisibleIndex-th button from the right (counting only visible ones).</summary>
     function  ButtonRect(AVisibleIndex: Integer): TRect;
-    /// <summary>가장 왼쪽 단추의 왼변 — 제목이 쓸 수 있는 오른쪽 한계.</summary>
+    /// <summary>Left side of the leftmost button — the right limit the title can use.</summary>
     function  ButtonsLeft: Integer;
-    /// <summary>도크 복귀 버튼 사각형(ShowDockButton=False 면 빈 사각형).</summary>
+    /// <summary>Return-to-dock button rectangle (empty if ShowDockButton=False).</summary>
     function  DockRect: TRect;
     procedure SetShowCloseButton(AValue: Boolean);
     procedure SetShowDockButton(AValue: Boolean);
     procedure SetShowPinButton(AValue: Boolean);
-    /// <summary>좌표가 캡션바의 어느 요소에 해당하는지 판정한다.</summary>
+    /// <summary>Determines which element of the caption bar the coordinates correspond to.</summary>
     function  HitTest(AX, AY: Integer): TDockPanelHit;
     procedure SetCaptionColor(AValue: TColor);
     procedure SetCaptionDividerColor(AValue: TColor);
@@ -133,9 +133,9 @@ type
     procedure SetShowCaption(AValue: Boolean);
     procedure SetActiveCaption(AValue: Boolean);
     procedure SetTitle(const AValue: string);
-    /// <summary>호버 중인 캡션 단추에 맞춰 툴팁을 건다(단추 밖이면 지운다).</summary>
+    /// <summary>Attaches a tooltip to the hovered caption button (removes it outside buttons).</summary>
     procedure UpdateButtonHint;
-    /// <summary>콘텐츠를 캡션바 아래 영역에 맞춘다.</summary>
+    /// <summary>Fits the content to the area below the caption bar.</summary>
     procedure UpdateContentBounds;
   protected
     procedure CancelPointerTracking; override;
@@ -150,173 +150,173 @@ type
     procedure DblClick; override;
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
     procedure CMShowingChanged(var AMessage: TMessage); message CM_SHOWINGCHANGED;
-    /// <summary>자식이 부모 바탕을 그려 달라고 할 때(DrawThemeParentBackground) 받은 DC 를 제 색으로 칠한다.</summary>
+    /// <summary>When a child asks to draw the parent background (DrawThemeParentBackground), paints the given DC with its own color.</summary>
     procedure WMPrintClient(var AMessage: TWMPrintClient); message WM_PRINTCLIENT;
 
-    /// <summary>보임 상태 변경 — OnShownChanged 를 발생시킨다.</summary>
+    /// <summary>Visibility state change — raises OnShownChanged.</summary>
     procedure DoShownChanged; virtual;
 
-    /// <summary>캡션 더블클릭 — OnCaptionDblClick 을 발생시킨다(플로팅 창을 마지막 도크 위치로 복귀).</summary>
+    /// <summary>Caption double-click — raises OnCaptionDblClick (returns a floating window to the last dock position).</summary>
     procedure DoCaptionDblClick; virtual;
 
-    /// <summary>닫기 버튼 실행 — OnClose 를 발생시킨다.</summary>
+    /// <summary>Runs the close button — raises OnClose.</summary>
     procedure DoClose; virtual;
-    /// <summary>도크 복귀 버튼 실행 — OnRedock 을 발생시킨다.</summary>
+    /// <summary>Runs the return-to-dock button — raises OnRedock.</summary>
     procedure DoRedock; virtual;
-    /// <summary>핀 토글 — Pinned 를 반전하고 OnPinToggle 을 발생시킨다.</summary>
+    /// <summary>Pin toggle — inverts Pinned and raises OnPinToggle.</summary>
     procedure DoPinToggle; virtual;
-    /// <summary>캡션 드래그 시작 — OnDragStart 를 발생시킨다.</summary>
+    /// <summary>Caption drag start — raises OnDragStart.</summary>
     procedure DoDragStart(const AScreenPos: TPoint); virtual;
-    /// <summary>캡션 드래그 이동 — OnDragMove 를 발생시킨다.</summary>
+    /// <summary>Caption drag move — raises OnDragMove.</summary>
     procedure DoDragMove(const AScreenPos: TPoint); virtual;
-    /// <summary>캡션 드래그 종료 — OnDragEnd 를 발생시킨다.</summary>
+    /// <summary>Caption drag end — raises OnDragEnd.</summary>
     procedure DoDragEnd(const AScreenPos: TPoint); virtual;
 
-    // IAccessibleControl — 툴창 이름은 제목으로 노출한다.
+    // IAccessibleControl — the tool window name is exposed by its title.
     function  UIAName: string; override;
   public
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>
-    ///   지금 실제로 보이는지 다시 재고, <see cref="Shown"/> 과 다르면 갱신한 뒤
-    ///   <see cref="OnShownChanged"/> 를 낸다. 같으면 아무 일도 하지 않는다.
+    ///   Remeasures whether it is actually visible now, and if it differs from <see cref="Shown"/>, updates and raises
+    ///   <see cref="OnShownChanged"/>. Does nothing if the same.
     /// </summary>
     /// <remarks>
-    ///   판 자신의 보임이 바뀌면 스스로 부른다. 조상(탭 시트·도크 호스트)이 감춰지거나
-    ///   다시 보이는 것은 VCL 이 판에 알려 주지 않으므로, 도크 매니저가 탭 전환·배치·
-    ///   띄우기·되붙이기·닫기 끝에서, 도크 호스트가 자신이 감춰지거나 보일 때 부른다.
-    ///   그 밖의 조상을 앱이 감췄다면 앱이 불러야 한다.
+    ///   Called by itself when the panel's own visibility changes. VCL does not tell the panel when an ancestor (tab
+    ///   sheet, dock host) is hidden or shown again, so the dock manager calls it at the end of tab switching,
+    ///   placement, floating, reattaching and closing, and the dock host when it is hidden or shown.
+    ///   If the app hid some other ancestor, the app must call it.
     /// </remarks>
     procedure CheckShown;
 
     /// <summary>
-    ///   마지막으로 알린 보임 상태. 판과 그 위의 모든 조상이 화면에 나와 있으면 True —
-    ///   가려진 탭·자동 숨김으로 접힌 판·닫힌 판·감춘 호스트 안의 판은 False 다.
+    ///   Last reported visibility state. True if the panel and all ancestors above are on screen —
+    ///   False for hidden tabs, panels folded by auto-hide, closed panels and panels in a hidden host.
     /// </summary>
     property Shown: Boolean read FShown;
 
     /// <summary>
-    ///   캡션(헤더) 배경색. <c>clNone</c>(기본)이면 <c>Theme('dock.caption.bg')</c> 로
-    ///   칠한다. 색을 명시하면 불투명하게 칠한다.
+    ///   Caption (header) background color. <c>clNone</c> (default) paints with <c>Theme('dock.caption.bg')</c>.
+    ///   An explicit color paints opaquely.
     /// </summary>
     property CaptionColor: TColor read FCaptionColor write SetCaptionColor default clNone;
-    /// <summary>캡션 하단 구분선 색. <c>clNone</c>(기본)이면 <c>Theme('border')</c>.</summary>
+    /// <summary>Caption bottom divider color. <c>clNone</c> (default) is <c>Theme('border')</c>.</summary>
     property CaptionDividerColor: TColor read FCaptionDividerColor write SetCaptionDividerColor default clNone;
-    /// <summary>캡션 글자색. <c>clNone</c>(기본)이면 <c>Theme('text')</c>.</summary>
+    /// <summary>Caption text color. <c>clNone</c> (default) is <c>Theme('text')</c>.</summary>
     property CaptionFontColor: TColor read FCaptionFontColor write SetCaptionFontColor default clNone;
-    /// <summary>캡션바 높이(96DPI 논리값). 현재 PPI로 환산하며, 음수는 0으로 처리한다.</summary>
+    /// <summary>Caption bar height (96 DPI logical). Converted to the current PPI, negative treated as 0.</summary>
     property CaptionHeight: Integer read FCaptionHeight write SetCaptionHeight;
-    /// <summary>캡션 하단 구분선 표시 여부(기본 True = 기존 렌더).</summary>
+    /// <summary>Whether to show the caption bottom divider (default True = existing rendering).</summary>
     property ShowCaptionDivider: Boolean read FShowCaptionDivider write SetShowCaptionDivider default True;
-    /// <summary>호스팅할 콘텐츠 컨트롤. 소유하지 않는다(패널 파괴가 해제하지 않음).</summary>
+    /// <summary>Content control to host. Not owned (destroying the panel does not free it).</summary>
     property Content: TControl read FContent write SetContent;
-    /// <summary>레이아웃 트리의 패널 ID 와 연결되는 식별자.</summary>
+    /// <summary>Identifier linked to the panel ID of the layout tree.</summary>
     property PanelId: string read FPanelId write FPanelId;
-    /// <summary>고정(핀) 상태. False 면 자동 숨김 대상이 된다(Vcl.Dock.AutoHide).</summary>
+    /// <summary>Pinned state. If False it is a target of auto-hide (Vcl.Dock.AutoHide).</summary>
     property Pinned: Boolean read FPinned write SetPinned default True;
-    /// <summary>캡션바 표시 여부. 탭 존에 들어가면 사이트가 이를 끈다(탭이 제목을 대신).</summary>
+    /// <summary>Whether to show the caption bar. When in a tab zone, the site turns it off (the tab replaces the title).</summary>
     property ShowCaption: Boolean read FShowCaption write SetShowCaption default True;
     /// <summary>
-    ///   포커스를 가진 패널의 캡션 — 강조색 바탕에 흰 글자(델파이의 활성 창 제목). 앱이 포커스를 보고 켠다.
-    ///   캐스케이드나 CaptionColor 가 바탕을 정했으면 그것이 이긴다.
+    ///   Caption of the panel with focus — white text on accent color background (Delphi's active window title). The
+    ///   app turns it on by watching focus. If the cascade or CaptionColor set the background, that wins.
     /// </summary>
     property ActiveCaption: Boolean read FActiveCaption write SetActiveCaption default False;
     /// <summary>
-    ///   캡션의 <b>닫기 버튼</b> 표시 여부(기본 True).
+    ///   Whether to show the caption close button (default True).
     /// </summary>
     /// <remarks>
-    ///   사용자가 닫으면 안 되는 고정 패널(작업 영역·필수 도구창)은 False 로 둔다.
-    ///   <para>False 면 <see cref="CloseRect"/> 가 빈 사각형을 돌려주므로 <b>히트테스트도 함께
-    ///   막힌다</b> — 그리지 않는 것과 누를 수 없는 것이 한 곳에서 갈린다.</para>
+    ///   Set False for fixed panels users must not close (work area, essential tool windows).
+    ///   <para>If False, <see cref="CloseRect"/> returns an empty rectangle, so hit testing is blocked too — not
+    ///   drawing and not being pressable diverge in one place.</para>
     /// </remarks>
     property ShowCloseButton: Boolean read FShowCloseButton write SetShowCloseButton default True;
-    /// <summary>도크 복귀 버튼 표시 여부(기본 False). 캡션바가 보일 때만 표시한다.</summary>
+    /// <summary>Whether to show the return-to-dock button (default False). Shown only when the caption bar is visible.</summary>
     property ShowDockButton: Boolean read FShowDockButton write SetShowDockButton default False;
-    /// <summary>고정 핀 단추를 캡션에 보일지(기본 True).</summary>
+    /// <summary>Whether to show the pin button in the caption (default True).</summary>
     /// <remarks>
-    ///   주의: <b>플로팅 중에는 끈다</b> — 핀은 「도크에 고정할지, 가장자리로 접을지」를 정하는
-    ///   것이라 도크 밖에서는 가리키는 대상이 없다. 눌러도 아무 일이 없는 단추는
-    ///   고장으로 읽힌다.
-    ///   주의: False 면 <see cref="PinRect"/> 가 빈 사각형을 돌려주므로 <b>히트테스트도 함께</b>
-    ///   꺼진다 — 그리는 자리와 맞히는 자리를 한 곳에서 낸다.
-    ///   주의: <b>매니저에 등록된 판에서는 매니저가 관리한다</b> — <c>Movable</c>·매니저의
-    ///   <c>LayoutLocked</c>·띄움·자동 숨김 상태로 정한다. 직접 쓴 값은 다음 배치 때 덮인다.
+    ///   Warning: turned off while floating — the pin decides "pin to the dock or fold to the edge", so outside the
+    ///   dock it has nothing to refer to. A button that does nothing when pressed reads as broken.
+    ///   Warning: if False, <see cref="PinRect"/> returns an empty rectangle, so hit testing is off too — the draw and
+    ///   hit places come from one place.
+    ///   Warning: for panels registered with a manager, the manager manages it — it decides by <c>Movable</c>, the
+    ///   manager's <c>LayoutLocked</c>, floating and auto-hide state. A value written directly is overwritten at the
+    ///   next placement.
     /// </remarks>
     property ShowPinButton: Boolean read FShowPinButton write SetShowPinButton default True;
-    /// <summary>캡션에 표시할 제목.</summary>
+    /// <summary>Title to show on the caption.</summary>
     property Title: string read FTitle write SetTitle;
 
-    /// <summary>캡션을 더블클릭했을 때(플로팅 창을 마지막 도크 위치로 복귀시키는 데 쓴다).</summary>
+    /// <summary>When the caption is double-clicked (used to return a floating window to the last dock position).</summary>
     property OnCaptionDblClick: TDockPanelEvent read FOnCaptionDblClick write FOnCaptionDblClick;
     { [platform] the caption's menu (dock, float, auto hide, close): the IDE builds it }
     property OnCaptionMenu: TDockCaptionMenuEvent read FOnCaptionMenu write FOnCaptionMenu;
-    /// <summary>도크 복귀 버튼을 눌렀을 때.</summary>
+    /// <summary>When the return-to-dock button is pressed.</summary>
     property OnRedock: TDockPanelEvent read FOnRedock write FOnRedock;
-    /// <summary>닫기 버튼을 눌렀을 때.</summary>
+    /// <summary>When the close button is pressed.</summary>
     property OnClose: TDockPanelEvent read FOnClose write FOnClose;
-    /// <summary>캡션을 끌기 시작했을 때(플로팅/재도킹 출발점).</summary>
+    /// <summary>When dragging of the caption starts (floating/redock starting point).</summary>
     property OnDragStart: TDockPanelDragEvent read FOnDragStart write FOnDragStart;
-    /// <summary>캡션 드래그 중(매 이동). 스크린 좌표를 넘긴다.</summary>
+    /// <summary>During caption drag (every move). Passes screen coordinates.</summary>
     property OnDragMove: TDockPanelDragEvent read FOnDragMove write FOnDragMove;
-    /// <summary>캡션 드래그를 놓았을 때(드롭). 스크린 좌표를 넘긴다.</summary>
+    /// <summary>When the caption drag is released (drop). Passes screen coordinates.</summary>
     property OnDragEnd: TDockPanelDragEvent read FOnDragEnd write FOnDragEnd;
-    /// <summary>핀 상태가 토글됐을 때.</summary>
+    /// <summary>When the pin state is toggled.</summary>
     property OnPinToggle: TDockPanelEvent read FOnPinToggle write FOnPinToggle;
     /// <summary>
-    ///   판이 실제로 보이게 되었거나 가려졌을 때(<see cref="Shown"/> 이 바뀔 때만). 보일 때만
-    ///   내용을 새로 고치는 판(그래프·미리보기)이 쓴다.
+    ///   When the panel actually became visible or hidden (only when <see cref="Shown"/> changes). Used by panels that
+    ///   refresh content only when visible (graphs, previews).
     /// </summary>
     property OnShownChanged: TDockShownEvent read FOnShownChanged write FOnShownChanged;
   published
-    { 상속 프로퍼티 재노출 — public 이 아니라 published 여야 오브젝트 인스펙터에 보이고
-      .dfm 에 저장된다. }
+    { Re-exposes inherited properties: they must be published, not public, to show in the Object Inspector and be saved
+      in the .dfm. }
     /// <summary>
-    ///   이 패널을 <b>붙일 수 있는 방향</b>. 기본은 전부 허용.
+    ///   Directions this panel can be attached to. All allowed by default.
     /// </summary>
     /// <remarks>
-    ///   드래그 중 가이드 다이아몬드는 <b>여기 든 방향만</b> 그린다 — 갈 수 없는 곳은 아예
-    ///   보이지 않아야 사용자가 헤매지 않는다.
-    ///   예: 출력 창을 아래에만 붙이려면 <c>[daBottom, daCenter]</c>.
-    ///   비우면(<c>[]</c>) 도킹 자체가 불가능해지므로 플로팅 전용 패널이 된다.
+    ///   The guide diamond during a drag draws only the directions here — places it cannot go must not be visible at
+    ///   all so the user is not confused.
+    ///   E.g. to attach the output window only at the bottom: <c>[daBottom, daCenter]</c>.
+    ///   If empty (<c>[]</c>), docking itself is impossible, making it a floating-only panel.
     /// </remarks>
     property AllowedAreas: TDockAreas read FAllowedAreas write FAllowedAreas
       default [daLeft, daRight, daTop, daBottom, daCenter];
 
     /// <summary>
-    ///   이 패널을 받아 줄 <b>호스트 그룹</b> 목록(콤마·공백 구분). 비우면 모든 호스트 허용.
+    ///   List of host groups that may accept this panel (comma or space separated). Empty allows all hosts.
     /// </summary>
     /// <remarks>
-    ///   호스트의 <c>DockGroup</c> 과 대조한다. 예: 디버그 창을 오른쪽 도크에만 두려면
-    ///   그 호스트에 <c>DockGroup='debug'</c>, 패널에 <c>AllowedGroups='debug'</c>.
-    ///   허용되지 않은 호스트 위에서는 가이드가 뜨지 않고 드롭해도 원위치에 남는다.
+    ///   Compared with the host's <c>DockGroup</c>. E.g. to keep the debug window only in the right dock, set
+    ///   <c>DockGroup='debug'</c> on that host and <c>AllowedGroups='debug'</c> on the panel.
+    ///   Over a host not allowed, no guide appears and dropping leaves it in place.
     /// </remarks>
     property AllowedGroups: string read FAllowedGroups write FAllowedGroups;
 
     /// <summary>
-    ///   도크 밖으로 끌어내 <b>플로팅 창</b>으로 만들 수 있는지. 기본 True.
+    ///   Whether it can be pulled out of the dock into a floating window. Default True.
     /// </summary>
-    /// <remarks>False 면 도크 밖으로 끌어도 제자리에 남는다(툴창 고정 정책).</remarks>
+    /// <remarks>If False, it stays in place even when dragged out of the dock (tool window fixing policy).</remarks>
     property AllowFloat: Boolean read FAllowFloat write FAllowFloat default True;
 
     /// <summary>
-    ///   이 판을 <b>제자리에서 옮길 수 있는지</b>. 기본 True.
+    ///   Whether this panel can be moved from its place. Default True.
     /// </summary>
     /// <remarks>
-    ///   False 면 캡션·탭을 끌어 떼어 내거나 다른 자리·다른 호스트로 옮길 수 없고, 가장자리로
-    ///   접는 핀 단추도 감춘다(쓰면 핀 단추가 이 값을 따라간다). 같은 탭 줄 안의 순서 바꾸기·
-    ///   닫기·크기 조절은 그대로 된다.
-    ///   <para>매니저의 <c>LayoutLocked</c> 가 켜져 있으면 이 값과 무관하게 핀 단추를 감춘다.
-    ///   실제 판정은 <c>TDockManager.IsMovable</c> 이 한다.</para>
+    ///   If False, it cannot be torn off by dragging the caption or tab or moved to another place or host, and the pin
+    ///   button folding to the edge is hidden too (when written, the pin button follows this value). Reordering within
+    ///   the same tab row, closing and resizing still work.
+    ///   <para>If the manager's <c>LayoutLocked</c> is on, the pin button is hidden regardless of this value.
+    ///   The actual judgment is by <c>TDockManager.IsMovable</c>.</para>
     /// </remarks>
     property Movable: Boolean read FMovable write SetMovable default True;
 
     /// <summary>
-    ///   캡션 제목 왼쪽에 그릴 아이콘의 SVG 레지스트리 이름. 비우면 아이콘 없이 제목만 그린다.
+    ///   SVG registry name of the icon to draw left of the caption title. If empty, only the title without icon.
     /// </summary>
-    /// <remarks>탭으로 묶이면 캡션은 활성 판의 것이 보이므로 아이콘도 탭을 따라 바뀐다.</remarks>
+    /// <remarks>When grouped into tabs the caption shows that of the active panel, so the icon changes with the tab too.</remarks>
     property IconName: string read FIconName write SetIconName;
 
-    { 상속 프로퍼티 재노출 }
+    { Re-exposed inherited properties }
     property Align;
     property Anchors;
     property Enabled;
@@ -326,31 +326,31 @@ type
   end;
 
 const
-  /// <summary>캡션바 기본 높이(96DPI 논리값).</summary>
-  { 주의: 공용 표준(PANEL_HEADER_HEIGHT=40)을 따르지 않는다 — 그 값은 검색창(28px)을
-    담는 헤더(NavView·ContentPanel) 기준이고, 도크 캡션은 제목 글자와 핀/닫기 글리프뿐이라
-    40 이면 띠가 과하게 두껍다.
-    주의: 문서 탭 줄(Vcl.PageControl 의 TAB_BAR_H=30)과 같게 둔다 — 옆에 나란히 서므로 2px 만
-    달라도 아랫선이 어긋나 보인다. 한쪽을 바꾸면 다른 쪽도 바꾼다. }
+  /// <summary>Default caption bar height (96 DPI logical).</summary>
+  { Warning: does not follow the common standard (PANEL_HEADER_HEIGHT=40) — that value is for headers holding a search
+    box (28px) (NavView, ContentPanel), and a dock caption has only title text and pin/close glyphs, so 40 makes the
+    band excessively thick.
+    Warning: kept the same as the document tab row (TAB_BAR_H=30 of Vcl.PageControl) — they stand side by side, so even
+    a 2px difference looks misaligned at the bottom. Changing one side changes the other. }
   { the title strip: the 18-pixel buttons with 3 above and below (2026-12-07: 30 was too tall) }
   DOCK_CAPTION_HEIGHT = 24;
-  /// <summary>캡션 버튼 한 변(96DPI 논리값).</summary>
+  /// <summary>Side of a caption button (96 DPI logical).</summary>
   DOCK_BUTTON_SIZE = 18;
 
 /// <summary>
-///   컨트롤의 배율을 그것이 담긴 폼의 배율에 맞춘다. 판을 사이트·띄운 창·팝아웃 자리로
-///   옮긴 직후에 부른다. 이미 같으면 아무것도 하지 않으므로 여러 번 불러도 된다.
+///   Fits a control's scale to the scale of the form holding it. Call right after moving a panel to a site, floating
+///   window or pop-out place. Does nothing if already equal, so it may be called several times.
 /// </summary>
-/// <param name="AControl">맞출 컨트롤. nil 이거나 폼에 담겨 있지 않으면 아무것도 하지 않는다.</param>
+/// <param name="AControl">Control to fit. Does nothing if nil or not on a form.</param>
 /// <remarks>
-///   폼의 배율은 <c>CurrentPPI</c>(핸들이 있으면 창의 실제 DPI)로 읽고, 컨트롤 쪽은
-///   <c>ScaleForPPI</c> 가 내부 배율과 비교해 다를 때만 다시 스케일한다.
+///   The form's scale is read as <c>CurrentPPI</c> (actual DPI of the window if there is a handle), and on the control
+///   side <c>ScaleForPPI</c> rescales only when it differs from the internal scale.
 /// </remarks>
 procedure DockMatchPPI(AControl: TControl);
 
 var
-  /// <summary>지금 끝나는 끌기는 <b>취소</b>다 — 매니저는 놓기로 처리하지 않고 표시만 거둔다.</summary>
-  /// <remarks>판·탭이 캡처를 잃어 끌기를 접을 때 끌기 종료 통지를 내는 동안만 켠다(메인 스레드 전용).</remarks>
+  /// <summary>The drag ending now is a cancel — the manager does not treat it as a drop and only collects the display.</summary>
+  /// <remarks>Turned on only while issuing the drag end notification when a panel or tab lost capture and folds the drag (main thread only).</remarks>
   GDockDragCancel: Boolean = False;
 
 implementation

@@ -1,28 +1,29 @@
 ﻿/// <summary>
-///   데이터베이스 연결 풀(DSN 당 1개 풀, lease 인터페이스 자동 반납).
-///   사용 패턴:
+///   Database connection pool (1 pool per DSN, automatic return through the lease interface).
+///   Usage pattern:
 ///     var LLease := TDatabaseManager.Instance.AcquireLease(URI, dialect, password);
 ///     try
 ///       LLease.Connection.Execute('...');
 ///     finally
-///       LLease := nil;   // 자동 반납(또는 스코프 벗어남)
+///       LLease := nil;   // automatic return (or going out of scope)
 ///     end;
-///   풀 동작:
-///    * Acquire: idle 큐에서 하나 꺼냄(validate 옵션) → 없으면 새로 생성(MaxTotal 미만)
-///      → MaxTotal 도달 시 세마포어 대기(AcquireTimeoutMs).
-///    * Release(자동): lease 인터페이스 _Release → ResetForReuse 호출 → idle 큐로 환원.
-///    * 만료: Acquire 시 idle 항목의 마지막 사용 시각을 검사해 IdleTimeoutMs 초과 시
-///      폐기(lazy eviction — 별도 타이머 스레드 없음, 호출 주기 throttle). MinIdle 보장.
-///    * 예열: 생성자가 Max(MinIdle, InitialSize) 개를 <b>병렬로</b> 미리 만든다.
-///      주의: MinIdle 은 «평생 유지할 수», InitialSize 는 «기동 때 만들어 둘 수»로 <b>다르다</b> —
-///        InitialSize 로 만든 것은 놀면 IdleTimeoutMs 뒤에 돌려준다.
-///    * 스레드 안전: 풀별 TCriticalSection + 세마포어. lease 핸들은 한 스레드 점유.
-///    * Destroy 안전: outstanding lease 가 모두 환원될 때까지 대기(timeout 후 강제).
+///   Pool behavior:
+///    * Acquire: takes one from the idle queue (validate option) → if none, creates a new one (below MaxTotal)
+///      → when MaxTotal is reached, waits on a semaphore (AcquireTimeoutMs).
+///    * Release (automatic): _Release of the lease interface → calls ResetForReuse → back to the idle queue.
+///    * Expiry: on Acquire, checks the last use time of idle items and discards those past IdleTimeoutMs
+///      (lazy eviction — no separate timer thread, throttled by call rate). MinIdle is guaranteed.
+///    * Warm-up: the constructor creates Max(MinIdle, InitialSize) connections in parallel.
+///      Warning: MinIdle is «the number kept for life», InitialSize «the number created at startup»; they
+///        differ — those made by InitialSize are given back after IdleTimeoutMs when idle.
+///    * Thread safety: TCriticalSection + semaphore per pool. A lease handle is owned by one thread.
+///    * Safe destroy: waits until all outstanding leases are returned (forced after timeout).
 ///   Invariant:
-///    * <c>idle.Count + inUse.Count + creating ≤ MaxTotal</c> — 세마포어 카운트와 동기.
-///    * 세마포어 차감: idle 에서 꺼낼 때 + 새로 만들 때. Release: lease 환원·항목 폐기 시.
-///    * Pre-warm 으로 만든 idle 항목은 세마포어가 차감되지 않은 상태(아직 빌려가지 않음) —
-///      Acquire 가 꺼낼 때 비로소 차감.
+///    * <c>idle.Count + inUse.Count + creating ≤ MaxTotal</c> — kept in step with the semaphore count.
+///    * Semaphore decrement: when taking from idle + when creating anew. Release: on lease return and item
+///      disposal.
+///    * Idle items made by pre-warm have not decremented the semaphore (not borrowed yet) —
+///      it is decremented only when Acquire takes them.
 /// </summary>
 unit Data.Sql.Connection.Pool;
 
@@ -40,233 +41,253 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>풀 설정 오류, 종료된 풀의 대여 요청, 슬롯 대기 실패 또는 연결 초기화 오류에 사용하는 예외.</summary>
+  /// <summary>Exception used for pool configuration errors, lease requests on a shut-down pool, slot wait failures
+/// and connection initialization errors.</summary>
   EConnectionPoolError = class(Exception);
 
   /// <summary>
-  ///   풀이 환원 시 연결의 임시 상태를 정리하고 헬스체크를 수행하기 위한
-  ///     옵션 인터페이스. 베이스 connection 이 자동 구현하므로 별도 처리 불필요.
+  ///   Optional interface for the pool to clean up a connection's temporary state and do a health check on return.
+  ///     The base connection implements it automatically, so no separate handling is needed.
   /// </summary>
   IDbPoolable = interface
     ['{2C4F0E8D-9A6B-4C3D-91EF-D7A6B3F1B22A}']
     /// <summary>
-    ///   임시 상태 정리(open cursor finalize, 미커밋 트랜잭션 rollback 등).
-    ///     호출은 idle 큐로 환원되기 직전.
+    ///   Cleans up temporary state (finalize open cursor, rollback uncommitted transaction etc.).
+    ///     Called right before return to the idle queue.
     /// </summary>
     procedure ResetForReuse;
     /// <summary>
-    ///   연결 헬스체크. 'SELECT 1' 류의 가벼운 왕복.
+    ///   Connection health check. A light round trip like 'SELECT 1'.
     /// </summary>
     function Ping: Boolean;
   end;
 
   /// <summary>
-  ///   앞사람이 세션에 남긴 것(글로 연 트랜잭션, SET, 임시 표)을 지울 수 있는 연결의 옵션 인터페이스.
-  ///     풀이 쓰던 연결을 다시 빌려 주기 전에 부른다. 구현하지 않은 연결의 세션 설정은 그대로 남는다.
+  ///   Optional interface of a connection that can erase what the previous user left in the session
+  ///     (a transaction opened by text, SET, temporary tables).
+  ///     The pool calls it before lending a used connection again. Session settings of a connection that does not
+  ///     implement it remain.
   /// </summary>
   IDbSessionRenewal = interface
     ['{C64E0B1F-92A7-4D35-8E1B-6F07D3A25C98}']
-    /// <summary>세션을 접속 직후로 되돌린다. 서버에 바로 묻거나(PostgreSQL·MySQL), 다음 요청에 실어 보낸다(SQL Server).</summary>
-    /// <param name="ARestore">풀이 이어서 실행할 문장. 하나라도 실패하면 그 연결은 다시 쓰지 않는다.</param>
-    /// <param name="AAnswered">서버에 갔다 왔는지. True 면 연결이 살아 있는 것이 이미 확인되었다.</param>
-    /// <returns>True 면 세션이 지워지므로 InitSQL 을 다시 실행해야 한다. 되돌릴 것이 없었으면 False.</returns>
-    /// <exception cref="Exception">되돌리지 못했으면 — 그 연결은 다시 쓰지 않는다.</exception>
+    /// <summary>Returns the session to the state right after connecting. Asks the server immediately
+/// (PostgreSQL, MySQL) or sends it with the next request (SQL Server).</summary>
+    /// <param name="ARestore">Statements the pool executes next. If any one fails, the connection is not used
+    /// again.</param>
+    /// <param name="AAnswered">Whether it went to the server and back. If True, the connection is already confirmed
+    /// alive.</param>
+    /// <returns>True if the session is erased, so InitSQL must be run again. False if there was nothing to
+    /// revert.</returns>
+    /// <exception cref="Exception">If it could not revert — the connection is not used again.</exception>
     function RenewSession(out ARestore: TArray<string>; out AAnswered: Boolean): Boolean;
-    /// <summary>풀이 InitSQL 까지 마쳤다. 여기까지 실행한 문장은 앞사람의 흔적으로 치지 않는다.</summary>
+    /// <summary>The pool has finished through InitSQL. Statements executed up to here are not counted as traces of the
+/// previous user.</summary>
     procedure SessionReady;
   end;
 
   /// <summary>
-  ///   열린 연결에 쓰는 사람의 이름을 달 수 있는 연결의 옵션 인터페이스(PostgreSQL, Oracle). 풀에 돌려주면 이름은 지워진다.
+  ///   Optional interface of a connection on which the user's name can be set while open (PostgreSQL, Oracle).
+  ///   The name is erased when returned to the pool.
   /// </summary>
   /// <remarks>
-  ///   SQL Server 와 MySQL 은 접속할 때만 정할 수 있어 구현하지 않는다: 접속 주소의 <c>application_name</c> 을 쓴다.
+  ///   SQL Server and MySQL can set it only at connect time and do not implement it: use
+  ///   <c>application_name</c> in the connection address.
   /// </remarks>
   IDbClientName = interface
     ['{3B7E51D8-0C64-4F2A-A1D9-57E2C8B06F14}']
     /// <summary>
-    ///   서버의 화면과 로그에 보일 이름을 정한다. 빈 글이면 접속했을 때의 이름으로 되돌린다.
-    ///   트랜잭션 안에서 부르지 말 것: PostgreSQL 은 롤백하면 이름도 되돌린다.
+    ///   Sets the name shown in the server's screens and logs. An empty string reverts to the name at connect
+    ///   time.
+    ///   Do not call inside a transaction: PostgreSQL reverts the name too on rollback.
     /// </summary>
     procedure SetClientName(const AValue: string);
   end;
 
   /// <summary>
-  ///   명령 하나의 답을 기다리는 최대 시간을 정할 수 있는 연결의 옵션 인터페이스.
-  ///     베이스 connection 이 구현한다(SQLite 처럼 서버가 없는 엔진은 값만 기억하고 아무것도 하지 않는다).
+  ///   Optional interface of a connection that can set the maximum time to wait for the answer of one command.
+  ///     The base connection implements it (an engine without a server, such as SQLite, only remembers the value
+  ///     and does nothing).
   /// </summary>
   /// <remarks>
-  ///   연결은 열려 있는데 서버가 아무 답도 하지 않는 경우(장비 전원 차단, 방화벽이 조용히 버림)를 위한 것이다 —
-  ///   제한이 없으면 그 연결을 쓰는 호출은 영영 돌아오지 않는다.
+  ///   It is for the case where the connection is open but the server gives no answer at all (device powered off,
+  ///   firewall silently dropping) — without a limit, a call using that connection never returns.
   /// </remarks>
   IDbCommandTimeout = interface
     ['{6E0A4C55-2B7B-4E0C-9C1D-5A0D9F1E7B43}']
-    /// <summary>지금의 제한 시간(ms). 0 은 제한 없음.</summary>
+    /// <summary>The current time limit (ms). 0 is no limit.</summary>
     function GetCommandTimeoutMs: Integer;
     /// <summary>
-    ///   제한 시간(ms)을 정한다. 0 은 제한 없음. 그 시간 동안 서버가 답하지 않으면 그 명령은 예외로 끝나고
-    ///     연결은 망가진 것으로 표시된다(<see cref="IsBroken"/>).
+    ///   Sets the time limit (ms). 0 is no limit. If the server does not answer for that time, the command ends
+    ///     with an exception and the connection is marked broken (<see cref="IsBroken"/>).
     /// </summary>
     procedure SetCommandTimeoutMs(AValue: Integer);
     /// <summary>
-    ///   제한 시간을 넘겨 버린 연결인지. True 면 다시 쓰지 않는다 — 풀은 돌려받을 때 닫아 버린다.
+    ///   Whether the connection was discarded for exceeding the time limit. If True, it is not used again — the
+    ///   pool closes it when it gets it back.
     /// </summary>
     function IsBroken: Boolean;
   end;
 
   /// <summary>
-  ///   풀에서 빌린 연결. 마지막 reference 해제 시 자동 반납.
-  ///     **단일 스레드 점유 가정** — lease 를 여러 스레드가 동시에 쓰면 Connection race.
+  ///   A connection borrowed from the pool. Returned automatically when the last reference is released.
+  ///     **Assumes single-thread ownership** — if several threads use a lease at once, Connection races.
   /// </summary>
   IDbLease = interface
     ['{8B1AAB2A-0DC1-4F4A-9E5B-3F9A5BB2C401}']
-    /// <summary>이 lease 가 빌린 데이터베이스 연결을 반환한다.</summary>
+    /// <summary>Returns the database connection this lease borrowed.</summary>
     function GetConnection: IDatabaseConnection;
-    /// <summary>이 lease 의 연결을 제공한 provider 를 반환한다.</summary>
+    /// <summary>Returns the provider that supplied the connection of this lease.</summary>
     function GetProvider: IDatabaseProvider;
 
     /// <summary>
-    ///   이 lease 가 가리키는 연결. nil 인 경우 풀이 종료됨.
+    ///   The connection this lease points to. If nil, the pool has shut down.
     /// </summary>
     property Connection: IDatabaseConnection read GetConnection;
     /// <summary>
-    ///   풀이 보관 중인 provider(스키마 탐색·dialect 가 필요할 때).
+    ///   The provider the pool keeps (when schema browsing or the dialect is needed).
     /// </summary>
     property Provider: IDatabaseProvider read GetProvider;
   end;
 
   /// <summary>
-  ///   커넥션 풀러 모드 — Supabase 같이 PgBouncer 가 앞에 있는 환경 인지.
-  ///     transaction 모드는 SET(세션), PREPARE, LISTEN/NOTIFY, advisory lock,
-  ///     WITH HOLD cursor 등의 사용 제약이 있다.
+  ///   Connection pooler mode — recognizes environments with PgBouncer in front, such as Supabase.
+  ///     Transaction mode has usage restrictions on SET (session), PREPARE, LISTEN/NOTIFY, advisory lock,
+  ///     WITH HOLD cursor, etc.
   /// </summary>
   TPoolerMode = (
     /// <summary>
-    ///   일반 PG 직접 연결(기본).
+    ///   Ordinary direct PG connection (default).
     /// </summary>
     pmDirect,
     /// <summary>
     ///   Session-mode pooler (Supabase 5432, PgBouncer session).
-    ///     직접 연결과 거의 동일 — 모든 기능 사용 가능.
+    ///     Almost the same as a direct connection — all features usable.
     /// </summary>
     pmSession,
     /// <summary>
     ///   Transaction-mode pooler (Supabase 6543).
-    ///     SET 은 SET LOCAL 만, prepared statement 금지, LISTEN/advisory lock 불가.
-    ///     InitSQL 의 `SET ...` 은 영구화되지 않음(commit 시 backend 해제) —
-    ///     대신 OnAcquired 콜백에서 `SET LOCAL` 사용.
+    ///     For SET only SET LOCAL, prepared statements forbidden, no LISTEN/advisory lock.
+    ///     `SET ...` in InitSQL is not made permanent (the backend is released on commit) —
+    ///     use `SET LOCAL` in the OnAcquired callback instead.
     /// </summary>
     pmTransaction
   );
 
   /// <summary>
-  ///   Lease 발급 직후 호출되는 콜백. 사용자 세션 컨텍스트 주입에 사용.
-  ///     대표 사례: Supabase RLS 의 <c>SET LOCAL request.jwt.claims</c>.
+  ///   Callback called right after a lease is issued. Used to inject user session context.
+  ///     Typical case: <c>SET LOCAL request.jwt.claims</c> for Supabase RLS.
   /// </summary>
   TAcquireCallback = reference to procedure(AConn: IDatabaseConnection);
 
   /// <summary>
-  ///   풀 동작 파라미터.
+  ///   Pool behavior parameters.
   /// </summary>
   TConnectionPoolConfig = record
     /// <summary>
-    ///   유휴 상태로 <b>항상 유지할</b> 최소 연결 수. 유휴 폐기가 이 아래로 내려가지 않는다.
+    ///   Minimum number of connections always kept idle. Idle eviction does not go below this.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>이 값은 「평생 붙잡는 수」다.</b> 프로세스가 사는 동안 DB 서버의 연결
-    ///   슬롯을 그만큼 계속 점유한다 — 그 DB 를 한 번도 안 쓰는 시간에도 그렇다.
-    ///   주의: <b>기동 때 미리 만들어 두고 싶을 뿐이라면 <see cref="InitialSize"/> 를 쓴다.</b>
-    ///   그쪽은 만들어 두되 놀면 <see cref="IdleTimeoutMs"/> 로 <b>돌려준다</b>.
+    ///   Warning: this value is «the number held for life». While the process lives it keeps occupying that
+    ///   many connection slots of the DB server — even during times that DB is never used.
+    ///   Warning: if you only want them made in advance at startup, use <see cref="InitialSize"/>.
+    ///   That one makes them but gives them back after <see cref="IdleTimeoutMs"/> when idle.
     /// </remarks>
     MinIdle: Integer;
     /// <summary>
-    ///   풀 생성 시 <b>미리 만들어 둘</b> 연결 수(pre-warm). 0=만들지 않음.
+    ///   Number of connections to make in advance at pool creation (pre-warm). 0=none.
     /// </summary>
     /// <remarks>
-    ///   <para>주의: <b><see cref="MinIdle"/> 과 나뉘어 있는 이유</b>: 기동에서 원하는 것은
-    ///   «처음부터 따뜻할 것»이지 «영원히 붙잡을 것»이 아니다. 한 값이 둘을 겸하면
-    ///   전자를 얻으려다 후자를 떠안게 된다 — 실측(LumiRestServer <c>docs/baseline.md</c>
-    ///   §10 ④)에서 그 맞바꿈 때문에 기본값을 올리지 못했다.</para>
-    ///   <para>여기서 만든 연결은 놀면 <see cref="IdleTimeoutMs"/> 뒤에 폐기된다
-    ///   (<see cref="MinIdle"/> 이 0 이면 0 까지 줄어든다). 즉 <b>부하가 오면 따뜻하고,
-    ///   안 오면 돌려준다</b>.</para>
-    ///   <para>주의: 실제 예열 수는 <c>Max(MinIdle, InitialSize)</c> 다 — <c>MinIdle</c> 은
-    ///   어차피 유지해야 하므로 그보다 적게 만들 이유가 없다.</para>
-    ///   <para>주의: <b>예열은 기동을 막는다</b>(생성자가 끝나야 풀을 쓸 수 있다). 병렬로
-    ///   만들지만 그래도 시간이 든다 — readiness probe 시간표를 넘기지 않는지 본다.</para>
+    ///   <para>Warning: why it is separate from <see cref="MinIdle"/>: what is wanted at startup is
+    ///   «being warm from the beginning», not «holding forever». If one value served both, you would take on the
+    ///   latter while trying to get the former.</para>
+    ///   <para>Connections made here are discarded after <see cref="IdleTimeoutMs"/> when idle
+    ///   (down to 0 if <see cref="MinIdle"/> is 0). That is, warm when load comes, given back when it does
+    ///   not.</para>
+    ///   <para>Warning: the actual warm-up count is <c>Max(MinIdle, InitialSize)</c> — <c>MinIdle</c> must be
+    ///   kept anyway, so there is no reason to make fewer.</para>
+    ///   <para>Warning: warm-up blocks startup (the pool can be used only after the constructor finishes).
+    ///   They are made in parallel but it still takes time — check that it does not exceed the readiness probe
+    ///   schedule.</para>
     /// </remarks>
     InitialSize: Integer;
     /// <summary>
-    ///   풀이 보유 가능한 최대 연결 수(in-use + idle + creating 합계 상한).
+    ///   Maximum number of connections the pool can hold (upper limit of in-use + idle + creating).
     /// </summary>
     MaxTotal: Integer;
     /// <summary>
-    ///   유휴 시 폐기 임계(ms). 0=무제한.
+    ///   Idle eviction threshold (ms). 0=unlimited.
     /// </summary>
     IdleTimeoutMs: Integer;
     /// <summary>
-    ///   Acquire 대기 한도(ms). 초과 시 EConnectionPoolError. 음수=무한.
+    ///   Acquire wait limit (ms). EConnectionPoolError when exceeded. Negative=infinite.
     /// </summary>
     AcquireTimeoutMs: Integer;
     /// <summary>
-    ///   Acquire 직전에 Ping 으로 검증할지(끊긴 연결 자동 폐기).
+    ///   Whether to verify with Ping right before Acquire (broken connections are discarded automatically).
     /// </summary>
     ValidateOnAcquire: Boolean;
     /// <summary>
-    ///   명령 하나의 답을 기다리는 최대 시간(ms). 0=제한 없음(기본).
+    ///   Maximum time to wait for the answer of one command (ms). 0=no limit (default).
     /// </summary>
     /// <remarks>
-    ///   <para>연결은 열려 있는데 서버가 답하지 않으면(장비 전원 차단, 방화벽이 조용히 버림) 그 연결을 쓰는 호출이
-    ///   영영 돌아오지 않아 풀의 연결이 하나씩 잡혀 나간다. 이 값을 정하면 그 시간 동안 서버에서 아무것도 오지
-    ///   않을 때 명령이 예외로 끝나고, 그 연결은 <b>망가진 것으로 표시되어 돌려받을 때 버려진다</b>(다시 빌려주지
-    ///   않는다).</para>
-    ///   <para>주의: <b>오래 걸리는 정상 쿼리도 끊긴다</b> — 서버가 첫 답을 보내기까지 이 시간보다 오래 걸리는
-    ///   문장이 있으면 그보다 크게 잡는다. 0(기본)이면 지금까지처럼 끝없이 기다린다.</para>
-    ///   <para>풀이 연결을 만들 때 연결마다 건다. SQLite 는 해당이 없어 무시한다.</para>
+    ///   <para>If the connection is open but the server does not answer (device powered off, firewall silently
+    ///   dropping), a call using that connection never returns and the pool's connections get taken one by one.
+    ///   With this value set, when nothing comes from the server for that time the command ends with an exception,
+    ///   and the connection is marked broken and discarded when returned (not lent again).</para>
+    ///   <para>Warning: legitimate long queries are cut too — if some statement takes longer than this for
+    ///   the server to send its first answer, set it larger than that. With 0 (default) it waits without end as
+    ///   before.</para>
+    ///   <para>Applied to each connection when the pool creates it. Not applicable to SQLite, which ignores
+    ///   it.</para>
     /// </remarks>
     CommandTimeoutMs: Integer;
     /// <summary>
-    ///   <see cref="ValidateOnAcquire"/> 의 Ping(또는 그것을 대신하는 세션 초기화나 첫 InitSQL 문장)이 답을 기다리는 최대 시간(ms). 기본 5000, 0=제한 없음.
+    ///   Maximum time the Ping of <see cref="ValidateOnAcquire"/> (or the session initialization or first InitSQL
+    ///   statement that replaces it) waits for an answer (ms). Default 5000, 0=no limit.
     /// </summary>
     /// <remarks>
-    ///   <see cref="CommandTimeoutMs"/> 가 이보다 작으면 그 값을 쓴다. 넘기면 그 연결은 버리고 다른 연결을 준다.
+    ///   If <see cref="CommandTimeoutMs"/> is smaller than this, that value is used. If exceeded, that connection
+    ///   is discarded and another is given.
     /// </remarks>
     PingTimeoutMs: Integer;
     /// <summary>
-    ///   풀 destructor 가 lease 회수를 대기할 최대 시간(ms). 0=대기 안 함.
-    ///     초과 시 lease.FPool=nil 로 떼어내고 강제 진행.
+    ///   Maximum time the pool destructor waits to recover leases (ms). 0=do not wait.
+    ///     If exceeded, detaches with lease.FPool=nil and proceeds by force.
     /// </summary>
     DestroyWaitMs: Integer;
     /// <summary>
-    ///   새 connection 생성 직후 자동 실행할 SQL 목록.
-    ///     SQLite: 'PRAGMA journal_mode=WAL', 'PRAGMA busy_timeout=5000' 등.
-    ///     MySQL: 'SET time_zone=''+00:00''' 등.
-    ///     PG: 'SET search_path=...' 등.
-    ///     실패 시 해당 connection 폐기.
-    ///     SQL Server 는 쓰던 연결을 다시 빌려 줄 때도 실행한다(그때 세션이 접속 직후로 되돌아간다).
-    ///     ⚠️ PoolerMode=pmTransaction 에서는 `SET ...`(non-LOCAL) 이 영구화되지 않음 —
-    ///     대신 URI options 또는 OnAcquired 의 `SET LOCAL` 사용 권장.
+    ///   List of SQL executed automatically right after a new connection is created.
+    ///     SQLite: 'PRAGMA journal_mode=WAL', 'PRAGMA busy_timeout=5000' etc.
+    ///     MySQL: 'SET time_zone=''+00:00''' etc.
+    ///     PG: 'SET search_path=...' etc.
+    ///     On failure that connection is discarded.
+    ///     SQL Server also executes it when lending a used connection again (the session then returns to the state
+    ///     right after connecting).
+    ///     ⚠️ With PoolerMode=pmTransaction, `SET ...` (non-LOCAL) is not made permanent —
+    ///     URI options or `SET LOCAL` in OnAcquired is recommended instead.
     /// </summary>
     InitSQL: TArray<string>;
     /// <summary>
-    ///   Pooler 모드. 기본 pmDirect(일반 PG).
+    ///   Pooler mode. Default pmDirect (ordinary PG).
     /// </summary>
     PoolerMode: TPoolerMode;
     /// <summary>
-    ///   Lease 발급 직후(모든 SQL 실행 전) 호출 — 세션 컨텍스트 주입용.
-    ///     예: Supabase RLS 의 `SET LOCAL request.jwt.claims`.
-    ///     콜백 예외 발생 시 lease 즉시 반납하고 raise.
+    ///   Called right after a lease is issued (before any SQL execution) — for injecting session context.
+    ///     E.g. `SET LOCAL request.jwt.claims` for Supabase RLS.
+    ///     If the callback raises, the lease is returned at once and the exception raised.
     /// </summary>
     OnAcquired: TAcquireCallback;
-    /// <summary>최대 연결 10개, 유휴 폐기 5분, 대여 대기 30초의 기본 설정을 반환한다.</summary>
+    /// <summary>Returns the default settings: at most 10 connections, idle eviction after 5 minutes, 30 seconds of
+/// lease wait.</summary>
     class function Default: TConnectionPoolConfig; static;
   end;
 
-  /// <summary>사용 중·유휴·생성 중인 연결 수와 대기 요청 수, 대여·폐기·생성 누계를 담는 레코드.</summary>
+  /// <summary>Record holding the numbers of connections in use, idle and being created, the number of waiting
+/// requests, and the totals of leases, discards and creations.</summary>
   TConnectionPoolStats = record
     InUse: Integer;
     Idle: Integer;
-    Creating: Integer;   // 진행 중인 connect (lock 외부)
+    Creating: Integer;   // connects in progress (outside the lock)
     Total: Integer;      // InUse + Idle + Creating
     Waiting: Integer;
     AcquireCount: Int64;
@@ -274,14 +295,16 @@ type
     CreateCount: Int64;
   end;
 
-  /// <summary>풀에 속한 연결 하나의 provider, 연결 인터페이스, 유휴 시작 시각을 담는 레코드.</summary>
+  /// <summary>Record holding the provider, connection interface and idle start time of one pool
+/// connection.</summary>
   TPoolItem = record
     Provider: IDatabaseProvider;
     Connection: IDatabaseConnection;
-    IdleStartTicks: Int64;   // GetTickCount64 기준 — wrap-around 회피
+    IdleStartTicks: Int64;   // based on GetTickCount64 — avoids wrap-around
   end;
 
-  /// <summary>지정된 데이터베이스의 연결을 재사용하고 마지막 lease 참조 해제 시 연결을 회수하는 풀.</summary>
+  /// <summary>Pool that reuses connections of the given database and recovers a connection when the last lease
+/// reference is released.</summary>
   TConnectionPool = class
   private
     FConfig: TConnectionPoolConfig;
@@ -289,9 +312,10 @@ type
     FFactory: IDatabaseProviderFactory;
     FIdle: TQueue<TPoolItem>;
     FInUse: TDictionary<IDatabaseProvider, Boolean>;
-    // 살아있는 lease(TLeaseImpl) 추적 — destructor 가 각 lease 를 실제 detach(FPool:=nil)
-    //   하여, 풀 파괴 후 lease.Destroy 가 이미 해제된 락/세마포어에 접근하지 않게 한다.
-    //   (인터페이스 섹션이라 TLeaseImpl 을 직접 못 쓰므로 TObject 로 보관 후 구현부에서 캐스팅)
+    // Tracks live leases (TLeaseImpl) — the destructor actually detaches each lease (FPool:=nil), so that
+    //   lease.Destroy after the pool is destroyed does not access the already freed lock/semaphore.
+    //   (TLeaseImpl cannot be used directly in the interface section, so it is kept as TObject and cast in the
+    //   implementation)
     FLeases: TList<TObject>;
     FLock: TCriticalSection;
     FPassword: string;
@@ -301,13 +325,13 @@ type
     FEvictCount: Int64;
     FCreateCount: Int64;
     FWaiting: Integer;
-    FCreating: Integer;        // 진행 중인 CreateItem (lock 외부)
-    FLeaseCount: Integer;      // 살아있는 lease 수(destructor 대기용)
-    FInFlightReturns: Integer; // GLeaseGuard 하에서 LPool 을 확보하고 ReturnLease 진행 중인 lease 수
-                                //   (destructor 가 FSemaphore/FLock 등을 Free 하기 전 0 이 될 때까지 대기)
+    FCreating: Integer;        // CreateItem calls in progress (outside the lock)
+    FLeaseCount: Integer;      // number of live leases (for the destructor to wait on)
+    FInFlightReturns: Integer; // Number of leases that have secured LPool under GLeaseGuard and are running ReturnLease
+                                //   (the destructor waits until it is 0 before freeing FSemaphore/FLock etc.)
     FLastEvictTicks: Int64;
     FClosed: Boolean;
-    FDisposed: Boolean;        // destructor 진입 표시 — lease 의 FPool dereference 보호용
+    FDisposed: Boolean;        // marks entry into the destructor — protects the lease's FPool dereference
 
     function  CreateItem: TPoolItem;
     procedure PreWarm(ACount: Integer);
@@ -315,7 +339,7 @@ type
     procedure DestroyItem(var AItem: TPoolItem);
     function  TryTakeIdleLocked(out AItem: TPoolItem): Boolean;
     function  ValidateOrDiscard(var AItem: TPoolItem): Boolean;
-    { 앞사람이 세션에 남긴 것을 지운다. 연결이 새것처럼 되지 못하면 예외 }
+    { erases what the previous user left in the session. Raises if the connection cannot be made like new }
     procedure RenewItem(const AItem: TPoolItem);
     procedure ResetItem(const AItem: TPoolItem);
     procedure AskWithinPing(const AConnection: IDatabaseConnection; const AAsk: TProc);
@@ -325,32 +349,36 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   연결 빌리기. 사용 후 lease 변수에 nil 대입(또는 스코프 벗어남)으로 자동 반납.
+    ///   Borrows a connection. After use, returned automatically by assigning nil to the lease variable (or going
+    ///   out of scope).
     /// </summary>
     function  Acquire: IDbLease; overload;
-    /// <summary>지정한 시간 안에 대여 슬롯을 확보해 유휴 연결을 재사용하거나 새 연결을 빌려준다.</summary>
-    /// <param name="ATimeoutMs">슬롯 대기 한도(ms). 0=즉시 확인, 음수=무한 대기.</param>
-    /// <remarks>주의: 이 한도는 슬롯 대기에만 적용된다. 연결 검증·생성 및 OnAcquired 콜백에는 별도 시간이 걸릴 수 있다.</remarks>
+    /// <summary>Secures a lease slot within the given time and lends a reused idle connection or a new one.</summary>
+    /// <param name="ATimeoutMs">Slot wait limit (ms). 0=check immediately, negative=wait forever.</param>
+    /// <remarks>Warning: this limit applies only to the slot wait. Connection validation and creation and the
+    /// OnAcquired callback may take extra time.</remarks>
     function  Acquire(ATimeoutMs: Integer): IDbLease; overload;
     /// <summary>
-    ///   유휴 연결 전체를 강제로 닫고 비움. in-use 는 영향 없음.
-    ///     ARefillToMinIdle=True 면 MinIdle 만큼 재생성.
+    ///   Forcibly closes and empties all idle connections. In-use ones are not affected.
+    ///     If ARefillToMinIdle=True, recreates up to MinIdle.
     /// </summary>
     procedure Drain(ARefillToMinIdle: Boolean = False);
     /// <summary>
-    ///   풀을 종료. 이후 Acquire 는 예외. 이미 빌려간 lease 는 반납 시 즉시 폐기.
+    ///   Shuts down the pool. Acquire raises afterwards. Leases already borrowed are discarded immediately on
+    ///   return.
     /// </summary>
     procedure Close;
-    /// <summary>풀의 연결 상태별 개수, 슬롯 대기 요청 수, 대여·폐기·생성 누계를 읽어 반환한다.</summary>
+    /// <summary>Reads and returns the pool's counts per connection state, the number of slot wait requests, and the
+/// totals of leases, discards and creations.</summary>
     function  Stats: TConnectionPoolStats;
-    /// <summary>이 풀이 그 비밀번호로 만들어졌는지.</summary>
+    /// <summary>Whether this pool was made with that password.</summary>
     function  HasPassword(const APassword: string): Boolean;
 
-    /// <summary>풀 생성 시 전달한 연결 수 제한, 대기 시간 등의 설정.</summary>
+    /// <summary>Settings passed at pool creation, such as connection count limits and wait time.</summary>
     property Config: TConnectionPoolConfig read FConfig;
-    /// <summary>풀 생성 시 지정한 데이터베이스 dialect 문자열.</summary>
+    /// <summary>Database dialect string specified at pool creation.</summary>
     property Dialect: string read FDialect;
-    /// <summary>새 provider 를 생성할 때 팩토리에 전달하는 데이터베이스 접속 URI.</summary>
+    /// <summary>Database connection URI passed to the factory when creating a new provider.</summary>
     property URI: string read FURI;
   end;
 

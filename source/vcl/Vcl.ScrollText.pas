@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   TScrollText — 전광판/마퀴 텍스트 컨트롤. 4방향 스크롤 + 속도·색 커스터마이즈.
+///   TScrollText: marquee text control. Scrolls in 4 directions, with customizable speed and color.
 /// </summary>
 unit Vcl.ScrollText;
 
@@ -19,56 +19,53 @@ uses
 {$ENDREGION}
 
 const
-  { published 프로퍼티의 default 절이 참조하므로 interface 에 둔다. }
-  SCROLLTEXT_DEFAULT_SPEED = 60;   { 96DPI 기준 초당 논리 픽셀 }
-  SCROLLTEXT_DEFAULT_GAP = 40;     { 96DPI 기준 논리 픽셀 }
+  { Referenced by the default clauses of published properties, so kept in the interface. }
+  SCROLLTEXT_DEFAULT_SPEED = 60;   { logical pixels per second at 96 DPI }
+  SCROLLTEXT_DEFAULT_GAP = 40;     { logical pixels at 96 DPI }
 
 type
-  /// <summary>텍스트가 흐르는 방향.</summary>
+  /// <summary>Direction the text flows.</summary>
   TScrollTextDirection = (
-    /// <summary>왼쪽에서 오른쪽으로.</summary>
+    /// <summary>Left to right.</summary>
     sdLeftToRight,
-    /// <summary>오른쪽에서 왼쪽으로. 전광판의 기본 방향입니다.</summary>
+    /// <summary>Right to left. The default direction of a marquee.</summary>
     sdRightToLeft,
-    /// <summary>위에서 아래로.</summary>
+    /// <summary>Top to bottom.</summary>
     sdTopToBottom,
-    /// <summary>아래에서 위로.</summary>
+    /// <summary>Bottom to top.</summary>
     sdBottomToTop
   );
 
   /// <summary>
-  ///   한 방향으로 흐르는 전광판/마퀴 텍스트 컨트롤. 좌→우·우→좌·상→하·하→상 네 방향을
-  ///   지원하며, 속도·간격·색을 자유롭게 지정할 수 있습니다.
+  ///   Marquee text control flowing in one direction. Supports four directions (left to right, right to left, top to
+  ///   bottom, bottom to top), with freely settable speed, gap and color.
   /// </summary>
   /// <remarks>
-  ///   <para>애니메이션은 전역 <c>TAnimEngine</c> 의 <b>Loop</b> 트랙 하나로 굴러간다 —
-  ///   자체 <c>TTimer</c> 를 두지 않는다. 진행률(0..1, 선형 이징)에 콘텐츠 한 바퀴 길이
-  ///   (주기)를 곱해 픽셀 오프셋을 얻고, 그 오프셋으로 두 벌을 나란히 그려 끊김 없이
-  ///   이어지게 한다(오프셋 위치와 그보다 한 주기 앞선 위치).</para>
+  ///   <para>The animation runs on a single Loop track of the global <c>TAnimEngine</c>; it has no
+  ///   <c>TTimer</c> of its own. The progress (0..1, linear easing) times the length of one round of content (the
+  ///   period) gives the pixel offset, and two copies are drawn side by side at that offset so it continues
+  ///   seamlessly (at the offset and one period ahead of it).</para>
   ///
-  ///   <para>주의: <b>주기(픽셀)는 컨트롤 크기와 무관하다</b> — 가로 방향은 이어붙인 텍스트의
-  ///   실제 폭 + <see cref="Gap"/>, 세로 방향은 줄 수 × 줄높이 + <see cref="Gap"/> 이다.
-  ///   그래서 리사이즈만으로는 흐름이 끊기거나 다시 시작되지 않는다(클리핑 사각형만 매
-  ///   프레임 다시 계산된다). 반대로 <see cref="Direction"/>·<see cref="Speed"/>·
-  ///   <see cref="Lines"/>·<see cref="Gap"/>·글꼴·DPI 배율이 바뀌면 주기·속도가 실제로
-  ///   달라지므로 애니메이션을 처음부터 다시 건다.</para>
+  ///   <para>Warning: the period (pixels) is independent of the control size: horizontally it is the actual
+  ///   width of the joined text + <see cref="Gap"/>, vertically line count × line height + <see cref="Gap"/>. So
+  ///   resizing alone does not break or restart the flow (only the clipping rectangle is recomputed every frame).
+  ///   Conversely, changing <see cref="Direction"/>, <see cref="Speed"/>, <see cref="Lines"/>, <see cref="Gap"/>,
+  ///   font or DPI scale actually changes period and speed, so the animation is restarted from the beginning.</para>
   ///
-  ///   <para>주의: <b>정지 상태로 그리는 경우</b> — <see cref="Active"/>=False, <see cref="Speed"/>
-  ///   0 이하, 디자인타임(<c>csDesigning</c>), 콘텐츠가 없어 주기가 0 이하인 경우는 엔진을
-  ///   아예 부르지 않고 오프셋 0 으로 정지 렌더한다(예외를 던지지 않는다).
-  ///   "동작 줄이기"(<c>TAnimEngine.ReducedMotion</c>) 또는 엔진 전역 스위치가 꺼진
-  ///   경우는 엔진 자체가 즉시 진행률 1.0 을 돌려주는데, 이 컨트롤은 두 벌을 그리는
-  ///   방식이라 진행률 1.0(=한 주기를 다 돈 지점)의 픽셀 배치가 진행률 0 과 같아 — 그래서
-  ///   이 경우를 따로 가로채지 않아도 자연스럽게 정지 상태로 보인다.</para>
+  ///   <para>Warning: cases drawn stationary: <see cref="Active"/>=False, <see cref="Speed"/> 0 or less,
+  ///   design time (<c>csDesigning</c>), or no content (period 0 or less) do not call the engine at all and render
+  ///   still at offset 0 (no exception is raised). With "reduce motion" (<c>TAnimEngine.ReducedMotion</c>) or the
+  ///   engine's global switch off, the engine returns progress 1.0 at once, and because this control draws two
+  ///   copies, the pixel placement at progress 1.0 (one full period) equals that at progress 0, so it naturally
+  ///   looks stationary without intercepting this case.</para>
   ///
-  ///   <para>주의: <b>주기 재계산은 Paint 안에서만 한다</b> — <see cref="Direction"/>·
-  ///   <see cref="Speed"/>·<see cref="Lines"/>·<see cref="Gap"/>·글꼴·DPI 변경 지점은
-  ///   전부 실제 계산 없이 "주기가 낡았다"는 표시만 남기고(<c>RequestRestart</c>), 다음
-  ///   <c>Paint</c> 가 <c>BeginD2DPaint</c> 로 <c>D2D</c> 유효성을 보장받은 뒤에야 실제로
-  ///   측정하고 애니메이션을 건다(<c>RestartAnimation</c>). 이 컨트롤의 <b>생성자 진행
-  ///   중에도</b> 베이스 클래스가 합성하는 <c>CM_FONTCHANGED</c> 로 인해 설정 변경 경로가
-  ///   불릴 수 있는데, 그 시점엔 아직 <c>FLines</c>·<c>D2D</c> 가 준비되지 않았을 수 있어
-  ///   즉시 계산하면 nil 역참조로 죽는다 — 그래서 "표시만" 하고 계산은 미룬다.</para>
+  ///   <para>Warning: the period is recomputed only inside Paint: the change points of
+  ///   <see cref="Direction"/>, <see cref="Speed"/>, <see cref="Lines"/>, <see cref="Gap"/>, font and DPI only leave
+  ///   a "period is stale" mark without computing (<c>RequestRestart</c>), and the next <c>Paint</c> measures and
+  ///   starts the animation only after <c>BeginD2DPaint</c> guarantees <c>D2D</c> is valid
+  ///   (<c>RestartAnimation</c>). Even during the constructor the <c>CM_FONTCHANGED</c> synthesized by the
+  ///   base class can call the setting change path, when <c>FLines</c> and <c>D2D</c> may not be ready, and
+  ///   computing at once would crash on a nil dereference; so it only marks and defers computing.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TScrollText = class(TCustomControl, IAccessibleControl)
@@ -86,45 +83,47 @@ type
     FSpeed: Integer;
     FTextColor: TColor;
 
-    /// <summary>가로 방향용 — 모든 줄을 공백 하나로 이어붙인 한 줄.</summary>
+    /// <summary>For horizontal directions: one line with all lines joined by one space.</summary>
     function  BuildHorizontalText: string;
-    /// <summary>폰트 변경 시 콘텐츠 폭/줄높이가 달라지므로 애니메이션을 다시 건다.</summary>
+    /// <summary>A font change changes content width and line height, so the animation is restarted.</summary>
   protected
     procedure MetricsChanged; override;
     procedure Resize; override;
   private
-    /// <summary>현재 폰트·DPI 기준으로 한 바퀴 길이(px)를 계산한다. 콘텐츠가 없으면 0.</summary>
+    /// <summary>Computes the length of one round (px) for the current font and DPI. 0 if there is no
+/// content.</summary>
     function  ComputeScaledPeriod: Single;
-    /// <summary>세로 방향 블록 한 벌(모든 줄)을 지정한 Y 오프셋에 그린다.</summary>
+    /// <summary>Draws one copy of the vertical block (all lines) at the given Y offset.</summary>
     procedure DrawVerticalBlock(AOffsetY: Integer; ALineHeight: Single; ATextColor: TColor);
-    /// <summary>'&amp;' 를 이스케이프해 액셀러레이터로 해석되지 않게 한다(임의 표시 텍스트라 가속키 개념이 없다).</summary>
+    /// <summary>Escapes '&amp;' so it is not read as an accelerator (arbitrary display text has no accelerator
+/// concept).</summary>
     function  EscapeAmp(const AText: string): string;
     function  GetLines: TStrings;
-    /// <summary>가로(좌→우/우→좌) 방향인지.</summary>
+    /// <summary>Whether the direction is horizontal (left to right / right to left).</summary>
     function  IsHorizontal: Boolean;
     procedure LinesChanged(ASender: TObject);
-    /// <summary>가로 방향 렌더 — 이어붙인 한 줄을 두 벌 그린다.</summary>
+    /// <summary>Horizontal rendering: draws two copies of the joined line.</summary>
     procedure PaintHorizontal(ATextColor: TColor);
-    /// <summary>세로 방향 렌더 — 줄을 쌓은 블록을 두 벌 그린다.</summary>
+    /// <summary>Vertical rendering: draws two copies of the stacked line block.</summary>
     procedure PaintVertical(ATextColor: TColor);
     /// <summary>
-    ///   진행 중인 애니메이션 트랙을 취소하고 주기가 낡았다고 표시만 한다(<see cref="FPeriodDirty"/>).
-    ///   Direction·Speed·Lines·Gap·글꼴·DPI 변경 지점(모두 <see cref="RestartAnimation"/> 대신
-    ///   이 메서드 하나만 부른다)에서 호출된다.
+    ///   Cancels the running animation track and only marks the period stale (<see cref="FPeriodDirty"/>).
+    ///   Called from the change points of Direction, Speed, Lines, Gap, font and DPI (all call only this method
+    ///   instead of <see cref="RestartAnimation"/>).
     /// </summary>
     /// <remarks>
-    ///   주의: 여기서 곧바로 주기를 재지 않는 이유 — 이 메서드는 <b>생성자 진행 중에도</b> 불릴 수
-    ///   있다. 베이스 클래스 생성자(<c>inherited</c>)가 내부적으로 <c>CM_FONTCHANGED</c> 를
-    ///   합성해 보내는데, 이 시점엔 파생 생성자의 <c>FLines := TStringList.Create</c> 가 아직
-    ///   실행되기 전이라 <c>FLines</c> 가 nil이고, <c>D2D</c> 도(첫 <c>Paint</c> 전이라) 준비되지
-    ///   않았을 수 있다. 실제 측정(<see cref="ComputeScaledPeriod"/> 호출)은
-    ///   <see cref="RestartAnimation"/> 이 <c>Paint</c> 안, <c>BeginD2DPaint</c> 이후에만 한다.
+    ///   Warning: why the period is not measured here: this method can be called during the constructor.
+    ///   The base class constructor (<c>inherited</c>) synthesizes and sends <c>CM_FONTCHANGED</c> internally, when
+    ///   the descendant constructor's <c>FLines := TStringList.Create</c> has not run yet, so <c>FLines</c> is nil,
+    ///   and <c>D2D</c> may not be ready either (before the first <c>Paint</c>). The actual measurement (the call to
+    ///   <see cref="ComputeScaledPeriod"/>) is done only by <see cref="RestartAnimation"/> inside <c>Paint</c> after
+    ///   <c>BeginD2DPaint</c>.
     /// </remarks>
     procedure RequestRestart;
     /// <summary>
-    ///   <see cref="FPeriodDirty"/> 가 서 있으면 현재 설정으로 주기·지속시간을 다시 계산하고
-    ///   애니메이션을 처음부터 다시 건다. <b>Paint 안, BeginD2DPaint 이후(=D2D 와 FLines 가
-    ///   모두 유효할 때)에만</b> 불러야 한다.
+    ///   If <see cref="FPeriodDirty"/> is set, recomputes period and duration with the current settings and restarts
+    ///   the animation. Call it only inside Paint, after BeginD2DPaint (when D2D and FLines are both
+    ///   valid).
     /// </summary>
     procedure RestartAnimation;
     procedure SetActive(AValue: Boolean);
@@ -141,13 +140,13 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    // IAccessibleControl — UIA 텍스트(역할 urText, 패턴 없음).
-    // 라벨과 같은 계약이다 — 조작 대상이 아니라 '읽히는' 요소라 아래 조작 계열 메서드는
-    // 전부 무동작이다. UIAName/UIAValue 는 스크롤 위치와 무관하게 전체 텍스트를 돌려준다.
+    // IAccessibleControl: UIA text (role urText, no pattern).
+    // Same contract as a label: an element that is 'read', not operated, so the operation methods below
+    // are all no-ops. UIAName/UIAValue return the whole text regardless of the scroll position.
     function  UIARole: TUIARole;
-    /// <summary>UIA Name — 전체 줄을 이은 텍스트(없으면 Hint → 컴포넌트 Name).</summary>
+    /// <summary>UIA Name: the text joining all lines (or Hint, then the component Name, if none).</summary>
     function  UIAName: string;
-    /// <summary>UIA Value — UIAName 과 동일(읽기 전용).</summary>
+    /// <summary>UIA Value: same as UIAName (read-only).</summary>
     function  UIAValue: string;
     function  UIAPatterns: TUIAPatterns;
     function  UIAEnabled: Boolean;
@@ -168,45 +167,47 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    /// <summary>실제로 애니메이션이 진행 중인지(읽기 전용). False 면 정지 상태로 그려지고 있다.</summary>
+    /// <summary>Whether the animation is actually running (read-only). If False, it is drawn stationary.</summary>
     property Running: Boolean read FRunning;
   published
-    /// <summary>흐름 on/off. False 면 시작 위치(오프셋 0)에 정지합니다.</summary>
-    /// <remarks>꺼도 진행 중이던 애니메이션 트랙은 즉시 취소됩니다 — 엔진에 유령 트랙을 남기지 않습니다.</remarks>
+    /// <summary>Flow on/off. If False, it stays still at the start position (offset 0).</summary>
+    /// <remarks>Turning it off cancels the running animation track at once, leaving no ghost track in the
+    /// engine.</remarks>
     property Active: Boolean read FActive write SetActive default True;
 
-    /// <summary>배경색. <c>clNone</c>(기본)이면 테마 토큰 'bg' 를 사용합니다.</summary>
+    /// <summary>Background color. With <c>clNone</c> (default) the theme token 'bg' is used.</summary>
     property BgColor: TColor read FBgColor write SetBgColor default clNone;
 
-    /// <summary>텍스트가 흐르는 방향. 기본은 전광판의 통상 방향인 우→좌입니다.</summary>
-    /// <remarks>바뀌면 이동 축과 주기 해석이 달라지므로 애니메이션을 처음부터 다시 겁니다.</remarks>
+    /// <summary>Direction the text flows. Default is the usual marquee direction, right to left.</summary>
+    /// <remarks>Changing it changes the movement axis and the meaning of the period, so the animation restarts from
+    /// the beginning.</remarks>
     property Direction: TScrollTextDirection read FDirection write SetDirection default sdRightToLeft;
 
-    /// <summary>반복 사이 간격(96DPI 기준 논리 픽셀). 0 이면 텍스트가 붙어서 흐릅니다.</summary>
+    /// <summary>Gap between repetitions (logical pixels at 96 DPI). 0 makes the text flow joined.</summary>
     property Gap: Integer read FGap write SetGap default SCROLLTEXT_DEFAULT_GAP;
 
     /// <summary>
-    ///   흐를 텍스트 줄. 가로 방향(<see cref="sdLeftToRight"/> / <see cref="sdRightToLeft"/>)에서는
-    ///   모든 줄을 공백 하나로 이어붙여 <b>한 줄</b>로 흐르게 합니다(가로 마퀴에 여러 줄은
-    ///   의미가 없기 때문). 세로 방향(<see cref="sdTopToBottom"/> / <see cref="sdBottomToTop"/>)에서는
-    ///   줄을 그대로 <b>쌓아</b> 블록 전체가 흐르는 엔딩 크레딧 방식입니다.
+    ///   Text lines to flow. In horizontal directions (<see cref="sdLeftToRight"/> / <see cref="sdRightToLeft"/>)
+    ///   all lines are joined by one space into one line (multiple lines make no sense in a horizontal
+    ///   marquee). In vertical directions (<see cref="sdTopToBottom"/> / <see cref="sdBottomToTop"/>) the lines are
+    ///   stacked and the whole block flows, like end credits.
     /// </summary>
     /// <remarks>
-    ///   주의: published <c>TStrings</c> 는 setter 가 반드시 있어야 한다 — 없으면 DFM 스트리밍에서
-    ///   <c>EReadError</c> 가 난다. <see cref="SetLines"/> 는 내부 리스트에 <c>Assign</c> 으로
-    ///   받는다.
+    ///   Warning: a published <c>TStrings</c> must have a setter, or DFM streaming raises <c>EReadError</c>.
+    ///   <see cref="SetLines"/> takes it into the internal list with <c>Assign</c>.
     /// </remarks>
     property Lines: TStrings read GetLines write SetLines;
 
-    /// <summary>흐르는 속도(96DPI 기준 초당 논리 픽셀). 기본 60. 0 이하면 정지 상태로 그립니다.</summary>
+    /// <summary>Flow speed (logical pixels per second at 96 DPI). Default 60. 0 or less draws it
+/// stationary.</summary>
     property Speed: Integer read FSpeed write SetSpeed default SCROLLTEXT_DEFAULT_SPEED;
 
-    /// <summary>글자색. <c>clNone</c>(기본)이면 테마 토큰 'text' 를 사용합니다.</summary>
+    /// <summary>Text color. With <c>clNone</c> (default) the theme token 'text' is used.</summary>
     /// <remarks>
-    ///   글꼴 자체(이름·크기·굵기·기울임)는 상속받은 <c>Font</c> 를 그대로 쓴다. 다만 <b>색</b>은
-    ///   <c>Font.Color</c> 를 보지 않는다 — 지정하면 <see cref="TextColor"/> 가 우선이고,
-    ///   미지정(<c>clNone</c>)이면 <c>Font.Color</c> 가 아니라 테마 'text' 토큰으로 폴백한다
-    ///   (이 저장소의 다른 SC 컨트롤과 같은 관용구 — 예: TVirtualKeyboard.KeyTextColor).
+    ///   The font itself (name, size, weight, italic) uses the inherited <c>Font</c>. The color, however,
+    ///   ignores <c>Font.Color</c>: if set, <see cref="TextColor"/> takes precedence, and if not (<c>clNone</c>) it
+    ///   falls back not to <c>Font.Color</c> but to the theme 'text' token (the same idiom as other SC controls in
+    ///   this repository, e.g. TVirtualKeyboard.KeyTextColor).
     /// </remarks>
     property TextColor: TColor read FTextColor write SetTextColor default clNone;
   end;

@@ -19,52 +19,52 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>설정을 만들 수 없다: 인증서나 키를 읽지 못했거나, 짝이 아니거나, 값이 틀렸다.</summary>
+  /// <summary>The settings cannot be made: a certificate or key could not be read, they do not match, or a value is wrong.</summary>
   ETlsSettings = class(ENetError)
   private
     FCode: Integer;
   public
-    /// <summary>OpenSSL 의 오류 번호. 없으면 0.</summary>
+    /// <summary>OpenSSL error number. 0 if none.</summary>
     property Code: Integer read FCode;
   end;
 
   TTlsVersion = (tvNone, tvTls12, tvTls13);
   TTlsVersions = set of tvTls12..tvTls13;
 
-  /// <summary>실패의 까닭. 글은 TNetError.Text 에 있고, 이것은 프로그램이 가리는 데 쓴다.</summary>
+  /// <summary>Reason of a failure. The text is in TNetError.Text; this is for the program to tell them apart.</summary>
   TTlsFault = (
     tfNone,
-    /// <summary>상대 인증서의 기한이 지났다.</summary>
+    /// <summary>The peer certificate has expired.</summary>
     tfExpired,
-    /// <summary>상대 인증서의 기한이 아직 시작되지 않았다.</summary>
+    /// <summary>The peer certificate's validity has not started yet.</summary>
     tfNotYetValid,
-    /// <summary>상대 인증서를 발급한 곳을 믿지 않는다(자체 서명 포함).</summary>
+    /// <summary>The issuer of the peer certificate is not trusted (including self-signed).</summary>
     tfUnknownIssuer,
-    /// <summary>상대 인증서가 접속한 이름이나 주소의 것이 아니다.</summary>
+    /// <summary>The peer certificate is not for the name or address connected to.</summary>
     tfWrongName,
-    /// <summary>시스템이 막은 인증서가 사슬에 있다.</summary>
+    /// <summary>A certificate the system blocks is in the chain.</summary>
     tfDisallowed,
-    /// <summary>상대 인증서가 그 밖의 까닭으로 검증되지 않았다.</summary>
+    /// <summary>The peer certificate failed verification for some other reason.</summary>
     tfBadCertificate,
-    /// <summary>요구한 클라이언트 인증서를 내지 않았다.</summary>
+    /// <summary>The requested client certificate was not given.</summary>
     tfNoCertificate,
-    /// <summary>상대가 경고를 보내 끊었다. 번호는 AlertReceived 에 있다.</summary>
+    /// <summary>The peer sent an alert and disconnected. The number is in AlertReceived.</summary>
     tfRefusedByPeer,
-    /// <summary>둘이 함께 쓸 판이나 암호 묶음이 없다.</summary>
+    /// <summary>The two have no version or cipher suite in common.</summary>
     tfNothingInCommon,
-    /// <summary>받은 것이 TLS 가 아니다.</summary>
+    /// <summary>What was received is not TLS.</summary>
     tfNotTls,
-    /// <summary>기록이 깨졌거나 규약에 어긋난다.</summary>
+    /// <summary>A record is broken or violates the protocol.</summary>
     tfBroken,
-    /// <summary>종료 알림 없이 전송이 끝났다.</summary>
+    /// <summary>The transport ended without a close notification.</summary>
     tfTruncated,
-    /// <summary>접속할 이름을 쓸 수 없다(비었거나 틀린 글자).</summary>
+    /// <summary>The name to connect to cannot be used (empty or wrong characters).</summary>
     tfBadHost,
-    /// <summary>닫힌 세션에 보내려 했다.</summary>
+    /// <summary>Tried to send on a closed session.</summary>
     tfClosed);
 
-  /// <summary>인증서 사슬과 개인 키 한 벌. 잎이 맨 앞이고 중간 인증서가 뒤따르는 PEM 이다.</summary>
-  /// <remarks>키를 비우면 사슬의 글에서 키를 찾는다(한 파일에 둘 다 든 경우).</remarks>
+  /// <summary>A certificate chain and private key set. It is PEM with the leaf first and intermediates following.</summary>
+  /// <remarks>If the key is left empty, the key is looked for in the chain text (both in one file).</remarks>
   TTlsIdentity = record
     Chain: TBytes;
     Key: TBytes;
@@ -72,62 +72,66 @@ type
     class function FromText(const AChain, AKey: string; const APassphrase: string = ''): TTlsIdentity; static;
     class function FromFiles(const AChainFile, AKeyFile: string; const APassphrase: string = ''): TTlsIdentity; static;
     function IsEmpty: Boolean;
-    /// <summary>읽어 보고 짝을 확인한다. 틀리면 ETlsSettings 예외.</summary>
+    /// <summary>Reads them and checks they match. ETlsSettings exception if wrong.</summary>
     procedure Check;
   end;
 
-  /// <summary>클라이언트 인증서: 묻지 않음, 묻되 없어도 됨(내면 검증한다), 반드시 있어야 함.</summary>
+  /// <summary>Client certificate: not asked, asked but optional (verified if given), required.</summary>
   TTlsClientCertificate = (ccNotAsked, ccAsked, ccRequired);
 
-  /// <summary>이름으로 고르는 인증서 한 벌.</summary>
+  /// <summary>One certificate set chosen by name.</summary>
   TTlsNamedIdentity = record
-    /// <summary>서버 이름들. "*.example.com" 은 맨 왼쪽 이름 하나에 맞는다.</summary>
+    /// <summary>Server names. "*.example.com" matches one leftmost name.</summary>
     Names: TArray<string>;
     Identity: TTlsIdentity;
-    /// <summary>이 이름의 ALPN 목록. 비면 설정의 것을 쓴다.</summary>
+    /// <summary>ALPN list for this name. If empty, the settings' list is used.</summary>
     Alpn: TArray<string>;
-    /// <summary>비어 있지 않으면 클라이언트가 이 ALPN 을 내밀 때만 고른다(RFC 8737 의 acme-tls/1).</summary>
+    /// <summary>If not empty, chosen only when the client offers this ALPN (acme-tls/1 of RFC 8737).</summary>
     OnlyForAlpn: string;
   end;
 
-  /// <summary>서버 설정의 재료. 만든 쪽이 Free 한다.</summary>
+  /// <summary>Ingredients of server settings. The creator frees it.</summary>
   TTlsServerOptions = class
   public
-    /// <summary>맞는 이름이 없을 때의 인증서. 비우면 모르는 이름은 거절한다(이름별 인증서가 있을 때만 비울 수 있다).</summary>
+    /// <summary>Certificate when no name matches. If left empty, unknown names are rejected (it can be empty only when there
+/// are per-name certificates).</summary>
     Identity: TTlsIdentity;
     Named: TArray<TTlsNamedIdentity>;
-    /// <summary>바라는 순서대로 적은 프로토콜 이름. 서버의 순서가 이긴다.</summary>
+    /// <summary>Protocol names written in order of preference. The server's order wins.</summary>
     Alpn: TArray<string>;
     Versions: TTlsVersions;
     ClientCertificate: TTlsClientCertificate;
-    /// <summary>클라이언트 인증서를 발급하는 CA(PEM, 여러 장 가능). 시스템의 신뢰 저장소는 쓰지 않는다.</summary>
+    /// <summary>CA that issues client certificates (PEM, several allowed). The system trust store is not used.</summary>
     ClientAuthorities: string;
     constructor Create;
     procedure AddNamed(const ANames: TArray<string>; const AIdentity: TTlsIdentity);
   end;
 
-  /// <summary>클라이언트 설정의 재료. 만든 쪽이 Free 한다. 그대로 두면 시스템이 믿는 서버만 받아들인다.</summary>
+  /// <summary>Ingredients of client settings. The creator frees it. Left as is, only servers the system trusts are
+/// accepted.</summary>
   TTlsClientOptions = class
   private
     FAnyPeerReason: string;
   public
-    /// <summary>더 믿을 CA(PEM, 여러 장 가능).</summary>
+    /// <summary>Additional CAs to trust (PEM, several allowed).</summary>
     ExtraAuthorities: string;
-    /// <summary>시스템의 신뢰 저장소를 빼고 ExtraAuthorities 만 믿는다.</summary>
+    /// <summary>Leaves out the system trust store and trusts only ExtraAuthorities.</summary>
     OnlyExtraAuthorities: Boolean;
-    /// <summary>서버가 물으면 낼 인증서.</summary>
+    /// <summary>Certificate to present if the server asks.</summary>
     Identity: TTlsIdentity;
     Alpn: TArray<string>;
     Versions: TTlsVersions;
-    /// <summary>다음 접속을 줄이는 티켓을 받아 둔다(TTlsSession.TakeTicket).</summary>
+    /// <summary>Keeps a ticket that shortens the next connection (TTlsSession.TakeTicket).</summary>
     KeepTickets: Boolean;
     constructor Create;
-    /// <summary>상대의 인증서를 검사하지 않는다. 누구든 가운데에서 읽고 고칠 수 있다.</summary>
-    /// <remarks>끄는 길은 이것뿐이다. 까닭을 적어야 하고, 비우면 예외다. 까닭은 설정의 AnyPeerReason 에 남는다.</remarks>
+    /// <summary>Does not check the peer's certificate. Anyone in the middle can read and modify.</summary>
+    /// <remarks>This is the only way to turn it off. A reason must be written; empty raises. The reason remains in the
+    /// settings' AnyPeerReason.</remarks>
     procedure DangerouslyAcceptAnyPeer(const AReason: string);
   end;
 
-  /// <summary>다시 접속할 때 쓰는 티켓. 값이다. 받은 설정과 서버 이름이 같을 때만 쓰인다. 비밀이 들어 있다.</summary>
+  /// <summary>A ticket used when reconnecting. It is a value. Used only when the settings it was received with and the server
+/// name are the same. It contains secrets.</summary>
   TTlsTicket = record
   private
     FSettings: Integer;
@@ -137,114 +141,118 @@ type
     function IsEmpty: Boolean;
   end;
 
-  /// <summary>읽을 수 있게 푼 인증서. 시각은 UTC 다.</summary>
+  /// <summary>A certificate decoded to be readable. Times are UTC.</summary>
   TTlsCertificateInfo = record
-    /// <summary>인증서가 있는가. 거짓이면 나머지는 비어 있다.</summary>
+    /// <summary>Whether there is a certificate. If False the rest is empty.</summary>
     Present: Boolean;
     Subject: string;
     Issuer: string;
-    /// <summary>주체 대체 이름의 글(예: "DNS:localhost, IP Address:127.0.0.1").</summary>
+    /// <summary>Text of the subject alternative names (e.g. "DNS:localhost, IP Address:127.0.0.1").</summary>
     Names: string;
     NotBefore: TDateTime;
     NotAfter: TDateTime;
-    /// <summary>SHA-256 지문(소문자 16진수).</summary>
+    /// <summary>SHA-256 fingerprint (lower-case hex).</summary>
     Fingerprint: string;
   end;
 
-  /// <summary>핸드셰이크로 정해진 것.</summary>
+  /// <summary>What the handshake decided.</summary>
   TTlsAgreement = record
     Version: TTlsVersion;
     Cipher: string;
-    /// <summary>고른 프로토콜. 맞는 것이 없었으면 빈 글.</summary>
+    /// <summary>Chosen protocol. Empty text if none matched.</summary>
     Alpn: string;
-    /// <summary>서버: 클라이언트가 보낸 이름(소문자). 클라이언트: 보낸 이름. 없으면 빈 글.</summary>
+    /// <summary>Server: the name the client sent (lower case). Client: the name sent. Empty text if none.</summary>
     ServerName: string;
     Resumed: Boolean;
   end;
 
-  /// <summary>호출 하나의 결과.</summary>
-  /// <remarks>차례가 정해져 있다: Output 을 보내고, Secured 를 알리고, Plain 을 올리고, 그다음 PeerEnded 나 Failure 다.
-  /// Failure 가 있어도 Output(경고)은 보내고 나서 끊는다.</remarks>
+  /// <summary>Result of one call.</summary>
+  /// <remarks>The order is fixed: send Output, report Secured, deliver Plain, then PeerEnded or Failure.
+  /// Even with a Failure, send Output (the alert) first, then disconnect.</remarks>
   TTlsStep = record
-    /// <summary>상대에게 보낼 바이트. 조각은 256 KiB 이하다.</summary>
+    /// <summary>Bytes to send to the peer. Pieces are 256 KiB or less.</summary>
     Output: TArray<TBytes>;
-    /// <summary>풀린 평문. 조각은 256 KiB 이하다.</summary>
+    /// <summary>Decrypted plain text. Pieces are 256 KiB or less.</summary>
     Plain: TArray<TBytes>;
-    /// <summary>이 호출에서 핸드셰이크가 끝났다. 세션에서 한 번만 참이다.</summary>
+    /// <summary>The handshake finished in this call. True only once per session.</summary>
     Secured: Boolean;
-    /// <summary>이 호출에서 상대의 종료 알림을 받았다. 한 번만 참이다. 이쪽은 아직 보낼 수 있다.</summary>
+    /// <summary>The peer's close notification was received in this call. True only once. This side can still send.</summary>
     PeerEnded: Boolean;
     Failure: TNetError;
   end;
 
-  /// <summary>연결 하나의 TLS 상태. 두 역할이 같은 모양이다. 호출은 한 번에 하나씩이면 어느 스레드여도 된다.</summary>
-  /// <remarks>어떤 호출도 예외를 내지 않는다(메모리 부족 제외).</remarks>
+  /// <summary>TLS state of one connection. Same shape for both roles. Calls may come from any thread, one at a time.</summary>
+  /// <remarks>No call raises an exception (except out of memory).</remarks>
   TTlsSession = class abstract
   public
-    /// <summary>시작한다. 클라이언트는 첫 메시지가 Output 에 나온다. 서버는 할 일이 없지만 불러도 된다.</summary>
+    /// <summary>Starts. For a client the first message comes out in Output. A server has nothing to do but may call it.</summary>
     function Start: TTlsStep; virtual; abstract;
-    /// <summary>받은 암호문. 어디서 잘려 와도 된다. 평문 대화 뒤에 남은 바이트도 이리로 준다.</summary>
+    /// <summary>Received ciphertext. It may arrive cut anywhere. Also give here the bytes left after a plain conversation.</summary>
     function Received(const ABytes: TBytes): TTlsStep; overload;
     function Received(ABytes: PByte; ACount: Integer): TTlsStep; overload; virtual; abstract;
-    /// <summary>보낼 평문. 핸드셰이크 전이면 간직했다가 끝난 때의 Output 에 담는다(배열을 복사하지 않는다).</summary>
+    /// <summary>Plain text to send. Before the handshake it is kept and put into Output when it finishes (the array is not
+/// copied).</summary>
     function Sending(const ABytes: TBytes): TTlsStep; virtual; abstract;
-    /// <summary>종료 알림을 낸다. 그 뒤로는 보낼 수 없고 받을 수는 있다. 핸드셰이크 전이면 낼 것이 없다.</summary>
+    /// <summary>Sends the close notification. After that nothing can be sent but receiving is possible. Before the handshake
+/// there is nothing to send.</summary>
     function Close: TTlsStep; virtual; abstract;
-    /// <summary>전송이 끝났다(상대의 TCP 끝). 종료 알림 없이 잘렸으면 Failure 가 있다.</summary>
+    /// <summary>The transport ended (the peer's TCP end). If cut without a close notification, there is a Failure.</summary>
     function TransportEnded: TTlsStep; virtual; abstract;
-    /// <summary>TLS 1.3 의 보내는 키를 바꾼다. 1.2 에서는 아무 일도 없다. 많이 보내면 저절로 한다.</summary>
+    /// <summary>Changes the TLS 1.3 sending keys. Nothing happens in 1.2. Done automatically when much is sent.</summary>
     function UpdateKeys(AAskPeer: Boolean = False): TTlsStep; virtual; abstract;
     function IsSecured: Boolean; virtual; abstract;
-    /// <summary>상대가 종료 알림으로 끝냈는가. 끊긴 뒤에도 물을 수 있다.</summary>
+    /// <summary>Whether the peer ended with a close notification. Can be asked after disconnection too.</summary>
     function EndedCleanly: Boolean; virtual; abstract;
-    /// <summary>핸드셰이크로 정해진 것. 끝나기 전에는 비어 있다. ServerName 은 그 전에도 있을 수 있다.</summary>
+    /// <summary>What the handshake decided. Empty before it finishes. ServerName may exist earlier.</summary>
     function Agreement: TTlsAgreement; virtual; abstract;
     function PeerCertificate: TTlsCertificateInfo; virtual; abstract;
-    /// <summary>가장 새로 받은 티켓을 꺼낸다. 없으면 빈 티켓. 하나는 한 번만 쓰는 것이 좋다(RFC 8446 C.4).</summary>
+    /// <summary>Takes out the newest ticket received. An empty ticket if none. Each is best used only once (RFC 8446 C.4).</summary>
     function TakeTicket: TTlsTicket; virtual; abstract;
     function Fault: TTlsFault; virtual; abstract;
-    /// <summary>받은 치명 경고의 번호. 없으면 -1.</summary>
+    /// <summary>Number of the fatal alert received. -1 if none.</summary>
     function AlertReceived: Integer; virtual; abstract;
-    /// <summary>보낸 치명 경고의 번호. 없으면 -1.</summary>
+    /// <summary>Number of the fatal alert sent. -1 if none.</summary>
     function AlertSent: Integer; virtual; abstract;
   end;
 
-  /// <summary>서버 설정. 만들면 바뀌지 않는다. 만든 쪽이 Free 하며, 세션이 남아 있어도 된다.</summary>
+  /// <summary>Server settings. Immutable once made. The creator frees it, even while sessions remain.</summary>
   TTlsServerSettings = class
   private
     FShared: TObject;
   public
-    /// <summary>재료를 읽고 확인한다. 틀리면 ETlsSettings, 라이브러리가 없으면 ETlsLibrary 예외.</summary>
+    /// <summary>Reads and checks the ingredients. ETlsSettings if wrong, ETlsLibrary if there is no library.</summary>
     constructor Create(AOptions: TTlsServerOptions);
     destructor Destroy; override;
     function NewSession: TTlsSession;
   end;
 
-  /// <summary>클라이언트 설정. 만들면 바뀌지 않는다. 만든 쪽이 Free 하며, 세션이 남아 있어도 된다.</summary>
+  /// <summary>Client settings. Immutable once made. The creator frees it, even while sessions remain.</summary>
   TTlsClientSettings = class
   private
     FShared: TObject;
     FAnyPeerReason: string;
     FKeepsTickets: Boolean;
   public
-    /// <summary>재료를 읽고 확인한다. nil 이면 기본값이다: 시스템이 믿는 서버만 받아들인다.</summary>
+    /// <summary>Reads and checks the ingredients. nil means defaults: only servers the system trusts are accepted.</summary>
     constructor Create(AOptions: TTlsClientOptions = nil);
     destructor Destroy; override;
-    /// <summary>AHost 는 URL 의 이름이나 숫자 주소다. TCP 로 붙은 곳과 달라도 된다. SNI 와 이름 확인이 이것을 쓴다.</summary>
-    /// <remarks>쓸 수 없는 이름이면 예외 대신 Start 가 실패를 돌려준다. 국제화 이름은 xn-- 꼴로 준다.</remarks>
+    /// <summary>AHost is the name or numeric address of the URL. It may differ from where TCP connected. SNI and the name
+/// check use it.</summary>
+    /// <remarks>For an unusable name Start returns a failure instead of raising. Give internationalized names in the xn--
+    /// form.</remarks>
     function NewSession(const AHost: string): TTlsSession; overload;
     function NewSession(const AHost: string; const ATicket: TTlsTicket): TTlsSession; overload;
-    /// <summary>검증을 껐으면 그 까닭. 켜져 있으면 빈 글.</summary>
+    /// <summary>If verification is off, the reason. Empty text if on.</summary>
     property AnyPeerReason: string read FAnyPeerReason;
-    /// <summary>티켓을 받아 두는 설정인가(TTlsClientOptions.KeepTickets).</summary>
+    /// <summary>Whether these settings keep tickets (TTlsClientOptions.KeepTickets).</summary>
     property KeepsTickets: Boolean read FKeepsTickets;
   end;
 
 const
-  /// <summary>넘겨주는 조각의 상한.</summary>
+  /// <summary>Upper limit of the pieces handed over.</summary>
   TlsBlockSize = 256 * 1024;
 
-/// <summary>경고 번호의 이름(예: 48 = "unknown CA").</summary>
+/// <summary>Name of an alert number (e.g. 48 = "unknown CA").</summary>
 function TlsAlertText(AAlert: Integer): string;
 
 implementation

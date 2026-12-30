@@ -2,27 +2,27 @@
 {                                                                              }
 {       Delphi network library                                                          }
 {                                                                              }
-{       콘솔 로그 — System.Log(TLog) 허브의 출력 하나                         }
+{       Console log: one output of the System.Log (TLog) hub                         }
 {                                                                              }
 {******************************************************************************}
 unit Net.Logger;
 
 {
-  설계 개요
-  =========
-  로그 허브는 기존 System.Log 의 TLog 싱글톤 하나로 단일화한다.
-    - 레벨 필터        : TLog.Instance.Level (이 레벨 이상만 기록)
-    - 파일 sink(내장)  : TLog.Instance.LogDir := 'logs' (yyyymmdd.log)
-    - 추가 sink(N개)   : TLog.Instance.Subscribe(handler) 로 fan-out
-  이 유닛은 콘솔 sink(TConsoleLogSink, 레벨별 색상)만 더한다. Subscribe 로 등록한다.
-  한 번에 켜려면 SetupLogging 하나면 콘솔과 파일이 함께 동작한다.
-  네트워크 층의 진단은 여기로 저절로 오지 않는다: 서버는 OnFault·OnRefused·OnHandshakeFailed, 클라이언트는 응답의
-  Failure 로 알리므로, 남길 것은 그 자리에서 TLog 에 적는다.
+  Design overview
+  ===============
+  The log hub is unified into the single TLog singleton of the existing System.Log.
+    - Level filter       : TLog.Instance.Level (only this level and above is recorded)
+    - File sink (builtin): TLog.Instance.LogDir := 'logs' (yyyymmdd.log)
+    - Extra sinks (N)    : fan out with TLog.Instance.Subscribe(handler)
+  This unit only adds the console sink (TConsoleLogSink, colored by level). Register it with Subscribe.
+  To turn on both at once, SetupLogging alone makes console and file work together.
+  Diagnostics of the network layer do not come here by themselves: the server reports via OnFault, OnRefused and
+  OnHandshakeFailed, the client via the response's Failure, so write what should be kept to TLog at that place.
 
-  "콘솔로거, 파일로거를 추가하면 둘 다 동작" 패턴:
-    TLog.Instance.LogDir := 'logs';            // 파일 sink ON(내장)
-    TLog.Instance.Subscribe(GSink.OnLog);      // 콘솔 sink ON
-    // 같은 한 줄 로그가 파일과 콘솔 양쪽으로 fan-out, 레벨은 TLog.Level 로 일괄 필터
+  The "add a console logger and a file logger and both work" pattern:
+    TLog.Instance.LogDir := 'logs';            // file sink ON (builtin)
+    TLog.Instance.Subscribe(GSink.OnLog);      // console sink ON
+    // the same single log line fans out to both file and console, and the level is filtered together by TLog.Level
 }
 
 interface
@@ -37,10 +37,10 @@ uses
 
 type
   /// <summary>
-  ///   콘솔 출력 로그 sink. TLog 의 구독자(TLogEntryEvent)로 등록해 사용한다.
-  ///   예) TLog.Instance.Subscribe(GConsoleSink.OnLog);
-  ///   TLog 는 구독자를 락 밖에서(여러 IO 스레드 동시) 호출할 수 있으므로
-  ///   내부에서 직렬화한다(콘솔 출력/색상 경합 방지).
+  ///   Console output log sink. Register it as a TLog subscriber (TLogEntryEvent) to use it.
+  ///   E.g.) TLog.Instance.Subscribe(GConsoleSink.OnLog);
+  ///   TLog may call subscribers outside its lock (several IO threads at once), so calls are serialized internally
+  ///   (prevents console output/color races).
   /// </summary>
   TConsoleLogSink = class
   strict private
@@ -51,22 +51,22 @@ type
     constructor Create(const AMinLevel: TLogLevel = llTrace; const AUseColor: Boolean = True);
     destructor Destroy; override;
 
-    /// <summary>TLogEntryEvent 시그니처. TLog.Instance.Subscribe 에 전달한다.</summary>
-    /// <param name="AEntry">TLog 가 통지하는 로그 항목</param>
+    /// <summary>TLogEntryEvent signature. Passed to TLog.Instance.Subscribe.</summary>
+    /// <param name="AEntry">Log entry TLog notifies</param>
     procedure OnLog(const AEntry: TLogEntry);
 
-    /// <summary>이 레벨 미만은 콘솔에 출력하지 않는다(TLog.Level 과 별개의 sink 단위 필터).</summary>
+    /// <summary>Levels below this are not printed to the console (a per-sink filter separate from TLog.Level).</summary>
     property MinLevel: TLogLevel read FMinLevel write FMinLevel;
-    /// <summary>레벨별 색상 사용 여부</summary>
+    /// <summary>Whether colors by level are used</summary>
     property UseColor: Boolean read FUseColor write FUseColor;
   end;
 
 /// <summary>
-///   콘솔/파일 로그를 한 번에 구성한다(전부 TLog 허브로 합류).
+///   Configures console/file logging at once (all joining the TLog hub).
 /// </summary>
-/// <param name="ALogDir">비어있지 않으면 TLog 파일 sink 활성(yyyymmdd.log)</param>
-/// <param name="AConsole">콘솔 sink 추가 여부</param>
-/// <param name="AMinLevel">TLog.Level(이 레벨 이상만 기록)</param>
+/// <param name="ALogDir">If not empty, enables the TLog file sink (yyyymmdd.log)</param>
+/// <param name="AConsole">Whether to add the console sink</param>
+/// <param name="AMinLevel">TLog.Level (only this level and above is recorded)</param>
 procedure SetupLogging(const ALogDir: string = '';
   const AConsole: Boolean = True;
   const AMinLevel: TLogLevel = llInfo);

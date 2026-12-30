@@ -1,13 +1,13 @@
 ﻿// Vcl.UIAProvider.pas
 //
-// SC 컨트롤용 UI Automation(UIA) 프로바이더 기반 유닛.
-// COM 브리지(IRawElementProviderSimple/Fragment/FragmentRoot)를 통해 SC 커스텀
-// 컨트롤을 Windows UI Automation 트리에 노출한다.
+// Unit underlying the UI Automation (UIA) providers for SC controls.
+// Exposes SC custom controls to the Windows UI Automation tree through a COM bridge
+// (IRawElementProviderSimple/Fragment/FragmentRoot).
 //
-// - IAccessibleControl: 컨트롤이 자신의 UIA 시맨틱(역할·이름·값·패턴 등)을 제공하기 위해
-//   구현하는 opt-in 인터페이스.
-// - TUIAProvider: WM_GETOBJECT 응답용 루트 프로바이더(단일 요소 = 자식 없음).
-//   WM_GETOBJECT 처리는 소비자(Vcl.Controls.TCustomControl.WMGetObject)가 인라인으로 수행한다.
+// - IAccessibleControl: opt-in interface a control implements to provide its own UIA semantics (role, name,
+//   value, patterns and so on).
+// - TUIAProvider: root provider for answering WM_GETOBJECT (single element = no children).
+//   WM_GETOBJECT handling is done inline by the consumer (Vcl.Controls.TCustomControl.WMGetObject).
 
 unit Vcl.UIAProvider;
 
@@ -27,7 +27,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>UIA 컨트롤 역할. SC 컨트롤이 자신을 어떤 UIA ControlType 으로 노출할지 지정한다.</summary>
+  /// <summary>UIA control role. Specifies which UIA ControlType an SC control exposes itself as.</summary>
   TUIARole = (
     urPane,
     urGroup,
@@ -60,19 +60,20 @@ type
     urStatusBar,
     urMenuItem,
     urTitleBar,
-    // 그리드/리스트의 헤더 영역(컨테이너)과 개별 컬럼 헤더. 기존 역할 뒤에 추가해 서수 변경을 피한다.
+    // Header area (container) of a grid/list and individual column headers. Added after the existing roles to avoid
+// changing ordinals.
     urHeader,
     urHeaderItem,
-    /// <summary>구분선·테두리 같은 <b>순수 장식</b>. 조작 대상도 읽을 대상도 아니다.</summary>
+    /// <summary>Pure decoration such as separators and borders. Neither a target of operation nor of reading.</summary>
     /// <remarks>
-    ///   주의: 이 역할을 주면 프로바이더가 <c>IsControlElement</c>·<c>IsContentElement</c> 를
-    ///   <b>False</b> 로 답해 보조기술의 훑기에서 빠진다. <b>숨기는 것도 접근성 작업이다</b> —
-    ///   의미 없는 것을 읽어 주면 정작 중요한 것이 묻히고, 에이전트는 후보가 늘어 잘못 고른다.
+    ///   Warning: with this role the provider answers <c>IsControlElement</c> and <c>IsContentElement</c> as False,
+    ///   so it drops out of assistive technology traversal. Hiding is accessibility work too — reading out
+    ///   meaningless things buries the important ones, and an agent gets more candidates and picks wrong.
     /// </remarks>
     urSeparator
   );
 
-  /// <summary>SC 컨트롤이 지원하는 UIA 패턴 종류.</summary>
+  /// <summary>Kinds of UIA patterns an SC control supports.</summary>
   TUIAPattern = (
     upInvoke,
     upValue,
@@ -80,28 +81,29 @@ type
     upSelection,
     upSelectionItem,
     upGrid,
-    { 주의: upText 와 같다 — GetPatternProvider 가 다루지 않는다. 광고하기 전에 구현할 것.
-      (지금 광고하는 컨트롤은 없다. tools/check-uia-patterns.py 가 대조한다.) }
+    { Warning: same as upText — GetPatternProvider does not handle it. Implement before advertising.
+      (No control advertises it now. tools/check-uia-patterns.py cross-checks.) }
     upGridItem,
     upExpandCollapse,
     upRangeValue,
     upScroll,
-    { 주의: <b>아직 구현이 없다 — 광고하지 말 것.</b> GetPatternProvider 가 이 값을 다루지
-      않으므로, 광고하면 클라이언트가 TextPattern 을 <b>있다고 믿고 요청했다가 실패</b>한다.
-      컴파일러도 게이트도 잡지 못하는 조용한 결함이다. ITextProvider 를 구현한 뒤에 쓴다. }
+    { Warning: not implemented yet — do not advertise it. GetPatternProvider does not handle this value, so if
+      advertised a client believes TextPattern exists, requests it and fails. A silent defect neither the compiler
+      nor the gate catches. Use it after implementing ITextProvider. }
     upText
   );
-  /// <summary>광고할 UIA 패턴 종류들의 집합. 광고하지 않은 패턴은 GetPatternProvider 가 nil 을 돌려준다.</summary>
+  /// <summary>Set of UIA pattern kinds to advertise. For a pattern not advertised, GetPatternProvider returns
+/// nil.</summary>
   TUIAPatterns = set of TUIAPattern;
 
-  /// <summary>토글(체크박스 등) 상태.</summary>
+  /// <summary>Toggle (check box and so on) state.</summary>
   TUIAToggle = (
     utOff,
     utOn,
     utIndeterminate
   );
 
-  /// <summary>Scroll 패턴의 스크롤 증분(UIA ScrollAmount 의 SC 대응 열거형).</summary>
+  /// <summary>Scroll increment of the Scroll pattern (SC enumeration corresponding to UIA ScrollAmount).</summary>
   TUIAScrollAmount = (
     saNoAmount,
     saSmallDecrement,
@@ -111,9 +113,9 @@ type
   );
 
   /// <summary>
-  /// Scroll 패턴(IScrollProvider)에 필요한 스크롤 상태 묶음.
-  /// 퍼센트·뷰 크기는 UIA 규약대로 0~100 범위이며, 해당 축이 스크롤 불가면
-  /// 퍼센트는 <c>UIA_ScrollPatternNoScroll</c>(-1), 뷰 크기는 100 으로 보고한다.
+  /// Bundle of scroll state needed by the Scroll pattern (IScrollProvider).
+  /// Percent and view size are in the 0 to 100 range per the UIA convention; if the axis cannot scroll, percent is
+  /// reported as <c>UIA_ScrollPatternNoScroll</c> (-1) and view size as 100.
   /// </summary>
   TUIAScrollInfo = record
     HorizontallyScrollable: Boolean;
@@ -124,48 +126,50 @@ type
     VerticalViewSize: Double;
   end;
 
-  /// <summary>컨트롤 내부 논리 요소(셀·항목 등) 1개의 UIA 메타데이터.</summary>
+  /// <summary>UIA metadata of one logical element (cell, item and so on) inside a control.</summary>
   TUIAElement = record
     Id: Integer;
     Role: TUIARole;
     Name: string;
     Value: string;
-    AutomationId: string; // UIA AutomationId. 빈 문자열이면 미보고(VT_EMPTY) — 제로필 안전 설계라
-                          // 이 필드를 채우지 않는 기존 producer(그리드 셀 등)는 종전과 동일하다.
+    AutomationId: string; // UIA AutomationId. Not reported (VT_EMPTY) if an empty string — zero-fill safe by design, so
+                          // existing producers that do not fill this field (grid cells and so on) are as before.
     Bounds: TRect;
     Patterns: TUIAPatterns;
     Row: Integer;
     Col: Integer;
     Selected: Boolean;
-    Checked: Boolean;     // 체크박스형 항목의 체크 상태(기본 False, 기존 소비자 무영향)
-    Editable: Boolean;    // 항목 값 쓰기(ValuePattern.SetValue) 허용 여부.
-                          // 주의: 제로필 안전 설계: Default(TUIAElement) 는 False = 읽기전용 이므로
-                          // 이 필드를 채우지 않는 기존 producer 는 종전대로 읽기전용으로 보고된다
-                          // (ParentId 처럼 "기본값이 위험한 쪽"이 되지 않도록 의도적으로 반전 명명).
-    Enabled: Boolean;     // 항목 활성화 상태. 주의: Default(TUIAElement) 제로필은 False 이므로
-                          // 요소를 생성하는 모든 producer 가 반드시 명시 설정해야 한다(True 또는 실제값).
-                          // 미설정 시 프래그먼트가 비활성으로 오보고된다.
-    Focused: Boolean;     // 이 항목이 현재 키보드 포커스를 가졌는지(UIA HasKeyboardFocus).
-                          // 주의: 제로필 안전 설계: Default 는 False = "포커스 없음" 이므로 이 필드를
-                          // 채우지 않는 기존 producer 는 종전과 동일하게 보고된다(무회귀).
+    Checked: Boolean;     // Check state of check box style items (default False, no effect on existing consumers)
+    Editable: Boolean;    // Whether writing the item value (ValuePattern.SetValue) is allowed.
+                          // Warning: zero-fill safe design: Default(TUIAElement) is False = read-only, so
+                          // existing producers that do not fill this field report read-only as before
+                          // (named inverted on purpose so that the default is not on the "dangerous side", as with
+                          // ParentId).
+    Enabled: Boolean;     // Enabled state of the item. Warning: the zero fill of Default(TUIAElement) is False, so
+                          // every producer that creates an element must set it explicitly (True or the real value).
+                          // If not set, the fragment is misreported as disabled.
+    Focused: Boolean;     // Whether this item now has keyboard focus (UIA HasKeyboardFocus).
+                          // Warning: zero-fill safe design: Default is False = "no focus", so existing producers that
+                          // do not fill this field report as before (no regression).
 
-    // 트리 계층/확장 상태(리스트·플랫 요소는 기본값으로 미해당). 기존 그리드 소비자는 채우지 않아도 무방하다.
-    Level: Integer;       // 트리 깊이(-1=미해당)
-    Expandable: Boolean;  // 확장 가능 노드 여부
-    Expanded: Boolean;    // 현재 펼쳐진 상태 여부
-    ParentId: Integer;    // 트리 부모 요소 Id(-1=루트/미해당)
-    HelpText: string;     // UIA HelpText(툴팁). 주의: 제로필 안전 — 빈 문자열이면 미보고라
-                          // 이 필드를 채우지 않는 기존 producer 는 종전과 동일하다.
-                          // 태그는 프래그먼트가 UIA 로 넘길 때 걷으므로 원본 힌트를 그대로 넣으면 된다.
+    // Tree hierarchy/expansion state (list and flat elements keep the defaults, not applicable). Existing grid consumers
+// may leave it unfilled.
+    Level: Integer;       // Tree depth (-1=not applicable)
+    Expandable: Boolean;  // Whether the node is expandable
+    Expanded: Boolean;    // Whether currently expanded
+    ParentId: Integer;    // Id of the tree parent element (-1=root/not applicable)
+    HelpText: string;     // UIA HelpText (tooltip). Warning: zero-fill safe — not reported if an empty string, so
+                          // existing producers that do not fill this field are as before.
+                          // Tags are stripped when the fragment passes it to UIA, so put the original hint as is.
   end;
   TUIAElements = TArray<TUIAElement>;
 
   /// <summary>
-  /// RangeValue 패턴(IRangeValueProvider)에 필요한 값 묶음. 인터페이스 비대화를 막기 위해
-  /// 값·최소·최대·증분을 레코드 하나로 묶어 <see cref="IAccessibleControl.UIARange"/> 로 반환한다.
-  /// RangeValue 패턴을 지원하지 않는 컨트롤은 기본값(Default(TUIARange), 전부 0/True)을
-  /// 반환하면 되고, 실제로는 <see cref="TUIAPatterns"/> 에 upRangeValue 가 없으면
-  /// GetPatternProvider 가 조회 자체를 생략한다.
+  /// Bundle of values needed by the RangeValue pattern (IRangeValueProvider). To keep the interface from bloating,
+  /// value, minimum, maximum and increments are bundled in one record and returned as
+  /// <see cref="IAccessibleControl.UIARange"/>. A control that does not support the RangeValue pattern just returns
+  /// the default (Default(TUIARange), all 0/True), and in fact if <see cref="TUIAPatterns"/> does not contain
+  /// upRangeValue, GetPatternProvider skips the query altogether.
   /// </summary>
   TUIARange = record
     Value: Double;
@@ -177,297 +181,319 @@ type
   end;
 
   /// <summary>
-  /// 컨트롤이 UIA AutomationId 를 직접 제공할 때 구현하는 경량 opt-in 인터페이스.
-  /// <see cref="IAccessibleControl"/> 를 넓히지 않고 따로 둔 이유: 그 인터페이스는 구현 컨트롤이
-  /// 70종을 넘어 계약을 확장하면 전부 수정해야 한다. 프로바이더는 <c>Supports</c> 로 선택적으로
-  /// 조회하며, 미구현(또는 빈 값)이면 컴포넌트 <c>Name</c> 으로 폴백한다.
+  /// Lightweight opt-in interface a control implements when it provides the UIA AutomationId itself.
+  /// Why it is separate instead of widening <see cref="IAccessibleControl"/>: that interface has more than 70
+  /// implementing controls, and extending the contract would mean changing them all. The provider queries it
+  /// optionally with <c>Supports</c>, and if not implemented (or empty) falls back to the component <c>Name</c>.
   /// </summary>
   IUIAAutomationId = interface
     ['{3F2A1C64-9E5B-4D77-8A31-6C0E2B4F91D5}']
-    /// <summary>UIA AutomationId 속성 값(빈 문자열이면 프로바이더가 컴포넌트 Name 으로 폴백).</summary>
+    /// <summary>UIA AutomationId property value (if an empty string the provider falls back to the component
+/// Name).</summary>
     function UIAAutomationId: string;
   end;
 
   /// <summary>
-  ///   이 컨트롤이 <b>다른 컨트롤의 이름</b>이 되어 준다고 알린다(라벨).
+  ///   Tells that this control serves as the name of another control (a label).
   /// </summary>
   /// <remarks>
-  ///   주의: <b>캡션이 없는 칸에 이름을 주는 제자리다.</b> 콤보·글상자·슬라이더는 스스로
-  ///   말할 이름이 없어, 이것이 없으면 <c>Hint</c> 로, 그것도 없으면 <b>컴포넌트 이름</b>으로
-  ///   떨어진다 — 스크린리더가 「에프 씨엠비 디바이스」라고 읽는다.
+  ///   Warning: this is the proper place to give a name to a box without a caption. Combos, text boxes and sliders
+  ///   have no name of their own to say, so without this they fall back to <c>Hint</c>, and without that to the
+  ///   component name — a screen reader then reads something like "F Cmb Device".
   ///
-  ///   주의: <c>Hint</c> 를 이름으로 쓰는 것은 <b>두 가지로 충돌한다</b>: ①<c>ShowHint</c> 가
-  ///   기본 켜짐이라 마우스만 올려도 <b>툴팁이 뜬다</b> ②같은 글이 <c>Name</c> 과
-  ///   <c>HelpText</c> 에 <b>둘 다</b> 실려 스크린리더가 두 번 읽는다.
+  ///   Warning: using <c>Hint</c> as the name collides in two ways: (1) <c>ShowHint</c> is on by default, so just
+  ///   hovering shows a tooltip; (2) the same text goes into both <c>Name</c> and <c>HelpText</c>, so a screen
+  ///   reader reads it twice.
   ///
-  ///   주의: <b>디자이너에서 새로 넣을 것이 없다</b> — 라벨의 <c>FocusControl</c> 은 Alt
-  ///   액셀러레이터 때문에 <b>이미 연결해 두는</b> 값이다. 그 연결을 이름으로도 쓴다.
+  ///   Warning: there is nothing new to add in the designer — the label's <c>FocusControl</c> is a value already
+  ///   connected for the Alt accelerator. That connection is used for the name too.
   /// </remarks>
   /// <seealso cref="IUIALabelHost"/>
   IUIALabelFor = interface
     ['{7A5C1E42-9D31-4B6A-8C0F-2E4B7D915AC3}']
-    /// <summary>이름을 대신 줄 대상. 없으면 <c>nil</c>.</summary>
+    /// <summary>Target the name is given to. <c>nil</c> if none.</summary>
     function UIALabelTarget: TWinControl;
-    /// <summary>대상에게 줄 이름(액셀러레이터 <c>&amp;</c> 는 뺀 캡션).</summary>
+    /// <summary>Name to give the target (the caption without the accelerator <c>&amp;</c>).</summary>
     function UIALabelText: string;
   end;
 
-  /// <summary>안의 컨트롤들에게 이름을 지어 주는 컨테이너(입력 폼의 칸 <c>TFieldBox</c>).</summary>
+  /// <summary>Container that names the controls inside it (the field box <c>TFieldBox</c> of an input form).</summary>
   /// <remarks>
-  ///   주의: 라벨 하나에 입력이 둘 이상일 때를 위한 것이다 — <see cref="IUIALabelFor"/> 는 첫 입력만 이름을 얻어,
-  ///   뒤의 것은 이름 없는 칸이 된다. 컨트롤 자신의 이름(대개 <c>Hint</c>)보다 먼저 묻는다.
+  ///   Warning: for when one label has two or more inputs — with <see cref="IUIALabelFor"/> only the first input
+  ///   gets the name and the later ones become unnamed boxes. It is asked before the control's own name (usually
+  ///   <c>Hint</c>).
   /// </remarks>
   IUIALabelHost = interface
     ['{52D8E3B7-6C0A-4B19-9F4E-A1C7D03E8B66}']
-    /// <summary>안의 컨트롤의 이름. 스스로 캡션을 가진 것(단추·체크박스)이면 빈 문자열.</summary>
+    /// <summary>Name of a control inside. An empty string for one with its own caption (button, check box).</summary>
     function UIALabelOf(AControl: TControl): string;
   end;
 
   /// <summary>
-  ///   컨트롤이 UIA <c>AccessKey</c>(예: <c>Alt+C</c>)를 알릴 때 구현하는 opt-in 인터페이스.
+  ///   Opt-in interface a control implements to report the UIA <c>AccessKey</c> (for example <c>Alt+C</c>).
   /// </summary>
   /// <remarks>
-  ///   <see cref="IAccessibleControl"/> 를 넓히지 않고 따로 둔 이유는 <see cref="IUIAAutomationId"/> 와 같다.
-  ///   값은 대개 <see cref="UIACaptionAccessKey"/> 로 만든다.
+  ///   The reason it is separate instead of widening <see cref="IAccessibleControl"/> is the same as for
+  ///   <see cref="IUIAAutomationId"/>. The value is usually made with <see cref="UIACaptionAccessKey"/>.
   /// </remarks>
   IUIAAccessKey = interface
     ['{C4E1B7A2-5D93-4F0E-9B6A-1F2D8C3E7A40}']
-    /// <summary>UIA AccessKey 속성 값. 없으면 빈 문자열.</summary>
+    /// <summary>UIA AccessKey property value. An empty string if none.</summary>
     function UIAAccessKey: string;
   end;
 
   /// <summary>
-  /// SC 컨트롤이 UIA 시맨틱을 제공하기 위해 구현하는 opt-in 인터페이스.
-  /// 컨트롤이 이 인터페이스를 구현하면 TUIAProvider 가 이를 통해 역할·이름·값·패턴을
-  /// 조회하고, 미구현 시에는 기본 폴백(Hint/Name, urPane)을 사용한다.
+  /// Opt-in interface SC controls implement to provide UIA semantics.
+  /// If a control implements it, TUIAProvider queries role, name, value and patterns through it; if not, the basic
+  /// fallback (Hint/Name, urPane) is used.
   /// </summary>
   IAccessibleControl = interface
     ['{66B79D45-0720-40F4-912D-13C43E0EA52B}']
-    /// <summary>컨트롤의 UIA 역할(ControlType 매핑 소스).</summary>
+    /// <summary>UIA role of the control (source of the ControlType mapping).</summary>
     function  UIARole: TUIARole;
-    /// <summary>UIA Name 속성 값.</summary>
+    /// <summary>UIA Name property value.</summary>
     function  UIAName: string;
-    /// <summary>UIA Value 패턴의 현재 값.</summary>
+    /// <summary>Current value of the UIA Value pattern.</summary>
     function  UIAValue: string;
-    /// <summary>컨트롤이 지원하는 UIA 패턴 집합.</summary>
+    /// <summary>Set of UIA patterns the control supports.</summary>
     function  UIAPatterns: TUIAPatterns;
-    /// <summary>컨트롤 활성화 여부(IsEnabled).</summary>
+    /// <summary>Whether the control is enabled (IsEnabled).</summary>
     function  UIAEnabled: Boolean;
-    /// <summary>Invoke 패턴 실행(버튼 클릭 등).</summary>
+    /// <summary>Executes the Invoke pattern (button click and so on).</summary>
     procedure UIAInvoke;
-    /// <summary>Toggle 패턴 현재 상태.</summary>
+    /// <summary>Current state of the Toggle pattern.</summary>
     function  UIAToggleState: TUIAToggle;
-    /// <summary>Toggle 패턴 상태 전환.</summary>
+    /// <summary>Switches the state of the Toggle pattern.</summary>
     procedure UIAToggle;
-    /// <summary>Value 패턴 읽기 전용 여부.</summary>
+    /// <summary>Whether the Value pattern is read-only.</summary>
     function  UIAReadOnly: Boolean;
-    /// <summary>Value 패턴 값 설정.</summary>
-    /// <param name="AValue">설정할 새 값.</param>
+    /// <summary>Sets the value of the Value pattern.</summary>
+    /// <param name="AValue">New value to set.</param>
     procedure UIASetValue(const AValue: string);
-    /// <summary>컨트롤 내부 논리 요소(셀·항목 등) 목록.</summary>
+    /// <summary>List of the logical elements (cells, items and so on) inside the control.</summary>
     function  UIAElements: TUIAElements;
-    /// <summary>지정 내부 요소를 Invoke.</summary>
-    /// <param name="AId">대상 요소 Id.</param>
+    /// <summary>Invokes the given inner element.</summary>
+    /// <param name="AId">Target element Id.</param>
     procedure UIAElementInvoke(const AId: Integer);
-    /// <summary>지정 내부 요소를 선택.</summary>
-    /// <param name="AId">대상 요소 Id.</param>
+    /// <summary>Selects the given inner element.</summary>
+    /// <param name="AId">Target element Id.</param>
     procedure UIAElementSelect(const AId: Integer);
-    /// <summary>지정 내부 요소를 확장/축소한다(트리 노드 등). 미지원 컨트롤은 no-op.</summary>
-    /// <param name="AId">대상 요소 Id.</param>
-    /// <param name="AExpand">True=확장, False=축소.</param>
+    /// <summary>Expands or collapses the given inner element (tree node and so on). A no-op for controls that do not
+/// support it.</summary>
+    /// <param name="AId">Target element Id.</param>
+    /// <param name="AExpand">True=expand, False=collapse.</param>
     procedure UIAElementExpand(const AId: Integer; AExpand: Boolean);
-    /// <summary>이 컨트롤 자체가 선택 항목(라디오 등)일 때의 선택 상태. 미해당 컨트롤은 False.</summary>
+    /// <summary>Selection state when this control itself is a selection item (radio and so on). False for controls it
+/// does not apply to.</summary>
     function  UIASelected: Boolean;
-    /// <summary>이 컨트롤 자체를 선택 항목으로 선택한다(라디오 체크 등). 미해당 컨트롤은 no-op.</summary>
+    /// <summary>Selects this control itself as a selection item (radio check and so on). A no-op for controls it does
+/// not apply to.</summary>
     procedure UIASelectSelf;
-    /// <summary>지정 내부 요소의 토글(체크) 상태를 전환한다. 미지원 컨트롤은 no-op.</summary>
-    /// <param name="AId">대상 요소 Id.</param>
+    /// <summary>Switches the toggle (check) state of the given inner element. A no-op for controls that do not support
+/// it.</summary>
+    /// <param name="AId">Target element Id.</param>
     procedure UIAElementToggle(const AId: Integer);
-    /// <summary>RangeValue 패턴(IRangeValueProvider)의 현재 값 묶음. 미지원 컨트롤은
-    /// 기본값(Default(TUIARange))을 반환한다(무해 — upRangeValue 미광고 시 조회되지 않음).</summary>
+    /// <summary>Current value bundle of the RangeValue pattern (IRangeValueProvider). A control that does not support
+    /// it returns the default (Default(TUIARange)) (harmless — not queried when upRangeValue is not
+    /// advertised).</summary>
     function  UIARange: TUIARange;
-    /// <summary>RangeValue 패턴의 SetValue 요청을 처리한다(범위로 클램프 후 반영). 미지원/읽기전용
-    /// 컨트롤은 no-op.</summary>
-    /// <param name="AValue">설정할 새 값.</param>
+    /// <summary>Handles a SetValue request of the RangeValue pattern (clamped to the range, then applied). A no-op for
+    /// unsupporting or read-only controls.</summary>
+    /// <param name="AValue">New value to set.</param>
     procedure UIARangeSetValue(const AValue: Double);
-    /// <summary>이 컨트롤(루트) 자체의 ExpandCollapse 패턴(IExpandCollapseProvider) 확장 상태.
-    /// 콤보박스의 드롭다운 여부 등. 미지원 컨트롤은 False 고정(무해 — upExpandCollapse 미광고 시
-    /// 조회되지 않음).</summary>
+    /// <summary>Expanded state of the ExpandCollapse pattern (IExpandCollapseProvider) of this control (root) itself,
+    /// such as whether a combo box is dropped down. Fixed False for unsupporting controls (harmless — not queried
+    /// when upExpandCollapse is not advertised).</summary>
     function  UIAExpanded: Boolean;
-    /// <summary>이 컨트롤(루트) 자체를 확장/축소한다(콤보박스 드롭다운 열기/닫기 등). 미지원
-    /// 컨트롤은 no-op.</summary>
-    /// <param name="AExpand">True=확장(Expand), False=축소(Collapse).</param>
+    /// <summary>Expands or collapses this control (root) itself (opening and closing a combo box drop-down and so on).
+    /// A no-op for unsupporting controls.</summary>
+    /// <param name="AExpand">True=Expand, False=Collapse.</param>
     procedure UIAExpandSelf(const AExpand: Boolean);
   end;
 
   /// <summary>
-  /// 다중 선택을 지원하는 리스트형 컨트롤이 <see cref="IAccessibleControl"/> 과 함께 선택적으로
-  /// 구현하는 확장 인터페이스. SelectionPattern 의 CanSelectMultiple 이 이 인터페이스
-  /// 구현 여부(Supports)로 실제 값을 반영한다. 미구현 컨트롤은 기존처럼 False 로 보고된다.
+  /// Extension interface that list type controls supporting multiple selection optionally implement together with
+  /// <see cref="IAccessibleControl"/>. CanSelectMultiple of the SelectionPattern reflects the real value according
+  /// to whether this interface is implemented (Supports). Controls that do not implement it report False as before.
   /// </summary>
   IAccessibleMultiSelect = interface
     ['{B0C75D8B-25D4-4253-85F5-694DDE2B9897}']
-    /// <summary>이 컨트롤이 현재 다중 선택을 허용하는지 여부(예: FMultiSelect).</summary>
+    /// <summary>Whether this control currently allows multiple selection (for example FMultiSelect).</summary>
     function UIACanSelectMultiple: Boolean;
   end;
 
   /// <summary>
-  ///   선택 상태를 <b>뷰포트와 무관하게</b> 보고하는 컨트롤이 <see cref="IAccessibleControl"/> 와
-  ///   함께 선택적으로 구현하는 확장 인터페이스.
+  ///   Extension interface that a control reporting the selection state independently of the viewport optionally
+  ///   implements together with <see cref="IAccessibleControl"/>.
   /// </summary>
   /// <remarks>
-  ///   <c>UIAElements</c> 는 성능 때문에 화면에 걸친 요소만 담는 것이 이 라이브러리의 관례다.
-  ///   그런데 <c>ISelectionProvider.GetSelection</c> 이 그 스냅샷을 훑으면
-  ///   <b>스크롤 밖의 선택이 통째로 빠진다</b> — 자동화가 "선택 없음"으로 읽는다.
-  ///   <para>이 인터페이스를 구현하면 프로바이더가 스냅샷 대신 여기서 받은 요소로 응답한다.
-  ///   선택은 보통 몇 개라 전량 스냅샷보다 훨씬 싸다.</para>
-  ///   <para>미구현 컨트롤은 종전대로 스냅샷을 훑는다(무회귀).</para>
+  ///   By convention in this library <c>UIAElements</c> holds only the elements on screen, for performance.
+  ///   But if <c>ISelectionProvider.GetSelection</c> walks that snapshot, selections outside the scroll area are
+  ///   left out entirely — automation reads "no selection".
+  ///   <para>If this interface is implemented, the provider answers with the elements received from here instead of
+  ///   the snapshot. A selection is usually a few items, so this is far cheaper than a full snapshot.</para>
+  ///   <para>Controls that do not implement it walk the snapshot as before (no regression).</para>
   /// </remarks>
   IAccessibleSelectionState = interface
     ['{5D3E9A47-1C86-4B02-9F5D-7A24E8B0C316}']
-    /// <summary>현재 선택된 요소 전부. 화면 밖 요소도 포함한다.</summary>
-    /// <returns>선택된 요소 배열. 선택이 없으면 빈 배열.</returns>
+    /// <summary>All currently selected elements, including those off screen.</summary>
+    /// <returns>Array of selected elements. An empty array if nothing is selected.</returns>
     function UIASelectedElements: TUIAElements;
   end;
 
-  /// <summary>내부 요소 값을 쓰는 선택적 인터페이스. 구현하지 않은 컨트롤은 값 쓰기를 지원하지 않는다.</summary>
+  /// <summary>Optional interface for writing inner element values. Controls that do not implement it do not support
+/// value writing.</summary>
   IAccessibleEditable = interface
     ['{9C1D4E3A-5B77-42F0-9E58-1D6B0C7A4F82}']
-    /// <summary>지정 내부 요소에 새 값을 설정한다(정식 커밋 경로 사용). 읽기전용·비활성 요소는 무시(no-op).</summary>
-    /// <param name="AId">대상 요소 Id.</param>
-    /// <param name="AValue">설정할 새 값.</param>
+    /// <summary>Sets a new value on the given inner element (using the official commit path). Read-only and disabled
+/// elements are ignored (no-op).</summary>
+    /// <param name="AId">Target element Id.</param>
+    /// <param name="AValue">New value to set.</param>
     procedure UIAElementSetValue(const AId: Integer; const AValue: string);
   end;
 
   /// <summary>
-  /// 그리드형 컨트롤이 <see cref="IAccessibleControl"/> 과 함께 선택적으로 구현하는 확장 인터페이스.
-  /// IGridProvider 의 행/열 개수를 <b>컨트롤의 실제 총 개수</b>로 보고하고, 화면 밖 셀을
-  /// 실체화(스크롤)하는 경로를 제공한다.
+  /// Extension interface that grid type controls optionally implement together with <see cref="IAccessibleControl"/>.
+  /// It reports the row and column counts of IGridProvider as the actual totals of the control, and provides a path
+  /// to realize (scroll to) off-screen cells.
   /// </summary>
   /// <remarks>
-  /// 미구현 컨트롤은 종전처럼 요소 스냅샷의 max(Row/Col)+1 로 폴백한다(무회귀). 스냅샷은 가시
-  /// 요소만 담으므로 그 값은 스크롤 위치에 따라 변한다 — 그리드는 반드시 이 인터페이스를 구현해야 한다.
+  /// Controls that do not implement it fall back to max(Row/Col)+1 of the element snapshot as before (no
+  /// regression). The snapshot holds only visible elements, so that value changes with the scroll position — a grid
+  /// must implement this interface.
   /// </remarks>
   IAccessibleGrid = interface
     ['{2E7B8A15-6F04-4C9B-B3D1-0A5E9C2F7B64}']
-    /// <summary>그리드의 총 행 수(스크롤 위치와 무관).</summary>
+    /// <summary>Total number of rows of the grid (independent of the scroll position).</summary>
     function  UIAGridRowCount: Integer;
-    /// <summary>그리드의 총 컬럼 수(숨겨진 컬럼 포함 — 요소 Row/Col 인덱스 공간과 동일).</summary>
+    /// <summary>Total number of columns of the grid (including hidden columns — the same as the element Row/Col index
+/// space).</summary>
     function  UIAGridColumnCount: Integer;
-    /// <summary>지정 (행,열) 셀이 화면에 보이도록 스크롤한다(선택 상태는 바꾸지 않는다).</summary>
-    /// <param name="ARow">대상 행(요소 스냅샷의 Row 와 동일한 좌표계).</param>
-    /// <param name="ACol">대상 컬럼.</param>
+    /// <summary>Scrolls so that the given (row, column) cell is visible on screen (the selection state does not
+/// change).</summary>
+    /// <param name="ARow">Target row (the same coordinate system as Row of the element snapshot).</param>
+    /// <param name="ACol">Target column.</param>
     procedure UIAGridScrollCellIntoView(const ARow, ACol: Integer);
   end;
 
   /// <summary>
-  /// 스크롤 가능한 컨트롤이 <see cref="IAccessibleControl"/> 과 함께 선택적으로 구현하는 확장 인터페이스
-  /// (Scroll 패턴 = IScrollProvider, ScrollItem 패턴 = IScrollItemProvider 의 소스).
+  /// Extension interface that scrollable controls optionally implement together with
+  /// <see cref="IAccessibleControl"/> (the source of the Scroll pattern = IScrollProvider and the ScrollItem
+  /// pattern = IScrollItemProvider).
   /// </summary>
   /// <remarks>
-  /// 프로바이더는 <c>UIAPatterns</c> 에 <c>upScroll</c> 이 있고 이 인터페이스를 구현한 컨트롤에만
-  /// Scroll 패턴을 부착한다(둘 중 하나라도 없으면 패턴 미광고 — 죽은 패턴 방지).
+  /// The provider attaches the Scroll pattern only to controls that have <c>upScroll</c> in <c>UIAPatterns</c> and
+  /// implement this interface (if either is missing the pattern is not advertised — prevents dead patterns).
   /// </remarks>
   IAccessibleScroll = interface
     ['{7A4F0C36-9B21-4D58-8E0A-3C6D1B7E52F9}']
-    /// <summary>현재 스크롤 상태(가능 여부·퍼센트·뷰 크기).</summary>
+    /// <summary>Current scroll state (whether possible, percent, view size).</summary>
     function  UIAScrollInfo: TUIAScrollInfo;
-    /// <summary>지정 증분만큼 스크롤한다.</summary>
-    /// <param name="AHorz">수평 증분(saNoAmount=변경 없음).</param>
-    /// <param name="AVert">수직 증분(saNoAmount=변경 없음).</param>
+    /// <summary>Scrolls by the given increment.</summary>
+    /// <param name="AHorz">Horizontal increment (saNoAmount=no change).</param>
+    /// <param name="AVert">Vertical increment (saNoAmount=no change).</param>
     procedure UIAScroll(const AHorz, AVert: TUIAScrollAmount);
-    /// <summary>스크롤 위치를 퍼센트(0~100)로 설정한다. 음수(UIA_ScrollPatternNoScroll)는 해당 축 변경 없음.</summary>
-    /// <param name="AHorzPercent">수평 위치(0~100), 음수면 유지.</param>
-    /// <param name="AVertPercent">수직 위치(0~100), 음수면 유지.</param>
+    /// <summary>Sets the scroll position in percent (0 to 100). A negative value (UIA_ScrollPatternNoScroll) means no
+/// change on that axis.</summary>
+    /// <param name="AHorzPercent">Horizontal position (0 to 100); kept if negative.</param>
+    /// <param name="AVertPercent">Vertical position (0 to 100); kept if negative.</param>
     procedure UIAScrollToPercent(const AHorzPercent, AVertPercent: Double);
-    /// <summary>지정 내부 요소가 화면에 보이도록 스크롤한다(선택 상태는 바꾸지 않는다).</summary>
-    /// <param name="AId">대상 요소 Id.</param>
+    /// <summary>Scrolls so that the given inner element is visible on screen (the selection state does not
+/// change).</summary>
+    /// <param name="AId">Target element Id.</param>
     procedure UIAElementScrollIntoView(const AId: Integer);
   end;
 
   /// <summary>
-  /// 내부 논리 요소(셀·항목)에 <b>키보드 포커스</b>를 옮길 수 있는 컨트롤이 <see cref="IAccessibleControl"/> 과
-  /// 함께 선택적으로 구현하는 확장 인터페이스(IRawElementProviderFragment.SetFocus 의 요소 버전).
+  /// Extension interface that controls able to move keyboard focus to an inner logical element (cell, item)
+  /// optionally implement together with <see cref="IAccessibleControl"/> (the element version of
+  /// IRawElementProviderFragment.SetFocus).
   /// </summary>
   /// <remarks>
-  /// 미구현 컨트롤의 프래그먼트 SetFocus 는 종전대로 no-op(S_OK)이다(무회귀). 구현 컨트롤은 자기 자신에게
-  /// 윈도우 포커스를 준 뒤 해당 요소를 현재 항목(그리드의 현재 셀 등)으로 만들어야 하며, 요소 스냅샷의
-  /// <c>Focused</c> 필드로 그 상태를 보고해야 한다(HasKeyboardFocus).
+  /// For controls that do not implement it, fragment SetFocus is a no-op (S_OK) as before (no regression). An
+  /// implementing control must give window focus to itself, then make that element the current item (the current
+  /// cell of a grid and so on), and report that state in the <c>Focused</c> field of the element snapshot
+  /// (HasKeyboardFocus).
   /// </remarks>
   IAccessibleFocus = interface
     ['{5D3E6B21-08AF-4C1E-9B72-4E1F8A0D63C7}']
-    /// <summary>지정 내부 요소에 키보드 포커스를 준다(컨트롤 포커스 + 현재 항목 이동). 미해당 요소는 no-op.</summary>
-    /// <param name="AId">대상 요소 Id.</param>
+    /// <summary>Gives keyboard focus to the given inner element (control focus + moving the current item). A no-op for
+/// elements it does not apply to.</summary>
+    /// <param name="AId">Target element Id.</param>
     procedure UIAElementSetFocus(const AId: Integer);
   end;
 
   /// <summary>
-  /// 내부 논리 요소(셀·행·항목)의 <b>선택 집합을 실제로 가감</b>할 수 있는 컨트롤이
-  /// <see cref="IAccessibleControl"/> 과 함께 선택적으로 구현하는 확장 인터페이스
-  /// (SelectionItemPattern 의 AddToSelection / RemoveFromSelection).
+  /// Extension interface that controls able to actually add to or remove from the selection set of inner logical
+  /// elements (cells, rows, items) optionally implement together with <see cref="IAccessibleControl"/>
+  /// (AddToSelection / RemoveFromSelection of the SelectionItemPattern).
   /// </summary>
   /// <remarks>
-  /// 미구현 컨트롤은 AddToSelection 이 종전대로 단일 Select 로 격하되고, RemoveFromSelection 은
-  /// <b>거짓 성공 대신</b> <c>UIA_E_INVALIDOPERATION</c> 를 반환한다(실제로 아무 일도 하지 않았음을 정직하게 보고).
+  /// For controls that do not implement it, AddToSelection is demoted to a single Select as before, and
+  /// RemoveFromSelection returns <c>UIA_E_INVALIDOPERATION</c> instead of a false success (honestly reporting that
+  /// nothing was actually done).
   /// </remarks>
   IAccessibleSelectionEdit = interface
     ['{4A9F2D70-3C18-4E6B-9F45-8B27C1E0D5A3}']
-    /// <summary>지정 요소를 현재 선택 집합에 추가한다.</summary>
-    /// <param name="AId">대상 요소 Id.</param>
-    /// <returns>실제로 선택에 추가됐으면 True. 다중 선택 미허용·잘못된 Id 등은 False(호출측이 실패로 보고).</returns>
+    /// <summary>Adds the given element to the current selection set.</summary>
+    /// <param name="AId">Target element Id.</param>
+    /// <returns>True if actually added to the selection. False when multiple selection is not allowed, for a wrong
+    ///   Id and so on (the caller reports failure).</returns>
     function UIAElementAddToSelection(const AId: Integer): Boolean;
-    /// <summary>지정 요소를 현재 선택 집합에서 제거한다.</summary>
-    /// <param name="AId">대상 요소 Id.</param>
-    /// <returns>실제로 선택에서 제외됐으면 True. 해제 불가(현재 항목 등)·잘못된 Id 는 False.</returns>
+    /// <summary>Removes the given element from the current selection set.</summary>
+    /// <param name="AId">Target element Id.</param>
+    /// <returns>True if actually removed from the selection. False if it cannot be deselected (the current item and
+    ///   so on) or for a wrong Id.</returns>
     function UIAElementRemoveFromSelection(const AId: Integer): Boolean;
   end;
 
-  /// <summary>요소 선택 가감 요청의 처리 결과.</summary>
+  /// <summary>Result of handling a request to add or remove element selection.</summary>
   TUIASelectResult = (
-    usrNotSupported,  // 컨트롤이 IAccessibleSelectionEdit 미구현
-    usrFailed,        // 구현했으나 처리 거부(다중 선택 미허용 등)
-    usrOk             // 처리됨
+    usrNotSupported,  // The control does not implement IAccessibleSelectionEdit
+    usrFailed,        // Implemented but refused (multiple selection not allowed and so on)
+    usrOk             // Handled
   );
 
-  /// <summary>셀 프래그먼트(복합 컨트롤의 내부 요소) — 전방 선언.</summary>
+  /// <summary>Cell fragment (inner element of a composite control) — forward declaration.</summary>
   TUIAFragment = class;
 
   /// <summary>
-  ///   <c>WM_GETOBJECT</c> 응답으로 돌려주는 <b>루트</b> 프로바이더의 공통 조상.
+  ///   Common ancestor of the root providers returned for <c>WM_GETOBJECT</c>.
   /// </summary>
   /// <remarks>
-  ///   루트는 종류가 둘이다 — 컨트롤용 <see cref="TUIAProvider"/> 와 폼용
-  ///   <see cref="TUIAFormProvider"/>. 둘은 구현이 전혀 다르지만 <b>호스팅 쪽에서 보면</b>
-  ///   생성 방식(대상 컨트롤 하나)과 해제 방식(<c>Invalidate</c>)이 같다.
-  ///   그 공통점만 여기에 모아 <see cref="TUIAHost"/> 가 클래스 참조 하나로 둘 다 다룬다.
-  ///   <para>주의: <c>Invalidate</c> 는 <b>반드시</b> 대상 소멸 전에 불러야 한다 — 안 부르면
-  ///   UIA 클라이언트가 이미 해제된 컨트롤을 통해 들어와 UAF 가 된다.</para>
+  ///   There are two kinds of root — <see cref="TUIAProvider"/> for controls and <see cref="TUIAFormProvider"/> for
+  ///   forms. Their implementations are completely different, but seen from the hosting side, the way they are
+  ///   created (one target control) and released (<c>Invalidate</c>) is the same.
+  ///   Only that common part is gathered here, so that <see cref="TUIAHost"/> handles both with one class
+  ///   reference.
+  ///   <para>Warning: <c>Invalidate</c> must be called before the target is destroyed — otherwise a UIA client
+  ///   comes in through an already freed control, causing UAF.</para>
   /// </remarks>
   TUIARootProvider = class(TInterfacedObject)
   public
-    /// <summary>대상 컨트롤을 받아 생성한다(소유하지 않는다).</summary>
-    /// <param name="AControl">노출 대상. raw 참조로만 보관한다.</param>
+    /// <summary>Created with the target control (not owned).</summary>
+    /// <param name="AControl">Target to expose. Kept only as a raw reference.</param>
     constructor Create(AControl: TWinControl); virtual;
 
-    /// <summary>대상 참조를 끊는다. 이후 모든 조회는 요소 없음으로 응답한다.</summary>
+    /// <summary>Cuts the target reference. Afterwards every query answers that there is no element.</summary>
     procedure Invalidate; virtual; abstract;
   end;
 
-  /// <summary>루트 프로바이더 클래스 참조 — <see cref="TUIAHost"/> 가 이것으로 만든다.</summary>
+  /// <summary>Root provider class reference — <see cref="TUIAHost"/> creates with it.</summary>
   TUIARootProviderClass = class of TUIARootProvider;
 
   /// <summary>
-  /// WM_GETOBJECT 응답으로 반환되는 SC 컨트롤 루트 UIA 프로바이더.
-  /// IRawElementProviderSimple/Fragment/FragmentRoot 3종을 구현하며, 단일요소 컨트롤은
-  /// 자식 없는 루트로, 복합 컨트롤(IAccessibleControl.UIAElements 비어있지 않음)은 그리드
-  /// FragmentRoot(IGridProvider) + 온디맨드 셀 프래그먼트 트리로 동작한다.
+  /// Root UIA provider of an SC control, returned for WM_GETOBJECT.
+  /// It implements the three IRawElementProviderSimple/Fragment/FragmentRoot; a single element control acts as a
+  /// root without children, and a composite control (IAccessibleControl.UIAElements not empty) as a grid
+  /// FragmentRoot (IGridProvider) + on-demand cell fragment tree.
   /// </summary>
   /// <remarks>
-  /// TInterfacedObject 파생으로 UIA 프레임워크의 인터페이스 참조가 수명을 관리한다.
-  /// FControl 은 소유하지 않는 raw 참조(weak 취지)이며, 대상 컨트롤 소멸 시 반드시
-  /// Invalidate 를 호출해 FControl 을 nil 로 만들어야 한다(모든 메서드는 nil 가드).
-  /// 셀 프래그먼트는 온디맨드로 생성되며 루트를 인터페이스로 보유해 루트 수명을 유지한다
-  /// (루트→셀 단방향, 순환 참조 없음).
+  /// Derived from TInterfacedObject, so the interface references of the UIA framework manage its lifetime.
+  /// FControl is a non-owning raw reference (weak in intent), and when the target control is destroyed Invalidate
+  /// must be called to set FControl to nil (all methods have a nil guard).
+  /// Cell fragments are created on demand and hold the root by interface to keep the root alive
+  /// (one way, root→cell, no circular reference).
   /// </remarks>
   TUIAProvider = class(TUIARootProvider, IRawElementProviderSimple,
     IRawElementProviderFragment, IRawElementProviderFragmentRoot,
@@ -476,250 +502,279 @@ type
     IExpandCollapseProvider, IScrollProvider)
   strict private
     FControl: TWinControl;
-    { 요소 스냅숏의 짧은 캐시. 메인 스레드의 클로저 안에서만 읽고 쓴다(SnapshotElements 참조). }
+    { Short-lived cache of the element snapshot. Read and written only inside closures on the main thread (see
+  SnapshotElements). }
     FSnapshot: TUIAElements;
     FSnapshotTick: UInt64;
     FSnapshotValid: Boolean;
-    { 캐시를 버리라는 표식(interlocked 0/1) — UIA 스레드가 세우고 메인 스레드가 거둔다. }
+    { Mark saying to discard the cache (interlocked 0/1) — set by the UIA thread and collected by the main thread. }
     FSnapshotStale: Integer;
     function  Acc(out AAcc: IAccessibleControl): Boolean;
     function  RootAutomationId: string;
     function  RootName: string;
     function  RootRole: TUIARole;
-    /// <summary>컨트롤의 총 행/열 수(IAccessibleGrid). 미구현이면 False 를 반환하고 스냅샷 폴백을 쓴다.</summary>
+    /// <summary>Total row and column counts of the control (IAccessibleGrid). Returns False if not implemented and the
+/// snapshot fallback is used.</summary>
     function  GridCounts(out ARowCount, AColCount: Integer): Boolean;
-    /// <summary>컨트롤의 현재 스크롤 상태(IAccessibleScroll). 미구현이면 "스크롤 불가" 기본값.</summary>
+    /// <summary>Current scroll state of the control (IAccessibleScroll). The default "cannot scroll" if not
+/// implemented.</summary>
     function  ScrollInfo: TUIAScrollInfo;
-    /// <summary>HWND 없는 자식 컨트롤(라벨 등)을 요소 스냅샷에 덧붙인다. 반드시 메인 스레드에서 호출.</summary>
+    /// <summary>Appends child controls without HWND (labels and so on) to the element snapshot. Must be called on the
+/// main thread.</summary>
     procedure AppendGraphicChildren(var AElements: TUIAElements);
   strict protected
-    /// <summary>노출 대상. <c>Invalidate</c> 뒤에는 <c>nil</c>.</summary>
+    /// <summary>Exposed target. <c>nil</c> after <c>Invalidate</c>.</summary>
     /// <remarks>
-    ///   주의: <c>FControl</c> 은 <c>strict private</c> 로 둔다 — 자손이 <b>대입</b>하면 수명
-    ///   규약(<c>Invalidate</c> 로만 끊는다)이 무너진다. 읽기만 열어 준다.
+    ///   Warning: <c>FControl</c> is kept <c>strict private</c> — if a descendant assigns it, the lifetime
+    ///   convention (cut only by <c>Invalidate</c>) breaks. Only reading is opened.
     /// </remarks>
     function  Control: TWinControl;
   public
-    /// <summary>지정 컨트롤을 대상으로 프로바이더를 생성한다.</summary>
-    /// <param name="AControl">노출 대상 컨트롤(소유하지 않음).</param>
+    /// <summary>Creates a provider for the given control.</summary>
+    /// <param name="AControl">Control to expose (not owned).</param>
     constructor Create(AControl: TWinControl); override;
-    /// <summary>대상 컨트롤 소멸 시 호출해 내부 참조를 무효화한다(이후 모든 메서드는 UIA_E_ELEMENTNOTAVAILABLE 반환).</summary>
+    /// <summary>Call when the target control is destroyed to invalidate the internal reference (afterwards all methods
+/// return UIA_E_ELEMENTNOTAVAILABLE).</summary>
     procedure Invalidate; override;
-    /// <summary>대상 컨트롤이 아직 유효한지(Invalidate 전) 반환한다. 스레드 무관(원자적 포인터 nil 검사).</summary>
+    /// <summary>Returns whether the target control is still valid (before Invalidate). Any thread (atomic pointer nil
+/// check).</summary>
     function  IsControlValid: Boolean;
-    /// <summary>요소들의 부모: 컨트롤의 UIA 요소(Vcl.Automation 의 트리)이고, 없으면 이 루트 자신.</summary>
+    /// <summary>Parent of the elements: the control's UIA element (of the Vcl.Automation tree), or this root itself if
+/// there is none.</summary>
     function  ParentFragment: IRawElementProviderFragment;
-    /// <summary>컨트롤이 담은 첫 컨트롤의 요소. 내부 요소들 다음에 온다(없으면 nil).</summary>
+    /// <summary>Element of the first control the control holds. It comes after the inner elements (nil if
+/// none).</summary>
     function  FirstChildControl: IRawElementProviderFragment;
-    /// <summary>대상 컨트롤의 내부 요소(셀) 스냅샷을 메인 스레드에서 조회해 값복사로 반환한다.</summary>
+    /// <summary>Queries the inner element (cell) snapshot of the target control on the main thread and returns it by
+/// value copy.</summary>
     function  SnapshotElements: TUIAElements;
-    /// <summary>캐시해 둔 요소 스냅숏을 버리게 한다 — 접근성 동작이 컨트롤을 바꾼 직후에 부른다.</summary>
+    /// <summary>Makes the cached element snapshot be discarded — called right after an accessibility action changes the
+/// control.</summary>
     procedure MarkSnapshotStale;
-    /// <summary>지정 Id 의 내부 요소를 선택한다(메인 스레드 마샬링).</summary>
-    /// <param name="AId">대상 요소 Id.</param>
+    /// <summary>Selects the inner element of the given Id (marshalled to the main thread).</summary>
+    /// <param name="AId">Target element Id.</param>
     procedure SelectElement(const AId: Integer);
-    /// <summary>UIA 요청이 끝난 뒤 메인 스레드에서 AProc 를 실행한다(모달이 요청을 막지 않게).</summary>
+    /// <summary>Runs AProc on the main thread after the UIA request ends (so that a modal does not block the
+/// request).</summary>
     procedure RunLater(AProc: TThreadProcedure);
-    /// <summary>지정 Id 의 내부 요소를 Invoke(활성화)한다(메인 스레드 마샬링).</summary>
-    /// <param name="AId">대상 요소 Id.</param>
+    /// <summary>Invokes (activates) the inner element of the given Id (marshalled to the main thread).</summary>
+    /// <param name="AId">Target element Id.</param>
     procedure InvokeElement(const AId: Integer);
-    /// <summary>지정 Id 의 내부 요소를 확장/축소한다(메인 스레드 마샬링).</summary>
-    /// <param name="AId">대상 요소 Id.</param>
-    /// <param name="AExpand">True=확장, False=축소.</param>
+    /// <summary>Expands or collapses the inner element of the given Id (marshalled to the main thread).</summary>
+    /// <param name="AId">Target element Id.</param>
+    /// <param name="AExpand">True=expand, False=collapse.</param>
     procedure ExpandElement(const AId: Integer; AExpand: Boolean);
-    /// <summary>지정 Id 의 내부 요소를 토글(체크 전환)한다(메인 스레드 마샬링).</summary>
-    /// <param name="AId">대상 요소 Id.</param>
+    /// <summary>Toggles (switches the check of) the inner element of the given Id (marshalled to the main
+/// thread).</summary>
+    /// <param name="AId">Target element Id.</param>
     procedure ToggleElement(const AId: Integer);
-    /// <summary>지정 Id 의 내부 요소에 값을 설정한다(메인 스레드 마샬링).</summary>
-    /// <param name="AId">대상 요소 Id.</param>
-    /// <param name="AValue">설정할 새 값.</param>
-    /// <returns>컨트롤이 <see cref="IAccessibleEditable"/> 를 구현하고 예외 없이 처리했으면 True.</returns>
+    /// <summary>Sets a value on the inner element of the given Id (marshalled to the main thread).</summary>
+    /// <param name="AId">Target element Id.</param>
+    /// <param name="AValue">New value to set.</param>
+    /// <returns>True if the control implements <see cref="IAccessibleEditable"/> and handled it without an
+    ///   exception.</returns>
     function  SetElementValue(const AId: Integer; const AValue: string): Boolean;
-    /// <summary>지정 Id 의 내부 요소가 보이도록 스크롤한다(메인 스레드 마샬링).</summary>
-    /// <param name="AId">대상 요소 Id.</param>
-    /// <returns>컨트롤이 <see cref="IAccessibleScroll"/> 를 구현했으면 True.</returns>
+    /// <summary>Scrolls so that the inner element of the given Id is visible (marshalled to the main
+/// thread).</summary>
+    /// <param name="AId">Target element Id.</param>
+    /// <returns>True if the control implements <see cref="IAccessibleScroll"/>.</returns>
     function  ScrollElementIntoView(const AId: Integer): Boolean;
-    /// <summary>대상 컨트롤이 <see cref="IAccessibleScroll"/> 를 구현하는지(ScrollItem 패턴 광고 게이트).</summary>
+    /// <summary>Whether the target control implements <see cref="IAccessibleScroll"/> (gate for advertising the
+/// ScrollItem pattern).</summary>
     function  SupportsScroll: Boolean;
-    /// <summary>대상 컨트롤이 <see cref="IAccessibleFocus"/> 를 구현하는지(IsKeyboardFocusable 보고 게이트).</summary>
-    /// <returns>구현하면 True — 프래그먼트가 IsKeyboardFocusable=True 로 보고해야 UIA 가 SetFocus 를 허용한다.</returns>
+    /// <summary>Whether the target control implements <see cref="IAccessibleFocus"/> (gate for reporting
+/// IsKeyboardFocusable).</summary>
+    /// <returns>True if implemented — the fragment must report IsKeyboardFocusable=True for UIA to allow
+    ///   SetFocus.</returns>
     function  SupportsFocus: Boolean;
-    /// <summary>지정 Id 의 내부 요소에 키보드 포커스를 준다(메인 스레드 마샬링).</summary>
-    /// <param name="AId">대상 요소 Id.</param>
-    /// <returns>컨트롤이 <see cref="IAccessibleFocus"/> 를 구현하고 예외 없이 처리했으면 True.</returns>
+    /// <summary>Gives keyboard focus to the inner element of the given Id (marshalled to the main thread).</summary>
+    /// <param name="AId">Target element Id.</param>
+    /// <returns>True if the control implements <see cref="IAccessibleFocus"/> and handled it without an
+    ///   exception.</returns>
     function  FocusElement(const AId: Integer): Boolean;
-    /// <summary>지정 Id 의 내부 요소를 선택 집합에 추가한다(메인 스레드 마샬링).</summary>
-    /// <param name="AId">대상 요소 Id.</param>
-    /// <returns>처리 결과(미지원/거부/성공).</returns>
+    /// <summary>Adds the inner element of the given Id to the selection set (marshalled to the main thread).</summary>
+    /// <param name="AId">Target element Id.</param>
+    /// <returns>Result of handling (unsupported/refused/success).</returns>
     function  AddElementToSelection(const AId: Integer): TUIASelectResult;
-    /// <summary>지정 Id 의 내부 요소를 선택 집합에서 제거한다(메인 스레드 마샬링).</summary>
-    /// <param name="AId">대상 요소 Id.</param>
-    /// <returns>처리 결과(미지원/거부/성공).</returns>
+    /// <summary>Removes the inner element of the given Id from the selection set (marshalled to the main
+/// thread).</summary>
+    /// <param name="AId">Target element Id.</param>
+    /// <returns>Result of handling (unsupported/refused/success).</returns>
     function  RemoveElementFromSelection(const AId: Integer): TUIASelectResult;
     // IRawElementProviderSimple
-    /// <summary>서버 측 프로바이더이며 COM 스레딩을 쓴다고 광고한다.</summary>
+    /// <summary>Advertises that it is a server side provider that uses COM threading.</summary>
     /// <remarks>
-    ///   주의: <c>UseComThreading</c> 을 빼지 마라 — 빼면 크로스 프로세스 호출이 메인 스레드로 모이지 않고 COM RPC 워커 스레드에서 곧바로 불린다.
+    ///   Warning: do not remove <c>UseComThreading</c> — without it, cross-process calls are not gathered on the
+    ///   main thread but called directly on COM RPC worker threads.
     /// </remarks>
     function get_ProviderOptions(out pRetVal: ProviderOptions): HRESULT; stdcall;
-    /// <summary>역할이 광고한 패턴의 인터페이스를 돌려준다. 광고하지 않은 패턴은 nil 이다.</summary>
+    /// <summary>Returns the interface of a pattern the role advertised. nil for a pattern not advertised.</summary>
     function GetPatternProvider(patternId: UIA_PATTERN_ID; out pRetVal: IUnknown): HRESULT; stdcall;
-    /// <summary>속성 값을 돌려준다. 값이 없는 속성은 Unassigned 로 남겨 UIA 기본값에 맡긴다.</summary>
+    /// <summary>Returns a property value. A property without a value is left Unassigned for the UIA default.</summary>
     function GetPropertyValue(propertyId: UIA_PROPERTY_ID; out pRetVal: OleVariant): HRESULT; stdcall;
-    /// <summary>컨트롤 HWND 의 호스트 프로바이더를 돌려준다.</summary>
+    /// <summary>Returns the host provider of the control HWND.</summary>
     function get_HostRawElementProvider(out pRetVal: IRawElementProviderSimple): HRESULT; stdcall;
     // IRawElementProviderFragment
-    /// <summary>루트는 부모·형제가 없다. 복합 컨트롤이면 FirstChild·LastChild 만 최상위 요소로 답한다.</summary>
+    /// <summary>A root has no parent or sibling. For a composite control only FirstChild and LastChild answer with
+    /// the top level elements.</summary>
     function Navigate(direction: NavigateDirection; out pRetVal: IRawElementProviderFragment): HRESULT; stdcall;
-    /// <summary>런타임 Id 는 호스트가 제공하므로 nil 을 돌려준다.</summary>
+    /// <summary>The host provides the runtime Id, so nil is returned.</summary>
     function GetRuntimeId(out pRetVal: SAFEARRAY): HRESULT; stdcall;
-    /// <summary>컨트롤의 화면 좌표 사각형을 돌려준다.</summary>
+    /// <summary>Returns the control's rectangle in screen coordinates.</summary>
     function get_BoundingRectangle(out pRetVal: UiaRect): HRESULT; stdcall;
-    /// <summary>임베디드 프래그먼트 루트가 없어 nil 을 돌려준다.</summary>
+    /// <summary>There are no embedded fragment roots, so nil is returned.</summary>
     function GetEmbeddedFragmentRoots(out pRetVal: SAFEARRAY): HRESULT; stdcall;
-    /// <summary>컨트롤이 IAccessibleFocus 를 구현하면 실제로 포커스를 옮긴다. 옮길 수 없으면 실패를 돌려준다.</summary>
+    /// <summary>Actually moves focus if the control implements IAccessibleFocus. Returns failure if it cannot be
+/// moved.</summary>
     function SetFocus: HRESULT; stdcall;
-    /// <summary>이 프로바이더 자신이 프래그먼트 루트다.</summary>
+    /// <summary>This provider itself is the fragment root.</summary>
     function get_FragmentRoot(out pRetVal: IRawElementProviderFragmentRoot): HRESULT; stdcall;
     // IRawElementProviderFragmentRoot
-    /// <summary>루트는 자식이 없어 좌표 히트테스트 결과가 항상 nil 이다.</summary>
+    /// <summary>The root has no children, so the coordinate hit test result is always nil.</summary>
     function ElementProviderFromPoint(x: Double; y: Double; out pRetVal: IRawElementProviderFragment): HRESULT; stdcall;
-    /// <summary>포커스된 하위 프래그먼트가 없어 항상 nil 을 돌려준다.</summary>
+    /// <summary>There is no focused sub-fragment, so it always returns nil.</summary>
     function GetFocus(out pRetVal: IRawElementProviderFragment): HRESULT; stdcall;
     // IInvokeProvider
-    /// <summary>컨트롤의 기본 동작을 메인 스레드에서 수행한다(IInvokeProvider).</summary>
+    /// <summary>Performs the control's default action on the main thread (IInvokeProvider).</summary>
     function Invoke: HRESULT; stdcall;
-    // IValueProvider — SetValue/get_Value 는 IRangeValueProvider 와 이름이 겹치되 파라미터
-    // 타입이 달라(PChar vs Double) overload 로 구분한다. get_IsReadOnly 는 두 인터페이스가
-    // 동일 시그니처(out BOOL)라 구현 하나를 공용으로 사용한다.
-    /// <summary>문자열 값을 설정한다(IValueProvider).</summary>
+    // IValueProvider — SetValue/get_Value share names with IRangeValueProvider but differ in parameter type (PChar vs
+    // Double), so they are distinguished by overload. get_IsReadOnly has the same signature (out BOOL) in both
+    // interfaces, so one implementation is shared.
+    /// <summary>Sets a string value (IValueProvider).</summary>
     function SetValue(val: PChar): HRESULT; overload; stdcall;
-    /// <summary>문자열 값을 돌려준다(IValueProvider). 값이 없으면 빈 문자열이다.</summary>
+    /// <summary>Returns the string value (IValueProvider). An empty string if there is no value.</summary>
     function get_Value(out pRetVal: PChar): HRESULT; overload; stdcall;
-    /// <summary>읽기 전용 여부를 돌려준다. 기본값은 True 다.</summary>
+    /// <summary>Returns whether it is read-only. The default is True.</summary>
     function get_IsReadOnly(out pRetVal: BOOL): HRESULT; stdcall;
     // IToggleProvider
-    /// <summary>체크 상태를 메인 스레드에서 전환한다.</summary>
+    /// <summary>Switches the check state on the main thread.</summary>
     function Toggle: HRESULT; stdcall;
-    /// <summary>체크 상태를 UIA ToggleState 로 바꿔 돌려준다. 기본은 꺼짐(utOff)이다.</summary>
+    /// <summary>Returns the check state converted to a UIA ToggleState. The default is off (utOff).</summary>
     function get_ToggleState(out pRetVal: ToggleState): HRESULT; stdcall;
-    // IItemContainerProvider — AutomationId <그리드>.r<행>.<열 키> 는 화면 밖 행도 GetItem 으로 실체화해 찾는다.
-    // 그 밖의 속성(Name·Value·AutomationId 일반)은 지금 요소에서 찾는다. propertyId 0 이면 pStartAfter 다음 요소.
-    /// <summary>pStartAfter 다음 요소부터 속성 값이 같은 항목을 찾는다. 없으면 pFound 는 nil 이다.</summary>
+    // IItemContainerProvider — AutomationId <grid>.r<row>.<column key> finds off-screen rows too by realizing them with
+    // GetItem. Other properties (Name, Value, AutomationId in general) are searched in the current elements. With
+    // propertyId 0, the element after pStartAfter.
+    /// <summary>Finds an item with the same property value starting from the element after pStartAfter. pFound is
+    /// nil if none.</summary>
     function FindItemByProperty(pStartAfter: IRawElementProviderSimple; propertyId: UIA_PROPERTY_ID;
       value: OleVariant; out pFound: IRawElementProviderSimple): HRESULT; stdcall;
-    // ITableProvider — 머리글 항목(urHeaderItem)을 열 머리글로. 행 머리글은 없다.
-    /// <summary>행 머리글이 없어 항상 빈 배열을 돌려준다.</summary>
+    // ITableProvider — header items (urHeaderItem) as column headers. There are no row headers.
+    /// <summary>There are no row headers, so it always returns an empty array.</summary>
     function GetRowHeaders(out pRetVal: SAFEARRAY): HRESULT; stdcall;
-    /// <summary>열 머리글 항목(urHeaderItem)을 돌려준다.</summary>
+    /// <summary>Returns the column header items (urHeaderItem).</summary>
     function GetColumnHeaders(out pRetVal: SAFEARRAY): HRESULT; stdcall;
-    /// <summary>항상 행 우선(RowMajor)으로 답한다.</summary>
+    /// <summary>Always answers row major (RowMajor).</summary>
     function get_RowOrColumnMajor(out pRetVal: RowOrColumnMajor): HRESULT; stdcall;
-    /// <summary>요소 목록 중 조건에 맞는 것을 프래그먼트 SAFEARRAY 로(빈 배열 포함).</summary>
+    /// <summary>Those of the element list matching a condition, as a fragment SAFEARRAY (including an empty
+/// array).</summary>
     function  FragmentArray(const AElements: TUIAElements; const AWhere: TFunc<TUIAElement, Boolean>;
       out pRetVal: SAFEARRAY): HRESULT;
     // IGridProvider
-    /// <summary>행·열 위치의 셀 프래그먼트를 찾아 돌려준다.</summary>
+    /// <summary>Finds and returns the cell fragment at the row and column position.</summary>
     function GetItem(row: Integer; column: Integer; out pRetVal: IRawElementProviderSimple): HRESULT; stdcall;
-    /// <summary>그리드 행 수를 돌려준다. 가장 큰 행 인덱스에 1 을 더한 값이다.</summary>
+    /// <summary>Returns the grid row count: the largest row index plus 1.</summary>
     function get_RowCount(out pRetVal: Integer): HRESULT; stdcall;
-    /// <summary>그리드 열 수를 돌려준다. 가장 큰 열 인덱스에 1 을 더한 값이다.</summary>
+    /// <summary>Returns the grid column count: the largest column index plus 1.</summary>
     function get_ColumnCount(out pRetVal: Integer): HRESULT; stdcall;
     // ISelectionProvider
-    /// <summary>선택된 셀 프래그먼트 배열을 돌려준다. 선택이 없으면 빈 배열이다.</summary>
+    /// <summary>Returns the array of selected cell fragments. An empty array if nothing is selected.</summary>
     function GetSelection(out pRetVal: SAFEARRAY): HRESULT; stdcall;
-    /// <summary>다중 선택 가능 여부를 돌려준다. IAccessibleMultiSelect 를 구현한 컨트롤만 실제 설정을 따른다.</summary>
+    /// <summary>Returns whether multiple selection is possible. Only controls that implement IAccessibleMultiSelect
+/// follow their actual setting.</summary>
     function get_CanSelectMultiple(out pRetVal: BOOL): HRESULT; stdcall;
-    /// <summary>선택 필수 여부를 돌려준다. 항상 False 다.</summary>
+    /// <summary>Returns whether selection is required. Always False.</summary>
     function get_IsSelectionRequired(out pRetVal: BOOL): HRESULT; stdcall;
-    // ISelectionItemProvider — 컨트롤 자체가 선택 항목(라디오 등)일 때.
-    /// <summary>컨트롤 자신을 선택한다(라디오 등 선택 항목일 때, 메인 스레드).</summary>
+    // ISelectionItemProvider — when the control itself is a selection item (radio and so on).
+    /// <summary>Selects the control itself (when it is a selection item such as a radio, main thread).</summary>
     function Select: HRESULT; stdcall;
-    /// <summary>단일 선택 항목이므로 Select 와 같이 처리한다.</summary>
+    /// <summary>It is a single selection item, so it is handled like Select.</summary>
     function AddToSelection: HRESULT; stdcall;
-    /// <summary>개별 해제를 지원하지 않아 무시하고 성공을 돌려준다.</summary>
+    /// <summary>Individual deselection is not supported, so it is ignored and success is returned.</summary>
     function RemoveFromSelection: HRESULT; stdcall;
-    /// <summary>선택 여부를 돌려준다. 기본은 False 다.</summary>
+    /// <summary>Returns whether it is selected. The default is False.</summary>
     function get_IsSelected(out pRetVal: BOOL): HRESULT; stdcall;
-    /// <summary>선택 컨테이너 프로바이더가 없어 nil 을 돌려준다.</summary>
+    /// <summary>There is no selection container provider, so nil is returned.</summary>
     function get_SelectionContainer(out pRetVal: IRawElementProviderSimple): HRESULT; stdcall;
-    // IRangeValueProvider — RTL Winapi.UIAutomation.pas 의 IRangeValueProvider 시그니처를
-    // 그대로 따른다(SetValue/get_Value 는 위 IValueProvider 오버로드와 짝).
-    /// <summary>범위 값을 메인 스레드에서 설정한다(IRangeValueProvider).</summary>
+    // IRangeValueProvider — follows the IRangeValueProvider signature of RTL Winapi.UIAutomation.pas as is
+    // (SetValue/get_Value pair with the IValueProvider overloads above).
+    /// <summary>Sets the range value on the main thread (IRangeValueProvider).</summary>
     function SetValue(val: Double): HRESULT; overload; stdcall;
-    /// <summary>현재 범위 값을 돌려준다(IRangeValueProvider).</summary>
+    /// <summary>Returns the current range value (IRangeValueProvider).</summary>
     function get_Value(out pRetVal: Double): HRESULT; overload; stdcall;
-    /// <summary>최댓값을 돌려준다.</summary>
+    /// <summary>Returns the maximum.</summary>
     function get_Maximum(out pRetVal: Double): HRESULT; stdcall;
-    /// <summary>최솟값을 돌려준다.</summary>
+    /// <summary>Returns the minimum.</summary>
     function get_Minimum(out pRetVal: Double): HRESULT; stdcall;
-    /// <summary>큰 증분을 돌려준다.</summary>
+    /// <summary>Returns the large increment.</summary>
     function get_LargeChange(out pRetVal: Double): HRESULT; stdcall;
-    /// <summary>작은 증분을 돌려준다.</summary>
+    /// <summary>Returns the small increment.</summary>
     function get_SmallChange(out pRetVal: Double): HRESULT; stdcall;
-    // IExpandCollapseProvider — 루트 자체의 확장/축소(콤보박스 드롭다운 등). TUIAFragment 와
-    // 동일 RTL 시그니처(Winapi.UIAutomation.IExpandCollapseProvider).
-    /// <summary>컨트롤 자신을 펼친다(메인 스레드).</summary>
+    // IExpandCollapseProvider — expanding and collapsing the root itself (combo box drop-down and so on). The same RTL
+    // signature as TUIAFragment (Winapi.UIAutomation.IExpandCollapseProvider).
+    /// <summary>Expands the control itself (main thread).</summary>
     function Expand: HRESULT; stdcall;
-    /// <summary>컨트롤 자신을 접는다(메인 스레드).</summary>
+    /// <summary>Collapses the control itself (main thread).</summary>
     function Collapse: HRESULT; stdcall;
-    /// <summary>펼침 상태를 돌려준다.</summary>
+    /// <summary>Returns the expanded state.</summary>
     function get_ExpandCollapseState(out pRetVal: ExpandCollapseState): HRESULT; stdcall;
-    // IScrollProvider — 컨트롤이 upScroll 광고 + IAccessibleScroll 구현 시에만 패턴이 부착된다.
-    /// <summary>UIA 스크롤 증분을 SC 증분으로 옮겨 컨트롤에 위임한다.</summary>
+    // IScrollProvider — the pattern is attached only when the control advertises upScroll and implements
+// IAccessibleScroll.
+    /// <summary>Converts the UIA scroll increment to the SC increment and delegates to the control.</summary>
     function Scroll(horizontalAmount: ScrollAmount; verticalAmount: ScrollAmount): HRESULT; stdcall;
-    /// <summary>지정한 퍼센트(0~100) 위치로 스크롤한다.</summary>
+    /// <summary>Scrolls to the given percent (0 to 100) position.</summary>
     function SetScrollPercent(horizontalPercent: Double; verticalPercent: Double): HRESULT; stdcall;
-    /// <summary>가로 스크롤 위치(0~100)를 돌려준다. 가로로 스크롤할 수 없으면 UIA_ScrollPatternNoScroll(-1)이다.</summary>
+    /// <summary>Returns the horizontal scroll position (0 to 100). UIA_ScrollPatternNoScroll (-1) if it cannot scroll
+/// horizontally.</summary>
     function get_HorizontalScrollPercent(out pRetVal: Double): HRESULT; stdcall;
-    /// <summary>세로 스크롤 위치(0~100)를 돌려준다. 세로로 스크롤할 수 없으면 UIA_ScrollPatternNoScroll(-1)이다.</summary>
+    /// <summary>Returns the vertical scroll position (0 to 100). UIA_ScrollPatternNoScroll (-1) if it cannot scroll
+/// vertically.</summary>
     function get_VerticalScrollPercent(out pRetVal: Double): HRESULT; stdcall;
-    /// <summary>가로 뷰 크기(0~100)를 돌려준다. 스크롤할 수 없으면 100 이다.</summary>
+    /// <summary>Returns the horizontal view size (0 to 100). 100 if it cannot scroll.</summary>
     function get_HorizontalViewSize(out pRetVal: Double): HRESULT; stdcall;
-    /// <summary>세로 뷰 크기(0~100)를 돌려준다. 스크롤할 수 없으면 100 이다.</summary>
+    /// <summary>Returns the vertical view size (0 to 100). 100 if it cannot scroll.</summary>
     function get_VerticalViewSize(out pRetVal: Double): HRESULT; stdcall;
-    /// <summary>가로 스크롤 가능 여부를 돌려준다.</summary>
+    /// <summary>Returns whether horizontal scrolling is possible.</summary>
     function get_HorizontallyScrollable(out pRetVal: BOOL): HRESULT; stdcall;
-    /// <summary>세로 스크롤 가능 여부를 돌려준다.</summary>
+    /// <summary>Returns whether vertical scrolling is possible.</summary>
     function get_VerticallyScrollable(out pRetVal: BOOL): HRESULT; stdcall;
   end;
 
   /// <summary>
-  /// 폼(창) UIA 프로바이더 — 속성·패턴은 <b>OS 기본 창 프로바이더</b>에 맡기고
-  /// <b>AutomationId 와 자식 트리</b>만 우리가 낸다.
+  /// UIA provider of a form (window) — leaves properties and patterns to the OS default window provider, and we
+  /// give only the AutomationId and the child tree.
   /// </summary>
   /// <remarks>
-  /// 주의: <b>속성을 우리가 말하면 안 된다.</b> <see cref="TUIAProvider"/> 의 <c>GetPropertyValue</c>
-  /// 를 그대로 쓰면 창의 ControlType 이 <c>Window</c> 가 아니라 <c>Pane</c> 으로 보고되고 캡션도
-  /// 덮여 UIA 트리가 망가진다. 그래서 <c>GetPropertyValue</c>·<c>GetPatternProvider</c> 만
-  /// 다시 구현해 AutomationId 를 뺀 나머지를 <c>Unassigned</c>/<c>nil</c> 로 돌려준다.
+  /// Warning: we must not speak the properties. Using <c>GetPropertyValue</c> of <see cref="TUIAProvider"/> as is
+  /// reports the window's ControlType as <c>Pane</c> instead of <c>Window</c> and overwrites the caption too,
+  /// breaking the UIA tree. So only <c>GetPropertyValue</c> and <c>GetPatternProvider</c> are reimplemented to
+  /// return <c>Unassigned</c>/<c>nil</c> for everything but the AutomationId.
   ///
-  /// 주의: <b>그렇다고 프래그먼트까지 버리면 안 된다</b>. <c>IRawElementProviderSimple</c>
-  /// <b>하나만</b> 구현하면 <c>Navigate</c> 가 없어 <b>폼 바로 밑에 놓인 창 없는 자식(라벨)이
-  /// UIA 트리에 아예 안 올라간다</b>. 컨테이너(탭 페이지·패널) 안의 라벨은 그 컨테이너의
-  /// <see cref="TUIAProvider"/> 가 내주므로 <b>우연히</b> 보이고, 폼 직속 라벨만 조용히
-  /// 사라진다 — 화면 낭독도 NVDA 도 못 읽는다.
-  /// 그래서 <see cref="TUIAProvider"/> 에서 파생해 <c>AppendGraphicChildren</c> 을 그대로 물려받는다.
+  /// Warning: that does not mean the fragments can be thrown away too. Implementing
+  /// <c>IRawElementProviderSimple</c> alone gives no <c>Navigate</c>, so windowless children (labels) placed
+  /// directly under the form never get into the UIA tree. Labels inside a container (tab page, panel) are given by
+  /// that container's <see cref="TUIAProvider"/> and so are visible by chance; only the form's direct labels
+  /// silently disappear — neither screen reading nor NVDA can read them.
+  /// So it derives from <see cref="TUIAProvider"/> and inherits <c>AppendGraphicChildren</c> as is.
   /// </remarks>
   TUIAFormProvider = class(TUIAProvider, IRawElementProviderSimple)
   public
-    // IRawElementProviderSimple — 이 둘만 폼 규약으로 덮는다.
-    /// <summary>패턴을 하나도 주지 않는다. 창의 Window·Transform 패턴은 OS 기본 프로바이더가 담당한다.</summary>
+    // IRawElementProviderSimple — only these two are overridden with the form convention.
+    /// <summary>Gives no pattern at all. The window's Window and Transform patterns are handled by the OS default
+    /// provider.</summary>
     function GetPatternProvider(patternId: UIA_PATTERN_ID; out pRetVal: IUnknown): HRESULT; stdcall;
-    /// <summary>AutomationId 만 이 프로바이더가 주고, 나머지 속성은 Unassigned 로 두어 OS 에 맡긴다.</summary>
+    /// <summary>This provider gives only the AutomationId; other properties are left Unassigned for the OS.</summary>
     function GetPropertyValue(propertyId: UIA_PROPERTY_ID; out pRetVal: OleVariant): HRESULT; stdcall;
   end;
 
   /// <summary>
-  /// 복합 컨트롤(그리드)의 내부 셀 1개를 UIA 트리에 노출하는 프래그먼트(잎 요소).
-  /// IRawElementProviderSimple/Fragment + IGridItemProvider + ISelectionItemProvider 를
-  /// 구현한다. 루트(TUIAProvider)를 온디맨드로 참조하며, 셀 스냅샷(FElement)은 값복사다.
+  /// Fragment (leaf element) that exposes one inner cell of a composite control (grid) in the UIA tree.
+  /// It implements IRawElementProviderSimple/Fragment + IGridItemProvider + ISelectionItemProvider.
+  /// It refers to the root (TUIAProvider) on demand, and the cell snapshot (FElement) is a value copy.
   /// </summary>
   /// <remarks>
-  /// 루트를 인터페이스(FRootIntf)로 보유해 루트 수명을 유지한다 — FRoot(typed) 포인터는
-  /// FRootIntf 가 살아있는 동안 유효하다. 루트는 셀을 보유하지 않으므로(온디맨드 생성)
-  /// 순환 참조가 없다. 루트 컨트롤이 무효화(Invalidate)되면 셀 메서드도
-  /// UIA_E_ELEMENTNOTAVAILABLE 를 반환한다.
+  /// It holds the root as an interface (FRootIntf) to keep the root alive — the FRoot (typed) pointer is valid
+  /// while FRootIntf lives. The root does not hold cells (created on demand), so there is no circular reference.
+  /// When the root control is invalidated (Invalidate), the cell methods return UIA_E_ELEMENTNOTAVAILABLE too.
   /// </remarks>
   TUIAFragment = class(TInterfacedObject, IRawElementProviderSimple,
     IRawElementProviderFragment, IGridItemProvider, ITableItemProvider, ISelectionItemProvider,
@@ -729,106 +784,114 @@ type
     FRoot: TUIAProvider;
     FRootIntf: IRawElementProviderFragmentRoot;
     FElement: TUIAElement;
-    /// <summary>같은 ParentId(형제) 그룹에서 문서 순서 기준 ADelta 만큼 떨어진 형제 프래그먼트.</summary>
+    /// <summary>Sibling fragment ADelta away in document order within the same ParentId (sibling) group.</summary>
     function  SiblingAt(const AElements: TUIAElements; ADelta: Integer): IRawElementProviderFragment;
-    /// <summary>ParentId 가 현재 요소 Id 인 자식 요소 중 첫(AFirst=True)/마지막 프래그먼트.</summary>
+    /// <summary>The first (AFirst=True)/last fragment among child elements whose ParentId is the current element
+/// Id.</summary>
     function  ChildEdge(const AElements: TUIAElements; AFirst: Boolean): IRawElementProviderFragment;
   public
-    /// <summary>루트 프로바이더와 셀 스냅샷으로 셀 프래그먼트를 생성한다.</summary>
-    /// <param name="ARoot">부모 루트 프로바이더(인터페이스로 보유해 수명 유지).</param>
-    /// <param name="AElement">셀 메타데이터 스냅샷(값복사).</param>
+    /// <summary>Creates a cell fragment from the root provider and the cell snapshot.</summary>
+    /// <param name="ARoot">Parent root provider (held as an interface to keep it alive).</param>
+    /// <param name="AElement">Cell metadata snapshot (value copy).</param>
     constructor Create(ARoot: TUIAProvider; const AElement: TUIAElement);
-    /// <summary>상태(선택·체크·펼침)를 읽기 전에 부른다 — 이 요소의 값복사가 동작 뒤에도 옛 값이면 클라이언트가
-    ///   같은 요소를 다시 읽어 바뀌지 않았다고 본다. 컨트롤의 지금 스냅숏에서 같은 Id 로 다시 가져온다.</summary>
+    /// <summary>Call before reading state (selection, check, expansion) — if this element's value copy still has the
+    ///   old value after an action, a client reading the same element again sees no change. It is fetched again by
+    ///   the same Id from the control's current snapshot.</summary>
     procedure RefreshElement;
     // IRawElementProviderSimple
-    /// <summary>루트와 같이 서버 측 프로바이더이며 COM 스레딩을 쓴다고 광고한다.</summary>
+    /// <summary>Like the root, advertises that it is a server side provider that uses COM threading.</summary>
     function get_ProviderOptions(out pRetVal: ProviderOptions): HRESULT; stdcall;
-    /// <summary>셀의 역할이 광고한 패턴만 돌려준다(FElement.Patterns 기준). 해당하지 않으면 nil 이다.</summary>
+    /// <summary>Returns only the patterns the cell's role advertised (per FElement.Patterns). nil if not
+/// applicable.</summary>
     function GetPatternProvider(patternId: UIA_PATTERN_ID; out pRetVal: IUnknown): HRESULT; stdcall;
-    /// <summary>셀 스냅샷(FElement)의 값으로 속성을 돌려준다.</summary>
+    /// <summary>Returns properties from the values of the cell snapshot (FElement).</summary>
     function GetPropertyValue(propertyId: UIA_PROPERTY_ID; out pRetVal: OleVariant): HRESULT; stdcall;
-    /// <summary>셀은 자체 HWND 가 없어 nil 을 돌려준다.</summary>
+    /// <summary>A cell has no HWND of its own, so nil is returned.</summary>
     function get_HostRawElementProvider(out pRetVal: IRawElementProviderSimple): HRESULT; stdcall;
     // IRawElementProviderFragment
-    /// <summary>방향에 따라 형제(SiblingAt)나 자식의 처음·끝(ChildEdge)을 찾아 돌려준다.</summary>
+    /// <summary>Finds and returns, according to the direction, a sibling (SiblingAt) or the first or last child
+    /// (ChildEdge).</summary>
     function Navigate(direction: NavigateDirection; out pRetVal: IRawElementProviderFragment): HRESULT; stdcall;
-    /// <summary>셀 요소 Id 로 런타임 Id 배열을 만든다.</summary>
+    /// <summary>Makes the runtime Id array from the cell element Id.</summary>
     function GetRuntimeId(out pRetVal: SAFEARRAY): HRESULT; stdcall;
-    /// <summary>셀의 화면 좌표 사각형을 돌려준다. 스냅샷 Bounds 는 이미 화면 좌표다.</summary>
+    /// <summary>Returns the cell's rectangle in screen coordinates. The snapshot Bounds are already screen
+/// coordinates.</summary>
     function get_BoundingRectangle(out pRetVal: UiaRect): HRESULT; stdcall;
-    /// <summary>임베디드 프래그먼트 루트가 없어 nil 을 돌려준다.</summary>
+    /// <summary>There are no embedded fragment roots, so nil is returned.</summary>
     function GetEmbeddedFragmentRoots(out pRetVal: SAFEARRAY): HRESULT; stdcall;
-    /// <summary>IAccessibleFocus 를 구현한 컨트롤이면 실제로 포커스를 옮긴다. 그리드는 해당 셀로 이동한다.</summary>
+    /// <summary>Actually moves focus if the control implements IAccessibleFocus. A grid moves to that cell.</summary>
     function SetFocus: HRESULT; stdcall;
-    /// <summary>루트 프래그먼트(FRootIntf)를 돌려준다.</summary>
+    /// <summary>Returns the root fragment (FRootIntf).</summary>
     function get_FragmentRoot(out pRetVal: IRawElementProviderFragmentRoot): HRESULT; stdcall;
     // IGridItemProvider
-    /// <summary>셀의 행 인덱스를 돌려준다.</summary>
+    /// <summary>Returns the row index of the cell.</summary>
     function get_Row(out pRetVal: Integer): HRESULT; stdcall;
-    /// <summary>셀의 열 인덱스를 돌려준다.</summary>
+    /// <summary>Returns the column index of the cell.</summary>
     function get_Column(out pRetVal: Integer): HRESULT; stdcall;
-    /// <summary>셀 병합을 지원하지 않아 항상 1 이다.</summary>
+    /// <summary>Cell merging is not supported, so it is always 1.</summary>
     function get_RowSpan(out pRetVal: Integer): HRESULT; stdcall;
-    /// <summary>셀 병합을 지원하지 않아 항상 1 이다.</summary>
+    /// <summary>Cell merging is not supported, so it is always 1.</summary>
     function get_ColumnSpan(out pRetVal: Integer): HRESULT; stdcall;
-    /// <summary>소속 그리드인 루트 프로바이더를 돌려준다.</summary>
+    /// <summary>Returns the root provider, which is the grid it belongs to.</summary>
     function get_ContainingGrid(out pRetVal: IRawElementProviderSimple): HRESULT; stdcall;
-    // ITableItemProvider — 같은 열의 머리글 항목.
-    /// <summary>행 머리글이 없어 항상 빈 배열을 돌려준다.</summary>
+    // ITableItemProvider — the header item of the same column.
+    /// <summary>There are no row headers, so it always returns an empty array.</summary>
     function GetRowHeaderItems(out pRetVal: SAFEARRAY): HRESULT; stdcall;
-    /// <summary>같은 열(Col)의 머리글 항목을 돌려준다.</summary>
+    /// <summary>Returns the header item of the same column (Col).</summary>
     function GetColumnHeaderItems(out pRetVal: SAFEARRAY): HRESULT; stdcall;
     // ISelectionItemProvider
-    /// <summary>루트의 SelectElement 로 이 셀을 선택한다.</summary>
+    /// <summary>Selects this cell with the root's SelectElement.</summary>
     function Select: HRESULT; stdcall;
-    /// <summary>다중 선택에 추가한다. 다중 선택 경로가 없는 컨트롤은 단일 선택으로 격하하고, 거부되면 UIA_E_INVALIDOPERATION 을 돌려준다.</summary>
+    /// <summary>Adds to the multiple selection. A control without a multiple selection path is demoted to single
+/// selection, and UIA_E_INVALIDOPERATION is returned if refused.</summary>
     function AddToSelection: HRESULT; stdcall;
-    /// <summary>실제로 선택을 해제한다. 해제하지 못하면 거짓 성공 대신 UIA_E_INVALIDOPERATION 을 돌려준다.</summary>
+    /// <summary>Actually deselects. Returns UIA_E_INVALIDOPERATION instead of a false success if it cannot.</summary>
     function RemoveFromSelection: HRESULT; stdcall;
-    /// <summary>셀의 선택 여부(FElement.Selected)를 돌려준다.</summary>
+    /// <summary>Returns whether the cell is selected (FElement.Selected).</summary>
     function get_IsSelected(out pRetVal: BOOL): HRESULT; stdcall;
-    /// <summary>선택 컨테이너로 루트 프로바이더를 돌려준다.</summary>
+    /// <summary>Returns the root provider as the selection container.</summary>
     function get_SelectionContainer(out pRetVal: IRawElementProviderSimple): HRESULT; stdcall;
     // IValueProvider
-    /// <summary>Editable 로 표시된 요소만 루트를 거쳐 값을 쓴다. 그 밖에는 UIA_E_NOTSUPPORTED 를 돌려준다.</summary>
+    /// <summary>Writes a value through the root only for elements marked Editable. Otherwise returns
+    /// UIA_E_NOTSUPPORTED.</summary>
     function SetValue(val: PChar): HRESULT; stdcall;
-    /// <summary>셀 값(스냅샷)을 돌려준다.</summary>
+    /// <summary>Returns the cell value (snapshot).</summary>
     function get_Value(out pRetVal: PChar): HRESULT; stdcall;
-    /// <summary>셀의 실제 편집 가능 여부(컬럼 ReadOnly 등)를 반영해 돌려준다.</summary>
+    /// <summary>Returns according to whether the cell is actually editable (column ReadOnly and so on).</summary>
     function get_IsReadOnly(out pRetVal: BOOL): HRESULT; stdcall;
     // IInvokeProvider
-    /// <summary>루트의 InvokeElement 로 항목 활성화를 위임한다(메인 스레드).</summary>
+    /// <summary>Delegates item activation to the root's InvokeElement (main thread).</summary>
     function Invoke: HRESULT; stdcall;
     // IExpandCollapseProvider
-    /// <summary>루트의 ExpandElement 로 펼침을 위임한다.</summary>
+    /// <summary>Delegates expanding to the root's ExpandElement.</summary>
     function Expand: HRESULT; stdcall;
-    /// <summary>루트의 ExpandElement 로 접음을 위임한다.</summary>
+    /// <summary>Delegates collapsing to the root's ExpandElement.</summary>
     function Collapse: HRESULT; stdcall;
-    /// <summary>스냅샷의 펼침 상태를 돌려준다.</summary>
+    /// <summary>Returns the expanded state of the snapshot.</summary>
     function get_ExpandCollapseState(out pRetVal: ExpandCollapseState): HRESULT; stdcall;
-    // IToggleProvider — 체크박스형 항목(CheckListBox 항목 등).
-    /// <summary>루트의 ToggleElement 로 체크 전환을 위임한다(메인 스레드).</summary>
+    // IToggleProvider — check box style items (CheckListBox items and so on).
+    /// <summary>Delegates switching the check to the root's ToggleElement (main thread).</summary>
     function Toggle: HRESULT; stdcall;
-    /// <summary>스냅샷의 체크 상태를 돌려준다.</summary>
+    /// <summary>Returns the check state of the snapshot.</summary>
     function get_ToggleState(out pRetVal: ToggleState): HRESULT; stdcall;
-    // IScrollItemProvider — 화면 밖 요소를 보이게 스크롤(컨트롤이 IAccessibleScroll 구현 시에만 광고).
-    /// <summary>루트의 ScrollElementIntoView 로 셀이 보이도록 스크롤한다.</summary>
+    // IScrollItemProvider — scrolls an off-screen element into view (advertised only when the control implements
+// IAccessibleScroll).
+    /// <summary>Scrolls so that the cell is visible with the root's ScrollElementIntoView.</summary>
     function ScrollIntoView: HRESULT; stdcall;
-    // IVirtualizedItemProvider — ItemContainer 로 찾은 화면 밖 셀을 실체화(= 보이게 스크롤).
-    /// <summary>ScrollIntoView 와 같다. 화면 밖 셀을 실체화하려고 보이게 스크롤한다.</summary>
+    // IVirtualizedItemProvider — realizes (= scrolls into view) an off-screen cell found through ItemContainer.
+    /// <summary>The same as ScrollIntoView. Scrolls into view to realize an off-screen cell.</summary>
     function Realize: HRESULT; stdcall;
   end;
 
   /// <summary>
-  ///   <c>TCustomControl</c> 계열이 <b>아닌</b> 컨트롤(<c>TWinControl</c>/<c>TCustomWinControl</c>
-  ///   직접 상속)이 UIA 루트 프로바이더를 호스팅할 때 쓰는 도우미. 프로바이더의 생성·수명·
-  ///   해제(UAF 가드 포함)를 한곳에 모은다.
+  ///   Helper used when a control that is not of the <c>TCustomControl</c> family (inherits
+  ///   <c>TWinControl</c>/<c>TCustomWinControl</c> directly) hosts a UIA root provider. Gathers the provider's
+  ///   creation, lifetime and release (including the UAF guard) in one place.
   /// </summary>
   /// <remarks>
-  ///   <c>TCustomControl</c> 자손은 이것이 필요 없다 — 베이스의 <c>WMGetObject</c> 가 이미
-  ///   같은 일을 한다. 이 레코드는 그 인프라가 없는 컨트롤을 위한 것이다.
-  ///   <para>사용법 — 컨트롤에 필드 하나를 두고 두 곳에서 부른다.</para>
+  ///   Descendants of <c>TCustomControl</c> do not need it — the base <c>WMGetObject</c> already does the same.
+  ///   This record is for controls without that infrastructure.
+  ///   <para>Usage — put one field in the control and call it from two places.</para>
   ///   <code>
   ///   procedure TFoo.WMGetObject(var AMessage: TMessage);
   ///   begin
@@ -844,228 +907,243 @@ type
   ///     inherited;
   ///   end;
   ///   </code>
-  ///   주의: <c>Release</c> 는 <b>반드시 <c>inherited Destroy</c> 앞</b>에서 불러야 한다. 핸들이
-  ///   사라진 뒤에는 UIA 가 이미 해제된 컨트롤을 통해 들어올 수 있다.
+  ///   Warning: <c>Release</c> must be called before <c>inherited Destroy</c>. After the handle is gone, UIA can
+  ///   come in through an already freed control.
   /// </remarks>
   TUIAHost = record
   private
-    FProvider: IRawElementProviderSimple;   { RC 보유 — 컨트롤이 프로바이더 수명을 쥔다 }
-    FProviderObj: TUIARootProvider;       { Invalidate 호출용 raw 참조(소유하지 않음) }
+    FProvider: IRawElementProviderSimple;   { Holds the RC — the control holds the provider's lifetime }
+    FProviderObj: TUIARootProvider;       { Raw reference for calling Invalidate (not owned) }
   public
     /// <summary>
-    ///   <c>WM_GETOBJECT</c> 를 처리한다. 루트 요청이면 프로바이더를 만들어(최초 1회) 응답을
-    ///   <c>AMessage.Result</c> 에 채우고 True 를 반환한다. 그 외 요청은 False 를 반환하므로
-    ///   호출자가 <c>inherited</c> 로 넘겨야 한다.
+    ///   Handles <c>WM_GETOBJECT</c>. For a root request it creates the provider (once), fills the response into
+    ///   <c>AMessage.Result</c> and returns True. For other requests it returns False, so the caller must pass it
+    ///   to <c>inherited</c>.
     /// </summary>
-    /// <param name="AControl">프로바이더가 가리킬 컨트롤. 소멸 중이면 아무것도 하지 않는다.</param>
-    /// <param name="AMessage">처리할 메시지. True 를 반환할 때만 Result 를 채운다.</param>
-    /// <param name="AProviderClass">만들 루트 프로바이더 클래스. 생략하면
-    ///   <see cref="TUIAProvider"/>(컨트롤용). 폼은 <see cref="TUIAFormProvider"/> 를 넘긴다.</param>
-    /// <returns>이 도우미가 응답했으면 True.</returns>
+    /// <param name="AControl">Control the provider points to. Does nothing if it is being destroyed.</param>
+    /// <param name="AMessage">Message to handle. Result is filled only when True is returned.</param>
+    /// <param name="AProviderClass">Root provider class to create. If omitted, <see cref="TUIAProvider"/>
+    ///   (for controls). A form passes <see cref="TUIAFormProvider"/>.</param>
+    /// <returns>True if this helper answered.</returns>
     function  HandleGetObject(AControl: TWinControl; var AMessage: TMessage;
       AProviderClass: TUIARootProviderClass = nil): Boolean;
 
     /// <summary>
-    ///   프로바이더를 무효화·연결 해제하고 참조를 버린다. 여러 번 불러도 안전하다.
+    ///   Invalidates and disconnects the provider and drops the reference. Safe to call several times.
     /// </summary>
     procedure Release;
 
-    /// <summary>프로바이더가 이미 만들어져 있는지(= 누군가 이 컨트롤에 UIA 로 접근한 적이 있는지).</summary>
-    /// <returns>있으면 True.</returns>
+    /// <summary>Whether the provider has already been created (= whether someone has ever accessed this control through
+/// UIA).</summary>
+    /// <returns>True if so.</returns>
     /// <remarks>
-    ///   프로바이더는 <c>WM_GETOBJECT</c> 가 올 때 <b>비로소</b> 만들어진다. 보조기술이
-    ///   붙지 않은 앱에서는 끝까지 nil 이고, 그래서 통지도 전부 조용히 건너뛴다.
-    ///   주의: 계측(왜 통지가 안 나갔나)을 위한 조회다 — 동작 판단에 쓰지 말 것.
+    ///   The provider is created only when <c>WM_GETOBJECT</c> arrives. In an app without assistive technology it
+    ///   stays nil to the end, and so all notifications are silently skipped.
+    ///   Warning: a query for instrumentation (why a notification was not sent) — do not use it to decide
+    ///   behavior.
     /// </remarks>
     function  HasProvider: Boolean;
 
-    /// <summary>프로바이더가 아직 없으면 지금 만든다(이미 있으면 아무것도 하지 않는다).</summary>
-    /// <param name="AControl">프로바이더가 가리킬 컨트롤. 소멸 중이면 만들지 않는다.</param>
-    /// <param name="AProviderClass">만들 루트 프로바이더 클래스. 생략하면 <see cref="TUIAProvider"/>.</param>
+    /// <summary>Creates the provider now if there is none yet (does nothing if it exists).</summary>
+    /// <param name="AControl">Control the provider points to. Not created if it is being destroyed.</param>
+    /// <param name="AProviderClass">Root provider class to create. If omitted,
+    ///   <see cref="TUIAProvider"/>.</param>
     /// <remarks>
-    ///   주의: <b>통지를 내기 전에 이것을 불러야 한다.</b> 프로바이더는 원래 <c>WM_GETOBJECT</c> 가
-    ///   와야 생기는데, 그 물음은 <b>통지보다 늦게</b> 올 수 있다. 그러면 컨트롤의
-    ///   <b>첫 통지가 통째로 버려진다</b> — 목록에서 처음 고른 항목의 선택 변경이 전달되지
-    ///   않는 식이다.
-    ///   <para>주의: <b>듣는 이가 없으면 만들지 않는다</b>(<c>UiaClientsAreListening</c>). 그 판단을
-    ///   여기 두어 부르는 쪽이 빠뜨릴 수 없게 한다 — UIA 를 쓰지 않는 앱에 COM 객체를
-    ///   심지 않는다.</para>
-    ///   <para>이미 있으면 <c>UiaClientsAreListening</c> 을 부르기도 전에 빠지므로
-    ///   통지마다 불러도 비용이 없다.</para>
+    ///   Warning: this must be called before sending a notification. A provider normally appears only when
+    ///   <c>WM_GETOBJECT</c> arrives, and that question can come later than the notification. Then the control's
+    ///   first notification is lost entirely — for example the selection change of the first item picked in a list
+    ///   is not delivered.
+    ///   <para>Warning: nothing is created if nobody is listening (<c>UiaClientsAreListening</c>). That check is
+    ///   placed here so that callers cannot leave it out — no COM object is planted in apps that do not use
+    ///   UIA.</para>
+    ///   <para>If it already exists, it returns before even calling <c>UiaClientsAreListening</c>, so calling it
+    ///   for every notification costs nothing.</para>
     /// </remarks>
     procedure EnsureProvider(AControl: TWinControl;
       AProviderClass: TUIARootProviderClass = nil);
 
     /// <summary>
-    ///   이 컨트롤에 <b>포커스가 왔음</b>을 보조기술에 알린다.
+    ///   Tells assistive technology that focus has come to this control.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>이것을 보내지 않으면 스크린리더는 화면이 그대로인 줄 안다.</b> 프로바이더는
-    ///   <b>물었을 때</b> 답할 뿐이라, 자동화·시험에는 충분해도 NVDA·내레이터·센스리더에게는
-    ///   아무 일도 일어나지 않은 것과 같다.
-    ///   <para>주의: <b>프로바이더가 아직 없으면 만들지 않는다.</b> 듣는 쪽이 없으면 그것을
-    ///   만드는 일 자체가 낭비이고, UIA 를 쓰지 않는 앱에 COM 객체를 심게 된다.</para>
+    ///   Warning: if this is not sent, a screen reader thinks the screen is unchanged. A provider only answers when
+    ///   asked, which is enough for automation and tests, but to NVDA, Narrator or SenseReader it is as if nothing
+    ///   happened.
+    ///   <para>Warning: it does not create the provider if there is none yet. With nobody listening, creating it is
+    ///   itself waste, and it would plant a COM object in apps that do not use UIA.</para>
     /// </remarks>
     procedure NotifyFocus;
 
     /// <summary>
-    ///   속성이 바뀌었음을 알린다(값·토글 상태 등).
+    ///   Reports that a property changed (value, toggle state and so on).
     /// </summary>
     /// <param name="APropertyId">UIA_*PropertyId.</param>
-    /// <param name="AOld">이전 값.</param>
-    /// <param name="ANew">새 값.</param>
+    /// <param name="AOld">Previous value.</param>
+    /// <param name="ANew">New value.</param>
     /// <remarks>
-    ///   주의: <b>같은 값이면 보내지 않는다</b> — 스크린리더가 같은 말을 되풀이한다.
+    ///   Warning: not sent if the value is the same — a screen reader would repeat the same words.
     /// </remarks>
     procedure NotifyPropertyChanged(APropertyId: Cardinal; const AOld, ANew: OleVariant);
 
-    /// <summary>이벤트 하나를 알린다(선택 변경 등).</summary>
+    /// <summary>Reports one event (selection change and so on).</summary>
     /// <param name="AEventId">UIA_*EventId.</param>
     procedure NotifyEvent(AEventId: Integer);
 
-    /// <summary>자식 목록이 통째로 바뀌었음을 알린다(항목 추가·삭제·정렬·필터).</summary>
+    /// <summary>Reports that the child list changed entirely (items added, deleted, sorted, filtered).</summary>
     /// <remarks>
-    ///   주의: UIA 클라이언트는 자식을 <b>캐시</b>한다 — 알리지 않으면 낡은 목록을 계속 들고
-    ///   있어 스크린리더가 <b>없는 항목을 읽고</b> 에이전트가 사라진 요소를 조작하려 한다.
-    ///   <para>주의: <c>ChildrenInvalidated</c> 로 보낸다 — "다시 읽어라"는 뜻이라 RuntimeId 가
-    ///   필요 없고, 어느 항목이 어떻게 바뀌었는지 추적하지 않아도 된다. 정확한 종류
-    ///   (ChildAdded 등)는 항목별 RuntimeId 를 만들어야 하므로 비용이 크다.</para>
-    ///   <para>듣는 쪽이 없거나 프로바이더가 아직 없으면 곧바로 빠진다(비용 없음).</para>
+    ///   Warning: UIA clients cache children — without notice they keep the old list, so a screen reader reads
+    ///   items that do not exist and an agent tries to operate vanished elements.
+    ///   <para>Warning: it is sent as <c>ChildrenInvalidated</c> — meaning "read again", so no RuntimeId is needed
+    ///   and there is no need to track which item changed how. The exact kinds (ChildAdded and so on) require
+    ///   making a RuntimeId per item, which is expensive.</para>
+    ///   <para>If nobody is listening or there is no provider yet, it returns at once (no cost).</para>
     /// </remarks>
     procedure NotifyStructureChanged;
   end;
 
 const
   /// <summary>
-  ///   HWND 없는 자식 컨트롤(그래픽 컨트롤 — 라벨 등)을 프래그먼트로 노출할 때 부여하는 Id 의 시작값.
-  ///   컨트롤이 <see cref="IAccessibleControl.UIAElements"/> 로 내보내는 자체 요소 Id 와 충돌하지 않도록
-  ///   충분히 큰 값으로 띄운다. 컨트롤 구현자는 요소 Id 를 이 값 미만으로 유지해야 한다.
+  ///   Start value of the Id given when child controls without HWND (graphic controls — labels and so on) are exposed
+  ///   as fragments. It is set far enough up so as not to collide with the control's own element Ids sent out with
+  ///   <see cref="IAccessibleControl.UIAElements"/>. Control implementers must keep element Ids below this value.
   /// </summary>
   UIA_GRAPHIC_CHILD_ID_BASE = $10000000;
 
-  /// <summary>이 수 이하면 항목을 <b>전부</b> 내보낸다. 넘으면 화면에 걸친 것만 낸다.</summary>
+  /// <summary>If the number of items is this or less, all of them are sent out. Above it, only those on
+/// screen.</summary>
   /// <remarks>
-  ///   주의: 스크롤 밖 항목을 빼면 <b>같은 지시가 화면 상태에 따라 다르게 동작한다</b> —
-  ///   "목록에서 세 번째를 고르라"가 스크롤 위치에 따라 성공하거나 실패한다.
-  ///   선택 변경 통지도 반쪽이 된다(통지는 가는데 클라이언트가 그 항목을 못 찾는다).
-  ///   <para>주의: 그렇다고 무조건 전부 내면 안 된다 — UIA 는 속성 조회를 자주 하므로
-  ///   수만 행 그리드에서 매번 전체 스냅샷을 만들면 앱이 멈춘다. 그래서 <b>수로 가른다</b>:
-  ///   대부분의 목록·콤보는 수백 개라 전부 나가고, 대용량만 종전 동작을 유지한다.</para>
-  ///   <para>정석은 <c>IItemContainerProvider</c> 로 "가상화되어 있다"고 알리고 클라이언트가
-  ///   요청할 때 실체화하는 것이다 — 구현 비용이 커서 별건으로 둔다.</para>
+  ///   Warning: leaving out items outside the scroll area makes the same instruction behave differently depending on
+  ///   the screen state — "pick the third one in the list" succeeds or fails with the scroll position.
+  ///   Selection change notification also becomes half done (the notification goes out but the client cannot find
+  ///   that item).
+  ///   <para>Warning: still, sending everything unconditionally is wrong too — UIA queries properties often, so
+  ///   building a full snapshot every time in a grid of tens of thousands of rows freezes the app. So it is divided
+  ///   by count: most lists and combos have a few hundred items and are all sent, and only large ones keep the
+  ///   previous behavior.</para>
+  ///   <para>The proper way is to announce "virtualized" with <c>IItemContainerProvider</c> and realize on the
+  ///   client's request — the implementation cost is large, so it is left as a separate matter.</para>
   /// </remarks>
   UIA_FULL_EMIT_LIMIT = 1000;
 
-/// <summary>TUIARole 을 UIA ControlType Id 로 매핑한다.</summary>
-/// <param name="ARole">SC UIA 역할.</param>
-/// <returns>대응하는 UIA_*ControlTypeId 상수(미지정 역할은 Pane).</returns>
+/// <summary>Maps a TUIARole to a UIA ControlType Id.</summary>
+/// <param name="ARole">SC UIA role.</param>
+/// <returns>The matching UIA_*ControlTypeId constant (Pane for unassigned roles).</returns>
 function UIARoleToControlTypeId(ARole: TUIARole): Integer;
 
-/// <summary>요소를 전부 내보낼지(True) 화면에 걸친 것만 낼지(False) 정한다.</summary>
-/// <param name="ACount">컨트롤이 가진 항목의 총 수.</param>
-/// <returns>전부 내보내도 좋으면 True. 자세한 기준은 <see cref="UIA_FULL_EMIT_LIMIT"/>.</returns>
+/// <summary>Decides whether to send out all elements (True) or only those on screen (False).</summary>
+/// <param name="ACount">Total number of items the control has.</param>
+/// <returns>True if it is fine to send all. For the criterion see <see cref="UIA_FULL_EMIT_LIMIT"/>.</returns>
 function UIAEmitAll(ACount: Integer): Boolean;
 
 /// <summary>
-///   컨트롤의 현재 값을 <b>갈래에 맞게</b> 읽는다.
+///   Reads the current value of a control according to its kind.
 /// </summary>
-/// <param name="AAcc">읽을 컨트롤.</param>
-/// <returns>사람이 읽거나 저장할 수 있는 문자열. 값이 없으면 빈 문자열.</returns>
+/// <param name="AAcc">Control to read.</param>
+/// <returns>A string that people can read or that can be stored. An empty string if there is no value.</returns>
 /// <remarks>
-///   주의: <b><c>UIAValue</c> 를 직접 읽으면 안 된다.</b> UIA 는 칸 갈래마다 다른 패턴을 쓰고
-///   값(Value) 패턴은 <b>글상자 계열만</b> 쓴다 — 체크상자는 Toggle, 목록은 Selection,
-///   라디오는 SelectionItem 이라 그쪽 <c>UIAValue</c> 는 <b>언제나 빈 문자열</b>이다.
-///   그대로 읽으면 「흡연: 비어 있음」·「진료과: 비어 있음」이 된다.
+///   Warning: do not read <c>UIAValue</c> directly. UIA uses a different pattern per kind of box, and only the text
+///   box family uses the Value pattern — a check box is Toggle, a list is Selection, a radio is SelectionItem, so
+///   <c>UIAValue</c> there is always an empty string.
+///   Read as is, it becomes "흡연: 비어 있음" (Smoking: empty) or "진료과: 비어 있음" (Department: empty).
 ///
-///   주의: 두 곳이 같은 답을 얻어야 해서 여기(계약이 있는 자리)에 둔다 — 폼을 소리로 읽는
-///   쪽과 JSON 으로 내주는 쪽이 갈리면, 같은 화면인데 <b>듣는 값과 보내는 값이 달라진다</b>.
+///   Warning: two places must get the same answer, so it is put here (where the contract is) — if the side that
+///   reads a form aloud and the side that hands it out as JSON diverge, the same screen gives a heard value that
+///   differs from the sent value.
 /// </remarks>
 function UIAReadValue(const AAcc: IAccessibleControl): string;
 
-/// <summary>그 역할이 <b>장식</b>인지(구분선처럼 고를 수도 읽을 수도 없는 것).</summary>
-/// <param name="ARole">판정할 역할.</param>
-/// <returns>장식이면 True — 자동화 트리에도 낭독에도 담지 않는다.</returns>
+/// <summary>Whether the role is decoration (something that can be neither picked nor read, like a
+/// separator).</summary>
+/// <param name="ARole">Role to judge.</param>
+/// <returns>True for decoration — put neither in the automation tree nor in reading.</returns>
 /// <remarks>
-///   주의: 판정을 <b>한 곳</b>에 둔다. 「구분선은 빼자」가 여러 자리에 흩어지면 늘어날 때
-///   한쪽만 고쳐진다 — 프로바이더는 빼는데 낭독은 읽는 식이 된다.
+///   Warning: keep the judgment in one place. If "leave out separators" is scattered over several places, only one
+///   side is fixed when they grow — the provider leaves it out while reading reads it.
 /// </remarks>
 function UIARoleIsDecorative(ARole: TUIARole): Boolean;
 
 type
-  /// <summary>표현용 태그를 걷어 평문을 돌려주는 함수의 형태.</summary>
-  /// <param name="AText">태그가 섞여 있을 수 있는 원문.</param>
-  /// <returns>화면에 보이는 글자와 같은 평문.</returns>
+  /// <summary>Type of a function that strips presentational tags and returns plain text.</summary>
+  /// <param name="AText">Original text that may contain tags.</param>
+  /// <returns>Plain text equal to the characters visible on screen.</returns>
   TUIAPlainTextFunc = function(const AText: string): string;
 
 /// <summary>
-///   이름·도움말에서 표현용 태그를 걷어낼 함수를 등록한다.
+///   Registers the function that strips presentational tags from names and help text.
 /// </summary>
-/// <param name="AFunc">평문 변환 함수. nil 이면 변환 없이 원문을 그대로 쓴다.</param>
+/// <param name="AFunc">Plain text conversion function. If nil, the original is used without conversion.</param>
 /// <remarks>
-///   이름은 <b>평문</b>이어야 한다. 힌트는 <c>THintWindow</c> 가 HTML 로 렌더할 수 있어
-///   <c>&lt;b&gt;</c>·<c>&lt;kbd&gt;</c>·<c>&lt;br&gt;</c> 가 들어 있을 수 있고, 그대로
-///   넘기면 화면 리더가 태그까지 읽는다.
-///   <para>주의: 이 유닛이 <c>Vcl.HtmlText</c>(FBControls)를 직접 부르지 않는 이유는 <b>패키지
-///   방향</b> 때문이다 — FBUIA 는 FBControls 보다 아래에 있어야 멀티미디어·시리얼처럼
-///   컨트롤 라이브러리를 쓰지 않는 패키지도 UIA 를 얹을 수 있다. 배선은 FBControls 의
-///   <c>Vcl.Controls</c> initialization 이 한다(그 패키지를 쓰면 반드시 링크되는 유닛).</para>
-///   <para>미등록 상태에서는 원문을 그대로 쓴다 — 태그가 없는 컨트롤에는 무해하고,
-///   FBControls 를 링크하지 않은 앱에서 기능이 죽는 것보다 낫다.</para>
+///   Names must be plain text. Hints can be rendered as HTML by <c>THintWindow</c>, so they may contain
+///   <c>&lt;b&gt;</c>, <c>&lt;kbd&gt;</c> and <c>&lt;br&gt;</c>, and passed as is a screen reader reads the tags
+///   too.
+///   <para>Warning: the reason this unit does not call <c>Vcl.HtmlText</c> (FBControls) directly is the package
+///   direction — FBUIA must be below FBControls so that packages that do not use the control library, such as
+///   multimedia and serial, can add UIA too. The wiring is done by the initialization of <c>Vcl.Controls</c> in
+///   FBControls (a unit that is always linked when that package is used).</para>
+///   <para>When not registered the original is used as is — harmless for controls without tags, and better than
+///   the feature dying in an app that does not link FBControls.</para>
 /// </remarks>
 procedure UIASetPlainTextFunc(const AFunc: TUIAPlainTextFunc);
 
-/// <summary>그 컨트롤에 포커스를 <b>실제로 줄 수 있는</b> 상태인지 판정합니다.</summary>
-/// <param name="AControl">판정할 컨트롤. <c>nil</c> 이어도 됩니다(False 를 돌려줍니다).</param>
-/// <returns>포커스를 줘도 되면 True, 숨김·비활성·부모 없음·파괴 중이면 False.</returns>
+/// <summary>Judges whether focus can actually be given to the control.</summary>
+/// <param name="AControl">Control to judge. May be <c>nil</c> (returns False).</param>
+/// <returns>True if focus may be given; False if hidden, disabled, without a parent or being destroyed.</returns>
 /// <remarks>
-///   주의: VCL <c>TWinControl.SetFocus</c> 는 유효성을 검사하지 않고
-///   <c>EInvalidOperation('Cannot focus a disabled or invisible window')</c> 를 던진다.
-///   포커스는 <b>편의 동작</b>이라 실패가 예외일 이유가 없다 — 못 주면 안 주면 된다.
-///   <para>판정은 두 갈래다.
-///   ① <c>CanFocus</c> — 자신부터 부모 폼까지 Visible·Enabled 사슬이 끊기지 않았고 부모 폼이 있다.
-///   ② <c>ParentWindow</c> — VCL 폼이 아닌 창에 얹힌 경우. <c>CanFocus</c> 는 False 지만 포커스는
-///   줄 수 있어 VCL 도 이 경로를 따로 처리한다(<c>TWinControl.SetFocus</c>).</para>
-///   <para>주의: 이 판정이 <b>FBUIA</b> 에 있는 이유는 패키지 방향 때문이다 — 멀티미디어·시리얼처럼
-///   FBControls 를 쓰지 않는 패키지의 컨트롤도 이것으로 <c>SetFocus</c> 를 방어한다.
-///   같은 식이 유닛마다 복사되면 한쪽만 고쳐진다.</para>
+///   Warning: VCL <c>TWinControl.SetFocus</c> does not check validity and raises
+///   <c>EInvalidOperation('Cannot focus a disabled or invisible window')</c>.
+///   Focus is a convenience action, so there is no reason for failure to be an exception — if it cannot be given,
+///   just do not give it.
+///   <para>The judgment has two branches.
+///   (1) <c>CanFocus</c> — the Visible and Enabled chain from itself up to the parent form is unbroken and there is
+///   a parent form.
+///   (2) <c>ParentWindow</c> — placed on a window that is not a VCL form. <c>CanFocus</c> is False but focus can be
+///   given, and VCL handles this path separately too (<c>TWinControl.SetFocus</c>).</para>
+///   <para>Warning: the reason this judgment is in FBUIA is the package direction — controls of packages that do
+///   not use FBControls, such as multimedia and serial, also guard <c>SetFocus</c> with it.
+///   If the same expression is copied into each unit, only one side gets fixed.</para>
 /// </remarks>
 function CanTakeFocus(AControl: TWinControl): Boolean;
 
-/// <summary>자기를 가리키는 형제 라벨(<see cref="IUIALabelFor"/>)의 캡션을 컨트롤의 이름으로 돌려줍니다.</summary>
-/// <param name="AControl">이름을 찾을 대상 컨트롤.</param>
-/// <returns>연결된 라벨이 없으면 빈 문자열.</returns>
+/// <summary>Returns the caption of the sibling label pointing to it (<see cref="IUIALabelFor"/>) as the control's
+/// name.</summary>
+/// <param name="AControl">Control whose name to find.</param>
+/// <returns>An empty string if there is no connected label.</returns>
 /// <remarks>
-///   주의: <b>같은 부모 안에서만</b> 찾는다 — 폼 전체를 뒤지면 다른 그룹의 라벨이 엉뚱한 칸의
-///   이름이 될 수 있고, 화면이 커질수록 비용도 커진다.
+///   Warning: searches only within the same parent — searching the whole form could make a label of another group
+///   the name of the wrong box, and the cost grows as the screen grows.
 /// </remarks>
 function UIALabelNameOf(AControl: TControl): string;
 
-/// <summary>액셀러레이터 표기(<c>&amp;</c>)가 든 캡션을 UIA 이름으로 바꿉니다.</summary>
-/// <param name="ACaption">컨트롤·항목의 원문 캡션(예: <c>취소(&amp;C)</c>, <c>&amp;Open</c>, <c>A&amp;&amp;B</c>).</param>
+/// <summary>Converts a caption containing accelerator notation (<c>&amp;</c>) to a UIA name.</summary>
+/// <param name="ACaption">Original caption of the control or item (for example <c>'취소(&amp;C)'</c>,
+///   <c>&amp;Open</c>, <c>A&amp;&amp;B</c>).</param>
 /// <returns>
-///   표기를 걷어낸 이름. 한국어식 <c>(&amp;X)</c> 꼬리는 앞 공백까지 통째로, 영문식 <c>&amp;X</c> 는
-///   <c>&amp;</c> 만 빠지고, <c>&amp;&amp;</c> 는 글자 <c>&amp;</c> 하나가 된다
-///   (<c>취소(&amp;C)</c> → <c>취소</c>, <c>&amp;Open</c> → <c>Open</c>, <c>A&amp;&amp;B</c> → <c>A&amp;B</c>).
+///   The name with the notation removed. The Korean style <c>(&amp;X)</c> tail is removed whole, including the
+///   space before it; in the English style <c>&amp;X</c> only the <c>&amp;</c> is removed, and <c>&amp;&amp;</c>
+///   becomes a single <c>&amp;</c> character
+///   (<c>'취소(&amp;C)'</c> → <c>'취소'</c>, <c>&amp;Open</c> → <c>Open</c>, <c>A&amp;&amp;B</c> →
+///   <c>A&amp;B</c>).
 /// </returns>
 /// <remarks>
-///   주의: <b>캡션을 이름으로 내는 컨트롤·항목은 반드시 이것을 거친다.</b> 그대로 내면 화면 읽기
-///   프로그램이 「취소 앰퍼샌드 C」라고 읽고, 이름으로 찾는 자동화가 「취소」를 못 찾는다
-///   (「취소(&amp;C)」로 나가면 「취소」로 찾는 e2e 가 실패한다).
-///   <para>주의: <b>프로바이더가 이름 전체에 일괄로 걸지 않는 까닭</b>: 이름이 캡션이 아닐 때가 있다 —
-///   주소(<c>?a=1&amp;b=2</c>)·힌트·자료 항목(목록·그리드 칸)의 <c>&amp;</c> 는 표기가 아니라 글자다.
-///   캡션이 표기를 따르는지는 그 컨트롤만 안다.</para>
-///   <para>주의: Win32 프록시는 <c>(&amp;C)</c> 의 <c>&amp;</c> 만 지워 「취소(C)」를 낸다. 여기서 꼬리를
-///   통째로 지우는 것은 VCL <c>StripHotkey</c>(동아시아 로캘)·SC 메뉴 항목의 이름과 맞춘 것이다 —
-///   괄호 속 글자는 밑줄을 칠 라틴 글자가 없어 붙인 표시일 뿐이고, 그 키는 <c>AccessKey</c> 가 따로 말한다.</para>
+///   Warning: controls and items that give the caption as the name must go through this. Given as is, a screen
+///   reader reads "취소 앰퍼샌드 C" (Cancel ampersand C), and automation that looks up by name cannot find "취소"
+///   (if it goes out as "취소(&amp;C)", an e2e that looks for "취소" fails).
+///   <para>Warning: why the provider does not apply it to every name in bulk: sometimes the name is not a caption —
+///   the <c>&amp;</c> in an address (<c>?a=1&amp;b=2</c>), a hint or a data item (list or grid cell) is a
+///   character, not notation. Only that control knows whether its caption follows the notation.</para>
+///   <para>Warning: the Win32 proxy removes only the <c>&amp;</c> of <c>(&amp;C)</c> and gives "취소(C)". Removing
+///   the whole tail here matches the names of VCL <c>StripHotkey</c> (East Asian locales) and SC menu items —
+///   the letter in parentheses is only a mark attached because there is no Latin letter to underline, and the key
+///   is told separately by <c>AccessKey</c>.</para>
 /// </remarks>
 function UIACaptionName(const ACaption: string): string;
 
-/// <summary>캡션의 액셀러레이터를 UIA <c>AccessKey</c> 꼴(<c>Alt+C</c>)로 돌려줍니다.</summary>
-/// <param name="ACaption">컨트롤의 원문 캡션.</param>
-/// <returns>표기가 없으면 빈 문자열.</returns>
+/// <summary>Returns the accelerator of a caption in UIA <c>AccessKey</c> form (<c>Alt+C</c>).</summary>
+/// <param name="ACaption">Original caption of the control.</param>
+/// <returns>An empty string if there is no notation.</returns>
 /// <remarks>
-///   주의: <b>그 키를 실제로 처리하는 컨트롤만</b> 내야 한다(<c>CM_DIALOGCHAR</c>). 듣지 않는 키를
-///   알리면 화면 읽기 프로그램이 안내한 키가 아무 일도 하지 않는다.
+///   Warning: only controls that actually handle that key (<c>CM_DIALOGCHAR</c>) should give it. If a key that is
+///   not listened to is announced, the key the screen reader told does nothing.
 /// </remarks>
 function UIACaptionAccessKey(const ACaption: string): string;
 

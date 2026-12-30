@@ -1,14 +1,15 @@
 ﻿/// <summary>
-///   공유 컨텍스트 — 앱 전체가 함께 보는 「현재 값」(환자·내원·부서 등). 한 곳에서 바꾸면 구독한 화면이
-///   따라간다. 접근은 <c>TShellContext.Current</c>(앱 셸이 있으면 셸의 것과 같은 인스턴스).
+///   Shared context: the "current values" the whole app sees together (patient, visit, department and so on). Change it
+///   in one place and subscribed screens follow. Access it with <c>TShellContext.Current</c> (if there is an app shell,
+///   the same instance as the shell's).
 /// </summary>
 /// <remarks>
-///   <para><c>AppShell.EventBus</c> 는 일회성 사건, <c>ContextRegistry</c> 는 서비스(인터페이스) 조회다.
-///   이 유닛은 <b>값</b>을 들고 있다가 바뀜을 알린다.</para>
-///   <para>값은 평평한 <c>IValue</c> 다 — 웹 화면·자동화·BPL 이 같은 값을 주고받는다. 레코드로 다루려면
-///   <see cref="TContextStore"/> 의 타입 판을 쓴다(JSON 을 거쳐 옮긴다).</para>
-///   <para>주의: 읽기·구독은 <b>메인 스레드</b>에서 한다. 쓰기(Put·Remove)는 다른 스레드에서 해도 되고,
-///   그때는 메인 스레드로 넘겨 처리한다.</para>
+///   <para><c>AppShell.EventBus</c> is for one-time events and <c>ContextRegistry</c> for looking up services
+///   (interfaces). This unit holds <b>values</b> and announces changes.</para>
+///   <para>Values are flat <c>IValue</c>: web screens, automation and BPLs exchange the same values. To handle them as
+///   records, use the typed version of <see cref="TContextStore"/> (converted through JSON).</para>
+///   <para>Warning: read and subscribe on the <b>main thread</b>. Writing (Put, Remove) may be done from another
+///   thread, in which case it is handed to the main thread.</para>
 /// </remarks>
 unit AppShell.Context;
 
@@ -19,114 +20,125 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
-  System.Json,    // 주의: System.Value 앞 — System.Json 의 열거값 iscValue 가 IValue 를 가리지 않게(뒤에 온 유닛이 이긴다)
+  System.Json,    // Warning: before System.Value: so that the enumeration value iscValue of System.Json does not hide IValue (the later unit wins)
   System.Value,
   AppShell.EventBus,
   System.JsonMapper;
 {$ENDREGION}
 
 type
-  /// <summary>셸 계약 위반(없는 화면 인스턴스, 선언되지 않은 명령, 권한 없음, 잘못된 범위 등).</summary>
+  /// <summary>Shell contract violation (missing screen instance, undeclared command, no permission, bad range and so
+/// on).</summary>
   EShellError = class(Exception);
 
-  /// <summary>컨텍스트 값의 범위.</summary>
+  /// <summary>Scope of a context value.</summary>
   TContextScope = (
-    /// <summary>로그인 세션 전체. 로그아웃·역할 전환 때 비워진다.</summary>
+    /// <summary>The whole login session. Cleared on logout and role switch.</summary>
     csSession,
-    /// <summary>작업 창 하나(다중 작업 창). 창이 닫히거나 로그아웃 때 비워진다.</summary>
+    /// <summary>One work window (multiple work windows). Cleared when the window is closed or on logout.</summary>
     csWindow);
 
   /// <summary>
-  ///   컨텍스트 키 선언. 키 이름·범위·개인정보 여부를 <b>프로젝트가</b> 정의한다
-  ///   (component 는 환자·내원 같은 도메인 개념을 모른다).
+  ///   Context key declaration. <b>The project</b> defines the key name, scope and whether it is personal information
+  ///   (components do not know domain concepts such as patient or visit).
   /// </summary>
   TContextKey = record
     Name: string;
     Scope: TContextScope;
-    /// <summary>개인정보(환자 식별 등). 로그·감사·AI 도구로 내보낼 때 가린다.</summary>
+    /// <summary>Personal information (patient identification and so on). Masked when exported to logs, audit or AI
+/// tools.</summary>
     Pii: Boolean;
     class function Create(const AName: string; AScope: TContextScope = csSession;
       APii: Boolean = False): TContextKey; static;
   end;
 
-  /// <summary>컨텍스트 변경 통지 내용.</summary>
+  /// <summary>Contents of a context change notification.</summary>
   TContextChange = record
     Key: string;
     Scope: TContextScope;
-    /// <summary>작업 창 범위면 그 창 ID, 세션 범위면 0.</summary>
+    /// <summary>The window ID for work window scope, 0 for session scope.</summary>
     WindowId: Integer;
     OldValue: IValue;
-    /// <summary>지워졌으면 nil.</summary>
+    /// <summary>nil if removed.</summary>
     NewValue: IValue;
     Pii: Boolean;
   end;
 
   TContextChangeProc = reference to procedure(const AChange: TContextChange);
 
-  /// <summary>바꾸기 전 확인. False 면 바꾸지 않는다(저장하지 않은 화면이 환자 전환을 막을 때).</summary>
+  /// <summary>Check before changing. If False, it is not changed (when an unsaved screen blocks a patient
+/// switch).</summary>
   TContextGuardFunc = reference to function(const AChange: TContextChange): Boolean;
 
-  /// <summary><see cref="IShellContext.Watch"/> 옵션.</summary>
+  /// <summary><see cref="IShellContext.Watch"/> options.</summary>
   TContextOption = (
-    /// <summary>구독할 때 지금 값을 보내지 않는다.</summary>
+    /// <summary>Does not send the current value when subscribing.</summary>
     coNoReplay,
     /// <summary>
-    ///   주인이 안 보이면 미뤘다가 보일 때(<see cref="IShellContext.Resume"/>) 마지막 값만 한 번 보낸다 —
-    ///   탭 뒤에 가려진 화면 열 개가 한꺼번에 다시 읽지 않게.
+    ///   If the owner is not visible, defers and sends only the last value once when it becomes visible
+    ///   (<see cref="IShellContext.Resume"/>): so that ten screens hidden behind a tab do not all reload at once.
     /// </summary>
     coWhenVisible);
   TContextOptions = set of TContextOption;
 
   /// <summary>
-  ///   셸이 들고 있는 공유 상태(환자·내원·부서 등). 형식이 있는 값(<c>IValue</c>), 변경 통지,
-  ///   범위(세션·작업 창), 로그아웃 때 자동 초기화.
+  ///   Shared state held by the shell (patient, visit, department and so on). Typed values (<c>IValue</c>), change
+  ///   notification, scope (session or work window), automatic reset on logout.
   /// </summary>
   IShellContext = interface
     ['{9E7F92D8-CC91-42AD-BB6C-05BBD4B556CC}']
-    /// <summary>값을 돌려준다. 없으면 nil. 작업 창 범위 키면 <c>AWindowId</c> 가 필요하다.</summary>
+    /// <summary>Returns the value. nil if none. A work-window-scope key needs <c>AWindowId</c>.</summary>
     function  Get(const AKey: TContextKey; AWindowId: Integer = 0): IValue;
-    /// <summary>값이 있으면 True. AWindowId 규칙은 Get 과 같다.</summary>
+    /// <summary>True if there is a value. The AWindowId rule is as for Get.</summary>
     function  Has(const AKey: TContextKey; AWindowId: Integer = 0): Boolean;
-    /// <summary>값을 둔다. 가드를 거치고, 바뀌었으면 구독자에게 알린다. nil 이면 <c>Remove</c> 와 같다.</summary>
-    /// <remarks>막혔는지 알아야 하면 <see cref="TryPut"/>.</remarks>
+    /// <summary>Puts a value. Goes through the guards, and if it changed, notifies subscribers. nil is the same as
+/// <c>Remove</c>.</summary>
+    /// <remarks>Use <see cref="TryPut"/> if you need to know whether it was blocked.</remarks>
     procedure Put(const AKey: TContextKey; const AValue: IValue; AWindowId: Integer = 0);
-    /// <summary>값을 지운다. Put 에 nil 을 준 것과 같다.</summary>
+    /// <summary>Removes the value. The same as giving Put nil.</summary>
     procedure Remove(const AKey: TContextKey; AWindowId: Integer = 0);
     /// <summary>
-    ///   변경 구독. <c>AKeyName</c> 이 비면 모든 키. 토큰을 놓으면(또는 <c>Cancel</c>) 해지된다 —
-    ///   화면은 토큰을 필드로 들고 있다가 닫힐 때 놓는다. 폼에 묶으려면 <see cref="Watch"/>.
+    ///   Subscribes to changes. If <c>AKeyName</c> is empty, all keys. Releasing the token (or <c>Cancel</c>)
+    ///   unsubscribes: a screen keeps the token in a field and releases it when closing. To tie it to a form, use
+    ///   <see cref="Watch"/>.
     /// </summary>
     function  Subscribe(const AKeyName: string; const AHandler: TContextChangeProc): ISubscription;
-    /// <summary>작업 창 하나의 값을 모두 지운다(그 창이 닫힐 때). 지운 키마다 통지한다.</summary>
+    /// <summary>Removes all values of one work window (when the window is closed). Notifies for each removed
+/// key.</summary>
     procedure ClearWindow(AWindowId: Integer);
-    /// <summary>모든 값을 지운다(로그아웃·역할 전환). 가드를 거치지 않고, 지운 키마다 통지한다.</summary>
+    /// <summary>Removes all values (logout, role switch). Does not go through guards, and notifies for each removed
+/// key.</summary>
     procedure ClearAll;
-    /// <summary>지금 값이 있는 키 이름(작업 창 범위는 <c>이름@창ID</c>).</summary>
+    /// <summary>Names of keys that have a value now (<c>name@windowID</c> for work window scope).</summary>
     function  Keys: TArray<string>;
 
     /// <summary>
-    ///   <see cref="Put"/> 과 같되 가드가 막으면 False 를 돌려준다. 값이 같으면 알리지 않고 True.
-    ///   다른 스레드에서 부르면 메인 스레드로 넘기고 True(결과를 기다리지 않는다).
+    ///   Like <see cref="Put"/>, but returns False if a guard blocks. If the value is the same, no notification and
+    ///   True. Called from another thread, it is handed to the main thread and returns True (does not wait for the
+    ///   result).
     /// </summary>
     function  TryPut(const AKey: TContextKey; const AValue: IValue; AWindowId: Integer = 0): Boolean;
     /// <summary>
-    ///   폼에 묶인 구독. <paramref name="AOwner"/> 가 해제되면 저절로 풀린다(토큰을 들고 있지 않아도 된다).
-    ///   기본은 지금 값이 있으면 곧바로 한 번 보낸다(<c>OldValue = nil</c>).
+    ///   Subscription tied to a form. Released automatically when <paramref name="AOwner"/> is freed (no need to keep a
+    ///   token). By default, if there is a current value it is sent once right away (<c>OldValue = nil</c>).
     /// </summary>
     function  Watch(AOwner: TComponent; const AKeyName: string; const AHandler: TContextChangeProc;
       AOptions: TContextOptions = []): ISubscription;
-    /// <summary>바꾸기 전 확인을 건다(키 이름이 비면 모든 키). 주인이 해제되면 저절로 풀린다.</summary>
+    /// <summary>Attaches a check before changing (all keys if the key name is empty). Released automatically when the
+/// owner is freed.</summary>
     procedure Guard(AOwner: TComponent; const AKeyName: string; const AFunc: TContextGuardFunc);
-    /// <summary>이 주인이 건 Watch·Guard 를 모두 푼다.</summary>
+    /// <summary>Releases all Watch and Guard this owner attached.</summary>
     procedure Unwatch(AOwner: TComponent);
-    /// <summary><c>coWhenVisible</c> 로 미뤄 둔 이 주인의 알림을 지금 값으로 한 번 보낸다. 화면이 보일 때 부른다.</summary>
+    /// <summary>Sends once, with the current value, the notifications of this owner deferred by <c>coWhenVisible</c>. Call
+/// when the screen becomes visible.</summary>
     procedure Resume(AOwner: TComponent);
   end;
 
-  /// <summary>구독자가 예외를 냈을 때 알림(로그용). 비어 있으면 디버그 출력만.</summary>
+  /// <summary>Notification when a subscriber raised an exception (for logging). If empty, only debug output.</summary>
   TShellErrorProc = reference to procedure(const AWhere: string; const AError: Exception);
 
-  /// <summary>셸 공용 값 저장소. 키와 창 ID 로 값을 나눠 두고, 값이 바뀌면 구독자에게 알린다.</summary>
+  /// <summary>Shared value store of the shell. Values are divided by key and window ID, and subscribers are notified when
+/// a value changes.</summary>
   TShellContext = class(TInterfacedObject, IShellContext)
   strict private
     type
@@ -143,7 +155,7 @@ type
         Owner: TComponent;
         Options: TContextOptions;
         Deferred: Boolean;
-        Token: ISubscription;   // Watch 는 허브가 토큰을 쥔다 — 받은 쪽이 놓아도 풀리지 않게
+        Token: ISubscription;   // The hub holds the Watch tokens, so that they are not released even if the receiver lets go
       end;
       TGuard = record
         KeyName: string;
@@ -183,45 +195,49 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    /// <summary>구독을 취소한다. 알림 중이면 표시만 해 두고 알림이 끝난 뒤 정리한다.</summary>
+    /// <summary>Cancels the subscription. During a notification it is only marked and cleaned up after the notification
+/// ends.</summary>
     procedure CancelSub(AId: Int64);
     { IShellContext }
-    /// <summary>키의 값을 얻는다. 없으면 nil 을 돌려준다.</summary>
+    /// <summary>Gets the value of a key. Returns nil if none.</summary>
     function  Get(const AKey: TContextKey; AWindowId: Integer = 0): IValue;
-    /// <summary>키의 값이 있는지 확인한다.</summary>
+    /// <summary>Checks whether the key has a value.</summary>
     function  Has(const AKey: TContextKey; AWindowId: Integer = 0): Boolean;
-    /// <summary>키에 값을 넣는다. 가드를 거치고, AValue 가 nil 이면 Remove 와 같다.</summary>
+    /// <summary>Puts a value in a key. Goes through the guards, and if AValue is nil it is the same as Remove.</summary>
     procedure Put(const AKey: TContextKey; const AValue: IValue; AWindowId: Integer = 0);
-    /// <summary>키의 값을 지운다. 가드를 거치고, 값이 있었을 때만 구독자에게 알린다.</summary>
+    /// <summary>Removes the value of a key. Goes through the guards, and notifies subscribers only if there was a
+/// value.</summary>
     procedure Remove(const AKey: TContextKey; AWindowId: Integer = 0);
-    /// <summary>키 이름의 변경을 구독한다. 반환된 구독을 해제하면 구독이 끝나며, AHandler 가 nil 이면 예외를 낸다.</summary>
+    /// <summary>Subscribes to changes of a key name. Releasing the returned subscription ends it, and an exception is
+/// raised if AHandler is nil.</summary>
     function  Subscribe(const AKeyName: string; const AHandler: TContextChangeProc): ISubscription;
-    /// <summary>창 하나에 속한 값을 모두 지운다. 창 ID 0 은 대상이 아니다.</summary>
+    /// <summary>Removes all values belonging to one window. Window ID 0 is not a target.</summary>
     procedure ClearWindow(AWindowId: Integer);
-    /// <summary>모든 값을 지운다. 값마다 변경을 알린다.</summary>
+    /// <summary>Removes all values. Announces a change for each value.</summary>
     procedure ClearAll;
-    /// <summary>보관 중인 키 이름을 정렬해 돌려준다.</summary>
+    /// <summary>Returns the key names held, sorted.</summary>
     function  Keys: TArray<string>;
-    /// <summary>값을 넣되 가드가 막으면 False.</summary>
+    /// <summary>Puts the value, but False if a guard blocks.</summary>
     function  TryPut(const AKey: TContextKey; const AValue: IValue; AWindowId: Integer = 0): Boolean;
-    /// <summary>주인에 묶인 구독.</summary>
+    /// <summary>Subscription tied to an owner.</summary>
     function  Watch(AOwner: TComponent; const AKeyName: string; const AHandler: TContextChangeProc;
       AOptions: TContextOptions = []): ISubscription;
-    /// <summary>바꾸기 전 확인.</summary>
+    /// <summary>Check before changing.</summary>
     procedure Guard(AOwner: TComponent; const AKeyName: string; const AFunc: TContextGuardFunc);
-    /// <summary>주인의 Watch·Guard 해제.</summary>
+    /// <summary>Releases the owner's Watch and Guard.</summary>
     procedure Unwatch(AOwner: TComponent);
-    /// <summary>미뤄 둔 알림 보내기.</summary>
+    /// <summary>Sends deferred notifications.</summary>
     procedure Resume(AOwner: TComponent);
-    /// <summary>구독자가 예외를 냈을 때 불리는 콜백. 비어 있으면 디버그 출력만 한다.</summary>
+    /// <summary>Callback called when a subscriber raised an exception. If empty, only debug output.</summary>
     property OnError: TShellErrorProc read FOnError write FOnError;
-    /// <summary>앱 전체가 함께 보는 값(예: 지금 거래처). 앱 셸이 있으면 셸의 것이고, 없으면 처음 읽을 때 만든다.</summary>
+    /// <summary>Values the whole app sees together (e.g. the current customer). If there is an app shell it is the
+/// shell's; otherwise it is created on first read.</summary>
     class property Current: IShellContext read GetCurrent write SetCurrent;
   end;
 
   /// <summary>
-  ///   레코드로 다루는 판 — 값은 JSON 을 거쳐 평평한 <c>IValue</c> 로 옮긴다(중첩 필드는 JSON 문자열).
-  ///   대상은 <c>TShellContext.Current</c>.
+  ///   Version that handles records: values are converted through JSON to flat <c>IValue</c> (nested fields as JSON
+  ///   strings). The target is <c>TShellContext.Current</c>.
   /// </summary>
   /// <example>
   ///   <code>
@@ -233,27 +249,29 @@ type
   /// </example>
   TContextStore = record
   public
-    /// <summary>레코드를 값으로 둔다. 가드가 막으면 False.</summary>
+    /// <summary>Puts a record as the value. False if a guard blocks.</summary>
     class function Put<T>(const AKey: TContextKey; const AValue: T; AWindowId: Integer = 0): Boolean; static;
-    /// <summary>지금 값을 레코드로. 없으면 False 와 <c>Default(T)</c>.</summary>
+    /// <summary>The current value as a record. If none, False and <c>Default(T)</c>.</summary>
     class function TryGet<T>(const AKey: TContextKey; out AValue: T; AWindowId: Integer = 0): Boolean; static;
-    /// <summary>주인에 묶어 레코드로 받는다. 값이 지워지면 <c>AHasValue = False</c> 와 <c>Default(T)</c>.</summary>
+    /// <summary>Receives as a record, tied to an owner. If the value is removed, <c>AHasValue = False</c> and
+/// <c>Default(T)</c>.</summary>
     class function Watch<T>(AOwner: TComponent; const AKey: TContextKey;
       const AProc: TProc<T, Boolean>; AOptions: TContextOptions = []): ISubscription; static;
-    /// <summary>레코드를 평평한 값으로.</summary>
+    /// <summary>Record to flat value.</summary>
     class function ToValue<T>(const AValue: T): IValue; static;
-    /// <summary>평평한 값을 레코드로. nil 이면 <c>Default(T)</c>.</summary>
+    /// <summary>Flat value to record. If nil, <c>Default(T)</c>.</summary>
     class function FromValue<T>(const AValue: IValue): T; static;
   end;
 
-/// <summary>JSON 객체를 평평한 값으로(중첩 객체·배열은 JSON 문자열로). nil 이면 빈 값.</summary>
+/// <summary>JSON object to flat value (nested objects and arrays as JSON strings). An empty value if nil.</summary>
 function ValueFromJson(const AObj: TJsonObject): IValue;
-/// <summary>값을 JSON 객체로. nil 이면 빈 객체. 호출자가 해제한다.</summary>
+/// <summary>Value to JSON object. An empty object if nil. The caller frees it.</summary>
 function ValueToJson(const AValue: IValue): TJsonObject;
 
 var
   /// <summary>
-  ///   주인이 지금 화면에 보이는지 묻는 훅(<c>coWhenVisible</c>). 앱 셸의 워크스페이스가 건다. 비면 늘 보인다고 본다.
+  ///   Hook asking whether the owner is visible on screen now (<c>coWhenVisible</c>). The app shell's workspace
+  ///   attaches it. If empty, always considered visible.
   /// </summary>
   ContextOwnerVisibleHook: TFunc<TComponent, Boolean>;
 

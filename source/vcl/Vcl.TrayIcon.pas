@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   알림 영역(트레이) 아이콘 컴포넌트. 창을 트레이로 감추고 되살리는 일까지 맡습니다.
+///   Notification area (tray) icon component. Also handles hiding the window to the tray and bringing it back.
 /// </summary>
 unit Vcl.TrayIcon;
 
@@ -26,7 +26,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>풍선 알림에 붙는 아이콘 종류.</summary>
+  /// <summary>Icon kind attached to a balloon notification.</summary>
   TBalloonKind = (
     bkNone,
     bkInfo,
@@ -34,27 +34,26 @@ type
     bkError
   );
 
-  /// <summary>풍선 알림 클릭·사라짐을 알리는 이벤트.</summary>
+  /// <summary>Event that reports that a balloon notification was clicked or disappeared.</summary>
   TBalloonEvent = procedure(ASender: TObject; AClicked: Boolean) of object;
 
-  /// <summary>트레이 아이콘이 나타내는 상태.</summary>
+  /// <summary>State the tray icon represents.</summary>
   TTrayState = (
-    /// <summary>평소.</summary>
+    /// <summary>Normal.</summary>
     tsNormal,
-    /// <summary>쉬는 중·쓸 수 없음.</summary>
+    /// <summary>Resting or unavailable.</summary>
     tsInactive,
-    /// <summary>일하는 중. <see cref="TTrayIcon.BusyFrames"/> 가 있으면 차례로 바뀐다.</summary>
+    /// <summary>Working. If there are <see cref="TTrayIcon.BusyFrames"/>, they change in turn.</summary>
     tsBusy
   );
 
-  /// <summary>한 장의 그림 — SVG 와 색.</summary>
+  /// <summary>One picture — SVG and color.</summary>
   /// <remarks>
-  ///   주의: <b>그림은 SVG 로 담는다.</b> <c>.ico</c> 를 상태마다 만들면 파일이 늘고
-  ///   <b>배율마다 흐려진다</b> — SVG 는 트레이가 요구하는 크기로 <b>그때 렌더</b>하므로
-  ///   100%·150%·200% 에서 모두 또렷하다.
-  ///   주의: <b>앱마다 다른 그림을 넣을 수 있다</b> — 공용 레지스트리 이름이 아니라 그림
-  ///   자체를 담으므로, 알림 영역에서 <b>어느 프로그램인지</b>가 흐려지지 않는다.
-  ///   주의: <c>Svg</c> 가 비면 <b>그 상태는 없는 것</b>으로 보고 기본 그림을 쓴다.
+  ///   Warning: pictures are kept as SVG. Making an <c>.ico</c> per state multiplies files and blurs at every
+  ///   scale — SVG is rendered at the size the tray asks for at that moment, so it is sharp at 100%, 150% and 200%.
+  ///   Warning: each app can put its own picture — it holds the picture itself rather than a shared registry name,
+  ///   so which program it is does not get blurred in the notification area.
+  ///   Warning: if <c>Svg</c> is empty, that state is treated as absent and the default picture is used.
   /// </remarks>
   TTrayGlyph = class(TPersistent)
   private
@@ -67,28 +66,28 @@ type
   protected
     procedure Changed;
   public
-    /// <summary>색은 <c>clNone</c>(컴포넌트의 <c>IconColor</c> 를 따름)에서 시작한다.</summary>
+    /// <summary>The color starts at <c>clNone</c> (follow the component's <c>IconColor</c>).</summary>
     constructor Create;
     destructor Destroy; override;
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>비어 있는가(그릴 것이 없는가).</summary>
+    /// <summary>Whether it is empty (nothing to draw).</summary>
     function  IsEmpty: Boolean;
-    /// <summary>렌더에 쓸 아이콘. 비어 있으면 <c>nil</c>.</summary>
+    /// <summary>Icon used for rendering. <c>nil</c> if empty.</summary>
     function  SvgIcon: TSvgIcon;
-    /// <summary><c>Svg</c>·<c>Color</c> 가 바뀌거나 <c>Assign</c> 되면 불린다.</summary>
+    /// <summary>Called when <c>Svg</c> or <c>Color</c> changes or on <c>Assign</c>.</summary>
     /// <remarks>
-    ///   주의: 주인(<c>TTrayIcon</c>·<c>TTrayFrame</c>)이 만들 때 자기 처리기를 걸어 둔다 —
-    ///   덮어쓰면 그림이 바뀌어도 트레이에 반영되지 않는다.
+    ///   Warning: the owner (<c>TTrayIcon</c>, <c>TTrayFrame</c>) attaches its own handler when creating it —
+    ///   overwriting it means picture changes no longer reach the tray.
     /// </remarks>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   published
-    /// <summary>그림. <b>전체 SVG 문서</b>(<c>&lt;svg&gt;…&lt;/svg&gt;</c>)를 그대로 넣는다.</summary>
+    /// <summary>Picture. Put a whole SVG document (<c>&lt;svg&gt;…&lt;/svg&gt;</c>) as is.</summary>
     property Svg: string read FSvg write SetSvg;
-    /// <summary>채우기 색. <c>clNone</c> 이면 컴포넌트의 <c>IconColor</c> 를 따른다.</summary>
+    /// <summary>Fill color. With <c>clNone</c> it follows the component's <c>IconColor</c>.</summary>
     property Color: TColor read FColor write SetColor default clNone;
   end;
 
-  /// <summary>동작 중 애니메이션의 한 컷.</summary>
+  /// <summary>One frame of the working animation.</summary>
   TTrayFrame = class(TCollectionItem)
   private
     FGlyph: TTrayGlyph;
@@ -101,15 +100,15 @@ type
     destructor Destroy; override;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>이 컷의 그림. 대입하면 참조가 아니라 내용을 복사한다(<c>Assign</c>).</summary>
+    /// <summary>Picture of this frame. Assigning copies the content, not the reference (<c>Assign</c>).</summary>
     property Glyph: TTrayGlyph read FGlyph write SetGlyph;
   end;
 
-  /// <summary>동작 중에 차례로 보여 줄 그림들.</summary>
+  /// <summary>Pictures to show in turn while working.</summary>
   /// <remarks>
-  ///   주의: <b>비워 두어도 된다</b> — 그러면 <see cref="TTrayIcon.BusyIcon"/> 한 장이
-  ///   가만히 보인다. 애니메이션이 필요할 때만 채운다.
-  ///   주의: <b>한 장만 넣는 것은 뜻이 없다</b> — 그럴 바에는 <c>BusyIcon</c> 을 쓴다.
+  ///   Warning: it may be left empty — then the single <see cref="TTrayIcon.BusyIcon"/> shows still. Fill it only
+  ///   when you need animation.
+  ///   Warning: putting just one is meaningless — use <c>BusyIcon</c> instead.
   /// </remarks>
   TTrayFrames = class(TOwnedCollection)
   private
@@ -117,34 +116,35 @@ type
     procedure SetItem(AIndex: Integer; const AValue: TTrayFrame);
   public
     constructor Create(AOwner: TPersistent);
-    /// <summary>빈 컷을 끝에 더하고 돌려준다.</summary>
+    /// <summary>Appends an empty frame and returns it.</summary>
     function Add: TTrayFrame;
-    /// <summary>그 자리의 컷. 대입하면 내용을 복사한다(<c>Assign</c>).</summary>
+    /// <summary>Frame at that position. Assigning copies the content (<c>Assign</c>).</summary>
     property Items[AIndex: Integer]: TTrayFrame read GetItem write SetItem; default;
   end;
 
-  /// <summary>알림 팝업을 <b>앱이 직접 그릴</b> 때 받는 이벤트.</summary>
-  /// <param name="AD2D">그릴 캔버스. 좌표는 팝업의 클라이언트 기준입니다.</param>
-  /// <param name="ARect">그릴 자리(클라이언트 전체).</param>
+  /// <summary>Event received when the app draws the notification popup itself.</summary>
+  /// <param name="AD2D">Canvas to draw on. Coordinates are relative to the popup client area.</param>
+  /// <param name="ARect">Place to draw (the whole client area).</param>
   /// <remarks>
-  ///   주의: <b>걸지 않으면 기본 모양</b>으로 그린다 — 제목 굵게, 본문 여러 줄.
-  ///   손볼 것이 없으면 걸 필요가 없다.
+  ///   Warning: if not attached, the default look is drawn — bold title, multi-line body.
+  ///   There is no need to attach it if there is nothing to change.
   /// </remarks>
   TTrayToastPaintEvent = procedure(ASender: TObject; AD2D: TD2DCanvas;
     const ARect: TRect) of object;
 
-  /// <summary>알림 팝업의 <b>크기를 앱이 정할</b> 때 받는 이벤트.</summary>
-  /// <param name="AWidth">기본값이 들어오고, 바꾸면 그 값을 쓴다(96DPI 논리 px).</param>
-  /// <param name="AHeight">같다.</param>
-  /// <remarks>주의: <b>논리값이다</b> — DPI 는 컴포넌트가 곱한다. 여기서 곱하면 두 번 곱해진다.</remarks>
+  /// <summary>Event received when the app decides the size of the notification popup.</summary>
+  /// <param name="AWidth">Comes in with the default; if changed, that value is used (96 DPI logical px).</param>
+  /// <param name="AHeight">The same.</param>
+  /// <remarks>Warning: these are logical values — the component multiplies by DPI. Multiplying here would do it
+  ///   twice.</remarks>
   TTrayToastMeasureEvent = procedure(ASender: TObject;
     var AWidth, AHeight: Integer) of object;
 
   /// <summary>
-  ///   트레이 아이콘 위에 뜨는 <b>알림 팝업</b>. 포커스를 뺏지 않는다.
+  ///   Notification popup that appears above the tray icon. Does not steal focus.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>직접 만들지 않는다</b> — <see cref="TTrayIcon.ShowToast"/> 가 만든다.
+  ///   Warning: do not create it directly — <see cref="TTrayIcon.ShowToast"/> creates it.
   /// </remarks>
   TTrayToastWindow = class(TCustomWinForm)
   private
@@ -152,43 +152,43 @@ type
     FOwnerIcon: TObject;
     FTitle: string;
     FText: string;
-    /// <summary>창 영역을 둥근 사각으로 잘라 모서리 밖이 남지 않게 한다.</summary>
+    /// <summary>Cuts the window region to a rounded rectangle so that nothing is left outside the corners.</summary>
     procedure ApplyRoundRegion;
   protected
     procedure Resize; override;
     /// <summary>
-    ///   활성화되지 않는 창으로 만든다.
+    ///   Makes it a window that is not activated.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>WS_EX_NOACTIVATE</c> 가 핵심이다 — 없으면 알림이 뜨는 순간
-    ///   <b>사용자가 치고 있던 창에서 포커스를 빼앗는다</b>. 글을 쓰던 중이면
-    ///   그다음 글자가 엉뚱한 데로 간다.
-    ///   주의: <c>WS_EX_TOOLWINDOW</c> — 작업 표시줄에 항목을 만들지 않는다.
-    ///   주의: <c>WS_EX_TOPMOST</c> — 알림이니 위에 있어야 한다.
+    ///   Warning: <c>WS_EX_NOACTIVATE</c> is the key — without it, the moment the notification appears it steals
+    ///   focus from the window the user was typing in. If they were writing, the next character goes somewhere
+    ///   else.
+    ///   Warning: <c>WS_EX_TOOLWINDOW</c> — makes no item on the taskbar.
+    ///   Warning: <c>WS_EX_TOPMOST</c> — it is a notification, so it has to be on top.
     /// </remarks>
     procedure CreateParams(var AParams: TCreateParams); override;
     procedure Paint; override;
   public
     destructor Destroy; override;
 
-    /// <summary>포커스를 줄 수 있을 때만 준다 — 받을 수 없는 상태면 조용히 넘어갑니다.</summary>
+    /// <summary>Gives focus only when it can: silently passes if it cannot receive it.</summary>
     /// <remarks>
-    ///   주의: VCL <c>SetFocus</c> 는 숨김·비활성 상태에서 <c>EInvalidOperation</c> 을 던진다.
-    ///   포커스는 편의 동작이라 실패가 예외일 이유가 없다.
+    ///   Warning: VCL <c>SetFocus</c> throws <c>EInvalidOperation</c> when hidden or disabled.
+    ///   Focus is a convenience, so failure has no reason to be an exception.
     /// </remarks>
     procedure SetFocus; override;
   end;
 
   /// <summary>
-  ///   알림 영역(트레이)에 아이콘 하나를 올리고, 창을 그리로 감췄다 되살립니다.
+  ///   Puts one icon in the notification area (tray), and hides the window there and brings it back.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>Owner</c> 로 받은 폼(없으면 <c>Application.MainForm</c>)의 <c>WindowProc</c> 을
-  ///   <b>체인해서</b> 최소화·닫기를 가로챕니다. 기존 핸들러는 보관했다가 그대로 부르고
-  ///   소멸자에서 되돌립니다.
+  ///   Warning: it chains the <c>WindowProc</c> of the form received as <c>Owner</c> (or
+  ///   <c>Application.MainForm</c>) to intercept minimize and close. The existing handler is kept and called as is,
+  ///   and restored in the destructor.
   ///
-  ///   주의: <b>고스트</b>는 이 컴포넌트가 푸는 문제 중 하나다 —
-  ///   <see cref="UseGuid"/> · <see cref="PurgeGhosts"/> 참고.
+  ///   Warning: ghosts are one of the problems this component solves —
+  ///   see <see cref="UseGuid"/> and <see cref="PurgeGhosts"/>.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TTrayIcon = class(TComponent)
@@ -247,7 +247,7 @@ type
     procedure SetState(const AValue: TTrayState);
     procedure StartFrameTimer;
     procedure StopFrameTimer;
-    /// <summary>지금 상태에서 그릴 그림. 없으면 <c>nil</c>(기존 방식으로 떨어진다).</summary>
+    /// <summary>Picture to draw in the current state. <c>nil</c> if none (falls back to the old way).</summary>
     function  ActiveGlyph: TTrayGlyph;
     procedure EnsureStarted;
     function  FillData(out AData: TNotifyIconDataW; AFlags: UINT): Boolean;
@@ -257,11 +257,11 @@ type
     procedure SetHint(const AValue: string);
     procedure SetIconColor(const AValue: TColor);
     procedure SetIconName(const AValue: string);
-    /// <summary>띄울 메뉴 — 밖에서 붙인 것이 있으면 그것, 없으면 제 것.</summary>
+    /// <summary>Menu to show — the one attached from outside if there is one, otherwise its own.</summary>
     function  ActiveMenu: TPopupMenu;
-    /// <summary>제 메뉴를 <b>필요할 때</b> 만든다.</summary>
+    /// <summary>Creates its own menu when needed.</summary>
     function  OwnMenu: TPopupMenu;
-    /// <summary>팝업을 놓을 자리 — 트레이 아이콘 <b>위</b>.</summary>
+    /// <summary>Where to put the popup — above the tray icon.</summary>
     function  ToastRect(AWidth, AHeight: Integer): TRect;
     procedure ToastMouseUp(ASender: TObject; AButton: TMouseButton;
       AShift: TShiftState; AX, AY: Integer);
@@ -275,210 +275,210 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure Loaded; override;
-    /// <summary>왼쪽 클릭.</summary>
+    /// <summary>Left click.</summary>
     procedure DoClick; virtual;
-    /// <summary>왼쪽 더블클릭.</summary>
+    /// <summary>Left double click.</summary>
     procedure DoDblClick; virtual;
-    /// <summary>풍선 알림이 클릭되거나 사라졌을 때.</summary>
+    /// <summary>When a balloon notification is clicked or disappears.</summary>
     procedure DoBalloon(AClicked: Boolean); virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   알림 영역에서 <b>주인이 죽은</b> 아이콘(고스트)을 걷어냅니다.
+    ///   Sweeps icons whose owner is dead (ghosts) from the notification area.
     /// </summary>
     /// <remarks>
-    ///   주의: 탐색기는 고스트를 <b>즉시</b> 지우지 않는다 — 사용자가 그 위에 마우스를
-    ///   올려야 주인 창의 생사를 확인하고 없앤다. 그래서 강제 종료된 앱의 아이콘이
-    ///   한참 남아 보인다. 여기서는 알림 영역 도구모음에 <c>WM_MOUSEMOVE</c> 를
-    ///   훑어 넣어 그 확인을 <b>지금</b> 하게 만든다.
-    ///   주의: <b>남의 앱이 남긴 것까지</b> 지운다 — 알림 영역 전체를 훑기 때문이다.
-    ///   주의: 숨김 영역(오버플로)도 함께 훑는다. 고스트는 대개 그쪽에 있다.
-    ///   주의: 탐색기가 이 창들을 갖고 있으므로, 못 찾으면 조용히 아무 일도 하지 않는다
-    ///   (셸이 교체된 환경·잠금화면 등).
+    ///   Warning: Explorer does not remove ghosts immediately — the user has to move the mouse over one for it to
+    ///   check whether the owner window is alive and remove it. So the icon of a killed app stays visible for a long
+    ///   time. Here <c>WM_MOUSEMOVE</c> messages are swept into the notification area toolbar to make that check
+    ///   happen now.
+    ///   Warning: it also removes what other apps left — it sweeps the whole notification area.
+    ///   Warning: the hidden area (overflow) is swept too. Ghosts are usually there.
+    ///   Warning: Explorer owns these windows, so if they are not found it silently does nothing
+    ///   (environments with a replaced shell, the lock screen and so on).
     /// </remarks>
     class procedure PurgeGhosts; static;
 
-    /// <summary>창이 트레이로 빨려 들어가는 애니메이션을 그립니다.</summary>
+    /// <summary>Draws the animation of the window being sucked into the tray.</summary>
     /// <remarks>
-    ///   주의: 보통은 <b>직접 부를 일이 없습니다</b> — 창이 감춰질 때 이 컴포넌트가
-    ///   <c>WM_SHOWWINDOW</c> 를 받아 알아서 그립니다. 공개해 둔 것은 <b>진단</b>을 위해서입니다.
-    ///   주의: <c>AReverse</c> 가 참이면 반대로(트레이에서 창으로) 펌쳐집니다.
+    ///   Warning: normally there is no need to call it directly — when the window is hidden this component receives
+    ///   <c>WM_SHOWWINDOW</c> and draws it by itself. It is public for diagnosis.
+    ///   Warning: if <c>AReverse</c> is true it unfolds the other way (from the tray to the window).
     /// </remarks>
     procedure AnimateToTray(AWnd: HWND; AReverse: Boolean);
-    /// <summary>이 아이콘이 알림 영역에서 차지한 사각형. 못 얻으면 <c>False</c>.</summary>
+    /// <summary>Rectangle this icon occupies in the notification area. <c>False</c> if it cannot be
+/// obtained.</summary>
     /// <remarks>
-    ///   주의: 아이콘이 <b>숨김 영역</b>에 있거나 탐색기가 막 뜼 직후면 <b>못 얻는다</b>.
-    ///   애니메이션이 안 보이면 <b>여기부터</b> 확인하십시오.
+    ///   Warning: it cannot be obtained if the icon is in the hidden area or right after Explorer has just
+    ///   started. If the animation does not show, check here first.
     /// </remarks>
     function  GetIconRect(out ARect: TRect): Boolean;
-    /// <summary>창을 감추고 트레이에만 남깁니다.</summary>
+    /// <summary>Hides the window and leaves it only in the tray.</summary>
     /// <param name="AAnimate">
-    ///   트레이 쪽으로 사라지는 그림을 그릴지. <b>기본은 그린다</b>입니다.
-    ///   주의: 기동 중 자동으로 숨기는 자리처럼 <b>사용자가 시킨 것이 아닌</b> 감추기에는
-    ///   꺼 두십시오 — 아무도 안 보는 그림에 시간을 쓸 이유가 없습니다.
+    ///   Whether to draw the picture of disappearing toward the tray. The default is to draw it.
+    ///   Warning: turn it off for hiding that the user did not ask for, such as auto-hiding during startup — there
+    ///   is no reason to spend time on a picture nobody sees.
     /// </param>
     /// <remarks>
-    ///   주의: <c>Visible</c> 을 <b>먼저</b> 켠다 — 아이콘 없이 창만 감추면 되살릴 길이
-    ///   사라져 작업관리자로 죽여야 한다.
+    ///   Warning: <c>Visible</c> is turned on first — hiding only the window without an icon leaves no way to bring
+    ///   it back, and it has to be killed from the task manager.
     /// </remarks>
     procedure HideApp(AAnimate: Boolean = True);
-    /// <summary>감춰 둔 창을 다시 보입니다.</summary>
-    /// <param name="AAnimate">트레이에서 펼쳐지는 그림을 그릴지.</param>
+    /// <summary>Shows the hidden window again.</summary>
+    /// <param name="AAnimate">Whether to draw the picture of unfolding from the tray.</param>
     procedure RestoreApp(AAnimate: Boolean = True);
-    /// <summary>트레이 아이콘 위에 <b>우리가 그리는</b> 알림을 띄웁니다.</summary>
-    /// <param name="ATitle">굵게 나올 첫 줄. 비우면 본문만 나옵니다.</param>
-    /// <param name="AText">본문. 폭에 맞춰 접힙니다.</param>
-    /// <returns>띄웠으면 <c>True</c>.</returns>
+    /// <summary>Shows a notification that we draw above the tray icon.</summary>
+    /// <param name="ATitle">First line, in bold. If empty, only the body appears.</param>
+    /// <param name="AText">Body. Wrapped to the width.</param>
+    /// <returns><c>True</c> if shown.</returns>
     /// <remarks>
-    ///   주의: <b><see cref="ShowBalloon"/> 과 다르다.</b> 그쪽은 <b>시스템이</b> 그리는
-    ///   풍선이라 알림을 껐거나 집중 지원이면 <b>조용히 버려진다</b> — 사용자는
-    ///   아무것도 못 본다. 이쪽은 우리 창이라 <b>반드시 보인다</b>.
-    ///   <para>주의: <b>포커스를 뺏지 않는다</b>(<c>WS_EX_NOACTIVATE</c>) — 글을 쓰던
-    ///   중에 떠도 다음 글자가 엉뚱한 데로 가지 않는다.</para>
-    ///   <para>주의: 크기와 내용은 <see cref="OnToastMeasure"/>·<see cref="OnToastPaint"/>
-    ///   로 앱이 정한다. 안 걸면 기본 모양으로 그린다.</para>
-    ///   <para>주의: <see cref="ToastDuration"/> 이 지나면 스스로 사라진다. 누르면 그
-    ///   자리에서 닫히고 <see cref="OnToastClick"/> 이 온다.</para>
+    ///   Warning: it differs from <see cref="ShowBalloon"/>. That is a balloon drawn by the system, which is
+    ///   silently discarded if notifications are off or in Focus Assist — the user sees nothing. This is our own
+    ///   window, so it is always seen.
+    ///   <para>Warning: it does not steal focus (<c>WS_EX_NOACTIVATE</c>) — even if it appears while typing, the
+    ///   next character does not go somewhere else.</para>
+    ///   <para>Warning: the app decides the size and content with <see cref="OnToastMeasure"/> and
+    ///   <see cref="OnToastPaint"/>. Without them the default look is drawn.</para>
+    ///   <para>Warning: it disappears by itself after <see cref="ToastDuration"/>. Clicking closes it on the spot
+    ///   and raises <see cref="OnToastClick"/>.</para>
     /// </remarks>
     function  ShowToast(const ATitle, AText: string): Boolean;
 
-    /// <summary>떠 있는 알림 팝업을 지금 닫습니다.</summary>
+    /// <summary>Closes the notification popup on screen now.</summary>
     procedure HideToast;
 
-    /// <summary>풍선 알림을 띄웁니다.</summary>
-    /// <param name="ATitle">굵은 제목 줄. 비우면 제목 없이 본문만 나옵니다.</param>
-    /// <param name="AText">본문. 빈 문자열이면 아무것도 하지 않습니다.</param>
-    /// <param name="AKind">왼쪽에 붙는 아이콘 종류.</param>
+    /// <summary>Shows a balloon notification.</summary>
+    /// <param name="ATitle">Bold title line. If empty, only the body appears without a title.</param>
+    /// <param name="AText">Body. Does nothing if an empty string.</param>
+    /// <param name="AKind">Icon kind attached on the left.</param>
     /// <remarks>
-    ///   주의: <b>안 뜰 수 있다.</b> 사용자가 알림을 껐거나 집중 지원 모드면 시스템이
-    ///   조용히 버린다 — 성공 여부를 반환값으로 믿지 말 것.
+    ///   Warning: it may not appear. If the user turned notifications off or is in Focus Assist mode, the system
+    ///   silently discards it — do not trust a return value for success.
     /// </remarks>
     procedure ShowBalloon(const ATitle, AText: string; AKind: TBalloonKind = bkInfo);
 
-    /// <summary>이 아이콘을 식별하는 GUID. <see cref="UseGuid"/> 가 참일 때 쓰입니다.</summary>
+    /// <summary>GUID identifying this icon. Used when <see cref="UseGuid"/> is true.</summary>
     /// <remarks>
-    ///   주의: 비워 두면 <b>실행 파일 경로 + 컴포넌트 이름</b>으로 만든 값을 쓴다 —
-    ///   다시 실행해도 같은 값이라야 지난 판이 남긴 아이콘을 지울 수 있다.
+    ///   Warning: if left empty, a value made from the executable path + component name is used — it has to be the
+    ///   same on the next run so that the icon left by the previous run can be removed.
     /// </remarks>
     property Guid: TGUID read FGuid write FGuid;
 
     /// <summary>
-    ///   셸이 <b>버전 4 규약</b>으로 알려 오는지. <c>NIM_SETVERSION</c> 이 먹었을 때만 참.
+    ///   Whether the shell reports with the version 4 convention. True only when <c>NIM_SETVERSION</c> took.
     /// </summary>
     /// <remarks>
-    ///   주의: 거짓이면 <c>wParam</c> 에 좌표가 아니라 <b>아이콘 ID</b> 가 온다 — 그걸 좌표로
-    ///   쓰면 메뉴가 <b>화면 왼쪽 위 구석</b>에 뜬다(<c>TrayWndProc</c> 이 커서 자리로
-    ///   물러나 막는다). 「메뉴가 엉뚱한 데 뜬다」를 진단할 때 <b>가장 먼저 볼 값</b>이라
-    ///   앱이 읽어 기록에 남길 수 있게 열어 둔다.
+    ///   Warning: if false, <c>wParam</c> carries the icon ID, not coordinates — using it as coordinates makes the
+    ///   menu appear in the top left corner of the screen (<c>TrayWndProc</c> prevents this by falling back to the
+    ///   cursor position). It is the first value to look at when diagnosing "the menu appears in the wrong place",
+    ///   so it is exposed for the app to read and log.
     /// </remarks>
     property Version4: Boolean read FVersion4;
   published
-    /// <summary>풍선 알림을 띄울 때 제안할 표시 시간(ms). 시스템이 상·하한으로 자릅니다.</summary>
+    /// <summary>Suggested display time (ms) when showing a balloon notification. The system clips it to its lower and
+/// upper limits.</summary>
     property BalloonTimeout: Integer read FBalloonTimeout write FBalloonTimeout default 10000;
-    /// <summary>창을 닫으면 종료하지 않고 트레이로 감출지.</summary>
+    /// <summary>Whether closing the window hides it to the tray instead of exiting.</summary>
     /// <remarks>
-    ///   주의: <b>종료할 길을 반드시 남긴다</b> — 트레이 메뉴에 "종료" 를 두지 않으면
-    ///   사용자가 앱을 끝낼 방법이 없다. 이 스위치만 켜고 메뉴를 안 만드는 것이
-    ///   가장 흔한 실수다.
+    ///   Warning: always leave a way to exit — without "Exit" in the tray menu the user has no way to end the app.
+    ///   Turning on only this switch without making a menu is the most common mistake.
     /// </remarks>
     property CloseToTray: Boolean read FCloseToTray write FCloseToTray default False;
-    /// <summary>마우스를 올렸을 때 나오는 글. 127자에서 잘립니다.</summary>
+    /// <summary>Text shown on mouse hover. Truncated at 127 characters.</summary>
     property Hint: string read FHint write SetHint;
-    /// <summary>아이콘을 그릴 색. <c>clNone</c> 이면 테마의 <c>text</c> 색을 따릅니다.</summary>
+    /// <summary>Color to draw the icon in. With <c>clNone</c> it follows the theme <c>text</c> color.</summary>
     property IconColor: TColor read FIconColor write SetIconColor default clNone;
     /// <summary>
-    ///   <c>SvgIcons</c> 레지스트리의 아이콘 이름. 비우면 <c>Application.Icon</c> 을 씁니다.
+    ///   Icon name in the <c>SvgIcons</c> registry. If empty, <c>Application.Icon</c> is used.
     /// </summary>
     /// <remarks>
-    ///   주의: SVG 라 트레이가 요구하는 크기로 <b>그때 그때 그린다</b> — 고배율에서
-    ///   16px 비트맵을 늘려 쓰는 흐릿함이 없다.
+    ///   Warning: being SVG, it is drawn each time at the size the tray asks for — no blur from stretching a 16px
+    ///   bitmap at high scales.
     /// </remarks>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>최소화를 가로채 창을 트레이로 감출지.</summary>
+    /// <summary>Whether to intercept minimizing and hide the window to the tray.</summary>
     property MinimizeToTray: Boolean read FMinimizeToTray write FMinimizeToTray default False;
-    /// <summary>알림 팝업이 저절로 사라지기까지의 시간(ms). <c>0</c> 이면 안 사라진다.</summary>
+    /// <summary>Time until the notification popup disappears by itself (ms). <c>0</c> means it does not
+/// disappear.</summary>
     property ToastDuration: Integer read FToastDuration write FToastDuration default 4000;
-    /// <summary>알림 팝업을 눌렀을 때. 팝업은 그 전에 닫힌다.</summary>
+    /// <summary>When the notification popup is clicked. The popup closes before that.</summary>
     property OnToastClick: TNotifyEvent read FOnToastClick write FOnToastClick;
-    /// <summary>알림 팝업의 크기를 정할 때. 논리값(96DPI)으로 주고받는다.</summary>
+    /// <summary>When deciding the size of the notification popup. Values are logical (96 DPI).</summary>
     property OnToastMeasure: TTrayToastMeasureEvent read FOnToastMeasure write FOnToastMeasure;
-    /// <summary>알림 팝업의 내용을 직접 그릴 때. 걸지 않으면 기본 모양.</summary>
+    /// <summary>When drawing the content of the notification popup yourself. The default look if not
+/// attached.</summary>
     property OnToastPaint: TTrayToastPaintEvent read FOnToastPaint write FOnToastPaint;
-    /// <summary>오른쪽 클릭에서 띄울 <b>제 메뉴</b>. 물으면 만들어진다.</summary>
+    /// <summary>Its own menu shown on right click. Created when asked for.</summary>
     /// <remarks>
-    ///   주의: <b>따로 <c>TPopupMenu</c> 를 만들 필요가 없다.</b> 여기에 넣으면 트레이가
-    ///   제 안에 메뉴를 만들어 띄운다 — 트레이에 딸린 메뉴를 <b>딴 컴포넌트로</b> 두면
-    ///   폼에 이름이 하나 늘고, 그 둘을 이어 주는 줄을 잊으면 <b>오른쪽 클릭이 조용히
-    ///   아무 일도 안 한다</b>.
-    ///   <para>주의: <b>새 항목 종류를 만들지 않았다</b> — <c>TMenuItem</c> 그대로다.
-    ///   아이콘·단축키·서브메뉴·<c>Action</c>·<c>OnUpdate</c> 가 다 따라온다.</para>
-    ///   <para>주의: <c>PopupMenu</c> 를 지정하면 <b>그쪽이 이긴다</b> — 이미 만들어 둔 메뉴를
-    ///   쓰던 코드가 그대로 돈다.</para>
-    ///   <para>주의: 코드에서는 <c>Menu.AddItem('설정…', proc)</c> 로 붙인다.
-    ///   익명 메서드는 <c>.dfm</c> 에 실리지 않으므로 그런 항목은
-    ///   코드로 만든다.</para>
+    ///   Warning: there is no need to make a separate <c>TPopupMenu</c>. Put items here and the tray makes and shows
+    ///   the menu inside itself — keeping the tray's menu as a separate component adds a name to the form, and if
+    ///   you forget the line connecting the two, right click silently does nothing.
+    ///   <para>Warning: no new item type was made — it is <c>TMenuItem</c> as is.
+    ///   Icons, shortcuts, submenus, <c>Action</c> and <c>OnUpdate</c> all come along.</para>
+    ///   <para>Warning: if <c>PopupMenu</c> is set, it wins — code that used an already made menu works as
+    ///   before.</para>
+    ///   <para>Warning: in code, attach with <c>Menu.AddItem('설정…', proc)</c>.
+    ///   Anonymous methods are not stored in the <c>.dfm</c>, so make such items in code.</para>
     /// </remarks>
     property Menu: TPopupMenu read OwnMenu;
-    /// <summary>오른쪽 클릭에서 띄울 메뉴. 지정하면 <see cref="MenuItems"/> 대신 이것을 띄운다.</summary>
+    /// <summary>Menu to show on right click. If set, this is shown instead of <see cref="MenuItems"/>.</summary>
     property PopupMenu: TPopupMenu read FPopupMenu write SetPopupMenu;
-    /// <summary>시작할 때 알림 영역의 고스트를 한 번 걷어낼지.</summary>
-    /// <remarks>주의: <see cref="PurgeGhosts"/> 를 부른다 — 비용은 메시지 몇 개다.</remarks>
+    /// <summary>Whether to sweep the notification area ghosts once at startup.</summary>
+    /// <remarks>Warning: calls <see cref="PurgeGhosts"/> — the cost is a few messages.</remarks>
     property PurgeGhostsOnStart: Boolean read FPurgeGhostsOnStart write FPurgeGhostsOnStart default True;
-    /// <summary>트레이 아이콘 더블클릭으로 창을 되살릴지.</summary>
+    /// <summary>Whether double clicking the tray icon brings the window back.</summary>
     property RestoreOnDblClick: Boolean read FRestoreOnDblClick write FRestoreOnDblClick default True;
-    /// <summary>지금 상태. 바꾸면 아이콘이 따라갑니다.</summary>
+    /// <summary>Current state. Changing it changes the icon.</summary>
     /// <remarks>
-    ///   주의: <c>tsBusy</c> 이고 <see cref="BusyFrames"/> 가 <b>둘 이상</b>이면 그것들을
-    ///   <see cref="AnimateInterval"/> 간격으로 돌립니다. 비어 있으면 <see cref="BusyIcon"/>
-    ///   한 장이 가만히 보입니다.
-    ///   주의: 그 상태의 그림이 <b>비어 있으면</b> <c>IconName</c> ·
-    ///   <c>Application.Icon</c> 으로 떨어집니다 — <b>기능이 멎지 않습니다</b>.
+    ///   Warning: in <c>tsBusy</c>, if there are two or more <see cref="BusyFrames"/>, they are cycled at
+    ///   <see cref="AnimateInterval"/> intervals. If empty, the single <see cref="BusyIcon"/> shows still.
+    ///   Warning: if the picture of that state is empty, it falls back to <c>IconName</c> and
+    ///   <c>Application.Icon</c> — the function does not stop.
     /// </remarks>
     property State: TTrayState read FState write SetState default tsNormal;
-    /// <summary>평소 그림.</summary>
+    /// <summary>Normal picture.</summary>
     property NormalIcon: TTrayGlyph read FNormalIcon write SetNormalIcon;
-    /// <summary>쉬는 중·쓸 수 없을 때의 그림.</summary>
+    /// <summary>Picture when resting or unavailable.</summary>
     property InactiveIcon: TTrayGlyph read FInactiveIcon write SetInactiveIcon;
-    /// <summary>일하는 중의 그림. <see cref="BusyFrames"/> 가 비었을 때 쓰입니다.</summary>
+    /// <summary>Picture while working. Used when <see cref="BusyFrames"/> is empty.</summary>
     property BusyIcon: TTrayGlyph read FBusyIcon write SetBusyIcon;
-    /// <summary>일하는 중 차례로 보여 줄 그림들.</summary>
+    /// <summary>Pictures to show in turn while working.</summary>
     property BusyFrames: TTrayFrames read FBusyFrames write SetBusyFrames stored IsBusyFramesStored;
-    /// <summary>애니메이션 한 컷의 길이(밀리초).</summary>
+    /// <summary>Length of one animation frame (milliseconds).</summary>
     /// <remarks>
-    ///   주의: <b>알림 영역에서 빠르게 깜빡이는 것은 「봐 달라」는 뜻</b>이라 오류로 읽힙니다.
-    ///   일하는 중은 정상 동작이므로 <b>천천히</b> 두십시오.
+    ///   Warning: fast blinking in the notification area means "look at me" and reads as an error.
+    ///   Working is normal operation, so keep it slow.
     /// </remarks>
     property AnimateInterval: Cardinal read FAnimateInterval write SetAnimateInterval default 400;
-    /// <summary>트레이로 사라지는 그림의 길이(밀리초). <c>0</c> 이면 그리지 않습니다.</summary>
+    /// <summary>Length of the picture of disappearing into the tray (milliseconds). <c>0</c> draws none.</summary>
     /// <remarks>
-    ///   주의: <b>짧으면 안 보인다</b>. 180 이면 <c>AnimateWindow</c> 가 <c>True</c> 를
-    ///   돌려주고 그 시간을 실제로 쓰는데도 사람 눈에는 <b>아무 일도 안 일어난 것처럼</b> 보입니다.
-    ///   주의: 너무 길면 닫는 데 걸리는 시간으로 느껴집니다 — 기본값은 그 사이입니다.
+    ///   Warning: if short it is not seen. At 180, <c>AnimateWindow</c> returns <c>True</c> and actually spends
+    ///   that time, yet to the eye it looks as if nothing happened.
+    ///   Warning: if too long it feels like the time closing takes — the default is in between.
     /// </remarks>
     property AnimateMs: Integer read FAnimateMs write FAnimateMs default 600;
     /// <summary>
-    ///   아이콘을 GUID 로 식별할지. 켜면 <b>지난 실행이 남긴 고스트를 지우고</b> 시작합니다.
+    ///   Whether to identify the icon by GUID. When on, it removes the ghost left by the previous run at startup.
     /// </summary>
     /// <remarks>
-    ///   주의: 고스트가 남는 진짜 이유는 죽은 프로세스가 <c>NIM_DELETE</c> 를 못 부른
-    ///   것인데, (창 핸들, ID) 로 식별하면 <b>창이 사라진 뒤에는 지울 수가 없다</b> —
-    ///   핸들이 이미 없기 때문이다. GUID 로 식별하면 다음 실행에서 같은 GUID 로
-    ///   <c>NIM_DELETE</c> 를 불러 <b>확실히</b> 지운다.
-    ///   주의: <b>실행 파일 경로에 묶인다</b> — 윈도가 GUID 를 exe 경로와 함께 기억하므로
-    ///   exe 를 옮기면 <c>NIM_ADD</c> 가 실패한다. 그때는 (창 핸들, ID) 방식으로
-    ///   자동으로 물러난다(개발 중 다시 빌드할 때 이 경로를 자주 탄다).
+    ///   Warning: the real reason ghosts remain is that a dead process could not call <c>NIM_DELETE</c>, and when
+    ///   identified by (window handle, ID) it cannot be removed after the window is gone — the handle no longer
+    ///   exists. Identified by GUID, the next run calls <c>NIM_DELETE</c> with the same GUID and removes it for
+    ///   sure.
+    ///   Warning: it is bound to the executable path — Windows remembers the GUID together with the exe path, so
+    ///   moving the exe makes <c>NIM_ADD</c> fail. Then it falls back automatically to the (window handle, ID) way
+    ///   (this path is often taken when rebuilding during development).
     /// </remarks>
     property UseGuid: Boolean read FUseGuid write FUseGuid default True;
-    /// <summary>트레이에 아이콘을 올릴지.</summary>
+    /// <summary>Whether to put the icon in the tray.</summary>
     property Visible: Boolean read FVisible write SetVisible default False;
 
-    /// <summary>풍선 알림이 클릭되었거나(<c>True</c>) 그냥 사라졌을 때(<c>False</c>).</summary>
+    /// <summary>When a balloon notification was clicked (<c>True</c>) or just disappeared (<c>False</c>).</summary>
     property OnBalloon: TBalloonEvent read FOnBalloon write FOnBalloon;
-    /// <summary>트레이 아이콘을 왼쪽 클릭했을 때.</summary>
+    /// <summary>When the tray icon is left clicked.</summary>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
-    /// <summary>트레이 아이콘을 왼쪽 더블클릭했을 때.</summary>
+    /// <summary>When the tray icon is left double clicked.</summary>
     property OnDblClick: TNotifyEvent read FOnDblClick write FOnDblClick;
   end;
 

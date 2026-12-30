@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   Excel Smart Import — XLSX 워크북 구조 분석.
-///   Data.Excel.Xlsx.Api 로 읽는다. 시트별 메타데이터(데이터 영역, 헤더, 컬럼 통계, PK/FK 후보)
-///   추출. TSchemaInferrer 가 이 결과로 DDL 후보 설계.
+///   Excel Smart Import — structural analysis of an XLSX workbook.
+///   Reads it with Data.Excel.Xlsx.Api. Extracts per-sheet metadata (data area, header, column statistics, PK/FK
+///   candidates). TSchemaInferrer designs DDL candidates from this result.
 /// </summary>
 unit Data.Excel.Analyzer;
 
@@ -17,77 +17,80 @@ uses
 
 type
   /// <summary>
-  ///   셀 타입 통계 — 컬럼별 표본 검사 결과.
+  ///   Cell type statistics — the result of sampling each column.
   /// </summary>
   TExcelTypeStats = record
-    IntCount: Integer;       // 정수로 파싱 가능
-    RealCount: Integer;      // 실수로 파싱 가능
-    DateCount: Integer;      // 날짜 패턴 (Excel serial 또는 한국어 날짜 문자열)
+    IntCount: Integer;       // parses as an integer
+    RealCount: Integer;      // parses as a floating-point number
+    DateCount: Integer;      // date pattern (Excel serial or Korean date string)
     BoolCount: Integer;      // T/F, Y/N, 0/1, true/false
-    TextCount: Integer;      // 텍스트만
-    NullCount: Integer;      // 빈 셀
-    MaxLen: Integer;         // 텍스트 최대 길이
-    UniqueCount: Integer;    // 표본 내 distinct 값 (PK 후보 판정)
-    SampleSize: Integer;     // 검사한 행 수
+    TextCount: Integer;      // text only
+    NullCount: Integer;      // empty cells
+    MaxLen: Integer;         // maximum text length
+    UniqueCount: Integer;    // distinct values in the sample (used to judge PK candidates)
+    SampleSize: Integer;     // number of rows examined
   end;
 
   /// <summary>
-  ///   한 컬럼의 메타데이터.
+  ///   Metadata of one column.
   /// </summary>
   TExcelColumnMeta = record
-    Index: Integer;          // 0-based 컬럼 인덱스 (헤더 행 기준)
-    Letter: string;          // 'A', 'B', ..., 'AA' — 디버그용
-    HeaderText: string;      // 헤더 셀의 텍스트
+    Index: Integer;          // 0-based column index (by the header row)
+    Letter: string;          // 'A', 'B', ..., 'AA' — for debugging
+    HeaderText: string;      // text of the header cell
     TypeStats: TExcelTypeStats;
-    HasMergedCells: Boolean; // 데이터 영역에 병합 셀 영향
+    HasMergedCells: Boolean; // merged cells affect the data area
   end;
 
   /// <summary>
-  ///   한 시트의 메타데이터.
+  ///   Metadata of one sheet.
   /// </summary>
   TExcelSheetMeta = record
-    Name: string;            // 시트 이름
+    Name: string;            // sheet name
     SheetIndex: Integer;     // 0-based
-    RowCount: Integer;       // 데이터 행 (헤더 제외)
-    HeaderRow: Integer;      // 헤더 행 번호 (1-based) — 보통 1
+    RowCount: Integer;       // data rows (excluding the header)
+    HeaderRow: Integer;      // header row number (1-based) — usually 1
     ColumnCount: Integer;
     Columns: TArray<TExcelColumnMeta>;
-    Issues: TArray<string>;  // 'merged_cells', 'multiple_tables', 'no_header' 등
+    Issues: TArray<string>;  // 'merged_cells', 'multiple_tables', 'no_header', etc.
   end;
 
   /// <summary>
-  ///   전체 워크북 분석 결과.
+  ///   Analysis result of the whole workbook.
   /// </summary>
   TExcelWorkbookMeta = record
     FilePath: string;
     Sheets: TArray<TExcelSheetMeta>;
-    LoadError: string;       // 비어있지 않으면 분석 실패
+    LoadError: string;       // if not empty, the analysis failed
   end;
 
   /// <summary>
-  ///   Excel 워크북 분석기. 단일 진입점 Analyze() — 모든 메타데이터 추출.
+  ///   Excel workbook analyzer. Single entry point Analyze() — extracts all metadata.
   /// </summary>
   TExcelAnalyzer = class
   private
-    const MAX_SAMPLE_ROWS = 1000;  // 컬럼 통계용 표본 한도
+    const MAX_SAMPLE_ROWS = 1000;  // sample limit for column statistics
     class function ColumnLetter(AIndex: Integer): string; static;
     class procedure AnalyzeSheet(ASheet: HXlsxSheet; const ASheetName: string; ASheetIndex: Integer; out AMeta: TExcelSheetMeta); static;
     class procedure AnalyzeColumn(ASheet: HXlsxSheet; AColIdx: Integer; AHeaderRow: Integer; ADataRowCount: Integer; var ACol: TExcelColumnMeta); static;
   public
     /// <summary>
-    ///   한 셀 값을 문자열로 읽음 (외부 사용 가능).
+    ///   Reads one cell value as a string (usable from outside).
     /// </summary>
-    /// <remarks>주의: 긴 셀(4095자 초과)은 큰 버퍼로 다시 읽는다 — 빈 값으로 돌려주면 NULL 로 세어 MaxLen 이 작게 나온다.</remarks>
+    /// <remarks>Warning: a long cell (over 4095 characters) is read again with a larger buffer — returning an
+    /// empty value would count it as NULL and make MaxLen too small.</remarks>
     class function ReadCellAsString(ASheet: HXlsxSheet; ARow, ACol: Integer): string; static;
     /// <summary>
-    ///   텍스트 셀을 정수 열로 셀 만한지 — 부호와 10진 숫자만, 앞자리 0 없음.
+    ///   Whether a text cell may be counted as an integer column — only a sign and decimal digits, no leading zero.
     /// </summary>
-    /// <remarks>주의: TryStrToInt64 는 "$1F"(16진)도 받는다. "00123" 같은 코드는 앞의 0 이 뜻을 가지므로 텍스트로 둔다.</remarks>
+    /// <remarks>Warning: TryStrToInt64 also accepts "$1F" (hexadecimal). In a code such as "00123" the leading
+    /// zeros carry meaning, so it stays text.</remarks>
     class function IsPlainInteger(const AValue: string): Boolean; static;
-    /// <summary>부호·숫자·소수점·지수만으로 된 십진수 표기인지 — SQL 에 따옴표 없이 넣어도 되는 글자.</summary>
+    /// <summary>Whether it is a decimal number notation made only of sign, digits, decimal point and exponent —
+/// characters that may go into SQL without quotes.</summary>
     class function IsPlainNumber(const AText: string): Boolean; static;
     /// <summary>
-    ///   XLSX 파일 분석. LoadError 가 비어있으면 성공.
+    ///   Analyzes an XLSX file. Success if LoadError is empty.
     /// </summary>
     class function Analyze(const AFilePath: string): TExcelWorkbookMeta; static;
   end;

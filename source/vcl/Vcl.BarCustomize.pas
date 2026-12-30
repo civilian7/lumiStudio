@@ -1,19 +1,18 @@
-﻿{ 도구 모음 <b>사용자 지정</b> 대화상자 — 밴드와 단추를 켜고 끄고 차례를 바꾼다.
+﻿{ Toolbar customize dialog: turns bands and buttons on and off and changes their order.
 
-  주의: <b>왜 대화상자인가</b>: 「보기 ▸ 도구 모음」은 <b>밴드 단위</b>로만 껐다 켠다.
-  단추가 아흔 개인 앱에서 그 단위는 너무 굵다 — 쓰지 않는 단추 서넛을 치우려고 밴드를
-  통째로 꺼야 한다. DevExpress BarManager 의
-  Customize 가 하는 일을 같은 자리에 둔다.
+  Warning: why a dialog: "View > Toolbars" turns things on and off only per band. In an app with ninety buttons
+  that unit is too coarse: a whole band has to be turned off to get rid of three or four unused buttons. This puts
+  what Customize of the DevExpress BarManager does in the same place.
 
-  주의: <b>저장 열쇠는 <c>TBarItem.Name</c> 이다 — 캡션이 아니다.</b> 캡션은 번역되고 문구가
-  바뀐다. 이름이 없는 항목(구분선·간격)은 <b>목록에 내지 않는다</b> — 사용자가 고를 것도
-  아니고 되돌릴 때 가릴 수도 없다(<c>Vcl.BarContainer.SaveLayout</c> 과 같은 규칙).
+  Warning: the storage key is <c>TBarItem.Name</c>, not the caption. Captions are translated and their wording
+  changes. Items without a name (separators, spacers) are not listed: they are not something for the user to
+  choose, and they cannot be told apart when reverting (the same rule as <c>Vcl.BarContainer.SaveLayout</c>).
 
-  주의: <b>고르는 즉시 반영한다</b>. 「확인」에 모아 두면 켜고 끌 때마다 결과를 볼 수 없어,
-  <b>한 번에 하나씩</b> 시험해 보는 이 작업과 맞지 않는다. 되돌릴 길은 「기본값으로」다.
+  Warning: a choice is applied immediately. Collecting changes until "OK" would hide the result of each on and off,
+  which does not suit a task of trying things one at a time. The way back is "Reset to default".
 
-  주의: <b>순서는 단추에만</b> 둔다. 밴드의 차례는 툴바에서 <b>끌어다 놓는</b> 것이 이미 되고,
-  그쪽이 눈으로 보면서 하는 일이라 더 낫다. }
+  Warning: ordering applies only to buttons. The order of bands can already be changed by dragging and dropping in
+  the toolbar, which is better because it is done while seeing it. }
 unit Vcl.BarCustomize;
 
 interface
@@ -26,14 +25,14 @@ uses
   Vcl.BarContainer,
   Vcl.Buttons,
   Vcl.Forms,
-  Vcl.HtmlText,       { HtmlTextToPlain — 힌트는 마크업이라 그대로 낼 수 없다 }
+  Vcl.HtmlText,       { HtmlTextToPlain: a hint is markup, so it cannot be shown as it is }
   Vcl.ListBox,
-  Vcl.Themes;          { cdCompact — 밀도 }
+  Vcl.Themes;          { cdCompact: density }
 {$ENDREGION}
 
 type
-  /// <summary>도구 모음 사용자 지정 대화상자.</summary>
-  /// <remarks>주의: <see cref="Execute"/> 로 띄웁니다 — 생성자를 직접 부르지 마십시오.</remarks>
+  /// <summary>Toolbar customize dialog.</summary>
+  /// <remarks>Warning: show it with <see cref="Execute"/>. Do not call the constructor directly.</remarks>
   TBarCustomizeDialog = class(TReadyDialog)
   private
     FContainer: TBarContainer;
@@ -42,7 +41,7 @@ type
     FDownTool: TToolItem;
     FTools: TToolBar;
     FUpTool: TToolItem;
-    /// <summary>목록을 채우는 중인가 — 그때 오는 신호는 사용자의 뜻이 아니다.</summary>
+    /// <summary>Whether the list is being filled: signals arriving then are not the user's intent.</summary>
     FFilling: Boolean;
     function  CurrentBar: TToolBar;
     procedure BandChecked(ASender: TObject; AIndex: Integer);
@@ -56,17 +55,17 @@ type
   protected
     procedure CreateControls; override;
   public
-    /// <summary>대화상자를 만듭니다. <see cref="Execute"/> 가 씁니다.</summary>
-    /// <param name="AContainer">꾸밀 툴바 컨테이너.</param>
+    /// <summary>Creates the dialog. Used by <see cref="Execute"/>.</summary>
+    /// <param name="AContainer">Toolbar container to customize.</param>
     constructor CreateFor(AContainer: TBarContainer); reintroduce;
 
-    /// <summary>사용자 지정 대화상자를 띄웁니다.</summary>
-    /// <param name="AContainer">꾸밀 툴바 컨테이너. <c>nil</c> 이면 아무 일도 하지 않습니다.</param>
-    /// <returns>사용자가 <b>무엇이든 바꿨으면</b> True — 호스트가 <c>SaveLayout</c> 으로
-    ///   저장할 자리입니다.</returns>
+    /// <summary>Shows the customize dialog.</summary>
+    /// <param name="AContainer">Toolbar container to customize. If <c>nil</c>, nothing happens.</param>
+    /// <returns>True if the user changed anything: the point for the host to save with <c>SaveLayout</c>.
+    ///   </returns>
     /// <remarks>
-    ///   주의: <b>바꾼 것은 즉시 반영됩니다</b> — 닫기는 「끝냈다」는 뜻일 뿐 「적용」이 아닙니다.
-    ///   그래서 <b>취소 단추를 두지 않습니다</b>: 되돌릴 길은 「기본값으로」입니다.
+    ///   Warning: changes are applied immediately. Closing only means "done", not "apply".
+    ///   That is why there is no Cancel button: the way back is "Reset to default".
     /// </remarks>
     class function Execute(AContainer: TBarContainer): Boolean;
   end;

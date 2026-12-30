@@ -1,9 +1,10 @@
 ﻿/// <summary>
-///   스마트포인터/RAII 프리미티브 — Delphi RTL 의 결정적 수명 관리 결핍 보완.
-///     TScopeGuard(finally를 값으로) / TOwned&lt;T&gt;(unique 소유, 이동의미) /
-///     IShared&lt;T&gt;(refcount 공유) / TLazy&lt;T&gt;(스레드안전 지연초기화).
-///     ScopeGuard/Owned/Lazy = Custom Managed Record, Shared = 인터페이스(원자 refcount).
-///     계약: Owned/ScopeGuard 는 복사 대신 이동(원본 비움). Lazy 는 무소유(지연-계산 전용).
+///   Smart pointer / RAII primitives, filling in the deterministic lifetime management missing from the Delphi RTL.
+///     TScopeGuard (finally as a value) / TOwned&lt;T&gt; (unique ownership, move semantics) /
+///     IShared&lt;T&gt; (shared by refcount) / TLazy&lt;T&gt; (thread-safe lazy initialization).
+///     ScopeGuard/Owned/Lazy = Custom Managed Record, Shared = interface (atomic refcount).
+///     Contract: Owned/ScopeGuard move instead of copying (the source is emptied). Lazy owns nothing
+///     (deferred computation only).
 /// </summary>
 unit System.SmartPtr;
 
@@ -17,7 +18,7 @@ uses
 
 type
   /// <summary>
-  ///   스코프 종료 시(루틴 단위) 등록한 익명 프로시저를 실행하는 RAII 가드.
+  ///   RAII guard that runs the registered anonymous procedure when the scope ends (per routine).
   /// </summary>
   TScopeGuard = record
   private
@@ -28,19 +29,19 @@ type
     class operator Initialize(out ADest: TScopeGuard);
 
     /// <summary>
-    ///   가드 생성. AProc 는 스코프 종료 시 1회 실행(Dismiss 안 한 경우).
+    ///   Creates the guard. AProc runs once when the scope ends (unless Dismiss was called).
     /// </summary>
     class function Create(const AProc: TProc): TScopeGuard; static;
 
     /// <summary>
-    ///   가드 취소 — 종료 시 실행 안 함.
+    ///   Cancels the guard: nothing runs at the end.
     /// </summary>
     procedure Dismiss;
   end;
 
   /// <summary>
-  ///   단일 소유 스마트포인터(unique_ptr). 스코프 종료 시 자동 해제.
-  ///     복사는 이동의미(B:=A 시 A 비움). 기본 Free, 선택적 deleter.
+  ///   Single-owner smart pointer (unique_ptr). Frees automatically when the scope ends.
+  ///     Copying has move semantics (B:=A empties A). Free by default, optional deleter.
   /// </summary>
   TOwned<T: class> = record
   private
@@ -55,38 +56,39 @@ type
     class operator Implicit(const A: TOwned<T>): T;
 
     /// <summary>
-    ///   객체를 소유하는 Owned 생성(기본 Free).
+    ///   Creates an Owned that owns the object (Free by default).
     /// </summary>
     class function Create(AObj: T): TOwned<T>; overload; static;
     /// <summary>
-    ///   객체를 소유하는 Owned 생성(커스텀 deleter).
+    ///   Creates an Owned that owns the object (custom deleter).
     /// </summary>
     class function Create(AObj: T; const ADeleter: TProc<T>): TOwned<T>; overload; static;
     /// <summary>
-    ///   소유권 포기 — 객체 반환 후 내부 비움(해제 안 함, 등록된 deleter 도 함께 파기). 호출자가 이후 책임.
+    ///   Gives up ownership: returns the object and empties itself (does not free it; a registered deleter is
+    ///   discarded too). The caller is responsible from then on.
     /// </summary>
     function Release: T;
     /// <summary>
-    ///   기존 객체 해제 후 새 객체 인수.
+    ///   Frees the existing object, then takes over the new one.
     /// </summary>
     procedure Reset(AObj: T);
 
-    /// <summary>소유권 이전 없이 현재 소유한 객체 참조 반환(비어 있으면 nil).</summary>
+    /// <summary>Returns a reference to the currently owned object without transferring ownership (nil if empty).</summary>
     property Value: T read FObj;
   end;
 
   /// <summary>
-  ///   공유 소유 스마트포인터(shared_ptr) 인터페이스. 마지막 참조 해제 시 객체 해제.
+  ///   Shared-ownership smart pointer (shared_ptr) interface. The object is freed when the last reference is released.
   /// </summary>
   IShared<T: class> = interface
     /// <summary>
-    ///   보유 객체.
+    ///   The held object.
     /// </summary>
     function Value: T;
   end;
 
   /// <summary>
-  ///   IShared 백킹 구현(원자 refcount 는 TInterfacedObject 제공).
+  ///   Backing implementation of IShared (TInterfacedObject provides the atomic refcount).
   /// </summary>
   TSharedObj<T: class> = class(TInterfacedObject, IShared<T>)
   private
@@ -96,48 +98,50 @@ type
     constructor Create(AObj: T; const ADeleter: TProc<T>);
     destructor Destroy; override;
 
-    /// <summary>공유 소유권 추가 없이 보유 객체 참조 반환.</summary>
+    /// <summary>Returns a reference to the held object without adding shared ownership.</summary>
     function Value: T;
   end;
 
   /// <summary>
-  ///   IShared 팩토리(네임스페이스 전용 레코드 — 인스턴스 없음).
+  ///   IShared factory (a record used only as a namespace; no instances).
   /// </summary>
   TShared<T: class> = record
     /// <summary>
-    ///   공유 소유 생성(기본 Free).
+    ///   Creates shared ownership (Free by default).
     /// </summary>
     class function Make(AObj: T): IShared<T>; overload; static;
     /// <summary>
-    ///   공유 소유 생성(커스텀 deleter).
+    ///   Creates shared ownership (custom deleter).
     /// </summary>
     class function Make(AObj: T; const ADeleter: TProc<T>): IShared<T>; overload; static;
   end;
 
   /// <summary>
-  ///   스레드안전 지연초기화. 최초 Value 접근 시 factory 를 1회만 실행한다.
-  ///     무소유(class T 를 해제하지 않음) — 소유 지연은 TLazy&lt;IShared&lt;T&gt;&gt; 조합.
+  ///   Thread-safe lazy initialization. Runs the factory only once, on the first access to Value.
+  ///     Owns nothing (does not free a class T); for lazy ownership combine as TLazy&lt;IShared&lt;T&gt;&gt;.
   /// </summary>
   /// <remarks>
-  ///   참조/필드로만 보유할 것. 초기화 전 복사 시 각 사본이 factory 를 독립 실행할 수 있다(복사 의미 미정의).
+  ///   Hold it only by reference or as a field. If copied before initialization, each copy may run the factory
+  ///   independently (copy semantics are undefined).
   /// </remarks>
   TLazy<T> = record
   private
-    FState: Integer;            // 0 미초기화 / 1 초기화중 / 2 완료
+    FState: Integer;            // 0 uninitialized / 1 initializing / 2 done
     FValue: T;
     FFactory: TFunc<T>;
     function GetValue: T;
   public
     /// <summary>
-    ///   지연 객체 생성(아직 factory 미실행).
+    ///   Creates the lazy object (the factory has not run yet).
     /// </summary>
     class function Create(const AFactory: TFunc<T>): TLazy<T>; static;
     /// <summary>
-    ///   이미 초기화됐는지.
+    ///   Whether it has already been initialized.
     /// </summary>
     function HasValue: Boolean;
 
-    /// <summary>미초기화 상태에서 factory 실행. 성공한 결과를 저장해 이후 접근에도 반환.</summary>
+    /// <summary>Runs the factory if not initialized. Stores a successful result and returns it on later accesses
+/// too.</summary>
     property Value: T read GetValue;
   end;
 

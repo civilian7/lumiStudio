@@ -1,7 +1,8 @@
 unit Insight.Terms;
 
 (* The words of a program's Korean screens: a glossary (terms.ko.json) says which word stands for an English one and
-  which not to write. lumi terms, the IDE's editor, its language editor and the open API (terms.find, terms.check) all ask here.
+  which not to write. lumi terms, the IDE's editor, its language editor and the open API (terms.find, terms.check) all
+  ask here.
 
   A file's glossary is the terms.ko.json of its folder or of the nearest folder above it that has one:
 
@@ -21,9 +22,10 @@ unit Insight.Terms;
   "ko" is the formal one; "tone" of the project's file chooses another for the kind of program it is (friendly: for
   anybody, brief: a till or a device with no time to read). A phrase without it is said formally.
 
-  avoid: whole words, a particle may follow (판, 판을, 판입니다 - not 출판). A word to avoid is sure when the English
-  text has one of "en", or the entry has no "en"; without the English beside it, it is only likely. A text that has the
-  right word or one of "also" where the word to avoid is found keeps the finding: they may be two different words.
+  avoid: whole words, a particle may follow ('판', '판을', '판입니다' - not '출판'). A word to avoid is sure when the
+  English text has one of "en", or the entry has no "en"; without the English beside it, it is only likely. A text that
+  has the right word or one of "also" where the word to avoid is found keeps the finding: they may be two different
+  words.
 
   A terminology list of others (Microsoft's TBX file, lumi terms import) is a reference beside it, never the judge: it
   shows how a word is written elsewhere, and where it takes the English word over and the text does not. *)

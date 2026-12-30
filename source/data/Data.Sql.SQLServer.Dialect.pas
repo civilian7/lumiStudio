@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   MSSQL SQL 방언 구현.
+///   MSSQL SQL dialect implementation.
 /// </summary>
 unit Data.Sql.SQLServer.Dialect;
 
@@ -13,41 +13,47 @@ uses
 
 type
   /// <summary>
-  ///   MSSQL 방언. [name] 인용, TOP N, IDENTITY 등.
+  ///   MSSQL dialect. [name] quoting, TOP N, IDENTITY etc.
   /// </summary>
   TMssqlDialect = class(TInterfacedObject, ISQLDialect)
   public
-    /// <summary>1부터 1씩 증가하는 IDENTITY(1,1) 열 정의 절.</summary>
+    /// <summary>IDENTITY(1,1) column definition clause, starting at 1 and increasing by 1.</summary>
     function AutoIncrementSQL: string;
-    /// <summary>제한이 양수이고 SQL의 첫 토큰이 SELECT일 때 TOP 삽입. SELECT DISTINCT이면 DISTINCT 뒤에 삽입.</summary>
+    /// <summary>Inserts TOP when the limit is positive and the first token of the SQL is SELECT. For SELECT DISTINCT,
+/// inserted after DISTINCT.</summary>
     function BuildSelectLimit(const ASQL: string; ALimit: Integer): string;
-    /// <summary>OFFSET과 양수 제한에 대한 FETCH NEXT를 추가하며, ORDER BY 문자열이 없으면 ORDER BY (SELECT NULL)을 추가.</summary>
+    /// <summary>Adds OFFSET and FETCH NEXT for a positive limit, and adds ORDER BY (SELECT NULL) if there is no ORDER
+/// BY string.</summary>
     function BuildSelectPage(const ASQL: string; ALimit, AOffset: Integer): string;
-    /// <summary>서버의 현재 날짜와 시간을 구하는 GETDATE() 식.</summary>
+    /// <summary>GETDATE() expression that gets the server's current date and time.</summary>
     function CurrentTimestampSQL: string;
-    /// <summary>실행 계획 조회용 SET SHOWPLAN_XML ON 및 SET STATISTICS XML OFF 명령. SHOWPLAN 명령은 별도 배치에서 단독 실행.</summary>
+    /// <summary>SET SHOWPLAN_XML ON and SET STATISTICS XML OFF commands for querying the execution plan. The SHOWPLAN
+/// command is executed alone in a separate batch.</summary>
     function ExplainPrefix: string;
-    /// <summary>DDL 디자이너에서 선택할 수 있는 MSSQL 열 자료형 목록.</summary>
+    /// <summary>List of MSSQL column data types selectable in the DDL designer.</summary>
     function GetColumnTypes: TArray<string>;
-    /// <summary>방언 식별자 mssql.</summary>
+    /// <summary>Dialect identifier mssql.</summary>
     function GetDialectName: string;
-    /// <summary>시퀀스 순환을 제어하는 CYCLE 체크박스 옵션. 기본값은 해제.</summary>
+    /// <summary>CYCLE checkbox option controlling sequence cycling. Unchecked by default.</summary>
     function GetSequenceOptions: TArray<TDDLOption>;
-    /// <summary>테이블 생성용 추가 옵션이 없어 nil 반환.</summary>
+    /// <summary>Returns nil because there are no additional options for table creation.</summary>
     function GetTableOptions: TArray<TDDLOption>;
-    /// <summary>트리거 실행 시점(AFTER, INSTEAD OF)과 이벤트(INSERT, UPDATE, DELETE) 선택 옵션. 기본값은 AFTER와 INSERT.</summary>
+    /// <summary>Options to choose the trigger timing (AFTER, INSTEAD OF) and event (INSERT, UPDATE, DELETE). The
+/// defaults are AFTER and INSERT.</summary>
     function GetTriggerOptions: TArray<TDDLOption>;
-    /// <summary>뷰 정의에 OR ALTER와 WITH SCHEMABINDING을 붙이는 체크박스 옵션. 기본값은 둘 다 해제.</summary>
+    /// <summary>Checkbox options that add OR ALTER and WITH SCHEMABINDING to a view definition. Both unchecked by
+/// default.</summary>
     function GetViewOptions: TArray<TDDLOption>;
-    /// <summary>현재 세션의 같은 실행 범위에서 마지막으로 생성된 IDENTITY 값을 조회하는 SELECT SCOPE_IDENTITY() 문.</summary>
+    /// <summary>SELECT SCOPE_IDENTITY() statement that queries the last IDENTITY value generated in the same scope of
+/// the current session.</summary>
     function LastInsertIdSQL: string;
-    /// <summary>INSERT용 키 반환 절을 생성하지 않아 빈 문자열 반환.</summary>
+    /// <summary>Does not generate a key-returning clause for INSERT and returns an empty string.</summary>
     function BuildInsertReturning(const ATable, AKeyCol: string): string;
-    /// <summary>파라미터 인덱스와 관계없이 위치 기반 자리표시자 ? 반환.</summary>
+    /// <summary>Returns the positional placeholder ? regardless of the parameter index.</summary>
     function ParamPlaceholder(AIndex: Integer): string;
-    /// <summary>식별자를 대괄호로 감싸고 내부의 닫는 대괄호를 두 번 표기.</summary>
+    /// <summary>Wraps an identifier in square brackets and writes inner closing brackets twice.</summary>
     function QuoteIdentifier(const AName: string): string;
-    /// <summary>문자열을 작은따옴표로 감싸고 내부의 작은따옴표를 두 번 표기.</summary>
+    /// <summary>Wraps a string in single quotes and writes inner single quotes twice.</summary>
     function QuoteLiteral(const AValue: string): string;
   end;
 

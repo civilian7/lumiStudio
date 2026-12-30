@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   Excel 양식 토큰 치환 엔진.
-///   토큰: {ROW.col}, {TODAY}, {NOW}, {PARAM.name}, {DATA}, {SUM.col}, {AVG.col}, {ROWCOUNT}.
-///   양식 .xlsx 를 복사 후 셀 값에 박힌 토큰을 치환. {DATA} 위치에서 결과 데이터 채움.
+///   Excel form token substitution engine.
+///   Tokens: {ROW.col}, {TODAY}, {NOW}, {PARAM.name}, {DATA}, {SUM.col}, {AVG.col}, {ROWCOUNT}.
+///   Copies the form .xlsx and replaces the tokens in cell values. Fills the result data at the {DATA} position.
 /// </summary>
 unit Data.Excel.Template;
 
@@ -20,41 +20,43 @@ resourcestring
   SExcelTemplateFileNotFound = '양식 파일이 없습니다: %s';
 
 type
-  /// <summary>양식 채우기 문맥. 토큰 값 매핑과 DATA 마커 자리에 채울 결과 행을 담는다.</summary>
+  /// <summary>Context for filling a form. Holds the token value mapping and the result rows to fill at the DATA
+/// marker.</summary>
   TExcelTemplateContext = record
     /// <summary>
-    ///   토큰 → 값 매핑. {ROW.col}, {PARAM.name}, {SUM.col} 등.
+    ///   Token -> value mapping. {ROW.col}, {PARAM.name}, {SUM.col}, etc.
     /// </summary>
     Tokens: TDictionary<string, string>;
     /// <summary>
-    ///   결과 데이터 — {DATA} 마커 셀 이후로 행/열 채움.
+    ///   Result data — fills rows/columns from the {DATA} marker cell onward.
     /// </summary>
     DataColumns: TArray<string>;
     DataRows: TArray<TArray<string>>;
   end;
 
-  /// <summary>엑셀 양식 파일의 토큰을 값으로 치환하고, DATA 마커 이후에 결과 행을 채운다.</summary>
+  /// <summary>Replaces the tokens of an Excel form file with values and fills the result rows from the DATA marker
+/// onward.</summary>
   TExcelTemplate = class
   private
     class function ResolveToken(const AToken: string; const ATokens: TDictionary<string, string>): string; static;
     class function ResolveText(const AText: string; const ATokens: TDictionary<string, string>): string; static;
     /// <summary>
-    ///   한 .xlsx 파일의 모든 시트의 모든 셀 순회 → 토큰 치환 → 저장.
+    ///   Visits every cell of every sheet of one .xlsx file -> substitutes tokens -> saves.
     /// </summary>
     class procedure SubstituteTokensInFile(const AFilePath: string; const AContext: TExcelTemplateContext); static;
   public
     /// <summary>
-    ///   양식 .xlsx 의 모든 셀에서 {토큰} 추출. 중복 제거.
+    ///   Extracts the {tokens} from all cells of a form .xlsx. Duplicates removed.
     /// </summary>
     class function ScanTokens(const AFilePath: string): TArray<string>; static;
     /// <summary>
-    ///   한 행 컨텍스트로 양식의 모든 토큰 치환.
-    ///   {DATA} 마커는 별도 처리 — 호출자가 셀 단위 INSERT 위해 위치 검색.
+    ///   Substitutes all tokens of the form with the context of one row.
+    ///   The {DATA} marker is handled separately — the caller searches for its position to INSERT cell by cell.
     /// </summary>
     class function Resolve(const ATemplate: string; const AContext: TExcelTemplateContext): string; static;
 
     /// <summary>
-    ///   한 행에 해당하는 토큰 사전 빌드 (col=value, TODAY=..., 등).
+    ///   Builds the token dictionary for one row (col=value, TODAY=..., etc.).
     /// </summary>
     class function BuildContext(
       const AColumns: TArray<string>;
@@ -62,9 +64,9 @@ type
       const AParams: TDictionary<string, string>): TExcelTemplateContext; static;
 
     /// <summary>
-    ///   여러 행으로 N장 양식 생성.
-    ///   각 행마다 컨텍스트 빌드 → AOutputPattern 으로 파일명 패턴 적용 → 양식 저장.
-    ///   AOutputPattern 예: "C:\out\{ROW.code}_견적서.xlsx"
+    ///   Generates N forms from several rows.
+    ///   For each row, builds a context -> applies the file name pattern AOutputPattern -> saves the form.
+    ///   AOutputPattern example: "C:\out\{ROW.code}_견적서.xlsx"
     /// </summary>
     class function GenerateMailMerge(
       const ATemplatePath: string;
@@ -74,7 +76,7 @@ type
       const AParams: TDictionary<string, string>): TArray<string>; overload; static;
 
     /// <summary>
-    ///   진행률 콜백을 받는 버전. AProgress(curr, total).
+    ///   Version that takes a progress callback. AProgress(curr, total).
     /// </summary>
     class function GenerateMailMerge(
       const ATemplatePath: string;

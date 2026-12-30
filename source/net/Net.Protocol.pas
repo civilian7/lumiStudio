@@ -20,13 +20,14 @@ type
   TNoticeKind = (nkConnected, nkReceived, nkProtocol, nkWritable, nkPeerFinished, nkConnectFailed,
     nkDisconnected);
 
-  /// <summary>통지 줄로 가는 사건 하나. 프로토콜은 nkProtocol 을 만들고, 값이 더 필요하면 상속해 담는다.</summary>
+  /// <summary>One event going to the notification queue. A protocol makes nkProtocol, and if more values are needed it
+/// inherits to hold them.</summary>
   TNetNotice = class(TLaneItem)
   public
     Kind: TNoticeKind;
-    /// <summary>프로토콜이 정하는 번호.</summary>
+    /// <summary>Number the protocol defines.</summary>
     Code: Integer;
-    /// <summary>역압에 셈하는 크기. 데이터 바이트와 사건 하나의 몫.</summary>
+    /// <summary>Size counted toward backpressure: the data bytes and the share of one event.</summary>
     Cost: Integer;
     Data: TBytes;
     constructor Create(AKind: TNoticeKind; const AData: TBytes = nil; ACode: Integer = 0);
@@ -42,8 +43,8 @@ type
 
   TOutputEnd = (oeNone, oeClose, oeFail);
 
-  /// <summary>프로토콜이 적어 내는 목록. 부르는 쪽이 만들고 비운다. 적은 차례와 상관없이 이 순서로 한다:
-  /// 기한, 보낼 바이트, 사건, 위로 올릴 바이트, 위로 올릴 끝, 끼우기·바꾸기, 닫기.</summary>
+  /// <summary>A list the protocol writes into. The caller creates and empties it. Whatever the order written, it is done in
+  /// this order: deadline, bytes to send, events, bytes to pass up, end to pass up, insert/replace, close.</summary>
   TNetOutput = record
   strict private
     procedure Append(var ABytes: TBytes; var ACount: Integer; var AShared: Boolean; AData: PByte; ASize: Integer);
@@ -71,62 +72,66 @@ type
     FlushAsked: Boolean;
     FlushOnPool: Boolean;
     procedure Reset;
-    /// <summary>통지 줄로 보낼 사건. 준비되기(IsReady) 전에는 낼 수 없다.</summary>
+    /// <summary>Event to send to the notification queue. Cannot be raised before being ready (IsReady).</summary>
     procedure Emit(ANotice: TNetNotice);
-    /// <summary>상대에게. 배열은 붙잡을 뿐 복사하지 않는다.</summary>
+    /// <summary>To the peer. The array is only held, not copied.</summary>
     procedure Send(const AData: TBytes); overload;
     procedure Send(AData: PByte; ACount: Integer); overload;
-    /// <summary>위의 프로토콜에게. 맨 위면 nkReceived 통지가 된다.</summary>
+    /// <summary>To the protocol above. If this is the top, it becomes an nkReceived notification.</summary>
     procedure PassUp(const AData: TBytes); overload;
     procedure PassUp(AData: PByte; ACount: Integer); overload;
-    /// <summary>받는 쪽이 끝났다고 위에 알린다. 맨 위가 부르면, 그때까지의 통지가 처리된 뒤 닫기가 시작된다.
-    /// 답이 남은 프로토콜은 PeerFinished 에서 부르지 않고 두었다가 나중에 부른다.</summary>
+    /// <summary>Tells the layer above that the receiving side has ended. If the top one calls it, closing starts after the
+    /// notifications up to then are handled. A protocol with answers left does not call it in PeerFinished but keeps it
+    /// and calls later.</summary>
     procedure PassEnd;
-    /// <summary>맡은 것을 다 내보낸 뒤 닫는다. AEndMs 는 FIN 이 나간 뒤 상대의 끝을 기다리는 시간으로, 연결의 CloseMs 안에서
-    /// 줄일 뿐이다. 0 이면 CloseMs 그대로다.</summary>
+    /// <summary>Closes after sending everything taken. AEndMs is the time to wait for the peer's end after the FIN goes out;
+    /// it can only shorten within the connection's CloseMs. 0 keeps CloseMs.</summary>
     procedure Close(AEndMs: Integer = 0);
-    /// <summary>답을 하고 닫지만 상대는 아직 보내고 있다. 상대가 다 보내기 전에는 답을 읽지 않을 수 있으므로, FIN 을 보낸 뒤에
-    ///   오는 것을 양에 상관없이 읽어 버린다: AQuietMs 동안 조용하거나(0 이면 보지 않음) 모두 ATotalMs 가 지나면 끊는다.</summary>
+    /// <summary>Answers and closes while the peer is still sending. The peer may not read the answer before it has sent
+    ///   everything, so after sending the FIN, whatever arrives is read and discarded regardless of amount: disconnects
+    ///   after AQuietMs of quiet (0 means not watched) or when ATotalMs passes in all.</summary>
     procedure CloseDiscarding(AQuietMs, ATotalMs: Integer);
     procedure Fail(AKind: TNetFailure; const AText: string);
-    /// <summary>0 이면 기한을 없앤다.</summary>
+    /// <summary>0 removes the deadline.</summary>
     procedure SetDeadline(AMs: Integer);
-    /// <summary>지금까지 낸 바이트가 모두 시스템에 넘어가면 Flushed 를 한 번 부르게 한다. 보낼 것이 없으면 곧바로다. 닫기가
-    /// 시작되면 붙잡은 것(Held)이 있는 프로토콜만 불리고, 나머지에게는 Closing 이 그 일을 대신한다. AOnPool 이면 Send 를 부른
-    /// 스레드에서는 부르지 않고 묶음의 스레드에 넘긴다. 순서는 그대로다(압축처럼 오래 걸리는 몫).</summary>
+    /// <summary>Has Flushed called once when all bytes output so far have been handed to the system; immediately if there is
+    /// nothing to send. Once closing has started only protocols that hold something (Held) are called, and for the rest
+    /// Closing does that job. With AOnPool it is not called on the thread that called Send but handed to a pool thread.
+    /// The order is unchanged (for long work such as compression).</summary>
     procedure AskFlushed(AOnPool: Boolean = False);
-    /// <summary>이 프로토콜의 자리를 넘긴다. ARest 는 받았지만 아직 풀지 않은 바이트.</summary>
+    /// <summary>Hands over this protocol's position. ARest is bytes received but not yet processed.</summary>
     procedure Become(ASuccessor: TNetProtocol; ARest: PByte; ACount: Integer);
-    /// <summary>지금부터 이 프로토콜 바로 아래에 끼운다. 이 출력에 적은 바이트는 아직 거치지 않고, ARest 는
-    /// 새 프로토콜이 처음 받는다.</summary>
+    /// <summary>Inserts directly below this protocol from now on. Bytes written to this output do not yet go through it,
+    /// and ARest is the first thing the new protocol receives.</summary>
     procedure InsertBelow(ALower: TNetProtocol; ARest: PByte; ACount: Integer);
-    /// <summary>적힌 채 쓰이지 않은 것을 해제한다.</summary>
+    /// <summary>Frees what was written but not used.</summary>
     procedure Discard;
   end;
 
-  /// <summary>바이트 묶음 하나가 다 나갔을 때 밀린 양에서 뺄 것: 사용자가 준 것과 프로토콜이 스스로 낸 것.</summary>
+  /// <summary>What to subtract from the backlog when one byte bundle has fully gone out: what the user gave and what the
+/// protocol produced itself.</summary>
   TSendCredit = record
     Plain: Integer;
     Own: Integer;
   end;
 
-  /// <summary>암호화하는 층이 맺은 것. 글뿐이라 읽는 쪽은 그 층의 유닛을 몰라도 된다.</summary>
+  /// <summary>What the encrypting layer established. It is only text, so the reader need not know that layer's unit.</summary>
   TNetSecurity = record
-    /// <summary>예: "TLS 1.3".</summary>
+    /// <summary>E.g. "TLS 1.3".</summary>
     Version: string;
     Cipher: string;
-    /// <summary>ALPN 으로 고른 프로토콜. 없으면 빈 글.</summary>
+    /// <summary>Protocol chosen by ALPN. Empty text if none.</summary>
     Alpn: string;
-    /// <summary>클라이언트가 접속한 이름(SNI, 소문자). 없으면 빈 글.</summary>
+    /// <summary>Name the client connected to (SNI, lower case). Empty text if none.</summary>
     ServerName: string;
-    /// <summary>앞선 연결을 이어받았는가(티켓).</summary>
+    /// <summary>Whether an earlier connection was resumed (ticket).</summary>
     Resumed: Boolean;
-    /// <summary>상대의 인증서. 내지 않았으면 모두 비어 있다.</summary>
+    /// <summary>The peer's certificate. All empty if it gave none.</summary>
     PeerSubject: string;
     PeerIssuer: string;
-    /// <summary>주체 대체 이름의 글.</summary>
+    /// <summary>Text of the subject alternative names.</summary>
     PeerNames: string;
-    /// <summary>SHA-256 지문(소문자 16진수).</summary>
+    /// <summary>SHA-256 fingerprint (lower-case hex).</summary>
     PeerFingerprint: string;
     PeerNotBefore: TDateTime;
     PeerNotAfter: TDateTime;
@@ -165,29 +170,32 @@ type
     { something given to Sending has not left; cheaper than Held }
     function OwesCredit: Boolean; inline;
   public
-    /// <summary>이 프로토콜 아래에 깐다. 연결에 걸기 전에만. 자신을 돌려준다.</summary>
+    /// <summary>Lays below this protocol. Only before it is attached to a connection. Returns itself.</summary>
     function Over(ALower: TNetProtocol): TNetProtocol;
-    /// <summary>아래가 모두 준비된 뒤 한 번.</summary>
+    /// <summary>Once after everything below is ready.</summary>
     procedure Started(var AOutput: TNetOutput); virtual;
-    /// <summary>거짓인 동안 위의 프로토콜은 시작하지 않고, 연결됐다는 통지도 가지 않는다(핸드셰이크).</summary>
+    /// <summary>While False the protocol above does not start and no connected notification goes out (handshake).</summary>
     function IsReady: Boolean; virtual;
     procedure Received(AData: PByte; ACount: Integer; var AOutput: TNetOutput); virtual; abstract;
-    /// <summary>위에서 보내는 바이트. ACode 는 보낸 쪽이 정한 번호. 기본은 그대로 내려보낸다.</summary>
+    /// <summary>Bytes sent from above. ACode is a number the sender chooses. By default they are passed down as is.</summary>
     procedure Sending(const AData: TBytes; ACode: Integer; var AOutput: TNetOutput); virtual;
-    /// <summary>Sending 으로 받았지만 아직 내보내지 않은 바이트 수.</summary>
+    /// <summary>Number of bytes received by Sending but not yet sent out.</summary>
     function Held: Integer; virtual;
-    /// <summary>아래에서 받는 쪽이 끝났다. 기본은 PassEnd.</summary>
+    /// <summary>The receiving side from below has ended. The default is PassEnd.</summary>
     procedure PeerFinished(var AOutput: TNetOutput); virtual;
-    /// <summary>맡은 것이 다 나갔고 이제 FIN 이 나간다. 마지막으로 보낼 것을 적는다.</summary>
+    /// <summary>Everything taken has gone out and the FIN goes out now. Write the last things to send.</summary>
     procedure Closing(var AOutput: TNetOutput); virtual;
-    /// <summary>AskFlushed 로 청한 때가 되었다: 이 프로토콜이 낸 바이트가 모두 시스템에 넘어갔고 아래에 붙잡힌 것도 없다. 다음 몫을
-    /// 적고, 더 남았으면 다시 청한다. 붙잡은 것(Held)이 있으면 닫는 중에도 온다.</summary>
+    /// <summary>The time asked for with AskFlushed has come: all bytes this protocol output have been handed to the system
+    /// and nothing is held below. Write the next portion, and if more remains ask again. If something is held (Held), it
+    /// comes while closing too.</summary>
     procedure Flushed(var AOutput: TNetOutput); virtual;
-    /// <summary>SetDeadline 으로 정한 때가 되었다. 준비되지 못한 채 연결의 준비 시한(ConnectMs)이 지났을 때도 불린다. 그때
-    /// Fail 로 까닭을 적지 않으면 전송 층이 제 글로 끝낸다.</summary>
+    /// <summary>The time set by SetDeadline has come. Also called when the connection's ready time limit (ConnectMs) passes
+    /// without becoming ready. If the reason is not written with Fail then, the transport layer ends it with its own
+    /// text.</summary>
     procedure Expired(var AOutput: TNetOutput); virtual;
     procedure Closed(const AError: TNetError); virtual;
-    /// <summary>암호화하는 층이면 참이고 무엇을 맺었는지 적는다. 준비된 뒤에, 연결의 줄 안에서만 부른다.</summary>
+    /// <summary>True for an encrypting layer, which writes what it established. Call only after ready, inside the
+/// connection's queue.</summary>
     function DescribeSecurity(out ASecurity: TNetSecurity): Boolean; virtual;
   end;
 

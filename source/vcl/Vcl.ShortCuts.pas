@@ -24,7 +24,7 @@ procedure ShortCutToKey(ShortCut: TShortCut; var Key: Word; var Shift: TShiftSta
 function ShortCutToText(ShortCut: TShortCut): string;
 function TextToShortCut(Text: string): TShortCut;
 { Text without the marks of its hotkeys, as Delphi on a Korean Windows: "&File" is File, "A && B" is A & B, and a mark in
-  brackets goes with them ("파일(&F)..." is 파일...). What a menu or a button shows is not this: the letter stays there. }
+  brackets goes with them ("파일(&F)..." is "파일..."). What a menu or a button shows is not this: the letter stays there. }
 function StripHotkey(const Text: string): string;
 function GetHotkey(const Text: string): string;
 

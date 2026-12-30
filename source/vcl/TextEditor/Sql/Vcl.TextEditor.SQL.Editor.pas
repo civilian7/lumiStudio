@@ -28,61 +28,70 @@ resourcestring
   STextEditorSQLEditorUnavailable = '(이 서버 버전에서 사용 불가) ';
 
 type
-  /// <summary>SQL 에디터 동작 모드.
-  ///  seFull = 모든 기능(codelens · 자동완성 · 현재문장 · 호버 · F5)
-  ///  seLite = 구문강조 + 기본 편집만(셀 에디터/뷰어 등 가벼운 용도)</summary>
+  /// <summary>SQL editor operating mode.
+  ///  seFull = all features (codelens, auto completion, current statement, hover, F5)
+  ///  seLite = syntax highlighting and basic editing only (light uses such as a cell editor or viewer)</summary>
   TSQLEditorMode = (seFull, seLite);
 
-  /// <summary>SQL 실행 콜백. ASQL = 실행 대상 텍스트, AStartLine/AEndLine = 0-base 줄 범위.</summary>
+  /// <summary>SQL execution callback. ASQL = text to execute, AStartLine/AEndLine = 0-based line range.</summary>
   TSQLExecuteEvent = reference to procedure(ASender: TObject; const ASQL: string; AStartLine, AEndLine: Integer);
 
-  /// <summary>문장이 실행 가능한(완전한) SQL 인지 판정. True 면 [▶ 실행] codelens 를 표시한다.
-  ///   호스트가 SQL 파서 검증으로 구현. 미할당이면 모든 문장에 표시(종전 동작).</summary>
+  /// <summary>Judges whether a statement is executable (complete) SQL. If True, the "[▶ 실행]" (Run) codelens is shown.
+  ///   The host implements it with SQL parser validation. If unassigned, it is shown on every statement (previous
+  ///   behavior).</summary>
   TSQLCanExecuteEvent = reference to function(const ASQL: string): Boolean;
 
-  /// <summary>codelens 단추를 붙일 자리 하나 — 문장, 또는 <c>-- @지시어 인자</c> 줄.</summary>
+  /// <summary>One place to attach a codelens button: a statement or a <c>-- @directive argument</c> line.</summary>
   TSQLCodeLensSite = record
-    /// <summary>단추가 붙을 줄(0부터).</summary>
+    /// <summary>Line the button attaches to (from 0).</summary>
     Line: Integer;
-    /// <summary>빈 문자열이면 문장. 아니면 <c>-- @이름</c> 의 이름(소문자 — <c>block</c>·<c>ai</c> …).</summary>
+    /// <summary>Empty string for a statement. Otherwise the name of <c>-- @name</c> (lowercase: <c>block</c>, <c>ai</c>
+///   …).</summary>
     Directive: string;
-    /// <summary>지시어 뒤 글(앞뒤 공백 제거).</summary>
+    /// <summary>Text after the directive (leading and trailing blanks removed).</summary>
     Argument: string;
-    /// <summary>문장이면 그 글. <c>block</c> 이면 블록 몸통(지시어 줄 다음부터 끝 줄까지).</summary>
+    /// <summary>For a statement, its text. For <c>block</c>, the block body (from the line after the directive to the
+///   last line).</summary>
     Text: string;
-    /// <summary>문장·블록 몸통의 첫 줄과 끝 줄(0부터). 다른 지시어는 지시어 줄 자신.</summary>
+    /// <summary>First and last line (from 0) of the statement or block body. Other directives: the directive line
+///   itself.</summary>
     StartLine: Integer;
     EndLine: Integer;
   end;
 
-  /// <summary>codelens 단추 하나를 더한다 — 글자와 눌렀을 때 할 일.</summary>
+  /// <summary>Adds one codelens button: the caption and what to do when pressed.</summary>
   TSQLCodeLensAddProc = reference to procedure(const ACaption: string; const AAction: TProc);
 
-  /// <summary>호스트가 자리마다 codelens 단추를 덧붙인다(편집기 자신은 문장의 [▶ 실행] 만 붙인다).</summary>
+  /// <summary>The host adds codelens buttons per place (the editor itself only adds "[▶ 실행]" (Run) for
+///   statements).</summary>
   TSQLCodeLensEvent = reference to procedure(ASender: TObject; const ASite: TSQLCodeLensSite;
     const AAdd: TSQLCodeLensAddProc);
 
-  /// <summary>자동완성 함수 후보가 지금 접속한 서버에서 쓸 수 있는지 호스트에 묻는다.</summary>
+  /// <summary>Asks the host whether an auto completion function candidate can be used on the server now
+///   connected.</summary>
   TSQLFunctionAvailableFunc = reference to function(const AName: string): Boolean;
 
-  /// <summary>SQL 특화 에디터 — 분할기·codelens·현재문장·F5·문장폴딩·스키마인지 자동완성.</summary>
+  /// <summary>SQL specialized editor: statement splitter, codelens, current statement, F5, statement folding,
+///   schema-aware auto completion.</summary>
   /// <remarks>
-  ///  베이스 TTextEditor 의 hook 오버라이드 + 자체 확장:
-  ///    DoLanguageRescan      → 분할 + codelens + 폴딩 + 현재 문장 하이라이트
-  ///    GetCompletionKeywords → SQL 키워드 사전(고스트 미리보기용)
-  ///    ExecuteCurrentUnit    → F5: 캐럿이 속한 문장 → OnExecute(self, sql, start, end)
-  ///    DoCaretMoved          → inherited(고스트) + 현재 문장 하이라이트
-  ///    OnCompletionProposalExecute → 스키마 인지 후보 채우기(. 뒤=컬럼, FROM/JOIN 뒤=테이블, 그 외=키워드)
+  ///  Base TTextEditor hook overrides + own extensions:
+  ///    DoLanguageRescan      → split + codelens + folding + current statement highlight
+  ///    GetCompletionKeywords → SQL keyword dictionary (for ghost preview)
+  ///    ExecuteCurrentUnit    → F5: the statement holding the caret → OnExecute(self, sql, start, end)
+  ///    DoCaretMoved          → inherited(ghost) + current statement highlight
+  ///    OnCompletionProposalExecute → fill schema-aware candidates (after . = columns, after FROM/JOIN = tables,
+  ///      otherwise = keywords)
   /// </remarks>
-  /// <summary>자동완성 후보 하나의 사용 기록 — 빈도와 최근성을 한 값으로 묶는다.</summary>
+  /// <summary>Usage record of one auto completion candidate: combines frequency and recency into one value.</summary>
   TSQLCompletionUsage = record
-    /// <summary><c>Seq</c> 시점의 점수. 고를 때마다 1 을 더하고, 다른 후보를 고를수록 반감기에 따라 줄어든다.</summary>
+    /// <summary>Score at time <c>Seq</c>. Adds 1 each time it is picked, and decays by half-life as other candidates are
+///   picked.</summary>
     Score: Double;
-    /// <summary>마지막으로 고른 차례.</summary>
+    /// <summary>Turn it was last picked.</summary>
     Seq: Integer;
   end;
 
-  /// <summary>선택 하나 — 문서의 줄(0부터)·칸(1부터). 시작이 끝보다 앞이다.</summary>
+  /// <summary>One selection: document line (from 0) and column (from 1). The start is before the end.</summary>
   TSQLSelectionStep = record
     StartPos: TTextEditorTextPosition;
     EndPos: TTextEditorTextPosition;
@@ -91,7 +100,8 @@ type
   [ComponentPlatforms(pfidWindows)]
   TSQLEditor = class(TCodeEditor)
   strict private
-    // 고른 후보의 사용 기록(대문자 이름 → 점수). 편집기 사이에 함께 쓴다 — 탭을 옮겨도 같은 이름을 다시 고르기 쉽게.
+    // Usage records of picked candidates (uppercase name → score). Shared between editors: makes it easy to pick the
+// same name again after switching tabs.
     class var FUsage: TDictionary<string, TSQLCompletionUsage>;
     class var FUsageSeq: Integer;
     class constructor Create;
@@ -99,24 +109,26 @@ type
     class procedure RecordUsage(const AKey: string); static;
     class function UsageScore(const AKey: string): Double; static;
   strict private
-    // 마지막으로 목록을 띄운 자리의 절 — 고른 후보를 그 절의 사용 기록에도 남긴다.
+    // Clause where the list was last shown: a picked candidate is also recorded in that clause's usage records.
     FCompletionClause: string;
-    FCurrentStatementColor: TColor;  // 현재 문장 블록 배경(SysNone=에디터 배경에서 자동 파생)
+    FCurrentStatementColor: TColor;  // Current statement block background (SysNone = derived automatically from the editor background)
     FDefaultSchema: string;
-    // 함수 매개변수 힌트 — 같은 호출·같은 인자면 다시 띄우지 않는다(깜빡임 방지).
+    // Function parameter hint: not shown again for the same call and argument (prevents flicker).
     FSignatureHint: THintWindow;
     FSignatureKey: string;
-    // 선택 확장의 발자취 — 축소가 되짚는다. 마지막으로 넓힌 결과와 지금 선택이 다르면 처음부터.
+    // Trace of selection expansion: shrinking walks it back. If the last expanded result differs from the current
+// selection, start over.
     FExpandSteps: TArray<TSQLSelectionStep>;
     FExpandLast: TSQLSelectionStep;
     FStatements: TSQLStatements;
-    FStatementsDirty: Boolean;       // 편집 후 재분석 전 — 낡은 문장 범위로 칠하지 않기 위한 플래그
-    FStatementsSource: string;       // FStatements 를 나눈 원문 — 지금 글과 다르면 낡은 것이다
-    // INSERT 값 힌트 — 줄(0부터) → 그 줄 값들이 들어갈 열 이름. 재분석(디바운스) 때 다시 짓는다.
+    FStatementsDirty: Boolean;       // Flag for after an edit and before reanalysis, so as not to paint with stale statement ranges
+    FStatementsSource: string;       // Source FStatements was split from: stale if it differs from the current text
+    // INSERT value hints: line (from 0) → column names the values of that line go into. Rebuilt on reanalysis
+    // (debounce).
     FInsertHints: TDictionary<Integer, string>;
     FSchemaCache: TSQLSchemaCache;
-    FCacheProvider: ISQLMetadataProvider;  // 내장 캐시 어댑터(기본)
-    FMetadataProvider: ISQLMetadataProvider; // 현재 활성 — 호스트가 교체 가능
+    FCacheProvider: ISQLMetadataProvider;  // Built-in cache adapter (default)
+    FMetadataProvider: ISQLMetadataProvider; // Currently active: the host can replace it
     FMode: TSQLEditorMode;
     FOnCanExecute: TSQLCanExecuteEvent;
     FOnCodeLens: TSQLCodeLensEvent;
@@ -138,7 +150,7 @@ type
     procedure AddDirectiveCodeLenses;
     procedure UpdateCurrentStatement;
     procedure HandleCompletionProposal(const ASender: TObject; var AParams: TCompletionProposalParams);
-    // 컨텍스트 헬퍼
+    // Context helpers
     function AnalyzeCaret: TSQLCaretContext;
     function CaretRegion(out AText: string; out ACaret: Integer): Boolean; overload;
     function CaretRegion(out AText: string; out ACaret, AStartLine: Integer): Boolean; overload;
@@ -171,94 +183,123 @@ type
     procedure DoExit; override;
     function GetHoverInfo(const AWord: string): string; override;
     function SchemaHoverInfo(const AWord: string): string;
-    /// <summary>호스트(앱)가 스니펫 탭스톱 세션 중인지 여부. True 면 완성 제안에서 키워드/함수/
-    ///   스니펫을 제외하고 테이블/컬럼만 제안한다(placeholder 안에선 식별자만 의미 있음). 기본 False.</summary>
+    /// <summary>Whether the host (app) is in a snippet tab stop session. If True, completion proposals exclude
+    ///   keywords, functions and snippets and offer only tables and columns (inside a placeholder only identifiers
+    ///   mean anything). Default False.</summary>
     function IsSnippetSessionActive: Boolean; virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>고른 후보를 「최근 쓴 것」으로 기억한 뒤 이벤트를 쏜다 — 다음 목록에서 그 이름이 같은 무리의 앞에 온다.</summary>
+    /// <summary>Remembers the picked candidate as "recently used" and then fires the event: in the next list that name
+///   comes to the front of its group.</summary>
     procedure DoCompletionProposalInserted(const AKeyword: string); override;
-    /// <summary>자동완성 사용 기록을 파일에서 읽는다 — 앱 시작 때 한 번. 기록은 모든 SQL 편집기가 함께 쓴다.</summary>
-    /// <param name="AFileName">기록 파일. 없거나 읽지 못하면 빈 기록으로 시작한다(순위만 기본값으로 돌아간다).</param>
+    /// <summary>Reads auto completion usage records from a file: once at app start. All SQL editors share the
+///   records.</summary>
+    /// <param name="AFileName">Record file. If missing or unreadable, starts with empty records (only the ranking
+    ///   returns to default).</param>
     class procedure LoadCompletionUsage(const AFileName: string); static;
-    /// <summary>자동완성 사용 기록을 파일에 쓴다 — 앱 종료 때. 점수가 낮은 것부터 버려 상한 개수만 남긴다.</summary>
-    /// <param name="AFileName">기록 파일. 폴더가 없으면 만든다.</param>
+    /// <summary>Writes auto completion usage records to a file: at app exit. Drops low scores first and keeps only the
+///   limit count.</summary>
+    /// <param name="AFileName">Record file. The folder is created if missing.</param>
     class procedure SaveCompletionUsage(const AFileName: string); static;
-    /// <summary>분할된 SQL 문장. 편집 직후 디바운스 재분석 전에 읽어도 현재 글로 다시 나눠 돌려준다.</summary>
+    /// <summary>Split SQL statements. Even when read right after an edit, before the debounce reanalysis, it splits the
+///   current text again and returns it.</summary>
     property Statements: TSQLStatements read GetStatements;
-    /// <summary>스키마 캐시(내장 in-memory 저장소). 간단한 경우 직접 AddTable 로 채움.
-    ///  실제 DB 연결은 MetadataProvider 로 대체.</summary>
+    /// <summary>Schema cache (built-in in-memory store). For simple cases fill it directly with AddTable.
+    ///  Actual DB connection is replaced by MetadataProvider.</summary>
     property Schema: TSQLSchemaCache read FSchemaCache;
-    /// <summary>메타데이터 공급자 — nil 대입 시 내장 캐시(Schema)로 폴백.
-    ///  호스트가 ISQLMetadataProvider 구현체를 주입해 실제 DB 의 lazy/refresh 정책 적용 가능.</summary>
+    /// <summary>Metadata provider: assigning nil falls back to the built-in cache (Schema).
+    ///  The host can inject an ISQLMetadataProvider implementation to apply a real DB lazy/refresh policy.</summary>
     property MetadataProvider: ISQLMetadataProvider read FMetadataProvider write SetMetadataProvider;
-    /// <summary>SQL 방언 — 향후 방언별 키워드/함수 사전 선택에 사용. Schema.Dialect 와 동기.</summary>
+    /// <summary>SQL dialect: will be used to select per-dialect keyword and function dictionaries. Synced with
+///   Schema.Dialect.</summary>
     property Dialect: TSQLDialect read GetDialect write SetDialect;
-    /// <summary>현재 캐럿이 속한 문장 블록의 배경색. SysNone(기본)이면 에디터 배경 휘도에 따라
-    ///  은은한 대비색을 자동 파생한다(다크 → 살짝 밝게 / 라이트 → 살짝 어둡게). 호스트가 앱 테마
-    ///  토큰으로 직접 지정 가능. 텍스트(구문 강조) 위에 칠하지 않고 가장 뒤 배경으로만 깔린다.</summary>
+    /// <summary>Background color of the statement block holding the caret. With SysNone (default), a subtle contrast
+    ///  color is derived from the editor background luminance (dark → slightly lighter / light → slightly darker).
+    ///  The host can set it directly from app theme tokens. It is laid only as the backmost background, not painted
+    ///  over text (syntax highlighting).</summary>
     property CurrentStatementColor: TColor read FCurrentStatementColor write SetCurrentStatementColor default TColors.SysNone;
-    /// <summary>접속의 기본 스키마 이름(<c>public</c>·<c>dbo</c>·데이터베이스 이름). 스키마가 이것이거나 빈 테이블은
-    ///  이름만으로 권하고, 다른 스키마의 테이블은 <c>스키마.테이블</c> 로 권한다. 비우면 모든 테이블을 기본으로 본다.</summary>
+    /// <summary>Default schema name of the connection (<c>public</c>, <c>dbo</c>, database name). Tables whose schema is
+///   this or empty
+    ///  are suggested by name alone, tables of other schemas as <c>schema.table</c>. If empty, all tables are seen as
+    ///  default.</summary>
     property DefaultSchema: string read FDefaultSchema write FDefaultSchema;
-    /// <summary>에디터 모드 — seFull(기본, 모든 기능) / seLite(구문강조+편집만).</summary>
+    /// <summary>Editor mode: seFull (default, all features) / seLite (syntax highlighting and editing only).</summary>
     property EditorMode: TSQLEditorMode read FMode write SetEditorMode default seFull;
-    /// <summary>캐럿 낱말이 별칭·CTE 이름이면 그 문장 안의 같은 이름 자리를 모두 돌려준다(이름 바꾸기).</summary>
-    /// <param name="AName">찾은 이름.</param>
-    /// <param name="ARanges">바꿀 범위들(줄·칸 1부터, 끝 칸은 포함하지 않는다). 앞에서 뒤 차례.</param>
-    /// <returns>별칭·CTE 이면 True. 테이블·열처럼 DB 객체 이름이면 False — 그것은 이 편집으로 바꾸지 않는다.</returns>
+    /// <summary>If the caret word is an alias or CTE name, returns every position of the same name within that statement
+///   (rename).</summary>
+    /// <param name="AName">The name found.</param>
+    /// <param name="ARanges">Ranges to replace (line and column from 1, the end column not included). Front to
+    ///   back.</param>
+    /// <returns>True for an alias or CTE. False for DB object names such as tables and columns: this edit does not
+    ///   replace them.</returns>
     function RenameRangesAtCaret(out AName: string; out ARanges: TArray<TEditorRange>): Boolean;
-    /// <summary>범위들을 새 이름으로 바꾼다 — 실행 취소 한 번으로 되돌린다.</summary>
+    /// <summary>Replaces the ranges with a new name: undone with one undo.</summary>
     procedure ApplyRename(const ARanges: TArray<TEditorRange>; const ANewName: string);
-    /// <summary>선택을 문법 단위로 한 단계 넓힌다 — 낱말 → 한정 이름 → 목록 항목·조건 → 절 → 괄호 → 문장 → 전체.</summary>
-    /// <remarks>넓히기 전 선택을 기억해 두어 <see cref="ShrinkSelection"/> 이 되짚는다.</remarks>
+    /// <summary>Expands the selection one grammatical step: word → qualified name → list item or condition → clause →
+///   parentheses → statement → all.</summary>
+    /// <remarks>Remembers the selection before expanding, which <see cref="ShrinkSelection"/> walks back.</remarks>
     procedure ExpandSelection;
-    /// <summary><see cref="ExpandSelection"/> 으로 넓히기 전 선택으로 한 단계 되돌린다. 넓힌 뒤 선택을 바꿨으면 아무 일도 하지 않는다.</summary>
+    /// <summary>Goes back one step to the selection before <see cref="ExpandSelection"/> expanded it. If the selection was
+///   changed after expanding, nothing happens.</summary>
     procedure ShrinkSelection;
-    /// <summary>캐럿이 하위 질의 <c>(SELECT …)</c> 안이면 CTE 로 뺄 수 있다 — 권할 이름을 돌려준다.</summary>
-    /// <param name="ADefaultName">파생 테이블의 별칭, 없으면 <c>cte1</c>.</param>
+    /// <summary>If the caret is inside a subquery <c>(SELECT …)</c>, it can be pulled out into a CTE: returns a suggested
+///   name.</summary>
+    /// <param name="ADefaultName">The derived table alias, or <c>cte1</c> if none.</param>
     function CanExtractSubqueryToCte(out ADefaultName: string): Boolean;
-    /// <summary>캐럿을 감싼 하위 질의를 같은 문장의 CTE 로 빼낸다 — 실행 취소 한 번으로 되돌린다.</summary>
-    /// <param name="AName">새 CTE 이름.</param>
-    /// <returns>뺐으면 True.</returns>
+    /// <summary>Pulls the subquery surrounding the caret out into a CTE of the same statement: undone with one
+///   undo.</summary>
+    /// <param name="AName">New CTE name.</param>
+    /// <returns>True if pulled out.</returns>
     function ExtractSubqueryToCte(const AName: string): Boolean;
-    /// <summary>캐럿 낱말의 사용처를 찾는다.</summary>
-    /// <param name="AName">찾은 이름.</param>
-    /// <param name="ARanges">사용처 범위들(줄·칸 1부터, 끝 칸은 포함하지 않는다). 앞에서 뒤 차례.</param>
-    /// <param name="AIsLocal">True 면 별칭·CTE 라 캐럿이 든 문장 안에서만 찾았다. False 면 문서 전체에서
-    ///   같은 이름 낱말(대소문자 무시, 문자열·주석 제외)을 찾았다.</param>
-    /// <param name="AQuoted">찾은 이름이 따옴표 이름이면 True — 다른 문서에서 <see cref="UsageRangesOf"/> 로 이어 찾을 때 넘긴다.</param>
-    /// <returns>캐럿이 이름 낱말 위면 True. 따옴표 없는 키워드(SELECT·WHERE …)면 False.</returns>
+    /// <summary>Finds the usages of the caret word.</summary>
+    /// <param name="AName">The name found.</param>
+    /// <param name="ARanges">Usage ranges (line and column from 1, the end column not included). Front to
+    ///   back.</param>
+    /// <param name="AIsLocal">True means an alias or CTE, searched only within the statement holding the caret.
+    ///   False means the whole document was searched for words of the same name (case ignored, strings and comments
+    ///   excluded).</param>
+    /// <param name="AQuoted">True if the name found is quoted: pass it when continuing the search in another document
+    ///   with <see cref="UsageRangesOf"/>.</param>
+    /// <returns>True if the caret is on a name word. False for an unquoted keyword (SELECT, WHERE …).</returns>
     function UsageRangesAtCaret(out AName: string; out ARanges: TArray<TEditorRange>;
       out AIsLocal, AQuoted: Boolean): Boolean;
-    /// <summary>문서 전체에서 주어진 이름이 나오는 자리 — 다른 탭의 사용처를 찾을 때 쓴다.</summary>
-    /// <param name="AName">이름(따옴표를 벗긴 것).</param>
-    /// <param name="AQuoted">따옴표 이름인가. 이 편집기의 방언이 따옴표 없는 이름을 접는 규칙대로 같은지 가른다.</param>
-    /// <returns>범위들(줄·칸 1부터, 끝 칸은 포함하지 않는다). 문자열·주석 안은 빼고, 앞에서 뒤 차례.</returns>
+    /// <summary>Positions where the given name appears in the whole document: used when finding usages in other
+///   tabs.</summary>
+    /// <param name="AName">Name (quotes stripped).</param>
+    /// <param name="AQuoted">Whether it is a quoted name. Sameness is judged by the rule this editor dialect uses to
+    ///   fold unquoted names.</param>
+    /// <returns>Ranges (line and column from 1, the end column not included). Excluding inside strings and comments,
+    ///   front to back.</returns>
     function UsageRangesOf(const AName: string; const AQuoted: Boolean): TArray<TEditorRange>;
-    /// <summary>현재 캐럿이 속한 문장의 텍스트와 줄 범위. 없으면 '' / 출력 -1.</summary>
+    /// <summary>Text and line range of the statement holding the caret. '' / -1 output if none.</summary>
     function GetCurrentStatement(out AStartLine, AEndLine: Integer): string;
-    /// <summary>전체 텍스트의 SQL 문장 개수(주석/공백/DELIMITER 제외).</summary>
+    /// <summary>Number of SQL statements in the whole text (excluding comments, blanks, DELIMITER).</summary>
     function GetStatementCount: Integer;
-    /// <summary>인덱스 위치의 문장 텍스트. 범위 밖이면 빈 문자열.</summary>
+    /// <summary>Statement text at the index. Empty string if out of range.</summary>
     function GetStatementAt(const AIndex: Integer): string;
-    /// <summary>현재 문장 실행 — OnExecute 발생. 캐럿이 문장에 없으면 무동작.</summary>
+    /// <summary>Executes the current statement: raises OnExecute. No action if the caret is not on a statement.</summary>
     procedure Execute;
-    /// <summary>전체 텍스트 실행 — OnExecuteAll 발생(범위 = 0..마지막 줄).</summary>
+    /// <summary>Executes the whole text: raises OnExecuteAll (range = 0..last line).</summary>
     procedure ExecuteAll;
-    /// <summary>문장이 실행 가능한 완전한 SQL 인지 판정(SQL 파서). True 면 [▶ 실행] codelens 표시.
-    ///   미할당이면 모든 문장에 표시. "s" 같은 미완성 입력에 버튼이 뜨는 것을 막는다.</summary>
+    /// <summary>Judges whether a statement is executable complete SQL (SQL parser). If True, the "[▶ 실행]" (Run) codelens
+///   is shown.
+    ///   If unassigned, shown on every statement. Keeps the button from appearing for incomplete input like "s".
+    ///   </summary>
     property OnCanExecute: TSQLCanExecuteEvent read FOnCanExecute write FOnCanExecute;
-    /// <summary>문장과 <c>-- @지시어</c> 줄마다 불린다 — 호스트가 실행 계획·차트·블록 실행 같은 단추를 덧붙인다.</summary>
+    /// <summary>Called for each statement and <c>-- @directive</c> line: the host adds buttons such as execution plan,
+///   chart and block execution.</summary>
     property OnCodeLens: TSQLCodeLensEvent read FOnCodeLens write FOnCodeLens;
-    /// <summary>codelens [▶ 실행]·F5 가 호출. 호스트가 DB 실행으로 연결.</summary>
+    /// <summary>Called by the codelens "[▶ 실행]" (Run) and F5. The host connects it to DB execution.</summary>
     property OnExecute: TSQLExecuteEvent read FOnExecute write FOnExecute;
-    /// <summary>"전체 실행" 시 호출. ExecuteAll 메서드 또는 호스트 단축키에서 트리거.</summary>
+    /// <summary>Called on "Run all". Triggered from the ExecuteAll method or a host shortcut.</summary>
     property OnExecuteAll: TSQLExecuteEvent read FOnExecuteAll write FOnExecuteAll;
-    /// <summary>자동완성 함수 후보마다 불린다 — False 면 그 함수를 목록 끝(키워드·스니펫 뒤)으로 보내고
-    ///   설명 앞에 「(이 서버 버전에서 사용 불가)」를 붙인다. 미할당이면 모든 함수를 쓸 수 있는 것으로 본다.</summary>
-    /// <remarks>숨기지 않고 뒤로 보낸다 — 숨기면 이름을 아는 사람이 「왜 없지」를 알 수 없다. 핫패스다(후보마다 불린다).</remarks>
+    /// <summary>Called for each auto completion function candidate: if False, that function is moved to the end of the
+///   list (after keywords and snippets)
+    ///   and its description is prefixed with "(이 서버 버전에서 사용 불가)". If unassigned, all functions are
+    ///   considered usable.</summary>
+    /// <remarks>Moved back rather than hidden: if hidden, someone who knows the name cannot tell why it is missing.
+    ///   This is a hot path (called per candidate).</remarks>
     property OnFunctionAvailable: TSQLFunctionAvailableFunc read FOnFunctionAvailable write FOnFunctionAvailable;
   end;
 

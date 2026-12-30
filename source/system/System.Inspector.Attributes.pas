@@ -1,22 +1,21 @@
 ﻿/// <summary>
-///   인스펙터 표시 메타데이터 어트리뷰트. 프로퍼티 <b>선언 옆</b>에 붙여 카테고리·순서·
-///   캡션·표시 여부·읽기전용·설명을 정한다.
+///   Inspector display metadata attributes. Put them next to the property declaration to set category, order,
+///   caption, visibility, read-only and description.
 /// </summary>
 /// <remarks>
-///   주의: <b>왜 어트리뷰트인가.</b> 지금까지 카테고리는 <c>RegisterPropertyInCategory('신원',
-///   'GivenName')</c> 처럼 <b>선언과 떨어진 곳에서 문자열로</b> 등록했다 — 프로퍼티 이름을
-///   바꾸면 그 등록이 조용히 어긋나고, 컴파일러도 테스트도 잡지 못한다. 어트리뷰트는 선언과
-///   함께 움직인다. 문자열 등록은 <b>어트리뷰트를 붙일 수 없는 남의 클래스</b>용으로 남는다.
+///   Warning: why attributes. Categories were registered as strings away from the declaration, like
+///   <c>RegisterPropertyInCategory('신원', 'GivenName')</c>. Rename the property and that registration silently goes
+///   wrong, and neither compiler nor test catches it. An attribute moves with the declaration. String registration
+///   remains for other people's classes that cannot take attributes.
 ///
-///   주의: <b>편집기 지정은 여기 없다.</b> 이미 타입으로 등록하는 길이 있다 —
+///   Warning: editor assignment is not here. There is already a way to register by type:
 ///   <c>RegisterInspectorEditor(TypeInfo(TMyRec), TMyRecEditor)</c>
-///   (<c>Vcl.Inspector.Editors</c>). 같은 일을 두 갈래로 만들지 않는다.
+///   (<c>Vcl.Inspector.Editors</c>). Do not make two ways for the same job.
 ///
-///   주의: 이 유닛은 <b>VCL 에 의존하지 않으며 <c>FBCore</c> 에 있다</b> — 이름은 인스펙터 것이지만
-///   위치는 core 다. 어트리뷰트는 <b>메타데이터이지 UI 가 아니다</b>. 인스펙터 패키지에 두면
-///   자기 모델에 주석을 붙이려는 데이터 패키지가 <c>FBInspector</c> 를 통째로(그리고 그것이
-///   끌어오는 <c>FBGraphics</c>·<c>FBControls.Grid</c>·<c>FBDBControls</c> 까지) 참조해야 한다.
-///   <c>FBGenogram</c> 이 실제로 그 경우다.
+///   Warning: this unit does not depend on VCL and is in <c>FBCore</c>: the name is the inspector's but the
+///   location is core. Attributes are metadata, not UI. If put in the inspector package, a data package wanting
+///   to annotate its model would have to reference all of <c>FBInspector</c> (and the <c>FBGraphics</c>,
+///   <c>FBControls.Grid</c> and <c>FBDBControls</c> it pulls in). <c>FBGenogram</c> is actually that case.
 /// </remarks>
 unit System.Inspector.Attributes;
 
@@ -28,141 +27,144 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>이 프로퍼티가 속할 카테고리 이름.</summary>
+  /// <summary>Name of the category this property belongs to.</summary>
   InspectorCategoryAttribute = class(TCustomAttribute)
   private
     FName: string;
   public
-    /// <param name="AName">카테고리 이름. 그대로 표시된다.</param>
+    /// <param name="AName">Category name. Shown as is.</param>
     constructor Create(const AName: string);
 
-    /// <summary>카테고리 이름.</summary>
+    /// <summary>Category name.</summary>
     property Name: string read FName;
   end;
 
-  /// <summary>카테고리 안에서의 정렬 순서. 붙이지 않으면 이름 오름차순을 따른다.</summary>
+  /// <summary>Sort order within the category. Without it, ascending name order is followed.</summary>
   InspectorOrderAttribute = class(TCustomAttribute)
   private
     FOrder: Integer;
   public
-    /// <param name="AOrder">작을수록 위. 음수도 된다.</param>
+    /// <param name="AOrder">Smaller is higher. Negative is allowed.</param>
     constructor Create(AOrder: Integer);
 
-    /// <summary>정렬 순서 값.</summary>
+    /// <summary>Sort order value.</summary>
     property Order: Integer read FOrder;
   end;
 
-  /// <summary>표시 캡션. 붙이지 않으면 프로퍼티 이름을 그대로 쓴다.</summary>
+  /// <summary>Display caption. Without it the property name is used as is.</summary>
   InspectorCaptionAttribute = class(TCustomAttribute)
   private
     FText: string;
   public
-    /// <param name="AText">표시할 캡션.</param>
+    /// <param name="AText">Caption to show.</param>
     constructor Create(const AText: string);
 
-    /// <summary>표시할 캡션.</summary>
+    /// <summary>Caption to show.</summary>
     property Text: string read FText;
   end;
 
   /// <summary>
-  ///   캡션을 번역 사전에서 찾을 키. <see cref="InspectorCaptionAttribute"/> 보다 우선한다.
+  ///   Key to look up the caption in the translation dictionary. Takes precedence over
+  ///   <see cref="InspectorCaptionAttribute"/>.
   /// </summary>
   /// <remarks>
-  ///   주의: 번역이 없으면 <c>InspectorCaption</c> → 프로퍼티 이름 순으로 물러난다. 키를 그대로
-  ///   화면에 내보내지 않는다 — 사용자에게 <c>gn.person.givenname</c> 이 보이면 그것 자체가
-  ///   결함이다.
+  ///   Warning: without a translation it falls back to <c>InspectorCaption</c> → property name. The key is never shown
+  ///   on screen: the user seeing <c>gn.person.givenname</c> is itself a defect.
   /// </remarks>
   InspectorLangKeyAttribute = class(TCustomAttribute)
   private
     FKey: string;
   public
-    /// <param name="AKey">번역 키.</param>
+    /// <param name="AKey">Translation key.</param>
     constructor Create(const AKey: string);
 
-    /// <summary>번역 키.</summary>
+    /// <summary>Translation key.</summary>
     property Key: string read FKey;
   end;
 
-  /// <summary>인스펙터에 내지 않는다. 노출은 필요하지만 보이면 안 되는 것(예: 내부 Id).</summary>
+  /// <summary>Not shown in the inspector. For what must be exposed but not seen (e.g. an internal Id).</summary>
   InspectorHiddenAttribute = class(TCustomAttribute);
 
-  /// <summary>쓰기 가능한 프로퍼티라도 인스펙터에서는 읽기 전용으로 둔다(파생값 등).</summary>
+  /// <summary>Read-only in the inspector even if the property is writable (derived values etc.).</summary>
   InspectorReadOnlyAttribute = class(TCustomAttribute);
 
-  /// <summary>행을 고를 때 보여 줄 설명.</summary>
+  /// <summary>Description shown when the row is selected.</summary>
   InspectorHintAttribute = class(TCustomAttribute)
   private
     FText: string;
   public
-    /// <param name="AText">설명 문구.</param>
+    /// <param name="AText">Description text.</param>
     constructor Create(const AText: string);
 
-    /// <summary>설명 문구.</summary>
+    /// <summary>Description text.</summary>
     property Text: string read FText;
   end;
 
-/// <summary>프로퍼티에 붙은 카테고리를 읽는다.</summary>
-/// <param name="AProp">대상 프로퍼티. <c>nil</c> 이면 False.</param>
-/// <param name="ACategory">찾았을 때 카테고리 이름. 못 찾으면 빈 문자열.</param>
-/// <returns>어트리뷰트가 있으면 True.</returns>
+/// <summary>Reads the category attached to a property.</summary>
+/// <param name="AProp">Target property. False if <c>nil</c>.</param>
+/// <param name="ACategory">Category name when found. Empty string if not.</param>
+/// <returns>True if the attribute is present.</returns>
 function InspectorCategoryOf(AProp: TRttiProperty; out ACategory: string): Boolean;
-/// <summary>프로퍼티에 붙은 정렬 순서를 읽는다.</summary>
-/// <param name="AProp">대상 프로퍼티. <c>nil</c> 이면 False.</param>
-/// <param name="AOrder">찾았을 때 순서 값. 못 찾으면 0.</param>
-/// <returns>어트리뷰트가 있으면 True.</returns>
+/// <summary>Reads the sort order attached to a property.</summary>
+/// <param name="AProp">Target property. False if <c>nil</c>.</param>
+/// <param name="AOrder">Order value when found. 0 if not.</param>
+/// <returns>True if the attribute is present.</returns>
 function InspectorOrderOf(AProp: TRttiProperty; out AOrder: Integer): Boolean;
-/// <summary>프로퍼티에 붙은 캡션을 읽는다.</summary>
-/// <param name="AProp">대상 프로퍼티. <c>nil</c> 이면 False.</param>
-/// <param name="ACaption">찾았을 때 캡션. 못 찾으면 빈 문자열.</param>
-/// <returns>어트리뷰트가 있으면 True.</returns>
+/// <summary>Reads the caption attached to a property.</summary>
+/// <param name="AProp">Target property. False if <c>nil</c>.</param>
+/// <param name="ACaption">Caption when found. Empty string if not.</param>
+/// <returns>True if the attribute is present.</returns>
 function InspectorCaptionOf(AProp: TRttiProperty; out ACaption: string): Boolean;
-/// <summary>프로퍼티에 붙은 번역 키를 읽는다.</summary>
-/// <param name="AProp">대상 프로퍼티. <c>nil</c> 이면 False.</param>
-/// <param name="AKey">찾았을 때 번역 키. 못 찾으면 빈 문자열.</param>
-/// <returns>어트리뷰트가 있으면 True.</returns>
+/// <summary>Reads the translation key attached to a property.</summary>
+/// <param name="AProp">Target property. False if <c>nil</c>.</param>
+/// <param name="AKey">Translation key when found. Empty string if not.</param>
+/// <returns>True if the attribute is present.</returns>
 function InspectorLangKeyOf(AProp: TRttiProperty; out AKey: string): Boolean;
-/// <summary>프로퍼티에 붙은 설명을 읽는다.</summary>
-/// <param name="AProp">대상 프로퍼티. <c>nil</c> 이면 False.</param>
-/// <param name="AHint">찾았을 때 설명. 못 찾으면 빈 문자열.</param>
-/// <returns>어트리뷰트가 있으면 True.</returns>
+/// <summary>Reads the description attached to a property.</summary>
+/// <param name="AProp">Target property. False if <c>nil</c>.</param>
+/// <param name="AHint">Description when found. Empty string if not.</param>
+/// <returns>True if the attribute is present.</returns>
 function InspectorHintOf(AProp: TRttiProperty; out AHint: string): Boolean;
-/// <summary>인스펙터에서 감출 프로퍼티인가.</summary>
-/// <param name="AProp">대상 프로퍼티. <c>nil</c> 이면 False.</param>
-/// <returns><c>InspectorHidden</c> 이 붙어 있으면 True.</returns>
+/// <summary>Whether the property is to be hidden in the inspector.</summary>
+/// <param name="AProp">Target property. False if <c>nil</c>.</param>
+/// <returns>True if <c>InspectorHidden</c> is attached.</returns>
 function InspectorIsHidden(AProp: TRttiProperty): Boolean;
-/// <summary>인스펙터에서 읽기 전용으로 둘 프로퍼티인가.</summary>
-/// <param name="AProp">대상 프로퍼티. <c>nil</c> 이면 False.</param>
-/// <returns><c>InspectorReadOnly</c> 가 붙어 있으면 True.</returns>
+/// <summary>Whether the property is to be read-only in the inspector.</summary>
+/// <param name="AProp">Target property. False if <c>nil</c>.</param>
+/// <returns>True if <c>InspectorReadOnly</c> is attached.</returns>
 function InspectorIsReadOnly(AProp: TRttiProperty): Boolean;
 
 /// <summary>
-///   등록으로 카테고리를 준다 — 어트리뷰트를 붙일 수 없는 클래스용(델파이의
-///   <c>RegisterPropertyInCategory(Category, ComponentClass, PropertyName)</c>). 디자인 패키지의 Register 에서
-///   <c>RegisterComponents</c> 와 함께 부른다.
+///   Gives a category by registration, for classes that cannot take attributes (Delphi's
+///   <c>RegisterPropertyInCategory(Category, ComponentClass, PropertyName)</c>). Call it in the Register of a design
+///   package together with <c>RegisterComponents</c>.
 /// </summary>
-/// <param name="ACategory">카테고리 이름.</param>
-/// <param name="AClass">이 클래스와 그 자손의 속성에 건다.</param>
-/// <param name="APropertyName">속성 이름(대소문자 무관).</param>
-/// <remarks>주의: 같은 속성에 어트리뷰트가 있으면 어트리뷰트가 이긴다 — 선언에 붙은 것이 먼저다.</remarks>
+/// <param name="ACategory">Category name.</param>
+/// <param name="AClass">Applies to the properties of this class and its descendants.</param>
+/// <param name="APropertyName">Property name (case-insensitive).</param>
+/// <remarks>Warning: if the same property has an attribute, the attribute wins: what is on the declaration comes
+///   first.</remarks>
 procedure RegisterPropertyInCategory(const ACategory: string; AClass: TClass; const APropertyName: string);
-/// <summary>등록으로 캡션을 준다(어트리뷰트 <c>InspectorCaption</c> 과 같은 뜻, 붙일 수 없는 클래스용).</summary>
-/// <param name="AClass">이 클래스와 그 자손의 속성에 건다.</param>
-/// <param name="APropertyName">속성 이름(대소문자 무관).</param>
-/// <param name="ACaption">인스펙터에 보일 이름.</param>
+/// <summary>Gives a caption by registration (same meaning as <c>InspectorCaption</c>, for classes that can't take it).</summary>
+/// <param name="AClass">Applies to the properties of this class and its descendants.</param>
+/// <param name="APropertyName">Property name (case-insensitive).</param>
+/// <param name="ACaption">Name shown in the inspector.</param>
 procedure RegisterPropertyCaption(AClass: TClass; const APropertyName, ACaption: string);
 /// <summary>
-///   등록으로 속성·이벤트를 인스펙터에서 감춘다 — 조상이 <c>published</c> 한 것을 이 클래스에서만 빼고 싶을 때
-///   (예: 툴바 단추에는 마우스·키보드 이벤트가 필요 없다). 어트리뷰트 <c>InspectorHidden</c> 과 같은 뜻이지만
-///   선언을 고치지 않고 자손 클래스에 건다. 폼 파일의 읽기·쓰기에는 영향이 없다.
+///   Hides properties and events in the inspector by registration: when you want to remove what an ancestor
+///   <c>published</c> only in this class (e.g. a toolbar button needs no mouse or keyboard events). Same meaning as
+///   the <c>InspectorHidden</c> attribute but applied to a descendant class without changing the declaration. No
+///   effect on reading and writing form files.
 /// </summary>
-/// <param name="AClass">이 클래스와 그 자손에 건다.</param>
-/// <param name="APropertyName">속성·이벤트 이름(대소문자 무관).</param>
+/// <param name="AClass">Applies to this class and its descendants.</param>
+/// <param name="APropertyName">Property or event name (case-insensitive).</param>
 procedure RegisterPropertyHidden(AClass: TClass; const APropertyName: string);
-/// <summary>AClass(또는 조상)에 <see cref="RegisterPropertyHidden"/> 로 감추기로 등록된 속성인가.</summary>
+/// <summary>Whether the property is registered as hidden by <see cref="RegisterPropertyHidden"/> in AClass (or an
+///   ancestor).</summary>
 function RegisteredPropertyHidden(AClass: TClass; const APropertyName: string): Boolean;
-/// <summary>AClass(또는 조상)에 등록된 AProp 의 카테고리. 가까운 클래스의 등록이 이긴다.</summary>
+/// <summary>Category of AProp registered in AClass (or an ancestor). The registration of the nearer class wins.</summary>
 function RegisteredPropertyCategory(AClass: TClass; const APropertyName: string; out ACategory: string): Boolean;
-/// <summary>AClass(또는 조상)에 등록된 AProp 의 캡션. 가까운 클래스의 등록이 이긴다.</summary>
+/// <summary>Caption of AProp registered in AClass (or an ancestor). The registration of the nearer class wins.</summary>
 function RegisteredPropertyCaption(AClass: TClass; const APropertyName: string; out ACaption: string): Boolean;
 
 implementation

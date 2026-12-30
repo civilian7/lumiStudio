@@ -24,9 +24,9 @@ type
     property OnChange: TNotifyEvent read FOnChange write SetOnChange;
   published
     property Active: Boolean read FActive write SetActive default False;
-    // SC: 줄 바꿈
-    /// <summary>줄 바꿈 표시(이어지는 행 끝의 화살표) 글리프 설정. 호환을 위해 남겨 두었으나 D2D 그리기는
-    ///   표시를 그리지 않습니다 — 값을 바꿔도 화면은 달라지지 않습니다.</summary>
+    // SC: word wrap
+    /// <summary>Glyph settings of the word wrap mark (arrow at the end of a continued row). Kept for compatibility,
+    /// but D2D drawing does not draw the mark: changing the values does not change the screen.</summary>
     property Indicator: TTextEditorGlyph read FIndicator write SetIndicator;
     property Width: TTextEditorWordWrapWidth read FWidth write SetWidth default wwwPage;
   end;

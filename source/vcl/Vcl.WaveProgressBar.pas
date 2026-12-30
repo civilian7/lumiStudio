@@ -1,10 +1,10 @@
 ﻿/// <summary>
-///   D2D 물결 진행바 — 채워진 부분의 경계가 사인파로 출렁이는 진행 표시 컨트롤.
+///   D2D wave progress bar — a progress indicator whose filled boundary sloshes as a sine wave.
 /// </summary>
 /// <remarks>
-///   막대·캡슐·분절·링은 <c>TProgressBar</c>(<c>Vcl.RangeControls</c>)에 있다. 파형 전용
-///   프로퍼티가 10여 개라 그쪽 <c>Kind</c> 에 얹으면 다른 모양에서 전부 죽은 프로퍼티가
-///   되므로 별도 컨트롤로 둔다.
+///   Bar, capsule, segmented and ring are in <c>TProgressBar</c> (<c>Vcl.RangeControls</c>). There are about ten
+///   wave-only properties, and putting them on that <c>Kind</c> would make them all dead properties in the other
+///   shapes, so it is a separate control.
 /// </remarks>
 unit Vcl.WaveProgressBar;
 
@@ -14,11 +14,11 @@ interface
 uses
   System.Classes,
   System.Types,
-  System.UITypes,   { TFontStyle — Font.Style 를 읽는 인라인이 이것 없이는 확장되지 않는다 }
+  System.UITypes,   { TFontStyle — the inline reading Font.Style is not expanded without this }
   Winapi.Messages,
   Vcl.WinControls,
   Vcl.Graphics,
-  Vcl.Canvas,        { TColorArgb — 파형 채움은 알파를 직접 주므로 TColor 로는 부족하다 }
+  Vcl.Canvas,        { TColorArgb — the wave fill gives alpha directly, so TColor is not enough }
   Vcl.Controls,
   Vcl.Direct2D,
   Vcl.UIAProvider,
@@ -26,25 +26,25 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>물결이 차오르는 방향.</summary>
+  /// <summary>Direction in which the wave fills.</summary>
   TWaveDirection = (
-    /// <summary>아래에서 위로(기본). 물이 차오르는 모양.</summary>
+    /// <summary>Bottom to top (default). The shape of water filling up.</summary>
     wdBottomToTop,
-    /// <summary>위에서 아래로. 빠져나가는 모양.</summary>
+    /// <summary>Top to bottom. The shape of draining.</summary>
     wdTopToBottom,
-    /// <summary>왼쪽에서 오른쪽으로. 파형은 세로로 흐른다.</summary>
+    /// <summary>Left to right. The wave flows vertically.</summary>
     wdLeftToRight,
-    /// <summary>오른쪽에서 왼쪽으로. 파형은 세로로 흐른다.</summary>
+    /// <summary>Right to left. The wave flows vertically.</summary>
     wdRightToLeft
   );
 
   /// <summary>
-  ///   D2D 물결 진행바. 진행분을 사인파 경계로 채우고, 위상이 다른 파형 두 겹을 겹쳐
-  ///   출렁이게 합니다.
+  ///   D2D wave progress bar. Fills the progress with a sine boundary and overlaps two waves of different phase to
+  ///   make it slosh.
   /// </summary>
   /// <remarks>
-  ///   주의: <see cref="Animated"/> 가 켜져 있는 동안만 16ms 타이머가 돕니다. 정지 화면이
-  ///   필요하면 <see cref="Stop"/> 을 부르세요 — 파형은 그대로 남고 타이머만 멈춥니다.
+  ///   Warning: the 16ms timer runs only while <see cref="Animated"/> is on. If a still screen is needed, call
+  ///   <see cref="Stop"/> — the wave stays as is and only the timer stops.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TWaveProgressBar = class(TCustomControl, IAccessibleControl)
@@ -59,7 +59,7 @@ type
     FFrequency: Single;
     FMax: Integer;
     FMin: Integer;
-    { 0..1 을 한 주기로 도는 앞 파형의 현재 위상. 뒤 파형은 여기서 파생한다. }
+    { Current phase of the front wave, cycling 0..1 as one period. The back wave derives from it. }
     FPhase: Single;
     FPosition: Integer;
     FSampleStep: Integer;
@@ -73,15 +73,16 @@ type
     FWavePhase2: Single;
 
     const TIMER_ID = 1;
-    const FRAME_INTERVAL = 16;   // 약 60fps
+    const FRAME_INTERVAL = 16;   // about 60 fps
 
-    /// <summary>파형 경계를 훑어 채움 다각형 하나를 그린다.</summary>
+    /// <summary>Sweeps the wave boundary and draws one fill polygon.</summary>
     procedure DrawWave(const ARect: TRect; AFraction, APhase: Single; const AColor: TColorArgb);
     function  Fraction: Single;
     function  PercentText: string;
-    /// <summary>파형이 흐르는 축의 좌표 <paramref name="AT"/> 에서 경계가 밀리는 양(px).</summary>
+    /// <summary>Amount (px) the boundary is pushed at coordinate <paramref name="AT"/> on the axis the wave flows
+/// along.</summary>
     function  WaveOffset(AT, ALength, AAmplitude, APhase: Single): Single;
-    /// <summary>파형·배경·테두리·글자 색을 프로퍼티 → 스타일 → 테마 순으로 정한다.</summary>
+    /// <summary>Decides the wave, background, border and text colors in the order property → style → theme.</summary>
     procedure ResolveColors(out ABack, ABorder, AWave, AWave2, AText: TColor);
     procedure SetAmplitude(AValue: Integer);
     procedure SetAnimated(AValue: Boolean);
@@ -111,12 +112,13 @@ type
     procedure CMShowingChanged(var AMsg: TMessage); message CM_SHOWINGCHANGED;
     procedure CreateWnd; override;
     procedure DestroyWnd; override;
-    /// <summary>.dfm 로드가 끝난 뒤 Min/Max/Position 을 한 번에 맞춘다.</summary>
+    /// <summary>Sets Min/Max/Position all at once after .dfm loading ends.</summary>
     /// <remarks>
-    ///   주의: <b>로드 중에는 서로 자르지 않는다.</b> 세터가 곧바로 클램프하면 스트리밍
-    ///   순서에 값이 좌우된다 — 생성자 기본이 0..100 인데 <c>Max=300</c> 이 <c>Min=200</c>
-    ///   보다 먼저(또는 나중에) 오느냐에 따라 한쪽이 조용히 100 이나 0 으로 눌린다.
-    ///   컴파일러도 디자이너도 잡지 못하고, 폼을 열어 보면 <b>값이 저장한 것과 다르다</b>.
+    ///   Warning: they do not clamp each other during loading. If a setter clamps at once, the value depends on the
+    ///   streaming order — the constructor default is 0..100, so depending on whether <c>Max=300</c> comes before (or
+    ///   after) <c>Min=200</c>, one side is silently pressed to 100 or 0.
+    ///   Neither the compiler nor the designer catches it, and on opening the form the value differs from what was
+    ///   saved.
     /// </remarks>
     procedure Loaded; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
@@ -124,22 +126,22 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>파형 애니메이션을 시작합니다(<c>Animated := True</c> 와 같습니다).</summary>
+    /// <summary>Starts the wave animation (same as <c>Animated := True</c>).</summary>
     procedure Start;
     /// <summary>
-    ///   파형 애니메이션을 멈춥니다. 파형은 멈춘 자리에 그대로 남고 타이머만 정지합니다.
+    ///   Stops the wave animation. The wave stays where it stopped and only the timer stops.
     /// </summary>
     procedure Stop;
     /// <summary>
-    ///   진행 값을 <see cref="Min"/> 으로 되돌리고 파형 위상을 0 으로 초기화합니다.
+    ///   Returns the progress value to <see cref="Min"/> and resets the wave phase to 0.
     /// </summary>
     /// <remarks>
-    ///   주의: 애니메이션 상태(<see cref="Animated"/>)는 건드리지 않습니다 — 돌던 것은 계속
-    ///   돌고 멈춰 있던 것은 멈춰 있습니다. 되감기와 시작/정지는 다른 일이다.
+    ///   Warning: it does not touch the animation state (<see cref="Animated"/>) — what was running keeps running
+    ///   and what was stopped stays stopped. Rewinding and start/stop are different things.
     /// </remarks>
     procedure Reset;
 
-    // IAccessibleControl — 진행바는 UIA RangeValue 패턴만 지원(읽기 전용).
+    // IAccessibleControl: the progress bar supports only the UIA RangeValue pattern (read-only).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -162,91 +164,92 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
   published
-    { ---- 값 ---- }
+    { ---- Value ---- }
 
-    { 주의: 선언 순서 = .dfm 스트리밍 순서다. 범위를 <b>넓히는</b> 쪽이 먼저 오도록
-      Max 를 앞에 둔다 — 로드 중 클램프는 껐지만(Loaded 참조) 순서까지 맞춰 두면
-      로드가 아닌 경로(코드에서 연달아 대입)에서도 덜 놀란다. }
-    /// <summary>진행 완료로 볼 값.</summary>
+    { Warning: declaration order = .dfm streaming order. Max is put first so that the side that widens the range comes
+      first — the clamp during loading is off (see Loaded), but matching the order too means fewer surprises on
+      paths that are not loading (consecutive assignment in code). }
+    /// <summary>Value regarded as progress complete.</summary>
     property Max: Integer read FMax write SetMax default 100;
-    /// <summary>진행 시작으로 볼 값.</summary>
+    /// <summary>The value regarded as the start.</summary>
     property Min: Integer read FMin write SetMin default 0;
     /// <summary>
-    ///   현재 진행 값. <see cref="Min"/>~<see cref="Max"/> 범위로 보정해 담습니다.
+    ///   Current progress value. Stored corrected to the <see cref="Min"/> to <see cref="Max"/> range.
     /// </summary>
     property Position: Integer read FPosition write SetPosition default 0;
 
-    { ---- 방향·파형 ---- }
+    { ---- direction and wave ---- }
 
-    /// <summary>물결이 차오르는 방향.</summary>
+    /// <summary>Direction in which the wave fills.</summary>
     property Direction: TWaveDirection read FDirection write SetDirection default wdBottomToTop;
     /// <summary>
-    ///   파고(96DPI 기준 px). 경계가 이 값만큼 위아래로 출렁입니다.
+    ///   Wave height (px at 96 DPI). The boundary sloshes up and down by this much.
     /// </summary>
     /// <remarks>
-    ///   주의: 진행 0%·100% 에서 파형이 컨트롤 밖으로 삐져나오지 않도록, 경계가 도는 구간을
-    ///   이 값만큼 위아래로 넓혀 잡는다. 그래서 진폭을 키워도 0% 는 완전히 비고 100% 는
-    ///   완전히 찬다.
+    ///   Warning: so that the wave does not stick out of the control at 0% and 100% progress, the range the boundary
+    ///   travels is widened by this value above and below. So even with a larger amplitude 0% is completely empty
+    ///   and 100% completely full.
     /// </remarks>
     property Amplitude: Integer read FAmplitude write SetAmplitude default 6;
     /// <summary>
-    ///   컨트롤 한 변에 들어가는 파장 수. 1.0 이면 한 주기, 2.0 이면 두 주기입니다.
+    ///   Number of wavelengths fitting on one side of the control. 1.0 is one period, 2.0 two periods.
     /// </summary>
     property Frequency: Single read FFrequency write SetFrequency stored IsFrequencyStored;
-    /// <summary>파형이 한 주기 흐르는 데 걸리는 시간(ms). 작을수록 빠릅니다.</summary>
+    /// <summary>Time (ms) for the wave to flow one period. Smaller is faster.</summary>
     property Speed: Integer read FSpeed write SetSpeed default 2000;
     /// <summary>
-    ///   파형 경계를 훑는 간격(96DPI 기준 px). 작을수록 매끄럽고 그리는 비용이 큽니다.
+    ///   Interval (px at 96 DPI) of sweeping the wave boundary. Smaller is smoother and costs more to draw.
     /// </summary>
     property SampleStep: Integer read FSampleStep write SetSampleStep default 2;
     /// <summary>
-    ///   뒤 파형이 앞 파형보다 앞선 위상(0..1). 두 파형이 겹쳐 보이는 정도를 정합니다.
+    ///   Phase (0..1) by which the back wave is ahead of the front wave. Decides how much the two waves appear to
+    ///   overlap.
     /// </summary>
     /// <remarks>
-    ///   주의: 뒤 파형은 앞 파형과 <b>반대 방향</b>으로 흐른다 — 같은 방향으로 두면 두 파형의
-    ///   상대 위치가 영원히 그대로라 겹침이 변하지 않아, 파형 하나를 두껍게 그린 것과
-    ///   구별되지 않는다.
+    ///   Warning: the back wave flows in the opposite direction to the front wave — in the same direction their
+    ///   relative position would stay forever, so the overlap would not change and it could not be told from one
+    ///   wave drawn thick.
     /// </remarks>
     property WavePhase2: Single read FWavePhase2 write SetWavePhase2 stored IsWavePhase2Stored;
     /// <summary>
-    ///   파형을 흐르게 할지. 끄면 타이머가 멈추고 파형은 그 자리에 굳습니다. 기본 True.
+    ///   Whether the wave flows. When off, the timer stops and the wave freezes in place. Default True.
     /// </summary>
     property Animated: Boolean read FAnimated write SetAnimated default True;
 
-    { ---- 색 ---- }
+    { ---- colors ---- }
 
     /// <summary>
-    ///   앞 파형 색. <c>clNone</c>(기본)이면 스타일/테마의 강조색을 씁니다.
+    ///   Front wave color. <c>clNone</c> (default) uses the accent color of the style/theme.
     /// </summary>
     property WaveColor: TColor read FWaveColor write SetWaveColor default clNone;
-    /// <summary>앞 파형 불투명도(0~255).</summary>
+    /// <summary>Front wave opacity (0 to 255).</summary>
     property WaveAlpha: Byte read FWaveAlpha write SetWaveAlpha default 255;
     /// <summary>
-    ///   뒤 파형 색. <c>clNone</c>(기본)이면 앞 파형과 같은 색을 씁니다 —
-    ///   <see cref="WaveAlpha2"/> 가 낮으므로 배경이 비쳐 저절로 한 톤 죽습니다.
+    ///   Back wave color. <c>clNone</c> (default) uses the same color as the front wave —
+    ///   <see cref="WaveAlpha2"/> is low, so the background shows through and it is dimmed a tone by itself.
     /// </summary>
     property WaveColor2: TColor read FWaveColor2 write SetWaveColor2 default clNone;
-    /// <summary>뒤 파형 불투명도(0~255). 0 이면 뒤 파형을 그리지 않습니다.</summary>
+    /// <summary>Back wave opacity (0 to 255). If 0, the back wave is not drawn.</summary>
     property WaveAlpha2: Byte read FWaveAlpha2 write SetWaveAlpha2 default 110;
     /// <summary>
-    ///   아직 차지 않은 바탕 색. <c>clNone</c>(기본)이면 스타일/테마를 따릅니다.
+    ///   Color of the not yet filled ground. <c>clNone</c> (default) follows the style/theme.
     /// </summary>
     property BackColor: TColor read FBackColor write SetBackColor default clNone;
     /// <summary>
-    ///   테두리 색. <c>clNone</c>(기본)이면 스타일/테마를 따릅니다.
+    ///   Border color. <c>clNone</c> (default) follows the style/theme.
     /// </summary>
     property BorderColor: TColor read FBorderColor write SetBorderColor default clNone;
-    /// <summary>테두리 두께(96DPI 기준 px). 0 이면 테두리를 그리지 않습니다.</summary>
+    /// <summary>Border thickness (px at 96 DPI). If 0, no border is drawn.</summary>
     property BorderWidth: Integer read FBorderWidth write SetBorderWidth default 1;
-    /// <summary>모서리 둥글기(96DPI 기준 px). 0 이면 각진 사각형입니다.</summary>
+    /// <summary>Corner rounding (px at 96 DPI). 0 is a sharp rectangle.</summary>
     property CornerRadius: Integer read FCornerRadius write SetCornerRadius default 8;
 
-    { ---- 글자 ---- }
+    { ---- Text ---- }
 
-    /// <summary>가운데에 백분율을 표시할지 여부.</summary>
+    /// <summary>Whether to show the percentage in the center.</summary>
     property ShowText: Boolean read FShowText write SetShowText default False;
     /// <summary>
-    ///   백분율 글자 색. <c>clNone</c>(기본)이면 스타일/테마를 따릅니다.
+    ///   Percentage text color. <c>clNone</c> (default) follows the style/theme.
     /// </summary>
     property TextColor: TColor read FTextColor write SetTextColor default clNone;
   end;

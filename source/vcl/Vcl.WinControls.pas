@@ -383,7 +383,7 @@ type
   { the base SC's controls derive from }
   { Delphi's bevel of a windowed control. Kept as values: the platform draws borders from the style sheet. }
   TBevelCut = (bvNone, bvLowered, bvRaised, bvSpace);
-  /// <summary>테두리를 개별로 켤 수 있는 가장자리.</summary>
+  /// <summary>Edge for which the border can be turned on individually.</summary>
   TBorderEdge = (
     beTop,
     beBottom,
@@ -392,10 +392,9 @@ type
   );
 
   /// <summary>
-  ///   개별 표시할 테두리 가장자리 집합. 빈 집합이면 <see cref="TBorder"/> 의
-  ///   전체 테두리만 그린다.
-  ///   보더를 갖는 모든 컨트롤(툴바 등 컨테이너가 아닌 것 포함)이 쓰도록
-  ///   <see cref="TBorderedControl"/> 에 둔다.
+  ///   Set of border edges to show individually. If an empty set, only the whole border of <see cref="TBorder"/> is
+  ///   drawn. It is placed in <see cref="TBorderedControl"/> so that all controls with a border (including
+  ///   non-containers such as toolbars) use it.
   /// </summary>
   TBorderEdges = set of TBorderEdge;
   { Delphi's names for the same edges }

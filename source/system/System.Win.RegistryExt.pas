@@ -1,32 +1,29 @@
 ﻿/// <summary>
-///   Windows 레지스트리 접근 — 읽기에 <b>기본값</b>을 줄 수 있는 클래스.
-///   RTL 의 <c>TRegistry</c> 를 감싸지 않고 Win32 API 를 직접 부른다.
+///   Windows registry access: a class where reads can be given a default.
+///   It calls the Win32 API directly instead of wrapping the RTL's <c>TRegistry</c>.
 /// </summary>
 /// <remarks>
-///   주의: <b>RTL <c>TRegistry</c> 를 쓰지 않는 이유</b>:
-///   <para>1. <b>기본값을 줄 수 없다.</b> <c>Default</c> 를 받는 오버로드는
-///   <c>TRegistry</c> 가 아니라 <c>TRegIniFile</c>·<c>TRegistryIniFile</c> 에만 있어,
-///   쓰려면 INI 모양의 다른 추상으로 갈아타야 한다.</para>
-///   <para>2. 주의: <b>「없는 값」의 처리가 타입별로 갈린다.</b> <c>ReadString</c>·
-///   <c>ReadMultiString</c> 은 조용히 빈 값을 주는데(<c>GetDataSize</c> 가 -1 을 돌려주고
-///   그것을 <c>Len &gt; 0</c> 으로 걸러낸다), <c>ReadInteger</c>·<c>ReadBool</c>·
-///   <c>ReadFloat</c>·<c>ReadInt64</c>·<c>ReadCurrency</c>·<c>ReadDate</c>·
-///   <c>ReadTime</c>·<c>ReadDateTime</c> 은 <c>ERegistryException</c> 을 던진다
-///   (<c>GetData</c> 직행). <b>호출부에서는 구별되지 않는다</b> — <c>ReadString</c> 으로
-///   익힌 「없으면 빈 값」이 <c>ReadInteger</c> 에서 예외가 된다.</para>
-///   <para>3. <b>타입이 조금만 달라도 던진다.</b> <c>'42'</c>(REG_SZ)를
-///   <c>ReadInteger</c> 로 읽으면 예외다. 남의 앱과 OS 키는 타입이 섞여 있다.</para>
-///   <para>4. <b>REG_EXPAND_SZ 를 펼치지 않는다.</b> <c>%SystemRoot%\...</c> 가 문자
-///   그대로 나온다.</para>
-///   <para>5. <b>빈 값과 없는 값을 가릴 수 없다.</b> 둘 다 <c>''</c> 라
-///   <c>ValueExists</c> 로 한 번 더 물어야 한다(왕복 두 번 + TOCTOU).</para>
-///   <para>6. 주의: <b>인자 없는 <c>TRegistry.Create</c> 는 <c>KEY_ALL_ACCESS</c></b> 라
-///   비관리자는 HKLM 을 <b>읽지도</b> 못한다. 그런데 <c>OpenKey</c> 가 False 를 낼 뿐이라
-///   <b>터지지 않고 「아무것도 못 찾은 것」처럼 조용히 지나간다</b> — 승격된 개발 PC
-///   에서는 절대 보이지 않고 「일부 컴퓨터에서만」으로 나타난다.</para>
-///   <para>그 대가가 이 저장소에 이미 쌓여 있었다 — 실사용 23개 파일에서 <b>읽기 38건 중
-///   19건(50%)이 <c>ValueExists</c> 를 앞세우고</b>, 그래서 기본값이 읽는 자리가 아니라
-///   딴 곳에 놓였다.</para>
+///   Warning: why the RTL <c>TRegistry</c> is not used:
+///   <para>1. A default cannot be given. The overloads that take <c>Default</c> are not on <c>TRegistry</c> but only
+///   on <c>TRegIniFile</c> and <c>TRegistryIniFile</c>, so using them means switching to another, INI-shaped
+///   abstraction.</para>
+///   <para>2. Warning: handling of a "missing value" differs by type. <c>ReadString</c> and
+///   <c>ReadMultiString</c> quietly give an empty value (<c>GetDataSize</c> returns -1 and that is filtered with
+///   <c>Len &gt; 0</c>), while <c>ReadInteger</c>, <c>ReadBool</c>, <c>ReadFloat</c>, <c>ReadInt64</c>,
+///   <c>ReadCurrency</c>, <c>ReadDate</c>, <c>ReadTime</c> and <c>ReadDateTime</c> raise
+///   <c>ERegistryException</c> (straight to <c>GetData</c>). The call site cannot tell them apart: the "empty if
+///   missing" learned with <c>ReadString</c> becomes an exception in <c>ReadInteger</c>.</para>
+///   <para>3. It raises when the type differs even slightly. Reading <c>'42'</c> (REG_SZ) with <c>ReadInteger</c>
+///   is an exception. Keys of other apps and the OS mix types.</para>
+///   <para>4. It does not expand REG_EXPAND_SZ. <c>%SystemRoot%\...</c> comes out literally.</para>
+///   <para>5. An empty value and a missing value cannot be told apart. Both are <c>''</c>, so you have to ask once
+///   more with <c>ValueExists</c> (two round trips + TOCTOU).</para>
+///   <para>6. Warning: <c>TRegistry.Create</c> without arguments is <c>KEY_ALL_ACCESS</c>, so a non-administrator
+///   cannot even read HKLM. And since <c>OpenKey</c> only returns False, it passes quietly as if "nothing was found"
+///   without blowing up: it never shows on an elevated development PC and appears as "only on some
+///   computers".</para>
+///   <para>The cost had already piled up in this repository: among the files in real use, half of the reads put
+///   <c>ValueExists</c> first, and so the default ended up somewhere other than where the value is read.</para>
 /// </remarks>
 unit System.Win.RegistryExt;
 
@@ -40,14 +37,14 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>32/64비트 레지스트리 갈래(WOW64) 선택.</summary>
+  /// <summary>Selects the 32/64-bit registry view (WOW64).</summary>
   TRegistryView = (
     rvDefault,
     rvNative64,
     rvNative32
   );
 
-  /// <summary>레지스트리 값의 원시 종류.</summary>
+  /// <summary>Raw kind of a registry value.</summary>
   TRegValueKind = (
     rvkUnknown,
     rvkString,
@@ -59,22 +56,21 @@ type
     rvkNone
   );
 
-  /// <summary>레지스트리 값의 종류를 Win32 형식 이름으로 바꾸는 열거형 헬퍼.</summary>
+  /// <summary>Enumeration helper that turns a registry value kind into its Win32 type name.</summary>
   TRegValueKindHelper = record helper for TRegValueKind
-    /// <summary><c>REG_SZ</c> 같은 Win32 형식 이름을 돌려줍니다. 대응하는 이름이 없으면 <c>UNKNOWN</c>.</summary>
+    /// <summary>Returns the Win32 type name such as <c>REG_SZ</c>. <c>UNKNOWN</c> if there is no matching name.</summary>
     function ToString: string;
   end;
 
   /// <summary>
-  ///   레지스트리 키 하나를 열고 값을 읽고 쓴다.
-  ///   <b>읽기는 예외를 내지 않는다</b> — 값이 없거나 타입이 달라도 기본값을 돌려준다.
+  ///   Opens one registry key and reads and writes values.
+  ///   Reads never raise an exception: a missing value or a different type returns the default.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>읽기 전용이 기본이다.</b> 생성자의 기본 접근 권한은 <c>KEY_READ</c> 이고,
-  ///   <see cref="OpenRead"/> 는 키를 <b>만들지 않는다</b>. 쓰려면 접근 권한을 명시해
-  ///   만들고 <see cref="OpenWrite"/> 로 연다 — 읽는 코드가 실수로 키를 만드는 일이
-  ///   구조적으로 생기지 않는다.
-  ///   <para>주의: 스레드 안전하지 않다. 인스턴스를 스레드마다 따로 만든다.</para>
+  ///   Warning: read-only is the default. The constructor's default access right is <c>KEY_READ</c>, and
+  ///   <see cref="OpenRead"/> does not create keys. To write, create with the access right given explicitly and open
+  ///   with <see cref="OpenWrite"/>: code that only reads cannot create a key by mistake, by construction.
+  ///   <para>Warning: not thread-safe. Create a separate instance per thread.</para>
   /// </remarks>
   TRegistryExt = class
   strict private
@@ -101,171 +97,170 @@ type
     function  WriteRaw(const AName: string; const ARegType: DWORD;
       const AData: Pointer; const ASize: DWORD): Boolean;
   public
-    /// <summary>인스턴스를 만듭니다. 아직 아무 키도 열지 않습니다.</summary>
+    /// <summary>Creates the instance. No key is opened yet.</summary>
     /// <param name="AAccess">
-    ///   접근 권한. 기본 <c>KEY_READ</c> — 쓰려면 <c>KEY_READ or KEY_WRITE</c> 를 준다.
+    ///   Access rights. Default <c>KEY_READ</c>; to write, give <c>KEY_READ or KEY_WRITE</c>.
     /// </param>
     /// <param name="AView">
-    ///   32/64비트 갈래. 기본은 프로세스 비트수를 따른다.
+    ///   32/64-bit view. By default follows the bitness of the process.
     /// </param>
     /// <remarks>
-    ///   주의: <b>기본값이 <c>KEY_ALL_ACCESS</c> 가 아닌 것이 요점이다.</b> RTL 의
-    ///   <c>TRegistry.Create</c> 는 <c>KEY_ALL_ACCESS</c> 라 비관리자가 HKLM 을 읽을 때
-    ///   조용히 실패한다.
+    ///   Warning: the point is that the default is not <c>KEY_ALL_ACCESS</c>. The RTL's <c>TRegistry.Create</c> is
+    ///   <c>KEY_ALL_ACCESS</c>, so it fails quietly when a non-administrator reads HKLM.
     /// </remarks>
     constructor Create(const AAccess: DWORD = KEY_READ;
       const AView: TRegistryView = rvDefault);
     destructor  Destroy; override;
 
-    /// <summary>열린 키를 닫습니다. 열려 있지 않으면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Closes the open key. Does nothing if none is open.</summary>
     procedure Close;
 
-    /// <summary>그 이름의 값이 실제로 있는지 봅니다.</summary>
+    /// <summary>Tells whether a value of that name really exists.</summary>
     /// <remarks>
-    ///   주의: 읽기 전에 이것을 부를 필요는 <b>없다</b> — 읽기가 기본값을 돌려준다.
-    ///   <b>「없음」과 「빈 값」을 갈라야 할 때만</b> 쓰거나, 아예
-    ///   <c>TryRead…</c> 를 쓴다(왕복이 한 번이라 그쪽이 낫다).
+    ///   Warning: there is no need to call this before reading: reads return the default.
+    ///   Use it only when you must tell "missing" from "empty value", or use <c>TryRead…</c> instead (that is better,
+    ///   being a single round trip).
     /// </remarks>
     function  ValueExists(const AName: string): Boolean;
 
-    /// <summary>그 하위 키가 있는지 봅니다. <b>만들지 않습니다.</b></summary>
+    /// <summary>Tells whether the subkey exists. Does not create it.</summary>
     function  KeyExists(const APath: string): Boolean;
 
-    /// <summary>하위 키 이름을 모두 돌려줍니다. 없으면 빈 배열.</summary>
+    /// <summary>Returns all subkey names. An empty array if there are none.</summary>
     function  GetKeyNames: TArray<string>;
 
-    /// <summary>이 키에 있는 값 이름을 모두 돌려줍니다. 없으면 빈 배열.</summary>
-    /// <remarks>기본값(이름 없는 값)은 빈 문자열로 들어옵니다.</remarks>
+    /// <summary>Returns all value names in this key. An empty array if there are none.</summary>
+    /// <remarks>The default value (the unnamed value) comes in as an empty string.</remarks>
     function  GetValueNames: TArray<string>;
 
-    /// <summary>값의 원시 종류를 봅니다. 없으면 <c>rvkUnknown</c>.</summary>
+    /// <summary>Tells the raw kind of the value. <c>rvkUnknown</c> if missing.</summary>
     function  GetValueKind(const AName: string): TRegValueKind;
 
-    /// <summary>키를 <b>읽기 전용</b>으로 엽니다. 없으면 만들지 않고 False.</summary>
-    /// <param name="APath">루트 아래 상대 경로(예: <c>'Software\Foo'</c>).</param>
-    /// <returns>열렸으면 True.</returns>
+    /// <summary>Opens the key read-only. If it does not exist, returns False without creating it.</summary>
+    /// <param name="APath">Path relative to the root (e.g. <c>'Software\Foo'</c>).</param>
+    /// <returns>True if opened.</returns>
     function  OpenRead(const APath: string): Boolean;
 
-    /// <summary>키를 쓰기 가능하게 엽니다.</summary>
-    /// <param name="APath">루트 아래 상대 경로.</param>
-    /// <param name="ACreate">없으면 만들지 여부. 기본 True.</param>
-    /// <returns>열렸으면 True.</returns>
+    /// <summary>Opens the key writable.</summary>
+    /// <param name="APath">Path relative to the root.</param>
+    /// <param name="ACreate">Whether to create it if missing. Default True.</param>
+    /// <returns>True if opened.</returns>
     /// <remarks>
-    ///   주의: 생성자에 쓰기 권한을 주지 않았으면 <b>여기서 실패한다</b>
+    ///   Warning: if write access was not given to the constructor, it fails here
     ///   (<c>Create(KEY_READ or KEY_WRITE)</c>).
     /// </remarks>
     function  OpenWrite(const APath: string; const ACreate: Boolean = True): Boolean;
 
-    /// <summary>값을 문자열로 읽습니다. 없거나 읽지 못하면 <paramref name="ADefault"/>.</summary>
+    /// <summary>Reads the value as a string. <paramref name="ADefault"/> if missing or unreadable.</summary>
     /// <remarks>
-    ///   숫자로 저장돼 있어도 문자열로 바꿔 줍니다. REG_EXPAND_SZ 는
-    ///   <see cref="AutoExpand"/> 가 True(기본)면 환경변수를 펼쳐 돌려줍니다.
+    ///   Converts to a string even if stored as a number. REG_EXPAND_SZ is returned with environment variables
+    ///   expanded when <see cref="AutoExpand"/> is True (default).
     /// </remarks>
     function  ReadString(const AName: string; const ADefault: string = ''): string;
 
-    /// <summary>값을 정수로 읽습니다. 없거나 숫자로 볼 수 없으면 <paramref name="ADefault"/>.</summary>
-    /// <remarks>주의: <c>'42'</c> 처럼 문자열로 저장된 숫자도 읽어 냅니다.</remarks>
+    /// <summary>Reads the value as an integer. <paramref name="ADefault"/> if missing or not a number.</summary>
+    /// <remarks>Warning: also reads numbers stored as strings, such as <c>'42'</c>.</remarks>
     function  ReadInteger(const AName: string; const ADefault: Integer = 0): Integer;
 
-    /// <summary>값을 64비트 정수로 읽습니다.</summary>
+    /// <summary>Reads the value as a 64-bit integer.</summary>
     function  ReadInt64(const AName: string; const ADefault: Int64 = 0): Int64;
 
-    /// <summary>값을 참거짓으로 읽습니다.</summary>
+    /// <summary>Reads the value as a Boolean.</summary>
     /// <remarks>
-    ///   숫자는 0 이 아니면 True. 문자열은 <c>'1'</c>·<c>'true'</c>·<c>'yes'</c>·
-    ///   <c>'on'</c> 을 True 로 봅니다(대소문자 무시).
+    ///   A number is True if not 0. For a string, <c>'1'</c>, <c>'true'</c>, <c>'yes'</c> and <c>'on'</c> count as True
+    ///   (case-insensitive).
     /// </remarks>
     function  ReadBool(const AName: string; const ADefault: Boolean = False): Boolean;
 
-    /// <summary>값을 실수로 읽습니다.</summary>
-    /// <remarks>주의: 문자열로 저장된 경우 <b>소수점은 로케일과 무관하게 '.'</b> 로 봅니다.</remarks>
+    /// <summary>Reads the value as a floating-point number.</summary>
+    /// <remarks>Warning: when stored as a string, the decimal point is '.' regardless of locale.</remarks>
     function  ReadFloat(const AName: string; const ADefault: Double = 0): Double;
 
-    /// <summary>REG_MULTI_SZ 를 읽습니다. 없으면 빈 배열.</summary>
-    /// <remarks>단일 문자열이 저장돼 있으면 원소 하나짜리 배열로 돌려줍니다.</remarks>
+    /// <summary>Reads a REG_MULTI_SZ. An empty array if missing.</summary>
+    /// <remarks>If a single string is stored, returns it as an array of one element.</remarks>
     function  ReadMultiString(const AName: string): TArray<string>;
 
-    /// <summary>값을 바이트 그대로 읽습니다. 없으면 빈 배열.</summary>
+    /// <summary>Reads the value as raw bytes. An empty array if missing.</summary>
     function  ReadBinary(const AName: string): TBytes;
 
-    /// <summary>값이 있으면 읽어 True. 없으면 <paramref name="AValue"/> 를 건드리지 않고 False.</summary>
-    /// <remarks>주의: 「없음」과 「빈 문자열」을 갈라야 할 때 이것을 씁니다.</remarks>
+    /// <summary>If the value exists, reads it and returns True. Otherwise returns False without touching
+/// <paramref name="AValue"/>.</summary>
+    /// <remarks>Warning: use this when you must tell "missing" from "empty string".</remarks>
     function  TryReadString(const AName: string; out AValue: string): Boolean;
 
-    /// <summary>값이 있고 숫자로 볼 수 있으면 읽어 True.</summary>
+    /// <summary>If the value exists and is a number, reads it and returns True.</summary>
     function  TryReadInteger(const AName: string; out AValue: Integer): Boolean;
 
-    /// <summary>값이 있고 숫자로 볼 수 있으면 읽어 True.</summary>
+    /// <summary>If the value exists and is a number, reads it and returns True.</summary>
     function  TryReadInt64(const AName: string; out AValue: Int64): Boolean;
 
-    /// <summary>값이 있으면 읽어 True.</summary>
+    /// <summary>If the value exists, reads it and returns True.</summary>
     function  TryReadBool(const AName: string; out AValue: Boolean): Boolean;
 
-    /// <summary>문자열을 씁니다(REG_SZ).</summary>
-    /// <returns>성공하면 True. 실패 사유는 <see cref="LastError"/>.</returns>
-    /// <remarks>주의: 쓰기는 예외를 내지 않으므로 <b>반환값을 확인해야 한다.</b></remarks>
+    /// <summary>Writes a string (REG_SZ).</summary>
+    /// <returns>True on success. The reason for failure is in <see cref="LastError"/>.</returns>
+    /// <remarks>Warning: writes do not raise exceptions, so the return value must be checked.</remarks>
     function  WriteString(const AName: string; const AValue: string): Boolean;
 
-    /// <summary>환경변수를 품은 문자열을 씁니다(REG_EXPAND_SZ).</summary>
+    /// <summary>Writes a string containing environment variables (REG_EXPAND_SZ).</summary>
     function  WriteExpandString(const AName: string; const AValue: string): Boolean;
 
-    /// <summary>정수를 씁니다(REG_DWORD).</summary>
+    /// <summary>Writes an integer (REG_DWORD).</summary>
     function  WriteInteger(const AName: string; const AValue: Integer): Boolean;
 
-    /// <summary>64비트 정수를 씁니다(REG_QWORD).</summary>
+    /// <summary>Writes a 64-bit integer (REG_QWORD).</summary>
     function  WriteInt64(const AName: string; const AValue: Int64): Boolean;
 
-    /// <summary>참거짓을 씁니다(REG_DWORD 0/1).</summary>
+    /// <summary>Writes a Boolean (REG_DWORD 0/1).</summary>
     function  WriteBool(const AName: string; const AValue: Boolean): Boolean;
 
-    /// <summary>실수를 씁니다.</summary>
+    /// <summary>Writes a floating-point number.</summary>
     /// <remarks>
-    ///   주의: <b>문자열(REG_SZ)로 적는다</b> — 소수점은 <c>'.'</c> 고정.
-    ///   RTL 은 <c>Double</c> 을 REG_BINARY 로 적는데, 그러면 regedit 으로 읽을 수도
-    ///   없고 다른 언어에서 꺼내려면 바이트 배치를 알아야 한다.
+    ///   Warning: it is written as a string (REG_SZ), with the decimal point fixed to <c>'.'</c>.
+    ///   The RTL writes a <c>Double</c> as REG_BINARY, which regedit cannot read and which requires knowing the byte
+    ///   layout to retrieve from another language.
     /// </remarks>
     function  WriteFloat(const AName: string; const AValue: Double): Boolean;
 
-    /// <summary>문자열 여러 개를 씁니다(REG_MULTI_SZ).</summary>
+    /// <summary>Writes several strings (REG_MULTI_SZ).</summary>
     function  WriteMultiString(const AName: string; const AValues: TArray<string>): Boolean;
 
-    /// <summary>바이트를 그대로 씁니다(REG_BINARY).</summary>
+    /// <summary>Writes bytes as they are (REG_BINARY).</summary>
     function  WriteBinary(const AName: string; const AData: TBytes): Boolean;
 
-    /// <summary>값 하나를 지웁니다. 없어도 True 로 봅니다.</summary>
+    /// <summary>Deletes one value. True even if it did not exist.</summary>
     function  DeleteValue(const AName: string): Boolean;
 
-    /// <summary>하위 키를 <b>그 아래 전부와 함께</b> 지웁니다.</summary>
+    /// <summary>Deletes a subkey together with everything under it.</summary>
     /// <remarks>
-    ///   주의: <c>RegDeleteKey</c> 는 자식이 있으면 실패한다 — 여기서는
-    ///   <c>RegDeleteTree</c> 로 통째로 지운다.
+    ///   Warning: <c>RegDeleteKey</c> fails when there are children: here <c>RegDeleteTree</c> removes it whole.
     /// </remarks>
     function  DeleteKeyTree(const APath: string): Boolean;
 
-    /// <summary>REG_EXPAND_SZ 를 읽을 때 환경변수를 펼칠지. 기본 True.</summary>
+    /// <summary>Whether to expand environment variables when reading REG_EXPAND_SZ. Default True.</summary>
     /// <remarks>
-    ///   주의: RTL 은 펼치지 않고 <c>%SystemRoot%\...</c> 를 그대로 준다. 그 값의 <b>뜻</b>이
-    ///   「펼쳐 쓰라」이므로 여기서는 펼치는 쪽을 기본으로 둔다. 원문이 필요하면 끈다.
+    ///   Warning: the RTL does not expand and gives <c>%SystemRoot%\...</c> as it is. Since the meaning of that value
+    ///   is "use it expanded", expanding is the default here. Turn it off if you need the original text.
     /// </remarks>
     property AutoExpand: Boolean read FAutoExpand write FAutoExpand;
 
-    /// <summary>지금 열려 있는 키의 상대 경로. 닫혀 있으면 빈 문자열.</summary>
+    /// <summary>Relative path of the key open now. An empty string if closed.</summary>
     property CurrentPath: string read FCurrentPath;
 
-    /// <summary>마지막 Win32 오류 코드(<c>ERROR_SUCCESS</c>=0).</summary>
+    /// <summary>Last Win32 error code (<c>ERROR_SUCCESS</c>=0).</summary>
     property LastError: DWORD read FLastError;
 
-    /// <summary>마지막 오류를 사람이 읽을 글로. 오류가 없으면 빈 문자열.</summary>
+    /// <summary>The last error as readable text. An empty string if there is no error.</summary>
     function  LastErrorText: string;
 
-    /// <summary>키가 열려 있는지.</summary>
+    /// <summary>Whether a key is open.</summary>
     function  Opened: Boolean;
 
-    /// <summary>루트 키. 기본 <c>HKEY_CURRENT_USER</c>.</summary>
-    /// <remarks>주의: 바꾸면 열려 있던 키는 닫힙니다.</remarks>
+    /// <summary>Root key. Default <c>HKEY_CURRENT_USER</c>.</summary>
+    /// <remarks>Warning: changing it closes the open key.</remarks>
     property RootKey: HKEY read FRootKey write FRootKey;
 
-    /// <summary>32/64비트 갈래.</summary>
+    /// <summary>32/64-bit view.</summary>
     property View: TRegistryView read FView;
   end;
 

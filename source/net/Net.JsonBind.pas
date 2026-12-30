@@ -2,22 +2,22 @@
 {                                                                              }
 {       Delphi network library                                                          }
 {                                                                              }
-{       JSON 바인딩 헬퍼 — HTTP 요청본문/MCP args ↔ 레코드/클래스(System.JsonMapper) }
+{       JSON binding helpers: HTTP request body / MCP args ↔ record/class (System.JsonMapper) }
 {                                                                              }
 {******************************************************************************}
 unit Net.JsonBind;
 
 (*
-  core 의 System.JsonMapper(RTTI ↔ JSON) 위에, 소켓 측 편의 바인딩을 제공한다.
+  Provides convenient socket-side binding on top of core's System.JsonMapper (RTTI ↔ JSON).
 
   HTTP:
-    procedure(AContext: THttpContext)                        // 라우트 예
-    var LDto := TJsonBind.Body<TLoginDto>(AContext.Request); // 본문 JSON → T
+    procedure(AContext: THttpContext)                        // route example
+    var LDto := TJsonBind.Body<TLoginDto>(AContext.Request); // body JSON → T
     ...
-    TJsonBind.Send<TUserDto>(AContext.Reply, LUser);         // T → JSON 응답
+    TJsonBind.Send<TUserDto>(AContext.Reply, LUser);         // T → JSON response
 
-  MCP 도구 핸들러(AArgs: TJsonObject):
-    var LArgs := TJsonBind.FromArgs<TAddArgs>(AArgs);       // args → T(nil 허용)
+  MCP tool handler (AArgs: TJsonObject):
+    var LArgs := TJsonBind.FromArgs<TAddArgs>(AArgs);       // args → T (nil allowed)
 *)
 
 interface
@@ -33,20 +33,20 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>JSON ↔ 레코드/클래스 바인딩 헬퍼(HTTP/MCP).</summary>
+  /// <summary>JSON ↔ record/class binding helpers (HTTP/MCP).</summary>
   TJsonBind = class
   public
-    /// <summary>HTTP 요청 본문(JSON) → T. 본문이 객체가 아니면 EJsonMap.</summary>
+    /// <summary>HTTP request body (JSON) → T. EJsonMap if the body is not an object.</summary>
     class function  Body<T>(const ARequest: THttpRequest): T; static;
-    /// <summary>TJsonObject(MCP 도구 args 등) → T. AArgs=nil 이면 빈 객체로 간주.</summary>
+    /// <summary>TJsonObject (MCP tool args etc.) → T. AArgs=nil is treated as an empty object.</summary>
     class function  FromArgs<T>(const AArgs: TJsonObject): T; static;
-    /// <summary>T → JSON 응답(application/json, 상태코드 기본 200).</summary>
+    /// <summary>T → JSON response (application/json, status code 200 by default).</summary>
     class procedure Send<T>(const AReply: THttpReply; const AValue: T; const AStatus: Integer = 200); static;
-    /// <summary>HTTP 요청 본문(JSON) → T. 실패 시 False(예외 없음).</summary>
+    /// <summary>HTTP request body (JSON) → T. False on failure (no exception).</summary>
     class function  TryBody<T>(const ARequest: THttpRequest; out AValue: T): Boolean; static;
   end;
 
-  /// <summary>HTTP 요청 본문을 UTF-8 문자열로 읽는다(본문 없음→'').</summary>
+  /// <summary>Reads the HTTP request body as a UTF-8 string (no body → '').</summary>
   function ReadRequestBody(const ARequest: THttpRequest): string;
 
 implementation

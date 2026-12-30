@@ -1,23 +1,23 @@
 ﻿/// <summary>
-///   QuickJS 소스 수준 디버거 — 브레이크포인트 · 스텝 · 정지 지점의 지역 변수.
+///   QuickJS source level debugger: breakpoints, stepping, local variables at the stop point.
 /// </summary>
 /// <remarks>
-///   <para><b>동작 방식은 소스 계측이다.</b> 네이티브가 각 줄 앞에 <c>__dbg(줄번호);</c> 를
-///   끼워 넣은 소스를 돌려주고(<see cref="Instrument"/>), 그 <c>__dbg</c> 가 브레이크포인트와
-///   스텝 모드를 보고 필요할 때 이 유닛의 콜백을 부른다.</para>
+///   <para>It works by source instrumentation. The native side returns source with <c>__dbg(line);</c> inserted
+///   before each line (<see cref="Instrument"/>), and that <c>__dbg</c> checks breakpoints and step mode and calls this
+///   unit's callback when needed.</para>
 ///
-///   <para>주의: <b>정지는 콜백이 리턴하지 않는 동안 유지된다.</b> 콜백은 JS 스레드에서
-///   <b>동기로</b> 불리므로, 그 안에서 메시지를 돌리지 않으면 UI 가 얼어붙는다. 그리고
-///   리턴하는 순간 스크립트가 재개된다 — 즉 "계속/스텝" 은 <b>콜백 안에서 모드를 정한 뒤
-///   리턴</b>하는 것으로 표현한다(<see cref="Resume"/>·<see cref="StepInto"/> …).</para>
+///   <para>Warning: the stop lasts while the callback does not return. The callback is called synchronously
+///   on the JS thread, so unless it pumps messages inside, the UI freezes. The moment it returns, the script resumes:
+///   that is, "continue/step" is expressed by setting the mode inside the callback and returning
+///   (<see cref="Resume"/>, <see cref="StepInto"/> …).</para>
 ///
-///   <para>주의: <see cref="StepOver"/>·<see cref="StepOut"/> 은 <b>정지 중에</b> 불러야 한다 —
-///   네이티브가 호출 시점의 콜스택 깊이를 기준으로 잡기 때문이다. 정지 밖에서 부르면
-///   엉뚱한 깊이가 기준이 된다.</para>
+///   <para>Warning: <see cref="StepOver"/> and <see cref="StepOut"/> must be called while stopped: the native
+///   side takes the call stack depth at the time of the call as the reference. Called outside a stop, a wrong depth
+///   becomes the reference.</para>
 ///
-///   <para>주의: 상태가 <b>DLL 전역</b>이다(브레이크포인트 표·스텝 모드·현재 파일명). 한 프로세스에서
-///   두 디버거를 동시에 돌릴 수 없다 — <see cref="Attach"/> 가 이미 붙은 인스턴스가 있으면
-///   예외를 던진다.</para>
+///   <para>Warning: the state is global to the DLL (breakpoint table, step mode, current file name). Two
+///   debuggers cannot run at once in one process: <see cref="Attach"/> raises an exception if an instance is already
+///   attached.</para>
 /// </remarks>
 unit System.Script.QuickJS.Debugger;
 
@@ -32,36 +32,36 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>디버거 실행 모드.</summary>
+  /// <summary>Debugger run mode.</summary>
   TQJSStepMode = (
-    /// <summary>브레이크포인트를 만날 때까지 계속 실행.</summary>
+    /// <summary>Run until a breakpoint.</summary>
     qsmRun,
-    /// <summary>다음 줄까지 — 호출한 함수 안으로는 들어가지 않는다.</summary>
+    /// <summary>To the next line: does not go into called functions.</summary>
     qsmStepOver,
-    /// <summary>다음 줄까지 — 호출한 함수 안으로 들어간다.</summary>
+    /// <summary>To the next line: goes into called functions.</summary>
     qsmStepInto,
-    /// <summary>현재 함수를 빠져나올 때까지.</summary>
+    /// <summary>Until leaving the current function.</summary>
     qsmStepOut
   );
 
-  /// <summary>디버거를 붙일 수 없는 소스를 만났을 때.</summary>
+  /// <summary>When source that the debugger cannot attach to is met.</summary>
   EQJSDebugError = class(Exception);
 
   TQJSDebugger = class;
 
-  /// <summary>스크립트가 멈췄을 때 발생합니다.</summary>
-  /// <param name="ASender">멈춘 디버거.</param>
-  /// <param name="ALine">멈춘 줄 번호(1-based).</param>
-  /// <param name="AFileName">계측할 때 지정한 파일 이름.</param>
+  /// <summary>Raised when the script stops.</summary>
+  /// <param name="ASender">The stopped debugger.</param>
+  /// <param name="ALine">Line number where it stopped (1-based).</param>
+  /// <param name="AFileName">File name given at instrumentation.</param>
   /// <remarks>
-  ///   주의: 이 핸들러가 <b>리턴하면 스크립트가 재개된다</b>. 사용자가 다음 동작을 고를 때까지
-  ///   여기서 기다려야 하며, 기다리는 동안 메시지를 돌려야 UI 가 산다.
-  ///   핸들러 안에서 <c>Resume</c>/<c>StepXxx</c>/<c>Abort</c> 로 다음 동작을 정한다.
+  ///   Warning: the script resumes when this handler returns. Wait here until the user picks the next action, and
+  ///   pump messages while waiting so the UI stays alive. Choose the next action inside the handler with
+  ///   <c>Resume</c>/<c>StepXxx</c>/<c>Abort</c>.
   /// </remarks>
   TQJSPauseEvent = procedure(ASender: TQJSDebugger; ALine: Integer;
     const AFileName: string) of object;
 
-  /// <summary>QuickJS 컨텍스트에 붙는 소스 수준 디버거.</summary>
+  /// <summary>Source level debugger attached to a QuickJS context.</summary>
   TQJSDebugger = class
   strict private
     class var FAttached: TQJSDebugger;
@@ -75,87 +75,87 @@ type
     FOnPause: TQJSPauseEvent;
     function DoBreak(ALine: Integer; const AFileName: string): Integer;
   public
-    /// <summary>디버거를 만들고 컨텍스트에 <c>__dbg</c> 를 설치합니다.</summary>
-    /// <param name="AContext">디버깅할 컨텍스트. 살아 있는 동안 참조를 유지합니다.</param>
-    /// <exception cref="EQJSDebugError">이미 다른 디버거가 붙어 있는 경우.</exception>
+    /// <summary>Creates a debugger and installs <c>__dbg</c> into the context.</summary>
+    /// <param name="AContext">Context to debug. A reference is held while alive.</param>
+    /// <exception cref="EQJSDebugError">Another debugger is already attached.</exception>
     constructor Create(const AContext: IQuickJSContext);
     destructor Destroy; override;
 
-    /// <summary>소스에 계측을 넣을 수 있는지 봅니다.</summary>
-    /// <param name="ASource">검사할 스크립트 원문.</param>
-    /// <param name="AReason">넣을 수 없을 때 사람이 읽을 사유.</param>
-    /// <returns>계측해도 안전하면 True.</returns>
+    /// <summary>Checks whether instrumentation can be added to the source.</summary>
+    /// <param name="ASource">Script text to check.</param>
+    /// <param name="AReason">Human-readable reason when it cannot be added.</param>
+    /// <returns>True if instrumenting is safe.</returns>
     /// <remarks>
-    ///   주의: 지금은 언제나 True 다 — 남겨 둔 것은 <b>자리</b>다. 계측기가 알아보지
-    ///   못하는 구문이 다시 나오면 여기서 막는다(호출부는 이미 이 관문을 지난다).
+    ///   Warning: it is currently always True: what is kept is the place. If syntax the instrumenter does not
+    ///   recognize shows up again, block it here (callers already pass through this gate).
     ///
-    ///   <c>/* */</c> 블록 주석도 통과한다 — 네이티브 계측기가 <c>in_block_comment</c> 를 추적해
-    ///   주석 안쪽에 <c>__dbg(n);</c> 을 넣지 않는다. <c>QuickJSDebugSmoke</c> 가 블록 주석 스크립트로 확인한다.
+    ///   <c>/* */</c> block comments pass too: the native instrumenter tracks <c>in_block_comment</c> and does not
+    ///   insert <c>__dbg(n);</c> inside comments. <c>QuickJSDebugSmoke</c> checks this with a block comment script.
     /// </remarks>
     class function CanInstrument(const ASource: string; out AReason: string): Boolean; static;
 
-    /// <summary>소스에 줄 단위 계측을 넣어 돌려줍니다.</summary>
-    /// <param name="ASource">원본 스크립트.</param>
-    /// <param name="AFileName">정지 알림에 실릴 이름.</param>
-    /// <returns>계측된 소스. 줄 번호는 원본과 같습니다.</returns>
-    /// <exception cref="EQJSDebugError">계측할 수 없는 소스인 경우.</exception>
+    /// <summary>Adds line-level instrumentation to the source and returns it.</summary>
+    /// <param name="ASource">Original script.</param>
+    /// <param name="AFileName">Name carried in stop notifications.</param>
+    /// <returns>Instrumented source. Line numbers are the same as the original.</returns>
+    /// <exception cref="EQJSDebugError">The source cannot be instrumented.</exception>
     function Instrument(const ASource, AFileName: string): string;
 
-    /// <summary>브레이크포인트를 켜거나 끕니다.</summary>
-    /// <param name="ALine">줄 번호(1-based).</param>
-    /// <param name="AEnabled">True 면 설정, False 면 해제.</param>
-    /// <remarks>주의: 네이티브 표는 최대 256개이고 <b>파일 구분이 없다</b>(줄 번호만 본다).</remarks>
+    /// <summary>Turns a breakpoint on or off.</summary>
+    /// <param name="ALine">Line number (1-based).</param>
+    /// <param name="AEnabled">True sets, False clears.</param>
+    /// <remarks>Warning: the native table holds at most 256 and does not distinguish files (only line numbers
+    /// are seen).</remarks>
     procedure SetBreakpoint(ALine: Integer; AEnabled: Boolean);
 
-    /// <summary>모든 브레이크포인트를 지웁니다.</summary>
+    /// <summary>Removes all breakpoints.</summary>
     procedure ClearBreakpoints;
 
-    /// <summary>정지 중에 호출 — 브레이크포인트를 만날 때까지 계속 실행합니다.</summary>
+    /// <summary>Call while stopped: keeps running until a breakpoint.</summary>
     procedure Resume;
 
-    /// <summary>정지 중에 호출 — 다음 줄까지 실행합니다(함수 안으로 들어가지 않음).</summary>
+    /// <summary>Call while stopped: runs to the next line (without going into functions).</summary>
     procedure StepOver;
 
-    /// <summary>정지 중에 호출 — 다음 줄까지 실행합니다(함수 안으로 들어감).</summary>
+    /// <summary>Call while stopped: runs to the next line (going into functions).</summary>
     procedure StepInto;
 
-    /// <summary>정지 중에 호출 — 현재 함수를 빠져나올 때까지 실행합니다.</summary>
+    /// <summary>Call while stopped: runs until leaving the current function.</summary>
     procedure StepOut;
 
-    /// <summary>정지 중에 호출 — 스크립트 실행을 예외로 중단시킵니다.</summary>
+    /// <summary>Call while stopped: aborts script execution with an exception.</summary>
     procedure AbortScript;
 
-    /// <summary>정지 지점 함수의 인자·지역 변수를 JSON 으로 돌려줍니다.</summary>
-    /// <returns>JSON 객체 문자열. 스크립트 프레임이 없으면 전역 스코프.</returns>
-    /// <remarks>주의: 정지 중(<see cref="OnPause"/> 안)에만 뜻이 있습니다.</remarks>
+    /// <summary>Returns the arguments and local variables of the function at the stop point as JSON.</summary>
+    /// <returns>JSON object string. The global scope if there is no script frame.</returns>
+    /// <remarks>Warning: meaningful only while stopped (inside <see cref="OnPause"/>).</remarks>
     function Locals: string;
 
-    /// <summary>정지 지점의 <b>스코프에서</b> 식을 평가합니다.</summary>
-    /// <param name="AExpr">평가할 식.</param>
-    /// <param name="AText">결과 텍스트 또는 오류 메시지.</param>
-    /// <returns>평가에 성공했으면 True.</returns>
+    /// <summary>Evaluates an expression in the scope of the stop point.</summary>
+    /// <param name="AExpr">Expression to evaluate.</param>
+    /// <param name="AText">Result text or error message.</param>
+    /// <returns>True if evaluation succeeded.</returns>
     /// <remarks>
-    ///   주의: 정지 중에만 뜻이 있습니다. 멈춰 있지 않으면 False 를 돌려줍니다.
+    ///   Warning: meaningful only while stopped. Returns False if not stopped.
     ///
-    ///   주의: <b>전역 스코프가 아니라 정지한 프레임의 스코프</b>에서 평가됩니다
-    ///   (<c>QJS_DebugEval</c>). 전역으로 평가하면 사용자가 지금 보고 있는 지역 변수가
-    ///   <c>not defined</c> 로 나옵니다.
+    ///   Warning: it is evaluated in the scope of the stopped frame, not the global scope (<c>QJS_DebugEval</c>).
+    ///   Evaluated globally, the local variables the user is looking at would show as <c>not defined</c>.
     ///
-    ///   주의: <b>식은 실행됩니다</b> — 부작용이 있는 식(<c>i++</c>·함수 호출)을 넣으면
-    ///   디버깅 중인 스크립트의 상태가 실제로 바뀝니다.
+    ///   Warning: the expression is executed: an expression with side effects (<c>i++</c>, function calls)
+    ///   actually changes the state of the script being debugged.
     /// </remarks>
     function Eval(const AExpr: string; out AText: string): Boolean;
 
-    /// <summary>지금 스크립트가 멈춰 있는지.</summary>
+    /// <summary>Whether the script is stopped now.</summary>
     property Paused: Boolean read FPaused;
 
-    /// <summary>멈춘 줄 번호(1-based). 멈춰 있지 않으면 0.</summary>
+    /// <summary>Line number where stopped (1-based). 0 if not stopped.</summary>
     property CurrentLine: Integer read FCurrentLine;
 
-    /// <summary>멈춘 파일 이름.</summary>
+    /// <summary>File name where stopped.</summary>
     property CurrentFile: string read FCurrentFile;
 
-    /// <summary>스크립트가 멈출 때 발생합니다.</summary>
+    /// <summary>Raised when the script stops.</summary>
     property OnPause: TQJSPauseEvent read FOnPause write FOnPause;
   end;
 

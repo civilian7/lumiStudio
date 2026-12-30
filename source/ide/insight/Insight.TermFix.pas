@@ -1,8 +1,8 @@
 unit Insight.TermFix;
 
-(* The words a glossary says not to write (Insight.Terms) put right: what becomes of each, with the particle after it (형은 ->
-  타입은, 본보기를 -> 템플릿을), and why one is not to be changed without somebody's look. lumi terms fix, the IDE's
-  correction list, its quick fixes and its form designer all work on this.
+(* The words a glossary says not to write (Insight.Terms) put right: what becomes of each, with the particle after it
+  ('형은' -> '타입은', '본보기를' -> '템플릿을'), and why one is not to be changed without somebody's look. lumi terms
+  fix, the IDE's correction list, its quick fixes and its form designer all work on this.
 
   A fix is made to be shown first. The ones with no doubt are what lumi terms fix makes, and the ones the list has
   checked; the others wait for a person. It holds the line as it was: on another line than that nothing is changed. *)

@@ -2,13 +2,14 @@
 
 {$I Vcl.TextEditor.Defines.inc}
 
-// TextEditor.SCStatusBar — TCodeEditor 에 붙이는 편집기 상태 표시줄.
+// TextEditor.SCStatusBar: an editor status bar attached to TCodeEditor.
 //
-// Editor 프로퍼티로 편집기에 묶으면 OnCaretChanged·OnChange·OnCommandProcessed 를 (기존 처리기를 이어 부르며)
-// 받아 갱신하고, 편집기 사건 밖에서 바뀌는 상태(액션으로 시작한 매크로 기록 등)는 저빈도 타이머로 보강한다.
-// 미리 정의한 종류(Kind)의 칸은 편집기에서 값을 스스로 읽고, spkText/spkCustom 은 앱이 채운다.
+// Bound to an editor with the Editor property, it receives OnCaretChanged, OnChange and OnCommandProcessed (calling
+// the existing handlers on) and updates; state that changes outside editor events (such as macro recording started by
+// an action) is covered by a low-frequency timer.
+// Panels of predefined kinds (Kind) read their values from the editor themselves; the app fills spkText/spkCustom.
 //
-// 주의: 치수(칸 폭·여백·아이콘)는 96DPI 논리값이다 — 쓰는 자리에서 Sc() 로 올린다.
+// Warning: dimensions (panel width, margins, icons) are 96DPI logical values: scale them with Sc() where used.
 
 interface
 
@@ -43,7 +44,7 @@ resourcestring
   SSCEditorStatusMacroPaused = '일시 정지';
 
 type
-  /// <summary>칸 종류. 미리 정의된 항목은 편집기 상태를 스스로 표시한다.</summary>
+  /// <summary>Panel kind. Predefined items show the editor state by themselves.</summary>
   TEditorStatusPanelKind = (
     spkCaret,
     spkSelection,
@@ -60,7 +61,7 @@ type
 
   TEditorStatusBar = class;
 
-  /// <summary>상태 표시줄 칸 하나.</summary>
+  /// <summary>One panel of the status bar.</summary>
   TEditorStatusPanel = class(TCollectionItem)
   strict private
     FAlignment: TAlignment;
@@ -83,27 +84,27 @@ type
     constructor Create(ACollection: TCollection); override;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>칸 안의 글자 정렬.</summary>
+    /// <summary>Text alignment inside the panel.</summary>
     property Alignment: TAlignment read FAlignment write SetAlignment default taLeftJustify;
-    /// <summary>칸 위에 마우스를 올렸을 때 보일 풍선 도움말. 비우면 띄우지 않는다.</summary>
+    /// <summary>Tooltip shown when the mouse is over the panel. If empty, none is shown.</summary>
     property Hint: string read FHint write FHint;
-    /// <summary>글자 왼쪽에 그릴 SVG 레지스트리 아이콘 이름. 비우면 글자만 그린다.</summary>
+    /// <summary>SVG registry icon name to draw left of the text. If empty, only the text is drawn.</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>칸 종류(편집기에서 값을 읽는 항목 또는 앱이 채우는 글자).</summary>
+    /// <summary>Panel kind (an item that reads its value from the editor, or text filled by the app).</summary>
     property Kind: TEditorStatusPanelKind read FKind write SetKind default spkText;
-    /// <summary>True 면 남는 폭을 흡수한다(보통 한 칸에만 둔다).</summary>
+    /// <summary>If True it absorbs the leftover width (usually set on only one panel).</summary>
     property Spring: Boolean read FSpring write SetSpring default False;
-    /// <summary>spkText/spkCustom 칸에 보일 글자.</summary>
+    /// <summary>Text shown in spkText/spkCustom panels.</summary>
     property Text: string read FText write SetText;
-    /// <summary>고정 폭(96DPI 논리값). 0 이면 글자에 맞춘다.</summary>
+    /// <summary>Fixed width (96DPI logical value). 0 fits the text.</summary>
     /// <remarks>
-    ///   주의: 값이 바뀔 때마다 칸이 늘었다 줄었다 하면 옆 칸까지 밀린다 — 늘 같은 자리에서 읽히도록
-    ///   들어갈 수 있는 가장 긴 값에 맞춘 고정 폭을 권한다.
+    ///   Warning: a panel that grows and shrinks with each value change pushes its neighbors too: a fixed width
+    ///   fitted to the longest possible value is recommended so that it is always read in the same place.
     /// </remarks>
     property Width: Integer read FWidth write SetWidth default 80;
   end;
 
-  /// <summary>칸 모음.</summary>
+  /// <summary>The panel collection.</summary>
   TEditorStatusPanels = class(TOwnedCollection)
   strict private
     function  GetItem(AIndex: Integer): TEditorStatusPanel;
@@ -111,36 +112,38 @@ type
   protected
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>빈 칸을 하나 더한다.</summary>
+    /// <summary>Adds one empty panel.</summary>
     function  Add: TEditorStatusPanel;
-    /// <summary>종류·폭·정렬을 정해 칸을 더한다.</summary>
-    /// <param name="AKind">칸 종류.</param>
-    /// <param name="AWidth">고정 폭(96DPI 논리값). 0 이면 글자에 맞춘다.</param>
-    /// <param name="AAlignment">글자 정렬.</param>
-    /// <returns>더한 칸.</returns>
+    /// <summary>Adds a panel with the given kind, width and alignment.</summary>
+    /// <param name="AKind">Panel kind.</param>
+    /// <param name="AWidth">Fixed width (96DPI logical value). 0 fits the text.</param>
+    /// <param name="AAlignment">Text alignment.</param>
+    /// <returns>The added panel.</returns>
     function  AddPanel(AKind: TEditorStatusPanelKind; AWidth: Integer;
       AAlignment: TAlignment = taLeftJustify): TEditorStatusPanel;
 
     property Items[AIndex: Integer]: TEditorStatusPanel read GetItem write SetItem; default;
   end;
 
-  /// <summary>칸 하나를 직접 그리고 싶을 때.</summary>
+  /// <summary>For drawing one panel yourself.</summary>
   TDrawPanelEvent = procedure(ASender: TEditorStatusBar; APanel: TEditorStatusPanel; AD2D: TD2DCanvas;
     const ARect: TRect; var ADefaultDraw: Boolean) of object;
-  /// <summary>칸에 보일 글자를 바꾸고 싶을 때.</summary>
+  /// <summary>For changing the text shown in a panel.</summary>
   TGetPanelTextEvent = procedure(ASender: TEditorStatusBar; APanel: TEditorStatusPanel;
     var AText: string) of object;
-  /// <summary>칸을 눌렀을 때. AHandled 를 True 로 두면 내장 동작(매크로·확대)을 하지 않는다.</summary>
+  /// <summary>A panel was clicked. Setting AHandled to True suppresses the built-in action (macro, zoom).</summary>
   TPanelClickEvent = procedure(ASender: TEditorStatusBar; APanel: TEditorStatusPanel;
     AButton: TMouseButton; var AHandled: Boolean) of object;
 
-  /// <summary>TCodeEditor 에 붙이는 편집기 상태 표시줄.</summary>
+  /// <summary>An editor status bar attached to TCodeEditor.</summary>
   /// <remarks>
-  ///   UIA 로는 <b>상태 표시줄</b>(urStatusBar)로 보고한다. 값은 보이는 칸의 글자를 <c>' | '</c> 로 이은 한 줄이고,
-  ///   칸 하나하나가 요소(<c>urText</c>)로도 나온다.
-  ///   <para>요소의 경계는 <see cref="PanelRects"/> 에서 온다 — 그리기·클릭 판정과 같은 계산이라 셋이 어긋나지 않는다.</para>
-  ///   <para>값이 빈 칸(선택이 없을 때의 선택 칸 등)은 감춘다 — 글자만 비우면 아이콘과 빈 칸이 남아
-  ///   「무엇인가 있어야 할 자리가 비었다」로 읽힌다.</para>
+  ///   It reports to UIA as a status bar (urStatusBar). The value is one line joining the text of the visible
+  ///   panels with <c>' | '</c>, and each panel also appears as an element (<c>urText</c>).
+  ///   <para>Element bounds come from <see cref="PanelRects"/>: the same calculation as drawing and click hit
+  ///   testing, so the three never disagree.</para>
+  ///   <para>A panel with an empty value (such as the selection panel when there is no selection) is hidden:
+  ///   clearing only the text would leave the icon and an empty panel, read as "something should be here but
+  ///   is missing".</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TEditorStatusBar = class(TCustomControl, IAccessibleControl)
@@ -151,8 +154,8 @@ type
     FLanguage: string;
     FLastSnapshot: string;
     FLineEnding: string;
-    { 주의: 재기 전용 캔버스 — 그리기 밖(클릭·UIA·힌트)에서도 칸 폭을 같은 글꼴로 재야 한다.
-      재기와 그리기가 다른 것을 쓰면 칸이 글자와 어긋난다. BeginDraw 하지 않는다. }
+    { Warning: a canvas for measuring only: outside drawing (click, UIA, hint) panel widths must be measured with the
+      same font too. If measuring and drawing use different things, the panels drift from the text. No BeginDraw. }
     FMeasureCanvas: TD2DCanvas;
     FOrigOnCaretChanged: TTextEditorCaretChangedEvent;
     FOrigOnChange: TNotifyEvent;
@@ -174,10 +177,11 @@ type
     function  IsPanelShown(APanel: TEditorStatusPanel): Boolean;
     function  MeasureText(const AText: string): Integer;
     function  PanelAtX(const AX: Integer): TEditorStatusPanel;
-    /// <summary>칸별 클라이언트 좌표 사각형. 인덱스는 <c>Panels</c> 와 같고, 감춘 칸은 폭 0 이다.</summary>
+    /// <summary>Per-panel rectangles in client coordinates. Indices match <c>Panels</c>, and a hidden panel has width
+    ///   0.</summary>
     /// <remarks>
-    ///   주의: 폭 산정은 <b>여기 한 곳</b>에만 둔다 — 그리기·클릭·UIA 가 따로 재면 클릭 자리와 그려진 자리가
-    ///   어긋나는데 빌드는 통과한다.
+    ///   Warning: width calculation lives in this one place only: if drawing, clicking and UIA measured
+    ///   separately, the click position would drift from the drawn one while the build still passes.
     /// </remarks>
     function  PanelRects: TArray<TRect>;
     function  PanelText(APanel: TEditorStatusPanel): string;
@@ -193,7 +197,7 @@ type
     procedure SetSeparatorColor(const AValue: TColor);
     procedure UnhookEditor;
   protected
-    { IAccessibleControl — 상태 표시줄. 근거는 클래스 remarks. }
+    { IAccessibleControl: status bar. The grounds are in the class remarks. }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -217,10 +221,11 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
-    /// <summary>패널을 전부 지운 상태를 <c>.dfm</c> 에 표시(<c>NoPanels</c>)한다.</summary>
+    /// <summary>Marks in the <c>.dfm</c> (<c>NoPanels</c>) the state where all panels were removed.</summary>
     /// <remarks>
-    ///   주의: 기본 패널은 생성자가 만들고 그대로면 <c>.dfm</c> 에 쓰지 않는다. 빈 컬렉션은 읽을 때
-    ///   아무것도 지우지 않으므로, 지운 상태를 따로 적지 않으면 다시 열 때 기본 패널이 되살아난다.
+    ///   Warning: the constructor creates the default panels, and if unchanged they are not written to the
+    ///   <c>.dfm</c>. An empty collection removes nothing when read, so unless the cleared state is noted
+    ///   separately, the default panels come back on reopening.
     /// </remarks>
     procedure DefineProperties(AFiler: TFiler); override;
     procedure CreateParams(var AParams: TCreateParams); override;
@@ -232,27 +237,30 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>포커스를 줄 수 있을 때만 준다 — 받을 수 없는 상태면 조용히 넘어간다.</summary>
+    /// <summary>Gives the focus only when it can be given: if it cannot be received, silently moves on.</summary>
     procedure SetFocus; override;
-    /// <summary>편집기 상태를 다시 읽어, 보일 것이 바뀌었을 때만 다시 그린다.</summary>
+    /// <summary>Reads the editor state again and repaints only when what is shown has changed.</summary>
     procedure UpdateStatus;
-    /// <summary>생성자가 넣는 기본 패널(빈 칸·매크로·언어·인코딩·줄 끝·캐럿·선택·삽입·수정·배율)을 더한다.</summary>
-    /// <param name="APanels">더할 목록.</param>
+    /// <summary>Adds the default panels that the constructor puts in (empty, macro, language, encoding, line ending,
+    ///   caret, selection, insert, modified, zoom).</summary>
+    /// <param name="APanels">The list to add to.</param>
     class procedure AddDefaultPanels(APanels: TEditorStatusPanels); static;
   published
-    /// <summary>묶을 편집기. 묶으면 편집기의 캐럿·변경·명령 사건을 이어 받아 스스로 갱신한다.</summary>
-    /// <remarks>주의: 편집기의 <c>OnCaretChanged</c>·<c>OnChange</c>·<c>OnCommandProcessed</c> 를 이 바가 가로채
-    ///   기존 처리기를 이어 부른다 — 묶은 <b>뒤에</b> 앱이 그 셋을 다시 대입하면 이 바의 갱신이 끊긴다.</remarks>
+    /// <summary>The editor to bind. Once bound, it receives the editor's caret, change and command events and updates
+    ///   itself.</summary>
+    /// <remarks>Warning: this bar intercepts the editor's <c>OnCaretChanged</c>, <c>OnChange</c> and
+    ///   <c>OnCommandProcessed</c> and calls the existing handlers on: if the app assigns those three again
+    ///   after binding, the updates of this bar are cut off.</remarks>
     property Editor: TCodeEditor read FEditor write SetEditor;
-    /// <summary>spkEncoding 칸에 보일 인코딩 글자(앱이 문서를 읽을 때 정한다).</summary>
+    /// <summary>Encoding text shown in the spkEncoding panel (the app sets it when reading the document).</summary>
     property Encoding: string read FEncoding write SetEncoding;
-    /// <summary>spkLanguage 칸에 보일 언어 이름.</summary>
+    /// <summary>Language name shown in the spkLanguage panel.</summary>
     property Language: string read FLanguage write SetLanguage;
-    /// <summary>spkLineEnding 칸에 보일 줄 끝 글자(CRLF/LF/CR).</summary>
+    /// <summary>Line ending text shown in the spkLineEnding panel (CRLF/LF/CR).</summary>
     property LineEnding: string read FLineEnding write SetLineEnding;
-    /// <summary>칸 정의.</summary>
+    /// <summary>Panel definitions.</summary>
     property Panels: TEditorStatusPanels read FPanels write SetPanels stored IsPanelsStored;
-    /// <summary>칸 사이 구분선 색. clNone 이면 테마(statusbar.border).</summary>
+    /// <summary>Color of the separators between panels. clNone uses the theme (statusbar.border).</summary>
     property SeparatorColor: TColor read FSeparatorColor write SetSeparatorColor default clNone;
 
     property Align default alBottom;
@@ -264,11 +272,12 @@ type
     property ShowHint default True;
     property Visible;
 
-    /// <summary>칸을 직접 그린다. ADefaultDraw 를 False 로 두면 기본 그리기를 하지 않는다.</summary>
+    /// <summary>Draws a panel yourself. Setting ADefaultDraw to False suppresses the default drawing.</summary>
     property OnDrawPanel: TDrawPanelEvent read FOnDrawPanel write FOnDrawPanel;
-    /// <summary>칸에 보일 글자를 바꾼다.</summary>
+    /// <summary>Changes the text shown in a panel.</summary>
     property OnGetPanelText: TGetPanelTextEvent read FOnGetPanelText write FOnGetPanelText;
-    /// <summary>칸을 눌렀다. 매크로·확대 칸은 AHandled 를 세우지 않으면 내장 동작을 한다.</summary>
+    /// <summary>A panel was clicked. The macro and zoom panels do their built-in action unless AHandled is
+    ///   set.</summary>
     property OnPanelClick: TPanelClickEvent read FOnPanelClick write FOnPanelClick;
   end;
 

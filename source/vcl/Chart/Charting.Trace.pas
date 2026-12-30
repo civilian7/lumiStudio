@@ -1,5 +1,5 @@
-﻿/// <summary>트레이스 모델 — Plotly trace 의 델파이 표현 (Phase 1 최소: scatter 계열 공통 필드).
-/// 결측치는 NaN 으로 표현하며 렌더러가 건너뛴다 (connectgaps=False 기본).</summary>
+﻿/// <summary>Trace model: Delphi representation of a Plotly trace (Phase 1 minimum: common fields of the scatter
+/// family). Missing values are expressed as NaN and the renderer skips them (connectgaps=False by default).</summary>
 unit Charting.Trace;
 
 interface
@@ -13,53 +13,53 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>표시 모드 — Plotly scatter 의 mode 부분집합.</summary>
+  /// <summary>Display mode: a subset of the mode of Plotly scatter.</summary>
   TChartTraceMode = (
     cptmLines,
     cptmMarkers,
     cptmLinesMarkers
   );
 
-  /// <summary>막대/면 방향 — 세로(값=Y) 또는 가로(값=X).</summary>
+  /// <summary>Bar/area direction: vertical (value=Y) or horizontal (value=X).</summary>
   TChartOrientation = (
     cpoVertical,
     cpoHorizontal
   );
 
-  /// <summary>트레이스의 수평축 선택 — 하단(기본) 또는 상단.</summary>
+  /// <summary>Horizontal axis choice of a trace: bottom (default) or top.</summary>
   TChartHAxis = (
     chaBottom,
     chaTop
   );
 
-  /// <summary>트레이스의 수직축 선택 — 좌측(기본) 또는 우측.</summary>
+  /// <summary>Vertical axis choice of a trace: left (default) or right.</summary>
   TChartVAxis = (
     cvaLeft,
     cvaRight
   );
 
-  /// <summary>funnel 정렬 — ECharts sort. 값 큰 것이 위(넓게)=내림차순 기본.</summary>
+  /// <summary>funnel sorting: ECharts sort. Larger values on top (wider) = descending is the default.</summary>
   TChartFunnelSort = (
     cpfsDescending,
     cpfsAscending,
     cpfsNone
   );
 
-  /// <summary>funnel 가로 정렬 — 사다리꼴을 박스 내 어디에 붙일지. ECharts funnelAlign.</summary>
+  /// <summary>funnel horizontal alignment: where in the box the trapezoids are attached. ECharts funnelAlign.</summary>
   TChartFunnelAlign = (
     cpfaCenter,
     cpfaLeft,
     cpfaRight
   );
 
-  /// <summary>파이 로즈(나이팅게일) 모드 — 조각 각도는 균등, 반지름을 값에 매핑.</summary>
+  /// <summary>Pie rose (Nightingale) mode: the slice angles are equal and the radius is mapped to the value.</summary>
   TChartRoseType = (
-    crtNone,       // 일반 파이(각도=값 비례, 반지름 균일)
-    crtRadius,     // 반지름 ∝ 값
-    crtArea        // 반지름 ∝ sqrt(값) (면적 비례 느낌)
+    crtNone,       // ordinary pie (angle proportional to value, uniform radius)
+    crtRadius,     // radius ∝ value
+    crtArea        // radius ∝ sqrt(value) (an area-proportional feel)
   );
 
-  /// <summary>픽토그램 막대 심볼 — bar 를 반복 심볼로 채운다. pbsNone 이면 일반 막대.</summary>
+  /// <summary>Pictogram bar symbol: fills a bar with a repeated symbol. pbsNone is an ordinary bar.</summary>
   TChartPictorialSymbol = (
     pbsNone,
     pbsCircle,
@@ -68,15 +68,15 @@ type
     pbsRoundRect
   );
 
-  /// <summary>X 구간 색 밴드 — [XMin, XMax] 도메인 구간을 Color 로 채운다.
-  /// ECharts visualMap(piecewise, dimension:0)의 pieces 에 대응.</summary>
+  /// <summary>X interval color band: fills the domain interval [XMin, XMax] with Color.
+  /// Corresponds to the pieces of ECharts visualMap(piecewise, dimension:0).</summary>
   TChartXBand = record
     XMin: Double;
     XMax: Double;
     Color: TChartColor;
   end;
 
-  /// <summary>마커 심볼 도형(ECharts symbol). none=심볼 없음.</summary>
+  /// <summary>Marker symbol shape (ECharts symbol). none = no symbol.</summary>
   TChartSymbolShape = (
     cpssCircle,
     cpssRect,
@@ -88,14 +88,14 @@ type
     cpssNone
   );
 
-  /// <summary>선 파선 스타일(ECharts lineStyle.type).</summary>
+  /// <summary>Line dash style (ECharts lineStyle.type).</summary>
   TChartLineDash = (
     cpldSolid,
     cpldDashed,
     cpldDotted
   );
 
-  /// <summary>계단식 라인(ECharts step) — none/시작/중간/끝에서 값 변화.</summary>
+  /// <summary>Stepped line (ECharts step): none/the value changes at start/middle/end.</summary>
   TChartStepMode = (
     cpsmNone,
     cpsmStart,
@@ -103,7 +103,7 @@ type
     cpsmEnd
   );
 
-  /// <summary>마커 스타일 (trace 소유).</summary>
+  /// <summary>Marker style (owned by the trace).</summary>
   TChartMarkerStyle = class
   private
     FBorderColor: TChartColor;
@@ -116,23 +116,23 @@ type
   public
     constructor Create;
 
-    /// <summary>마커 기본 색. ColorArray 가 설정되면 그쪽이 우선한다.</summary>
+    /// <summary>Default marker color. If ColorArray is set, it takes priority.</summary>
     property Color: TChartColor read FColor write FColor;
-    /// <summary>포인트별 마커 색. 설정 시 visualMap — Color 보다 우선.</summary>
+    /// <summary>Per-point marker colors. When set it is a visualMap: takes priority over Color.</summary>
     property ColorArray: TArray<TChartColor> read FColorArray write FColorArray;
-    /// <summary>마커 지름(px) — SizeArray 가 없을 때의 단일 크기.</summary>
+    /// <summary>Marker diameter (px): the single size when there is no SizeArray.</summary>
     property Size: Double read FSize write FSize;
-    /// <summary>포인트별 마커 지름(px). 설정 시 bubble — Size 보다 우선.</summary>
+    /// <summary>Per-point marker diameters (px). When set it is a bubble: takes priority over Size.</summary>
     property SizeArray: TArray<Double> read FSizeArray write FSizeArray;
-    /// <summary>심볼 도형(circle 기본). ECharts symbol.</summary>
+    /// <summary>Symbol shape (circle by default). ECharts symbol.</summary>
     property Shape: TChartSymbolShape read FShape write FShape;
-    /// <summary>마커 테두리 색(ECharts itemStyle.borderColor).</summary>
+    /// <summary>Marker border color (ECharts itemStyle.borderColor).</summary>
     property BorderColor: TChartColor read FBorderColor write FBorderColor;
-    /// <summary>마커 테두리 두께(px, 0=없음).</summary>
+    /// <summary>Marker border thickness (px, 0 = none).</summary>
     property BorderWidth: Double read FBorderWidth write FBorderWidth;
   end;
 
-  /// <summary>선 스타일 (trace 소유).</summary>
+  /// <summary>Line style (owned by the trace).</summary>
   TChartLineStyle = class
   private
     FColor: TChartColor;
@@ -144,22 +144,23 @@ type
   public
     constructor Create;
 
-    /// <summary>파선 스타일(solid 기본). ECharts lineStyle.type.</summary>
+    /// <summary>Dash style (solid by default). ECharts lineStyle.type.</summary>
     property Dash: TChartLineDash read FDash write FDash;
 
-    /// <summary>선 색. Gradient=True 이면 그라디언트 시작 색.</summary>
+    /// <summary>Line color. The gradient start color if Gradient=True.</summary>
     property Color: TChartColor read FColor write FColor;
-    /// <summary>그라디언트 끝 색 (Gradient=True 일 때). Color=시작, Color2=끝.</summary>
+    /// <summary>Gradient end color (when Gradient=True). Color = start, Color2 = end.</summary>
     property Color2: TChartColor read FColor2 write FColor2;
-    /// <summary>True 면 선을 Color→Color2 선형 그라디언트로 그린다(ECharts lineStyle.color LinearGradient).</summary>
+    /// <summary>If True, draws the line with a linear gradient Color→Color2 (ECharts lineStyle.color
+/// LinearGradient).</summary>
     property Gradient: Boolean read FGradient write FGradient;
-    /// <summary>그라디언트 방향 — True=가로(x축), False=세로(y축, 기본).</summary>
+    /// <summary>Gradient direction: True = horizontal (x axis), False = vertical (y axis, default).</summary>
     property GradientHorizontal: Boolean read FGradientHorizontal write FGradientHorizontal;
-    /// <summary>선 두께(px).</summary>
+    /// <summary>Line thickness (px).</summary>
     property Width: Double read FWidth write FWidth;
   end;
 
-  /// <summary>채움 스타일 (trace 소유) — bar/area 등이 사용.</summary>
+  /// <summary>Fill style (owned by the trace): used by bar, area and so on.</summary>
   TChartFillStyle = class
   private
     FColor: TChartColor;
@@ -168,25 +169,26 @@ type
   public
     constructor Create;
 
-    /// <summary>채움 색. Gradient=True 이면 그라디언트 상단 색.</summary>
+    /// <summary>Fill color. The gradient top color if Gradient=True.</summary>
     property Color: TChartColor read FColor write FColor;
-    /// <summary>True 면 Color(상단)→Color2(하단) 세로 선형 그라디언트로 채움.</summary>
+    /// <summary>If True, fills with a vertical linear gradient from Color (top) to Color2 (bottom).</summary>
     property Gradient: Boolean read FGradient write FGradient;
-    /// <summary>그라디언트 하단 색 (Gradient=True 일 때).</summary>
+    /// <summary>Gradient bottom color (when Gradient=True).</summary>
     property Color2: TChartColor read FColor2 write FColor2;
   end;
 
-  /// <summary>gauge 색 구간 정지점 — [이전 Stop..Stop] 분율 구간을 Color 로 그린다.
-  /// ECharts axisLine.lineStyle.color 항목 [fraction, color].</summary>
+  /// <summary>gauge color interval stop: draws the fraction interval [previous Stop..Stop] with Color.
+  /// The ECharts axisLine.lineStyle.color item [fraction, color].</summary>
   TChartGaugeSegment = record
-    /// <summary>이 구간의 끝 분율 0..1(누적).</summary>
+    /// <summary>End fraction of this interval, 0..1 (cumulative).</summary>
     Stop: Double;
-    /// <summary>구간 색.</summary>
+    /// <summary>Interval color.</summary>
     Color: TChartColor;
   end;
 
-  /// <summary>gauge(계기) 스타일·설정 — 'gauge' 트레이스가 지연 소유. ECharts gauge series 필드 대응.
-  /// 각도는 도(°), ECharts 관례(0°=3시, 반시계 양수). 값은 StartAngle→EndAngle 로 매핑.</summary>
+  /// <summary>gauge style and settings: owned lazily by the 'gauge' trace. Corresponds to the ECharts gauge series
+  /// fields. Angles are in degrees (°), ECharts convention (0° = 3 o'clock, counterclockwise positive). Values map
+  /// from StartAngle→EndAngle.</summary>
   TChartGaugeStyle = class
   private
     FAxisWidth: Double;
@@ -225,76 +227,83 @@ type
   public
     constructor Create;
 
-    /// <summary>축선/색구간 호 두께(px, 0=자동=반지름 비례).</summary>
+    /// <summary>Thickness (px) of the axis line / color interval arc (0 = automatic = proportional to the
+/// radius).</summary>
     property AxisWidth: Double read FAxisWidth write FAxisWidth;
-    /// <summary>중심 X(plot rect 정규화 0..1, 기본 0.5). ECharts center[0].</summary>
+    /// <summary>Center X (normalized 0..1 in the plot rect, default 0.5). ECharts center[0].</summary>
     property CenterX01: Double read FCenterX01 write FCenterX01;
-    /// <summary>중심 Y(plot rect 정규화 0..1, 기본 0.5). ECharts center[1].</summary>
+    /// <summary>Center Y (normalized 0..1 in the plot rect, default 0.5). ECharts center[1].</summary>
     property CenterY01: Double read FCenterY01 write FCenterY01;
-    /// <summary>중앙 값 텍스트 서식 — '{value}' 를 값으로 치환. ECharts detail.formatter.</summary>
+    /// <summary>Format of the center value text: '{value}' is replaced with the value. ECharts
+/// detail.formatter.</summary>
     property DetailFormatter: string read FDetailFormatter write FDetailFormatter;
-    /// <summary>detail(값) 위치 X 오프셋 — 반지름 대비 분율(중심 기준, +우). ECharts detail.offsetCenter[0].</summary>
+    /// <summary>X offset of the detail (value) position: fraction of the radius (from the center, + right). ECharts
+/// detail.offsetCenter[0].</summary>
     property DetailOffX: Double read FDetailOffX write FDetailOffX;
-    /// <summary>detail(값) 위치 Y 오프셋 — 반지름 대비 분율(중심 기준, +아래). ECharts detail.offsetCenter[1].</summary>
+    /// <summary>Y offset of the detail (value) position: fraction of the radius (from the center, + down). ECharts
+/// detail.offsetCenter[1].</summary>
     property DetailOffY: Double read FDetailOffY write FDetailOffY;
-    /// <summary>끝각(도, 기본 -45=우하단). ECharts endAngle.</summary>
+    /// <summary>End angle (degrees, default -45 = bottom right). ECharts endAngle.</summary>
     property EndAngleDeg: Double read FEndAngleDeg write FEndAngleDeg;
-    /// <summary>ItemColor 지정 여부(itemStyle.color). False 면 자동(구간색/테마).</summary>
+    /// <summary>Whether ItemColor is set (itemStyle.color). If False, automatic (interval color/theme).</summary>
     property HasItemColor: Boolean read FHasItemColor write FHasItemColor;
-    /// <summary>progress/pointer 색(itemStyle.color). HasItemColor=True 일 때만.</summary>
+    /// <summary>progress/pointer color (itemStyle.color). Only when HasItemColor=True.</summary>
     property ItemColor: TChartColor read FItemColor write FItemColor;
-    /// <summary>항목별 detail X 오프셋(반지름 분율). Values 와 짝. 비면 DetailOffX/다중분산. ECharts data[i].detail.offsetCenter[0].</summary>
+    /// <summary>Per-item detail X offset (radius fraction). Paired with Values. If empty, DetailOffX / spread for
+/// several. ECharts data[i].detail.offsetCenter[0].</summary>
     property ItemDetailOffX: TArray<Double> read FItemDetailOffX write FItemDetailOffX;
-    /// <summary>항목별 detail Y 오프셋(반지름 분율). ECharts data[i].detail.offsetCenter[1].</summary>
+    /// <summary>Per-item detail Y offset (radius fraction). ECharts data[i].detail.offsetCenter[1].</summary>
     property ItemDetailOffY: TArray<Double> read FItemDetailOffY write FItemDetailOffY;
-    /// <summary>항목별 title X 오프셋(반지름 분율). ECharts data[i].title.offsetCenter[0].</summary>
+    /// <summary>Per-item title X offset (radius fraction). ECharts data[i].title.offsetCenter[0].</summary>
     property ItemTitleOffX: TArray<Double> read FItemTitleOffX write FItemTitleOffX;
-    /// <summary>항목별 title Y 오프셋(반지름 분율). ECharts data[i].title.offsetCenter[1].</summary>
+    /// <summary>Per-item title Y offset (radius fraction). ECharts data[i].title.offsetCenter[1].</summary>
     property ItemTitleOffY: TArray<Double> read FItemTitleOffY write FItemTitleOffY;
-    /// <summary>축 최댓값(기본 100). ECharts max.</summary>
+    /// <summary>Axis maximum (default 100). ECharts max.</summary>
     property Max: Double read FMax write FMax;
-    /// <summary>축 최솟값(기본 0). ECharts min.</summary>
+    /// <summary>Axis minimum (default 0). ECharts min.</summary>
     property Min: Double read FMin write FMin;
-    /// <summary>데이터 항목별 이름(제목). Values 와 짝. ECharts data[i].name.</summary>
+    /// <summary>Name (title) per data item. Paired with Values. ECharts data[i].name.</summary>
     property Names: TArray<string> read FNames write FNames;
-    /// <summary>progress 아크 두께(px, 0=자동=축선 두께). ECharts progress.width.</summary>
+    /// <summary>progress arc thickness (px, 0 = automatic = axis line thickness). ECharts progress.width.</summary>
     property ProgressWidth: Double read FProgressWidth write FProgressWidth;
-    /// <summary>반지름 — min(w,h)/2 대비 비율(기본 0.75). ECharts radius.</summary>
+    /// <summary>Radius: ratio to min(w,h)/2 (default 0.75). ECharts radius.</summary>
     property Radius01: Double read FRadius01 write FRadius01;
-    /// <summary>progress/축선 끝을 둥글게. ECharts roundCap.</summary>
+    /// <summary>Rounds the ends of the progress/axis line. ECharts roundCap.</summary>
     property RoundCap: Boolean read FRoundCap write FRoundCap;
-    /// <summary>색 구간 정지점(누적 분율+색). 비면 단색 배경 호. ECharts axisLine.lineStyle.color.</summary>
+    /// <summary>Color interval stops (cumulative fraction + color). If empty, a single-color background arc. ECharts
+/// axisLine.lineStyle.color.</summary>
     property Segments: TArray<TChartGaugeSegment> read FSegments write FSegments;
-    /// <summary>축 숫자 라벨 표시(기본 True). ECharts axisLabel.show.</summary>
+    /// <summary>Show axis number labels (default True). ECharts axisLabel.show.</summary>
     property ShowAxisLabel: Boolean read FShowAxisLabel write FShowAxisLabel;
-    /// <summary>보조 눈금(틱) 표시(기본 True). ECharts axisTick.show.</summary>
+    /// <summary>Show minor ticks (default True). ECharts axisTick.show.</summary>
     property ShowAxisTick: Boolean read FShowAxisTick write FShowAxisTick;
-    /// <summary>중앙 값(detail) 표시(기본 True). ECharts detail.show.</summary>
+    /// <summary>Show the center value (detail) (default True). ECharts detail.show.</summary>
     property ShowDetail: Boolean read FShowDetail write FShowDetail;
-    /// <summary>바늘(pointer) 표시(기본 True). ECharts pointer.show.</summary>
+    /// <summary>Show the needle (pointer) (default True). ECharts pointer.show.</summary>
     property ShowPointer: Boolean read FShowPointer write FShowPointer;
-    /// <summary>progress 값 아크 표시(기본 False). ECharts progress.show.</summary>
+    /// <summary>Show the progress value arc (default False). ECharts progress.show.</summary>
     property ShowProgress: Boolean read FShowProgress write FShowProgress;
-    /// <summary>주 눈금 스플릿라인 표시(기본 True). ECharts splitLine.show.</summary>
+    /// <summary>Show major split lines (default True). ECharts splitLine.show.</summary>
     property ShowSplitLine: Boolean read FShowSplitLine write FShowSplitLine;
-    /// <summary>항목 이름(title) 표시(기본 True). ECharts title.show.</summary>
+    /// <summary>Show item names (title) (default True). ECharts title.show.</summary>
     property ShowTitle: Boolean read FShowTitle write FShowTitle;
-    /// <summary>주 눈금 분할 수(기본 10). ECharts splitNumber.</summary>
+    /// <summary>Number of major divisions (default 10). ECharts splitNumber.</summary>
     property SplitNumber: Integer read FSplitNumber write FSplitNumber;
-    /// <summary>시작각(도, 기본 225=좌상단). ECharts startAngle.</summary>
+    /// <summary>Start angle (degrees, default 225 = top left). ECharts startAngle.</summary>
     property StartAngleDeg: Double read FStartAngleDeg write FStartAngleDeg;
-    /// <summary>주 눈금 사이 보조 눈금 수(기본 5). ECharts axisTick.splitNumber.</summary>
+    /// <summary>Number of minor ticks between major ticks (default 5). ECharts axisTick.splitNumber.</summary>
     property TickSplitNumber: Integer read FTickSplitNumber write FTickSplitNumber;
-    /// <summary>title(이름) 위치 X 오프셋 — 반지름 대비 분율. ECharts title.offsetCenter[0].</summary>
+    /// <summary>X offset of the title (name) position: fraction of the radius. ECharts title.offsetCenter[0].</summary>
     property TitleOffX: Double read FTitleOffX write FTitleOffX;
-    /// <summary>title(이름) 위치 Y 오프셋 — 반지름 대비 분율(+아래). ECharts title.offsetCenter[1].</summary>
+    /// <summary>Y offset of the title (name) position: fraction of the radius (+ down). ECharts
+/// title.offsetCenter[1].</summary>
     property TitleOffY: Double read FTitleOffY write FTitleOffY;
-    /// <summary>데이터 항목별 값. 다중 게이지. ECharts data[i].value.</summary>
+    /// <summary>Value per data item. Multiple gauges. ECharts data[i].value.</summary>
     property Values: TArray<Double> read FValues write FValues;
   end;
 
-  /// <summary>pie(파이/도넛/로즈) 스타일 — 'pie' 트레이스가 지연 소유. ECharts pie series 필드 대응.
-  /// 각도는 도(°), ECharts 관례(startAngle 90=12시, 시계방향).</summary>
+  /// <summary>pie (pie/donut/rose) style: owned lazily by the 'pie' trace. Corresponds to the ECharts pie series
+  /// fields. Angles are in degrees (°), ECharts convention (startAngle 90 = 12 o'clock, clockwise).</summary>
   TChartPieStyle = class
   private
     FBorderColor: TChartColor;
@@ -314,49 +323,52 @@ type
   public
     constructor Create;
 
-    /// <summary>슬라이스 테두리 색. ECharts itemStyle.borderColor.</summary>
+    /// <summary>Slice border color. ECharts itemStyle.borderColor.</summary>
     property BorderColor: TChartColor read FBorderColor write FBorderColor;
-    /// <summary>슬라이스 모서리 반경(px). ECharts itemStyle.borderRadius.</summary>
+    /// <summary>Slice corner radius (px). ECharts itemStyle.borderRadius.</summary>
     property BorderRadius: Double read FBorderRadius write FBorderRadius;
-    /// <summary>슬라이스 테두리 두께(px). ECharts itemStyle.borderWidth.</summary>
+    /// <summary>Slice border thickness (px). ECharts itemStyle.borderWidth.</summary>
     property BorderWidth: Double read FBorderWidth write FBorderWidth;
-    /// <summary>중심 X 위치(plot rect 정규화 0..1, 기본 0.5). ECharts center[0].</summary>
+    /// <summary>Center X position (normalized 0..1 in the plot rect, default 0.5). ECharts center[0].</summary>
     property CenterX01: Double read FCenterX01 write FCenterX01;
-    /// <summary>중심 Y 위치(plot rect 정규화 0..1, 기본 0.5). ECharts center[1].</summary>
+    /// <summary>Center Y position (normalized 0..1 in the plot rect, default 0.5). ECharts center[1].</summary>
     property CenterY01: Double read FCenterY01 write FCenterY01;
-    /// <summary>라벨 글꼴 크기(기본 9). 줄 간격과 인입선의 자리도 따라가고, 바깥 라벨이 plot 밖으로 나가면 비율로 준
-    ///   외경을 그만큼 줄인다.</summary>
+    /// <summary>Label font size (default 9). The line spacing and leader line positions follow, and if outside labels
+    /// leave the plot, the outer radius given as a ratio is reduced accordingly.</summary>
     property LabelFontSize: Single read FLabelFontSize write FLabelFontSize;
-    /// <summary>라벨을 슬라이스 안쪽에 표시(인입선 없이). ECharts label.position='inner'/'center'.</summary>
+    /// <summary>Show labels inside the slices (without leader lines). ECharts label.position='inner'/'center'.</summary>
     property LabelInside: Boolean read FLabelInside write FLabelInside;
-    /// <summary>슬라이스 간 간격(도). ECharts padAngle. 각 슬라이스를 이만큼 좁혀 흰 틈.</summary>
+    /// <summary>Gap between slices (degrees). ECharts padAngle. Each slice is narrowed by this much, leaving a white
+/// gap.</summary>
     property PadAngleDeg: Double read FPadAngleDeg write FPadAngleDeg;
-    /// <summary>내경 — ≤1 이면 (min/2) 비율, >1 이면 px. 0=꽉 찬 pie. ECharts radius[0].</summary>
+    /// <summary>Inner radius: a ratio of (min/2) if ≤1, px if >1. 0 = a full pie. ECharts radius[0].</summary>
     property RadiusInner: Double read FRadiusInner write FRadiusInner;
-    /// <summary>외경 — ≤1 이면 (min/2) 비율(기본 0.75), >1 이면 px. ECharts radius[1].</summary>
+    /// <summary>Outer radius: a ratio of (min/2) if ≤1 (default 0.75), px if >1. ECharts radius[1].</summary>
     property RadiusOuter: Double read FRadiusOuter write FRadiusOuter;
-    /// <summary>로즈(나이팅게일) 모드 — crtNone(기본)/crtRadius/crtArea.</summary>
+    /// <summary>Rose (Nightingale) mode: crtNone (default)/crtRadius/crtArea.</summary>
     property RoseType: TChartRoseType read FRoseType write FRoseType;
-    /// <summary>슬라이스 라벨(인입선+이름%) 표시 여부(기본 True). ECharts label.show.</summary>
+    /// <summary>Whether to show slice labels (leader line + name %) (default True). ECharts label.show.</summary>
     property ShowLabels: Boolean read FShowLabels write FShowLabels;
-    /// <summary>시작각(도, ECharts startAngle 기본 90=12시). 시계방향.</summary>
+    /// <summary>Start angle (degrees, ECharts startAngle default 90 = 12 o'clock). Clockwise.</summary>
     property StartAngleDeg: Double read FStartAngleDeg write FStartAngleDeg;
-    /// <summary>총 스윕 각(도, 기본 360=전체). half-donut 등은 startAngle-endAngle. 음수=반대방향.</summary>
+    /// <summary>Total sweep angle (degrees, default 360 = all). For a half donut and so on, startAngle-endAngle.
+/// Negative = opposite direction.</summary>
     property SweepDeg: Double read FSweepDeg write FSweepDeg;
   end;
 
-  /// <summary>treemap 스타일 — 'treemap' 트레이스가 지연 소유.</summary>
+  /// <summary>treemap style: owned lazily by the 'treemap' trace.</summary>
   TChartTreemapStyle = class
   private
     FLabelFontSize: Single;
   public
     constructor Create;
 
-    /// <summary>타일 이름의 글꼴 크기(기본 11). 타일에 들어가지 않는 이름은 적지 않는다.</summary>
+    /// <summary>Font size of tile names (default 11). A name that does not fit in its tile is not written.</summary>
     property LabelFontSize: Single read FLabelFontSize write FLabelFontSize;
   end;
 
-  /// <summary>funnel(깔때기) 배치·정렬 — 'funnel' 트레이스가 지연 소유. ECharts funnel series 필드 대응.</summary>
+  /// <summary>funnel placement and alignment: owned lazily by the 'funnel' trace. Corresponds to the ECharts funnel
+/// series fields.</summary>
   TChartFunnelStyle = class
   private
     FAlign: TChartFunnelAlign;
@@ -368,22 +380,24 @@ type
   public
     constructor Create;
 
-    /// <summary>가로 정렬 — 중앙(기본)/좌/우. ECharts funnelAlign.</summary>
+    /// <summary>Horizontal alignment: center (default)/left/right. ECharts funnelAlign.</summary>
     property Align: TChartFunnelAlign read FAlign write FAlign;
-    /// <summary>박스 높이(plot 정규화 0..1, 기본 1). ECharts height.</summary>
+    /// <summary>Box height (normalized 0..1 of the plot, default 1). ECharts height.</summary>
     property Height01: Double read FHeight01 write FHeight01;
-    /// <summary>박스 좌측 위치(plot 정규화 0..1). ECharts left. 0=미지정→중앙 자동배치.</summary>
+    /// <summary>Box left position (normalized 0..1 of the plot). ECharts left. 0 = unspecified → centered
+/// automatically.</summary>
     property Left01: Double read FLeft01 write FLeft01;
-    /// <summary>세그먼트 정렬 — 내림차순(기본)/오름차순/원본순. ECharts sort.</summary>
+    /// <summary>Segment sorting: descending (default)/ascending/source order. ECharts sort.</summary>
     property Sort: TChartFunnelSort read FSort write FSort;
-    /// <summary>박스 상단 위치(plot 정규화 0..1). ECharts top.</summary>
+    /// <summary>Box top position (normalized 0..1 of the plot). ECharts top.</summary>
     property Top01: Double read FTop01 write FTop01;
-    /// <summary>박스 너비(plot 정규화 0..1). ECharts width. ≤0=자동(전체폭 85% 중앙).</summary>
+    /// <summary>Box width (normalized 0..1 of the plot). ECharts width. ≤0 = automatic (85% of the full width,
+/// centered).</summary>
     property Width01: Double read FWidth01 write FWidth01;
   end;
 
-  /// <summary>custom series 사양(JS 소스·데이터·좌표 설정) — 'custom' 트레이스가 지연 소유.
-  /// 문자열 기본값은 빈값(설정 없음) — 별도 생성자 불필요.</summary>
+  /// <summary>custom series specification (JS source, data, coordinate settings): owned lazily by the 'custom' trace.
+  /// String defaults are empty (no setting): no separate constructor needed.</summary>
   TChartCustomSpec = class
   private
     FCalendarCfg: string;
@@ -396,31 +410,33 @@ type
     FRenderItemJS: string;
     FVisualMap: string;
   public
-    /// <summary>calendar 좌표 설정 JSON({year,orient}). CoordSys='calendar' 일 때 api.coord(날짜문자열)이
-    /// 셀 중심 픽셀을, params.coordSys.cellWidth/cellHeight 가 셀 크기를 반환한다.</summary>
+    /// <summary>calendar coordinate setting JSON ({year,orient}). When CoordSys='calendar', api.coord(date string) returns
+    /// the cell center pixel, and params.coordSys.cellWidth/cellHeight the cell size.</summary>
     property CalendarCfg: string read FCalendarCfg write FCalendarCfg;
-    /// <summary>좌표계 — 'polar' 면 api.coord 가 극좌표([x,y,r,angle]), 'calendar' 면 날짜→셀 반환. 빈값=cartesian.</summary>
+    /// <summary>Coordinate system: with 'polar', api.coord returns polar coordinates ([x,y,r,angle]); with 'calendar',
+/// date→cell. Empty = cartesian.</summary>
     property CoordSys: string read FCoordSys write FCoordSys;
-    /// <summary>data 의 JS 표현식(preamble 변수명/리터럴). 엔진이 평가해 DATA 로 사용.</summary>
+    /// <summary>JS expression of data (preamble variable name/literal). The engine evaluates it and uses it as
+/// DATA.</summary>
     property DataExpr: string read FDataExpr write FDataExpr;
-    /// <summary>data 배열의 JSON 원본 — renderItem 실행에 주입.</summary>
+    /// <summary>JSON source of the data array: injected when renderItem runs.</summary>
     property DataJson: string read FDataJson write FDataJson;
-    /// <summary>encode JSON — params.encode 로 주입(비면 기본 {x:[0],y:[1..]}).</summary>
+    /// <summary>encode JSON: injected as params.encode (if empty, the default {x:[0],y:[1..]}).</summary>
     property Encode: string read FEncode write FEncode;
-    /// <summary>polar 좌표 설정 JSON({sa:startAngle°,cw:시계방향,amin,amax,rmin,rmax}).
-    /// dim0=반지름·dim1=각도(ECharts 규약). 비거나 max=-1 이면 데이터에서 자동.</summary>
+    /// <summary>polar coordinate setting JSON ({sa:startAngle°,cw:clockwise,amin,amax,rmin,rmax}).
+    /// dim0 = radius, dim1 = angle (ECharts convention). If empty or max=-1, automatic from the data.</summary>
     property PolarCfg: string read FPolarCfg write FPolarCfg;
-    /// <summary>renderItem 앞에 top-level 로 eval 되는 헬퍼/데이터 생성 JS.</summary>
+    /// <summary>Helper/data generation JS eval'd at top level before renderItem.</summary>
     property PreambleJS: string read FPreambleJS write FPreambleJS;
-    /// <summary>renderItem 함수 소스(JS). 비면 custom 렌더 안 함.</summary>
+    /// <summary>renderItem function source (JS). If empty, custom rendering is not done.</summary>
     property RenderItemJS: string read FRenderItemJS write FRenderItemJS;
-    /// <summary>visualMap 설정 JSON({min,max,dim,colors:[..]}) — api.visual('color') 가
-    /// datum 의 dim 값을 colors 그라디언트로 매핑. 비면 고정색.</summary>
+    /// <summary>visualMap setting JSON ({min,max,dim,colors:[..]}): api.visual('color') maps the dim value of the datum
+    /// to the colors gradient. If empty, a fixed color.</summary>
     property VisualMap: string read FVisualMap write FVisualMap;
   end;
 
-  /// <summary>금융(OHLC 계열) 데이터 — candlestick/ohlc/equivolume/renko/kagi/pnf 가 지연 소유.
-  /// gantt 는 High 를 종료 시각으로 재활용(값 저장소 계약).</summary>
+  /// <summary>Financial (OHLC family) data: owned lazily by candlestick/ohlc/equivolume/renko/kagi/pnf.
+  /// gantt reuses High as the end time (value storage contract).</summary>
   TChartFinanceData = class
   private
     FBoxSize: Double;
@@ -430,21 +446,21 @@ type
     FOpen: TArray<Double>;
     FVolume: TArray<Double>;
   public
-    /// <summary>금융 변환(renko/kagi/pnf)의 박스/반전 크기. 0 이면 자동(범위 기반).</summary>
+    /// <summary>Box/reversal size of the financial transforms (renko/kagi/pnf). 0 = automatic (range based).</summary>
     property BoxSize: Double read FBoxSize write FBoxSize;
-    /// <summary>종가 배열 — candlestick/ohlc 몸통·틱과 상승/하락 판정에 사용.</summary>
+    /// <summary>Closing price array: used for candlestick/ohlc bodies and ticks and to decide rise or fall.</summary>
     property Close: TArray<Double> read FClose write FClose;
-    /// <summary>고가 배열 — 심지/세로선 상단. gantt 는 종료 시각으로 재활용.</summary>
+    /// <summary>High price array: top of the wick or vertical line. gantt reuses it as the end time.</summary>
     property High: TArray<Double> read FHigh write FHigh;
-    /// <summary>저가 배열 — 심지/세로선 하단.</summary>
+    /// <summary>Low price array: bottom of the wick or vertical line.</summary>
     property Low: TArray<Double> read FLow write FLow;
-    /// <summary>시가 배열 — candlestick/ohlc 몸통·틱에 사용.</summary>
+    /// <summary>Opening price array: used for candlestick/ohlc bodies and ticks.</summary>
     property Open: TArray<Double> read FOpen write FOpen;
-    /// <summary>거래량 — equivolume 의 막대 폭, 기타 금융차트에서 사용.</summary>
+    /// <summary>Volume: used as the bar width in equivolume, and in other financial charts.</summary>
     property Volume: TArray<Double> read FVolume write FVolume;
   end;
 
-  /// <summary>지도(geo) 데이터 — map/geosvg 트레이스가 지연 소유. Shapes 는 이 객체가 소유·해제.</summary>
+  /// <summary>Map (geo) data: owned lazily by map/geosvg traces. Shapes is owned and freed by this object.</summary>
   TChartGeoData = class
   private
     FLines: TArray<Double>;
@@ -456,35 +472,37 @@ type
   public
     destructor Destroy; override;
 
-    /// <summary>map 위 오버레이 선분 — 평탄 [lon1,lat1,lon2,lat2,...] (4개=1선).</summary>
+    /// <summary>Overlay line segments on a map: flat [lon1,lat1,lon2,lat2,...] (4 = 1 line).</summary>
     property Lines: TArray<Double> read FLines write FLines;
-    /// <summary>map 위 오버레이 산점 — 위도(lat).</summary>
+    /// <summary>Overlay scatter on a map: latitude (lat).</summary>
     property PtLat: TArray<Double> read FPtLat write FPtLat;
-    /// <summary>map 위 오버레이 산점 — 경도(lon). 지도와 동일 투영으로 마커 렌더.</summary>
+    /// <summary>Overlay scatter on a map: longitude (lon). Markers rendered with the same projection as the
+/// map.</summary>
     property PtLon: TArray<Double> read FPtLon write FPtLon;
-    /// <summary>map 위 오버레이 산점 — 값(색/크기용, 옵션).</summary>
+    /// <summary>Overlay scatter on a map: values (for color/size, optional).</summary>
     property PtVal: TArray<Double> read FPtVal write FPtVal;
-    /// <summary>map 트레이스의 지오메트리(파싱된 GeoJSON). 이 객체가 소유·해제.</summary>
+    /// <summary>Geometry of a map trace (parsed GeoJSON). Owned and freed by this object.</summary>
     property Shapes: TChartGeoShapes read FShapes write FShapes;
-    /// <summary>geosvg 트레이스의 SVG XML — ThorVG 로 plot 영역에 rasterize.</summary>
+    /// <summary>SVG XML of a geosvg trace: rasterized into the plot area with ThorVG.</summary>
     property SvgData: string read FSvgData write FSvgData;
   end;
 
-  /// <summary>극좌표 막대(polarbar) 설정 — 어댑터가 전 시리즈 정렬용으로 설정, 지연 소유.</summary>
+  /// <summary>Polar bar (polarbar) settings: set by the adapter to sort all series, owned lazily.</summary>
   TChartPolarSpec = class
   private
     FPrimary: Boolean;
     FRMax: Double;
   public
-    /// <summary>True 면 이 트레이스가 극좌표 축 장식(둘레 카테고리 라벨·반경 눈금·격자링)을 렌더.
-    /// 극좌표 시리즈 중 하나만 True.</summary>
+    /// <summary>If True, this trace renders the polar axis decorations (circumference category labels, radius ticks, grid
+    /// rings). True for only one of the polar series.</summary>
     property Primary: Boolean read FPrimary write FPrimary;
-    /// <summary>공유 반경 최대값. 0 이면 트레이스 자체 Y 최대 사용. 여러 극좌표 시리즈가
-    /// 같은 스케일을 쓰도록 어댑터가 설정.</summary>
+    /// <summary>Shared radius maximum. If 0, the trace's own Y maximum is used. Set by the adapter so that several polar
+    /// series use the same scale.</summary>
     property RMax: Double read FRMax write FRMax;
   end;
 
-  /// <summary>막대 값 라벨의 자리(ECharts label.position). Outside 는 값이 자란 쪽 바깥이다.</summary>
+  /// <summary>Position of bar value labels (ECharts label.position). Outside is beyond the side the value grew
+/// to.</summary>
   TChartBarLabelPos = (
     blpInside,
     blpInsideTop,
@@ -498,7 +516,7 @@ type
     blpOutside
   );
 
-  /// <summary>막대(bar) 확장 스타일 — 배경 트랙·픽토그램. 'bar' 트레이스가 지연 소유.</summary>
+  /// <summary>Extended bar style: background track and pictogram. Owned lazily by the 'bar' trace.</summary>
   TChartBarStyle = class
   private
     FBackgroundColor: TChartColor;
@@ -516,40 +534,46 @@ type
   public
     constructor Create;
 
-    /// <summary>배경 트랙 색(ShowBackground=True 일 때). ECharts backgroundStyle.color.</summary>
+    /// <summary>Background track color (when ShowBackground=True). ECharts backgroundStyle.color.</summary>
     property BackgroundColor: TChartColor read FBackgroundColor write FBackgroundColor;
-    /// <summary>픽토그램 심볼 — pbsNone(기본,일반막대)/원·다이아·삼각·둥근사각. 세로 막대에서 반복 채움.</summary>
+    /// <summary>Pictogram symbol: pbsNone (default, ordinary bar)/circle, diamond, triangle, rounded square. Repeated
+/// fill on vertical bars.</summary>
     property PictorialSymbol: TChartPictorialSymbol read FPictorialSymbol write FPictorialSymbol;
-    /// <summary>막대 뒤에 축 전체 높이(가로 막대는 전체 너비) 배경 트랙을 칠한다. ECharts showBackground.</summary>
+    /// <summary>Paints a background track of the full axis height (full width for horizontal bars) behind the bar.
+/// ECharts showBackground.</summary>
     property ShowBackground: Boolean read FShowBackground write FShowBackground;
-    /// <summary>막대마다 값을 적는다(기본 False). ECharts label.show.</summary>
+    /// <summary>Writes the value on each bar (default False). ECharts label.show.</summary>
     property ShowLabels: Boolean read FShowLabels write FShowLabels;
-    /// <summary>값 라벨의 자리. 기본은 막대 안 가운데.</summary>
+    /// <summary>Position of the value label. By default the center inside the bar.</summary>
     property LabelPosition: TChartBarLabelPos read FLabelPosition write FLabelPosition;
-    /// <summary>값 라벨의 글 — {a}=트레이스 이름, {b}=범주 이름, {c}=값. 비면 값만 적는다. ECharts label.formatter.</summary>
+    /// <summary>Text of the value label: {a}=trace name, {b}=category name, {c}=value. If empty, only the value. ECharts
+/// label.formatter.</summary>
     property LabelFormat: string read FLabelFormat write FLabelFormat;
-    /// <summary>값의 숫자 모양(FormatFloat 마스크, 예 '#,##0'). 비면 있는 그대로.</summary>
+    /// <summary>Number format of the value (FormatFloat mask, e.g. '#,##0'). If empty, as it is.</summary>
     property LabelMask: string read FLabelMask write FLabelMask;
-    /// <summary>값 라벨 색. 0(기본)이면 안쪽 글은 막대 색과 대비되게, 바깥 글은 레이아웃의 라벨 색.</summary>
+    /// <summary>Value label color. If 0 (default), inside text contrasts with the bar color and outside text uses the
+/// layout's label color.</summary>
     property LabelColor: TChartColor read FLabelColor write FLabelColor;
-    /// <summary>값 라벨 글꼴 크기(기본 9).</summary>
+    /// <summary>Value label font size (default 9).</summary>
     property LabelFontSize: Single read FLabelFontSize write FLabelFontSize;
-    /// <summary>적을 값이 막대 길이와 다를 때의 값. 비면 막대의 값이고, NaN 인 막대에는 적지 않는다.</summary>
+    /// <summary>The value when the value to write differs from the bar length. If empty, the bar's value; not written on
+/// NaN bars.</summary>
     property LabelValues: TArray<Double> read FLabelValues write FLabelValues;
-    /// <summary>쌓은 막대(Base)의 묶음 이름. 이름이 같은 막대끼리 한 자리를 쓰고, 다른 묶음·쌓지 않은 막대와는 나란히
-    ///   선다. 비면(기본) Base 있는 막대는 범주 폭 전체를 쓴다. ECharts stack.</summary>
+    /// <summary>Group name of stacked bars (Base). Bars with the same name share one place, and stand side by side with
+    ///   other groups and unstacked bars. If empty (default), a bar with Base uses the whole category width. ECharts
+    ///   stack.</summary>
     property StackGroup: string read FStackGroup write FStackGroup;
-    /// <summary>막대가 범주 폭에서 차지하는 비율(0 초과 1 이하, 기본 0.8). 여럿이 나란히 서면 함께 쓰는 폭이므로
-    ///   같은 축의 막대에 같은 값을 준다.</summary>
+    /// <summary>Fraction of the category width the bar takes (above 0 up to 1, default 0.8). It is the shared width when
+    ///   several stand side by side, so give the bars of the same axis the same value.</summary>
     property WidthRatio: Double read FWidthRatio write FWidthRatio;
   end;
 
   /// <summary>
-  ///   모든 트레이스의 베이스. TraceType 문자열('scatter', 'bar', ...)이 렌더러 레지스트리 키.
-  ///   X/Y 는 항상 Double 배열 — 날짜/카테고리도 Double 로 인코딩해 단일 숫자 경로 유지.
-  ///   주의: 신규 필드 원칙: 특정 타입 전용 필드는 여기 직접 추가하지 말고 Gauge/Pie/Funnel/Custom
-  ///   /Finance/Geo/Polar/Bar 처럼 lazy 서브객체(스타일 클래스)로 묶는다 — 전 타입 유니온
-  ///   비대화 방지(god-class 억제).
+  ///   Base of all traces. The TraceType string ('scatter', 'bar', ...) is the renderer registry key.
+  ///   X/Y are always Double arrays: dates and categories are encoded as Double too, keeping a single numeric path.
+  ///   Warning: rule for new fields: do not add fields specific to one type directly here; group them into lazy
+  ///   sub-objects (style classes) like Gauge/Pie/Funnel/Custom/Finance/Geo/Polar/Bar, which prevents the union of
+  ///   all types from bloating (restrains a god class).
   /// </summary>
   TChartTrace = class
   private
@@ -570,7 +594,7 @@ type
     FGauge: TChartGaugeStyle;
     FGeo: TChartGeoData;
     FPolar: TChartPolarSpec;
-    FTreeLayout: string;         // tree 배치 방향: ''/'LR'(기본)·'RL'·'TB'·'BT'·'radial'
+    FTreeLayout: string;         // tree layout direction: ''/'LR' (default), 'RL', 'TB', 'BT', 'radial'
     FFunnel: TChartFunnelStyle;
     FHole: Double;
     FPie: TChartPieStyle;
@@ -609,105 +633,110 @@ type
     constructor Create(const ATraceType: string);
     destructor Destroy; override;
 
-    /// <summary>채움 스타일 (bar/area 등). 트레이스가 소유·해제.</summary>
+    /// <summary>Fill style (bar/area and so on). Owned and freed by the trace.</summary>
     property Fill: TChartFillStyle read FFill;
-    /// <summary>bar 확장 스타일(배경 트랙·픽토그램) — 최초 접근 시 지연 생성. 트레이스가 소유·해제.</summary>
+    /// <summary>Extended bar style (background track, pictogram): created lazily on first access. Owned and freed by the
+/// trace.</summary>
     property Bar: TChartBarStyle read GetBar;
-    /// <summary>custom series 사양(JS·데이터·좌표) — 최초 접근 시 지연 생성. 트레이스가 소유·해제.</summary>
+    /// <summary>custom series specification (JS, data, coordinates): created lazily on first access. Owned and freed by
+/// the trace.</summary>
     property Custom: TChartCustomSpec read GetCustom;
-    /// <summary>금융(OHLC 계열) 데이터 — 최초 접근 시 지연 생성. 트레이스가 소유·해제.</summary>
+    /// <summary>Financial (OHLC family) data: created lazily on first access. Owned and freed by the trace.</summary>
     property Finance: TChartFinanceData read GetFinance;
-    /// <summary>funnel(깔때기) 배치·정렬 — 최초 접근 시 지연 생성. 트레이스가 소유·해제.</summary>
+    /// <summary>funnel placement and alignment: created lazily on first access. Owned and freed by the trace.</summary>
     property Funnel: TChartFunnelStyle read GetFunnel;
-    /// <summary>gauge(계기) 스타일·설정 — 최초 접근 시 지연 생성. 트레이스가 소유·해제.</summary>
+    /// <summary>gauge style and settings: created lazily on first access. Owned and freed by the trace.</summary>
     property Gauge: TChartGaugeStyle read GetGauge;
-    /// <summary>지도(geo) 데이터 — 최초 접근 시 지연 생성. 트레이스가 소유·해제.</summary>
+    /// <summary>Map (geo) data: created lazily on first access. Owned and freed by the trace.</summary>
     property Geo: TChartGeoData read GetGeo;
-    /// <summary>pie(파이/도넛/로즈) 스타일 — 최초 접근 시 지연 생성. 트레이스가 소유·해제.</summary>
+    /// <summary>pie (pie/donut/rose) style: created lazily on first access. Owned and freed by the trace.</summary>
     property Pie: TChartPieStyle read GetPie;
-    /// <summary>극좌표 막대 설정 — 최초 접근 시 지연 생성. 트레이스가 소유·해제.</summary>
+    /// <summary>Polar bar settings: created lazily on first access. Owned and freed by the trace.</summary>
     property Polar: TChartPolarSpec read GetPolar;
-    /// <summary>treemap 스타일 — 최초 접근 시 지연 생성. 트레이스가 소유·해제.</summary>
+    /// <summary>treemap style: created lazily on first access. Owned and freed by the trace.</summary>
     property Treemap: TChartTreemapStyle read GetTreemap;
-    /// <summary>tree 배치 방향 — ''/'LR'(좌→우 기본)·'RL'·'TB'(위→아래)·'BT'·'radial'(방사). ECharts orient/layout.</summary>
+    /// <summary>tree layout direction: ''/'LR' (left→right, default), 'RL', 'TB' (top→bottom), 'BT', 'radial'. ECharts
+/// orient/layout.</summary>
     property TreeLayout: string read FTreeLayout write FTreeLayout;
-    /// <summary>pie 의 도넛 구멍 비율 0..1 (0=꽉 찬 pie). bar 폭 등 타입별 의미.</summary>
+    /// <summary>Donut hole ratio of a pie 0..1 (0 = full pie). Meaning depends on the type, such as bar width.</summary>
     property Hole: Double read FHole write FHole;
-    /// <summary>선 스타일. 트레이스가 소유·해제.</summary>
+    /// <summary>Line style. Owned and freed by the trace.</summary>
     property Line: TChartLineStyle read FLine;
-    /// <summary>마커 스타일. 트레이스가 소유·해제.</summary>
+    /// <summary>Marker style. Owned and freed by the trace.</summary>
     property Marker: TChartMarkerStyle read FMarker;
-    /// <summary>표시 모드(선·마커·선+마커). 기본 cptmLines.</summary>
+    /// <summary>Display mode (lines, markers, lines+markers). Default cptmLines.</summary>
     property Mode: TChartTraceMode read FMode write FMode;
-    /// <summary>트레이스 이름.</summary>
+    /// <summary>Trace name.</summary>
     property Name: string read FName write FName;
-    /// <summary>막대/면 방향 (bar/area). 가로면 X=값, Y=위치.</summary>
+    /// <summary>Bar/area direction (bar/area). If horizontal, X = value, Y = position.</summary>
     property Orientation: TChartOrientation read FOrientation write FOrientation;
-    /// <summary>True 면 라인을 픽셀열 min/max 로 다운샘플링(FastLine) — 대용량 선에 적합.</summary>
+    /// <summary>If True, the line is downsampled by pixel column min/max (FastLine): suited to large lines.</summary>
     property Decimate: Boolean read FDecimate write FDecimate;
-    /// <summary>True 면 선을 Catmull-Rom 스플라인(부드러운 곡선)으로 렌더. (ECharts smooth)</summary>
+    /// <summary>If True, the line is rendered as a Catmull-Rom spline (smooth curve). (ECharts smooth)</summary>
     property Smooth: Boolean read FSmooth write FSmooth;
-    /// <summary>X 구간 색 밴드 목록 — area/line 을 구간별로 다른 색으로 채운다(visualMap pieces).
-    /// 비어 있으면 단색(Fill/Line.Color).</summary>
+    /// <summary>List of X interval color bands: fills area/line with a different color per interval (visualMap pieces).
+    /// If empty, a single color (Fill/Line.Color).</summary>
     property XBands: TArray<TChartXBand> read FXBands write FXBands;
-    /// <summary>포인트별 선/마커 색(visualMap 이 Y 값으로 매핑). 설정되면 라인을 색 런별로 그린다.</summary>
+    /// <summary>Per-point line/marker colors (visualMap maps them by the Y value). When set, the line is drawn per color
+/// run.</summary>
     property SegColors: TArray<TChartColor> read FSegColors write FSegColors;
-    /// <summary>라인 끝점에 'Name: 값' 라벨 표시(ECharts endLabel). line-race 등.</summary>
+    /// <summary>Shows a 'Name: value' label at the end of the line (ECharts endLabel). line-race and so on.</summary>
     property EndLabel: Boolean read FEndLabel write FEndLabel;
-    /// <summary>계단식 라인 모드(ECharts step). cpsmNone=일반 직선.</summary>
+    /// <summary>Stepped line mode (ECharts step). cpsmNone = ordinary straight lines.</summary>
     property Step: TChartStepMode read FStep write FStep;
-    /// <summary>이 트레이스가 사용할 수평축 — 하단(기본)/상단.</summary>
+    /// <summary>Horizontal axis this trace uses: bottom (default)/top.</summary>
     property HAxis: TChartHAxis read FHAxis write FHAxis;
-    /// <summary>이 트레이스가 사용할 수직축 — 좌측(기본)/우측.</summary>
+    /// <summary>Vertical axis this trace uses: left (default)/right.</summary>
     property VAxis: TChartVAxis read FVAxis write FVAxis;
-    /// <summary>트레이스 종류 문자열. 생성자 인자로 정해지며 읽기 전용.</summary>
+    /// <summary>Trace kind string. Set by the constructor argument; read-only.</summary>
     property TraceType: string read FTraceType;
-    /// <summary>트레이스 표시 여부.</summary>
+    /// <summary>Whether the trace is shown.</summary>
     property Visible: Boolean read FVisible write FVisible;
-    /// <summary>포인트별 Y 대칭 오차 (error bar 길이의 절반). 비면 오차막대 없음.</summary>
+    /// <summary>Per-point symmetric Y error (half the error bar length). No error bar if empty.</summary>
     property ErrorY: TArray<Double> read FErrorY write FErrorY;
-    /// <summary>막대 누적(stacked) 시작값 — 비면 baseline 0. 가로면 X축 기준.</summary>
+    /// <summary>Start values of stacked bars: baseline 0 if empty. Relative to the X axis if horizontal.</summary>
     property Base: TArray<Double> read FBase write FBase;
-    /// <summary>X 값 배열 (도메인 단위).</summary>
+    /// <summary>X value array (domain units).</summary>
     property X: TArray<Double> read FX write FX;
-    /// <summary>Y 값 배열 (도메인 단위).</summary>
+    /// <summary>Y value array (domain units).</summary>
     property Y: TArray<Double> read FY write FY;
 
-    // arrow/quiver 벡터 성분 (도메인 단위). 3D 에선 cone 벡터(U,V,W)·mesh3d 면 인덱스(U,V,W=i,j,k)
-    /// <summary>벡터 성분 U (arrow/quiver, 3D cone). 3D mesh3d 에선 면 인덱스 i.</summary>
+    // arrow/quiver vector components (domain units). In 3D, cone vectors (U,V,W) and mesh3d face indexes (U,V,W=i,j,k)
+    /// <summary>Vector component U (arrow/quiver, 3D cone). In 3D mesh3d, face index i.</summary>
     property U: TArray<Double> read FU write FU;
-    /// <summary>벡터 성분 V (arrow/quiver, 3D cone). 3D mesh3d 에선 면 인덱스 j.</summary>
+    /// <summary>Vector component V (arrow/quiver, 3D cone). In 3D mesh3d, face index j.</summary>
     property V: TArray<Double> read FV write FV;
-    /// <summary>벡터 성분 W (arrow/quiver, 3D cone). 3D mesh3d 에선 면 인덱스 k.</summary>
+    /// <summary>Vector component W (arrow/quiver, 3D cone). In 3D mesh3d, face index k.</summary>
     property W: TArray<Double> read FW write FW;
 
-    // heatmap/contour: Z[row][col] 행렬, colorscale 이름
-    /// <summary>Z 행렬 [행][열] (heatmap/contour).</summary>
+    // heatmap/contour: Z[row][col] matrix, colorscale name
+    /// <summary>Z matrix [row][column] (heatmap/contour).</summary>
     property Z: TArray<TArray<Double>> read FZ write FZ;
-    /// <summary>색 스케일 이름 (heatmap/contour).</summary>
+    /// <summary>Color scale name (heatmap/contour).</summary>
     property Colorscale: string read FColorscale write FColorscale;
-    /// <summary>scatter3d/line3d 점별 z 값.</summary>
+    /// <summary>Per-point z values of scatter3d/line3d.</summary>
     property ZValues: TArray<Double> read FZValues write FZValues;
-    /// <summary>carpet — Y 직교좌표 격자 [a행][b열]. X 격자는 Z 에 저장.</summary>
+    /// <summary>carpet: Y Cartesian grid [a row][b column]. The X grid is stored in Z.</summary>
     property YGrid: TArray<TArray<Double>> read FYGrid write FYGrid;
 
-    // image: 픽셀[row][col] 색
-    /// <summary>픽셀 색 행렬 [행][열] (image).</summary>
+    // image: pixel[row][col] colors
+    /// <summary>Pixel color matrix [row][column] (image).</summary>
     property Image: TArray<TArray<TChartColor>> read FImage write FImage;
-    // table: 헤더 + 셀[row][col]
-    /// <summary>표 헤더 (table).</summary>
+    // table: header + cells[row][col]
+    /// <summary>Table header (table).</summary>
     property Headers: TArray<string> read FHeaders write FHeaders;
-    /// <summary>graph force 레이아웃 캐시(정규화 좌표 0..1). 1회 계산 후 재사용 — 매 렌더 재시뮬 방지.</summary>
+    /// <summary>graph force layout cache (normalized coordinates 0..1). Computed once and reused: prevents re-simulating
+/// on every render.</summary>
     property GraphLayoutX: TArray<Double> read FGraphLayoutX write FGraphLayoutX;
-    /// <summary>graph 레이아웃 캐시 Y 좌표 (GraphLayoutX 와 짝).</summary>
+    /// <summary>graph layout cache Y coordinates (paired with GraphLayoutX).</summary>
     property GraphLayoutY: TArray<Double> read FGraphLayoutY write FGraphLayoutY;
-    /// <summary>표 셀 문자열 [행][열] (table).</summary>
+    /// <summary>Table cell strings [row][column] (table).</summary>
     property Cells: TArray<TArray<string>> read FCells write FCells;
   end;
 
 const
-  /// <summary>기본 colorway 첫 색 (Plotly muted blue).</summary>
-  { const 섹션에서는 함수 호출을 쓸 수 없으므로 레코드 typed-constant 형태로 적는다. }
+  /// <summary>First color of the default colorway (Plotly muted blue).</summary>
+  { function calls cannot be used in a const section, so it is written in record typed-constant form. }
   DEFAULT_SERIES_COLOR: TChartColor = (Value: $FF1F77B4);
 
 implementation

@@ -18,82 +18,86 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>읽는 방향: 서버는 요청을, 클라이언트는 응답을 읽는다.</summary>
+  /// <summary>Reading direction: a server reads requests, a client reads responses.</summary>
   TWireSide = (wsRequests, wsResponses);
 
-  /// <summary>실패의 종류: 문법, 한도, 모르는 전송 부호화, 지원하지 않는 판.</summary>
+  /// <summary>Kind of failure: syntax, limit, unknown transfer coding, unsupported version.</summary>
   TWireFailureKind = (wfNone, wfSyntax, wfLimit, wfCoding, wfVersion);
 
-  /// <summary>해석 실패. StatusCode 는 요청을 읽을 때 상대에게 답할 코드이고, 응답을 읽을 때는 0 이다.</summary>
+  /// <summary>Parse failure. StatusCode is the code to answer the peer when reading a request, and 0 when reading a
+/// response.</summary>
   TWireFailure = record
     Kind: TWireFailureKind;
     StatusCode: Integer;
     Text: string;
-    /// <summary>연결 층의 실패 값으로 옮긴다.</summary>
+    /// <summary>Converts to the failure value of the connection layer.</summary>
     function ToNetError: TNetError;
   end;
 
-  /// <summary>한도. 0 은 없음.</summary>
+  /// <summary>Limits. 0 is none.</summary>
   TWireLimits = record
-    /// <summary>시작 줄부터 빈 줄까지.</summary>
+    /// <summary>From the start line to the blank line.</summary>
     MaxHeadBytes: Integer;
     MaxHeaderLines: Integer;
     MaxBodyBytes: Int64;
-    /// <summary>chunk 크기 줄(CRLF 제외).</summary>
+    /// <summary>Chunk size line (excluding CRLF).</summary>
     MaxChunkLineBytes: Integer;
-    /// <summary>트레일러 줄 전체(줄 끝 포함, 마지막 빈 줄 제외).</summary>
+    /// <summary>All trailer lines (including line ends, excluding the last blank line).</summary>
     MaxTrailerBytes: Integer;
-    /// <summary>머리 64 KiB, 100줄, 본문 64 MiB, chunk 줄 64, 트레일러 8 KiB.</summary>
+    /// <summary>64 KiB head, 100 lines, 64 MiB body, 64 chunk line, 8 KiB trailer.</summary>
     class function Standard: TWireLimits; static;
   end;
 
-  /// <summary>본문의 끝을 정하는 방법.</summary>
+  /// <summary>How the end of the body is determined.</summary>
   TWireBody = (wbNone, wbSized, wbChunked, wbUntilClose);
 
-  /// <summary>해석한 머리. 값이라 꺼내 가도 된다.</summary>
+  /// <summary>A parsed head. It is a value, so it may be taken out.</summary>
   TWireHead = record
-    /// <summary>요청: 메서드와 요청-대상(받은 그대로).</summary>
+    /// <summary>Request: method and request-target (as received).</summary>
     Method: string;
     Target: string;
-    /// <summary>응답: 상태 코드와 문구.</summary>
+    /// <summary>Response: status code and phrase.</summary>
     StatusCode: Integer;
     Reason: string;
-    /// <summary>HTTP/1.x 의 x.</summary>
+    /// <summary>The x of HTTP/1.x.</summary>
     MinorVersion: Integer;
     Headers: THttpHeaders;
     Body: TWireBody;
-    /// <summary>wbSized 의 길이, 나머지는 0.</summary>
+    /// <summary>The length for wbSized, 0 for the rest.</summary>
     ContentLength: Int64;
-    /// <summary>이 메시지 뒤에 연결을 계속 써도 된다고 상대가 말했는가.</summary>
+    /// <summary>Whether the peer said the connection may be used again after this message.</summary>
     KeepAlive: Boolean;
-    /// <summary>Connection 과 Upgrade 가 함께 업그레이드를 청하는가(응답: 101).</summary>
+    /// <summary>Whether Connection and Upgrade together ask for an upgrade (response: 101).</summary>
     Upgrade: Boolean;
-    /// <summary>요청이 100 Continue 를 기다리는가.</summary>
+    /// <summary>Whether the request is waiting for 100 Continue.</summary>
     ExpectsContinue: Boolean;
-    /// <summary>중간 응답(101 을 뺀 1xx): 끝 사건이 없고 다음 머리를 기다린다.</summary>
+    /// <summary>Interim response (1xx except 101): there is no end event, and the next head is awaited.</summary>
     Interim: Boolean;
-    /// <summary>받은 바이트 그대로(시작 줄부터 빈 줄까지). KeepRawHead 를 켰을 때만.</summary>
+    /// <summary>The bytes as received (start line through blank line). Only when KeepRawHead is on.</summary>
     Raw: TBytes;
   end;
 
   TWireEventKind = (weHead, weBody, weEnd, weFailed);
 
-  /// <summary>사건 하나. 본문 조각의 바이트는 다음 Feed·Resume 까지, 그리고 넣은 버퍼가 살아 있는 동안만 쓴다.</summary>
+  /// <summary>One event. The bytes of a body piece are usable only until the next Feed or Resume and while the buffer put
+/// in is alive.</summary>
   TWireEvent = record
     Kind: TWireEventKind;
     Count: Integer;
     Data: PByte;
-    /// <summary>weHead 이면 Heads 의 자리.</summary>
+    /// <summary>For weHead, the index in Heads.</summary>
     HeadNo: Integer;
   end;
 
-  /// <summary>닫힘을 알렸을 때의 답. 메시지 사이였다 / 닫힘까지인 본문이 끝났다 / 메시지가 잘렸다.</summary>
+  /// <summary>Answer on being told of a close: it was between messages / a body lasting until close has ended / the
+/// message was truncated.</summary>
   TWireClose = (wcIdle, wcCompleted, wcCut);
 
-  /// <summary>요청이나 응답의 흐름을 읽는다. 연결 하나에 하나, 한 번에 한 스레드. Feed·Resume·Closed 가 사건 목록을
-  ///   새로 채우고, 사용하는 쪽은 돌아온 뒤에 그것을 읽는다.
-  ///   멈춤(Paused): 업그레이드나 CONNECT 의 메시지가 끝났을 때, 그리고 PauseBeforeBody 를 켰으면 본문 앞에서 멈춘다.
-  ///   멈춤은 늘 마지막 사건이고, 남은 바이트는 이 객체가 쥔다. Resume 으로 잇거나 TakeRest 로 가져간다.</summary>
+  /// <summary>Reads a stream of requests or responses. One per connection, one thread at a time. Feed, Resume and Closed
+  /// fill the event list anew, and the user reads it after they return.
+  ///   Paused: it stops when the message of an upgrade or CONNECT ends, and before the body if PauseBeforeBody is on.
+  ///   A pause is always the last event, and this object holds the remaining bytes. Continue with Resume or take them
+  ///   with TakeRest.</summary>
   TWireReader = class
   strict private type
     TStage = (wtIdle, wtHead, wtSized, wtUntilClose, wtChunkLine, wtChunkLineEnd, wtChunkData, wtChunkReturn,
@@ -181,47 +185,54 @@ type
     function GetHead(APosition: Integer): TWireHead;
   public
     constructor Create(ASide: TWireSide; const ALimits: TWireLimits);
-    /// <summary>바이트를 넣는다. 멈춰 있으면 쥐어 두기만 한다.</summary>
+    /// <summary>Puts in bytes. While paused they are only held.</summary>
     procedure Feed(AData: PByte; ACount: Integer); overload;
     procedure Feed(const ABytes: TBytes); overload;
-    /// <summary>멈춤을 풀고 쥐고 있던 바이트를 읽는다. 업그레이드를 받아들이지 않은 서버도 이것을 부른다.</summary>
+    /// <summary>Releases the pause and reads the held bytes. A server that did not accept an upgrade calls this too.</summary>
     procedure Resume;
-    /// <summary>멈춘 채 쥐고 있던 바이트를 가져간다(업그레이드 뒤의 프로토콜 몫). 그 뒤로는 아무것도 읽지 않는다.</summary>
+    /// <summary>Takes the bytes held while paused (they belong to the protocol after the upgrade). Nothing is read after
+/// that.</summary>
     function TakeRest: TBytes;
-    /// <summary>이 메시지를 거절한다: 실패와 같이 남은 입력을 모두 버린다. 사건은 나지 않는다.</summary>
+    /// <summary>Rejects this message: like a failure, all remaining input is discarded. No event is raised.</summary>
     procedure Abandon;
-    /// <summary>지금 읽는 본문의 남은 것을 한도 없이 읽어 버린다. 멈춰 있거나 한도를 넘어 실패한 본문(CanSkip)도 여기서
-    ///   이어진다. 끝은 weEnd 로 오고, 그 뒤는 다음 메시지다. 실패한 뒤라면 다음 Feed 보다 먼저 불러야 한다.</summary>
+    /// <summary>Reads and discards the rest of the body being read, without limit. A paused body or one that failed by
+    /// exceeding a limit (CanSkip) continues here too. The end arrives as weEnd, and after it comes the next message.
+    /// After a failure it must be called before the next Feed.</summary>
     procedure SkipBody;
-    /// <summary>실패하지 않았거나, 본문이 한도를 넘었을 뿐이라 다음 메시지가 어디서 시작하는지 아직 안다.</summary>
+    /// <summary>It has not failed, or the body merely exceeded a limit, so it still knows where the next message
+/// starts.</summary>
     function CanSkip: Boolean;
-    /// <summary>상대가 닫았다고 알린다.</summary>
+    /// <summary>Tells that the peer has closed.</summary>
     function Closed: TWireClose;
-    /// <summary>응답을 읽을 때, 다음 응답이 답하는 요청의 메서드(HEAD 와 CONNECT 는 본문이 없다).</summary>
+    /// <summary>When reading responses, the method of the request the next response answers (HEAD and CONNECT have no
+/// body).</summary>
     procedure ExpectAnswerTo(const AMethod: string);
-    /// <summary>마지막 메시지 끝 뒤로 한 바이트도 받지 않았는가.</summary>
+    /// <summary>Whether not a single byte has been received since the end of the last message.</summary>
     function Idle: Boolean;
     function Failed: Boolean;
     property Paused: Boolean read FPaused;
-    /// <summary>SkipBody 로 본문을 버리는 중이다.</summary>
+    /// <summary>The body is being discarded by SkipBody.</summary>
     property Skipping: Boolean read FSkipping;
     property Failure: TWireFailure read FFailure;
     property EventCount: Integer read FEventCount;
     property Events[APosition: Integer]: TWireEvent read GetEvent;
     property Heads[APosition: Integer]: TWireHead read GetHead;
     property KeepRawHead: Boolean read FKeepRawHead write FKeepRawHead;
-    /// <summary>본문이 있는 메시지의 머리에서 멈춘다. MaxBodyBytes 는 Resume 때 견주므로 그 사이에 바꿀 수 있다.</summary>
+    /// <summary>Stops at the head of a message with a body. MaxBodyBytes is compared at Resume, so it can be changed in
+/// between.</summary>
     property PauseBeforeBody: Boolean read FPauseBeforeBody write FPauseBeforeBody;
     property MaxBodyBytes: Int64 read FLimits.MaxBodyBytes write FLimits.MaxBodyBytes;
   end;
 
-/// <summary>요청 머리를 만든다. 보낼 수 없는 글자(이름은 토큰, 값은 CR·LF·NUL 금지)는 ENetError 로 거절한다.</summary>
+/// <summary>Builds a request head. Characters that cannot be sent (a name is a token; CR, LF, NUL forbidden in values)
+/// are rejected with ENetError.</summary>
 function BuildRequestHead(const AMethod, ATarget: string; const AHeaders: THttpHeaders): TBytes;
-/// <summary>응답 머리를 만든다. 문구가 비면 표준 문구를 쓴다. 1xx 와 204 에는 길이와 전송 부호화를 쓰지 않는다.</summary>
+/// <summary>Builds a response head. If the phrase is empty, the standard phrase is used. No length or transfer coding is
+/// written for 1xx and 204.</summary>
 function BuildResponseHead(AStatusCode: Integer; const AReason: string; const AHeaders: THttpHeaders): TBytes;
-/// <summary>chunk 하나. 빈 데이터면 빈 배열이다(빈 chunk 는 끝을 뜻하므로).</summary>
+/// <summary>One chunk. An empty array for empty data (since an empty chunk means the end).</summary>
 function BuildChunk(AData: PByte; ACount: Integer): TBytes;
-/// <summary>chunk 열의 끝.</summary>
+/// <summary>End of the chunk sequence.</summary>
 function BuildLastChunk: TBytes;
 
 implementation

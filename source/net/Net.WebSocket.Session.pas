@@ -22,54 +22,58 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>다음 기한이 없다.</summary>
+  /// <summary>There is no next deadline.</summary>
   WsNoDeadline = High(Int64);
 
 type
-  /// <summary>연결의 상태. 하나뿐이고 전이표로만 바뀐다.</summary>
+  /// <summary>State of the connection. There is only one, and it changes only by the transition table.</summary>
   TWebSocketState = (
-    /// <summary>열려 있다.</summary>
+    /// <summary>Open.</summary>
     wsOpen,
-    /// <summary>닫기를 시작했고, 우리 닫기 프레임이 앞선 메시지 뒤에서 기다린다.</summary>
+    /// <summary>Closing has started, and our close frame waits behind earlier messages.</summary>
     wsCloseQueued,
-    /// <summary>우리 닫기 프레임이 나갔고 상대의 것을 기다린다.</summary>
+    /// <summary>Our close frame has gone out and we await the peer's.</summary>
     wsCloseSent,
-    /// <summary>상대에게서 더 받을 것이 없고(닫기 프레임을 받았거나 실패했다) 우리 닫기 프레임이 아직 나가지 않았다.</summary>
+    /// <summary>There is nothing more to receive from the peer (close frame received, or failed), and our close frame has not
+/// gone out yet.</summary>
     wsCloseReceived,
-    /// <summary>더 주고받을 것이 없다. 전송을 끝내면 된다.</summary>
+    /// <summary>Nothing more to exchange. Just end the transport.</summary>
     wsClosed);
 
-  /// <summary>전송이 할 일. whAfterOutput: 내놓은 바이트를 다 보낸 뒤 끝낸다. whNow: 기다리지 않고 끊는다.</summary>
+  /// <summary>What the transport should do. whAfterOutput: end after sending all output bytes. whNow: disconnect without
+/// waiting.</summary>
   TWebSocketHangUp = (whStay, whAfterOutput, whNow);
 
-  /// <summary>세션의 설정. 시간은 밀리초이고 0 이면 꺼짐이다.</summary>
+  /// <summary>Settings of a session. Times are milliseconds and 0 is off.</summary>
   TWebSocketSettings = record
     Role: TWebSocketRole;
     Deflate: TWebSocketDeflate;
     MaxFrameBytes: Int64;
     MaxMessageBytes: Int64;
     GivePieces: Boolean;
-    /// <summary>보내는 메시지를 이 크기의 프레임으로 나눈다. 그 사이로 제어 프레임이 나간다. 0 이면 나누지 않는다.</summary>
+    /// <summary>Splits outgoing messages into frames of this size. Control frames go out in between. If 0, not split.</summary>
     FragmentBytes: NativeInt;
-    /// <summary>조각난 메시지 하나를 받는 시한.</summary>
+    /// <summary>Time limit to receive one fragmented message.</summary>
     AssemblyLimitMs: Int64;
-    /// <summary>닫기를 시작한 때부터 전송이 끝날 때까지의 시한.</summary>
+    /// <summary>Time limit from when closing starts until the transport ends.</summary>
     CloseLimitMs: Int64;
-    /// <summary>닫기를 주고받은 뒤 상대가 TCP 연결을 끝내기를 전송이 기다리는 시간. 세션 자신은 쓰지 않는다.</summary>
+    /// <summary>Time the transport waits for the peer to end the TCP connection after close frames are exchanged. The session
+/// itself does not use it.</summary>
     EndLimitMs: Int64;
-    /// <summary>이만큼 아무것도 오지 않으면 핑을 보낸다.</summary>
+    /// <summary>Sends a ping if nothing arrives for this long.</summary>
     PingAfterMs: Int64;
-    /// <summary>핑 뒤에 이만큼 더 조용하면 끊는다.</summary>
+    /// <summary>Disconnects if quiet for this much longer after a ping.</summary>
     AnswerLimitMs: Int64;
-    /// <summary>나가지 못하고 기다리는 퐁의 수. 넘치면 마지막 것을 가장 새 핑의 답으로 바꾼다.</summary>
+    /// <summary>Number of pongs waiting that have not gone out. Beyond it the last one is replaced with the answer to the
+/// newest ping.</summary>
     MaxWaitingPongs: Integer;
     class function Defaults(ARole: TWebSocketRole): TWebSocketSettings; static;
   end;
 
-  /// <summary>조각으로 보내는 메시지의 번호. 0 은 없음이다.</summary>
+  /// <summary>Number of the message sent in pieces. 0 is none.</summary>
   TWebSocketStreamId = type Cardinal;
 
-  /// <summary>열린 WebSocket 하나. 한 번에 한 호출만 받는다(잠금이 없다).</summary>
+  /// <summary>One open WebSocket. Takes one call at a time (there is no lock).</summary>
   TWebSocketSession = class
   strict private type
     TInput = (siCloseAsked, siCloseWritten, siPeerClosed, siFailed, siCut);
@@ -154,59 +158,62 @@ type
     procedure WriteOneControl(var AOutput: TWebSocketOutput);
     function WriteOneFrame(var AOutput: TWebSocketOutput): Boolean;
   public
-    /// <summary>핸드셰이크가 끝난 때에 만든다. ANow 는 멈추지 않는 시계의 밀리초다.</summary>
+    /// <summary>Created when the handshake is done. ANow is milliseconds of a clock that never stops.</summary>
     constructor Create(const ASettings: TWebSocketSettings; ANow: Int64);
     destructor Destroy; override;
 
-    /// <summary>받은 바이트를 넣는다. 핑에는 스스로 답하고, 닫기 프레임에는 닫기로 답한다.</summary>
+    /// <summary>Puts in received bytes. Answers a ping by itself, and a close frame with a close.</summary>
     procedure Received(ANow: Int64; ASource: PByte; ACount: NativeInt; var AEvents: TWebSocketEvents); overload;
-    /// <summary>받은 바이트를 넣는다.</summary>
+    /// <summary>Puts in received bytes.</summary>
     procedure Received(ANow: Int64; const ABytes: TBytes; var AEvents: TWebSocketEvents); overload;
 
-    /// <summary>메시지를 줄에 세운다. 글이면 AData 는 UTF-8 이다. 배열은 복사하지 않으므로 고치지 않는다. 닫는 중이면 거짓이고,
-    ///   그때는 ATag 의 사건이 없다. 참이면 ATag 는 한 번, 나간 토막에 실리거나 wekSendFailed 로 온다.</summary>
+    /// <summary>Queues a message. For text AData is UTF-8. The array is not copied, so do not modify it. False if closing, and
+    ///   then there is no event of ATag. If True, ATag comes once, carried on a chunk that went out or as
+    ///   wekSendFailed.</summary>
     function Send(AKind: TWebSocketMessageKind; const AData: TBytes; ATag: UInt64 = 0): Boolean;
-    /// <summary>글 메시지를 줄에 세운다.</summary>
+    /// <summary>Queues a text message.</summary>
     function SendText(const AText: string; ATag: UInt64 = 0): Boolean;
-    /// <summary>조각으로 보낼 메시지를 줄에 세운다. 끝날 때까지 뒤의 메시지는 기다린다. 닫는 중이면 0. 압축하지 않는다.</summary>
+    /// <summary>Queues a message to be sent in pieces. Later messages wait until it ends. 0 if closing. Not compressed.</summary>
     function OpenStream(AKind: TWebSocketMessageKind): TWebSocketStreamId;
-    /// <summary>메시지의 다음 조각. 닫기를 시작한 뒤에도 이미 연 메시지는 끝낼 수 있다. 없는 메시지면 거짓.</summary>
+    /// <summary>The next piece of a message. A message already opened can be finished even after closing has started. False if
+/// there is no such message.</summary>
     function SendPiece(AStream: TWebSocketStreamId; const AData: TBytes; AIsLast: Boolean; ATag: UInt64 = 0): Boolean;
-    /// <summary>핑을 보낸다. 본문은 125바이트까지다. 닫는 중이거나 기다리는 핑이 많으면 거짓.</summary>
+    /// <summary>Sends a ping. The body is up to 125 bytes. False if closing or many pings are waiting.</summary>
     function Ping(const AData: TBytes = nil): Boolean;
-    /// <summary>닫기를 시작한다. 닫기 프레임은 앞서 맡긴 메시지 뒤에 나간다. 코드 0 은 코드 없는 닫기다. 두 번째부터는 거짓이고 아무
-    ///   일도 없다. 보낼 수 없는 코드면 ENetError.</summary>
+    /// <summary>Starts closing. The close frame goes out after messages handed over earlier. Code 0 is a close without a code.
+    ///   From the second time it returns False and nothing happens. ENetError for a code that cannot be sent.</summary>
     function Close(ANow: Int64; ACode: Integer = WsCloseNormal; const AReason: string = ''): Boolean;
-    /// <summary>닫기 프레임 없이 끊는다.</summary>
+    /// <summary>Disconnects without a close frame.</summary>
     procedure Abort(var AEvents: TWebSocketEvents);
 
-    /// <summary>보낼 것을 ABudget 바이트가 찰 때까지 내놓는다. 프레임은 자르지 않으므로 하나만큼 넘을 수 있다. 조금씩 자주 받아 갈수록
-    ///   제어 프레임이 빨리 나간다. 하나라도 내놓았으면 참.</summary>
+    /// <summary>Gives out things to send until ABudget bytes are filled. Frames are not cut, so it may exceed by one. The more
+    ///   often you take in small amounts, the sooner control frames go out. True if anything was given.</summary>
     function TakeOutput(ABudget: Int64; var AOutput: TWebSocketOutput): Boolean;
-    /// <summary>TakeOutput 이 지금 내놓을 것이 있는가.</summary>
+    /// <summary>Whether TakeOutput has something to give now.</summary>
     function HasOutput: Boolean;
 
-    /// <summary>다음 기한. 없으면 WsNoDeadline.</summary>
+    /// <summary>The next deadline. WsNoDeadline if none.</summary>
     function NextDeadline: Int64;
-    /// <summary>기한이 지났는지 보고 할 일을 한다. 일찍 불러도 된다. AExcused: 우리가 읽지 않고 있었을 수 있다. 상대의 침묵을
-    ///   묻지 않고 그 시한들을 다시 잰다. 닫기의 시한은 그대로다.</summary>
+    /// <summary>Checks whether deadlines passed and does what is due. May be called early. AExcused: we may not have been
+    ///   reading. Those time limits are measured again without blaming the peer's silence. The close time limit
+    ///   stays.</summary>
     procedure Expired(ANow: Int64; var AEvents: TWebSocketEvents; AExcused: Boolean = False);
 
-    /// <summary>줄의 맨 앞에서 다음 조각을 기다리는 메시지. 뒤의 것이 모두 이것을 기다린다. 없으면 0.</summary>
+    /// <summary>The message at the head of the queue that awaits its next piece. All behind it wait for this. 0 if none.</summary>
     function WaitingStream: TWebSocketStreamId;
 
-    /// <summary>전송을 끝내야 하는가.</summary>
+    /// <summary>Whether the transport should be ended.</summary>
     function HangUp: TWebSocketHangUp;
-    /// <summary>전송이 끝났다. 남은 보내기의 실패와 wekEnded 를 한 번 낸다.</summary>
+    /// <summary>The transport has ended. Raises the failures of remaining sends and wekEnded once.</summary>
     procedure TransportEnded(var AEvents: TWebSocketEvents);
 
     property State: TWebSocketState read FState;
-    /// <summary>상대가 준 닫기 코드. 닫기 프레임을 받지 않았으면 0.</summary>
+    /// <summary>Close code the peer gave. 0 if no close frame was received.</summary>
     property PeerCode: Word read FPeerCode;
     property PeerReason: string read FPeerReason;
-    /// <summary>줄에서 기다리는, 사용자가 준 평문 바이트.</summary>
+    /// <summary>Plain bytes the user gave that wait in the queue.</summary>
     property PendingBytes: Int64 read FPendingBytes;
-    /// <summary>기다리는 퐁의 수.</summary>
+    /// <summary>Number of pongs waiting.</summary>
     property WaitingPongs: Integer read FPongCount;
   end;
 

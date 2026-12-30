@@ -1,11 +1,11 @@
 ﻿/// <summary>
-///   그리드 선택 모델. 선택을 <b>서로 겹치지 않는 사각 범위 목록</b>으로 보관한다.
+///   Grid selection model. Keeps the selection as a list of rectangular ranges that do not overlap.
 /// </summary>
 /// <remarks>
-///   셀 하나씩 해시에 담으면 전체 선택 한 번에 (행 × 열) 개의 엔트리가 생긴다. 10만 행에
-///   20열이면 200만 개다. 범위로 두면 전체 선택이 사각형 하나다.
+///   Putting cells one by one into a hash would create (rows × columns) entries for one select-all. 100,000 rows with
+///   20 columns is 2 million. With ranges, select-all is one rectangle.
 ///
-///   VCL 에 의존하지 않는 순수 로직이라 <c>Vcl.Grid</c> 에서 떼어 두었다.
+///   It is pure logic with no VCL dependency, so it was taken out of <c>Vcl.Grid</c>.
 /// </remarks>
 unit Vcl.GridSelection;
 
@@ -17,126 +17,126 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>셀 좌표 (Col, Row).</summary>
+  /// <summary>Cell coordinates (Col, Row).</summary>
   TCellCoord = record
     Col: Integer;
     Row: Integer;
     class function Create(ACol, ARow: Integer): TCellCoord; static;
-    /// <summary>64비트 키의 상위 32비트에서 컬럼을, 하위 32비트에서 행을 복원한다.</summary>
+    /// <summary>Restores the column from the upper 32 bits and the row from the lower 32 bits of a 64-bit key.</summary>
     class function FromKey(AKey: Int64): TCellCoord; static; inline;
-    /// <summary>상위 32비트에 컬럼을, 하위 32비트에 행을 담은 키를 만든다.</summary>
+    /// <summary>Makes a key holding the column in the upper 32 bits and the row in the lower 32 bits.</summary>
     function ToKey: Int64; inline;
   end;
 
-  /// <summary>사각 셀 범위. 네 경계 모두 <b>포함</b>이다(Right/Bottom 도 선택에 든다).</summary>
+  /// <summary>Rectangular cell range. All four edges are inclusive (Right/Bottom are selected too).</summary>
   TGridRange = record
     Left: Integer;
     Top: Integer;
     Right: Integer;
     Bottom: Integer;
 
-    /// <summary>범위를 만든다. 좌우·상하가 뒤집혀 들어와도 정규화한다.</summary>
-    /// <param name="ALeft">한쪽 컬럼.</param>
-    /// <param name="ATop">한쪽 행.</param>
-    /// <param name="ARight">반대쪽 컬럼.</param>
-    /// <param name="ABottom">반대쪽 행.</param>
-    /// <returns>정규화된 범위.</returns>
+    /// <summary>Creates a range. Normalizes even if left/right or top/bottom come in reversed.</summary>
+    /// <param name="ALeft">One column.</param>
+    /// <param name="ATop">One row.</param>
+    /// <param name="ARight">The other column.</param>
+    /// <param name="ABottom">The other row.</param>
+    /// <returns>Normalized range.</returns>
     class function Create(ALeft, ATop, ARight, ABottom: Integer): TGridRange; static;
 
-    /// <summary>셀 하나짜리 범위.</summary>
-    /// <param name="ACol">컬럼.</param>
-    /// <param name="ARow">행.</param>
-    /// <returns>1 × 1 범위.</returns>
+    /// <summary>A range of one cell.</summary>
+    /// <param name="ACol">Column.</param>
+    /// <param name="ARow">Row.</param>
+    /// <returns>1 × 1 range.</returns>
     class function Cell(ACol, ARow: Integer): TGridRange; static;
 
-    /// <summary>아무것도 담지 않은 범위.</summary>
-    /// <returns>빈 범위.</returns>
+    /// <summary>A range containing nothing.</summary>
+    /// <returns>Empty range.</returns>
     class function Empty: TGridRange; static;
 
-    /// <summary>지정한 셀이 경계를 포함한 범위 안에 있으면 True 를 반환한다.</summary>
+    /// <summary>Returns True if the given cell is inside the range, edges included.</summary>
     function Contains(ACol, ARow: Integer): Boolean; inline;
-    /// <summary>지정한 행이 위아래 경계 안에 있으면 True 를 반환한다. 경계의 행도 포함한다.</summary>
-    /// <remarks>주의: 좌우 경계가 뒤집혀 빈 범위여도 행이 위아래 경계 안에 있으면 True 를 반환한다.</remarks>
+    /// <summary>Returns True if the given row is within the top and bottom edges. Edge rows are included.</summary>
+    /// <remarks>Warning: returns True if the row is within the top and bottom edges even when the left/right edges are reversed and the range is empty.</remarks>
     function IntersectsRow(ARow: Integer): Boolean; inline;
-    /// <summary>두 범위가 경계를 포함해 셀을 하나라도 공유하면 True 를 반환한다. 한쪽이라도 비어 있으면 False 다.</summary>
+    /// <summary>Returns True if the two ranges share at least one cell, edges included. False if either is empty.</summary>
     function Intersects(const AOther: TGridRange): Boolean;
-    /// <summary>오른쪽 경계가 왼쪽보다 작거나 아래쪽 경계가 위쪽보다 작으면 True 를 반환한다.</summary>
+    /// <summary>Returns True if the right edge is less than the left or the bottom edge is less than the top.</summary>
     function IsEmpty: Boolean; inline;
-    /// <summary>경계를 포함한 사각 범위의 전체 셀 수를 반환한다. 빈 범위면 0 을 반환한다.</summary>
-    /// <remarks>주의: 오버플로 검사가 꺼져 있으면 셀 수가 Integer 범위를 넘을 때 잘못된 값이 반환될 수 있다.</remarks>
+    /// <summary>Returns the total cell count of the rectangular range, edges included. 0 for an empty range.</summary>
+    /// <remarks>Warning: with overflow checking off, a wrong value can be returned when the cell count exceeds the Integer range.</remarks>
     function CellCount: Integer; inline;
   end;
 
   /// <summary>
-  ///   그리드 선택 상태. 겹치지 않는 사각 범위 목록으로 유지한다.
+  ///   Grid selection state. Kept as a list of non-overlapping rectangular ranges.
   /// </summary>
   /// <remarks>
-  ///   주의: 불변식 — 목록의 범위는 <b>서로 겹치지 않는다</b>. <c>AddRange</c> 가 기존 범위에서
-  ///   새 범위를 먼저 빼기 때문에 저절로 지켜진다. 그래서 <c>CellCount</c> 를 면적 합으로
-  ///   구할 수 있다(중복 계산이 없다).
+  ///   Warning: invariant — the ranges in the list do not overlap. It holds by itself because <c>AddRange</c>
+  ///   first subtracts the new range from the existing ones. So <c>CellCount</c> can be computed as the sum of areas
+  ///   (nothing is counted twice).
   ///
-  ///   좌표는 <b>뷰 인덱스</b>다 — 정렬·필터가 바뀌면 의미가 달라지므로 그리드가 선택을
-  ///   비운다. 데이터 인덱스가 아니다.
+  ///   Coordinates are view indexes — their meaning changes when sort or filter changes, so the grid clears the
+  ///   selection. They are not data indexes.
   /// </remarks>
   TGridSelection = class
   private
     FRanges: TList<TGridRange>;
     function  GetRange(AIndex: Integer): TGridRange;
     function  GetRangeCount: Integer;
-    /// 기존 범위 전체에서 ARange 가 덮는 부분을 잘라낸다.
+    /// Cuts out of all existing ranges the part covered by ARange.
     procedure SubtractFromAll(const ARange: TGridRange);
-    /// 인접·포함 관계인 범위를 합쳐 개수를 낮게 유지한다.
+    /// Merges adjacent or containing ranges to keep the count low.
     procedure Coalesce;
   public
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>선택을 모두 지운다.</summary>
+    /// <summary>Clears the whole selection.</summary>
     procedure Clear;
 
-    /// <summary>기존 선택을 버리고 범위 하나만 선택한다.</summary>
-    /// <param name="ARange">선택할 범위. 비어 있으면 선택만 지운다.</param>
+    /// <summary>Discards the existing selection and selects one range only.</summary>
+    /// <param name="ARange">Range to select. If empty, only clears the selection.</param>
     procedure SelectRange(const ARange: TGridRange);
 
-    /// <summary>범위를 선택에 더한다. 겹치는 부분은 중복되지 않는다.</summary>
-    /// <param name="ARange">더할 범위. 비어 있으면 아무 일도 하지 않는다.</param>
+    /// <summary>Adds a range to the selection. Overlapping parts are not duplicated.</summary>
+    /// <param name="ARange">Range to add. Does nothing if empty.</param>
     procedure AddRange(const ARange: TGridRange);
 
-    /// <summary>범위를 선택에서 뺀다. 걸치는 범위는 최대 네 조각으로 쪼갠다.</summary>
-    /// <param name="ARange">뺄 범위.</param>
+    /// <summary>Removes a range from the selection. A straddling range is split into at most four pieces.</summary>
+    /// <param name="ARange">Range to remove.</param>
     procedure RemoveRange(const ARange: TGridRange);
 
-    /// <summary>셀 하나를 선택/해제로 뒤집는다.</summary>
-    /// <param name="ACol">컬럼.</param>
-    /// <param name="ARow">행.</param>
+    /// <summary>Toggles one cell between selected and unselected.</summary>
+    /// <param name="ACol">Column.</param>
+    /// <param name="ARow">Row.</param>
     procedure ToggleCell(ACol, ARow: Integer);
 
-    /// <summary>셀이 선택 상태인지.</summary>
-    /// <param name="ACol">컬럼.</param>
-    /// <param name="ARow">행.</param>
-    /// <returns>선택돼 있으면 True.</returns>
+    /// <summary>Whether the cell is selected.</summary>
+    /// <param name="ACol">Column.</param>
+    /// <param name="ARow">Row.</param>
+    /// <returns>True if selected.</returns>
     function Contains(ACol, ARow: Integer): Boolean;
 
-    /// <summary>선택된 셀 수. 범위가 겹치지 않으므로 면적 합이다.</summary>
-    /// <returns>셀 개수. 선택이 없으면 0.</returns>
+    /// <summary>Number of selected cells. Ranges do not overlap, so it is the sum of areas.</summary>
+    /// <returns>Cell count. 0 if nothing is selected.</returns>
     function CellCount: Integer;
 
-    /// <summary>선택 전체를 감싸는 최소 사각형.</summary>
-    /// <returns>선택이 없으면 빈 범위.</returns>
+    /// <summary>Smallest rectangle enclosing the whole selection.</summary>
+    /// <returns>Empty range if nothing is selected.</returns>
     function Bounds: TGridRange;
 
-    /// <summary>선택된 셀을 모두 좌표 배열로 펼친다.</summary>
+    /// <summary>Expands all selected cells into a coordinate array.</summary>
     /// <remarks>
-    ///   주의: 비용이 선택 셀 수에 비례한다. 전체 선택 상태에서 부르면 큰 배열이 만들어지므로,
-    ///   범위 단위로 처리할 수 있으면 <c>Ranges</c> 를 직접 도는 편이 낫다.
+    ///   Warning: the cost is proportional to the number of selected cells. Calling it with everything selected makes
+    ///   a large array, so if you can work by range it is better to iterate <c>Ranges</c> directly.
     /// </remarks>
-    /// <returns>선택된 셀 좌표. 선택이 없으면 길이 0.</returns>
+    /// <returns>Selected cell coordinates. Length 0 if nothing is selected.</returns>
     function ToArray: TArray<TCellCoord>;
 
-    /// <summary>선택을 이루는 사각 범위 수.</summary>
+    /// <summary>Number of rectangular ranges forming the selection.</summary>
     property RangeCount: Integer read GetRangeCount;
 
-    /// <summary>선택을 이루는 사각 범위.</summary>
+    /// <summary>The rectangular ranges forming the selection.</summary>
     property Ranges[AIndex: Integer]: TGridRange read GetRange;
   end;
 

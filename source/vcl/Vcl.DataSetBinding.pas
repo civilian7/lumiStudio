@@ -1,11 +1,11 @@
 ﻿/// <summary>
-///   <c>TDataSet</c> 을 <see cref="IFieldBinding"/> 으로 보이게 하는 어댑터.
+///   Adapter that presents a <c>TDataSet</c> as an <see cref="IFieldBinding"/>.
 /// </summary>
 /// <remarks>
-///   주의: <c>TFieldDataLink</c> 를 <b>버리지 않고 감싼다.</b> 그것이 갖고 있는 통지 배선
-///   (레코드 이동·데이터셋 상태 변화·필드 변경)은 오래 검증된 것이고, 여기서 다시 만들면
-///   미묘한 시점 차이로 "가끔 값이 안 바뀐다" 류의 버그를 새로 만든다. 인터페이스는
-///   <b>값 접근과 편집 상태만</b> 덮어쓴다.
+///   Warning: it wraps <c>TFieldDataLink</c> instead of discarding it. Its notification wiring (record movement,
+///   dataset state change, field change) is long proven, and rebuilding it here would create new bugs of the
+///   "value sometimes does not change" kind from subtle timing differences. The interface covers only value access
+///   and edit state.
 /// </remarks>
 unit Vcl.DataSetBinding;
 
@@ -29,322 +29,321 @@ uses
 
 type
   /// <summary>
-  ///   <c>TFieldDataLink</c> 하나를 <see cref="IFieldBinding"/> 으로 노출하는 어댑터.
+  ///   Adapter that exposes one <c>TFieldDataLink</c> as an <see cref="IFieldBinding"/>.
   /// </summary>
   /// <remarks>
-  ///   링크의 <b>수명은 소유자(<c>TDBFieldLink</c>)가 관리</b>한다 — 이 어댑터는 참조만
-  ///   들고 있고 해제하지 않는다. 인터페이스라 참조 카운팅이 도는데, 링크까지 소유하면
-  ///   해제 순서가 두 곳에서 정해져 이중 해제가 난다.
+  ///   The link's lifetime is managed by its owner (<c>TDBFieldLink</c>) — this adapter only holds a reference and
+  ///   does not free it. Being an interface it is reference counted, and owning the link too would decide the free
+  ///   order in two places and cause a double free.
   /// </remarks>
   TDataSetFieldBinding = class(TInterfacedObject, IFieldBinding, IDecimalFieldBinding)
   private
     FDataLink: TFieldDataLink;
-    /// <summary>바인딩된 필드. 미바인딩이면 nil.</summary>
+    /// <summary>Bound field. nil if not bound.</summary>
     function  Field: TField;
   public
-    /// <summary>어댑터를 만든다.</summary>
-    /// <param name="ADataLink">감쌀 링크. <b>소유하지 않는다.</b></param>
+    /// <summary>Creates the adapter.</summary>
+    /// <param name="ADataLink">Link to wrap. Not owned.</param>
     constructor Create(ADataLink: TFieldDataLink);
 
     { IFieldBinding }
-    /// <summary>링크에 연결된 필드가 있으면 True 를 돌려준다.</summary>
+    /// <summary>Returns True if the link has a connected field.</summary>
     function  IsBound: Boolean;
-    /// <summary>링크에 설정된 필드 이름을 돌려준다. 링크가 없으면 빈 문자열.</summary>
+    /// <summary>Returns the field name set on the link. Empty string if there is no link.</summary>
     function  FieldName: string;
-    /// <summary>연결된 필드의 이름·논리 타입·크기·읽기 전용 여부·표시 이름을 돌려준다. 필드가 없으면 기본값.</summary>
+    /// <summary>Returns the connected field's name, logical type, size, read-only flag and display name. Defaults if there is no field.</summary>
     function  FieldInfo: TFieldInfo;
-    /// <summary>연결된 필드의 편집용 문자열(<c>Text</c>)을 돌려준다. 필드가 없으면 빈 문자열.</summary>
+    /// <summary>Returns the connected field's editing string (<c>Text</c>). Empty string if there is no field.</summary>
     function  GetText: string;
-    /// <summary>수정할 수 있는 연결 필드에 편집 문자열(<c>Text</c>)을 쓴다.</summary>
+    /// <summary>Writes the editing string (<c>Text</c>) to a modifiable connected field.</summary>
     procedure SetText(const AValue: string);
-    /// <summary>연결된 필드가 없거나 값이 Null 이면 True 를 돌려준다.</summary>
+    /// <summary>Returns True if there is no connected field or the value is Null.</summary>
     function  IsNull: Boolean;
-    /// <summary>수정할 수 있는 연결 필드의 값을 Null 로 지운다.</summary>
+    /// <summary>Clears the value of a modifiable connected field to Null.</summary>
     procedure Clear;
-    /// <summary>연결된 필드의 값을 64비트 정수로 읽는다. 필드가 없거나 Null 이면 0.</summary>
+    /// <summary>Reads the connected field's value as a 64-bit integer. 0 if there is no field or it is Null.</summary>
     function  GetAsInteger: Int64;
-    /// <summary>수정할 수 있는 연결 필드에 64비트 정수 값을 쓴다.</summary>
+    /// <summary>Writes a 64-bit integer value to a modifiable connected field.</summary>
     procedure SetAsInteger(const AValue: Int64);
-    /// <summary>연결된 필드의 값을 배정밀도 실수로 읽는다. 필드가 없거나 Null 이면 0.</summary>
+    /// <summary>Reads the connected field's value as a double. 0 if there is no field or it is Null.</summary>
     function  GetAsFloat: Double;
-    /// <summary>수정할 수 있는 연결 필드에 배정밀도 실수 값을 쓴다.</summary>
+    /// <summary>Writes a double value to a modifiable connected field.</summary>
     procedure SetAsFloat(const AValue: Double);
-    /// <summary>수정할 수 있는 필드에 십진수를 자릿수 그대로 쓴다. 필드가 담지 못하는 수는 예외다.</summary>
+    /// <summary>Writes a decimal number to a modifiable field with its digits as is. A number the field cannot hold is an exception.</summary>
     procedure SetAsDecimal(const AValue: TDecimal);
-    /// <summary>연결된 필드의 값을 불리언으로 읽는다. 필드가 없거나 Null 이면 False.</summary>
+    /// <summary>Reads the connected field's value as a boolean. False if there is no field or it is Null.</summary>
     function  GetAsBoolean: Boolean;
-    /// <summary>수정할 수 있는 연결 필드에 불리언 값을 쓴다.</summary>
+    /// <summary>Writes a boolean value to a modifiable connected field.</summary>
     procedure SetAsBoolean(const AValue: Boolean);
-    /// <summary>연결된 필드의 값을 날짜·시각으로 읽는다. 필드가 없거나 Null 이면 0.</summary>
+    /// <summary>Reads the connected field's value as date/time. 0 if there is no field or it is Null.</summary>
     function  GetAsDateTime: TDateTime;
-    /// <summary>수정할 수 있는 연결 필드에 날짜·시각 값을 쓴다.</summary>
+    /// <summary>Writes a date/time value to a modifiable connected field.</summary>
     procedure SetAsDateTime(const AValue: TDateTime);
-    /// <summary>연결된 필드의 값을 바이트 배열로 읽는다. 필드가 없거나 Null 이면 nil.</summary>
+    /// <summary>Reads the connected field's value as a byte array. nil if there is no field or it is Null.</summary>
     function  GetAsBytes: TBytes;
-    /// <summary>수정할 수 있는 연결 필드에 바이트 배열을 쓴다.</summary>
+    /// <summary>Writes a byte array to a modifiable connected field.</summary>
     procedure SetAsBytes(const AValue: TBytes);
-    /// <summary>필드를 수정할 수 있는지 링크에 묻는다. 링크가 없으면 False.</summary>
+    /// <summary>Asks the link whether the field can be modified. False if there is no link.</summary>
     function  CanModify: Boolean;
-    /// <summary>링크를 통해 편집을 요청한다. 링크가 없으면 False.</summary>
+    /// <summary>Requests editing through the link. False if there is no link.</summary>
     function  BeginEdit: Boolean;
-    /// <summary>링크에 컨트롤의 입력값이 바뀌었음을 표시한다.</summary>
+    /// <summary>Marks on the link that the control's input value changed.</summary>
     procedure MarkModified;
-    /// <summary>링크가 편집 중이면 True 를 돌려준다.</summary>
+    /// <summary>Returns True if the link is editing.</summary>
     function  IsEditing: Boolean;
-    /// <summary>링크의 <c>UpdateRecord</c> 로 컨트롤의 수정값을 반영한다. 검증 예외는 호출측으로 전파한다.</summary>
+    /// <summary>Applies the control's modified value with the link's <c>UpdateRecord</c>. Validation exceptions propagate to the caller.</summary>
     procedure CommitRecord;
-    /// <summary>이동·편집·삽입·삭제·정렬·필터 기능을 고정 집합으로 돌려준다. 실제 수정 가능 여부는 <see cref="CanModify"/> 로 확인한다.</summary>
+    /// <summary>Returns navigation, edit, insert, delete, sort and filter capabilities as a fixed set. Check actual modifiability with <see cref="CanModify"/>.</summary>
     function  Capabilities: TDataCapabilities;
-    { 주의: 무동작이다. 데이터셋 경로의 통지는 TFieldDataLink.OnDataChange 가 이미 컨트롤로
-      직접 보내고 있어, 여기서 또 보내면 한 번의 변화에 화면이 두 번 갱신된다.
-      계약을 채우는 것은 호출측(링크)이 소스 종류를 몰라도 되게 하기 위함이다. }
-    /// <summary>관찰자 등록 요청을 무시한다. 변경 통지는 링크의 <c>OnDataChange</c> 가 보낸다.</summary>
+    { Warning: does nothing. Notifications of the dataset path are already sent directly to the control by
+      TFieldDataLink.OnDataChange, so sending here again would update the screen twice for one change.
+      It fills the contract so that the caller (link) need not know the kind of source. }
+    /// <summary>Ignores observer registration requests. Change notifications are sent by the link's <c>OnDataChange</c>.</summary>
     procedure AddObserver(const AObserver: IDataObserver);
-    /// <summary>관찰자 해제 요청을 무시한다.</summary>
+    /// <summary>Ignores observer removal requests.</summary>
     procedure RemoveObserver(const AObserver: IDataObserver);
   end;
 
   /// <summary>
-  ///   <c>TDataSet</c> 을 <see cref="IDataCursor"/> 로 보이게 하는 어댑터(그리드용).
+  ///   Adapter that presents a <c>TDataSet</c> as an <see cref="IDataCursor"/> (for grids).
   /// </summary>
   /// <remarks>
-  ///   주의: <b>커서 이동을 최소화한다.</b> 그리드는 페인트마다 보이는 행을 훑으므로, 요청된
-  ///   행이 이미 현재 위치면 움직이지 않는다. 데이터셋의 <c>RecNo</c> 는 1-based 이고
-  ///   계약은 0-based 라 여기서 변환한다.
+  ///   Warning: it minimizes cursor movement. A grid walks the visible rows on every paint, so if the requested row is
+  ///   already current it does not move. The dataset's <c>RecNo</c> is 1-based and the contract is 0-based, so it
+  ///   converts here.
   ///
-  ///   <para>주의: <b>이 어댑터만으로 <c>TDBGrid</c> 를 대체할 수 없다.</b> 그리드가 셀을
-  ///   훑으려면 여기 없는 세 가지가 더 필요하다 — (1) 훑는 동안 <c>DisableControls</c>
-  ///   (안 걸면 같은 <c>DataSource</c> 에 붙은 편집 컨트롤이 스캔 커서를 따라다닌다),
-  ///   (2) 훑은 뒤 <c>RecNo</c> <b>복원</b>(안 하면 마지막으로 그린 행이 "현재 레코드"가
-  ///   된다), (3) 편집·삽입 중에는 이동 자체를 하지 않기(<c>CheckBrowseMode</c> 가 미완성
-  ///   편집을 조기 <c>Post</c> 시킨다 — 스크롤만으로 데이터가 확정되는 손상).
-  ///   <c>Vcl.DBGrids.HandleGetCellText</c> 가 이 셋을 모두 갖고 있고, 전부 실제 버그를 고친
-  ///   흔적이다. 계약에 편집 상태와 스캔 범위 개념이 생기기 전에는 갈아끼우면 회귀한다.</para>
+  ///   <para>Warning: this adapter alone cannot replace <c>TDBGrid</c>. For a grid to walk cells it needs three more
+  ///   things that are not here — (1) <c>DisableControls</c> while walking (otherwise edit controls on the same
+  ///   <c>DataSource</c> follow the scan cursor), (2) restoring <c>RecNo</c> after walking (otherwise the last drawn
+  ///   row becomes the "current record"), (3) not moving at all during edit or insert (<c>CheckBrowseMode</c> would
+  ///   <c>Post</c> an unfinished edit early — damage where mere scrolling commits data).
+  ///   <c>Vcl.DBGrids.HandleGetCellText</c> has all three, and each is the trace of a real bug fix. Until the
+  ///   contract gains the concepts of edit state and scan range, swapping it in would regress.</para>
   ///
-  ///   <para>주의: <b>그리드가 갖고 있던 세 규칙이 이제 여기 있다</b> — 스캔 구간의
-  ///   <c>DisableControls</c> 와 <c>RecNo</c> 복원은 <see cref="BeginScan"/>/<see cref="EndScan"/>
-  ///   이, "편집 중에는 다른 행으로 옮기지 않는다"는 <c>EnsureRow</c> 가 맡는다. 셋 다 실제
-  ///   버그를 고친 흔적이라 어느 하나라도 빠지면 회귀한다.</para>
+  ///   <para>Warning: the three rules the grid had are now here — <c>DisableControls</c> and <c>RecNo</c> restoration
+  ///   for the scan section are handled by <see cref="BeginScan"/>/<see cref="EndScan"/>, and "do not move to another
+  ///   row while editing" by <c>EnsureRow</c>. All three are traces of real bug fixes, so dropping any one
+  ///   regresses.</para>
   /// </remarks>
   TDataSetCursor = class(TInterfacedObject, IDataCursor, IDecimalCursor)
   private
     FDataSet: TDataSet;
-    /// <summary>스캔 중첩 깊이. 안쪽 <c>EndScan</c> 이 바깥 스캔을 끝내지 않게 한다.</summary>
+    /// <summary>Scan nesting depth. Keeps an inner <c>EndScan</c> from ending the outer scan.</summary>
     FScanDepth: Integer;
-    /// <summary>스캔 시작 시 위치(1-based). 유효하지 않으면 -1.</summary>
+    /// <summary>Position at scan start (1-based). -1 if not valid.</summary>
     FScanSavedRecNo: Integer;
-    /// <summary>이 스캔이 <c>DisableControls</c> 를 실제로 걸었는지.</summary>
+    /// <summary>Whether this scan actually called <c>DisableControls</c>.</summary>
     FScanDisabled: Boolean;
-    { 훑는 동안 떼어 둔 앱의 스크롤 처리기(BeginScan 참조). }
+    { The app's scroll handlers detached while walking (see BeginScan). }
     FScanBeforeScroll: TDataSetNotifyEvent;
     FScanAfterScroll: TDataSetNotifyEvent;
     FOnRowEntered: TProc<Integer>;
     FEnteredRow: Integer;
-    /// <summary>요청한 행으로 옮긴다(이미 그 행이면 움직이지 않는다). 성공하면 True.</summary>
+    /// <summary>Moves to the requested row (does not move if already on it). True on success.</summary>
     function  EnsureRow(ARecNo: Integer): Boolean;
-    /// <summary>인덱스로 필드를 얻는다. 범위를 벗어나면 nil.</summary>
+    /// <summary>Gets a field by index. nil if out of range.</summary>
     function  FieldAt(AIndex: Integer): TField;
   public
-    /// <summary>훑는 동안 커서가 새 행에 놓일 때마다 부른다(그 행 번호, 0부터). 훑는 쪽이 행마다 덧붙여 읽을 것이 있을 때 쓴다.</summary>
+    /// <summary>Called each time the cursor lands on a new row while walking (that row number, from 0). Used when the walker has something more to read per row.</summary>
     property OnRowEntered: TProc<Integer> read FOnRowEntered write FOnRowEntered;
-    /// <summary>어댑터를 만든다.</summary>
-    /// <param name="ADataSet">감쌀 데이터셋. <b>소유하지 않는다.</b></param>
+    /// <summary>Creates the adapter.</summary>
+    /// <param name="ADataSet">Dataset to wrap. Not owned.</param>
     constructor Create(ADataSet: TDataSet);
     destructor Destroy; override;
 
     { IDataCursor }
-    /// <summary>데이터셋의 필드 개수를 돌려준다. 데이터셋이 없으면 0.</summary>
+    /// <summary>Returns the number of fields of the dataset. 0 if there is no dataset.</summary>
     function  FieldCount: Integer;
-    /// <summary>지정한 필드의 이름·논리 타입·크기·읽기 전용 여부·표시 이름을 돌려준다. 필드가 없으면 기본값.</summary>
+    /// <summary>Returns the given field's name, logical type, size, read-only flag and display name. Defaults if there is no field.</summary>
     function  FieldInfo(AIndex: Integer): TFieldInfo;
-    /// <summary>필드 이름을 대소문자 구분 없이 찾아 0-based 인덱스를 돌려준다. 없으면 -1.</summary>
+    /// <summary>Finds a field name case-insensitively and returns its 0-based index. -1 if none.</summary>
     function  IndexOfField(const AName: string): Integer;
-    /// <summary>활성 데이터셋이 보고하는 레코드 수를 돌려준다. 데이터셋이 없거나 비활성이면 0.</summary>
+    /// <summary>Returns the record count reported by the active dataset. 0 if there is no dataset or it is inactive.</summary>
     function  RecordCount: Integer;
-    /// <summary>활성 데이터셋의 <c>RecNo</c> 에서 1을 빼 0-based 위치를 돌려준다. 데이터셋이 없거나 비활성이면 -1.</summary>
+    /// <summary>Returns the active dataset's <c>RecNo</c> minus 1 as a 0-based position. -1 if there is no dataset or it is inactive.</summary>
     function  RecNo: Integer;
-    /// <summary>지정한 0-based 행으로 이동을 시도한다. 편집·삽입 중에는 다른 행으로 이동하지 않는다.</summary>
-    /// <remarks>주의: 이동 실패를 반환하지 않는다. 이동 결과는 <see cref="RecNo"/> 로 확인한다.</remarks>
+    /// <summary>Attempts to move to the given 0-based row. Does not move to another row during edit or insert.</summary>
+    /// <remarks>Warning: a failed move is not reported. Check the result with <see cref="RecNo"/>.</remarks>
     procedure MoveTo(ARecNo: Integer);
-    /// <summary>현재 행에서 지정한 필드가 없거나 값이 Null 이면 True 를 돌려준다.</summary>
+    /// <summary>Returns True if the given field does not exist in the current row or its value is Null.</summary>
     function  IsNull(AField: Integer): Boolean;
-    /// <summary>현재 행에서 지정한 필드의 화면 표시용 문자열(<c>DisplayText</c>)을 돌려준다. 필드가 없으면 빈 문자열.</summary>
+    /// <summary>Returns the display string (<c>DisplayText</c>) of the given field in the current row. Empty string if there is no field.</summary>
     function  GetAsString(AField: Integer): string;
-    /// <summary>현재 행에서 지정한 필드의 값을 64비트 정수로 읽는다. 필드가 없거나 Null 이면 0.</summary>
+    /// <summary>Reads the given field's value in the current row as a 64-bit integer. 0 if there is no field or it is Null.</summary>
     function  GetAsInteger(AField: Integer): Int64;
-    /// <summary>현재 행에서 지정한 필드의 값을 배정밀도 실수로 읽는다. 필드가 없거나 Null 이면 0.</summary>
+    /// <summary>Reads the given field's value in the current row as a double. 0 if there is no field or it is Null.</summary>
     function  GetAsFloat(AField: Integer): Double;
-    /// <summary>현재 행에서 지정한 필드의 <c>Value</c> 를 돌려준다. 필드가 없으면 Null.</summary>
+    /// <summary>Returns the <c>Value</c> of the given field in the current row. Null if there is no field.</summary>
     function  GetValue(AField: Integer): Variant;
-    /// <summary>지정한 0-based 행으로 이동해 필드의 표시 문자열을 읽는다. 이동할 수 없거나 필드가 없으면 빈 문자열.</summary>
+    /// <summary>Moves to the given 0-based row and reads the field's display string. Empty string if it cannot move or there is no field.</summary>
     function  GetAsStringAt(ARecNo, AField: Integer): string;
-    /// <summary>정수, 금액, 십진 필드면 True.</summary>
+    /// <summary>True for integer, currency and decimal fields.</summary>
     function  IsDecimalField(AField: Integer): Boolean;
-    /// <summary>실수 필드면 True.</summary>
+    /// <summary>True for floating point fields.</summary>
     function  IsRealField(AField: Integer): Boolean;
-    /// <summary>날짜 필드면 True. 시각만 든 필드는 False.</summary>
+    /// <summary>True for date fields. False for fields holding only a time.</summary>
     function  IsDateField(AField: Integer): Boolean;
-    /// <summary>지정한 0-based 행의 값을 십진수로 읽는다. Null 이거나 이동할 수 없으면 False.</summary>
+    /// <summary>Reads the value of the given 0-based row as a decimal. False if Null or it cannot move.</summary>
     function  TryGetDecimalAt(ARecNo, AField: Integer; out AValue: TDecimal): Boolean;
-    /// <summary>현재 행의 값을 십진수로 읽는다. Null 이면 False.</summary>
+    /// <summary>Reads the current row's value as a decimal. False if Null.</summary>
     function  TryGetDecimal(AField: Integer; out AValue: TDecimal): Boolean;
-    /// <summary>지정한 0-based 행의 실수나 날짜 값을 읽는다. Null 이거나 이동할 수 없으면 False.</summary>
+    /// <summary>Reads the floating point or date value of the given 0-based row. False if Null or it cannot move.</summary>
     function  TryGetRealAt(ARecNo, AField: Integer; out AValue: Double): Boolean;
-    /// <summary>현재 행의 실수나 날짜 값을 읽는다. Null 이면 False.</summary>
+    /// <summary>Reads the floating point or date value of the current row. False if Null.</summary>
     function  TryGetReal(AField: Integer; out AValue: Double): Boolean;
-    /// <summary>지정한 0-based 행으로 이동해 필드가 Null 인지 확인한다. 이동할 수 없거나 필드가 없으면 True.</summary>
+    /// <summary>Moves to the given 0-based row and checks whether the field is Null. True if it cannot move or there is no field.</summary>
     function  IsNullAt(ARecNo, AField: Integer): Boolean;
-    /// <summary>데이터셋 상태를 비활성·탐색·편집·삽입으로 구분해 돌려준다.</summary>
+    /// <summary>Returns the dataset state as inactive, browse, edit or insert.</summary>
     function  State: TDataState;
-    /// <summary>첫 스캔을 시작할 때 활성 데이터셋의 위치를 저장하고 연결된 컨트롤의 갱신을 막는다.</summary>
+    /// <summary>When the first scan starts, saves the active dataset's position and blocks updates of the connected controls.</summary>
     procedure BeginScan;
-    /// <summary>가장 바깥쪽 스캔이 끝나면 가능한 경우 저장한 행으로 돌아가고 컨트롤의 갱신을 다시 허용한다.</summary>
+    /// <summary>When the outermost scan ends, returns to the saved row if possible and allows control updates again.</summary>
     procedure EndScan;
-    /// <summary>지정한 0-based 행과 필드 인덱스에 고정된 새 바인딩을 만든다.</summary>
+    /// <summary>Creates a new binding fixed to the given 0-based row and field index.</summary>
     function  BindFieldAt(ARecNo, AField: Integer): IFieldBinding;
-    /// <summary>이동·편집·삽입·삭제·정렬·필터 기능을 고정 집합으로 돌려준다.</summary>
-    /// <remarks>주의: 개별 데이터셋에서 이 기능을 실제로 지원하는지는 검사하지 않는다.</remarks>
+    /// <summary>Returns navigation, edit, insert, delete, sort and filter capabilities as a fixed set.</summary>
+    /// <remarks>Warning: does not check whether the individual dataset actually supports them.</remarks>
     function  Capabilities: TDataCapabilities;
   end;
 
   /// <summary>
-  ///   <c>TDataSet</c> 의 <b>특정 행·특정 필드</b>에 고정된 쓰기용 바인딩(그리드 셀용).
+  ///   Writable binding fixed to a specific row and field of a <c>TDataSet</c> (for grid cells).
   /// </summary>
   /// <remarks>
-  ///   주의: <c>TFieldDataLink</c> 를 쓰는 <see cref="TDataSetFieldBinding"/> 과 다른 물건이다.
-  ///   그쪽은 <b>현재 레코드를 따라다니는</b> 단일 값 컨트롤용이고, 이쪽은 <b>지정한 행에
-  ///   고정</b>된다 — 그리드는 커서가 어디 있든 사용자가 고른 셀을 고쳐야 한다.
+  ///   Warning: a different thing from <see cref="TDataSetFieldBinding"/>, which uses <c>TFieldDataLink</c>. That one
+  ///   is for single-value controls that follow the current record; this one is fixed to the given row — a grid must
+  ///   modify the cell the user picked wherever the cursor is.
   ///
-  ///   <para>값 쓰기는 <b>즉시</b> 필드에 반영한다(<c>TDataSetFieldBinding</c> 과 같다).
-  ///   되돌리기는 데이터셋의 <c>Cancel</c> 이 맡으므로 JSON 소스처럼 보류 값을 둘 이유가 없다.
-  ///   <see cref="CommitRecord"/> 는 <b><c>Post</c> 하지 않는다</b> — 셀 하나를 확정하는 것이
-  ///   레코드를 확정하는 것은 아니고, 행 이탈 시점을 정하는 것은 그리드의 몫이다.</para>
+  ///   <para>Value writes are applied to the field immediately (same as <c>TDataSetFieldBinding</c>).
+  ///   Reverting is the dataset's <c>Cancel</c>, so there is no reason to keep pending values as with a JSON source.
+  ///   <see cref="CommitRecord"/> does not <c>Post</c> — committing one cell is not committing the record, and
+  ///   deciding when the row is left is the grid's job.</para>
   /// </remarks>
   TDataSetRowBinding = class(TInterfacedObject, IFieldBinding, IDecimalFieldBinding)
   private
     FDataSet: TDataSet;
-    /// <summary>고정된 0-based 행 번호.</summary>
+    /// <summary>The fixed 0-based row number.</summary>
     FRecNo: Integer;
     FFieldIndex: Integer;
     /// <summary>
-    ///   커서를 <b>움직이지 않고</b> 필드 객체만 얻는다. 범위를 벗어나면 nil.
+    ///   Gets only the field object without moving the cursor. nil if out of range.
     /// </summary>
     /// <remarks>
-    ///   메타데이터·능력 조회가 행 이동을 유발하면 안 된다 — <c>CanModify</c> 를 묻는 것만으로
-    ///   화면 선택이 움직이는 부작용이 생긴다.
+    ///   Metadata and capability queries must not cause row movement — merely asking <c>CanModify</c> would have the
+    ///   side effect of moving the on-screen selection.
     /// </remarks>
     function  FieldObject: TField;
-    /// <summary>대상 행으로 옮긴 뒤 필드를 돌려준다. 옮길 수 없으면 nil.</summary>
+    /// <summary>Moves to the target row and returns the field. nil if it cannot move.</summary>
     function  Field: TField;
-    /// <summary>대상 행으로 옮기고 편집 상태에 들어간다. 성공하면 True.</summary>
+    /// <summary>Moves to the target row and enters edit state. True on success.</summary>
     function  EnsureEditing: Boolean;
   public
-    /// <summary>바인딩을 만든다.</summary>
-    /// <param name="ADataSet">대상 데이터셋. <b>소유하지 않는다.</b></param>
-    /// <param name="ARecNo">0-based 행 번호.</param>
-    /// <param name="AFieldIndex">0-based 필드 인덱스.</param>
+    /// <summary>Creates the binding.</summary>
+    /// <param name="ADataSet">Target dataset. Not owned.</param>
+    /// <param name="ARecNo">0-based row number.</param>
+    /// <param name="AFieldIndex">0-based field index.</param>
     constructor Create(ADataSet: TDataSet; ARecNo, AFieldIndex: Integer);
 
     { IFieldBinding }
-    /// <summary>대상 필드와 행이 유효한지 커서 이동 없이 확인한다. 레코드 수 범위 밖이라도 편집·삽입 중인 현재 행은 포함한다.</summary>
+    /// <summary>Checks, without moving the cursor, whether the target field and row are valid. A current row being edited or inserted counts even beyond the record count.</summary>
     function  IsBound: Boolean;
-    /// <summary>커서 이동 없이 대상 필드의 이름을 돌려준다. 필드가 없으면 빈 문자열.</summary>
+    /// <summary>Returns the target field's name without moving the cursor. Empty string if there is no field.</summary>
     function  FieldName: string;
-    /// <summary>커서 이동 없이 대상 필드의 이름·논리 타입·크기·읽기 전용 여부·표시 이름을 돌려준다. 필드가 없으면 기본값.</summary>
+    /// <summary>Returns the target field's name, logical type, size, read-only flag and display name without moving the cursor. Defaults if there is no field.</summary>
     function  FieldInfo: TFieldInfo;
-    /// <summary>대상 행으로 이동해 필드의 편집 문자열(<c>Text</c>)을 읽는다. 이동할 수 없거나 필드가 없으면 빈 문자열.</summary>
+    /// <summary>Moves to the target row and reads the field's editing string (<c>Text</c>). Empty string if it cannot move or there is no field.</summary>
     function  GetText: string;
-    /// <summary>대상 행을 편집할 수 있으면 필드에 편집 문자열(<c>Text</c>)을 바로 쓴다.</summary>
+    /// <summary>If the target row can be edited, writes the editing string (<c>Text</c>) straight to the field.</summary>
     procedure SetText(const AValue: string);
-    /// <summary>대상 행으로 이동할 수 없거나 필드가 없거나 값이 Null 이면 True 를 돌려준다.</summary>
+    /// <summary>Returns True if it cannot move to the target row, there is no field or the value is Null.</summary>
     function  IsNull: Boolean;
-    /// <summary>대상 행을 편집할 수 있으면 필드의 값을 Null 로 지운다.</summary>
+    /// <summary>If the target row can be edited, clears the field value to Null.</summary>
     procedure Clear;
-    /// <summary>대상 행으로 이동해 필드 값을 64비트 정수로 읽는다. 필드를 읽을 수 없거나 Null 이면 0.</summary>
+    /// <summary>Moves to the target row and reads the field value as a 64-bit integer. 0 if the field cannot be read or is Null.</summary>
     function  GetAsInteger: Int64;
-    /// <summary>대상 행을 편집할 수 있으면 필드에 64비트 정수 값을 바로 쓴다.</summary>
+    /// <summary>If the target row can be edited, writes a 64-bit integer value straight to the field.</summary>
     procedure SetAsInteger(const AValue: Int64);
-    /// <summary>대상 행으로 이동해 필드 값을 배정밀도 실수로 읽는다. 필드를 읽을 수 없거나 Null 이면 0.</summary>
+    /// <summary>Moves to the target row and reads the field value as a double. 0 if the field cannot be read or is Null.</summary>
     function  GetAsFloat: Double;
-    /// <summary>대상 행을 편집할 수 있으면 필드에 배정밀도 실수 값을 바로 쓴다.</summary>
+    /// <summary>If the target row can be edited, writes a double value straight to the field.</summary>
     procedure SetAsFloat(const AValue: Double);
-    /// <summary>수정할 수 있는 필드에 십진수를 자릿수 그대로 쓴다. 필드가 담지 못하는 수는 예외다.</summary>
+    /// <summary>Writes a decimal number to a modifiable field with its digits as is. A number the field cannot hold is an exception.</summary>
     procedure SetAsDecimal(const AValue: TDecimal);
-    /// <summary>대상 행으로 이동해 필드 값을 불리언으로 읽는다. 필드를 읽을 수 없거나 Null 이면 False.</summary>
+    /// <summary>Moves to the target row and reads the field value as a boolean. False if the field cannot be read or is Null.</summary>
     function  GetAsBoolean: Boolean;
-    /// <summary>대상 행을 편집할 수 있으면 필드에 불리언 값을 바로 쓴다.</summary>
+    /// <summary>If the target row can be edited, writes a boolean value straight to the field.</summary>
     procedure SetAsBoolean(const AValue: Boolean);
-    /// <summary>대상 행으로 이동해 필드 값을 날짜·시각으로 읽는다. 필드를 읽을 수 없거나 Null 이면 0.</summary>
+    /// <summary>Moves to the target row and reads the field value as date/time. 0 if the field cannot be read or is Null.</summary>
     function  GetAsDateTime: TDateTime;
-    /// <summary>대상 행을 편집할 수 있으면 필드에 날짜·시각 값을 바로 쓴다.</summary>
+    /// <summary>If the target row can be edited, writes a date/time value straight to the field.</summary>
     procedure SetAsDateTime(const AValue: TDateTime);
-    /// <summary>대상 행으로 이동해 필드 값을 바이트 배열로 읽는다. 필드를 읽을 수 없거나 Null 이면 nil.</summary>
+    /// <summary>Moves to the target row and reads the field value as a byte array. nil if the field cannot be read or is Null.</summary>
     function  GetAsBytes: TBytes;
-    /// <summary>대상 행을 편집할 수 있으면 필드에 바이트 배열을 바로 쓴다.</summary>
+    /// <summary>If the target row can be edited, writes a byte array straight to the field.</summary>
     procedure SetAsBytes(const AValue: TBytes);
-    /// <summary>커서 이동 없이 유효한 행과 쓰기 가능한 데이터셋·데이터 필드인지 확인한다.</summary>
+    /// <summary>Checks, without moving the cursor, for a valid row and a writable dataset and data field.</summary>
     function  CanModify: Boolean;
-    /// <summary>수정할 수 있으면 대상 행으로 이동하고 편집을 시작한다. 그 행을 이미 편집·삽입 중이어도 True.</summary>
+    /// <summary>If modifiable, moves to the target row and starts editing. True even if that row is already being edited or inserted.</summary>
     function  BeginEdit: Boolean;
-    /// <summary>필드에 직접 쓰면 데이터셋이 수정 상태를 표시하므로 별도로 처리하지 않는다.</summary>
+    /// <summary>Writing directly to the field makes the dataset mark itself modified, so nothing extra is done.</summary>
     procedure MarkModified;
-    /// <summary>대상 행이 현재 행이고 데이터셋이 편집·삽입 중이면 True 를 돌려준다.</summary>
+    /// <summary>Returns True if the target row is the current row and the dataset is in edit or insert.</summary>
     function  IsEditing: Boolean;
-    /// <summary>값은 필드에 이미 반영되어 있으므로 아무 동작도 하지 않는다.</summary>
-    /// <remarks>주의: 이 호출은 레코드를 <c>Post</c> 하지 않는다. 레코드 확정은 그리드가 맡는다.</remarks>
+    /// <summary>The value is already applied to the field, so this does nothing.</summary>
+    /// <remarks>Warning: this call does not <c>Post</c> the record. The grid commits the record.</remarks>
     procedure CommitRecord;
-    /// <summary>이동·편집·삽입·삭제·정렬·필터 기능을 고정 집합으로 돌려준다. 실제 수정 가능 여부는 <see cref="CanModify"/> 로 확인한다.</summary>
+    /// <summary>Returns navigation, edit, insert, delete, sort and filter capabilities as a fixed set. Check actual modifiability with <see cref="CanModify"/>.</summary>
     function  Capabilities: TDataCapabilities;
-    { 데이터셋 경로의 통지는 그리드가 자기 TDataLink 로 받는다 — 여기서 또 보내면
-      한 번의 변화에 두 번 갱신된다(TDataSetFieldBinding 과 같은 사정). }
-    /// <summary>관찰자 등록 요청을 무시한다. 그리드는 자체 데이터 링크에서 통지를 받는다.</summary>
+    { Notifications of the dataset path are received by the grid through its own TDataLink — sending here again would
+      update twice for one change (same situation as TDataSetFieldBinding). }
+    /// <summary>Ignores observer registration requests. The grid receives notifications from its own data link.</summary>
     procedure AddObserver(const AObserver: IDataObserver);
-    /// <summary>관찰자 해제 요청을 무시한다.</summary>
+    /// <summary>Ignores observer removal requests.</summary>
     procedure RemoveObserver(const AObserver: IDataObserver);
   end;
 
 /// <summary>
-///   <c>TFieldType</c> 을 소스 중립 <see cref="TDataType"/> 으로 옮깁니다.
+///   Translates a <c>TFieldType</c> into the source-neutral <see cref="TDataType"/>.
 /// </summary>
-/// <param name="AType">VCL 필드 타입.</param>
-/// <returns>대응하는 논리 타입. 모르는 타입은 <c>dtUnknown</c>.</returns>
+/// <param name="AType">VCL field type.</param>
+/// <returns>The corresponding logical type. <c>dtUnknown</c> for unknown types.</returns>
 function FieldTypeToDataType(AType: TFieldType): TDataType;
 
-/// <summary>지금 받는 「데이터셋이 바뀌었다」 통지가 그리드의 읽기 스캔이 끝나며 나간 메아리인가.</summary>
-/// <param name="ADataSet">통지를 보낸 데이터셋.</param>
-/// <returns>메아리면 True — 내용은 그대로이므로 다시 읽거나 그릴 것이 없다.</returns>
-/// <remarks>데이터 링크의 <c>DataSetChanged</c> 맨 앞에서 본다. 통지는 보내는 스레드에서 동기로 오므로 그 안에서만 참이다.</remarks>
+/// <summary>Whether the "dataset changed" notification being received now is an echo sent when the grid's read scan ended.</summary>
+/// <param name="ADataSet">Dataset that sent the notification.</param>
+/// <returns>True if it is an echo — the content is unchanged, so there is nothing to reread or redraw.</returns>
+/// <remarks>Checked at the very start of the data link's <c>DataSetChanged</c>. The notification comes synchronously on the sending thread, so it is true only inside it.</remarks>
 function IsScanEcho(ADataSet: TDataSet): Boolean;
 
-/// <summary>나눠 가져오는 데이터셋이면 남은 행을 마저 가져온다. 전 레코드를 한 번에 보여야 하는 컨트롤이 읽기 전에 부른다.</summary>
-/// <param name="ADataSet">대상 데이터셋. 닫혀 있거나 편집 중이면 아무 일도 하지 않는다.</param>
-/// <remarks>주의: 부르지 않으면 FireDAC 의 기본 설정에서 첫 묶음(50행)까지만 목록에 나온다. 행이 아주 많은 질의에서는 이 호출이 오래 걸린다.</remarks>
+/// <summary>If the dataset fetches in pieces, fetches the remaining rows. Controls that must show all records at once call it before reading.</summary>
+/// <param name="ADataSet">Target dataset. Does nothing if closed or being edited.</param>
+/// <remarks>Warning: if not called, with FireDAC's default settings only the first batch (50 rows) appears in the list. On queries with very many rows this call takes long.</remarks>
 procedure FetchAllRows(ADataSet: TDataSet);
 
-/// <summary>필드 값을 참·거짓으로 읽는다. 불리언 필드가 아니어도 된다(숫자는 0 이 아니면 참, 글자는 true/y/yes/t/1).</summary>
-/// <param name="AField">읽을 필드(nil 이 아니고 NULL 이 아니어야 한다).</param>
-/// <returns>참·거짓.</returns>
+/// <summary>Reads a field value as true/false. It need not be a boolean field (numbers are true if not 0, text true/y/yes/t/1).</summary>
+/// <param name="AField">Field to read (must not be nil or NULL).</param>
+/// <returns>True or false.</returns>
 function FieldAsBoolean(AField: TField): Boolean;
-/// <summary>참·거짓을 필드의 형에 맞춰 쓴다(불리언·숫자 0/1·글자는 지금 든 표기를 따른다).</summary>
-/// <param name="AField">쓸 필드.</param>
-/// <param name="AValue">쓸 값.</param>
+/// <summary>Writes true/false to fit the field's type (boolean, number 0/1; text follows the notation it holds now).</summary>
+/// <param name="AField">Field to write.</param>
+/// <param name="AValue">Value to write.</param>
 procedure FieldSetBoolean(AField: TField; AValue: Boolean);
-/// <summary>필드 값을 날짜·시각으로 읽는다. 날짜 필드가 아니어도 된다(숫자는 날짜 값, 글자는 ISO 8601 이나 지역 형식).</summary>
-/// <param name="AField">읽을 필드(nil 이 아니고 NULL 이 아니어야 한다).</param>
-/// <returns>날짜·시각. 읽지 못한 글자는 0.</returns>
+/// <summary>Reads a field value as date/time. It need not be a date field (numbers are date values, text ISO 8601 or the regional format).</summary>
+/// <param name="AField">Field to read (must not be nil or NULL).</param>
+/// <returns>Date/time. 0 for text that could not be read.</returns>
 function FieldAsDateTime(AField: TField): TDateTime;
-/// <summary>날짜·시각을 필드의 형에 맞춰 쓴다(날짜 필드·숫자·ISO 8601 글자).</summary>
-/// <param name="AField">쓸 필드.</param>
-/// <param name="AValue">쓸 값.</param>
+/// <summary>Writes date/time to fit the field's type (date field, number, ISO 8601 text).</summary>
+/// <param name="AField">Field to write.</param>
+/// <param name="AValue">Value to write.</param>
 procedure FieldSetDateTime(AField: TField; const AValue: TDateTime);
 
-/// <summary>지금 놓인 레코드의 지문 — BLOB 이 아닌 필드 값을 이어 낸 해시.</summary>
-/// <param name="ADataSet">열려 있는 데이터셋.</param>
-/// <returns>지문. 같은 레코드를 다시 읽으면 같은 값이고, 값이 하나라도 달라지면 (거의 언제나) 달라진다.</returns>
-/// <remarks>레코드 목록 컨트롤이 「화면의 그 항목이 아직 그 레코드인가」를 커서를 옮기지 않고 확인하는 데 쓴다.</remarks>
+/// <summary>Fingerprint of the record currently positioned — a hash chaining the values of the non-BLOB fields.</summary>
+/// <param name="ADataSet">An open dataset.</param>
+/// <returns>Fingerprint. Rereading the same record gives the same value, and if any value differs it (almost always) differs.</returns>
+/// <remarks>Record list controls use it to check "is that item on screen still that record" without moving the cursor.</remarks>
 function RecordFingerprint(ADataSet: TDataSet): Cardinal;
 
-/// <summary>데이터셋 커서가 놓인 행(0부터). 삽입 중이라 레코드 번호가 없으면 맨 끝 다음 줄.</summary>
+/// <summary>Row the dataset cursor is on (from 0). While inserting, with no record number, the line after the last one.</summary>
 function DataSetCurrentRow(ADataSet: TDataSet): Integer;
 
 implementation

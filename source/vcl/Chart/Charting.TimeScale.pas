@@ -1,5 +1,6 @@
-﻿/// <summary>날짜/시간 스케일 — TDateTime 도메인의 연속 변환 + 계층 간격 틱.
-/// 간격 사다리(초~년)에서 목표 틱 수에 맞는 단위를 고르고, 경계로 snap 정렬한다.</summary>
+﻿/// <summary>Date/time scale: continuous transform of the TDateTime domain + ticks at hierarchical intervals.
+/// Chooses from the interval ladder (seconds to years) the unit that fits the target tick count, and snaps to
+/// boundaries.</summary>
 unit Charting.TimeScale;
 
 interface
@@ -14,7 +15,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>시간 틱 간격 단위.</summary>
+  /// <summary>Unit of the time tick interval.</summary>
   TChartTimeUnit = (
     ctuSecond,
     ctuMinute,
@@ -24,23 +25,24 @@ type
     ctuYear
   );
 
-  /// <summary>선택된 시간 틱 간격 — 단위 + 배수 (예: 15분 = ctuMinute×15).</summary>
+  /// <summary>Chosen time tick interval: unit + multiplier (e.g. 15 minutes = ctuMinute×15).</summary>
   TChartTimeInterval = record
     Unit_: TChartTimeUnit;
     Step: Integer;
   end;
 
   /// <summary>
-  ///   날짜/시간 스케일. 내부 변환은 선형(TDateTime 은 Double) — Map/Invert 는 linear 와 동일.
-  ///   틱만 달력 규칙(월/년 불균등 길이, 경계 snap)을 따른다.
+  ///   Date/time scale. The internal transform is linear (TDateTime is a Double): Map/Invert are the same as linear.
+  ///   Only the ticks follow calendar rules (unequal month/year lengths, boundary snapping).
   /// </summary>
   TChartDateScale = class(TChartLinearScale)
   public
-    /// <summary>도메인 범위와 목표 틱 수에 맞는 간격을 사다리에서 선택.</summary>
+    /// <summary>Chooses from the ladder the interval that fits the domain range and the target tick count.</summary>
     class function PickInterval(ASpanDays: Double; ATargetCount: Integer): TChartTimeInterval;
-    /// <summary>간격에 맞는 라벨 포맷 문자열 (Invariant).</summary>
+    /// <summary>Label format string for the interval (Invariant).</summary>
     class function FormatFor(const AInterval: TChartTimeInterval): string;
-    /// <summary>도메인에 맞는 날짜 틱을 만든다. 비유한 값이나 TDateTime 유효 범위 밖이면 nil.</summary>
+    /// <summary>Makes date ticks for the domain. nil if a value is not finite or outside the valid TDateTime
+/// range.</summary>
     function Ticks(ATargetCount: Integer): TArray<TChartTick>; override;
   end;
 

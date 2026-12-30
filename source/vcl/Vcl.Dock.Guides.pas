@@ -1,23 +1,23 @@
 ﻿unit Vcl.Dock.Guides;
 
 {
-  SC 도킹 컴포넌트 — 드래그 도킹 가이드 오버레이.
+  SC docking component — drag docking guide overlay.
 
-  툴창을 끌 때 화면에 뜨는 두 가지를 그린다.
-    ① 드롭 프리뷰 — 지금 놓으면 툴창이 차지할 영역(반투명 채움 + 테두리).
-    ② 도크 가이드 다이아몬드 — 기준 존 중앙의 5방향(좌·우·상·하·중앙) 표적.
-       현재 판정된 방향을 강조해 어디에 붙을지 시각으로 알린다.
+  Draws the two things that appear on screen while dragging a tool window.
+    ① Drop preview — the area the tool window will take if dropped now (translucent fill + border).
+    ② Dock guide diamond — five-direction (left, right, top, bottom, center) targets at the center of the reference
+       zone. The currently judged direction is highlighted to show visually where it will attach.
 
-  [레이어드 톱레벨 창]
-  형제 컨트롤(도크 사이트)은 서로 비치지 않으므로, 자식 오버레이로는 아래 존 위에 반투명
-  프리뷰를 얹을 수 없다. 그래서 톱레벨 레이어드 창에 합성한다 — 창·표면·블렌드는
-  TGhostWindow 가 전담하고, 그리기는 D2D 다. 색은 테마 토큰 accent 를 그대로 쓴다.
+  [Layered top-level window]
+  Sibling controls (dock sites) do not show through each other, so a child overlay cannot put a translucent preview
+  over the zone below. So it is composited on a top-level layered window — TGhostWindow handles the window, surface and
+  blend, and drawing is D2D. The color is the theme token accent as is.
 
-  주의: 32bpp DIB 를 손으로 채우지 않는다 — 그러면 <b>사각형 말고는 그릴 수 없다</b>
-    (1px 테두리 하나에 사각형 넷을 겹쳐야 하고, 둥근 모서리나 글자는 선택지에도 없다).
-    표면은 TGhostWindow 가 premultiplied 로 보장한다.
+  Warning: a 32bpp DIB is not filled by hand — then nothing but rectangles could be drawn (one 1px border needs four
+    overlapping rectangles, and rounded corners or text are not even options).
+    TGhostWindow guarantees the surface is premultiplied.
 
-  설계: LumiReport/docs/design/25-sc-docking-component.md §2·§3
+  Design: LumiReport/docs/design/25-sc-docking-component.md §2·§3
 }
 
 interface
@@ -38,75 +38,75 @@ uses
 
 type
   /// <summary>
-  ///   드래그 도킹 중 프리뷰 + 다이아몬드를 그리는 레이어드 오버레이 창.
+  ///   Layered overlay window drawing the preview + diamond during drag docking.
   /// </summary>
   TDockGuides = class(TComponent)
   private
     FGhost: TGhostWindow;
 
-    FHostRect: TRect;      // 오버레이가 덮는 스크린 사각형
-    FPreview: TRect;       // 프리뷰(스크린 좌표, 빈 사각형이면 미표시)
-    FAllowed: TDockAreas;   // 그릴 방향 집합(허용되지 않은 칸은 그리지 않는다)
-    FArea: TDockArea;    // 현재 판정 방향(다이아몬드 강조용)
-    FZoneRect: TRect;      // 다이아몬드를 놓을 기준 존(스크린 좌표)
+    FHostRect: TRect;      // Screen rectangle the overlay covers
+    FPreview: TRect;       // Preview (screen coordinates, not shown if the rectangle is empty)
+    FAllowed: TDockAreas;   // Set of directions to draw (cells not allowed are not drawn)
+    FArea: TDockArea;    // Currently judged direction (for diamond highlighting)
+    FZoneRect: TRect;      // Reference zone to place the diamond on (screen coordinates)
     FVisible: Boolean;
-    FPPI: Integer;         // 오버레이가 뜬 모니터의 배율
-    /// <summary>고스트 표면을 현재 상태(프리뷰+다이아몬드)로 다시 그린다.</summary>
+    FPPI: Integer;         // Scale of the monitor the overlay appeared on
+    /// <summary>Redraws the ghost surface with the current state (preview + diamond).</summary>
     procedure Redraw;
-    /// <summary>다이아몬드 표적 한 칸을 그린다. AActive 면 강조.</summary>
+    /// <summary>Draws one diamond target cell. Highlighted if AActive.</summary>
     procedure DrawDiamondCell(AD2D: TD2DCanvas; const ARect: TRect;
       AAccent: TColor; AActive: Boolean);
-    /// <summary>다이아몬드 한 칸의 화면 좌표 — <b>그리기와 맞히기가 같이 쓴다</b>.</summary>
+    /// <summary>Screen coordinates of one diamond cell — used by both drawing and hit testing.</summary>
     function  CellRect(AArea: TDockArea): TRect;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>드래그 세션을 시작한다 — 오버레이를 호스트 스크린 영역에 띄운다.</summary>
-    /// <param name="AHostScreenRect">도크 호스트의 스크린 사각형(오버레이가 이 위를 덮는다).</param>
+    /// <summary>Starts a drag session — shows the overlay over the host screen area.</summary>
+    /// <param name="AHostScreenRect">Screen rectangle of the dock host (the overlay covers it).</param>
     procedure BeginSession(const AHostScreenRect: TRect);
     /// <summary>
-    ///   기준 존·프리뷰·현재 방향을 갱신한다.
+    ///   Updates the reference zone, preview and current direction.
     /// </summary>
-    /// <param name="AZoneScreenRect">기준 존(화면 좌표). 비우면 다이아몬드를 지운다.</param>
-    /// <param name="APreviewScreenRect">붙었을 때의 자리(화면 좌표). 비우면 프리뷰 없음.</param>
-    /// <param name="AArea">현재 커서가 가리키는 방향(강조 표시용).</param>
+    /// <param name="AZoneScreenRect">Reference zone (screen coordinates). Empty removes the diamond.</param>
+    /// <param name="APreviewScreenRect">Place after attaching (screen coordinates). Empty means no preview.</param>
+    /// <param name="AArea">Direction the cursor currently points at (for highlighting).</param>
     /// <param name="AAllowed">
-    ///   <b>그릴 방향 집합</b>. 여기 없는 방향은 다이아몬드에 아예 나오지 않는다 —
-    ///   "보이는데 안 붙는" 상태를 만들지 않기 위해서다.
+    ///   Set of directions to draw. Directions not here do not appear in the diamond at all —
+    ///   so as not to create a "visible but not attaching" state.
     /// </param>
     procedure Update(const AZoneScreenRect, APreviewScreenRect: TRect; AArea: TDockArea;
       AAllowed: TDockAreas);
-    /// <summary>드래그 세션을 끝낸다 — 오버레이를 숨긴다.</summary>
+    /// <summary>Ends the drag session — hides the overlay.</summary>
     procedure EndSession;
-    /// <summary>오버레이를 z-order 최상단으로 올린다(플로팅 창이 가리지 않게).</summary>
+    /// <summary>Raises the overlay to the top of the z-order (so floating windows do not cover it).</summary>
     procedure BringToFront;
 
-    /// <summary>커서가 <b>다이아몬드 칸 위</b>면 그 방향을, 아니면 <c>daNone</c>.</summary>
-    /// <param name="AScreenPos">커서 화면 좌표.</param>
+    /// <summary>The direction if the cursor is over a diamond cell, otherwise <c>daNone</c>.</summary>
+    /// <param name="AScreenPos">Cursor screen coordinates.</param>
     /// <remarks>
-    ///   주의: 칸을 <b>가리켜서 고르는</b> 길이다. 이것이 없으면 방향은 커서가 존의 어느 변에
-    ///   가까운지로만 정해지는데, 다이아몬드는 존 한가운데 있으므로 <b>칸을 눌러도
-    ///   가운데만 잡힌다</b>. 허용되지 않아 그리지 않은 칸은 맞히지 않는다.
+    ///   Warning: this is the way to pick by pointing at a cell. Without it the direction is decided only by which edge
+    ///   of the zone the cursor is near, and since the diamond is in the middle of the zone, pressing a cell still
+    ///   catches only the center. Cells not drawn because not allowed are not hit.
     /// </remarks>
     function  AreaAt(const AScreenPos: TPoint): TDockArea;
 
-    /// <summary>세션 진행 중인지.</summary>
+    /// <summary>Whether a session is in progress.</summary>
     property Active: Boolean read FVisible;
   end;
 
 const
-  /// <summary>프리뷰 채움 알파(0~255).</summary>
+  /// <summary>Preview fill alpha (0~255).</summary>
   DOCK_PREVIEW_ALPHA = 70;
-  /// <summary>프리뷰/다이아몬드 테두리 알파.</summary>
+  /// <summary>Preview/diamond border alpha.</summary>
   DOCK_GUIDE_BORDER_ALPHA = 220;
-  /// <summary>다이아몬드 비활성 칸의 채움 알파.</summary>
+  /// <summary>Fill alpha of inactive diamond cells.</summary>
   DOCK_CELL_IDLE_ALPHA = 60;
-  /// <summary>프리뷰 테두리 두께(96DPI 논리값).</summary>
+  /// <summary>Preview border thickness (96 DPI logical).</summary>
   DOCK_PREVIEW_BORDER_W = 2;
-  /// <summary>다이아몬드 한 칸 크기(96DPI 논리값).</summary>
+  /// <summary>Size of one diamond cell (96 DPI logical).</summary>
   DOCK_DIAMOND_CELL = 34;
-  /// <summary>다이아몬드 칸 사이 간격(96DPI 논리값).</summary>
+  /// <summary>Gap between diamond cells (96 DPI logical).</summary>
   DOCK_DIAMOND_GAP = 4;
 
 implementation

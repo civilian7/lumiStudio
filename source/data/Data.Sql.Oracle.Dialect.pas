@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Oracle SQL 방언 구현.
+///   Oracle SQL dialect implementation.
 /// </summary>
 unit Data.Sql.Oracle.Dialect;
 
@@ -13,52 +13,65 @@ uses
 
 type
   /// <summary>
-  ///   Oracle 방언. 더블쿼트 인용, FETCH FIRST(11g 는 ROWNUM), GENERATED ALWAYS AS IDENTITY 등.
+  ///   Oracle dialect. Double-quote quoting, FETCH FIRST (ROWNUM on 11g), GENERATED ALWAYS AS IDENTITY etc.
   /// </summary>
   TOracleDialect = class(TInterfacedObject, ISQLDialect)
   private
     FServerMajor: TFunc<Integer>;
     function  IsLegacy: Boolean;
   public
-    /// <summary>서버 버전을 모르는 방언 — 12c 이상 문법(FETCH FIRST·OFFSET)을 낸다.</summary>
+    /// <summary>A dialect that does not know the server version — emits 12c-or-later syntax (FETCH FIRST,
+/// OFFSET).</summary>
     constructor Create; overload;
-    /// <summary>접속한 서버의 주 버전을 물어 문법을 고르는 방언.</summary>
-    /// <param name="AServerMajor">서버 주 버전(11·12·19…)을 돌려주는 함수. 0 이면 모르는 것으로 보고 12c 이상 문법.
-    ///   주의: 방언은 접속 전에 만들어지므로 값이 아니라 함수로 받는다 — 매번 그 시점의 연결을 본다.</param>
+    /// <summary>A dialect that asks the connected server's major version to choose the syntax.</summary>
+    /// <param name="AServerMajor">Function returning the server major version (11, 12, 19…). If 0, it is treated
+    ///   as unknown and 12c-or-later syntax is used.
+    ///   Warning: the dialect is created before connecting, so a function is taken instead of a value — it looks at
+    ///   the connection of that moment every time.</param>
     constructor Create(const AServerMajor: TFunc<Integer>); overload;
-    /// <summary>서버 버전에 관계없이 자동 번호 열 정의에 쓰는 GENERATED ALWAYS AS IDENTITY 절을 돌려준다.</summary>
+    /// <summary>Returns the GENERATED ALWAYS AS IDENTITY clause used for auto-number column definitions regardless of
+/// server version.</summary>
     function AutoIncrementSQL: string;
-    /// <summary>SELECT 결과를 12c 이상 문법의 FETCH FIRST 또는 구버전의 ROWNUM으로 제한한다. ALimit이 0 이하면 원문을 돌려준다.</summary>
+    /// <summary>Limits a SELECT result with FETCH FIRST of the 12c-or-later syntax or ROWNUM of old versions. If
+/// ALimit is 0 or less, returns the original.</summary>
     function BuildSelectLimit(const ASQL: string; ALimit: Integer): string;
-    /// <summary>SELECT에 OFFSET·FETCH NEXT 또는 구버전의 ROWNUM을 적용한다. 0 이하인 건너뛸 행 수나 최대 행 수는 적용하지 않는다.</summary>
-    /// <remarks>주의: 12c 미만 서버에서 AOffset이 양수면 결과에 RN__ 열이 추가된다.</remarks>
+    /// <summary>Applies OFFSET·FETCH NEXT or the old version's ROWNUM to a SELECT. A number of rows to skip or a
+/// maximum row count of 0 or less is not applied.</summary>
+    /// <remarks>Warning: on a server below 12c, if AOffset is positive an RN__ column is added to the
+    /// result.</remarks>
     function BuildSelectPage(const ASQL: string; ALimit, AOffset: Integer): string;
-    /// <summary>데이터베이스 서버의 현재 시각과 시간대를 구하는 SYSTIMESTAMP 표현식을 돌려준다.</summary>
+    /// <summary>Returns the SYSTIMESTAMP expression that gets the database server's current time and time
+/// zone.</summary>
     function CurrentTimestampSQL: string;
-    /// <summary>SQL의 실행 계획을 생성할 때 문장 앞에 붙이는 EXPLAIN PLAN FOR를 돌려준다.</summary>
+    /// <summary>Returns EXPLAIN PLAN FOR, prefixed to a statement to generate the SQL's execution plan.</summary>
     function ExplainPrefix: string;
-    /// <summary>열 정의에 쓸 수 있는 NUMBER, VARCHAR2, TIMESTAMP 등 미리 정해진 Oracle 자료형 목록을 돌려준다.</summary>
+    /// <summary>Returns a predefined list of Oracle data types usable in column definitions, such as NUMBER, VARCHAR2
+/// and TIMESTAMP.</summary>
     function GetColumnTypes: TArray<string>;
-    /// <summary>방언 식별자 oracle을 소문자로 돌려준다.</summary>
+    /// <summary>Returns the dialect identifier oracle in lowercase.</summary>
     function GetDialectName: string;
-    /// <summary>시퀀스의 값 순환(CYCLE)과 캐시 해제(NOCACHE) 체크박스를 기본 해제 상태로 돌려준다.</summary>
+    /// <summary>Returns the sequence value cycling (CYCLE) and cache disabling (NOCACHE) checkboxes, unchecked by
+/// default.</summary>
     function GetSequenceOptions: TArray<TDDLOption>;
-    /// <summary>테이블 DDL의 추가 옵션 목록으로 nil을 돌려준다.</summary>
+    /// <summary>Returns nil as the list of additional options for table DDL.</summary>
     function GetTableOptions: TArray<TDDLOption>;
-    /// <summary>트리거의 실행 시점과 이벤트 선택 항목, FOR EACH ROW와 OR REPLACE 체크박스를 돌려준다.</summary>
+    /// <summary>Returns the trigger timing and event selection items and the FOR EACH ROW and OR REPLACE
+/// checkboxes.</summary>
     function GetTriggerOptions: TArray<TDDLOption>;
-    /// <summary>뷰 DDL의 OR REPLACE와 FORCE 체크박스를 기본 해제 상태로 돌려준다.</summary>
+    /// <summary>Returns the OR REPLACE and FORCE checkboxes of view DDL, unchecked by default.</summary>
     function GetViewOptions: TArray<TDDLOption>;
-    /// <summary>세션에서 마지막 생성 키를 조회하는 공통 SQL이 없어 빈 문자열을 돌려준다.</summary>
+    /// <summary>Returns an empty string because there is no common SQL that queries the last generated key in the
+/// session.</summary>
     function LastInsertIdSQL: string;
-    /// <summary>키 열 이름을 인용해 INSERT 결과를 :ret_key 출력 바인드로 받는 RETURNING 절을 만든다.</summary>
-    /// <remarks>ATable은 사용하지 않는다.</remarks>
+    /// <summary>Quotes the key column name and makes a RETURNING clause that receives the INSERT result in the
+/// :ret_key output bind.</summary>
+    /// <remarks>ATable is not used.</remarks>
     function BuildInsertReturning(const ATable, AKeyCol: string): string;
-    /// <summary>1부터 시작하는 위치 바인드 이름을 :1, :2 형식으로 만든다. AIndex가 0 이하면 :1을 돌려준다.</summary>
+    /// <summary>Makes 1-based positional bind names of the form :1, :2. Returns :1 if AIndex is 0 or less.</summary>
     function ParamPlaceholder(AIndex: Integer): string;
-    /// <summary>식별자를 큰따옴표로 감싸고 내부 큰따옴표는 두 번 쓴다.</summary>
+    /// <summary>Wraps an identifier in double quotes and writes inner double quotes twice.</summary>
     function QuoteIdentifier(const AName: string): string;
-    /// <summary>문자열 값을 작은따옴표로 감싸고 내부 작은따옴표는 두 번 쓴다.</summary>
+    /// <summary>Wraps a string value in single quotes and writes inner single quotes twice.</summary>
     function QuoteLiteral(const AValue: string): string;
   end;
 

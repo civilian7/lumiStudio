@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Oracle IDatabaseConnection 구현. TOracleDatabase를 래핑합니다.
+///   Oracle IDatabaseConnection implementation. Wraps TOracleDatabase.
 /// </summary>
 unit Data.Sql.Oracle.Connection;
 
@@ -32,21 +32,21 @@ type
   TBlobKeep = (bkAll, bkUnlessFoundAgain, bkBySize);
 
   /// <summary>
-  ///   Oracle IQueryResult 구현 (간이 쿼리용)
+  ///   Oracle IQueryResult implementation (for simple queries)
   /// </summary>
   TOracleQueryResult = class(TBaseQueryResult)
   end;
 
   /// <summary>
-  ///   Oracle IDatabaseConnection 구현
+  ///   Oracle IDatabaseConnection implementation
   /// </summary>
   TOracleConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbClientName)
   private
     FDatabase: TOracleDatabase;
     FClientNamed: Boolean;
     FOwnsDatabase: Boolean;
-    FInternalQueryDepth: Integer;  { ReadBlobChunk/GetBlobSize 내부 SELECT 동안 BLOB lazy 주입 차단(재진입 카운터) }
-    { ReadBlobChunk 의 조회 동안: BLOB 칸에서 이 조각만 읽는다. FPartSize 가 음수면 끝까지. }
+    FInternalQueryDepth: Integer;  { blocks BLOB lazy injection during the internal SELECT of ReadBlobChunk/GetBlobSize (reentry counter) }
+    { During ReadBlobChunk's query: only this piece is read from the BLOB cell. If FPartSize is negative, to the end. }
     FReadsPart: Boolean;
     FPartOffset: Int64;
     FPartSize: Int64;
@@ -56,80 +56,86 @@ type
 
     function FetchRows(AStmt: HOracleStmt; AResult: TQueryResult; AColCount, AMaxRows: Integer): Boolean;
     /// <summary>
-    ///   BLOB·RAW 칸 하나를 읽어 결과의 BlobList 에 넣습니다. 읽지 못하면 AResult.ErrorMessage 를 채우고 False 입니다
-    ///   (반쪽 값이나 빈 칸으로 넘기지 않습니다).
+    ///   Reads one BLOB or RAW cell and puts it into the result's BlobList. If it cannot be read, fills
+    ///   AResult.ErrorMessage and returns False (it is not passed on as a half value or an empty cell).
     /// </summary>
     function ReadBlobCell(AStmt: HOracleStmt; AResult: TQueryResult; ACol: Integer; const ASourceTable, ASourceColumn,
       ARowKey: string; AKeep: TBlobKeep; out ACell: string): Boolean;
-    /// <summary>ReadBlobChunk 이 청한 조각만 읽어 넣습니다. TSqlBlobData.Size 는 조각이 아니라 BLOB 전체의 크기입니다.</summary>
+    /// <summary>Reads and stores only the piece ReadBlobChunk asked for. TSqlBlobData.Size is the size of the whole
+/// BLOB, not of the piece.</summary>
     function ReadBlobPart(AStmt: HOracleStmt; AResult: TQueryResult; ACol: Integer): Boolean;
 
     /// <summary>
-    ///   IN 파라미터 1개를 지정 위치(1-based)에 바인딩합니다. Kind 별 디스패치는
-    ///   TConnectionCommon.BindParams 와 동일한 매핑을 단건화한 것입니다.
+    ///   Binds one IN parameter at the given position (1-based). The per-Kind dispatch is the same mapping as
+    ///   TConnectionCommon.BindParams, taken one at a time.
     /// </summary>
     procedure BindOneInParam(AStmt: HOracleStmt; APos: Integer; const AParam: TParamValue; AAsNumber: Boolean);
-    { :1, :2 … 로 바뀐 문장을 한 번 실행한다 }
+    { executes once the statement changed to :1, :2 … }
     function RunBound(const ASQL, ANumberedSql: string; const AOrdered: TArray<TParamValue>;
       const AAsNumber: TArray<Boolean>; out AErrorCode: Integer): TQueryResult;
-    { ORA-00932 뒤에 NUMBER 로 다시 묶어 볼 파라미터를 표시한다. 있으면 True }
+    { marks the parameters to try binding again as NUMBER after ORA-00932. True if there are any }
     function NumbersInValues(const ANumberedSql: string; const AOrdered: TArray<TParamValue>;
       var AAsNumber: TArray<Boolean>): Boolean;
 
     /// <summary>
-    ///   이름으로 AParams 배열에서 원소 인덱스를 찾습니다(대소문자 무시). 없으면 -1.
+    ///   Finds the element index in the AParams array by name (case-insensitive). -1 if none.
     /// </summary>
     function IndexOfParamName(const AParams: TArray<TParamValue>; const AName: string): Integer;
 
     /// <summary>
-    ///   :name 파라미터를 :1, :2, ... 로 치환합니다.
+    ///   Replaces :name parameters with :1, :2, ....
     /// </summary>
     /// <param name="ASQL">
-    ///   원본 SQL
+    ///   Original SQL
     /// </param>
     /// <param name="AParams">
-    ///   파라미터 배열
+    ///   Parameter array
     /// </param>
     /// <param name="AOrdered">
-    ///   SQL 출현 순서대로 정렬된 바인딩 목록 (positional bind 용)
+    ///   Binding list sorted in order of appearance in the SQL (for positional bind)
     /// </param>
     /// <returns>
-    ///   치환된 SQL
+    ///   The replaced SQL
     /// </returns>
     function ReplaceNamedParams(const ASQL: string; const AParams: TArray<TParamValue>; out AOrdered: TArray<TParamValue>): string;
   protected
-    { TBaseConnection 훅 — 타입이 있는 FDatabase 위임. }
+    { TBaseConnection hooks — delegation to the typed FDatabase. }
     function DoDatabaseConnected: Boolean; override;
     procedure DoDatabaseExecute(const ASQL: string); override;
     procedure DoDatabaseClose; override;
     procedure DoDatabaseInterrupt; override;
     procedure DoSetCommandTimeout(ATimeoutMs: Integer); override;
     function DoDatabaseBroken: Boolean; override;
-    { 문장 실행 — 공개 메서드(추적 포함)는 TBaseConnection 의 것. }
-    /// <summary>SQL을 실행해 텍스트 행과 실행 상태를 IQueryResult로 반환합니다.</summary>
+    { Statement execution — the public methods (with tracing) are those of TBaseConnection. }
+    /// <summary>Executes SQL and returns the text rows and execution status as an IQueryResult.</summary>
     function  DoQuery(const ASQL: string): IQueryResult; override;
-    /// <summary>첫 행의 첫 열을 Int64로 읽습니다.</summary>
-    /// <remarks>행이 없거나 NULL 이면 0입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
+    /// <summary>Reads the first column of the first row as Int64.</summary>
+    /// <remarks>0 if there are no rows or it is NULL. Raises if not connected or the statement fails.</remarks>
     function  DoQueryInt(const ASQL: string): Int64; override;
-    /// <summary>첫 행의 첫 열을 문자열로 읽습니다.</summary>
-    /// <remarks>행이 없거나 NULL 이면 빈 문자열입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
+    /// <summary>Reads the first column of the first row as a string.</summary>
+    /// <remarks>An empty string if there are no rows or it is NULL. Raises if not connected or the statement
+    /// fails.</remarks>
     function  DoQueryStr(const ASQL: string): string; override;
-    /// <summary>열린 페이징 커서를 닫고 SQL을 실행해 행과 BLOB 정보를 반환합니다.</summary>
-    /// <remarks>단일 테이블 SELECT에서는 BLOB을 나중에 읽을 수 있도록 ROWID 추가를 시도합니다.</remarks>
+    /// <summary>Closes the open paging cursor, executes SQL and returns rows and BLOB information.</summary>
+    /// <remarks>For a single-table SELECT it tries to add ROWID so that BLOBs can be read later.</remarks>
     function  DoQueryResult(const ASQL: string): TQueryResult; overload; override;
-    /// <summary>열린 페이징 커서를 닫고 이름 있는 파라미터를 SQL에 나오는 순서대로 바인딩해 결과를 반환합니다.</summary>
-    /// <remarks>AParams가 비어 있으면 파라미터 없는 오버로드로 위임합니다.</remarks>
+    /// <summary>Closes the open paging cursor, binds the named parameters in the order they appear in the SQL and
+/// returns the result.</summary>
+    /// <remarks>If AParams is empty, delegates to the overload without parameters.</remarks>
     function  DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
-    { OUT 파라미터가 없으면 base(IN 전용) 로 위임 — Oracle 만 RETURNING/PL-SQL OUT 회수를 지원. }
-    /// <summary>파라미터를 바인딩해 SQL을 실행하고, OUT 값을 AParams에 기록한 뒤 영향을 받은 행 수를 반환합니다.</summary>
+    { If there are no OUT parameters, delegates to base (IN only) — only Oracle supports retrieving RETURNING/PL-SQL OUT. }
+    /// <summary>Binds parameters, executes SQL, records OUT values into AParams and returns the affected row
+/// count.</summary>
     function  DoExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64; override;
-    /// <summary>기존 커서를 닫고 SQL의 첫 페이지를 읽어, 후속 조회가 필요하면 커서를 유지합니다.</summary>
-    /// <param name="AMaxRows">최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
-    /// <remarks>주의: 행 수가 한도에 도달하면 HasMore가 True입니다. 다음 페이지가 비어 있을 수 있습니다.</remarks>
+    /// <summary>Closes the existing cursor, reads the first page of the SQL, and keeps the cursor if further fetching
+/// is needed.</summary>
+    /// <param name="AMaxRows">Maximum number of rows. 0 or less reads all remaining rows.</param>
+    /// <remarks>Warning: when the row count reaches the limit, HasMore is True. The next page may be
+    /// empty.</remarks>
     function  DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; override;
-    { Oracle 은 SELECT 가 FROM clause 필수 — DUAL 사용. }
+    { Oracle requires a FROM clause in SELECT — DUAL is used. }
     function PingSQL: string; override;
-    { FTxDepth 카운터 + native autocommit 상태로 트랜잭션 여부를 추적. }
+    { Transaction state is tracked with the FTxDepth counter + native autocommit state. }
     function InTransaction: Boolean; override;
   public
     constructor Create(ADatabase: TOracleDatabase; AOwnsDatabase: Boolean = False);
@@ -137,43 +143,51 @@ type
     procedure SetClientName(const AValue: string);
     procedure ResetForReuse; override;
     destructor Destroy; override;
-    /// <summary>프로바이더가 데이터베이스를 해제하기 직전 — 커서를 닫고 데이터베이스 참조를 끊는다.</summary>
+    /// <summary>Right before the provider releases the database — closes the cursor and drops the database
+/// reference.</summary>
     procedure DetachDatabase;
 
-    { Oracle 명시적 트랜잭션 — native LumiOracle_Begin/Commit/Rollback 직접 호출.
-      베이스의 SQL('SET TRANSACTION'/'COMMIT'/'ROLLBACK') 발행은 native autocommit 을
-      끄지 못해 Rollback 이 no-op 이 되므로 override 로 대체한다. }
-    /// <summary>가장 바깥 트랜잭션을 시작할 때 자동 커밋을 끄고, 중첩 호출은 깊이만 증가시킵니다.</summary>
+    { Oracle explicit transaction — calls native LumiOracle_Begin/Commit/Rollback directly.
+      The base's issuing of SQL ('SET TRANSACTION'/'COMMIT'/'ROLLBACK') cannot turn off native autocommit, which
+      makes Rollback a no-op, so it is replaced by override. }
+    /// <summary>When starting the outermost transaction, turns off autocommit; nested calls only increase the
+/// depth.</summary>
     procedure BeginTransaction; override;
-    /// <summary>중첩 깊이가 1보다 크면 깊이만 줄이고, 그 외에는 Oracle에 커밋을 요청합니다.</summary>
+    /// <summary>If the nesting depth is greater than 1, only decreases the depth; otherwise requests a commit from
+/// Oracle.</summary>
     procedure Commit; override;
-    /// <summary>중첩 깊이에 관계없이 현재 트랜잭션 전체를 롤백하고 깊이를 0으로 초기화합니다.</summary>
+    /// <summary>Rolls back the whole current transaction regardless of nesting depth and resets the depth to
+/// 0.</summary>
     procedure Rollback; override;
 
-    /// <summary>Oracle 연결 URI를 반환합니다. 데이터베이스 객체가 없으면 빈 문자열을 반환합니다.</summary>
+    /// <summary>Returns the Oracle connection URI. Returns an empty string if there is no database object.</summary>
     function  GetFilePath: string;
-    /// <summary>열린 커서에서 다음 페이지를 읽고, 열린 커서가 없으면 빈 성공 결과를 반환합니다.</summary>
-    /// <param name="AMaxRows">최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
+    /// <summary>Reads the next page from the open cursor, and returns an empty successful result if there is no open
+/// cursor.</summary>
+    /// <param name="AMaxRows">Maximum number of rows. 0 or less reads all remaining rows.</param>
     function  FetchMore(AMaxRows: Integer): TQueryResult;
-    /// <summary>열린 페이징 커서를 닫고 Oracle 문장 핸들을 해제합니다.</summary>
+    /// <summary>Closes the open paging cursor and releases the Oracle statement handle.</summary>
     procedure CloseCursor; override;
-    /// <summary>SQL을 문장별로 나눠 순서대로 실행하고, 실패한 문장의 결과까지 배열로 반환합니다.</summary>
+    /// <summary>Splits SQL into statements, executes them in order and returns an array up to the result of the failed
+/// statement.</summary>
     function  QueryMultiResult(const ASQL: string): TArray<TQueryResult>;
-    /// <summary>DBMS_OUTPUT을 읽어 비어 있지 않은 각 줄을 NOTICE 메시지 형식으로 반환합니다.</summary>
+    /// <summary>Reads DBMS_OUTPUT and returns each non-empty line in NOTICE message form.</summary>
     function  DrainServerMessages: string;
-    { Oracle 은 RELEASE SAVEPOINT 미지원 — no-op override. }
-    /// <summary>Oracle에서 지원하지 않는 세이브포인트 해제 요청을 무시합니다.</summary>
+    { Oracle does not support RELEASE SAVEPOINT — no-op override. }
+    /// <summary>Ignores a savepoint release request, which Oracle does not support.</summary>
     procedure ReleaseSavepoint(const AName: string); override;
-    /// <summary>ROWID로 지정한 행의 BLOB에서 지정한 범위를 바이트 배열로 읽습니다.</summary>
-    /// <param name="AOffset">0부터 세는 바이트 오프셋입니다.</param>
-    /// <param name="ASize">읽을 바이트 수입니다. 음수이면 BLOB 끝까지 읽기를 요청합니다.</param>
-    /// <remarks>주의: 음수 크기로 읽으면 누적 길이가 256 MiB에 도달하는 청크에서 읽기를 멈춥니다.</remarks>
+    /// <summary>Reads a given range from the BLOB of the row specified by ROWID as a byte array.</summary>
+    /// <param name="AOffset">0-based byte offset.</param>
+    /// <param name="ASize">Number of bytes to read. If negative, requests reading to the end of the BLOB.</param>
+    /// <remarks>Warning: when reading with a negative size, reading stops at the chunk where the accumulated length
+    /// reaches 256 MiB.</remarks>
     function  ReadBlobChunk(const ATable, AColumn, ARowKey: string; AOffset, ASize: Int64): TBytes;
-    /// <summary>ROWID로 지정한 행의 BLOB 길이를 바이트 단위로 반환합니다. 길이를 구할 수 없으면 -1을 반환합니다.</summary>
+    /// <summary>Returns the BLOB length in bytes of the row specified by ROWID. Returns -1 if the length cannot be
+/// obtained.</summary>
     function  GetBlobSize(const ATable, AColumn, ARowKey: string): Int64;
 
     /// <summary>
-    ///   내부 Oracle database 객체 (엔진 고유 기능용)
+    ///   Internal Oracle database object (for engine-specific features)
     /// </summary>
     property Database: TOracleDatabase read FDatabase;
   end;

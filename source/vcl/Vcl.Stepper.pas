@@ -1,14 +1,15 @@
 ﻿/// <summary>
-///   숫자 증감 컨트롤 <c>TStepper</c>. 왼쪽 <b>−</b> 버튼 · 가운데 숫자 · 오른쪽 <b>+</b> 버튼
-///   한 덩어리로, 숫자는 <b>읽기 전용</b>이고 버튼(또는 키보드·휠)으로만 바뀝니다.
+///   Numeric increment control <c>TStepper</c>. A left − button, a middle number and a right + button
+///   in one unit; the number is read-only and changes only by the buttons (or keyboard and wheel).
 /// </summary>
 /// <remarks>
-///   <see cref="TSpinEdit"/> 와의 구분 — 스핀에디트는 <b>타이핑도 되는 입력 필드</b>다.
-///   이쪽은 값을 <b>보여주고 버튼으로만 바꾸는</b> 표시형 컨트롤이라, 잘못된 문자열을 걸러낼
-///   일이 없고 항상 유효한 값만 갖는다(수량 선택·확대 배율 등).
+///   Difference from <see cref="TSpinEdit"/>: a spin edit is an input field that also accepts typing.
+///   This is a display-type control that shows the value and changes it only by buttons, so there are no
+///   invalid strings to filter and it always holds a valid value (quantity selection, zoom factor etc.).
 ///
-///   모양은 <see cref="TSegmentedButton"/> 관용구를 따른다 — 바깥 양끝만 둥글고 가운데
-///   경계는 각지다. 반지름은 스타일(캐스케이드)에서 오고 높이 절반으로 잘라 캡슐까지만 허용한다.
+///   The shape follows the <see cref="TSegmentedButton"/> idiom: only the outer ends are rounded and the middle
+///   boundaries are square. The radius comes from the style (cascade) and is cut to half the height, allowing up to a
+///   capsule.
 /// </remarks>
 unit Vcl.Stepper;
 
@@ -32,31 +33,31 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>스테퍼의 어느 부분인지.</summary>
+  /// <summary>Which part of the stepper.</summary>
   TStepperPart = (
     sspNone,
-    sspDown,    /// 왼쪽 − 버튼
-    sspValue,   /// 가운데 숫자 영역
-    sspUp       /// 오른쪽 + 버튼
+    sspDown,    /// Left − button
+    sspValue,   /// Middle number area
+    sspUp       /// Right + button
   );
 
   /// <summary>
-  ///   숫자 증감 컨트롤. 값은 읽기 전용이며 버튼·키보드·휠로만 바뀝니다.
+  ///   Numeric increment control. The value is read-only and changes only by buttons, keyboard and wheel.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TStepper = class(TCustomControl, IAccessibleControl)
   private
-    { 96DPI 기준 논리 상수 }
+    { 96DPI logical constants }
     const CDefaultHeight = 32;
     const CDefaultWidth = 140;
-    const CGlyphSize = 9;        // ＋/− 글리프 한 변
-    const CRepeatDelay = 400;    // 첫 반복까지(ms)
-    const CRepeatRate = 60;      // 이후 반복 간격(ms)
+    const CGlyphSize = 9;        // side of the ＋/− glyph
+    const CRepeatDelay = 400;    // until the first repeat (ms)
+    const CRepeatRate = 60;      // subsequent repeat interval (ms)
     const CTimerId = 1;
     function  IsIncrementStored: Boolean;
     function  IsMaxStored: Boolean;
   private
-    FButtonWidth: Integer;       // 96DPI 논리값. 0 = 자동(높이와 같게)
+    FButtonWidth: Integer;       // 96DPI logical value. 0 = automatic (same as height)
     FDecimals: Integer;
     FHot: TStepperPart;
     FIncrement: Double;
@@ -70,23 +71,23 @@ type
 
     FOnChange: TNotifyEvent;
 
-    /// <summary>96DPI 논리값을 현재 PPI 로 스케일한다.</summary>
+    /// <summary>Scales a 96 DPI logical value to the current PPI.</summary>
     function  Scaled(AValue: Integer): Integer;
-    /// <summary>버튼 한 개의 실제 폭(물리 px).</summary>
+    /// <summary>Actual width of one button (physical px).</summary>
     function  ButtonWidthPx: Integer;
-    /// <summary>바깥 모서리 반지름(물리 px). 높이 절반을 넘지 않는다.</summary>
+    /// <summary>Outer corner radius (physical px). At most half the height.</summary>
     function  CornerRadius: Integer;
-    /// <summary>지정 부분의 사각형.</summary>
+    /// <summary>Rectangle of the given part.</summary>
     function  PartRect(APart: TStepperPart): TRect;
-    /// <summary>좌표가 어느 부분인지.</summary>
+    /// <summary>Which part the coordinates fall on.</summary>
     function  PartAt(AX, AY: Integer): TStepperPart;
-    /// <summary>한쪽 끝만 둥근 채움(가운데 경계는 각지게).</summary>
+    /// <summary>Fill rounded at one end only (the middle boundary square).</summary>
     procedure FillEnd(const ARect: TRect; AColor: TColor; AAlpha: Single; ALeftRound: Boolean);
-    /// <summary>반복 타이머를 켠다(첫 지연 후 빠른 반복).</summary>
+    /// <summary>Turns on the repeat timer (fast repeat after the first delay).</summary>
     procedure StartRepeat;
-    /// <summary>반복 타이머를 끈다.</summary>
+    /// <summary>Turns off the repeat timer.</summary>
     procedure StopRepeat;
-    { 한 단계 옮긴 값(1 = 올림, -1 = 내림) — 반올림으로 제자리에 머무르지 않게 한다. }
+    { Value moved one step (1 = up, -1 = down): keeps rounding from leaving it in place. }
     function  StepTarget(ADirection: Integer): Double;
     procedure SetButtonWidth(AValue: Integer);
     procedure SetDecimals(AValue: Integer);
@@ -99,9 +100,9 @@ type
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
     procedure WMTimer(var AMessage: TWMTimer); message WM_TIMER;
   protected
-    /// <summary>값을 범위 안으로 자르고 소수 자리수에 맞춰 반올림한다.</summary>
+    /// <summary>Cuts the value into range and rounds to the number of decimals.</summary>
     function  Normalize(const AValue: Double): Double;
-    /// <summary>변경 이벤트를 발생시킨다(가상 — 파생이 후처리할 수 있게).</summary>
+    /// <summary>Fires the change event (virtual, so descendants can post-process).</summary>
     procedure DoChange; virtual;
     procedure ApplyDensity(ADensity: TDensity); override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
@@ -115,8 +116,9 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     function  WantKeyDlgCode: Word; override;
 
-    // IAccessibleControl — 값 범위를 가진 컨트롤이라 RangeValue 패턴으로 노출한다.
-    /// <summary>UIA 역할 — 전용 spinner 역할이 없어 범위 값 컨트롤인 urSlider 로 노출한다.</summary>
+    // IAccessibleControl: a control with a value range, so exposed with the RangeValue pattern.
+    /// <summary>UIA role: there is no dedicated spinner role, so it is exposed as urSlider, a ranged value
+    /// control.</summary>
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -139,56 +141,59 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
   public
-    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    /// <summary>False: not a value entry field, so skipped when moving between fields with Enter.</summary>
     function TakesEntry: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>값을 <see cref="Increment"/> 만큼 올립니다(최대에서 멈춥니다).</summary>
+    /// <summary>Raises the value by <see cref="Increment"/> (stops at the maximum).</summary>
     procedure StepUp;
-    /// <summary>값을 <see cref="Increment"/> 만큼 내립니다(최소에서 멈춥니다).</summary>
+    /// <summary>Lowers the value by <see cref="Increment"/> (stops at the minimum).</summary>
     procedure StepDown;
-    /// <summary>현재 값의 표시 문자열(형식·소수 자리수 적용).</summary>
+    /// <summary>Display string of the current value (format and decimals applied).</summary>
     function  DisplayText: string;
   published
     /// <summary>
-    ///   버튼 한 개의 폭(96DPI 논리값). <c>0</c>(기본)이면 높이와 같게 잡아 정사각 버튼이 됩니다.
+    ///   Width of one button (96DPI logical value). With <c>0</c> (default), the same as the height, giving a square
+    ///   button.
     /// </summary>
     property ButtonWidth: Integer read FButtonWidth write SetButtonWidth default 0;
 
     /// <summary>
-    ///   표시·반올림에 쓰는 소수 자리수. <c>0</c>(기본)이면 정수로 다룹니다.
+    ///   Number of decimals used for display and rounding. With <c>0</c> (default) it is treated as an integer.
     /// </summary>
     /// <remarks>
-    ///   주의: 값은 항상 이 자리수로 <b>반올림해 보관</b>한다. 0.1 씩 열 번 더해 0.9999… 가 남는
-    ///   부동소수 오차를 컨트롤 안에서 끝내기 위해서다(표시만 자르면 Value 는 계속 어긋난다).
+    ///   Warning: the value is always stored rounded to this many decimals, to end inside the control the
+    ///   floating point error where adding 0.1 ten times leaves 0.9999… (cutting only the display would leave Value
+    ///   drifting).
     /// </remarks>
     property Decimals: Integer read FDecimals write SetDecimals default 0;
 
-    /// <summary>버튼 한 번에 더하거나 빼는 양. 기본 1.</summary>
+    /// <summary>Amount added or subtracted per button press. Default 1.</summary>
     property Increment: Double read FIncrement write SetIncrement stored IsIncrementStored;
 
-    /// <summary>최댓값. 기본 100.</summary>
+    /// <summary>Maximum value. Default 100.</summary>
     property Max: Double read FMax write SetMax stored IsMaxStored;
 
-    /// <summary>최솟값. 기본 0.</summary>
+    /// <summary>Minimum value. Default 0.</summary>
     property Min: Double read FMin write SetMin;
 
     /// <summary>
-    ///   숫자 영역 좌우에 경계선을 그릴지. 기본 True(버튼과 값이 구분된다).
+    ///   Whether to draw separator lines on both sides of the number area. Default True (buttons and value are
+    ///   distinguished).
     /// </summary>
     property ShowValueBorder: Boolean read FShowValueBorder write SetShowValueBorder default True;
 
-    /// <summary>현재 값. 범위를 벗어나면 잘리고 <see cref="Decimals"/> 로 반올림됩니다.</summary>
+    /// <summary>Current value. Cut to range and rounded by <see cref="Decimals"/>.</summary>
     property Value: Double read FValue write SetValue;
 
     /// <summary>
-    ///   표시 형식(<c>FormatFloat</c> 서식). 비우면(기본) <see cref="Decimals"/> 로 만듭니다.
+    ///   Display format (<c>FormatFloat</c> format). If empty (default), made from <see cref="Decimals"/>.
     /// </summary>
-    /// <remarks>예: <c>'#,##0.0"%"'</c> — 천단위 구분과 단위까지 붙일 수 있습니다.</remarks>
+    /// <remarks>E.g. <c>'#,##0.0"%"'</c>: thousands separator and unit can be attached.</remarks>
     property ValueFormat: string read FValueFormat write SetValueFormat;
 
-    /// <summary>값이 바뀔 때 발생합니다.</summary>
+    /// <summary>Occurs when the value changes.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
 
     property Align;

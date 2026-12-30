@@ -1,10 +1,12 @@
 ﻿/// <summary>
-///   필드 → 입력 컨트롤 규칙. 화면 자동 생성 위저드·필드 목록 창의 끌어다 놓기·표준 Fields Editor 의 끌어다 놓기가
-///   <b>같은 규칙</b>을 쓴다 — 어느 길로 만들어도 같은 필드에는 같은 SC 컨트롤이 놓인다.
+///   Field → input control rules. The screen generation wizard, drag and drop from the field list window and drag and
+///   drop of the standard Fields Editor use the same rules — whichever way you create, the same field gets the same SC
+///   control.
 /// </summary>
 /// <remarks>
-///   <para>주의: 만드는 컨트롤은 <b>SC 컨트롤로 한정</b>한다(VCL 표준 데이터 인지 컨트롤을 내지 않는다).</para>
-///   <para>라벨은 필드의 <c>DisplayLabel</c>(한글 이름)을 쓴다. 체크상자는 자기 캡션이 라벨이라 따로 두지 않는다.</para>
+///   <para>Warning: the controls created are limited to SC controls (no standard VCL data-aware controls).</para>
+///   <para>Labels use the field's <c>DisplayLabel</c> (Korean name). A check box has its own caption as label, so
+///   none is added.</para>
 /// </remarks>
 unit Vcl.DbFieldControls;
 
@@ -18,51 +20,53 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>필드 하나에 놓을 컨트롤의 정보.</summary>
+  /// <summary>Information about the control to place for one field.</summary>
   TFieldControlInfo = record
-    /// <summary>입력 컨트롤 클래스.</summary>
+    /// <summary>Input control class.</summary>
     ControlClass: TControlClass;
-    /// <summary>권하는 폭(픽셀, 96 DPI).</summary>
+    /// <summary>Recommended width (pixels, 96 DPI).</summary>
     Width: Integer;
-    /// <summary>권하는 높이(픽셀, 96 DPI).</summary>
+    /// <summary>Recommended height (pixels, 96 DPI).</summary>
     Height: Integer;
-    /// <summary>캡션이 라벨을 겸하는가(체크상자) — 그러면 앞에 라벨을 따로 두지 않는다.</summary>
+    /// <summary>Whether the caption doubles as the label (check box) — then no label is placed before it.</summary>
     CaptionIsLabel: Boolean;
   end;
 
-/// <summary>필드에 맞는 SC 입력 컨트롤 정보를 고른다.</summary>
+/// <summary>Chooses SC input control information suited to a field.</summary>
 /// <remarks>
-///   문자열 → <c>TDBEdit</c>, 정수·실수·금액 → <c>TDBNumberEdit</c>, 날짜·시각 → <c>TDBDateTimePicker</c>,
-///   논리 → <c>TDBCheckBox</c>, 메모 → <c>TDBMemo</c>, 그림 → <c>TDBImage</c>. 그 밖은 <c>TDBEdit</c>.
-///   주의: 정수라도 자동 증가·키처럼 읽기 전용이면 편집상자로 둔다 — 번호에 쉼표가 붙지 않는다.
+///   String → <c>TDBEdit</c>, integer, float, currency → <c>TDBNumberEdit</c>, date and time →
+///   <c>TDBDateTimePicker</c>, boolean → <c>TDBCheckBox</c>, memo → <c>TDBMemo</c>, graphic → <c>TDBImage</c>.
+///   Anything else → <c>TDBEdit</c>.
+///   Warning: even an integer, if read-only like an auto-increment or key, stays an edit box — no commas are added to
+///   the number.
 /// </remarks>
-/// <param name="AField">필드.</param>
-/// <returns>컨트롤 정보.</returns>
+/// <param name="AField">Field.</param>
+/// <returns>Control information.</returns>
 function FieldControlInfo(AField: TField): TFieldControlInfo;
 
-/// <summary>필드 타입만으로 컨트롤 정보를 고른다(필드 객체가 없을 때 — FieldDefs 등).</summary>
-/// <param name="ADataType">필드 타입.</param>
-/// <returns>컨트롤 정보.</returns>
+/// <summary>Chooses control information from the field type alone (when there is no field object — FieldDefs and so on).</summary>
+/// <param name="ADataType">Field type.</param>
+/// <returns>Control information.</returns>
 function FieldControlInfoForType(ADataType: TFieldType): TFieldControlInfo;
 
-/// <summary>필드 타입·길이·읽기 전용으로 컨트롤 정보를 고른다 — 필드 객체 없이(FieldDefs·데이터셋이 닫혀 있을 때).</summary>
-/// <param name="ADataType">필드 타입.</param>
-/// <param name="ASize">문자열 길이(문자열이 아니면 0).</param>
-/// <param name="AReadOnly">읽기 전용인가.</param>
-/// <returns>컨트롤 정보.</returns>
+/// <summary>Chooses control information from field type, length and read-only — without a field object (FieldDefs, closed dataset).</summary>
+/// <param name="ADataType">Field type.</param>
+/// <param name="ASize">String length (0 if not a string).</param>
+/// <param name="AReadOnly">Whether read-only.</param>
+/// <returns>Control information.</returns>
 function FieldControlInfoEx(ADataType: TFieldType; ASize: Integer; AReadOnly: Boolean): TFieldControlInfo;
 
-/// <summary>컨트롤을 데이터에 잇는다 — <c>DataSource</c>·<c>DataField</c> 를 RTTI 로 쓴다.</summary>
-/// <param name="AControl">입력 컨트롤.</param>
-/// <param name="ADataSource">데이터소스.</param>
-/// <param name="AFieldName">필드 이름.</param>
+/// <summary>Links a control to data — writes <c>DataSource</c> and <c>DataField</c> through RTTI.</summary>
+/// <param name="AControl">Input control.</param>
+/// <param name="ADataSource">Data source.</param>
+/// <param name="AFieldName">Field name.</param>
 procedure BindFieldControl(AControl: TControl; ADataSource: TDataSource; const AFieldName: string);
 
-/// <summary>필드의 화면 표시 이름 — DisplayLabel, 비어 있으면 FieldName.</summary>
+/// <summary>Display name of a field — DisplayLabel, or FieldName if empty.</summary>
 function FieldCaption(AField: TField): string;
 
-/// <summary>컴포넌트 이름에 쓸 필드 이름 조각(<c>PT_ID</c> → <c>PtId</c>, <c>PatientDs</c> → <c>PatientDs</c>, 식별자에 못 쓰는 글자는 뺀다).</summary>
-/// <remarks>주의: 대소문자가 섞인 낱말은 그대로 둔다 — 이미 파스칼 표기인 이름을 소문자로 뭉개지 않는다. 전부 대문자이거나 소문자인 낱말만 첫 글자를 올린다.</remarks>
+/// <summary>Field name fragment for a component name (<c>PT_ID</c> → <c>PtId</c>, <c>PatientDs</c> → <c>PatientDs</c>; characters not allowed in identifiers are dropped).</summary>
+/// <remarks>Warning: words with mixed case are left as is — a name already in Pascal casing is not flattened to lowercase. Only words that are all upper or all lower case get their first letter capitalized.</remarks>
 function FieldIdent(const AFieldName: string): string;
 
 implementation

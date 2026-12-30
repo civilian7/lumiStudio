@@ -1,10 +1,12 @@
 ﻿/// <summary>
-///   MurmurHash3(Austin Appleby, SMHasher) — x86_32·x64_128. <b>비암호용</b> 해시 테이블·블룸 필터 해시다.
-///   시드를 알면 충돌을 만들 수 있으니 외부 입력을 받는 테이블의 홍수 공격 방어에는 SipHash 를 쓴다.
+///   MurmurHash3 (Austin Appleby, SMHasher): x86_32 and x64_128. A non-cryptographic hash for hash tables and
+///   bloom filters. Collisions can be made if the seed is known, so for flood defense of tables that take external
+///   input use SipHash.
 /// </summary>
 /// <remarks>
-///   출력은 SMHasher 참조 구현과 같다 — x64_128 은 h1·h2 를 차례로 리틀엔디언 16바이트로 낸다.
-///   HashLib4Pascal(MIT, source/system/LICENSE-HashLib4Pascal.txt)의 HlpMurmurHash3_x86_32·HlpMurmurHash3_x64_128 을 다듬은 것이다.
+///   Output equals the SMHasher reference implementation: x64_128 gives h1 and h2 in turn as 16 little-endian bytes.
+///   Adapted from HlpMurmurHash3_x86_32 and HlpMurmurHash3_x64_128 of HashLib4Pascal (MIT,
+///   source/system/LICENSE-HashLib4Pascal.txt).
 /// </remarks>
 unit System.Hash.NonCrypto.Murmur;
 
@@ -19,9 +21,9 @@ uses
   System.Hash.Base;
 {$ENDREGION}
 
-/// <summary>AData 의 ALen 바이트를 시드 ASeed 로 해시한 MurmurHash3_x86_32.</summary>
+/// <summary>MurmurHash3_x86_32 of ALen bytes of AData with seed ASeed.</summary>
 function HashMurmur3_32(const AData; ALen: NativeInt; ASeed: UInt32 = 0): UInt32;
-/// <summary>AData 의 ALen 바이트를 시드 ASeed 로 해시한 MurmurHash3_x64_128(h1·h2 리틀엔디언).</summary>
+/// <summary>MurmurHash3_x64_128 of ALen bytes of AData with seed ASeed (h1 and h2 little-endian).</summary>
 function HashMurmur3_128(const AData; ALen: NativeInt; ASeed: UInt32 = 0): TDigest16;
 
 implementation

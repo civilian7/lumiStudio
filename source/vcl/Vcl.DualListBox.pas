@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   TDualListBox — 좌/우 두 목록 사이에서 항목을 옮기는 선택 컨트롤.
-///   "쓸 수 있는 것"과 "고른 것"을 나란히 두고 가운데 버튼으로 옮기는 고전적인 배치입니다.
+///   TDualListBox — selection control that moves items between a left and a right list.
+///   The classic layout with "available" and "picked" side by side, moved with buttons in the middle.
 /// </summary>
 unit Vcl.DualListBox;
 
@@ -25,22 +25,22 @@ uses
 
 type
   /// <summary>
-  ///   항목이 한쪽에서 다른 쪽으로 옮겨졌을 때 발생합니다.
+  ///   Raised when items move from one side to the other.
   /// </summary>
-  /// <param name="ASender">이벤트를 발생시킨 컨트롤.</param>
-  /// <param name="AToSelected">True 면 선택 목록으로, False 면 사용 가능 목록으로 옮겨졌습니다.</param>
+  /// <param name="ASender">Control raising the event.</param>
+  /// <param name="AToSelected">True if moved to the selected list, False if to the available list.</param>
   TDualMoveEvent = procedure(ASender: TObject; AToSelected: Boolean) of object;
 
   /// <summary>
-  ///   좌우 두 목록과 가운데 이동 버튼으로 구성된 선택 컨트롤.
+  ///   Selection control of two lists, left and right, and move buttons in the middle.
   ///
-  ///   왼쪽은 <b>고를 수 있는 항목</b>(<see cref="Available"/>), 오른쪽은
-  ///   <b>고른 항목</b>(<see cref="Selected"/>) 입니다. 가운데 버튼(&gt; &lt; &gt;&gt; &lt;&lt;)
-  ///   이나 항목 더블클릭으로 옮깁니다.
+  ///   The left is the items that can be picked (<see cref="Available"/>), the right the picked items
+  ///   (<see cref="Selected"/>). Move with the middle buttons (&gt; &lt; &gt;&gt; &lt;&lt;) or by double-clicking an
+  ///   item.
   /// </summary>
   /// <remarks>
-  ///   주의: 두 목록은 <b>같은 항목을 동시에 담지 않습니다</b> — 옮기면 원래 쪽에서 사라집니다.
-  ///   따라서 "지금 무엇이 선택돼 있는가"의 답은 <see cref="Selected"/> 하나뿐입니다.
+  ///   Warning: the two lists never hold the same item at once — moving removes it from the original side.
+  ///   So the only answer to "what is selected now" is <see cref="Selected"/>.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDualListBox = class(TCustomControl, IAccessibleControl)
@@ -55,16 +55,16 @@ type
     FSelectedCaption: string;
     FShowCaptions: Boolean;
     FShowCheckBoxes: Boolean;
-    { UIA 값 변경 통지의 직전 값 — 같은 값을 되풀이해 보내지 않기 위한 기준선. }
+    { Previous value for the UIA value change notification: the baseline for not sending the same value again. }
     FUIAValueLast: string;
 
     /// <summary>
-    ///   <see cref="AvailableItems"/>·<see cref="SelectedItems"/> 가 돌려주는 목록. 읽을 때마다
-    ///   목록 상자의 글자로 다시 채우고, 바뀌면(디자이너·<c>.dfm</c>) 목록 상자를 다시 만든다.
+    ///   List returned by <see cref="AvailableItems"/> and <see cref="SelectedItems"/>. Refilled with the list box
+    ///   texts on every read, and when changed (designer, <c>.dfm</c>) rebuilds the list box.
     /// </summary>
     FAvailableItems: TStringList;
     FSelectedItems: TStringList;
-    /// <summary>목록 상자 → 문자열 목록으로 옮겨 적는 중 — 그동안의 OnChange 는 되돌려 쓰지 않는다.</summary>
+    /// <summary>Copying list box → string list — OnChange during it does not write back.</summary>
     FSyncingItems: Boolean;
 
     FOnMove: TDualMoveEvent;
@@ -74,7 +74,7 @@ type
     procedure ItemsTextChanged(ASender: TObject);
     procedure SetAvailableItems(AValue: TStrings);
     procedure SetSelectedItems(AValue: TStrings);
-    /// <summary>목록 상자의 글자를 문자열 목록으로 옮겨 적는다.</summary>
+    /// <summary>Copies the list box texts into the string list.</summary>
     procedure SnapshotItems(AList: TListBox; ATarget: TStringList);
     procedure SetAvailableCaption(const AValue: string);
     procedure SetSelectedCaption(const AValue: string);
@@ -84,17 +84,17 @@ type
     function  CaptionHeight: Integer;
     procedure DoMove(AFrom, ATo: TListBox; AIndex: Integer; AToSelected: Boolean);
     procedure LayoutChildren;
-    /// <summary>어느 쪽 목록에서든 체크가 바뀌면 버튼 활성 상태를 다시 잡는다.</summary>
+    /// <summary>When a check changes in either list, resets the button enabled state.</summary>
     procedure ListCheckClick(ASender: TObject; AIndex: Integer);
-    /// <summary>더블클릭한 항목을 맞은편 목록으로 옮긴다.</summary>
+    /// <summary>Moves a double-clicked item to the opposite list.</summary>
     procedure ListDblClickItem(ASender: TObject; AIndex: Integer);
-    /// <summary>어느 쪽 목록에서든 선택이 바뀌면 버튼 활성 상태를 다시 잡는다.</summary>
+    /// <summary>When selection changes in either list, resets the button enabled state.</summary>
     procedure ListSelect(ASender: TObject; AIndex: Integer);
     procedure RemoveAllClick(ASender: TObject);
     procedure RemoveClick(ASender: TObject);
     procedure SetShowCaptions(AValue: Boolean);
     procedure SetShowCheckBoxes(AValue: Boolean);
-    /// <summary>체크된 항목을 <b>전부</b> 옮긴다. 체크가 없으면 False(호출부가 선택 하나로 폴백).</summary>
+    /// <summary>Moves all checked items. False if nothing is checked (the caller falls back to the single selection).</summary>
     function  MoveChecked(AFrom, ATo: TListBox; AToSelected: Boolean): Boolean;
     procedure UpdateButtons;
   protected
@@ -103,7 +103,7 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
 
-    // IAccessibleControl — 두 목록은 각자 컨트롤이므로 여기서는 그룹(Pane) 역할만 노출한다.
+    // IAccessibleControl — the two lists are their own controls, so only a group (Pane) role is exposed here.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -125,74 +125,75 @@ type
     procedure UIARangeSetValue(const AValue: Double);
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
-    /// <summary><see cref="SelectedItems"/> 를 <c>.dfm</c> 에 쓸지. 기본은 항목이 있을 때.</summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <summary>Whether to write <see cref="SelectedItems"/> to the <c>.dfm</c>. By default when there are items.</summary>
+    /// <returns>True if it is to be written.</returns>
     function  IsSelectedItemsStored: Boolean; virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   고를 수 있는 항목을 왼쪽 목록에 추가합니다.
+    ///   Adds a pickable item to the left list.
     /// </summary>
-    /// <param name="ACaption">표시할 문구.</param>
-    /// <returns>추가된 항목. 사용자 데이터를 붙이려면 <c>Data</c>/<c>Tag</c> 를 쓰십시오.</returns>
+    /// <param name="ACaption">Text to show.</param>
+    /// <returns>The added item. To attach user data use <c>Data</c>/<c>Tag</c>.</returns>
     function  AddAvailable(const ACaption: string): TListItem;
 
     /// <summary>
-    ///   이미 고른 항목을 오른쪽 목록에 추가합니다(초기 선택 상태 구성용).
+    ///   Adds an already picked item to the right list (to set up the initial selection).
     /// </summary>
     function  AddSelected(const ACaption: string): TListItem;
 
-    /// <summary>양쪽 목록을 모두 비웁니다.</summary>
+    /// <summary>Empties both lists.</summary>
     procedure Clear;
 
     /// <summary>
-    ///   오른쪽(고른) 목록의 문구들을 순서대로 돌려줍니다.
+    ///   Returns the texts of the right (picked) list in order.
     /// </summary>
     function  SelectedCaptions: TArray<string>;
 
     /// <summary>
-    ///   양쪽 목록 항목 앞에 체크 상자를 보여 줍니다. 기본 False.
+    ///   Shows checkboxes before items of both lists. Default False.
     /// </summary>
     /// <remarks>
-    ///   켜 두면 <c>&gt;</c>·<c>&lt;</c> 버튼이 <b>체크된 항목 전부</b>를 한 번에 옮깁니다.
-    ///   체크가 하나도 없으면 선택된 항목 하나만 옮깁니다 — 두 방식이 함께 산다.
+    ///   When on, the <c>&gt;</c> and <c>&lt;</c> buttons move all checked items at once.
+    ///   With no check, only the one selected item moves — both ways coexist.
     /// </remarks>
     property ShowCheckBoxes: Boolean read FShowCheckBoxes write SetShowCheckBoxes default False;
 
-    /// <summary>왼쪽(고르기 전) 목록. 항목을 코드로 채울 때 씁니다.</summary>
+    /// <summary>Left (before picking) list. Used to fill items by code.</summary>
     /// <remarks>
-    ///   주의: 목록의 <c>OnSelect</c>·<c>OnDblClickItem</c>·<c>OnCheckClick</c> 은 이 컨트롤이 쓴다 —
-    ///   덮으면 더블클릭 옮기기와 단추 활성 판정이 멈춘다(<see cref="Selected"/> 도 같다).
+    ///   Warning: this control uses the list's <c>OnSelect</c>, <c>OnDblClickItem</c> and <c>OnCheckClick</c> —
+    ///   overwriting them stops double-click moving and button enable judgment (<see cref="Selected"/> likewise).
     /// </remarks>
     property Available: TListBox read FAvailable;
 
-    /// <summary>오른쪽 — 고른 항목 목록(직접 조작 가능).</summary>
+    /// <summary>Right — picked item list (can be manipulated directly).</summary>
     property Selected: TListBox read FSelected;
   published
     /// <summary>
-    ///   왼쪽(고를 수 있는) 목록의 글자 — 한 줄에 한 항목. 디자이너에서 짜면 폼과 함께 저장된다.
+    ///   Texts of the left (pickable) list — one item per line. Built in the designer, saved with the form.
     /// </summary>
     /// <remarks>
-    ///   주의: 대입하면 목록 상자를 <b>다시 만든다</b> — 글자만 남고 항목의 체크·잠금은 사라진다.
-    ///   항목 하나하나를 다루려면 <see cref="Available"/> 를 쓴다.
+    ///   Warning: assigning rebuilds the list box — only the texts remain and item checks and locks vanish.
+    ///   To handle items individually use <see cref="Available"/>.
     /// </remarks>
     property AvailableItems: TStrings read GetAvailableItems write SetAvailableItems stored IsAvailableItemsStored;
-    /// <summary>오른쪽(고른) 목록의 글자 — 한 줄에 한 항목. 규칙은 <see cref="AvailableItems"/> 와 같다.</summary>
+    /// <summary>Texts of the right (picked) list — one item per line. Rules as <see cref="AvailableItems"/>.</summary>
     property SelectedItems: TStrings read GetSelectedItems write SetSelectedItems stored IsSelectedItemsStored;
-    /// <summary>왼쪽 목록 위에 표시할 제목. 비우면 <c>'사용 가능'</c> 이 쓰입니다.</summary>
+    /// <summary>Title shown above the left list. If empty, <c>'사용 가능'</c> is used.</summary>
     property AvailableCaption: string read FAvailableCaption write SetAvailableCaption;
 
-    /// <summary>오른쪽 목록 위에 표시할 제목. 비우면 <c>'선택함'</c> 이 쓰입니다.</summary>
+    /// <summary>Title shown above the right list. If empty, <c>'선택함'</c> is used.</summary>
     property SelectedCaption: string read FSelectedCaption write SetSelectedCaption;
 
     /// <summary>
-    ///   목록 위 제목 줄을 표시할지 여부(기본 True). 끄면 그만큼 목록이 높아집니다.
+    ///   Whether to show the title line above the lists (default True). Turning it off makes the lists that much
+    ///   taller.
     /// </summary>
     property ShowCaptions: Boolean read FShowCaptions write SetShowCaptions default True;
 
-    /// <summary>항목이 옮겨질 때마다 발생합니다.</summary>
+    /// <summary>Raised every time items are moved.</summary>
     property OnMove: TDualMoveEvent read FOnMove write FOnMove;
 
     property Align;

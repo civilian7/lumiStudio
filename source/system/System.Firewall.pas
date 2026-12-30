@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Windows 방화벽의 상태와 규칙을 읽습니다. 바꾸는 기능은 없습니다.
+///   Reads the state and rules of Windows Firewall. There is no feature to change them.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -7,10 +7,11 @@
 ///     Memo1.Lines.Add(Rule.Name);
 ///   </code>
 ///
-///   <para>관리자가 아니어도 읽는다. 읽지 못하면 빈 목록이 아니라 예외(<c>EOSError</c>)가 난다.</para>
-///   <para>주의: 규칙이 있다고 연결이 된다는 뜻은 아니다. 막는 규칙이 허용보다 먼저이고, 다른 회사의 방화벽이나 공유기가
-///   막기도 하며, 회사의 그룹 정책이 이 PC 의 규칙을 무시하게 할 수 있다.</para>
-///   <para>어느 스레드에서 불러도 된다. 규칙은 보통 수백 개라 모두 읽는 데 시간이 조금 걸린다.</para>
+///   <para>Reads without administrator rights. If it cannot read, an exception (<c>EOSError</c>) is raised rather than
+///   an empty list.</para>
+///   <para>Warning: having a rule does not mean the connection works. Block rules come before allow rules, another
+///   vendor's firewall or a router may block it, and company group policy can make this PC's rules ignored.</para>
+///   <para>Can be called from any thread. There are usually hundreds of rules, so reading all takes a little time.</para>
 /// </remarks>
 unit System.Firewall;
 
@@ -22,67 +23,69 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>네트워크의 종류. 네트워크마다 하나가 정해진다.</summary>
+  /// <summary>Kind of network. Each network is assigned one.</summary>
   TFirewallProfile = (fpDomain, fpPrivate, fpPublic);
   TFirewallProfiles = set of TFirewallProfile;
 
   TFirewallDirection = (fdIn, fdOut);
 
-  /// <summary>한 종류의 설정.</summary>
+  /// <summary>Settings of one kind.</summary>
   TFirewallProfileInfo = record
     Profile: TFirewallProfile;
-    /// <summary>지금 연결된 네트워크에 쓰이는지.</summary>
+    /// <summary>Whether it is used for the currently connected network.</summary>
     Active: Boolean;
     Enabled: Boolean;
-    /// <summary>허용 규칙이 있어도 들어오는 연결을 모두 막는지.</summary>
+    /// <summary>Whether all incoming connections are blocked even if there are allow rules.</summary>
     BlocksAllInbound: Boolean;
-    /// <summary>맞는 규칙이 없을 때 들어오는 연결을 허용하는지. 보통 False.</summary>
+    /// <summary>Whether incoming connections are allowed when no rule matches. Usually False.</summary>
     AllowsInbound: Boolean;
-    /// <summary>맞는 규칙이 없을 때 나가는 연결을 허용하는지. 보통 True.</summary>
+    /// <summary>Whether outgoing connections are allowed when no rule matches. Usually True.</summary>
     AllowsOutbound: Boolean;
   end;
 
-  /// <summary>규칙 하나.</summary>
+  /// <summary>One rule.</summary>
   TFirewallRule = record
     Name: string;
     Description: string;
     Group: string;
     Direction: TFirewallDirection;
     Enabled: Boolean;
-    /// <summary>허용하는 규칙인지. False 면 막는 규칙.</summary>
+    /// <summary>Whether it is an allow rule. False means a block rule.</summary>
     Allows: Boolean;
     Profiles: TFirewallProfiles;
-    /// <summary>IP 프로토콜 번호: TCP 6, UDP 17, 모두 256.</summary>
+    /// <summary>IP protocol number: TCP 6, UDP 17, all 256.</summary>
     Protocol: Integer;
-    /// <summary><c>80,443,5000-5010</c>, <c>*</c> 나 <c>RPC</c> 같은 이름. 포트가 없는 프로토콜이면 빈 글.</summary>
+    /// <summary><c>80,443,5000-5010</c>, <c>*</c> or a name such as <c>RPC</c>. Empty text for protocols without ports.</summary>
     LocalPorts: string;
     RemotePorts: string;
     LocalAddresses: string;
     RemoteAddresses: string;
-    /// <summary>이 프로그램에만. 빈 글이면 모든 프로그램.</summary>
+    /// <summary>Only for this program. Empty text means all programs.</summary>
     FileName: string;
-    /// <summary>이 서비스에만. 빈 글이면 가리지 않는다.</summary>
+    /// <summary>Only for this service. Empty text does not filter.</summary>
     ServiceName: string;
 
-    /// <summary><c>TCP</c>, <c>UDP</c>, <c>ICMPv4</c> 같은 이름. 모르면 번호.</summary>
+    /// <summary>Name such as <c>TCP</c>, <c>UDP</c>, <c>ICMPv4</c>. The number if unknown.</summary>
     function ProtocolText: string;
-    /// <summary>이 PC 의 포트가 규칙에 드는지. 이름으로 적힌 포트(<c>RPC</c>)는 번호를 알 수 없어 들지 않는다.</summary>
+    /// <summary>Whether a port of this PC is in the rule. Ports written as names (<c>RPC</c>) have unknown numbers and are
+///   not included.</summary>
     function CoversPort(APort: Word): Boolean;
   end;
 
-  /// <summary>방화벽 조회.</summary>
+  /// <summary>Firewall query.</summary>
   TFirewall = class
   public
-    /// <summary>네트워크 종류 셋의 설정.</summary>
+    /// <summary>Settings of the three kinds of network.</summary>
     class function Profiles: TArray<TFirewallProfileInfo>; static;
-    /// <summary>지금 연결된 네트워크에서 켜져 있는지. 연결된 종류가 여럿이면 모두 켜져 있어야 True.</summary>
+    /// <summary>Whether it is on for the connected network. With several connected kinds, True only if all are on.</summary>
     class function Enabled: Boolean; static;
 
-    /// <summary>규칙 모두. 꺼 둔 것도 나온다.</summary>
+    /// <summary>All rules. Disabled ones are included.</summary>
     class function Rules: TArray<TFirewallRule>; static;
-    /// <summary>프로그램을 적은 규칙.</summary>
+    /// <summary>Rules that name a program.</summary>
     class function RulesForFile(const AFileName: string): TArray<TFirewallRule>; static;
-    /// <summary>이 포트로 들어오는 연결에 걸리는 켜진 규칙: 허용과 막음 모두. 특정 프로그램에만 걸리는 것도 나온다.</summary>
+    /// <summary>Enabled rules that apply to incoming connections on this port: both allow and block. Those applying only to
+///   a particular program are included.</summary>
     /// <param name="AProtocol">TCP 6, UDP 17.</param>
     class function RulesForPort(APort: Word; AProtocol: Integer = 6): TArray<TFirewallRule>; static;
   end;

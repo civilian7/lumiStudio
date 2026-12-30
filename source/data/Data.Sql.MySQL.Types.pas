@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   MySQL/MariaDB 공통 타입 및 레코드.
+///   Common MySQL/MariaDB types and records.
 /// </summary>
 unit Data.Sql.MySQL.Types;
 
@@ -12,7 +12,7 @@ uses
 
 type
   /// <summary>
-  ///   MySQL 연결 파라미터
+  ///   MySQL connection parameters
   /// </summary>
   TMySQLConnectionParams = record
     Database: string;
@@ -24,7 +24,7 @@ type
   end;
 
   /// <summary>
-  ///   MySQL 에러 예외
+  ///   MySQL error exception
   /// </summary>
   EMySQLError = class(Exception)
   private
@@ -32,71 +32,72 @@ type
   public
     constructor Create(AErrorCode: Integer; const AMessage: string);
 
-    /// <summary>예외 생성 시 전달된 MySQL 작업 결과 코드 또는 컴포넌트 오류 코드를 반환한다.</summary>
+    /// <summary>Returns the MySQL operation result code or component error code passed when the exception was
+/// created.</summary>
     property ErrorCode: Integer read FErrorCode;
   end;
 
 /// <summary>
-///   MySQL 연결 URI를 생성합니다 (password 포함).
+///   Builds a MySQL connection URI (including the password).
 /// </summary>
 /// <param name="AParams">
-///   연결 파라미터
+///   Connection parameters
 /// </param>
 /// <returns>
-///   mysql://user:password@host:port/dbname?ssl=1 형식 URI
+///   URI of the form mysql://user:password@host:port/dbname?ssl=1
 /// </returns>
 /// <remarks>
-///   User/Password 만 퍼센트 인코딩됩니다. Host/Database 는 인코딩하지 않으므로
-///   URI 구분자 문자(':', '/', '?', '@')를 포함하면 ParseMySQLURI 가 오인할 수 있습니다.
-///   해당 문자를 포함한 Host/Database 명은 호출부에서 사용하지 않도록 주의하십시오.
+///   Only User/Password are percent-encoded. Host/Database are not encoded, so if they contain URI delimiter
+///   characters (':', '/', '?', '@'), ParseMySQLURI may misread them.
+///   Take care that the caller does not use Host/Database names containing those characters.
 /// </remarks>
 function BuildMySQLURI(const AParams: TMySQLConnectionParams): string; overload;
 
 /// <summary>
-///   MySQL 연결 URI를 생성합니다 (password 미포함, 표시용).
+///   Builds a MySQL connection URI (without the password, for display).
 /// </summary>
 /// <param name="AHost">
-///   호스트명
+///   Host name
 /// </param>
 /// <param name="APort">
-///   포트 번호
+///   Port number
 /// </param>
 /// <param name="AUser">
-///   사용자명
+///   User name
 /// </param>
 /// <param name="ADatabase">
-///   데이터베이스명
+///   Database name
 /// </param>
 /// <returns>
-///   mysql://user@host:port/dbname 형식 URI
+///   URI of the form mysql://user@host:port/dbname
 /// </returns>
 function BuildMySQLURI(const AHost: string; APort: Integer; const AUser, ADatabase: string): string; overload;
 
 /// <summary>
-///   MySQL URI를 파싱합니다.
+///   Parses a MySQL URI.
 /// </summary>
 /// <param name="AURI">
-///   mysql://user[:password]@host:port/dbname?ssl=1 형식 URI
+///   URI of the form mysql://user[:password]@host:port/dbname?ssl=1
 /// </param>
 /// <param name="AParams">
-///   파싱 결과 (출력)
+///   Parse result (output)
 /// </param>
 /// <returns>
-///   파싱 성공 여부
+///   Whether parsing succeeded
 /// </returns>
 function ParseMySQLURI(const AURI: string; out AParams: TMySQLConnectionParams): Boolean;
 
 /// <summary>
-///   URI에 password를 삽입합니다.
+///   Inserts a password into a URI.
 /// </summary>
 /// <param name="AURI">
-///   password 없는 URI
+///   URI without a password
 /// </param>
 /// <param name="APassword">
-///   삽입할 password
+///   Password to insert
 /// </param>
 /// <returns>
-///   password가 포함된 URI
+///   URI containing the password
 /// </returns>
 function InsertPasswordToMySQLURI(const AURI, APassword: string): string;
 

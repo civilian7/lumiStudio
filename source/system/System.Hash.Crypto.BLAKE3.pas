@@ -1,10 +1,11 @@
 ﻿/// <summary>
-///   BLAKE3 — 해시·키 있는 해시(MAC)·키 유도(derive_key)·임의 길이 출력(XOF). 암호용.
+///   BLAKE3: hash, keyed hash (MAC), key derivation (derive_key) and arbitrary-length output (XOF). Cryptographic.
 /// </summary>
 /// <remarks>
-///   HashLib4Pascal(MIT, source/system/LICENSE-HashLib4Pascal.txt)의 HlpBlake3(트리·청크 상태)와 HlpBlake3X86Backend 의 x86-64 커널
-///   (압축 SSE2/SSSE3/AVX, 여러 청크를 한 번에 Hash4 SSE2/SSSE3·Hash8 AVX2)을 다듬은 것이다. 스칼라 압축은 라운드와 메시지
-///   순열을 풀어 지역 변수로 돌린다.
+///   Adapted from HlpBlake3 (tree and chunk state) and the x86-64 kernels of HlpBlake3X86Backend of HashLib4Pascal
+///   (MIT, source/system/LICENSE-HashLib4Pascal.txt): compression SSE2/SSSE3/AVX, and many chunks at once Hash4
+///   SSE2/SSSE3 and Hash8 AVX2. The scalar compression unrolls the rounds and message permutation into local
+///   variables.
 /// </remarks>
 unit System.Hash.Crypto.BLAKE3;
 
@@ -21,9 +22,10 @@ uses
 
 type
   /// <summary>
-  ///   BLAKE3 스트리밍 계산기(값 타입). Init·InitKeyed·InitDeriveKey 중 하나 → Update(여러 번) → Final 또는 FinalTo.
+  ///   BLAKE3 streaming calculator (value type). One of Init, InitKeyed, InitDeriveKey → Update (many) → Final or
+  ///   FinalTo.
   /// </summary>
-  /// <remarks>관리형 필드가 없어 대입·Move 로 그대로 복제된다(약 1.9KB).</remarks>
+  /// <remarks>Has no managed fields, so assignment or Move duplicates it as is (about 1.9KB).</remarks>
   TBLAKE3 = record
   strict private
     FKey: array[0..7] of UInt32;
@@ -41,24 +43,24 @@ type
     procedure PushChunkCV(ACV: PUInt32; ATotalChunks: UInt64);
     procedure FinishChunkCV(ACV: PUInt32);
   public
-    /// <summary>키 없는 해시로 초기화한다.</summary>
+    /// <summary>Initializes as an unkeyed hash.</summary>
     procedure Init;
-    /// <summary>32바이트 키를 건 해시(MAC)로 초기화한다.</summary>
+    /// <summary>Initializes as a hash keyed with a 32-byte key (MAC).</summary>
     procedure InitKeyed(const AKey: TDigest32);
-    /// <summary>키 유도 모드로 초기화한다. AContext 는 응용·용도를 밝히는 고정 문자열(UTF-8 바이트)이고, 이어서 Update 로
-    ///   키 재료를 넣는다.</summary>
+    /// <summary>Initializes in key derivation mode. AContext is a fixed string naming the application and purpose (UTF-8
+    ///   bytes); then feed the key material with Update.</summary>
     procedure InitDeriveKey(const AContext; AContextLen: NativeInt);
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>32바이트 다이제스트를 낸다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Produces a 32-byte digest. Init is needed before reuse.</summary>
     function Final: TDigest32;
-    /// <summary>출력 ALen 바이트(임의 길이, XOF)를 AOut 에 쓴다. 앞 32바이트는 Final 과 같다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Writes ALen output bytes (any length, XOF) to AOut. The first 32 equal Final. Init is needed to reuse.</summary>
     procedure FinalTo(var AOut; ALen: NativeInt);
-    /// <summary>메모리 블록의 BLAKE3(키 없음, 32바이트).</summary>
+    /// <summary>BLAKE3 of a memory block (no key, 32 bytes).</summary>
     class function Hash(const AData; ALen: NativeInt): TDigest32; static;
-    /// <summary>바이트 배열의 BLAKE3(키 없음, 32바이트).</summary>
+    /// <summary>BLAKE3 of a byte array (no key, 32 bytes).</summary>
     class function HashBytes(const AData: TArray<Byte>): TDigest32; static;
   end;
 

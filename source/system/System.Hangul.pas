@@ -1,13 +1,13 @@
-﻿// 한글을 다루는 것들 중 <무게 없는 것>의 자리. 여기 있는 것은 늘 쓸 수 있다.
-//   ① 두벌식 조합 오토마타: OS IME에 의존하지 않고 자모를 받아 완성형 음절로 조합한다.
-//   ② 조사 고르기: 받침을 보고 이/가·은/는·을/를 따위를 고른다.
+﻿// The place for the <lightweight> things that deal with Hangul. What is here can always be used.
+//   ① Dubeolsik composition automaton: takes jamo and composes precomposed syllables without relying on the OS IME.
+//   ② Picking particles (josa): picks between '이'/'가', '은'/'는', '을'/'를' and so on by the final consonant.
 //
-// 주의: 런타임이 있어야 제값을 하는 한국어는 <FBHangul 패키지>에 따로 있다:
-//     System.Hangul.Text   숫자·기호·전화·시각·수사를 <읽는 글>로 — '1,234억' -> '천이백삼십사억'
-//                     (lumivoice.dll 0.5MB. 없으면 원문 그대로)
-//     System.Hangul.G2P    발음 변환 — '대전역입니다' -> [대전녁임니다]
-//     SCKiwi          형태소 분석 (kiwi_x64.dll 22MB + 모델 104MB. 없으면 물러선다)
-//   가르는 선은 「앱이 그 런타임을 배포할 의사가 있는가」다.
+// Warning: the Korean features that are only worthwhile with a runtime are separate, in the <FBHangul package>:
+//     System.Hangul.Text   numbers, symbols, phones, times, numerals as <spoken text>: '1,234억' -> '천이백삼십사억'
+//                     (lumivoice.dll 0.5MB. Without it, the original text as is)
+//     System.Hangul.G2P    pronunciation conversion: '대전역입니다' -> ['대전녁임니다']
+//     SCKiwi          morphological analysis (kiwi_x64.dll 22MB + model 104MB. Backs off without it)
+//   The dividing line is "is the app willing to ship that runtime".
 unit System.Hangul;
 
 interface
@@ -18,11 +18,11 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>낱말 끝소리(받침) 갈래. 조사를 고르는 데 씁니다.</summary>
+  /// <summary>Kind of the final sound (final consonant) of a word. Used to pick particles.</summary>
   /// <remarks>
-  ///   주의: <c>jsRieul</c>(ㄹ 받침)을 따로 두는 까닭은 <b>「(으)로」 하나 때문</b>입니다.
-  ///   다른 조사는 「받침이 있나 없나」 둘로 갈리는데 「(으)로」만 ㄹ 받침을 받침 없는 쪽으로
-  ///   칩니다 — 「서울<b>로</b>」이지 「서울으로」가 아닙니다.
+  ///   Warning: <c>jsRieul</c> (final 'ㄹ') is separate only because of "(으)로".
+  ///   Other particles split by "has a final consonant or not", but "(으)로" alone counts a final 'ㄹ' as having none:
+  ///   "서울로", not "서울으로".
   /// </remarks>
   TJongseong = (
     jsNone,
@@ -31,10 +31,11 @@ type
     jsUnknown
   );
 
-  /// <summary>두벌식 한글 조합 오토마타.
-  /// 호환 자모(ㄱ~ㅎ, ㅏ~ㅣ)를 한 글자씩 입력받아 완성형 음절(가~힣)로 조합합니다.
-  /// 도깨비불 현상(받침이 다음 음절 초성으로 넘어가는 규칙), 겹받침(ㄳ, ㄵ 등),
-  /// 복모음(ㅘ, ㅢ 등) 결합을 모두 처리하며, 조합 중 자모 단위 백스페이스를 지원합니다.</summary>
+  /// <summary>Dubeolsik Hangul composition automaton.
+  /// Takes compatibility jamo ('ㄱ'~'ㅎ', 'ㅏ'~'ㅣ') one at a time and composes precomposed syllables ('가'~'힣').
+  /// Handles the dokkaebibul behavior (a final consonant moving to the initial of the next syllable), double final
+  /// consonants ('ㄳ', 'ㄵ' etc.) and compound vowels ('ㅘ', 'ㅢ' etc.), and supports per-jamo backspace while
+  /// composing.</summary>
   THangulComposer = class
   private
     FCho: Integer;
@@ -45,98 +46,100 @@ type
   public
     constructor Create;
 
-    /// <summary>조합 중인 글자에서 마지막 자모 하나를 제거합니다.
-    /// 겹받침은 홑받침으로, 복모음은 단모음으로 되돌립니다.</summary>
-    /// <returns>조합 중이어서 백스페이스를 소비했으면 True, 조합 중이 아니면 False</returns>
+    /// <summary>Removes the last jamo from the character being composed.
+    /// A double final consonant reverts to a single one, and a compound vowel to a simple vowel.</summary>
+    /// <returns>True if composing and the backspace was consumed, False if not composing</returns>
     function Backspace: Boolean;
 
-    /// <summary>자모 하나를 입력해 조합을 진행합니다.</summary>
-    /// <param name="AJamo">입력 자모 (호환 자모: ㄱ~ㅎ, ㅏ~ㅣ)</param>
-    /// <param name="ACommitted">이번 입력으로 확정(더 이상 변하지 않음)된 텍스트. 없으면 빈 문자열</param>
-    /// <returns>현재 조합 중인 텍스트 (화면에서 ACommitted 뒤에 이어 표시)</returns>
+    /// <summary>Enters one jamo and advances the composition.</summary>
+    /// <param name="AJamo">Input jamo (compatibility jamo: 'ㄱ'~'ㅎ', 'ㅏ'~'ㅣ')</param>
+    /// <param name="ACommitted">Text committed (no longer changing) by this input. Empty string if none</param>
+    /// <returns>Text currently being composed (show it on screen after ACommitted)</returns>
     function Feed(const AJamo: Char; out ACommitted: string): string;
 
-    /// <summary>조합 상태를 초기화합니다. 조합 중이던 텍스트는 그대로 확정된 것으로 간주합니다.</summary>
+    /// <summary>Resets the composition state. The text being composed is considered committed as is.</summary>
     procedure Reset;
 
-    /// <summary>현재 조합 중인 텍스트 (조합 중이 아니면 빈 문자열).</summary>
+    /// <summary>Text currently being composed (empty string if not composing).</summary>
     property Composing: string read ComposeText;
-    /// <summary>현재 글자를 조합 중이면 True.</summary>
+    /// <summary>True while a character is being composed.</summary>
     property IsComposing: Boolean read GetIsComposing;
   end;
 
-/// <summary>문자가 두벌식 자판에서 입력 가능한 호환 자모(자음/모음)인지 확인합니다.</summary>
+/// <summary>Checks whether a character is a compatibility jamo (consonant or vowel) typeable on a Dubeolsik keyboard.</summary>
 function IsHangulJamo(const AChar: Char): Boolean;
 
-/// <summary>낱말의 끝소리(받침) 갈래를 판정합니다. 조사를 고르는 근거입니다.</summary>
-/// <param name="AText">판정할 낱말. 끝의 빈칸과 닫는 괄호·따옴표는 건너뛰고 그 앞 글자를 봅니다.</param>
-/// <returns>받침 갈래. 판정할 수 없으면 <c>jsUnknown</c></returns>
+/// <summary>Judges the kind of the final sound (final consonant) of a word. The basis for picking particles.</summary>
+/// <param name="AText">Word to judge. Trailing spaces and closing brackets and quotes are skipped.</param>
+/// <returns>Kind of final consonant. <c>jsUnknown</c> if it cannot be judged</returns>
 /// <remarks>
-///   한글 음절 말고도 숫자와 영문 낱자를 <b>읽은 소리</b>로 판정합니다 — 「3<b>이</b>」(삼),
-///   「2<b>가</b>」(이), 「HTML<b>이</b>」(엘), 「API<b>가</b>」(아이).
-///   주의: 판정할 수 없으면 <b>지어내지 않고</b> <c>jsUnknown</c> 을 돌려줍니다. 기호로 끝나거나
-///   빈 문자열인 경우인데, 이때 조사를 찍으면 반은 틀립니다. 부르는 쪽이 손대지 않는 편이 낫습니다.
+///   Besides Hangul syllables, digits and English letters are judged by how they are read: "3이" ('삼'),
+///   "2가" ('이'), "HTML이" ('엘'), "API가" ('아이').
+///   Warning: when it cannot judge, it returns <c>jsUnknown</c> without making something up. That is when the
+///   text ends in a symbol or is empty; guessing a particle then is wrong half the time. The caller is better off
+///   leaving it alone.
 /// </remarks>
 function JongseongOf(const AText: string): TJongseong;
 
-/// <summary>낱말 뒤에 알맞은 조사를 붙여 돌려줍니다.</summary>
-/// <param name="AWord">앞말</param>
-/// <param name="AParticle">붙일 조사. 짝 중 <b>아무 쪽이나</b> 적으면 됩니다(<c>'을'</c>이든 <c>'를'</c>이든).</param>
-/// <returns>앞말 + 고른 조사</returns>
+/// <summary>Attaches the suitable particle after a word and returns it.</summary>
+/// <param name="AWord">Preceding word</param>
+/// <param name="AParticle">Particle to attach. Write either one of the pair (<c>'을'</c> or <c>'를'</c>).</param>
+/// <returns>Preceding word + chosen particle</returns>
 /// <example>
 ///   <code>
 ///   Josa('파일', '을')   // '파일을'
 ///   Josa('문서', '을')   // '문서를'
-///   Josa('서울', '으로') // '서울로'  — ㄹ 받침은 (으)로 에서만 다르게 간다
+///   Josa('서울', '으로') // '서울로'  (a final 'ㄹ' differs only with '(으)로')
 ///   </code>
 /// </example>
 /// <remarks>
-///   주의: 모르는 조사를 주면 <b>그대로 붙입니다</b>. 아래 짝만 압니다 —
-///   이/가 · 은/는 · 을/를 · 과/와 · 아/야 · (이)여 · (으)로 · (으)로서 · (으)로써 ·
-///   (으)로부터 · (이)나 · (이)란 · (이)라 · (이)랑 · (이)며.
+///   Warning: an unknown particle is attached as is. Only the pairs below are known:
+///   '이/가' · '은/는' · '을/를' · '과/와' · '아/야' · '(이)여' · '(으)로' · '(으)로서' · '(으)로써' ·
+///   '(으)로부터' · '(이)나' · '(이)란' · '(이)라' · '(이)랑' · '(이)며'.
 /// </remarks>
 function Josa(const AWord, AParticle: string): string;
 
-/// <summary>이미 만들어진 문장의 «이(가)», «{이|가}» 꼴 표기를 알맞은 조사 하나로 바꿉니다.</summary>
-/// <param name="AText">«…이(가)…» 처럼 두 형태를 함께 적어 둔 문장</param>
-/// <returns>조사가 하나로 정해진 문장</returns>
+/// <summary>Replaces notations such as "이(가)" or "{이|가}" in an existing sentence with the one suitable particle.</summary>
+/// <param name="AText">Sentence with both forms written together, like "…이(가)…"</param>
+/// <returns>Sentence with a single particle decided</returns>
 /// <example>
 ///   <code>
-///   // resourcestring 은 그대로 두고 <b>내보내기 직전에</b> 한 번 감싼다.
+///   // Leave the resourcestring as is and wrap it once just before output.
 ///   ConfirmYesNo(JosaFix(Format(SDeleteConfirm, [LName])));  // '%s을(를) 지울까요?' -> '파일을 지울까요?'
 ///   </code>
 /// </example>
 /// <remarks>
-///   <c>Josa</c> 와 달리 <b>이미 있는 메시지를 고치지 않아도 되는</b> 것이 값입니다.
-///   «가(이)» 처럼 뒤집어 적은 것도 받습니다.
-///   주의: 조사는 앞말에 붙여 쓰므로 <b>사이의 빈칸은 거둡니다</b> — <c>'%s 을(를)'</c> 로 적어 두어도
-///   결과는 「파일을」입니다.
-///   주의: 앞말을 판정할 수 없으면(기호로 끝나거나 앞이 비었으면) <b>그 자리는 손대지 않습니다</b>.
-///   반반 확률로 찍는 것보다 «이(가)» 를 남기는 편이 낫습니다 — 지금보다 나빠지지 않습니다.
+///   Unlike <c>Josa</c>, its value is that existing messages need not be changed.
+///   Reversed forms like "가(이)" are accepted too.
+///   Warning: a particle is written attached to the preceding word, so spaces in between are removed: even if
+///   written as <c>'%s 을(를)'</c>, the result is "파일을".
+///   Warning: if the preceding word cannot be judged (ends in a symbol or nothing precedes), that spot is left
+///   alone. Leaving "이(가)" is better than a fifty-fifty guess: it is no worse than now.
 /// </remarks>
 function JosaFix(const AText: string): string;
 
-/// <summary><c>Format</c> 과 같고, 끼워 넣은 값 바로 뒤의 조사를 그 값에 맞춥니다.</summary>
-/// <param name="AFormat">서식. 조사는 <c>'%s{을|를}'</c> 처럼 받침 있을 때와 없을 때를 적습니다. <c>'%s을'</c>, <c>'%s를'</c>,
-///   <c>'%s을(를)'</c> 도 같습니다.</param>
-/// <param name="AArgs">끼워 넣을 값</param>
+/// <summary>Like <c>Format</c>, and matches the particle right after each inserted value to that value.</summary>
+/// <param name="AFormat">Format. A particle is written with the with-final and without-final forms, like
+///   <c>'%s{을|를}'</c>. <c>'%s을'</c>, <c>'%s를'</c> and <c>'%s을(를)'</c> are the same.</param>
+/// <param name="AArgs">Values to insert</param>
 /// <example>
 ///   <code>
 ///   JosaFormat('%s{을|를} 삭제하시겠습니까?', ['거래처'])  // '거래처를 삭제하시겠습니까?'
-///   JosaFormat('없는 품목{이에요|예요}: %s', ['A1'])       // 조사 말고 어떤 짝이든 됩니다
+///   JosaFormat('없는 품목{이에요|예요}: %s', ['A1'])       // any pair works, not only particles
 ///   JosaFormat('"%s"은 %s로 옮겼습니다.', ['표', '서울'])  // '"표"는 서울로 옮겼습니다.'
 ///   </code>
 /// </example>
 /// <remarks>
-///   한쪽만 적은 것은 이/가 · 은/는 · 을/를 · 과/와 · (으)로 · (으)로서 · (으)로써 · (으)로부터 만, 값에 바로 붙은 것만 압니다.
-///   주의: 그래서 「제%d과」(단원)도 조사로 봅니다. 그런 글은 <c>Format</c> 을 쓰십시오.
-///   값의 끝소리를 판정할 수 없으면 적힌 대로 둡니다.
+///   With only one side written, only '이/가' · '은/는' · '을/를' · '과/와' · '(으)로' · '(으)로서' · '(으)로써' ·
+///   '(으)로부터' attached directly to the value are known.
+///   Warning: so "제%d과" (lesson unit) is also taken as a particle. For such text use <c>Format</c>.
+///   If the final sound of the value cannot be judged, it is left as written.
 /// </remarks>
 function JosaFormat(const AFormat: string; const AArgs: array of const): string;
 
-/// <summary>글 안의 <c>{이름}</c> 에 값을 넣고, 뒤의 조사를 그 값에 맞춥니다.</summary>
-/// <param name="AText">글. 값은 <c>{name}</c>, 조사는 <c>{을|를}</c>. 중괄호 글자는 <c>{{</c>, <c>}}</c> 로 적습니다.</param>
-/// <param name="AValues">이름과 값의 짝. 이름은 대소문자를 가리지 않습니다.</param>
+/// <summary>Puts values into <c>{name}</c> in a text and matches the following particle to the value.</summary>
+/// <param name="AText">Text. Values are <c>{name}</c>, particles <c>'{을|를}'</c>. Literal braces are <c>{{</c>, <c>}}</c>.</param>
+/// <param name="AValues">Pairs of name and value. Names are case-insensitive.</param>
 /// <example>
 ///   <code>
 ///   JosaBind('{name}{을|를} {count}건 삭제하시겠습니까?', ['name', '거래처', 'count', 3])
@@ -144,107 +147,121 @@ function JosaFormat(const AFormat: string; const AArgs: array of const): string;
 ///   </code>
 /// </example>
 /// <remarks>
-///   차례가 아니라 이름으로 넣으므로 번역에서 순서가 바뀌어도 되고, 숫자와 글을 가려 적지 않습니다. 조사의 규칙은
-///   <c>JosaFormat</c> 과 같습니다. 글에 있는 이름의 값을 주지 않으면 <c>EArgumentException</c> 입니다.
+///   Values go in by name, not by order, so the order may change in translation, and numbers and text are not written
+///   differently. The particle rules are those of <c>JosaFormat</c>. Not giving the value of a name in the text raises
+///   <c>EArgumentException</c>.
 /// </remarks>
 function JosaBind(const AText: string; const AValues: array of const): string;
 
-/// <summary>APos 부터 앞말에 따라 바뀌는 조사가 오는가(<c>JosaFormat</c> 이 맞추는 것). 사이의 닫는 괄호와 따옴표는 건너뜁니다.</summary>
+/// <summary>Whether a particle that changes with the preceding word starts at APos (one <c>JosaFormat</c> matches).
+///   Closing brackets and quotes in between are skipped.</summary>
 function JosaFollows(const AText: string; APos: Integer): Boolean;
 
-/// <summary>낱말에 알맞은 조사만 돌려줍니다(앞말을 직접 조립할 때).</summary>
-/// <param name="AWord">앞말</param>
-/// <param name="AParticle">고를 조사. 짝 중 아무 쪽이나 적으면 됩니다.</param>
-/// <returns>고른 조사. 모르는 조사이거나 앞말을 판정할 수 없으면 <c>AParticle</c> 그대로</returns>
+/// <summary>Returns only the particle suitable for a word (when you assemble the text yourself).</summary>
+/// <param name="AWord">Preceding word</param>
+/// <param name="AParticle">Particle to pick. Write either one of the pair.</param>
+/// <returns>Chosen particle. <c>AParticle</c> as is for an unknown particle or an unjudgeable word</returns>
 function JosaOf(const AWord, AParticle: string): string;
 
-/// <summary>수를 한글로 읽은 글: <c>1234500</c> 은 <c>일백이십삼만 사천오백</c>.</summary>
-/// <param name="ANumber">숫자, 맨 앞의 <c>-</c>, 소수점 <c>.</c> 만 든 글(<c>TDecimal.ToString</c> 의 꼴).</param>
-/// <returns>읽은 글. 만 단위로 띄어 쓰고, 소수는 <c>점</c> 뒤에 한 자씩, 음수는 <c>마이너스</c> 를 앞에 붙입니다. 수가 아니거나
-///   정수 부분이 52자리(<c>극</c>)를 넘으면 빈 글입니다.</returns>
+/// <summary>A number read out in Korean: <c>1234500</c> is <c>'일백이십삼만 사천오백'</c>.</summary>
+/// <param name="ANumber">Text of only digits, a leading <c>-</c> and a decimal point <c>.</c> (the form of
+///   <c>TDecimal.ToString</c>).</param>
+/// <returns>The reading. Spaced by units of ten thousand, decimals one digit at a time after <c>'점'</c>, negatives
+///   prefixed with <c>'마이너스'</c>. Empty text if not a number or the integer part exceeds 52 digits (<c>'극'</c>).</returns>
 function HangulNumber(const ANumber: string): string;
 
-/// <summary>초성 문자열 — 완성형 음절(가~힣)은 그 초성 자모로, 나머지는 그대로 둡니다. 예: '처방 조회' → 'ㅊㅂ ㅈㅎ'.</summary>
+/// <summary>Initial consonant string: precomposed syllables ('가'~'힣') become their initial jamo, the rest stays.
+///   Example: '처방 조회' → 'ㅊㅂ ㅈㅎ'.</summary>
 function ChosungOf(const AText: string): string;
 
 /// <summary>
-///   초성 섞어 찾기 — <c>AQuery</c> 가 <c>AText</c> 의 이어진 한 부분과 맞는가(공백 무시, 영문 대소문자 무시).
+///   Search mixing initial consonants: whether <c>AQuery</c> matches a contiguous part of <c>AText</c> (spaces
+///   ignored, English case ignored).
 /// </summary>
 /// <remarks>
-///   질의의 자음 자모(ㄱ~ㅎ)는 음절의 초성과, 완성형 음절은 같은 음절과, 그 밖은 같은 글자와 맞습니다.
-///   주의: 질의 <b>마지막</b> 음절은 조합 중인 글자로 봅니다(<see cref="HangulCharMatch"/>) — 입력기가 조합 중인 '처바'가
-///   '처방'과, '팡'(파 + 다음 글자의 ㅇ)이 '파일'과 맞아야 타이핑 중에도 결과가 끊기지 않습니다.
-///   예: 'ㅊㅂ' · 'ㅊㅂㅈㅎ' · '처방ㅈ' · '처바' 는 모두 '처방 조회'와 맞습니다. 빈 질의는 모두와 맞습니다.
-///   첫가끝 자모(U+1100~)로 풀려 있는 글과 질의는 완성형으로 모아서 봅니다.
+///   Consonant jamo ('ㄱ'~'ㅎ') in the query match syllable initials, precomposed syllables match the same syllable,
+///   and everything else the same character.
+///   Warning: the last syllable of the query is treated as being composed (<see cref="HangulCharMatch"/>): while
+///   the IME composes, '처바' must match '처방' and '팡' ('파' + the 'ㅇ' of the next character) must match '파일' so
+///   results do not break while typing.
+///   Example: 'ㅊㅂ' · 'ㅊㅂㅈㅎ' · '처방ㅈ' · '처바' all match '처방 조회'. An empty query matches everything.
+///   Text and queries decomposed into conjoining jamo (U+1100~) are composed into precomposed syllables first.
 /// </remarks>
 function HangulMatch(const AText, AQuery: string): Boolean;
 
 type
-  /// <summary>질의 한 글자가 본문 한 글자와 맞는 정도 — 뒤로 갈수록 가깝습니다.</summary>
+  /// <summary>How well one query character matches one text character: closer toward the end.</summary>
   THangulCharMatch = (
-    /// <summary>맞지 않음.</summary>
+    /// <summary>No match.</summary>
     hcmNone,
-    /// <summary>질의의 자음 자모가 음절의 초성과 맞음('ㅍ' — '파').</summary>
+    /// <summary>A consonant jamo of the query matches the syllable initial ('ㅍ' matches '파').</summary>
     hcmInitial,
-    /// <summary>조합 중인 마지막 음절이 음절의 앞부분과 맞음('파' — '판', '갑' — '값').</summary>
+    /// <summary>The last syllable being composed matches the front part of a syllable ('파' matches '판', '갑' matches '값').</summary>
     hcmPartial,
-    /// <summary>같은 글자.</summary>
+    /// <summary>The same character.</summary>
     hcmExact
   );
 
-/// <summary>질의 한 글자가 본문 한 글자와 맞는지 봅니다. 초성 검색의 낱자 규칙입니다.</summary>
-/// <param name="AText">본문 글자.</param>
-/// <param name="AQuery">질의 글자. 호환 자모(ㄱ~ㅎ)이면 초성으로 봅니다.</param>
-/// <param name="ALast">질의의 마지막 글자인가 — 그러면 조합 중인 음절로 보아 받침이 덜 찬 것도 맞습니다.</param>
-/// <returns>맞는 정도.</returns>
-/// <remarks>주의: 대소문자는 부르는 쪽이 맞춰 둡니다. 첫가끝 자모는 <see cref="ComposeJamo"/> 로 먼저 모읍니다.</remarks>
+/// <summary>Whether one query character matches one text character. The single-letter rule of initial-consonant search.</summary>
+/// <param name="AText">Text character.</param>
+/// <param name="AQuery">Query character. A compatibility jamo ('ㄱ'~'ㅎ') is treated as an initial consonant.</param>
+/// <param name="ALast">Whether it is the last query character. If so, it is treated as a syllable being composed and
+///   matches even with an incomplete final consonant.</param>
+/// <returns>Degree of match.</returns>
+/// <remarks>Warning: the caller handles case. Compose conjoining jamo first with <see cref="ComposeJamo"/>.</remarks>
 function HangulCharMatch(AText, AQuery: Char; ALast: Boolean = False): THangulCharMatch;
 
-/// <summary>글에 한글(음절·호환 자모·첫가끝 자모)이 하나라도 있는가.</summary>
+/// <summary>Whether the text has any Hangul (syllables, compatibility jamo, conjoining jamo).</summary>
 function ContainsHangul(const AText: string): Boolean;
 
 /// <summary>
-///   첫가끝 자모(U+1100~U+11FF)를 완성형 음절로 모읍니다. 짝 없는 낱자는 호환 자모(ㄱ·ㅏ)로 바꿉니다.
+///   Composes conjoining jamo (U+1100~U+11FF) into precomposed syllables. Unpaired jamo become compatibility jamo
+///   ('ㄱ', 'ㅏ').
 /// </summary>
-/// <param name="AText">원문. 첫가끝 자모가 없으면 그대로 돌려줍니다.</param>
-/// <returns>모은 글.</returns>
-/// <remarks>파일 이름처럼 풀어 쓴 꼴(NFD)로 온 글을 찾고 견줄 때 씁니다. 한글 말고는 건드리지 않습니다.</remarks>
+/// <param name="AText">Original text. Returned as is if it has no conjoining jamo.</param>
+/// <returns>The composed text.</returns>
+/// <remarks>Use it to find and compare text that arrives decomposed (NFD), such as file names. Non-Hangul is not
+///   touched.</remarks>
 function ComposeJamo(const AText: string): string; overload;
-/// <summary>첫가끝 자모를 모으고, 모은 글자마다 원문의 어디서 왔는지도 돌려줍니다.</summary>
-/// <param name="AText">원문.</param>
+/// <summary>Composes conjoining jamo and also returns where in the original each composed character came from.</summary>
+/// <param name="AText">Original text.</param>
 /// <param name="AStarts">
-///   길이는 결과 글자 수 + 1. <c>AStarts[I]</c> 는 결과의 <c>I + 1</c> 번째 글자가 시작하는 원문 위치(1부터),
-///   마지막 칸은 <c>Length(AText) + 1</c> 입니다.
+///   Length is the result length + 1. <c>AStarts[I]</c> is the position in the original (from 1) where the
+///   <c>I + 1</c>-th character of the result starts; the last slot is <c>Length(AText) + 1</c>.
 /// </param>
-/// <returns>모은 글.</returns>
+/// <returns>The composed text.</returns>
 function ComposeJamo(const AText: string; out AStarts: TArray<Integer>): string; overload;
 
 const
-  /// <summary><see cref="HangulFuzzyMatch"/> 의 점수: 같은 글자 하나.</summary>
+  /// <summary>Score of <see cref="HangulFuzzyMatch"/>: one identical character.</summary>
   FUZZY_SCORE_EXACT = 10;
-  /// <summary>조합 중인 음절로 맞은 글자 하나.</summary>
+  /// <summary>One character matched as a syllable being composed.</summary>
   FUZZY_SCORE_PARTIAL = 9;
-  /// <summary>초성으로 맞은 글자 하나 — 같은 글자보다 낮아서 글자 그대로 맞은 쪽이 앞에 옵니다.</summary>
+  /// <summary>One character matched by initial consonant: lower than an identical one, so literal matches come first.</summary>
   FUZZY_SCORE_INITIAL = 6;
-  /// <summary>낱말의 첫 글자(글의 처음, 빈칸·점 뒤)에 맞으면 더하는 점수.</summary>
+  /// <summary>Score added for matching the first character of a word (start of text, after a space or dot).</summary>
   FUZZY_SCORE_WORD_START = 20;
-  /// <summary>바로 앞 글자에 이어서 맞으면 더하는 점수.</summary>
+  /// <summary>Score added for matching right after the previous character.</summary>
   FUZZY_SCORE_CONSECUTIVE = 15;
 
 /// <summary>
-///   흩어 찾기(퍼지) — <c>AQuery</c> 의 글자가 <c>AText</c> 에 <b>순서대로</b> 들어 있는가. 한글은 초성·조합 중인 글자로도 맞습니다.
+///   Fuzzy search: whether the characters of <c>AQuery</c> are in <c>AText</c> in order. Hangul also matches by
+///   initial consonant or syllable being composed.
 /// </summary>
-/// <param name="AText">찾을 글(명령 이름 등).</param>
-/// <param name="AQuery">사용자가 친 글자. 영문 대소문자는 가리지 않습니다. 빈칸은 빈칸과만 맞습니다.</param>
-/// <param name="AScore">맞은 정도 — 클수록 앞에 둡니다(<c>FUZZY_SCORE_*</c>).</param>
+/// <param name="AText">Text to search (a command name etc.).</param>
+/// <param name="AQuery">Characters typed by the user. English case is ignored. A space matches only a space.</param>
+/// <param name="AScore">Degree of match: larger comes first (<c>FUZZY_SCORE_*</c>).</param>
 /// <param name="APositions">
-///   맞은 글자의 <c>AText</c> 위치(1부터, 오름차순). 초성으로 맞은 음절은 그 음절 전체, 풀어 쓴 자모로 된 음절은 그 자모 모두입니다.
+///   Positions of the matched characters in <c>AText</c> (from 1, ascending). A syllable matched by its initial gives
+///   the whole syllable; a syllable made of decomposed jamo gives all its jamo.
 /// </param>
-/// <returns>모든 질의 글자가 맞았으면 True. 빈 질의는 True(점수 0, 위치 없음).</returns>
+/// <returns>True if all query characters matched. An empty query is True (score 0, no positions).</returns>
 /// <remarks>
-///   영문은 종전의 명령 팔레트와 같습니다('fo' — 'File Open'). 한글은 'ㅍㅇ' · 'ㅍㅇ열' · '파ㅇ' · '팡'(조합 중) 이 모두
-///   '파일 열기'와 맞습니다. 같은 글에서 맞는 자리가 여럿이면 점수가 가장 높은 자리(같으면 앞쪽)를 고릅니다.
-///   주의: 글자 그대로 맞은 것(10) > 조합 중으로 맞은 것(9) > 초성으로 맞은 것(6) 이라, 같은 자리라면 그대로 맞은 글이 앞섭니다.
+///   English behaves like the previous command palette ('fo' matches 'File Open'). For Hangul, 'ㅍㅇ' · 'ㅍㅇ열' ·
+///   '파ㅇ' · '팡' (composing) all match '파일 열기'. With several matching spots in the same text, the highest
+///   scoring one is chosen (the earlier on a tie).
+///   Warning: literal match (10) > composing match (9) > initial match (6), so for the same spot the literal match
+///   comes first.
 /// </remarks>
 function HangulFuzzyMatch(const AText, AQuery: string; out AScore: Integer; out APositions: TArray<Integer>): Boolean;
 

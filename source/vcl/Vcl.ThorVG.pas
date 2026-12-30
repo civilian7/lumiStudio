@@ -1,14 +1,14 @@
 ﻿/// <summary>
-///   lumithorvg.dll Delphi 바인딩 + 고수준 렌더 헬퍼. ThorVG(SVG/Lottie/.lottie 벡터 렌더 엔진).
+///   lumithorvg.dll Delphi binding + high level render helpers. ThorVG (SVG/Lottie/.lottie vector render engine).
 /// </summary>
 /// <remarks>
-///   capi 바인딩(tvg_*)과 RenderSvgToBuffer 를 한 유닛에 둔다(.Api 분리 이득 없음).
-///   cdecl + opaque handle. SW 캔버스로 프레임을 ARGB8888 버퍼에 렌더한다
-///   (SVG 아이콘 비트맵, Lottie 애니메이션 프레임). Win64 전용.
+///   The capi binding (tvg_*) and RenderSvgToBuffer are in one unit (splitting into .Api gains nothing).
+///   cdecl + opaque handles. Frames are rendered into an ARGB8888 buffer with the SW canvas
+///   (SVG icon bitmaps, Lottie animation frames). Win64 only.
 /// </remarks>
 unit Vcl.ThorVG;
 
-{ delayed 는 Win32/Win64 만 지원 → W1002 SYMBOL_PLATFORM 워닝 억제(Win64 전용). }
+{ delayed is supported only on Win32/Win64 → suppresses the W1002 SYMBOL_PLATFORM warning (Win64 only). }
 {$WARN SYMBOL_PLATFORM OFF}
 
 interface
@@ -20,11 +20,11 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>불투명 캔버스 핸들</summary>
+  /// <summary>Opaque canvas handle</summary>
   Tvg_Canvas = Pointer;
-  /// <summary>불투명 페인트 핸들(픽처/도형)</summary>
+  /// <summary>Opaque paint handle (picture/shape)</summary>
   Tvg_Paint = Pointer;
-  /// <summary>불투명 애니메이션 핸들(Lottie)</summary>
+  /// <summary>Opaque animation handle (Lottie)</summary>
   Tvg_Animation = Pointer;
 
 const
@@ -37,92 +37,99 @@ const
 
   { Tvg_Colorspace }
   TVG_COLORSPACE_ABGR8888 = 0;
-  TVG_COLORSPACE_ARGB8888 = 1;   // uint32 0xAARRGGBB → LE 메모리 B,G,R,A = D2D B8G8R8A8(premul)
+  TVG_COLORSPACE_ARGB8888 = 1;   // uint32 0xAARRGGBB → LE memory B,G,R,A = D2D B8G8R8A8 (premul)
 
   { Tvg_Engine_Option }
   TVG_ENGINE_OPTION_NONE    = 0;
   TVG_ENGINE_OPTION_DEFAULT = 1;
 
 {$REGION 'ThorVG capi (tvg_*)'}
-{ 엔진 }
-/// <summary>ThorVG 엔진 참조를 획득한다. 최초 호출에서 threads 개의 작업 스레드로 엔진을 초기화한다.</summary>
+{ Engine }
+/// <summary>Acquires a ThorVG engine reference. The first call initializes the engine with threads worker
+/// threads.</summary>
 function tvg_engine_init(threads: Cardinal): Integer; cdecl; external ThorVGDll delayed;
-/// <summary>ThorVG 엔진 참조를 해제한다. 마지막 참조 해제 시 엔진을 종료한다.</summary>
+/// <summary>Releases a ThorVG engine reference. Releasing the last one shuts the engine down.</summary>
 function tvg_engine_term: Integer; cdecl; external ThorVGDll delayed;
 
-{ SW 캔버스 }
-/// <summary>지정한 엔진 옵션으로 소프트웨어 렌더링 캔버스를 생성한다.</summary>
-/// <returns>캔버스 핸들. 엔진이 초기화되지 않았으면 nil.</returns>
+{ SW canvas }
+/// <summary>Creates a software rendering canvas with the given engine options.</summary>
+/// <returns>Canvas handle. nil if the engine is not initialized.</returns>
 function tvg_swcanvas_create(op: Integer): Tvg_Canvas; cdecl; external ThorVGDll delayed;
-/// <summary>호출자 소유의 32비트 픽셀 버퍼를 소프트웨어 캔버스의 출력 대상으로 지정한다.</summary>
-/// <param name="stride">버퍼에서 다음 행까지의 간격(32비트 픽셀 단위).</param>
+/// <summary>Sets a caller-owned 32-bit pixel buffer as the output target of the software canvas.</summary>
+/// <param name="stride">Distance to the next row in the buffer (in 32-bit pixels).</param>
 function tvg_swcanvas_set_target(canvas: Tvg_Canvas; buffer: PCardinal; stride, w, h: Cardinal; cs: Integer): Integer; cdecl; external ThorVGDll delayed;
-/// <summary>캔버스를 파괴하고 캔버스가 보유한 페인트 참조를 해제한다.</summary>
+/// <summary>Destroys the canvas and releases the paint references the canvas holds.</summary>
 function tvg_canvas_destroy(canvas: Tvg_Canvas): Integer; cdecl; external ThorVGDll delayed;
-/// <summary>캔버스에 있는 at 페인트 바로 앞에 target 을 삽입한다. at 이 nil 이면 오류를 반환한다.</summary>
+/// <summary>Inserts target just before the at paint in the canvas. Returns an error if at is nil.</summary>
 function tvg_canvas_insert(canvas: Tvg_Canvas; target: Tvg_Paint; at: Tvg_Paint): Integer; cdecl; external ThorVGDll delayed;
-/// <summary>캔버스에서 지정한 페인트를 제거하고 그 참조를 해제한다. paint 가 nil 이면 모두 제거한다.</summary>
+/// <summary>Removes the given paint from the canvas and releases its reference. If paint is nil, removes
+/// all.</summary>
 function tvg_canvas_remove(canvas: Tvg_Canvas; paint: Tvg_Paint): Integer; cdecl; external ThorVGDll delayed;
-/// <summary>캔버스의 페인트 변경 사항을 반영해 그리기에 필요한 데이터를 갱신한다.</summary>
+/// <summary>Applies the paint changes of the canvas and updates the data needed for drawing.</summary>
 function tvg_canvas_update(canvas: Tvg_Canvas): Integer; cdecl; external ThorVGDll delayed;
-/// <summary>캔버스의 페인트를 출력 버퍼에 그린다. clear 가 True 이면 그리기 전에 버퍼를 지운다.</summary>
+/// <summary>Draws the canvas paints into the output buffer. If clear is True, clears the buffer before
+/// drawing.</summary>
 function tvg_canvas_draw(canvas: Tvg_Canvas; clear: Boolean): Integer; cdecl; external ThorVGDll delayed;
-/// <summary>캔버스의 렌더링이 끝날 때까지 기다려 출력 버퍼를 읽을 수 있게 한다.</summary>
+/// <summary>Waits until the canvas rendering finishes so that the output buffer can be read.</summary>
 function tvg_canvas_sync(canvas: Tvg_Canvas): Integer; cdecl; external ThorVGDll delayed;
-// 캔버스에 페인트 추가 (tvg_canvas_insert(at=nil) 버그 우회용 append 전용)
-/// <summary>캔버스의 그리기 순서 맨 뒤에 페인트를 추가하고 그 참조를 보유한다.</summary>
+// Adds a paint to the canvas (append only, to work around the tvg_canvas_insert(at=nil) bug)
+/// <summary>Adds a paint at the end of the canvas drawing order and holds a reference to it.</summary>
 function tvg_canvas_add(canvas: Tvg_Canvas; paint: Tvg_Paint): Integer; cdecl; external ThorVGDll delayed;
 
-{ 애니메이션 (Lottie) }
-/// <summary>Lottie 재생을 제어할 애니메이션과 데이터를 로드할 픽처를 함께 생성한다.</summary>
+{ Animation (Lottie) }
+/// <summary>Creates both an animation that controls Lottie playback and a picture to load the data into.</summary>
 function tvg_animation_new: Tvg_Animation; cdecl; external ThorVGDll delayed;
-/// <summary>애니메이션을 삭제하고 애니메이션이 보유한 픽처 참조를 해제한다.</summary>
+/// <summary>Deletes the animation and releases the picture reference the animation holds.</summary>
 function tvg_animation_del(animation: Tvg_Animation): Integer; cdecl; external ThorVGDll delayed;
-/// <summary>Lottie 데이터를 로드하고 캔버스에 그릴 때 사용하는 픽처 핸들을 반환한다.</summary>
+/// <summary>Returns the picture handle used to load Lottie data and draw it on the canvas.</summary>
 function tvg_animation_get_picture(animation: Tvg_Animation): Tvg_Paint; cdecl; external ThorVGDll delayed;
-/// <summary>재생 구간 시작을 0 으로 하여 지정한 프레임으로 픽처를 갱신한다.</summary>
+/// <summary>Updates the picture to the given frame, counting the start of the playback range as 0.</summary>
 function tvg_animation_set_frame(animation: Tvg_Animation; no: Single): Integer; cdecl; external ThorVGDll delayed;
-/// <summary>현재 재생 구간의 프레임 수를 cnt 에 기록한다.</summary>
-/// <remarks>주의: 애니메이션 데이터가 로드되지 않았거나 재생할 수 없는 픽처이면 성공을 반환하면서 cnt 에 0 을 기록한다.</remarks>
+/// <summary>Writes the number of frames of the current playback range into cnt.</summary>
+/// <remarks>Warning: if no animation data is loaded or the picture cannot be played, returns success and writes 0
+///   into cnt.</remarks>
 function tvg_animation_get_total_frame(animation: Tvg_Animation; out cnt: Single): Integer; cdecl; external ThorVGDll delayed;
-/// <summary>현재 재생 구간의 재생 시간(초)을 duration 에 기록한다.</summary>
-/// <remarks>주의: 애니메이션 데이터가 로드되지 않았거나 재생할 수 없는 픽처이면 성공을 반환하면서 duration 에 0 을 기록한다.</remarks>
+/// <summary>Writes the playback time (seconds) of the current playback range into duration.</summary>
+/// <remarks>Warning: if no animation data is loaded or the picture cannot be played, returns success and writes 0
+///   into duration.</remarks>
 function tvg_animation_get_duration(animation: Tvg_Animation; out duration: Single): Integer; cdecl; external ThorVGDll delayed;
 
-{ 픽처 (이미지/벡터) }
-/// <summary>지정한 경로의 이미지 파일을 픽처에 로드한다.</summary>
+{ Picture (image/vector) }
+/// <summary>Loads the image file at the given path into the picture.</summary>
 function tvg_picture_load(picture: Tvg_Paint; const path: PAnsiChar): Integer; cdecl; external ThorVGDll delayed;
-/// <summary>픽처를 렌더링할 너비와 높이를 픽셀 단위로 지정한다.</summary>
+/// <summary>Sets the width and height, in pixels, at which to render the picture.</summary>
 function tvg_picture_set_size(picture: Tvg_Paint; w, h: Single): Integer; cdecl; external ThorVGDll delayed;
-/// <summary>로드한 픽처에 현재 설정된 너비와 높이를 w 와 h 에 기록한다.</summary>
+/// <summary>Writes the width and height currently set on the loaded picture into w and h.</summary>
 function tvg_picture_get_size(picture: Tvg_Paint; out w, h: Single): Integer; cdecl; external ThorVGDll delayed;
-/// <summary>이미지 데이터를 로드할 빈 픽처를 생성한다.</summary>
+/// <summary>Creates an empty picture to load image data into.</summary>
 function tvg_picture_new: Tvg_Paint; cdecl; external ThorVGDll delayed;
-// SVG/Lottie 문자열(메모리) 로드 — mimetype 'svg' 또는 'lottie'
-/// <summary>지정한 바이트 길이와 형식에 따라 메모리의 이미지 데이터를 픽처에 로드한다.</summary>
-/// <remarks>주의: copy 가 False 이면 엔진이 원본 데이터를 참조하므로 픽처를 사용하는 동안 원본 버퍼를 유지한다.</remarks>
+// Loads an SVG/Lottie string (memory) — mimetype 'svg' or 'lottie'
+/// <summary>Loads image data from memory into the picture according to the given byte length and format.</summary>
+/// <remarks>Warning: if copy is False the engine references the original data, so keep the original buffer while
+///   the picture is in use.</remarks>
 function tvg_picture_load_data(picture: Tvg_Paint; const data: PAnsiChar; size: Cardinal; const mimetype: PAnsiChar; const rpath: PAnsiChar; copy: Boolean): Integer; cdecl; external ThorVGDll delayed;
 
-{ 페인트 — capi 에 tvg_paint_del 이 없어 tvg_paint_unref(paint, True) 래퍼로 구현. }
-/// <summary>페인트 참조를 해제하고 남은 참조가 없으면 페인트를 삭제한다.</summary>
-/// <returns>참조 해제 결과와 관계없이 TVG_RESULT_SUCCESS.</returns>
+{ Paint — the capi has no tvg_paint_del, so it is implemented as a wrapper of tvg_paint_unref(paint, True). }
+/// <summary>Releases a paint reference and deletes the paint if no references remain.</summary>
+/// <returns>TVG_RESULT_SUCCESS regardless of the result of releasing the reference.</returns>
 function tvg_paint_del(paint: Tvg_Paint): Integer;
 {$ENDREGION}
 
-/// <summary>lumithorvg.dll 로드 가능 여부를 반환한다. 최초 호출 시 LoadLibrary 프로브 후 결과를
-///   캐시한다(성공 시 핸들을 유지해 delay-load 가 동일 모듈을 재사용). DLL 부재 시 delay-load
-///   예외(EExternalException)가 CreateWnd/폼 생성으로 전파되는 것을 막기 위한 사전 가드.</summary>
+/// <summary>Returns whether lumithorvg.dll can be loaded. The first call probes with LoadLibrary and caches the
+///   result (on success the handle is kept so that delay-load reuses the same module). A guard in advance so that a
+///   delay-load exception (EExternalException) does not propagate into CreateWnd/form creation when the DLL is
+///   missing.</summary>
 function ThorVGAvailable: Boolean;
 
-/// <summary>SVG 문자열(UTF-8)을 AWidth×AHeight ARGB8888 버퍼로 렌더한다.</summary>
-/// <returns>성공 시 True. ABuffer 는 호출자 소유(Length = AWidth*AHeight).
-///   lumithorvg.dll 부재 시 tvg_* 호출 없이 False.</returns>
+/// <summary>Renders an SVG string (UTF-8) into an AWidth×AHeight ARGB8888 buffer.</summary>
+/// <returns>True on success. ABuffer is owned by the caller (Length = AWidth*AHeight).
+///   False without calling tvg_* when lumithorvg.dll is missing.</returns>
 function RenderSvgToBuffer(const ASvgUtf8: AnsiString; AWidth, AHeight: Integer; var ABuffer: TArray<Cardinal>): Boolean;
 
-/// <summary>ThorVG 엔진 참조를 획득한다(참조 카운트, 스레드 안전). 렌더 전에 호출하고
-///   사용 후 ThorVGEngineRelease 로 짝을 맞춘다. SVG/Lottie 소비자가 엔진 lifecycle 을 공유한다.</summary>
+/// <summary>Acquires a ThorVG engine reference (reference counted, thread safe). Call before rendering and pair it
+///   with ThorVGEngineRelease after use. SVG/Lottie consumers share the engine lifecycle.</summary>
 procedure ThorVGEngineAcquire;
-/// <summary>ThorVG 엔진 참조를 해제한다. 마지막 참조 해제 시 엔진을 종료한다.</summary>
+/// <summary>Releases a ThorVG engine reference. Releasing the last one shuts the engine down.</summary>
 procedure ThorVGEngineRelease;
 
 implementation

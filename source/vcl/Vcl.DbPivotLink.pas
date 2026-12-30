@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   데이터셋과 피벗 그리드를 잇는 컴포넌트(<see cref="TDBPivotLink"/>). Vcl.DbBoardCtrls 에서 떼어 왔다 — 피벗
-///   패키지(vclpivot)에 두어, 보드 컨트롤을 쓰는 앱이 피벗을 끌고 가지 않게.
+///   Component linking a dataset and a pivot grid (<see cref="TDBPivotLink"/>). Split off from Vcl.DbBoardCtrls — it
+///   is in the pivot package (vclpivot) so that apps using board controls do not drag the pivot along.
 /// </summary>
 unit Vcl.DbPivotLink;
 
@@ -17,7 +17,7 @@ uses
 type
   TDBPivotLink = class;
 
-  /// <summary>데이터셋 통지를 <see cref="TDBPivotLink"/> 로 넘기는 링크.</summary>
+  /// <summary>Link that forwards dataset notifications to <see cref="TDBPivotLink"/>.</summary>
   TDBPivotDataLink = class(TDataLink)
   strict private
     FOwner: TDBPivotLink;
@@ -28,18 +28,18 @@ type
     procedure LayoutChanged; override;
     procedure RecordChanged(AField: TField); override;
   public
-    /// <summary>링크를 만든다.</summary>
-    /// <param name="AOwner">통지를 받을 컴포넌트. 소유하지 않는다.</param>
+    /// <summary>Creates the link.</summary>
+    /// <param name="AOwner">Component that receives the notifications. Not owned.</param>
     constructor Create(AOwner: TDBPivotLink);
   end;
 
-  /// <summary>데이터셋과 피벗 그리드를 잇는다 — 데이터셋이 열리거나 바뀌면 피벗의 원본을 다시 읽힌다.</summary>
+  /// <summary>Links a dataset and a pivot grid — when the dataset opens or changes, has the pivot reread its source.</summary>
   /// <remarks>
-  ///   읽기는 <c>TPivotDataSetSource</c> 가 한다(레코드를 통째로 복사한 스냅숏). 이 컴포넌트는 그것을 <b>언제</b>
-  ///   다시 만들지만 정한다.
-  ///   <para>주의: 피벗에는 현재 레코드가 없으므로 커서만 움직인 통지에는 다시 읽지 않는다. 다시 읽는 때는
-  ///   열림·닫힘, 필드 구성 변경, 레코드 수 변화, 편집한 레코드의 저장이다. 건수가 같은 재조회(<c>Refresh</c>)는
-  ///   알아챌 수 없으니 <see cref="Reload"/> 를 직접 부른다.</para>
+  ///   <c>TPivotDataSetSource</c> does the reading (a snapshot copying the records whole). This component only decides
+  ///   when to make it again.
+  ///   <para>Warning: a pivot has no current record, so notifications where only the cursor moved do not reread. It
+  ///   rereads on open/close, field configuration change, record count change and saving of an edited record. A
+  ///   requery with the same count (<c>Refresh</c>) cannot be detected, so call <see cref="Reload"/> yourself.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBPivotLink = class(TComponent)
@@ -56,26 +56,26 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컴포넌트를 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the component and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>데이터 연결을 끊고 해제한다.</summary>
+    /// <summary>Cuts the data connection and frees itself.</summary>
     destructor Destroy; override;
 
-    /// <summary>링크가 「내용이 바뀌었다」를 알릴 때 부른다.</summary>
+    /// <summary>Called when the link reports "content changed".</summary>
     procedure LinkDataChanged;
-    /// <summary>링크가 「편집 중인 레코드의 값이 바뀌었다」를 알릴 때 부른다.</summary>
+    /// <summary>Called when the link reports "a value of the record being edited changed".</summary>
     procedure LinkRecordChanged;
-    /// <summary>데이터셋을 다시 읽어 피벗에 물리고 큐브를 다시 계산한다. 닫혀 있으면 피벗을 비운다.</summary>
-    /// <remarks>편집·삽입 중에는 읽지 않고, 저장되면 읽는다.</remarks>
+    /// <summary>Rereads the dataset, attaches it to the pivot and recomputes the cube. If closed, the pivot is emptied.</summary>
+    /// <remarks>Does not read during edit or insert; reads when saved.</remarks>
     procedure Reload;
 
-    /// <summary>피벗에 원본을 물린 횟수.</summary>
+    /// <summary>Number of times a source was attached to the pivot.</summary>
     property LoadCount: Integer read FLoadCount;
   published
-    /// <summary>레코드를 읽어 올 데이터 소스.</summary>
+    /// <summary>Data source to read records from.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>원본을 물릴 피벗 그리드.</summary>
+    /// <summary>Pivot grid to attach the source to.</summary>
     property PivotGrid: TPivotGrid read FPivotGrid write SetPivotGrid;
   end;
 

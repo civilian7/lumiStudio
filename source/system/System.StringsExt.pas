@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   문자열 알고리즘(순수 Delphi).
-///     편집거리(Levenshtein/Damerau/Hamming)·유사도(Jaro-Winkler/비율)·자연정렬·
-///     고속 분할/토큰화·공통 접두/접미·최장공통부분수열. RTL 에 없는 텍스트 처리 보강.
+///   String algorithms (pure Delphi).
+///     Edit distance (Levenshtein/Damerau/Hamming), similarity (Jaro-Winkler/ratio), natural sort,
+///     fast split/tokenize, common prefix/suffix, longest common subsequence. Adds text processing the RTL lacks.
 /// </summary>
 unit System.StringsExt;
 
@@ -17,69 +17,70 @@ resourcestring
 
 type
   /// <summary>
-  ///   문자열 알고리즘(클래스 메서드 전용).
+  ///   String algorithms (class methods only).
   /// </summary>
   /// <remarks>
-  ///   주의: 길이·거리·위치는 UTF-16 코드 단위로 센다. 서러게이트 쌍(이모지 등)은 두 글자로 세고, 공통 접두·접미
-  ///   길이가 쌍의 가운데에서 끝날 수 있다. 결합 문자도 정규화하지 않는다.
+  ///   Warning: lengths, distances and positions are counted in UTF-16 code units. A surrogate pair (emoji and so
+  ///   on) counts as two characters, and a common prefix or suffix length may end in the middle of a pair. Combining
+  ///   characters are not normalized either.
   /// </remarks>
   TStringsExt = class
   private
     class function Norm(const S: string; AIgnoreCase: Boolean): string; static;
   public
-    // ===== 편집거리 =====
+    // ===== Edit distance =====
     /// <summary>
-    ///   Levenshtein 편집거리(삽입/삭제/치환).
+    ///   Levenshtein edit distance (insert/delete/replace).
     /// </summary>
     class function Levenshtein(const A, B: string; AIgnoreCase: Boolean = False): Integer; static;
     /// <summary>
-    ///   Damerau-Levenshtein(인접 전치 추가).
+    ///   Damerau-Levenshtein (adds adjacent transposition).
     /// </summary>
     class function DamerauLevenshtein(const A, B: string; AIgnoreCase: Boolean = False): Integer; static;
     /// <summary>
-    ///   해밍거리(같은 길이 필수, 다른 위치 수).
+    ///   Hamming distance (same length required; number of differing positions).
     /// </summary>
     class function Hamming(const A, B: string): Integer; static;
 
-    // ===== 유사도 (0..1) =====
+    // ===== Similarity (0..1) =====
     /// <summary>
-    ///   Levenshtein 기반 유사도 = 1 - dist/maxlen.
+    ///   Levenshtein-based similarity = 1 - dist/maxlen.
     /// </summary>
     class function Similarity(const A, B: string; AIgnoreCase: Boolean = False): Double; static;
     /// <summary>
-    ///   Jaro 유사도.
+    ///   Jaro similarity.
     /// </summary>
     class function Jaro(const A, B: string; AIgnoreCase: Boolean = False): Double; static;
     /// <summary>
-    ///   Jaro-Winkler 유사도(공통 접두 가중).
+    ///   Jaro-Winkler similarity (weights the common prefix).
     /// </summary>
     class function JaroWinkler(const A, B: string; AIgnoreCase: Boolean = False): Double; static;
 
-    // ===== 정렬 / 분할 =====
+    // ===== Sorting / splitting =====
     /// <summary>
-    ///   자연정렬 비교('a2' &lt; 'a10'). 숫자 구간을 수치로 비교. -1/0/1.
+    ///   Natural sort comparison ('a2' &lt; 'a10'). Digit runs are compared as numbers. -1/0/1.
     /// </summary>
     class function NaturalCompare(const A, B: string; AIgnoreCase: Boolean = False): Integer; static;
     /// <summary>
-    ///   고속 단일문자 구분 분할(빈 토큰 유지).
+    ///   Fast split on a single delimiter character (empty tokens kept).
     /// </summary>
     class function Split(const S: string; ADelim: Char): TArray<string>; static;
     /// <summary>
-    ///   문자 집합 구분 토큰화(연속 구분자 병합, 빈 토큰 제거).
+    ///   Tokenizes on a set of delimiter characters (consecutive delimiters merged, empty tokens removed).
     /// </summary>
     class function Tokenize(const S: string; const ADelims: TSysCharSet): TArray<string>; static;
 
-    // ===== 공통 =====
+    // ===== Common =====
     /// <summary>
-    ///   공통 접두 길이.
+    ///   Common prefix length.
     /// </summary>
     class function CommonPrefixLen(const A, B: string): Integer; static;
     /// <summary>
-    ///   공통 접미 길이.
+    ///   Common suffix length.
     /// </summary>
     class function CommonSuffixLen(const A, B: string): Integer; static;
     /// <summary>
-    ///   최장공통부분수열(LCS) 길이.
+    ///   Longest common subsequence (LCS) length.
     /// </summary>
     class function LcsLength(const A, B: string): Integer; static;
   end;

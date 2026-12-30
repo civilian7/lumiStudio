@@ -1,9 +1,10 @@
-﻿// 가상 키보드 컴포넌트 (SC 인프라 이식본)
-// OS IME에 의존하지 않고 System.Hangul 의 두벌식 조합 오토마타로 한글을 직접 조합한다.
-// 렌더링은 D2D(TD2DCanvas), 색은 테마 토큰, 모달 호스트는 TFramelessForm 을 사용한다.
-// 키보드는 유닛 그리드 키 테이블(TVKeyDef)로 정의하고, 렌더러가 컨트롤 크기/DPI 에서
-// 키 유닛 픽셀을 산출해 device px 로 변환한다(이미지 리소스 불필요, 스케일 가능).
-// 레이아웃(klCompact/kl87), 버튼 스타일(TKeyStyle), 실제식 각인(한글 듀얼), 외국향 옵션 지원.
+﻿// Virtual keyboard component (ported from the SC infrastructure)
+// Composes Korean itself with the two-set composition automaton of System.Hangul, without relying on the OS IME.
+// Rendering is D2D (TD2DCanvas), colors are theme tokens, the modal host is TFramelessForm.
+// The keyboard is defined as a unit grid key table (TVKeyDef), and the renderer derives the key unit pixels from
+// the control size/DPI and converts to device px (no image resources needed, scalable).
+// Supports layouts (klCompact/kl87), button styles (TKeyStyle), realistic legends (Korean dual) and options for
+// foreign markets.
 unit Vcl.Touch.Keyboard;
 
 interface
@@ -26,19 +27,19 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>가상 키보드의 입력 언어.</summary>
+  /// <summary>Input language of the virtual keyboard.</summary>
   TKeyboardLanguage = (
     klEnglish,
     klKorean
   );
 
   /// <summary>
-  ///   키보드 레이아웃(키 배열). klCompact=컴팩트, kl87=ANSI TKL 87키,
-  ///   klNumpad=숫자패드 전용(POS·키오스크의 금액 입력 등).
+  ///   Keyboard layout (key arrangement). klCompact=compact, kl87=ANSI TKL 87 keys,
+  ///   klNumpad=number pad only (amount entry on POS and kiosks and so on).
   /// </summary>
   /// <remarks>
-  ///   주의: <c>klNumpad</c> 는 문자키가 없으므로 한/영·Shift 각인 옵션이 의미를 갖지 않습니다.
-  ///   <c>Language</c> 를 바꿔도 표시가 달라지지 않습니다.
+  ///   Warning: <c>klNumpad</c> has no character keys, so the Korean/English and Shift legend options mean nothing.
+  ///   Changing <c>Language</c> does not change what is shown.
   /// </remarks>
   TKeyboardLayout = (
     klCompact,
@@ -46,7 +47,7 @@ type
     klNumpad
   );
 
-  /// <summary>키캡(버튼) 렌더 스타일. 기본 ksRealforce(리얼포스풍 투톤 무광).</summary>
+  /// <summary>Keycap (button) rendering style. Default ksRealforce (Realforce-like two-tone matte).</summary>
   TKeyStyle = (
     ksFlat,
     ksSoft,
@@ -55,24 +56,24 @@ type
     ksMinimal
   );
 
-  /// <summary>키캡 아래 LED 글로우(발광) 효과. RGB 키보드풍 시각 효과이며 하드웨어와 무관합니다.
-  /// leReactive 는 클릭한 키가 밝아졌다 서서히 꺼지고, leStatic 은 상시 은은한 백라이트,
-  /// leRainbow 는 키 위치에 따라 무지개색이 흐르는 앰비언트 애니메이션입니다.</summary>
+  /// <summary>LED glow effect under the keycaps. A visual effect in the style of an RGB keyboard, unrelated to
+  /// hardware. With leReactive the clicked key lights up and slowly fades, leStatic is a constant soft backlight,
+  /// and leRainbow is an ambient animation with rainbow colors flowing by key position.</summary>
   TKeyLedEffect = (
-    leNone,      // 끔(기본)
-    leReactive,  // 클릭한 키가 켜졌다 서서히 fade out
-    leStatic,    // 상시 은은한 백라이트
-    leRainbow    // 키 위치별 무지개 + 앰비언트 애니메이션
+    leNone,      // Off (default)
+    leReactive,  // The clicked key lights up and slowly fades out
+    leStatic,    // Constant soft backlight
+    leRainbow    // Rainbow by key position + ambient animation
   );
 
-  /// <summary><c>Execute</c> 가 키보드 창을 띄우는 자리.</summary>
+  /// <summary>Where <c>Execute</c> shows the keyboard window.</summary>
   TKeyboardPosition = (
-    kpScreenCenter,    // 화면 가운데(기본)
-    kpMainFormCenter,  // 메인 폼 가운데(메인 폼이 없으면 화면 가운데)
-    kpCustom           // WindowLeft·WindowTop 의 화면 좌표
+    kpScreenCenter,    // Screen center (default)
+    kpMainFormCenter,  // Center of the main form (screen center if there is no main form)
+    kpCustom           // Screen coordinates of WindowLeft and WindowTop
   );
 
-  /// <summary>키의 종류(입력·동작·표시 분기용).</summary>
+  /// <summary>Key kind (for branching input, action and display).</summary>
   TVKeyKind = (
     vkkChar,
     vkkEsc,
@@ -103,7 +104,7 @@ type
     vkkHanEng
   );
 
-  /// <summary>키의 논리 그룹(옵션 필터링용).</summary>
+  /// <summary>Logical group of a key (for option filtering).</summary>
   TVKeyGroup = (
     kgAlpha,
     kgFunction,
@@ -114,32 +115,34 @@ type
     kgModifier
   );
 
-  /// <summary>유닛 그리드 키 정의. X/W 는 1u(키 피치) 단위, Row 는 논리 행(0=function/최상단).
-  /// 렌더러가 컨트롤 크기/DPI 에서 키 유닛 픽셀을 산출해 device px 로 변환합니다.</summary>
+  /// <summary>Unit grid key definition. X/W are in units of 1u (key pitch), Row is the logical row
+  /// (0=function/top). The renderer derives the key unit pixels from the control size/DPI and converts to device
+  /// px.</summary>
   TVKeyDef = record
-    Row: Integer;        // 논리 행(0 = 최상단)
-    X: Single;           // 유닛 좌표(u)
-    W: Single;           // 유닛 폭(u)
+    Row: Integer;        // Logical row (0 = top)
+    X: Single;           // Unit coordinate (u)
+    W: Single;           // Unit width (u)
     Kind: TVKeyKind;
     Group: TVKeyGroup;
-    Cap: string;         // 주 각인(비Shift 라벨)
-    ShiftCap: string;    // 부 각인(Shift 라벨) — 없으면 ''
-    Kor: string;         // 한글 자모(비Shift) — 알파키만
-    KorShift: string;    // 한글 자모(Shift)
-    Code: Word;          // 참고용 코드(각인 첫 글자)
+    Cap: string;         // Main legend (label without Shift)
+    ShiftCap: string;    // Secondary legend (Shift label) — '' if none
+    Kor: string;         // Korean jamo (without Shift) — alphabet keys only
+    KorShift: string;    // Korean jamo (Shift)
+    Code: Word;          // Reference code (first character of the legend)
   end;
 
-  /// <summary>확정 문자 1개가 입력될 때 발생하는 이벤트.</summary>
-  /// <param name="ASender">이벤트를 발생시킨 키보드 컨트롤.</param>
-  /// <param name="AChar">확정 입력된 문자 1개.</param>
+  /// <summary>Event raised when one committed character is entered.</summary>
+  /// <param name="ASender">Keyboard control that raised the event.</param>
+  /// <param name="AChar">The one character committed.</param>
   TKeyboardKeyEvent = procedure(ASender: TObject; AChar: Char) of object;
 
-  // 전방 선언 — 아래 그룹 서브객체가 소유 컨트롤을 역참조한다.
+  // Forward declaration — the group sub-objects below refer back to the owning control.
   TVirtualKeyboard = class;
 
-  /// <summary>가상 키보드의 색상 프로퍼티를 Object Inspector 에서 그룹핑하는 서브객체.
-  /// 자체 상태를 보관하지 않고 소유 키보드의 색 필드/세터로 위임하므로, 무효화·재도색 로직이
-  /// 기존 세터에 그대로 보존됩니다. 모든 색은 clNone 이면 해당 테마 토큰을 따릅니다.</summary>
+  /// <summary>Sub-object that groups the color properties of the virtual keyboard in the Object Inspector.
+  /// It keeps no state of its own and delegates to the color fields/setters of the owning keyboard, so the
+  /// invalidation and repaint logic stays in the existing setters. Any color that is clNone follows the
+  /// corresponding theme token.</summary>
   TVKColors = class(TProperty)
   private
     FKb: TVirtualKeyboard;
@@ -164,35 +167,38 @@ type
     procedure SetSubTextColor(const AValue: TColor);
     procedure SetToggledColor(const AValue: TColor);
   public
-    /// <summary>소유 키보드를 받아 생성합니다. 색 위임 대상이 됩니다.</summary>
-    /// <param name="AKb">이 서브객체를 소유한 가상 키보드 컨트롤.</param>
+    /// <summary>Created with the owning keyboard, the target of color delegation.</summary>
+    /// <param name="AKb">Virtual keyboard control that owns this sub-object.</param>
     constructor Create(AKb: TVirtualKeyboard); reintroduce;
   published
-    /// <summary>키보드 배경 색상. clNone 이면 테마('panel.bg')를 따릅니다.</summary>
+    /// <summary>Keyboard background color. With clNone it follows the theme ('panel.bg').</summary>
     property BackgroundColor: TColor read GetBackgroundColor write SetBackgroundColor default clNone;
-    /// <summary>키 테두리 색상. clNone 이면 테마('border')를 따릅니다.</summary>
+    /// <summary>Key border color. With clNone it follows the theme ('border').</summary>
     property BorderColor: TColor read GetBorderColor write SetBorderColor default clNone;
-    /// <summary>마우스 오버 상태의 키 면 색상. clNone 이면 테마('button.hover')를 따릅니다.</summary>
+    /// <summary>Key face color when the mouse is over it. With clNone it follows the theme
+/// ('button.hover').</summary>
     property HotColor: TColor read GetHotColor write SetHotColor default clNone;
-    /// <summary>일반(문자) 키 면 색상. clNone 이면 테마('button.bg')를 따릅니다.</summary>
+    /// <summary>Face color of ordinary (character) keys. With clNone it follows the theme ('button.bg').</summary>
     property KeyColor: TColor read GetKeyColor write SetKeyColor default clNone;
-    /// <summary>키 글자 색상. clNone 이면 테마('text')를 따릅니다.</summary>
+    /// <summary>Key text color. With clNone it follows the theme ('text').</summary>
     property KeyTextColor: TColor read GetKeyTextColor write SetKeyTextColor default clNone;
-    /// <summary>LED 글로우 색상(leReactive/leStatic 에 사용). clNone 이면 테마('accent')를 따릅니다.</summary>
+    /// <summary>LED glow color (used by leReactive/leStatic). With clNone it follows the theme ('accent').</summary>
     property LedColor: TColor read GetLedColor write SetLedColor default clNone;
-    /// <summary>눌린 키 면 색상. clNone 이면 테마('button.pressed')를 따릅니다.</summary>
+    /// <summary>Face color of a pressed key. With clNone it follows the theme ('button.pressed').</summary>
     property PressedColor: TColor read GetPressedColor write SetPressedColor default clNone;
-    /// <summary>특수 키(ESC/Enter/Shift 등) 면 색상. clNone 이면 테마('bg.tertiary')를 따릅니다.</summary>
+    /// <summary>Face color of special keys (ESC/Enter/Shift and so on). With clNone it follows the theme
+/// ('bg.tertiary').</summary>
     property SpecialKeyColor: TColor read GetSpecialKeyColor write SetSpecialKeyColor default clNone;
-    /// <summary>Shift 보조 글자 색상. clNone 이면 테마('text.secondary')를 따릅니다.</summary>
+    /// <summary>Color of the Shift secondary legend. With clNone it follows the theme ('text.secondary').</summary>
     property SubTextColor: TColor read GetSubTextColor write SetSubTextColor default clNone;
-    /// <summary>토글 활성(Shift/Caps/한영 켜짐) 키 면 색상. clNone 이면 테마('accent')를 따릅니다.</summary>
+    /// <summary>Key face color when a toggle is active (Shift/Caps/Korean-English on). With clNone it follows the theme
+/// ('accent').</summary>
     property ToggledColor: TColor read GetToggledColor write SetToggledColor default clNone;
   end;
 
-  /// <summary>가상 키보드의 표시(가시성) 프로퍼티를 Object Inspector 에서 그룹핑하는 서브객체.
-  /// 자체 상태를 보관하지 않고 소유 키보드의 표시 필드/세터로 위임하므로, 레이아웃 재구성 로직이
-  /// 기존 세터에 그대로 보존됩니다.</summary>
+  /// <summary>Sub-object that groups the display (visibility) properties of the virtual keyboard in the Object
+  /// Inspector. It keeps no state of its own and delegates to the display fields/setters of the owning keyboard, so
+  /// the layout rebuild logic stays in the existing setters.</summary>
   TVKVisibility = class(TProperty)
   private
     FKb: TVirtualKeyboard;
@@ -209,30 +215,35 @@ type
     procedure SetShowKoreanLegend(const AValue: Boolean);
     procedure SetShowNavCluster(const AValue: Boolean);
   public
-    /// <summary>소유 키보드를 받아 생성합니다. 표시 위임 대상이 됩니다.</summary>
-    /// <param name="AKb">이 서브객체를 소유한 가상 키보드 컨트롤.</param>
+    /// <summary>Created with the owning keyboard, the target of display delegation.</summary>
+    /// <param name="AKb">Virtual keyboard control that owns this sub-object.</param>
     constructor Create(AKb: TVirtualKeyboard); reintroduce;
   published
-    /// <summary>방향키(↑↓←→)를 표시할지 여부(기본 True).</summary>
+    /// <summary>Whether to show the arrow keys (↑↓←→) (default True).</summary>
     property ShowArrows: Boolean read GetShowArrows write SetShowArrows default True;
-    /// <summary>함수행(Esc/F1~F12)을 표시할지 여부(기본 True, kl87 전용). False 면 함수행 제거 + 높이 축소.</summary>
+    /// <summary>Whether to show the function row (Esc/F1~F12) (default True, kl87 only). If False, the function row is
+/// removed and the height shrinks.</summary>
     property ShowFunctionKeys: Boolean read GetShowFunctionKeys write SetShowFunctionKeys default True;
-    /// <summary>한/영 전환키 표시 여부(기본 True). False 면 해당 슬롯이 일반 Alt 키가 됩니다(외국향).</summary>
+    /// <summary>Whether to show the Korean/English toggle key (default True). If False, that slot becomes an ordinary
+/// Alt key (for foreign markets).</summary>
     property ShowHangulKey: Boolean read GetShowHangulKey write SetShowHangulKey default True;
-    /// <summary>내부 입력 표시 상자를 그릴지 여부(기본 False). 임베드는 보통 False, 모달은 True 입니다.</summary>
+    /// <summary>Whether to draw the internal input display box (default False). Usually False when embedded, True when
+/// modal.</summary>
     property ShowInputBox: Boolean read GetShowInputBox write SetShowInputBox default False;
-    /// <summary>알파키에 한글 자모를 병기(듀얼 각인)할지 여부(기본 True).</summary>
+    /// <summary>Whether to print Korean jamo together on the alphabet keys (dual legend) (default True).</summary>
     property ShowKoreanLegend: Boolean read GetShowKoreanLegend write SetShowKoreanLegend default True;
-    /// <summary>내비 클러스터(Ins/Del/Home/End/PgUp/PgDn/PrtSc열)를 표시할지 여부(기본 True).</summary>
+    /// <summary>Whether to show the navigation cluster (Ins/Del/Home/End/PgUp/PgDn/PrtSc column) (default
+/// True).</summary>
     property ShowNavCluster: Boolean read GetShowNavCluster write SetShowNavCluster default True;
   end;
 
-  /// <summary>화면 가상 키보드 컨트롤.
-  /// 폼/패널에 얹어 인라인 키보드를 표시하며, 마우스 클릭만으로 한글(두벌식)·영문을 입력받습니다.
-  /// 한글은 내부 두벌식 조합 오토마타(System.Hangul)로 직접 조합하므로 시스템 IME 상태(한/영 모드)와
-  /// 무관하게 항상 올바르게 조합됩니다. 레이아웃(klCompact/kl87), 버튼 스타일(KeyStyle),
-  /// 실제식 각인(한글 듀얼)과 외국향 옵션을 지원합니다. 렌더링은 D2D, 색은 테마 토큰(오버라이드
-  /// 가능)을 사용합니다. 모달 입력이 필요하면 <c>Execute</c> 클래스 함수를 사용하세요.</summary>
+  /// <summary>On-screen virtual keyboard control.
+  /// Put it on a form or panel to show an inline keyboard, and enter Korean (two-set) and English with mouse clicks
+  /// alone. Korean is composed directly by the internal two-set composition automaton (System.Hangul), so it always
+  /// composes correctly regardless of the system IME state (Korean/English mode). Supports layouts
+  /// (klCompact/kl87), button styles (KeyStyle), realistic legends (Korean dual) and options for foreign markets.
+  /// Rendering is D2D and colors are theme tokens (can be overridden). If you need modal input, use the
+  /// <c>Execute</c> class function.</summary>
   [ComponentPlatforms(pfidWindows)]
   TVirtualKeyboard = class(TCustomControl, IAccessibleControl)
   private
@@ -280,10 +291,10 @@ type
     FUnitPx: Single;
     FVisibility: TVKVisibility;
 
-    // 현재 옵션/레이아웃으로 필터링한 가시 키 목록(EnsureLayout 에서 재구성)
+    // List of visible keys filtered by the current options/layout (rebuilt in EnsureLayout)
     FVisible: TArray<TVKeyDef>;
 
-    // 매 페인트마다 테마 토큰으로 해석한 실제 색(성능·중복 방지용 캐시)
+    // Actual colors resolved from theme tokens on every paint (cache for performance and to avoid duplication)
     FrBg: TColor;
     FrBorder: TColor;
     FrHot: TColor;
@@ -374,7 +385,7 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     function  WantKeyDlgCode: Word; override;
 
-    // IAccessibleControl — 온스크린 키보드 접근성(루트=urGroup, 각 키=urButton)
+    // IAccessibleControl — on-screen keyboard accessibility (root=urGroup, each key=urButton)
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -404,76 +415,82 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>가상 키보드를 모달 창(TFramelessForm 호스트)으로 띄워 입력을 받습니다.
-    /// 라운드코너·테마·DPI 는 TFramelessForm 이 자동 처리합니다.</summary>
-    /// <param name="AText">초기 표시 텍스트. Enter 로 확정하면 입력 결과로 갱신됩니다.</param>
-    /// <param name="AWidth">키보드 폭(논리값). 0 이하면 기본값 800 을 사용합니다.</param>
-    /// <param name="AHeight">키보드 높이(논리값). 0 이하면 기본값 376 을 사용합니다.</param>
-    /// <returns>Enter 로 확정하면 True, ESC 로 취소하면 False (AText 는 변경되지 않음).</returns>
+    /// <summary>Shows the virtual keyboard in a modal window (TFramelessForm host) and takes input.
+    /// Rounded corners, theme and DPI are handled automatically by TFramelessForm.</summary>
+    /// <param name="AText">Text shown at first. Updated with the input when committed with Enter.</param>
+    /// <param name="AWidth">Keyboard width (logical value). 0 or less uses the default 800.</param>
+    /// <param name="AHeight">Keyboard height (logical value). 0 or less uses the default 376.</param>
+    /// <returns>True if committed with Enter, False if canceled with ESC (AText is not changed).</returns>
     class function Execute(var AText: string; AWidth: Integer = 0; AHeight: Integer = 0): Boolean; overload;
 
-    /// <summary><c>Execute</c> 의 창을 화면 좌표(px)에 띄우게 합니다(<c>WindowPosition := kpCustom</c>).
-    /// 창이 그 모니터의 작업 영역을 벗어나면 안으로 당겨집니다.</summary>
+    /// <summary>Makes the <c>Execute</c> window appear at screen coordinates (px)
+    /// (<c>WindowPosition := kpCustom</c>). If the window leaves the work area of that monitor, it is pulled
+    /// inside.</summary>
     procedure SetWindowPosition(ALeft, ATop: Integer);
-    /// <summary><c>Execute</c> 가 창을 띄우는 자리. <c>AConfig</c> 콜백에서 정합니다. 폼에 올린 키보드에는 뜻이 없습니다.</summary>
+    /// <summary>Where <c>Execute</c> shows the window. Set it in the <c>AConfig</c> callback. It means nothing for a
+/// keyboard placed on a form.</summary>
     property WindowPosition: TKeyboardPosition read FWindowPosition write FWindowPosition;
-    /// <summary><c>kpCustom</c> 일 때 창의 왼쪽(화면 px).</summary>
+    /// <summary>Left of the window (screen px) when <c>kpCustom</c>.</summary>
     property WindowLeft: Integer read FWindowLeft write FWindowLeft;
-    /// <summary><c>kpCustom</c> 일 때 창의 위쪽(화면 px).</summary>
+    /// <summary>Top of the window (screen px) when <c>kpCustom</c>.</summary>
     property WindowTop: Integer read FWindowTop write FWindowTop;
 
-    /// <summary>가상 키보드를 모달로 띄우되, 띄우기 직전에 키보드를 설정할 기회를 줍니다.</summary>
-    /// <param name="AText">초기 표시 텍스트. Enter 로 확정하면 입력 결과로 갱신됩니다.</param>
-    /// <param name="AConfig">생성된 키보드를 받아 설정하는 콜백(레이아웃·언어·MaxLength 등).
-    /// <c>Text</c> 는 이 호출 뒤에 대입되므로 여기서 건드려도 덮어써집니다.</param>
-    /// <param name="AWidth">키보드 폭(논리값). 0 이하면 기본값을 사용합니다.</param>
-    /// <param name="AHeight">키보드 높이(논리값). 0 이하면 기본값을 사용합니다.</param>
-    /// <returns>Enter 로 확정하면 True, ESC 로 취소하면 False (AText 는 변경되지 않음).</returns>
+    /// <summary>Shows the virtual keyboard modally, giving a chance to configure the keyboard just before showing
+/// it.</summary>
+    /// <param name="AText">Text shown at first. Updated with the input when committed with Enter.</param>
+    /// <param name="AConfig">Callback that receives the created keyboard and configures it (layout, language,
+    ///   MaxLength and so on).
+    /// <c>Text</c> is assigned after this call, so anything done to it here is overwritten.</param>
+    /// <param name="AWidth">Keyboard width (logical value). 0 or less uses the default.</param>
+    /// <param name="AHeight">Keyboard height (logical value). 0 or less uses the default.</param>
+    /// <returns>True if committed with Enter, False if canceled with ESC (AText is not changed).</returns>
     /// <remarks>
-    ///   호출자가 자기 상태(숫자 전용·최대 길이·암호 문자 등)를 키보드에 그대로 옮길 수 있게
-    ///   하려는 것이다. 프로퍼티마다 인자를 늘리면 호출부가 늘어날 때마다 시그니처가 자란다.
+    ///   This lets the caller carry its own state (digits only, maximum length, password character and so on) over
+    ///   to the keyboard as is. Adding an argument per property would grow the signature with every new call site.
     /// </remarks>
     class function Execute(var AText: string; const AConfig: TProc<TVirtualKeyboard>;
       AWidth: Integer = 0; AHeight: Integer = 0): Boolean; overload;
 
-    /// <summary>현재 입력된 텍스트(조합 중인 글자 포함).</summary>
+    /// <summary>Currently entered text (including the character being composed).</summary>
     property Text: string read GetText write SetText;
   published
-    /// <summary>영문 대소문자 고정(Caps Lock) 상태.</summary>
+    /// <summary>English upper case lock (Caps Lock) state.</summary>
     property Caps: Boolean read FCapsLock write SetCaps default False;
-    /// <summary>키 클릭 시 클릭음을 재생할지 여부. 클릭음은 내부에서 합성한 짧은 사운드입니다.</summary>
+    /// <summary>Whether to play a click sound on key clicks. The click is a short sound synthesized
+/// internally.</summary>
     property ClickSound: Boolean read FClickSound write FClickSound default False;
-    /// <summary>키보드 색상(배경·테두리·키 면·글자 등)을 묶은 그룹 프로퍼티. 각 색은 clNone 이면
-    /// 해당 테마 토큰을 따릅니다.</summary>
+    /// <summary>Group property of the keyboard colors (background, border, key face, text and so on). Any color that is
+    /// clNone follows the corresponding theme token.</summary>
     property Colors: TVKColors read FColors;
-    /// <summary>키캡 아래 LED 글로우 효과(기본 leNone=끄기). leReactive/leStatic 은 LedColor,
-    /// leRainbow 는 키 위치별 HSV 무지개색을 사용합니다.</summary>
+    /// <summary>LED glow effect under the keycaps (default leNone=off). leReactive/leStatic use LedColor,
+    /// leRainbow uses HSV rainbow colors by key position.</summary>
     property KeyLedEffect: TKeyLedEffect read FKeyLedEffect write SetKeyLedEffect default leNone;
-    /// <summary>키캡(버튼) 렌더 스타일. 기본 ksRealforce.</summary>
+    /// <summary>Keycap (button) rendering style. Default ksRealforce.</summary>
     property KeyStyle: TKeyStyle read FKeyStyle write SetKeyStyle default ksRealforce;
-    /// <summary>키보드가 처음 열릴 때의 입력 언어(기본 klKorean).</summary>
+    /// <summary>Input language when the keyboard is first opened (default klKorean).</summary>
     property Language: TKeyboardLanguage read GetLanguage write SetLanguage default klKorean;
-    /// <summary>키 배열 레이아웃(기본 kl87=ANSI TKL 87키).</summary>
+    /// <summary>Key arrangement layout (default kl87=ANSI TKL 87 keys).</summary>
     property Layout: TKeyboardLayout read FLayout write SetLayout default kl87;
-    /// <summary>leReactive 글로우가 클릭 후 완전히 꺼지기까지의 시간(밀리초, 기본 350).</summary>
+    /// <summary>Time for the leReactive glow to go out completely after a click (milliseconds, default 350).</summary>
     property LedFadeMs: Integer read FLedFadeMs write FLedFadeMs default 350;
-    /// <summary>입력 가능한 최대 문자 수(조합 중인 글자 포함). 0 이면 무제한(기본).</summary>
+    /// <summary>Maximum number of characters that can be entered (including the one being composed). 0 means unlimited
+/// (default).</summary>
     property MaxLength: Integer read FMaxLength write FMaxLength default 0;
-    /// <summary>입력 표시의 암호 문자. #0 이면 일반 표시.</summary>
+    /// <summary>Password character of the input display. #0 means normal display.</summary>
     property PasswordChar: Char read FPasswordChar write FPasswordChar default #0;
-    /// <summary>키/영역의 표시 여부(방향키·함수행·한영키·입력상자·한글각인·내비 클러스터)를 묶은
-    /// 그룹 프로퍼티.</summary>
+    /// <summary>Group property of whether keys/areas are shown (arrow keys, function row, Korean/English key, input
+    /// box, Korean legends, navigation cluster).</summary>
     property Visibility: TVKVisibility read FVisibility;
 
-    /// <summary>ESC 로 입력을 취소할 때 발생합니다.</summary>
+    /// <summary>Occurs when input is canceled with ESC.</summary>
     property OnCancel: TNotifyEvent read FOnCancel write FOnCancel;
-    /// <summary>Enter 로 입력을 확정할 때 발생합니다.</summary>
+    /// <summary>Occurs when input is committed with Enter.</summary>
     property OnEnter: TNotifyEvent read FOnEnter write FOnEnter;
-    /// <summary>확정 문자 1개가 입력될 때 발생합니다.</summary>
+    /// <summary>Occurs when one committed character is entered.</summary>
     property OnKey: TKeyboardKeyEvent read FOnKey write FOnKey;
-    /// <summary>한/영 키로 입력 언어가 바뀔 때 발생합니다.</summary>
+    /// <summary>Occurs when the input language changes with the Korean/English key.</summary>
     property OnLanguageChange: TNotifyEvent read FOnLanguageChange write FOnLanguageChange;
-    /// <summary>내부 텍스트가 바뀔 때 발생합니다.</summary>
+    /// <summary>Occurs when the internal text changes.</summary>
     property OnTextChange: TNotifyEvent read FOnTextChange write FOnTextChange;
   end;
 

@@ -1,5 +1,6 @@
 ﻿/// <summary>
-///   숫자 필드에 묶은 숫자 입력 칸 <see cref="TDBNumberEdit"/> 와, 숫자 칸을 필드에 잇는 <see cref="TDBNumberLink"/>.
+///   <see cref="TDBNumberEdit"/>, a number input box bound to a numeric field, and <see cref="TDBNumberLink"/>, which
+///   links a number box to a field.
 /// </summary>
 unit Vcl.DbNumberEdit;
 
@@ -19,12 +20,12 @@ uses
 
 type
   /// <summary>
-  ///   숫자 입력 칸 하나를 필드에 잇는다: 값을 옮기고, 필드의 타입에서 칸의 규칙을 정한다.
+  ///   Links one number input box to a field: moves values and derives the box's rules from the field type.
   /// </summary>
   /// <remarks>
-  ///   <c>TCustomNumberEdit</c> 의 데이터 판이면 어느 것이든 이 객체를 하나 두고 쓴다.
-  ///   <para>값은 필드의 타입 그대로 옮긴다: <c>Largeint</c>·<c>Currency</c>·<c>TBcd</c> 는 <c>Double</c> 을 거치지
-  ///   않는다.</para>
+  ///   Any data version of <c>TCustomNumberEdit</c> keeps one of this object and uses it.
+  ///   <para>Values are moved in the field's type as is: <c>Largeint</c>, <c>Currency</c> and <c>TBcd</c> do not pass
+  ///   through <c>Double</c>.</para>
   /// </remarks>
   TDBNumberLink = class
   private
@@ -45,17 +46,17 @@ type
   public
     constructor Create(AEdit: TCustomNumberEdit);
 
-    /// <summary>필드의 타입에 맞는 종류. 필드가 없으면 정수.</summary>
+    /// <summary>Kind suited to the field type. Integer if there is no field.</summary>
     function  Kind: TNumberKind;
-    /// <summary>필드의 소수 자릿수. 정해져 있지 않으면 -1.</summary>
+    /// <summary>Number of decimal places of the field. -1 if not set.</summary>
     function  Places: Integer;
-    /// <summary>필드의 범위(<c>MinValue</c>, <c>MaxValue</c>). 둘 다 0 이면 범위가 없습니다.</summary>
+    /// <summary>The field's range (<c>MinValue</c>, <c>MaxValue</c>). If both are 0 there is no range.</summary>
     function  Range(out AMin, AMax: TDecimal): Boolean;
 
     procedure Bind(const ABinding: IFieldBinding);
-    /// <summary>사람이 값을 바꾼 뒤 부른다: 데이터셋을 편집 상태로 둔다.</summary>
+    /// <summary>Called after a person changed the value: puts the dataset into edit state.</summary>
     procedure Changed;
-    /// <summary>칸을 떠날 때 부른다: 값을 필드에 쓴다. 필드가 거부하면 예외가 그대로 온다.</summary>
+    /// <summary>Called when leaving the box: writes the value to the field. If the field refuses, the exception comes as is.</summary>
     procedure Commit;
     procedure Notify(AComponent: TComponent; AOperation: TOperation);
 
@@ -66,12 +67,13 @@ type
   end;
 
   /// <summary>
-  ///   숫자 입력 칸을 <c>DataSource</c>/<c>DataField</c> 에 묶은 판. NULL 은 빈 칸입니다.
+  ///   Number input box bound to <c>DataSource</c>/<c>DataField</c>. NULL is an empty box.
   /// </summary>
   /// <remarks>
-  ///   종류, 소수 자릿수, 범위는 필드에서 옵니다: 정수 필드는 정수, <c>TBCDField</c> 와 <c>TCurrencyField</c> 는 통화,
-  ///   <c>TFMTBCDField</c> 는 십진수, 나머지 실수 필드는 실수. <c>NumberKind</c>, <c>DecimalPlaces</c>, <c>MinValue</c>,
-  ///   <c>MaxValue</c> 를 직접 정하면 그것이 우선합니다.
+  ///   Kind, decimal places and range come from the field: integer fields are integer, <c>TBCDField</c> and
+  ///   <c>TCurrencyField</c> currency, <c>TFMTBCDField</c> decimal, other floating point fields float. If
+  ///   <c>NumberKind</c>, <c>DecimalPlaces</c>, <c>MinValue</c> or <c>MaxValue</c> are set directly, they take
+  ///   precedence.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBNumberEdit = class(TNumberEdit)
@@ -98,42 +100,43 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     function  UpperBound(out AValue: TDecimal): Boolean; override;
   public
-    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Commits what was being typed as a value (without OnExit). See
+/// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>묶인 필드. 없으면 nil.</summary>
+    /// <summary>Bound field. nil if none.</summary>
     property Field: TField read GetField;
 
-    /// <summary><c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다. <c>nil</c> 이면 <c>DataSource</c> 로 돌아갑니다.</summary>
+    /// <summary>Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly. <c>nil</c> returns to <c>DataSource</c>.</summary>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>묶을 필드 이름.</summary>
+    /// <summary>Name of the field to bind.</summary>
     property DataField: string read GetDataField write SetDataField;
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>담는 수의 종류. 정하지 않으면 필드의 타입을 따릅니다.</summary>
+    /// <summary>Kind of number held. If not set, it follows the field type.</summary>
     property NumberKind: TNumberKind read GetNumberKind write SetNumberKind stored FKindGiven;
-    /// <summary>사람이 고칠 수 없게 할지. 필드나 데이터셋이 읽기 전용이면 이것이 꺼져 있어도 고칠 수 없습니다.</summary>
+    /// <summary>Whether a person cannot edit. If the field or dataset is read-only, it cannot be edited even with this off.</summary>
     property ReadOnly: Boolean read GetReadOnly write SetDbReadOnly default False;
   end;
 
-  /// <summary>숫자 입력 칸의 값을 <c>TBcd</c> 로 읽고 쓴다.</summary>
+  /// <summary>Reads and writes the number input box's value as <c>TBcd</c>.</summary>
   TNumberEditBcdHelper = class helper for TCustomNumberEdit
   private
     function  GetAsBcd: TBcd;
     procedure SetAsBcd(const AValue: TBcd);
   public
-    /// <summary>값, <c>TBcd</c> 로. 빈 칸은 0 입니다.</summary>
+    /// <summary>Value as <c>TBcd</c>. An empty box is 0.</summary>
     property AsBcd: TBcd read GetAsBcd write SetAsBcd;
   end;
 
-/// <summary><c>TBcd</c> 를 십진수로, 정확히.</summary>
+/// <summary><c>TBcd</c> to decimal, exactly.</summary>
 function BcdToDecimal(const AValue: TBcd): TDecimal;
-/// <summary>십진수를 <c>TBcd</c> 로, 정확히.</summary>
-/// <exception cref="ERangeError">64자리를 넘을 때.</exception>
+/// <summary>Decimal to <c>TBcd</c>, exactly.</summary>
+/// <exception cref="ERangeError">When more than 64 digits.</exception>
 function DecimalToBcd(const AValue: TDecimal): TBcd;
-/// <summary>필드의 범위(<c>MinValue</c>, <c>MaxValue</c>). 둘 다 0 이면 범위가 없습니다(False).</summary>
+/// <summary>The field's range (<c>MinValue</c>, <c>MaxValue</c>). If both are 0 there is no range (False).</summary>
 function FieldRange(AField: TField; out AMin, AMax: TDecimal): Boolean;
 
 implementation

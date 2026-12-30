@@ -1,5 +1,6 @@
 ﻿/// <summary>
-///   Windows 업데이트의 상태를 읽습니다: 다시 시작해야 하는지, 설치된 기록, 남은 업데이트. 내려받거나 설치하지 않습니다.
+///   Reads the state of Windows Update: whether a restart is needed, the install history, and the remaining updates.
+///   Does not download or install.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -14,9 +15,10 @@
 ///     end);
 ///   </code>
 ///
-///   <para><b>찾기는 느리다.</b> Windows Update(회사라면 WSUS) 서버에 물어 몇 분 걸리기도 한다. 화면이 있는 앱은
-///   <c>SearchAsync</c> 를 쓰고, 창을 닫을 때 <c>Cancel</c> 을 부른다.</para>
-///   <para>관리자가 아니어도 된다. 어느 스레드에서 불러도 된다. 읽지 못하면 예외(<c>EOSError</c>)가 난다.</para>
+///   <para>Searching is slow. It asks the Windows Update server (WSUS in a company) and may take several minutes. An
+///   app with a screen uses <c>SearchAsync</c> and calls <c>Cancel</c> when the window is closed.</para>
+///   <para>Administrator rights are not needed. May be called from any thread. Raises an exception (<c>EOSError</c>)
+///   if it cannot read.</para>
 /// </remarks>
 unit System.WindowsUpdates;
 
@@ -28,74 +30,76 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>설치 기록의 결과.</summary>
+  /// <summary>Result of an install history entry.</summary>
   TUpdateOutcome = (uoUnknown, uoInProgress, uoSucceeded, uoSucceededWithErrors, uoFailed, uoAborted);
 
-  /// <summary>설치 기록 하나.</summary>
+  /// <summary>One install history entry.</summary>
   TUpdateRecord = record
     Title: string;
-    /// <summary>끝난 때. 이 PC 의 시각.</summary>
+    /// <summary>When it finished. Time of this PC.</summary>
     Time: TDateTime;
     Outcome: TUpdateOutcome;
-    /// <summary>제거한 기록인지. False 면 설치.</summary>
+    /// <summary>Whether it is a removal record. If False, an installation.</summary>
     IsRemoval: Boolean;
-    /// <summary>실패했을 때의 번호(HRESULT). 아니면 0.</summary>
+    /// <summary>The number (HRESULT) when it failed. Otherwise 0.</summary>
     ErrorCode: Integer;
   end;
 
-  /// <summary>남은 업데이트 하나.</summary>
+  /// <summary>One remaining update.</summary>
   TPendingUpdate = record
     Title: string;
     Description: string;
-    /// <summary><c>KB5030219</c> 같은 문서 번호들.</summary>
+    /// <summary>Article numbers such as <c>KB5030219</c>.</summary>
     Articles: TArray<string>;
-    /// <summary><c>Critical</c>, <c>Important</c> 같은 보안 등급. 없으면 빈 글.</summary>
+    /// <summary>Security rating such as <c>Critical</c> or <c>Important</c>. Empty if none.</summary>
     Severity: string;
     IsDriver: Boolean;
     IsMandatory: Boolean;
     IsDownloaded: Boolean;
-    /// <summary>가장 클 때의 내려받을 크기(바이트).</summary>
+    /// <summary>Maximum download size (bytes).</summary>
     MaxDownloadSize: Int64;
   end;
 
   TUpdateSearchState = (usRunning, usDone, usCancelled, usFailed);
 
-  /// <summary>작업 스레드에서 도는 찾기.</summary>
+  /// <summary>A search running on a worker thread.</summary>
   IUpdateSearch = interface
     ['{5B0B7B63-1C5E-4C0B-9B66-6B7A2C0F4E11}']
     function GetErrorText: string;
     function GetState: TUpdateSearchState;
     function GetUpdates: TArray<TPendingUpdate>;
 
-    /// <summary>그만둔다. 바로 돌아오고 끝은 나중에 온다. 부른 뒤에는 알림이 오지 않는다.</summary>
+    /// <summary>Stops it. Returns at once and the end comes later. No notification arrives after the call.</summary>
     procedure Cancel;
 
-    /// <summary><c>usFailed</c> 일 때의 까닭.</summary>
+    /// <summary>The reason when <c>usFailed</c>.</summary>
     property ErrorText: string read GetErrorText;
     property State: TUpdateSearchState read GetState;
-    /// <summary><c>usDone</c> 일 때의 결과.</summary>
+    /// <summary>The result when <c>usDone</c>.</summary>
     property Updates: TArray<TPendingUpdate> read GetUpdates;
   end;
 
   TUpdateSearchEvent = reference to procedure(const ASearch: IUpdateSearch);
 
-  /// <summary>Windows 업데이트 조회.</summary>
+  /// <summary>Windows Update query.</summary>
   TWindowsUpdates = class
   public
-    /// <summary>업데이트를 마치려면 다시 시작해야 하는지.</summary>
+    /// <summary>Whether a restart is needed to finish updates.</summary>
     class function RestartRequired: Boolean; static;
 
-    /// <summary>설치 기록. 새것부터이고, 백신의 바이러스 정보도 든다.</summary>
-    /// <param name="AMaxCount">가장 많이 읽을 수.</param>
+    /// <summary>Install history. Newest first, and includes antivirus virus definitions.</summary>
+    /// <param name="AMaxCount">Maximum number to read.</param>
     class function History(AMaxCount: Integer = 100): TArray<TUpdateRecord>; static;
 
-    /// <summary>설치하지 않은 업데이트를 찾아 끝날 때까지 기다린다. 숨긴 것은 뺀다.</summary>
-    /// <param name="AOnline">서버에 묻는다. False 면 이 PC 가 마지막으로 물었을 때의 답에서 찾아 빠르지만 오래된 것일 수 있다.</param>
-    /// <param name="ACancelled">0.1초마다 부른다. True 를 돌려주면 그만두고 <c>EAbort</c> 가 난다.</param>
+    /// <summary>Searches for uninstalled updates and waits until it finishes. Hidden ones are excluded.</summary>
+    /// <param name="AOnline">Ask the server. If False, searches in the answer from when this PC last asked: fast, but
+    /// it may be old.</param>
+    /// <param name="ACancelled">Called every 0.1 seconds. If it returns True, the search stops and <c>EAbort</c> is
+    /// raised.</param>
     class function Search(AOnline: Boolean = True; const ACancelled: TFunc<Boolean> = nil): TArray<TPendingUpdate>; static;
 
-    /// <summary>작업 스레드에서 찾고, 끝나면 메인 스레드에서 알린다.</summary>
-    /// <remarks>메시지 루프가 없는 프로그램에서는 알림이 오지 않으니 <c>Search</c> 를 쓴다.</remarks>
+    /// <summary>Searches on a worker thread and notifies on the main thread when done.</summary>
+    /// <remarks>A program without a message loop gets no notification, so use <c>Search</c>.</remarks>
     class function SearchAsync(const AOnDone: TUpdateSearchEvent; AOnline: Boolean = True): IUpdateSearch; static;
   end;
 

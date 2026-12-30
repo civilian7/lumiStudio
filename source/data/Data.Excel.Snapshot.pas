@@ -1,11 +1,11 @@
 ﻿/// <summary>
-///   Excel 양방향 머지 (elmTwoWay) 의 base 스냅샷 저장/로드.
-///   마지막 머지 시점의 행 집합을 PK 별 dict 로 보관하여, 다음 머지 시 3-way diff 의
-///   'base' 측에 사용. 위치: %LOCALAPPDATA%\&lt;AppName&gt;\userdata\excel-snapshots\.
-///   포맷: <link_id>_<sheet_name>_<ts>.json (ts=Unix sec). 마지막 N=5 보존.
-///   새 base 저장 시 오래된 것은 자동 폐기.
-///   gzip XLSX 스냅샷은 후속 — JSON 만으로 PK+컬럼값 보관이면 충분 (Excel 자체 보존은 사용자
-///   책임). diff 가 데이터만 비교하므로 XLSX 자체 보관 불필요.
+///   Saves/loads the base snapshot of the Excel two-way merge (elmTwoWay).
+///   Keeps the row set of the last merge as a dict by PK, used as the 'base' side of the 3-way diff at the
+///   next merge. Location: %LOCALAPPDATA%\&lt;AppName&gt;\userdata\excel-snapshots\.
+///   Format: <link_id>_<sheet_name>_<ts>.json (ts=Unix sec). The last N=5 are kept.
+///   Old ones are discarded automatically when a new base is saved.
+///   A gzip XLSX snapshot is a follow-up — keeping PK+column values in JSON is enough (keeping the Excel file
+///   itself is the user's responsibility). The diff compares only data, so keeping the XLSX is unnecessary.
 /// </summary>
 unit Data.Excel.Snapshot;
 
@@ -20,7 +20,8 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>엑셀 동기화 스냅샷을 파일로 보관·조회·정리한다. 보통 ExcelSnapshotMgr 로 얻는다.</summary>
+  /// <summary>Keeps, looks up and cleans up Excel sync snapshots as files. Usually obtained with
+/// ExcelSnapshotMgr.</summary>
   TExcelSnapshotMgr = class
   strict private
     class var FInstance: TExcelSnapshotMgr;
@@ -35,23 +36,23 @@ type
     function MakeFileName(ALinkId: Integer; const ASheetName: string; ATs: Int64): string;
   public
     /// <summary>
-    ///   가장 최근 스냅샷을 로드. 없으면 nil 반환 (호출자가 빈 dict 처리).
+    ///   Loads the most recent snapshot. Returns nil if there is none (the caller treats it as an empty dict).
     /// </summary>
     function LoadLatest(ALinkId: Integer; const ASheetName: string): TObjectDictionary<string, TMergeRow>;
     /// <summary>
-    ///   현재 행 집합을 base 로 저장. 마지막 N=5 만 보존, 오래된 것은 폐기.
+    ///   Saves the current row set as base. Only the last N=5 are kept; old ones are discarded.
     /// </summary>
     procedure Save(ALinkId: Integer; const ASheetName, APKColumn: string; const AColumns: TArray<string>; const ARows: TObjectDictionary<string, TMergeRow>);
     /// <summary>
-    ///   특정 링크의 모든 스냅샷 삭제 (링크 삭제 시 호출).
+    ///   Deletes all snapshots of a particular link (called when the link is deleted).
     /// </summary>
     procedure Purge(ALinkId: Integer);
 
-    /// <summary>프로세스 공용 인스턴스다. 클래스 생성자에서 만들고 클래스 소멸자에서 해제한다.</summary>
+    /// <summary>Process-shared instance. Created in the class constructor and freed in the class destructor.</summary>
     class property Instance: TExcelSnapshotMgr read FInstance;
   end;
 
-/// <summary>공용 스냅샷 관리자를 돌려준다.</summary>
+/// <summary>Returns the shared snapshot manager.</summary>
 function ExcelSnapshotMgr: TExcelSnapshotMgr; inline;
 
 implementation

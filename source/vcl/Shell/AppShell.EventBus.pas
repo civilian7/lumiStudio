@@ -1,10 +1,12 @@
 ﻿/// <summary>
-///   타입 기반 발행/구독 이벤트 버스.
-///     Subscribe&lt;T&gt; 로 이벤트 타입 T 를 구독하고 Publish&lt;T&gt; 로 동기 발행하면
-///     해당 타입의 모든 핸들러가 호출된다(타입별 채널 격리, TypeInfo 키).
-///     구독은 ISubscription 토큰을 돌려주며, Cancel 호출 또는 토큰 소멸(RAII) 시 자동 해제 —
-///     별도의 weak-event 등록 없이 구독자 수명에 맞춰 dangling 을 방지한다.
-///     스레드 안전(임계영역). 핸들러는 락 밖에서 호출(스냅샷)되어 발행 중 구독/해제·재진입에 안전.
+///   Type-based publish/subscribe event bus.
+///     Subscribe to event type T with Subscribe&lt;T&gt; and publish synchronously with Publish&lt;T&gt;, and all
+///     handlers of that type are called (channels isolated by type, TypeInfo key).
+///     Subscribing returns an ISubscription token, released automatically by calling Cancel or when the token is
+///     destroyed (RAII): prevents dangling in step with the subscriber's lifetime without separate weak-event
+///     registration.
+///     Thread-safe (critical section). Handlers are called outside the lock (snapshot), so subscribing, unsubscribing
+///     and re-entry during publishing are safe.
 /// </summary>
 unit AppShell.EventBus;
 
@@ -21,43 +23,43 @@ resourcestring
   SEventBusSubscribeHandlerNil = 'Subscribe: 핸들러가 nil 입니다.';
 
 type
-  /// <summary>nil 핸들러로 이벤트를 구독하려 할 때 발생하는 예외.</summary>
+  /// <summary>Exception raised when trying to subscribe to an event with a nil handler.</summary>
   EEventBusError = class(Exception);
 
   /// <summary>
-  ///   이벤트 수신 콜백(const 전달로 레코드 복사 회피).
+  ///   Event receive callback (passed as const to avoid copying records).
   /// </summary>
   TEventProc<T> = reference to procedure(const AEvent: T);
 
   /// <summary>
-  ///   구독 토큰. 해제하면 더 이상 이벤트를 받지 않는다.
+  ///   Subscription token. Releasing it stops receiving events.
   /// </summary>
   ISubscription = interface
     ['{B6D2F1A0-9C3E-4D77-8E21-6A7B2C4D5E8F}']
     /// <summary>
-    ///   구독을 해제한다(멱등).
+    ///   Cancels the subscription (idempotent).
     /// </summary>
     procedure Cancel;
     /// <summary>
-    ///   아직 유효한 구독인지(미해제 + 버스 생존).
+    ///   Whether the subscription is still valid (not released + bus alive).
     /// </summary>
     function  IsActive: Boolean;
   end;
 
   /// <summary>
-  ///   타입 소거된 이벤트 핸들러(내부용).
+  ///   Type-erased event handler (internal).
   /// </summary>
   IEventHandler = interface
     ['{2F8A6C14-7B3D-4E59-9A0C-1D5E7F2B4A63}']
     /// <summary>
-    ///   이벤트(T 포인터)를 핸들러로 전달한다.
+    ///   Passes the event (pointer to T) to the handler.
     /// </summary>
     procedure Invoke(AEvent: Pointer);
   end;
 
   /// <summary>
-  ///   제네릭 핸들러 홀더(내부용) — T 를 알므로 포인터를 안전히 역참조한다.
-  ///     E2506 회피를 위해 interface 에 선언(제네릭 메서드 Subscribe&lt;T&gt; 가 참조).
+  ///   Generic handler holder (internal): knows T, so it dereferences the pointer safely.
+  ///     Declared in the interface to avoid E2506 (the generic method Subscribe&lt;T&gt; references it).
   /// </summary>
   TEventHandler<T> = class(TInterfacedObject, IEventHandler)
   public type
@@ -67,37 +69,39 @@ type
   public
     constructor Create(const AProc: TEventProc<T>);
 
-    /// <summary>AEvent 를 T 포인터로 역참조해 등록된 콜백에 이벤트 값을 전달한다.</summary>
+    /// <summary>Dereferences AEvent as a pointer to T and passes the event value to the registered callback.</summary>
     procedure Invoke(AEvent: Pointer);
   end;
 
   /// <summary>
-  ///   버스 생존 플래그(토큰이 해제된 버스를 건드리지 않게 공유).
+  ///   Bus alive flag (shared so that a token does not touch a freed bus).
   /// </summary>
   /// <remarks>
-  ///   생존 플래그와 그에 의존한 동작(예: 버스에서 구독 제거)을 원자적으로 묶기 위해
-  ///   자체 락을 보유한다. RunIfAlive 는 락 보유 상태에서 생존 여부를 재확인한 뒤
-  ///   살아있을 때만 AProc 를 실행하며, KillLocked 는 동일 락 보유 상태에서 호출되어
-  ///   RunIfAlive 와 직렬화된다(check-then-act UAF 방지).
+  ///   Holds its own lock to bind the alive flag atomically with the actions depending on it (e.g. removing a
+  ///   subscription from the bus). RunIfAlive rechecks aliveness while holding the lock and runs AProc only if alive,
+  ///   and KillLocked is called while holding the same lock, so it is serialized with RunIfAlive (prevents
+  ///   check-then-act UAF).
   /// </remarks>
   IAlive = interface
     ['{74C1E9B2-3A6F-4D08-B5E7-9C2A1F4D6B80}']
-    /// <summary>락을 잡고 버스의 현재 생존 상태를 읽어 반환한다.</summary>
-    /// <remarks>주의: 반환 직후 버스가 종료될 수 있으므로 버스 접근까지 보호하려면 RunIfAlive 를 사용한다.</remarks>
+    /// <summary>Takes the lock, reads the current alive state of the bus and returns it.</summary>
+    /// <remarks>Warning: the bus may be shut down right after returning, so use RunIfAlive to protect the bus access
+    /// too.</remarks>
     function  Alive: Boolean;
-    /// <summary>버스 생존 상태를 보호하는 락을 획득한다.</summary>
+    /// <summary>Acquires the lock that protects the bus alive state.</summary>
     procedure Enter;
-    /// <summary>버스 생존 플래그를 False 로 설정한다.</summary>
-    /// <remarks>주의: 호출자가 Enter 로 락을 획득해야 RunIfAlive 의 콜백 실행과 겹치지 않는다.</remarks>
+    /// <summary>Sets the bus alive flag to False.</summary>
+    /// <remarks>Warning: the caller must acquire the lock with Enter so that it does not overlap with the callback of
+    /// RunIfAlive.</remarks>
     procedure KillLocked;
-    /// <summary>Enter 로 획득한 생존 상태 락을 해제한다.</summary>
+    /// <summary>Releases the alive state lock acquired with Enter.</summary>
     procedure Leave;
-    /// <summary>락을 잡은 상태에서 버스가 살아 있고 AProc 가 nil 이 아닐 때만 AProc 를 실행한다.</summary>
+    /// <summary>While holding the lock, runs AProc only if the bus is alive and AProc is not nil.</summary>
     procedure RunIfAlive(const AProc: TProc);
   end;
 
   /// <summary>
-  ///   타입 기반 발행/구독 이벤트 버스.
+  ///   Type-based publish/subscribe event bus.
   /// </summary>
   TEventBus = class
   strict private
@@ -111,18 +115,18 @@ type
       Handler: IEventHandler;
     end;
 
-    { 진행 중 디스패치 1건의 식별 정보. Seq 는 배리어 비교용 단조 순번, ThreadId 는
-      대기 시 '자기 스레드' 항목을 제외해 재진입(핸들러 내 Cancel/Destroy) 자기-대기
-      데드락을 막기 위한 발행 스레드 식별자. }
+    { Identification of one dispatch in progress. Seq is a monotonic sequence number for barrier comparison, and ThreadId
+      is the publishing thread identifier used to exclude 'own thread' entries while waiting, preventing a self-wait
+      deadlock on re-entry (Cancel or Destroy inside a handler). }
     TActiveDispatch = record
       Seq: Int64;
       ThreadId: TThreadID;
     end;
   private
-    FActiveDispatch: TList<TActiveDispatch>;   { 진행 중 디스패치 목록(FLock 보호) — 배리어 대기용 }
+    FActiveDispatch: TList<TActiveDispatch>;   { list of dispatches in progress (protected by FLock): for barrier waiting }
     FAlive: IAlive;
     FChannels: TObjectDictionary<Pointer, TList<TSubEntry>>;
-    FDispatchSeq: Int64;             { 디스패치마다 부여하는 단조 증가 순번(FLock 보호) }
+    FDispatchSeq: Int64;             { Monotonically increasing number given to each dispatch (protected by FLock) }
     FLock: TRTLCriticalSection;
     FNextId: Int64;
 
@@ -140,34 +144,35 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   모든 채널의 구독을 비운다.
+    ///   Clears the subscriptions of all channels.
     /// </summary>
     procedure Clear;
     /// <summary>
-    ///   이벤트 타입 T 를 모든 구독자에게 동기 발행한다.
+    ///   Publishes event type T synchronously to all subscribers.
     /// </summary>
-    /// <remarks>핸들러가 예외를 내도 나머지 핸들러는 모두 불린다. 그 뒤 첫 예외를 다시 던진다.</remarks>
+    /// <remarks>Even if a handler raises an exception, all other handlers are called. After that the first exception is
+    /// re-raised.</remarks>
     /// <param name="AEvent">
-    ///   발행할 이벤트 값
+    ///   Event value to publish
     /// </param>
     procedure Publish<T>(const AEvent: T);
     /// <summary>
-    ///   이벤트 타입 T 를 구독한다.
+    ///   Subscribes to event type T.
     /// </summary>
     /// <param name="AHandler">
-    ///   이벤트 수신 콜백(nil 금지)
+    ///   Event receive callback (nil not allowed)
     /// </param>
     /// <returns>
-    ///   구독 토큰(Cancel 또는 소멸 시 해제)
+    ///   Subscription token (released on Cancel or destruction)
     /// </returns>
     function Subscribe<T>(const AHandler: TEventProc<T>): ISubscription;
     /// <summary>
-    ///   이벤트 타입 T 의 현재 구독자 수.
+    ///   Current number of subscribers of event type T.
     /// </summary>
     function SubscriberCount<T>: Integer;
 
     /// <summary>
-    ///   프로세스 공용 기본 버스.
+    ///   Default bus shared by the process.
     /// </summary>
     class property Instance: TEventBus read FInstance;
   end;

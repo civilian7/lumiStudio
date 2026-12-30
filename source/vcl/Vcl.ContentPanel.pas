@@ -1,12 +1,13 @@
 ﻿/// <summary>
-///   콘텐츠 패널 컨트롤. 제목 + HTML 설명 + 콘텐츠 영역(+ 선택적 접기)을 갖는
-///   헤더/본문 2영역 컨테이너.
+///   Content panel control. A two-region header/body container with title + HTML description + content area
+///   (+ optional collapse).
 /// </summary>
 /// <remarks>
-/// 본문은 독립 컨테이너(TContainerSection)로 자식 컨트롤 호스팅 가능.
-/// 헤더: Title, Description(HTML), IconName 을 자동 표시(렌더링은 이후 태스크).
-/// TCustomContainer 기반: CornerRadius/ShowBorder/BorderColor 표준화, ChangeScale DPI 지원.
-/// 이 유닛은 스켈레톤(타입·섹션 구조·프로퍼티)만 제공한다 — 렌더·접기 상호작용은 이후 태스크.
+/// The body is an independent container (TContainerSection) that can host child controls.
+/// Header: shows Title, Description (HTML) and IconName automatically (rendering is a later task).
+/// Based on TCustomContainer: standardizes CornerRadius/ShowBorder/BorderColor, ChangeScale DPI support.
+/// This unit provides only the skeleton (types, section structure, properties): rendering and collapse interaction
+/// are later tasks.
 /// </remarks>
 unit Vcl.ContentPanel;
 
@@ -25,7 +26,7 @@ uses
   Vcl.AnimTypes,
   Vcl.Animate,
   Vcl.Container,
-  Vcl.Glyphs,       { TExpandGlyphKind — 접기 버튼 글리프 종류 }
+  Vcl.Glyphs,       { TExpandGlyphKind: kind of glyph of the collapse button }
   Vcl.Direct2D,
   Vcl.Themes,
   Vcl.UIAProvider,
@@ -34,12 +35,12 @@ uses
 
 type
   /// <summary>
-  ///   헤더 오른쪽에 놓이는 아이콘 버튼 한 개. 닫기 버튼과 사용자 버튼이 같은 줄에 선다.
+  ///   One icon button at the right of the header. The close button and user buttons stand in the same row.
   /// </summary>
   /// <remarks>
-  ///   주의: 자식 컨트롤이 아니라 <b>그려서</b> 만든다. 헤더 위에 자식 창을 얹으면 그 자식이
-  ///   패널이 그린 제목 바를 덮어 버린다 — 카드가 세 섹션에 외형을 통째로 가려 화면에서
-  ///   사라졌던 것과 같은 함정이다. 접기 버튼도 같은 이유로 그려서 히트 판정한다.
+  ///   Warning: it is made by drawing, not as a child control. A child window on the header would cover the title bar
+  ///   the panel drew: the same trap where a card's three sections hid the whole look and it disappeared from the
+  ///   screen. For the same reason the collapse button is also drawn and hit-tested.
   /// </remarks>
   TContentHeaderButton = record
     IconName: string;
@@ -47,40 +48,40 @@ type
     OnClick: TNotifyEvent;
   end;
 
-  /// <summary>콘텐츠 패널 제목 바의 모서리 모양.</summary>
+  /// <summary>Corner shape of the content panel title bar.</summary>
   TContentHeaderShape = (
-    chsSquare,     // 각진 모서리(기본)
-    chsRoundTop    // 상단 좌우 모서리를 둥글게(radius 는 Border.CornerRadius 사용)
+    chsSquare,     // Square corners (default)
+    chsRoundTop    // Rounds the top left and right corners (the radius is Border.CornerRadius)
   );
 
-  /// <summary>접기 버튼이 제목 줄의 어느 쪽에 서는가.</summary>
+  /// <summary>Which side of the title row the collapse button stands on.</summary>
   /// <remarks>
-  ///   주의: <b>기본은 <c>ctpRight</c> — 지금까지의 자리다.</b> 이미 이 패널을 쓰는 화면이 여럿이라
-  ///   기본값을 옮기면 그 전부의 제목 줄이 조용히 달라진다.
-  ///   <para>주의: <c>ctpLeft</c> 는 <b>파일 트리 구역</b>을 위한 것이다 — VS Code·탐색기의 접이식
-  ///   구역은 화살표가 제목 <b>앞</b>에 서고, 그것이 「이 줄이 아래 내용을 거느린다」를
-  ///   읽히게 한다. 오른쪽 끝은 <b>명령 단추</b> 자리라 두 뜻이 섞인다.</para>
+  ///   Warning: the default is <c>ctpRight</c>, the existing place. Many screens already use this panel, so moving the
+  ///   default would silently change the title row of all of them.
+  ///   <para>Warning: <c>ctpLeft</c> is for file tree areas: in the collapsible areas of VS Code and Explorer the
+  ///   arrow stands before the title, and that makes "this row governs the content below" readable. The right end is
+  ///   the place for command buttons, so the two meanings would mix.</para>
   /// </remarks>
   TContentTogglePos = (
-    ctpRight,      // 제목 줄 오른쪽 끝(기본) — 헤더 단추들보다 더 오른쪽
-    ctpLeft        // 제목 줄 왼쪽, 아이콘·제목보다 앞
+    ctpRight,      // Right end of the title row (default): further right than the header buttons
+    ctpLeft        // Left of the title row, before the icon and title
   );
 
-  /// <summary>무엇을 접을 것인가.</summary>
+  /// <summary>What to collapse.</summary>
   /// <remarks>
-  ///   주의: <b>기본값 <c>ccmDescription</c> 은 <u>설명만</u> 접는다</b> — 본문은 그대로 보인다.
-  ///   제목을 눌렀는데 아래 내용이 사라지지 않는다면 이 모드를 의심할 것.
-  ///   <para><c>ccmBody</c> 는 본문·푸터를 감추고 패널 <b>높이 자체를</b> 제목 줄로 줄인다
-  ///   (아코디언·섹션 스택용). 펌치면 접기 직전 높이로 되돌린다.</para>
+  ///   Warning: the default <c>ccmDescription</c> collapses only the description: the body stays visible.
+  ///   If the content below does not disappear when the title is pressed, suspect this mode.
+  ///   <para><c>ccmBody</c> hides the body and footer and reduces the panel height itself to the title row (for
+  ///   accordions and section stacks). Expanding restores the height from just before collapsing.</para>
   /// </remarks>
   TContentCollapseMode = (
-    ccmDescription,   // 설명만 접는다(기본) — 본문은 유지
-    ccmBody           // 본문+푸터를 접고 패널 높이를 제목 줄로 줄인다
+    ccmDescription,   // Collapses only the description (default): the body stays
+    ccmBody           // Collapses body + footer and reduces the panel height to the title row
   );
 
   /// <summary>
-  ///   콘텐츠 패널 헤더의 제목 텍스트·스타일을 묶는 그룹 프로퍼티(TProperty 파생).
-  ///   Object Inspector 에서 Title.Text/Color/BgColor/Bold/Height/Shape 로 그룹핑된다.
+  ///   Group property (TProperty descendant) bundling the title text and style of the content panel header.
+  ///   Grouped in the Object Inspector as Title.Text/Color/BgColor/Bold/Height/Shape.
   /// </summary>
   TContentTitle = class(TProperty)
   strict private
@@ -102,34 +103,37 @@ type
     constructor Create(AOwner: TPersistent = nil); reintroduce;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>제목 바 배경색. clNone 이면 Theme('content.title.bg') 폴백(테마별 제목 바 색).</summary>
+    /// <summary>Title bar background color. If clNone, falls back to Theme('content.title.bg') (title bar color per
+/// theme).</summary>
     property BgColor: TColor read FBgColor write SetBgColor default clNone;
-    /// <summary>제목 굵게 표시 여부. 기본 True.</summary>
+    /// <summary>Whether the title is bold. True by default.</summary>
     property Bold: Boolean read FBold write SetBold default True;
-    /// <summary>제목 글자색. clNone 이면 Theme('content.title.fg') 폴백.</summary>
+    /// <summary>Title text color. If clNone, falls back to Theme('content.title.fg').</summary>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>제목 바 높이(96DPI 논리값). 0 이면 폰트·패딩 기준 자동 산출. 기본 0.</summary>
+    /// <summary>Title bar height (96 DPI logical value). If 0, calculated automatically from font and padding. 0 by
+/// default.</summary>
     property Height: Integer read FHeight write SetHeight default 0;
-    /// <summary>제목 바 모서리 모양. chsRoundTop 이면 상단 좌우를 Border.CornerRadius 로 둥글게 한다.
-    ///   기본 chsSquare.</summary>
+    /// <summary>Title bar corner shape. With chsRoundTop the top left and right are rounded by Border.CornerRadius.
+    ///   chsSquare by default.</summary>
     property Shape: TContentHeaderShape read FShape write SetShape default chsSquare;
-    /// <summary>제목 텍스트. 기본 빈 문자열.</summary>
+    /// <summary>Title text. An empty string by default.</summary>
     property Text: string read FText write SetText;
-    /// <summary>제목 바를 <b>칠하지 않는다</b> — 패널 배경이 그대로 보인다. 기본 False.</summary>
+    /// <summary>Does not paint the title bar: the panel background shows as it is. False by default.</summary>
     /// <remarks>
-    ///   주의: <b>글자색 폴백도 함께 바뀐다.</b> <c>content.title.fg</c> 는 <b>띠 위에 얹는</b> 색이라
-    ///   (밝은 테마에서도 흰색) 띠를 걷으면 배경에 묻혀 <b>제목이 사라진다</b>. 그래서 이때는
-    ///   본문 글자색(<c>text</c>)으로 떨어진다. <c>Color</c> 를 직접 준 경우에는 그것이 이긴다.
-    ///   <para>주의: <b>사이드바의 구역 머리</b>를 위한 것이다 — 좁은 판에 색 띠가 두 겹으로 서면
-    ///   내용보다 테두리가 먼저 눈에 든다(VS Code·탐색기의 접이식 구역도 띠가 없다).</para>
+    ///   Warning: the text color fallback changes too. <c>content.title.fg</c> is a color laid on the band (white even
+    ///   in a light theme), so with the band removed it sinks into the background and the title disappears. So in this
+    ///   case it falls to the body text color (<c>text</c>). If <c>Color</c> is given directly, that wins.
+    ///   <para>Warning: it is for section headers of sidebars: with two layers of color bands on a narrow panel, the
+    ///   borders catch the eye before the content (the collapsible areas of VS Code and Explorer have no band either).
+    ///   </para>
     /// </remarks>
     property Transparent: Boolean read FTransparent write SetTransparent default False;
   end;
 
   /// <summary>
-  ///   콘텐츠 패널의 하단 푸터 스트립 스타일/텍스트를 묶는 그룹 프로퍼티(TProperty 파생).
-  ///   Text 를 지정하면 텍스트를 그리고, 비어 있으면 FooterContent 로 지정한 자식 컨트롤이
-  ///   푸터 영역을 채운다. Visible=True + Height>0 일 때만 표시된다.
+  ///   Group property (TProperty descendant) bundling the style/text of the bottom footer strip of the content panel.
+  ///   If Text is set, the text is drawn; if empty, the child control given in FooterContent fills the footer area.
+  ///   Shown only when Visible=True and Height>0.
   /// </summary>
   TContentFooter = class(TProperty)
   strict private
@@ -150,22 +154,22 @@ type
     constructor Create(AOwner: TPersistent = nil); reintroduce;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>푸터 텍스트 수평 정렬. 기본 taLeftJustify.</summary>
+    /// <summary>Horizontal alignment of the footer text. taLeftJustify by default.</summary>
     property Align: TAlignment read FAlign write SetAlign default taLeftJustify;
-    /// <summary>푸터 배경색. clNone 이면 Theme('bg.secondary') 폴백.</summary>
+    /// <summary>Footer background color. If clNone, falls back to Theme('bg.secondary').</summary>
     property BgColor: TColor read FBgColor write SetBgColor default clNone;
-    /// <summary>푸터 글자색. clNone 이면 Theme('content.desc.fg') 폴백.</summary>
+    /// <summary>Footer text color. If clNone, falls back to Theme('content.desc.fg').</summary>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>푸터 높이(96DPI 논리값). 기본 28.</summary>
+    /// <summary>Footer height (96 DPI logical value). 28 by default.</summary>
     property Height: Integer read FHeight write SetHeight default 28;
-    /// <summary>푸터 텍스트. 비어 있으면 FooterContent(자식 컨트롤)가 푸터를 채운다.</summary>
+    /// <summary>Footer text. If empty, FooterContent (child control) fills the footer.</summary>
     property Text: string read FText write SetText;
-    /// <summary>푸터 표시 여부. 기본 False.</summary>
+    /// <summary>Whether the footer is shown. False by default.</summary>
     property Visible: Boolean read FVisible write SetVisible default False;
   end;
 
   /// <summary>
-  ///   접기/펼치기 버튼(원형 chevron) 외형 설정.
+  ///   Look settings of the collapse/expand button (circular chevron).
   /// </summary>
   TContentToggle = class(TProperty)
   strict private
@@ -182,19 +186,19 @@ type
     constructor Create(AOwner: TPersistent = nil); reintroduce;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>버튼 색. <c>clNone</c>(기본)이면 제목 바 글자색을 따른다.</summary>
+    /// <summary>Button color. If <c>clNone</c> (default), follows the title bar text color.</summary>
     property Color: TColor read FColor write SetColor default clNone;
     /// <summary>
-    ///   글리프 종류. 기본 <c>egkDefault</c> — 전역 <c>TGlyphs.DefaultExpandGlyph</c> 를 따른다.
+    ///   Glyph kind. The default <c>egkDefault</c> follows the global <c>TGlyphs.DefaultExpandGlyph</c>.
     /// </summary>
     property Kind: TExpandGlyphKind read FKind write SetKind default egkDefault;
-    /// <summary>버튼이 제목 줄의 어느 쪽에 서는가. 기본 <c>ctpRight</c>.</summary>
+    /// <summary>Which side of the title row the button stands on. <c>ctpRight</c> by default.</summary>
     property Position: TContentTogglePos read FPosition write SetPosition default ctpRight;
-    /// <summary>버튼 히트/렌더 사각 크기(96DPI 논리 px, 기본 24). 최소 8.</summary>
+    /// <summary>Size of the button's hit/render square (96 DPI logical px, default 24). Minimum 8.</summary>
     property Size: Integer read FSize write SetSize default 24;
   end;
 
-  /// <summary>제목 아래에 붙는 설명 문단의 글꼴·색·표시 여부 묶음.</summary>
+  /// <summary>Bundle of font, color and visibility of the description paragraph attached below the title.</summary>
   TContentDesc = class(TProperty)
   strict private
     FBgColor: TColor;
@@ -211,26 +215,29 @@ type
     constructor Create(AOwner: TPersistent = nil); reintroduce;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>설명 영역 배경색. clNone 이면 배경 없음(패널 배경 공유).</summary>
+    /// <summary>Background color of the description area. If clNone, no background (shares the panel background).
+/// </summary>
     property BgColor: TColor read FBgColor write SetBgColor default clNone;
-    /// <summary>설명 글자색(HTML 기본색). clNone 이면 Theme('content.desc.fg') 폴백.</summary>
+    /// <summary>Description text color (HTML default color). If clNone, falls back to Theme('content.desc.fg').
+/// </summary>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>설명 폰트 크기(pt). 0 이면 기본 9pt. 기본 0.</summary>
+    /// <summary>Description font size (pt). 0 means the default 9pt. 0 by default.</summary>
     property FontSize: Integer read FFontSize write SetFontSize default 0;
-    /// <summary>설명 영역 높이(96DPI 논리값). 0 이면 텍스트 내용에 맞춰 자동. 지정 시 그 높이의
-    ///   영역에 텍스트를 상단 정렬로 그린다. 기본 0.</summary>
+    /// <summary>Height of the description area (96 DPI logical value). If 0, automatic to fit the text. If set, the
+    ///   text is drawn top-aligned in an area of that height. 0 by default.</summary>
     property Height: Integer read FHeight write SetHeight default 0;
-    /// <summary>설명 텍스트(HTML). 기본 빈 문자열.</summary>
+    /// <summary>Description text (HTML). An empty string by default.</summary>
     property Text: string read FText write SetText;
   end;
 
   /// <summary>
-  ///   콘텐츠 패널 컨트롤. 제목 + HTML 설명 + 콘텐츠 영역(+ 선택적 접기) 2영역 컨테이너.
-  ///   TCustomContainer 기반으로 테두리/radius/DPI를 표준화합니다.
+  ///   Content panel control. A two-region container with title + HTML description + content area (+ optional
+  ///   collapse).
+  ///   Based on TCustomContainer, which standardizes border/radius/DPI.
   /// </summary>
   /// <remarks>
-  ///   주의: <see cref="TAccordion"/> 와의 구분(구조 검토 R2-1) — 이쪽은 <b>헤더 하나 + 본문 하나</b>
-  ///   짜리 단일 구역이다. 같은 모양을 여러 개 쌓고 서로 접었다 펴야 하면 아코디언을 쓴다.
+  ///   Warning: the difference from <see cref="TAccordion"/>: this is a single section of one header + one body.
+  ///   If several of the same shape must be stacked and collapsed and expanded against each other, use the accordion.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TContentPanel = class(TCustomContainer)
@@ -245,7 +252,7 @@ type
     FCollapsed: Boolean;
     FCollapsible: Boolean;
     FExpandedHeight: Integer;
-    { 키보드 커서가 선 자리(슬롯). -1 이면 아직 옮기지 않았다 — 그때의 기본 자리는 FocusSlot 이 정한다. }
+    { Place (slot) where the keyboard cursor stands. -1 if not moved yet: FocusSlot decides the default place then. }
     FFocusSlot: Integer;
     FContent: TContainerSection;
     FContentControl: TWinControl;
@@ -257,9 +264,9 @@ type
     FHeaderControl: TWinControl;
     FHeaderHeight: Integer;
     FHotHeaderButton: Integer;
-    /// <summary>이 패널에서 <b>키보드를 써 본 적이 있는가</b> — 포커스 테두리를 그릴지 가른다.</summary>
-    /// <remarks>주의: 마우스로 누르면 내리고, 탭·화살표가 오면 올린다
-    ///   (<see cref="ShowFocusCues"/> 의 설명 참조).</remarks>
+    /// <summary>Whether the keyboard has been used on this panel: decides whether to draw the focus border.</summary>
+    /// <remarks>Warning: a mouse press lowers it, and Tab or arrows arriving raise it
+    ///   (see the description of <see cref="ShowFocusCues"/>).</remarks>
     FKeyboardUsed: Boolean;
     FIconName: string;
     FShowCloseButton: Boolean;
@@ -269,116 +276,121 @@ type
     FOnCollapsedChange: TNotifyEvent;
     FOnClose: TNotifyEvent;
 
-    /// <summary>헤더 버튼 개수(닫기 버튼 포함).</summary>
+    /// <summary>Number of header buttons (including the close button).</summary>
     function  HeaderButtonTotal: Integer;
-    /// <summary>AIndex 번째 헤더 버튼. 닫기 버튼을 켜면 0 번이 닫기다.</summary>
+    /// <summary>The AIndex-th header button. When the close button is on, number 0 is close.</summary>
     function  HeaderButtonAt(AIndex: Integer): TContentHeaderButton;
-    /// <summary>AIndex 번째 헤더 버튼의 사각형(접기 버튼 왼쪽부터 오른쪽→왼쪽 순).</summary>
+    /// <summary>Rectangle of the AIndex-th header button (from the left of the collapse button, ordered right to
+/// left).</summary>
     function  HeaderButtonRect(AIndex: Integer): TRect;
-    /// <summary>(AX, AY) 위의 헤더 버튼 인덱스. 없으면 -1.</summary>
+    /// <summary>Index of the header button at (AX, AY). -1 if none.</summary>
     function  HeaderButtonIndexAt(AX, AY: Integer): Integer;
-    /// <summary>키보드 커서가 설 수 있는 자리 수(헤더 버튼 + 접기 버튼).</summary>
+    /// <summary>Number of places the keyboard cursor can stand (header buttons + collapse button).</summary>
     function  FocusSlotCount: Integer;
-    /// <summary>슬롯이 가리키는 헤더 버튼 인덱스. 접기 버튼 자리면 -1.</summary>
+    /// <summary>Header button index the slot points to. -1 for the collapse button place.</summary>
     function  FocusSlotButton(ASlot: Integer): Integer;
-    /// <summary>지금 커서가 선 슬롯(옮기지 않았으면 기본 자리). 설 자리가 없으면 -1.</summary>
+    /// <summary>Slot where the cursor stands now (the default place if not moved). -1 if there is nowhere to stand.
+/// </summary>
     function  FocusSlot: Integer;
-    /// <summary>커서가 선 자리를 실행한다(접기 토글 또는 그 헤더 버튼).</summary>
+    /// <summary>Runs the place where the cursor stands (collapse toggle or that header button).</summary>
     procedure ActivateFocusSlot;
-    /// <summary>조작할 것이 있을 때만 탭 스톱이 되게 맞춘다.</summary>
+    /// <summary>Makes it a tab stop only when there is something to operate.</summary>
     function  IsColorStored: Boolean;
     procedure UpdateTabStop;
-    /// <summary>헤더 버튼을 그린다(호버 배경 + 아이콘).</summary>
+    /// <summary>Draws the header buttons (hover background + icon).</summary>
     procedure PaintHeaderButtons(AD2D: TD2DCanvas);
-    /// <summary>제목이 버튼 아래로 파고들지 않도록 버튼들이 차지한 왼쪽 끝을 돌려준다.</summary>
+    /// <summary>Returns the leftmost edge the buttons occupy so the title does not run under them.</summary>
     function  HeaderButtonsLeft: Integer;
     procedure SetShowCloseButton(AValue: Boolean);
-    /// <summary>헤더 닫기 단추를 눌렀을 때.</summary>
+    /// <summary>When the header close button is pressed.</summary>
     /// <remarks>
-    ///   주의: <b>핸들러가 없으면 스스로 숨는다.</b> 단추의 <c>OnClick</c> 에
-    ///   <c>OnClose</c> 를 <b>그대로 물려</b> 두면 이벤트를 걸지 않았을 때 눌러도 아무 일이
-    ///   일어나지 않는다 — <b>닫히지 않는 닫기 단추</b>는 없는 것만 못하다.
-    ///   <para>이벤트를 걸면 그쪽이 전부 책임진다 — 해제하든, 값을 저장하고 닫든.</para>
+    ///   Warning: with no handler it hides itself. Wiring the button's <c>OnClick</c> straight to <c>OnClose</c>
+    ///   would mean nothing happens on pressing when no event is attached: a close button that does not close is worse
+    ///   than none.
+    ///   <para>With an event attached, the handler is fully responsible: free it, or save values and close.</para>
     /// </remarks>
     procedure DoCloseClick(ASender: TObject);
 
     /// <summary>
-    ///   헤더 높이를 산출합니다. HeaderHeight&gt;0 이면 그 값(현재 PPI 스케일), 아니면
-    ///   TopPad+제목 라인 높이+(설명 있고 ACollapsed 가 False 면 Gap+설명 높이)+BottomPad.
+    ///   Calculates the header height. If HeaderHeight&gt;0, that value (scaled to the current PPI), otherwise
+    ///   TopPad + title line height + (Gap + description height if there is a description and ACollapsed is False)
+    ///   + BottomPad.
     /// </summary>
-    /// <param name="ACollapsed">True 면 접힘(제목만) 높이, False 면 펼침(제목+설명) 높이를 산출합니다.</param>
+    /// <param name="ACollapsed">If True the collapsed (title only) height is calculated, if False the expanded
+    ///   (title + description) height.</param>
     function  CalcHeaderHeight(ACollapsed: Boolean): Integer;
-    /// <summary>푸터 스트립 높이(물리 px)를 산출합니다. Footer.Visible 이고 Height&gt;0 이면
-    ///   그 값(현재 PPI 스케일), 아니면 0.</summary>
+    /// <summary>Calculates the footer strip height (physical px). If Footer.Visible and Height&gt;0, that value
+    ///   (scaled to the current PPI), otherwise 0.</summary>
     function  CalcFooterHeight: Integer;
     function  CanAnimateCollapse: Boolean;
-    /// <summary>푸터 스트립 사각형(현재 PPI, 보더 인셋 반영). 페인트·자식 배치가 공유한다.</summary>
+    /// <summary>Footer strip rectangle (current PPI, border inset applied). Shared by painting and child placement.
+/// </summary>
     function  FooterRect: TRect;
-    /// <summary>하단 푸터(배경/구분선/텍스트)를 D2D로 그립니다. 자식(FooterControl)이 있으면
-    ///   텍스트는 생략하고 배경/구분선만 그린다.</summary>
+    /// <summary>Draws the bottom footer (background/separator/text) with D2D. If there is a child (FooterControl),
+    ///   the text is omitted and only background/separator are drawn.</summary>
     procedure PaintFooter(AD2D: TD2DCanvas);
-    /// <summary>푸터 자식 컨트롤(FFooterControl)을 푸터 스트립 위치로 배치/표시한다.</summary>
+    /// <summary>Places/shows the footer child control (FFooterControl) at the footer strip position.</summary>
     procedure PositionFooterControl;
     procedure SetFooter(AValue: TContentFooter);
     procedure SetFooterContent(AValue: TWinControl);
-    /// <summary>본문까지 접힌 상태인가(Collapsed 그리고 CollapseMode=ccmBody).</summary>
+    /// <summary>Whether it is collapsed including the body (Collapsed and CollapseMode=ccmBody).</summary>
     function  BodyCollapsed: Boolean;
-    /// <summary>본문을 접었을 때의 컨트롤 전체 높이(비클라이언트 여백 포함).</summary>
+    /// <summary>Total control height when the body is collapsed (including non-client margins).</summary>
     function  CollapsedTotalHeight: Integer;
-    /// <summary>ccmBody 에서 높이를 접음↔펌침으로 밀어 넣는다.</summary>
+    /// <summary>In ccmBody, pushes the height between collapsed and expanded.</summary>
     procedure ApplyBodyCollapse;
-    /// <summary>제목 줄 자식(HeaderContent)의 사각형. 단추·토글 왼쪽에 제 크기로 놓인다.</summary>
+    /// <summary>Rectangle of the title row child (HeaderContent). Placed at its own size left of the buttons and
+/// toggle.</summary>
     function  HeaderContentRect: TRect;
-    /// <summary>제목 줄 자식 컨트롤을 HeaderContentRect 자리로 배치한다.</summary>
+    /// <summary>Places the title row child control at the HeaderContentRect position.</summary>
     procedure PositionHeaderControl;
-    /// <summary>제목 띠에 칠하는 색(Title.BgColor > ::header 스타일 > 테마 토큰).</summary>
+    /// <summary>Color painted on the title band (Title.BgColor > ::header style > theme token).</summary>
     function  TitleBarBgColor: TColor;
-    /// <summary>제목 줄의 <b>글자·아이콘</b> 색(Title.Color > ::header 스타일 > 테마 토큰).</summary>
-    /// <remarks>주의: <b>제목과 헤더 단추가 같은 값을 읽어야 한다</b> — 두 곳에 같은 해석을
-    ///   따로 적으면 한쪽만 고쳐질 때 <c>⋯</c> 단추가 흰색으로 남아 <b>밝은 배경에서 보이지
-    ///   않는다</b>.</remarks>
+    /// <summary>Color of the text and icons of the title row (Title.Color > ::header style > theme token).</summary>
+    /// <remarks>Warning: the title and header buttons must read the same value: with the same resolution written
+    ///   separately in two places, when only one is fixed the <c>⋯</c> button stays white and is invisible on a light
+    ///   background.</remarks>
     function  TitleFgColor: TColor;
-    /// <summary>푸터 띠에 칠하는 색(Footer.BgColor > ::footer 스타일 > 테마 토큰).</summary>
+    /// <summary>Color painted on the footer band (Footer.BgColor > ::footer style > theme token).</summary>
     function  FooterBarBgColor: TColor;
     procedure SetCollapseMode(AValue: TContentCollapseMode);
     procedure SetHeaderContent(AValue: TWinControl);
     /// <summary>
-    ///   접기 버튼(chevron)을 그리고 클릭을 받는가.
+    ///   Whether the collapse button (chevron) is drawn and takes clicks.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>페인트·히트테스트·UIA 가 반드시 이 하나를 읽는다.</b> 같은 식을
-    ///   네 군데 복사해 두면 모드가 늘어날 때 그중 하나를 빼먹게 된다 —
-    ///   그러면 버튼은 보이는데 눌러도 안 접히는 식으로 조용히 엇나간다.
+    ///   Warning: painting, hit testing and UIA must all read this one. With the same expression copied in four
+    ///   places, one gets forgotten when modes are added, and it silently goes wrong: for example the button shows but
+    ///   pressing does not collapse.
     /// </remarks>
     function  ShowCollapseToggle: Boolean;
-    /// <summary>접기 버튼이 <b>제목 왼쪽</b>에 서 있는가(그려질 때만 참).</summary>
+    /// <summary>Whether the collapse button stands left of the title (true only when drawn).</summary>
     /// <remarks>
-    ///   주의: <b>오른쪽 자리를 계산하는 곳이 셋</b>이다(헤더 단추 · 제목 줄 자식 · 제목 폭).
-    ///   왼쪽으로 옮기면 그 셋이 <b>모두</b> 토글 자리를 비우지 <u>않아야</u> 하는데, 그중
-    ///   하나만 빠뜨리면 오른쪽에 <b>아무것도 없는 빈 자리</b>가 남거나 단추가 겹친다 —
-    ///   그래서 판정을 이 하나로 모은다.
+    ///   Warning: there are three places that calculate the right side (header buttons, title row child, title
+    ///   width). Moved to the left, all three must not leave room for the toggle, and missing just one leaves an empty
+    ///   space with nothing on the right or overlapping buttons; so the decision is gathered into this one.
     /// </remarks>
     function  ToggleOnLeft: Boolean;
-    /// <summary>키보드 커서(점선 테두리)를 그릴 때인가.</summary>
+    /// <summary>Whether it is time to draw the keyboard cursor (dotted border).</summary>
     /// <remarks>
-    ///   주의: <b>윈도우의 규칙을 따른다 — 「키보드를 쓰기 전에는 포커스 테두리를 감춘다」.</b>
-    ///   마우스로 헤더 단추를 누르면 포커스가 이 패널로 오는데, 그때 점선 테두리를 그리면
-    ///   <b>고장 난 자국</b>으로 읽힌다. 탭·화살표로 들어온
-    ///   뒤에는 그린다: 그때는 그것이 <b>어디를 누르게 되는지</b>를 말하는 유일한 표시다.
-    ///   <para>주의: <c>TabStop</c> 으로는 가릴 수 없다 —
-    ///   <see cref="UpdateTabStop"/> 이 단추 개수를 보고 <b>스스로 되돌린다</b>.</para>
+    ///   Warning: it follows the Windows rule "hide the focus border until the keyboard is used".
+    ///   Pressing a header button with the mouse brings focus to this panel, and a dotted border drawn then reads as a
+    ///   mark of breakage. After coming in by Tab or arrows it is drawn: it is then the only sign of what will be
+    ///   pressed.
+    ///   <para>Warning: it cannot be told by <c>TabStop</c>:
+    ///   <see cref="UpdateTabStop"/> looks at the button count and reverts it on its own.</para>
     /// </remarks>
     function  ShowFocusCues: Boolean;
     /// <summary>
-    ///   접기 버튼(chevron) 히트 사각형. 페인트와 클릭 판정이 이 좌표를 공유합니다.
+    ///   Hit rectangle of the collapse button (chevron). Painting and click tests share these coordinates.
     /// </summary>
     function  HeaderToggleRect: TRect;
     /// <summary>
-    ///   헤더 영역(아이콘/제목/설명/접기버튼/구분선)을 D2D로 그립니다.
+    ///   Draws the header area (icon/title/description/collapse button/separator) with D2D.
     /// </summary>
     procedure PaintHeader(AD2D: TD2DCanvas);
-    /// <summary>Title/Description 서브객체 변경 콜백. 변경 종류(LastChange)가 pcRepaint 면
-    ///   재도색만, 그 외(pcRelayout)면 헤더 레이아웃을 재계산한다.</summary>
+    /// <summary>Change callback of the Title/Description subobjects. If the change kind (LastChange) is pcRepaint,
+    ///   only repaints; otherwise (pcRelayout) recalculates the header layout.</summary>
     procedure HeaderChanged(Sender: TObject);
     procedure SetAnimateCollapse(AValue: Boolean);
     procedure SetCollapsed(AValue: Boolean);
@@ -391,83 +403,84 @@ type
     procedure SetShowDivider(AValue: Boolean);
     procedure SetTitle(AValue: TContentTitle);
     /// <summary>
-    ///   접힘↔펼침 헤더 높이 트윈 애니메이션을 시작합니다(CanAnimateCollapse=True 일 때만 호출).
+    ///   Starts the collapsed↔expanded header height tween animation (called only when CanAnimateCollapse=True).
     /// </summary>
     procedure StartCollapseAnim;
     /// <summary>
-    ///   CalcHeaderHeight 결과를 FCalcHeaderHeight 에 반영하고 자식(FContent) 레이아웃을
-    ///   다시 계산한 뒤 다시 그립니다.
+    ///   Puts the CalcHeaderHeight result into FCalcHeaderHeight, recalculates the child (FContent) layout and
+    ///   repaints.
     /// </summary>
     procedure UpdateHeaderLayout;
   protected
     procedure AdjustClientRect(var Rect: TRect); override;
-    { 주의: 조상(TCustomContainer)에서 <b>public</b> 이라 여기서 protected 로 좁히면 H2269 가 난다.
-      가시성을 좁혀도 <b>실제로 좁혀지지 않는다</b> — 조상 타입으로 참조하면 그대로 보인다.
-      스트리밍이 이 메서드를 쓰므로 좁힐 이유도 없다. }
+    { Warning: it is public in the ancestor (TCustomContainer), so narrowing it to protected here gives H2269.
+      Narrowing the visibility does not actually narrow it: referenced through the ancestor type it is still visible.
+      Streaming uses this method, so there is no reason to narrow it either. }
   public
     /// <summary>
-    ///   본문 섹션에 놓인 자식을 <b>내 자식인 것처럼</b> 스트리밍 대상에 넘긴다.
+    ///   Hands the children placed in the body section to streaming as if they were my own children.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>이것이 없으면 디자이너에서 놓은 컨트롤이 저장할 때 조용히 사라진다.</b>
-    ///   본문 섹션(<see cref="Content"/>)은 패널이 소유하므로 Owner 가 폼이 아니고,
-    ///   그러면 <c>.dfm</c> 에 기록되지 않는다 — 기록되지 않는 부모의 자식도 함께 빠진다.
-    ///   빌드도 게이트도 잡지 못하고 폼을 다시 열어야 드러난다.
-    ///   <para><see cref="GetChildParent"/> 와 <b>짝</b>이다 — 쓸 때 꺼내고 읽을 때 같은 자리로
-    ///   되돌려야 왜복이 성립한다. 한쪽만 고치면 자식이 헤더 위로 올라온다.</para>
+    ///   Warning: without this, controls placed in the designer silently disappear on saving.
+    ///   The body section (<see cref="Content"/>) is owned by the panel, so its Owner is not the form, and then it is
+    ///   not written to the <c>.dfm</c>; children of an unwritten parent are left out too. Neither the build nor the
+    ///   gates catch it, and it shows only when the form is opened again.
+    ///   <para>It pairs with <see cref="GetChildParent"/>: they must be taken out when writing and put back in the
+    ///   same place when reading for the round trip to work. Fixing only one side brings children up over the header.
+    ///   </para>
     /// </remarks>
     procedure GetChildren(Proc: TGetChildProc; Root: TComponent); override;
   protected
     /// <summary>
-    ///   그 자리(제목 띠 / 설명 / 본문 / 푸터 띠)에 실제로 칠한 색을 돌려준다.
+    ///   Returns the color actually painted at that place (title band / description / body / footer band).
     /// </summary>
     /// <remarks>
-    ///   주의: 페인트와 <b>같은 함수</b>(<c>TitleBarBgColor</c>·<c>FooterBarBgColor</c>)를 읽는다 —
-    ///   색 결정을 두 벌 적어 두면 테마나 스타일 우선순위를 한쪽만 고치는 날이 온다.
+    ///   Warning: it reads the same functions as painting (<c>TitleBarBgColor</c>, <c>FooterBarBgColor</c>): with the
+    ///   color decision written twice, the day comes when the theme or style priority is fixed on only one side.
     /// </remarks>
     function  PaintedBgColorAt(const ARect: TRect): TColor; override;
     /// <summary>
-    ///   <c>.dfm</c> 에서 읽은 자식이 담길 컨테이너 — 본문 섹션이다.
+    ///   Container that will hold the children read from the <c>.dfm</c>: the body section.
     /// </summary>
     function  GetChildParent: TComponent; override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     /// <summary>
-    ///   Collapsed 상태가 바뀔 때 호출되는 가상 디스패처. OnCollapsedChange 를 발생시킵니다.
+    ///   Virtual dispatcher called when the Collapsed state changes. Raises OnCollapsedChange.
     /// </summary>
     procedure DoCollapsedChange; virtual;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
-    /// <summary>Enter/Space 로 접기 토글, ←→ 로 헤더 버튼 사이 커서 이동.</summary>
+    /// <summary>Enter/Space toggles collapse, ←→ moves the cursor between header buttons.</summary>
     /// <remarks>
-    ///   주의: 마우스와 <b>같은 경로</b>를 탄다 — 접기는 <c>Collapsed</c> 세터, 버튼은 그 버튼의
-    ///   <c>OnClick</c> 이다. 키보드 전용 분기를 새로 만들면 한쪽만 고치는 날이 온다.
+    ///   Warning: it takes the same path as the mouse: collapsing is the <c>Collapsed</c> setter, a button is that
+    ///   button's <c>OnClick</c>. With a new keyboard-only branch, the day comes when only one side is fixed.
     /// </remarks>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
-    /// <summary>화살표 키를 폼에 뺏기지 않고 직접 받는다(<c>DLGC_WANTALLKEYS</c> 는 Tab 까지 삼킨다).</summary>
+    /// <summary>Receives the arrow keys itself without losing them to the form (<c>DLGC_WANTALLKEYS</c> would swallow
+/// Tab too).</summary>
     function  WantKeyDlgCode: Word; override;
-    /// <summary><c>.dfm</c> 로드가 끝난 뒤 탭 스톱을 한 번에 정한다.</summary>
+    /// <summary>Sets the tab stop once after <c>.dfm</c> loading finishes.</summary>
     /// <remarks>
-    ///   주의: <b>세터에서 정하면 스트리밍 순서에 값이 좌우된다.</b> <c>TabStop</c> 은 조상
-    ///   (<c>TCustomControl</c>)에, <c>Collapsible</c>·<c>Description</c>·<c>ShowCloseButton</c>
-    ///   은 여기에 선언돼 있어 <c>.dfm</c> 에는 대개 <c>TabStop</c> 이 <b>먼저</b> 쓰인다 —
-    ///   뒤이어 도는 세터가 <c>UpdateHeaderLayout</c> 을 거쳐 디자이너에서 지정한 값을 조용히
-    ///   덮는다. 로드 중에는 계산을 미루고 여기서 한 번만 하면 프로퍼티가 어떤 순서로
-    ///   들어오든 결과가 같다.
+    ///   Warning: decided in the setters, the value would depend on streaming order. <c>TabStop</c> is declared in the
+    ///   ancestor (<c>TCustomControl</c>), and <c>Collapsible</c>, <c>Description</c> and <c>ShowCloseButton</c> here,
+    ///   so in a <c>.dfm</c> <c>TabStop</c> is usually written first: the setters running afterwards go through
+    ///   <c>UpdateHeaderLayout</c> and silently overwrite the value set in the designer. Postponing the calculation
+    ///   during loading and doing it once here gives the same result in whatever order properties come in.
     /// </remarks>
     procedure Loaded; override;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     /// <summary>
-    ///   호스팅 중인 콘텐츠 컨트롤(FContentControl)이 외부에서 해제되면 참조를 끊어
-    ///   dangling pointer 를 방어합니다(opRemove 시 FContentControl := nil).
+    ///   When the hosted content control (FContentControl) is freed from outside, drops the reference to guard against
+    ///   a dangling pointer (FContentControl := nil on opRemove).
     /// </summary>
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
     procedure ThemeChanged; override;
 
-    // IAccessibleControl — TCustomContainer 기본 구현(urGroup, Hint/Name) 중 Name/Value 만
-    // 실제 캡션 소스(Title/Description)로 확장한다. Patterns/Expanded/ExpandSelf 는
-    // 접기 상태를 스크린리더에 노출하기 위해 확장한다.
+    // IAccessibleControl: of the TCustomContainer default implementation (urGroup, Hint/Name), only Name/Value are
+    // extended to the actual caption source (Title/Description). Patterns/Expanded/ExpandSelf are extended to expose
+    // the collapse state to screen readers.
     function  UIAExpanded: Boolean; override;
     procedure UIAExpandSelf(const AExpand: Boolean); override;
     function  UIAName: string; override;
@@ -476,150 +489,152 @@ type
     function  UIAValue: string; override;
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>타이머·애니메이터를 정리합니다. 진행 중인 접기/펼치기 애니메이션이 있어도 안전합니다.</summary>
+    /// <summary>Cleans up the timer and animator. Safe even with a collapse/expand animation in progress.</summary>
     destructor Destroy; override;
 
     /// <summary>
-    ///   프레임/폼 등 임의의 컨트롤을 본문 섹션(Content, alClient)에 호스팅합니다. 이전에
-    ///   호스팅 중이던 컨트롤이 있으면 부모에서만 떼어내며(해제하지 않음 — 수명은 호출측 소유),
-    ///   AControl 은 Parent 를 Content 섹션으로 먼저 지정한 뒤 alClient 로 채우고 최상단으로 올립니다.
-    ///   같은 컨트롤을 다시 지정하면 아무 동작도 하지 않으며, nil 을 지정하면 현재 호스팅을 해제합니다.
+    ///   Hosts any control such as a frame or form in the body section (Content, alClient). A previously hosted
+    ///   control is only detached from its parent (not freed: the caller owns its lifetime), and AControl gets the
+    ///   Content section as Parent first, is then filled with alClient and brought to the top.
+    ///   Setting the same control again does nothing, and setting nil releases the current hosting.
     /// </summary>
-    /// <param name="AControl">호스팅할 컨트롤. nil 이면 현재 콘텐츠를 비웁니다.</param>
+    /// <param name="AControl">Control to host. nil empties the current content.</param>
     procedure SetContent(AControl: TWinControl);
     /// <summary>
-    ///   헤더 오른쪽에 아이콘 버튼을 추가합니다. 닫기 버튼·접기 버튼 왼쪽에 차례로 놓입니다.
+    ///   Adds an icon button at the right of the header. They are placed one after another to the left of the close
+    ///   button and collapse button.
     /// </summary>
-    /// <param name="AIconName">SVG 아이콘 이름(예: 'settings'). 빈 문자열이면 추가하지 않습니다.</param>
-    /// <param name="AOnClick">클릭 핸들러. nil 이면 눌러도 아무 일도 하지 않습니다.</param>
-    /// <param name="AHint">마우스를 올렸을 때 표시할 힌트. 빈 문자열이면 힌트를 띄우지 않습니다.</param>
-    /// <returns>추가된 버튼의 인덱스(사용자 버튼 기준 0부터).</returns>
+    /// <param name="AIconName">SVG icon name (for example 'settings'). Nothing is added for an empty string.</param>
+    /// <param name="AOnClick">Click handler. If nil, pressing does nothing.</param>
+    /// <param name="AHint">Hint shown on mouse over. No hint for an empty string.</param>
+    /// <returns>Index of the added button (from 0 among user buttons).</returns>
     function  AddHeaderButton(const AIconName: string; AOnClick: TNotifyEvent;
       const AHint: string = ''): Integer;
-    /// <summary>사용자 버튼을 모두 제거합니다(닫기 버튼은 ShowCloseButton 이 관리).</summary>
+    /// <summary>Removes all user buttons (the close button is managed by ShowCloseButton).</summary>
     procedure ClearHeaderButtons;
-    /// <summary>이미 만든 헤더 버튼의 <b>아이콘과 힌트</b>를 바꿉니다.</summary>
-    /// <param name="AIndex"><see cref="AddHeaderButton"/> 이 돌려준 인덱스.</param>
-    /// <param name="AIconName">새 아이콘 이름.</param>
-    /// <param name="AHint">새 힌트. 빈 문자열이면 힌트를 지웁니다.</param>
+    /// <summary>Changes the icon and hint of an already made header button.</summary>
+    /// <param name="AIndex">Index returned by <see cref="AddHeaderButton"/>.</param>
+    /// <param name="AIconName">New icon name.</param>
+    /// <param name="AHint">New hint. An empty string erases the hint.</param>
     /// <remarks>
-    ///   주의: <b>상태를 나타내는 버튼에는 이것이 필요하다</b>(접기/펼치기·잠금/해제 …).
-    ///   <see cref="AddHeaderButton"/> 은 <b>인덱스만</b> 돌려주므로, 이 메서드가 없으면
-    ///   버튼을 전부 지우고 다시 만드는 수밖에 없다 — 그러면 다른 버튼의 인덱스가 함께
-    ///   바뀌어, 그것을 들고 있던 쪽이 <b>엉뚱한 버튼</b>을 가리키게 된다.
-    ///   주의: 없는 인덱스는 <b>조용히 넘어간다</b> — 버튼 구성은 화면 사정에 따라 달라지고,
-    ///   그때마다 부르는 쪽이 개수를 다시 세게 하면 그 계산이 또 어긋난다.
+    ///   Warning: buttons that show a state need this (collapse/expand, lock/unlock ...).
+    ///   <see cref="AddHeaderButton"/> returns only the index, so without this method the only way would be to delete
+    ///   all buttons and make them again, which changes the indexes of other buttons too, so whoever held them would
+    ///   point at the wrong button.
+    ///   Warning: a nonexistent index is silently passed over: the button layout differs with the screen, and making
+    ///   the caller count again each time would throw that calculation off again.
     /// </remarks>
     procedure SetHeaderButton(AIndex: Integer; const AIconName: string;
       const AHint: string = '');
 
     /// <summary>
-    ///   본문 섹션. 자식 컨트롤을 추가할 수 있습니다.
+    ///   Body section. Child controls can be added.
     /// </summary>
     property Content: TContainerSection read FContent;
 
     /// <summary>
-    ///   본문 섹션에 호스팅 중인 컨트롤(프레임/폼 등). 대입 시 SetContent 를 호출해 이전
-    ///   컨트롤을 unparent 하고 새 컨트롤을 alClient 로 채웁니다. 호스팅 대상의 수명은
-    ///   호출측이 관리하며(이 패널은 해제하지 않음), 외부에서 해제되면 자동으로 nil 이 됩니다.
+    ///   Control hosted in the body section (frame, form and so on). Assigning calls SetContent, which unparents the
+    ///   previous control and fills the new one with alClient. The caller manages the lifetime of the hosted control
+    ///   (this panel does not free it), and if it is freed from outside this becomes nil automatically.
     /// </summary>
     property ContentControl: TWinControl read FContentControl write SetContentControl;
 
     /// <summary>
-    ///   푸터 스트립에 호스팅 중인 컨트롤(버튼바 등). 대입하면 Self 로 재부모화해 푸터 영역에
-    ///   배치한다. Footer.Text 가 비어 있을 때만 이 자식이 보인다(텍스트가 있으면 텍스트 우선).
-    ///   수명은 호출측이 관리하며, 외부 해제 시 자동 nil.
+    ///   Control hosted in the footer strip (button bar and so on). Assigning reparents it to Self and places it in
+    ///   the footer area. This child is visible only when Footer.Text is empty (text takes priority).
+    ///   The caller manages the lifetime; automatically nil if freed from outside.
     /// </summary>
     property FooterContent: TWinControl read FFooterControl write SetFooterContent;
 
     /// <summary>
-    ///   제목 줄 <b>오른쪽에 얹는 자식 컨트롤</b>(단추·패널 등). <c>FooterContent</c> 와 대칭.
+    ///   Child control laid on the right of the title row (button, panel and so on). Symmetric to
+    ///   <c>FooterContent</c>.
     /// </summary>
     /// <remarks>
-    ///   <c>AddHeaderButton</c> 은 <b>아이콘만</b> 다룬다 — 「새 접수」 같은 <b>글자 단추</b>를
-    ///   제목 줄에 두려면 이쪽을 쓴다. 배치는 자식의 <b>자기 크기를 유지</b>한 채
-    ///   헤더 버튼·접기 버튼 왼쪽에 세로 가운데로 놓는다(푸터처럼 채우지 않는다 —
-    ///   제목 줄은 좋으니까).
-    ///   <para>수명은 호출측이 가진다 — 패널은 Parent 만 잡고 해제하지 않는다.</para>
+    ///   <c>AddHeaderButton</c> handles only icons: to put a text button such as "New entry" in the title row, use
+    ///   this. The child keeps its own size and is placed vertically centered to the left of the header buttons and
+    ///   collapse button (it does not fill as the footer does, because the title row is narrow).
+    ///   <para>The caller owns the lifetime: the panel only takes the Parent and does not free it.</para>
     /// </remarks>
     property HeaderContent: TWinControl read FHeaderControl write SetHeaderContent;
 
   published
     /// <summary>
-    ///   접기/펼치기를 헤더 높이 트윈 애니메이션으로 전환할지 여부 (기본 True).
-    ///   False 이거나, 로딩(DFM 스트리밍) 중이거나, 컨트롤 핸들이 아직 없으면 즉시 전환됩니다.
+    ///   Whether collapse/expand transitions with a header height tween animation (True by default).
+    ///   If False, or while loading (DFM streaming), or if there is no control handle yet, it switches immediately.
     /// </summary>
     property AnimateCollapse: Boolean read FAnimateCollapse write SetAnimateCollapse default True;
     /// <summary>
-    ///   접힌 상태 (헤더의 설명이 숨겨지고 헤더 높이가 축소됨). 기본값 False.
+    ///   Collapsed state (the header description is hidden and the header height reduced). False by default.
     /// </summary>
     property Collapsed: Boolean read FCollapsed write SetCollapsed default False;
     /// <summary>
-    ///   접기/펼치기 가능 여부 (헤더의 접기 버튼 클릭 시 토글). 기본값 True.
+    ///   Whether it can be collapsed/expanded (toggled by clicking the header's collapse button). True by default.
     /// </summary>
     property Collapsible: Boolean read FCollapsible write SetCollapsible default True;
     /// <summary>
-    ///   헤더 설명 그룹 프로퍼티(Text/Color/BgColor/FontSize). 텍스트·스타일을 묶는다.
-    ///   Text 가 있어야 헤더 접기 버튼이 표시된다.
+    ///   Header description group property (Text/Color/BgColor/FontSize). Bundles text and style.
+    ///   There must be Text for the header collapse button to show.
     /// </summary>
     property Description: TContentDesc read FDescription write SetDescription;
     /// <summary>
-    ///   접기/펼치기 버튼 외형(색·글리프 종류·크기).
+    ///   Look of the collapse/expand button (color, glyph kind, size).
     /// </summary>
     property Toggle: TContentToggle read FToggle write SetToggle;
     /// <summary>
-    ///   <c>Collapsed</c> 가 <b>무엇을</b> 접는가. 기본 <c>ccmDescription</c>(설명만).
+    ///   What <c>Collapsed</c> collapses. The default is <c>ccmDescription</c> (description only).
     /// </summary>
     /// <remarks>
-    ///   주의: 기본값은 본문을 건들지 않는다. 제목 줄로 <b>아래 내용을</b> 감추려면
-    ///   <c>ccmBody</c> 로 두고, 부모가 <b>높이로 배치</b>하는 자리(예: alTop 스택)에 놓는다 —
-    ///   alClient 로 꽉 차 있으면 높이를 줄여도 부모가 다시 늘린다.
+    ///   Warning: the default does not touch the body. To hide the content below with the title row, set
+    ///   <c>ccmBody</c> and put it where the parent lays out by height (for example an alTop stack): filling with
+    ///   alClient, the parent stretches it again even if the height is reduced.
     /// </remarks>
     property CollapseMode: TContentCollapseMode read FCollapseMode write SetCollapseMode default ccmDescription;
     /// <summary>
-    ///   하단 푸터 그룹 프로퍼티(Visible/Height/Text/Color/BgColor/Align). Visible=True + Height&gt;0
-    ///   일 때 하단에 스트립을 예약한다. Text 를 지정하면 텍스트를, 비어 있으면 FooterContent
-    ///   자식 컨트롤을 표시한다.
+    ///   Bottom footer group property (Visible/Height/Text/Color/BgColor/Align). When Visible=True + Height&gt;0 a
+    ///   strip is reserved at the bottom. If Text is set the text is shown, if empty the FooterContent child control.
     /// </summary>
     property Footer: TContentFooter read FFooter write SetFooter;
     /// <summary>
-    ///   헤더 전체 높이(96DPI 기준 논리값). 0이면 제목/설명 내용에 따라 자동 계산됩니다.
-    ///   제목 바만의 높이는 Title.Height 로 지정합니다. 기본값 0(자동).
+    ///   Total header height (logical value at 96 DPI). If 0, calculated automatically from the title/description
+    ///   content. The height of the title bar alone is set with Title.Height. 0 (automatic) by default.
     /// </summary>
     property HeaderHeight: Integer read FHeaderHeight write SetHeaderHeight default 0;
     /// <summary>
-    ///   헤더 SVG 아이콘. 기본값 빈 문자열(아이콘 없음).
+    ///   Header SVG icon. An empty string by default (no icon).
     /// </summary>
     property IconName: string read FIconName write SetIconName;
     /// <summary>
-    ///   헤더 오른쪽 끝에 닫기(✕) 버튼을 표시할지 여부. 기본 False.
+    ///   Whether to show a close (✕) button at the right end of the header. False by default.
     /// </summary>
     /// <remarks>
-    ///   닫을 수 없는 패널에 ✕ 가 있으면 누를 수 있을 것처럼 보인다 — 실제로 닫는 동작을
-    ///   <see cref="OnClose"/> 로 붙일 때만 켠다.
+    ///   An ✕ on a panel that cannot be closed looks pressable: turn it on only when attaching the actual closing
+    ///   action with <see cref="OnClose"/>.
     /// </remarks>
     property ShowCloseButton: Boolean read FShowCloseButton write SetShowCloseButton default False;
-    /// <summary>제목과 내용 사이에 가로 구분선을 그릴지(기본 True).</summary>
+    /// <summary>Whether to draw a horizontal separator between title and content (True by default).</summary>
     property ShowDivider: Boolean read FShowDivider write SetShowDivider default True;
     /// <summary>
-    ///   헤더 제목 그룹 프로퍼티(Text/Color/BgColor/Bold/Height). 텍스트·스타일을 묶는다.
+    ///   Header title group property (Text/Color/BgColor/Bold/Height). Bundles text and style.
     /// </summary>
     property Title: TContentTitle read FTitle write SetTitle;
 
     /// <summary>
-    ///   Collapsed 상태가 바뀔 때 발생합니다.
+    ///   Occurs when the Collapsed state changes.
     /// </summary>
     property OnCollapsedChange: TNotifyEvent read FOnCollapsedChange write FOnCollapsedChange;
-    /// <summary>닫기(✕) 버튼을 눌렀을 때. 패널을 실제로 숨기는 것은 이 핸들러의 몫이다.</summary>
+    /// <summary>When the close (✕) button is pressed. Actually hiding the panel is this handler's job.</summary>
     property OnClose: TNotifyEvent read FOnClose write FOnClose;
 
     property Align;
-    /// <summary>배경색. 테마(<c>content.bg</c>)가 정하는 색 그대로면 <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>Background color. Not written to the <c>.dfm</c> if it is just the color the theme
+/// (<c>content.bg</c>) decides.</summary>
     property Color stored IsColorStored;
     property Font;
     property Height;
     /// <summary>
-    ///   조작할 단추 수에서 정해지는 값이라(<see cref="UpdateTabStop"/>) <c>.dfm</c> 에 쓰지 않는다.
+    ///   A value determined by the number of operable buttons (<see cref="UpdateTabStop"/>), so it is not written to
+    ///   the <c>.dfm</c>.
     /// </summary>
     property TabStop stored False;
     property Visible;

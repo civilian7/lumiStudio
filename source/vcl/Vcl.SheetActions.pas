@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   <c>TSpreadsheet</c> 의 액션. 잘라내기·복사·실행 취소는 <c>TEditAction</c>, 굵게·정렬은 <c>TFormatAction</c>, 찾기는
-///   <c>TFindAction</c>, 확대는 <c>TViewAction</c> 이 스프레드시트에도 듣는다.
+///   Actions of <c>TSpreadsheet</c>. Cut, copy and undo are <c>TEditAction</c>, bold and alignment
+///   <c>TFormatAction</c>, find <c>TFindAction</c> and zoom <c>TViewAction</c>, and they apply to spreadsheets too.
 /// </summary>
 unit Vcl.SheetActions;
 
@@ -14,7 +14,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>스프레드시트 명령. 폼 파일에 이름이 저장되므로 끝에만 더한다.</summary>
+  /// <summary>Spreadsheet commands. Names are stored in the form file, so add only at the end.</summary>
   TSheetCommand = (shNone, shPasteValues, shPasteFormulas, shPasteStyles, shInsertRows, shInsertColumns, shDeleteRows,
     shDeleteColumns, shClear, shHideRows, shShowRows, shHideColumns, shShowColumns, shFitRows, shFitColumns, shFillDown,
     shFillRight, shFillUp, shFillLeft, shMerge, shWrap, shAlignTop, shAlignMiddle, shAlignBottom, shBorderAll, shBorderOutline,
@@ -24,8 +24,9 @@ type
     shSortAscending, shSortDescending, shFilter, shFilterClear, shFilterApply, shTable, shTableTotals, shTableToRange, shFreeze,
     shNewSheet, shDeleteSheet, shRenameSheet, shCopySheet, shPriorSheet, shNextSheet);
 
-  /// <summary>스프레드시트의 고른 셀과 시트에 하는 액션.</summary>
-  /// <remarks>치던 셀을 먼저 넣는다. 수식이 틀려 넣지 못하면 하지 않는다. <c>ReadOnly</c> 면 시트 이동만 된다.</remarks>
+  /// <summary>Action on the spreadsheet's selected cells and sheet.</summary>
+  /// <remarks>The cell being typed is committed first. If a wrong formula prevents committing, nothing is done. With
+  /// <c>ReadOnly</c> only sheet movement works.</remarks>
   TSheetAction = class(TControlAction)
   private
     FCommand: TSheetCommand;
@@ -35,19 +36,19 @@ type
   protected
     function TargetClass: TControlClass; override;
   public
-    /// <summary>행·열·시트 삭제와 내용 지우기는 True.</summary>
+    /// <summary>True for deleting rows, columns and sheets and clearing contents.</summary>
     function NeedsChosenTarget: Boolean; override;
     function HandlesTarget(Target: TObject): Boolean; override;
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TSheetCommand): string; static;
-    /// <summary>명령의 기본 아이콘.</summary>
+    /// <summary>Default icon of the command.</summary>
     class function CommandIcon(ACommand: TSheetCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
+    /// <summary>Creates the action and links it to a button or menu item.</summary>
     class function Bind(AClient: TObject; ASheet: TSpreadsheet; ACommand: TSheetCommand): TSheetAction; static;
   published
-    /// <summary>스프레드시트 명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Spreadsheet command. Choosing it fills caption, hint and icon if they are empty or default.</summary>
     property Command: TSheetCommand read FCommand write SetCommand default shNone;
   end;
 

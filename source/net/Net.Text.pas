@@ -11,14 +11,14 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>이름과 값 한 쌍.</summary>
+  /// <summary>A name and value pair.</summary>
   TNameValue = record
     Name: string;
     Value: string;
   end;
 
-  /// <summary>순서와 중복을 지키는 이름·값 목록. 이름은 받은 그대로 두고, 찾을 때는 ASCII 대소문자를 무시한다.
-  ///   값 타입이다: 사본을 고쳐도 원본은 바뀌지 않는다. 초기화하지 않은 변수는 빈 목록이다.</summary>
+  /// <summary>A name/value list that keeps order and duplicates. Names are kept as received, and lookup ignores ASCII case.
+  ///   It is a value type: changing a copy does not change the original. An uninitialized variable is an empty list.</summary>
   TNameValues = record
   strict private
     { the only field on purpose: a counter beside it would be garbage in an uninitialised local variable }
@@ -28,57 +28,57 @@ type
     procedure SetValue(const AName, AValue: string);
     procedure Unshare;
   public
-    /// <summary>배열을 그대로 목록으로 삼는다. 준 뒤에 그 배열을 고치면 안 된다.</summary>
+    /// <summary>Takes the array itself as the list. Do not change the array after giving it.</summary>
     class function Wrap(const AItems: TArray<TNameValue>): TNameValues; static;
     function Count: Integer; inline;
-    /// <summary>끝에 더한다. 같은 이름이 있어도 둔다.</summary>
+    /// <summary>Appends to the end. Kept even if the same name exists.</summary>
     procedure Add(const AName, AValue: string);
-    /// <summary>이름의 모든 항목을 지운다. 지운 것이 있으면 참.</summary>
+    /// <summary>Removes all entries with the name. True if anything was removed.</summary>
     function Remove(const AName: string): Boolean;
     procedure Clear;
-    /// <summary>AFrom 부터 이름이 같은 첫 자리. 없으면 -1.</summary>
+    /// <summary>First index from AFrom with the same name. -1 if none.</summary>
     function Find(const AName: string; AFrom: Integer = 0): Integer;
     function Has(const AName: string): Boolean;
     function CountOf(const AName: string): Integer;
-    /// <summary>이름이 같은 모든 값(차례대로).</summary>
+    /// <summary>All values with the same name (in order).</summary>
     function ValuesOf(const AName: string): TArray<string>;
     function ToArray: TArray<TNameValue>;
     property Items[APosition: Integer]: TNameValue read GetItem;
-    /// <summary>읽기: 첫 항목의 값, 없으면 빈 글. 쓰기: 첫 항목을 바꾸고 나머지 같은 이름은 지운다(없으면 더한다).</summary>
+    /// <summary>Read: the value of the first entry, empty text if none. Write: replaces the first entry and removes the other same names (adds if none).</summary>
     property Values[const AName: string]: string read GetValue write SetValue; default;
   end;
 
 const
-  /// <summary>RFC 9110 5.6.2 의 토큰 글자(tchar).</summary>
+  /// <summary>Token characters (tchar) of RFC 9110 5.6.2.</summary>
   TokenBytes = [Ord('!'), Ord('#')..Ord(''''), Ord('*'), Ord('+'), Ord('-'), Ord('.'), Ord('0')..Ord('9'),
     Ord('A')..Ord('Z'), Ord('^')..Ord('z'), Ord('|'), Ord('~')];
 
-/// <summary>ASCII 글자의 대소문자만 무시하는 비교. 로캘과 무관하다.</summary>
+/// <summary>Comparison ignoring only the case of ASCII letters. Independent of locale.</summary>
 function SameAsciiText(const ALeft, ARight: string): Boolean;
-/// <summary>ASCII 대문자만 소문자로 바꾼다.</summary>
+/// <summary>Lower-cases only ASCII upper-case letters.</summary>
 function AsciiLower(const AText: string): string;
-/// <summary>앞뒤의 공백과 탭만 뗀다(RFC 9110 의 OWS).</summary>
+/// <summary>Trims only leading and trailing spaces and tabs (OWS of RFC 9110).</summary>
 function TrimBlanks(const AText: string): string;
-/// <summary>RFC 9110 5.6.2 의 토큰 글자인가.</summary>
+/// <summary>Whether it is a token character of RFC 9110 5.6.2.</summary>
 function IsTokenByte(AValue: Byte): Boolean; inline;
-/// <summary>빈 글이 아니고 모두 토큰 글자인가(메서드·헤더 이름).</summary>
+/// <summary>Whether it is non-empty text of token characters only (method and header names).</summary>
 function IsToken(const AText: string): Boolean;
-/// <summary>CR, LF, NUL 이 하나도 없는가.</summary>
+/// <summary>Whether there is no CR, LF or NUL at all.</summary>
 function IsLineSafe(const AText: string): Boolean;
 
-/// <summary>바이트 하나를 글자 하나로(Latin-1).</summary>
+/// <summary>One byte to one character (Latin-1).</summary>
 function Latin1ToText(AData: PByte; ACount: Integer): string;
-/// <summary>UTF-8 을 글로. 잘못된 부분마다 U+FFFD 하나(WHATWG Encoding 과 같은 셈).</summary>
+/// <summary>UTF-8 to text. One U+FFFD per invalid part (counted as in WHATWG Encoding).</summary>
 function Utf8ToText(AData: PByte; ACount: Integer): string;
-/// <summary>글을 UTF-8 로. 짝 없는 서로게이트는 U+FFFD.</summary>
+/// <summary>Text to UTF-8. An unpaired surrogate is U+FFFD.</summary>
 function TextToUtf8(const AText: string): TBytes;
-/// <summary>APosition 의 코드 포인트를 읽고 다음 자리로 옮긴다. 짝 없는 서로게이트는 U+FFFD.</summary>
+/// <summary>Reads the code point at APosition and moves to the next position. An unpaired surrogate is U+FFFD.</summary>
 function NextCodePoint(const AText: string; var APosition: Integer): Cardinal;
-/// <summary>코드 포인트를 UTF-8 로 쓴다. ATarget 에 4바이트 자리가 있어야 한다. 쓴 바이트 수를 준다.</summary>
+/// <summary>Writes a code point as UTF-8. ATarget needs room for 4 bytes. Returns the number of bytes written.</summary>
 function PutUtf8(ACode: Cardinal; ATarget: PByte): Integer;
 
 type
-  /// <summary>UTF-8 을 바이트 하나씩 받아 글자로 바꾸는 상태. Reset 으로 시작한다.</summary>
+  /// <summary>State for turning UTF-8 received one byte at a time into characters. Start with Reset.</summary>
   TUtf8Reader = record
   strict private
     FCode: Cardinal;
@@ -87,25 +87,25 @@ type
     FUpper: Byte;
   public
     procedure Reset;
-    /// <summary>바이트 하나를 넣고 ATarget 에 나온 글자를 쓴다(많아야 둘). 자리를 옮겨 놓는다.</summary>
+    /// <summary>Puts in one byte and writes the resulting characters to ATarget (at most two). Advances the position.</summary>
     procedure Push(AValue: Byte; var ATarget: PChar);
-    /// <summary>끊긴 열이 남았으면 U+FFFD 를 쓴다.</summary>
+    /// <summary>If a broken sequence remains, writes U+FFFD.</summary>
     procedure Finish(var ATarget: PChar);
   end;
 
-/// <summary>UTC 시각을 IMF-fixdate 로 쓴다(RFC 9110 5.6.7). 늘 29자다.</summary>
+/// <summary>Writes a UTC time as IMF-fixdate (RFC 9110 5.6.7). Always 29 characters.</summary>
 function HttpDateText(const AUtc: TDateTime): string;
-/// <summary>HTTP 날짜 세 모양을 읽는다. 두 자리 연도가 ANowUtc 보다 50년 넘게 앞날이면 지난 세기로 본다.</summary>
+/// <summary>Reads the three forms of HTTP date. A two-digit year more than 50 years ahead of ANowUtc is taken as the past century.</summary>
 function TryParseHttpDate(const AText: string; const ANowUtc: TDateTime; out AUtc: TDateTime): Boolean;
 
-/// <summary>파일 이름의 마지막 확장자로 미디어 타입을 찾는다. 모르면 application/octet-stream.</summary>
+/// <summary>Finds the media type by the last extension of a file name. application/octet-stream if unknown.</summary>
 function MediaTypeOfFile(const AFileName: string): string;
-/// <summary>상태 코드의 표준 문구. 모르는 코드는 그 숫자.</summary>
+/// <summary>Standard phrase of a status code. The number for an unknown code.</summary>
 function StatusPhrase(ACode: Integer): string;
 
-/// <summary>앰퍼샌드, 두 꺾쇠, 큰따옴표 넷을 HTML 이름 참조로 바꾼다.</summary>
+/// <summary>Replaces ampersand, the two angle brackets and the double quote with HTML named references.</summary>
 function EscapeHtml(const AText: string): string;
-/// <summary>EscapeHtml 이 바꾼 넷을 되돌린다.</summary>
+/// <summary>Reverses the four that EscapeHtml replaced.</summary>
 function UnescapeHtml(const AText: string): string;
 
 implementation

@@ -1,16 +1,17 @@
-﻿{ 화살표로 <b>글자 표를 그리는</b> 일의 속셈.
+﻿{ The calculation behind drawing tables of characters with the arrow keys.
 
-  주의: <b>글자를 「어느 쪽으로 이어지는가」로 되읽는 것</b>이 이 유닛의 전부다. <c>└</c> 는 위와
-  오른쪽으로 이어지고 <c>┼</c> 는 넷 다다. 그렇게 풀어 두면 화살표로 지나갈 때 <b>있던 방향에
-  가는 방향을 더해</b> 글자를 다시 고르기만 하면 된다 — 교차·합류에서 <c>┼</c>·<c>├</c> 가
-  <b>저절로</b> 나온다. 경우를 손으로 나열하면 열한 글자 × 네 방향이 되고, 그 표를 사람이
-  옳게 적을 수 없다.
+  Warning: reading characters back as "which way they connect" is all of this unit. <c>└</c> connects up and
+  right, and <c>┼</c> all four. Taken apart like that, passing with an arrow only needs adding the direction of
+  travel to the existing ones and picking the character again: <c>┼</c> and <c>├</c> come out by
+  themselves at crossings and joins. Listing the cases by hand would be eleven characters × four directions, and
+  a person cannot write that table correctly.
 
-  주의: <b>가는 선만 다룬다</b>(사용자 지시 2026-09-10). 굵은 선·두 줄을 섞으면 <c>━</c> 와 <c>─</c>
-  가 만나는 자리의 글자까지 정해야 하는데, 유니코드에 그 조합이 다 있지도 않다.
+  Warning: only thin lines are handled. Mixing thick and double lines would require deciding the characters
+  where <c>━</c> and <c>─</c> meet, and Unicode does not even have all those combinations.
 
-  주의: <b>칸은 화면 칸이다 — 글자 수가 아니다.</b> 한글은 두 칸이라, 글자 수로 세면 세로줄이
-  줄마다 다른 자리에 선다(이 저장소가 되풀이해 겪은 함정 — <see cref="TextEditor.BoxTable"/>). }
+  Warning: a cell is a screen cell, not a character count. Korean takes two cells, so counting characters
+  puts the vertical line in a different place on each line (a trap this repository has hit repeatedly: see
+  <see cref="TextEditor.BoxTable"/>). }
 unit Vcl.TextEditor.BoxDraw;
 
 interface
@@ -21,7 +22,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>선이 이어지는 쪽.</summary>
+  /// <summary>Sides a line connects to.</summary>
   TLineDir = (
     sldLeft,
     sldRight,
@@ -31,71 +32,75 @@ type
 
   TLineDirs = set of TLineDir;
 
-/// <summary>그 글자가 <b>어느 쪽으로 이어지는가</b>.</summary>
-/// <param name="AChar">볼 글자.</param>
-/// <returns>이어지는 쪽들. 선 글자가 아니면 빈 집합.</returns>
-/// <remarks>주의: 공백도 빈 집합이다 — 「아무 데로도 안 이어짐」이 곧 「선이 없음」이다.</remarks>
+/// <summary>Which sides a character connects to.</summary>
+/// <param name="AChar">Character to look at.</param>
+/// <returns>The connected sides. An empty set if it is not a line character.</returns>
+/// <remarks>Warning: a space is an empty set too: "connects to nothing" means "no line".</remarks>
 function LineDirsOf(AChar: Char): TLineDirs;
 
-/// <summary>그 방향들을 가진 <b>선 글자</b>.</summary>
-/// <param name="ADirs">이어질 쪽들.</param>
-/// <returns>맞는 글자. 빈 집합이면 공백.</returns>
+/// <summary>The line character that has those directions.</summary>
+/// <param name="ADirs">Sides to connect.</param>
+/// <returns>The matching character. A space for an empty set.</returns>
 /// <remarks>
-///   주의: 한쪽으로만 이어지는 것은 <b>그 축의 줄</b>로 그린다 — 오른쪽 하나면 <c>─</c> 다.
-///   막 그리기 시작한 칸이 그렇다.
+///   Warning: one connecting to only one side is drawn as the line of that axis: right only gives <c>─</c>.
+///   That is how a cell just started looks.
 /// </remarks>
 function LineCharOf(ADirs: TLineDirs): Char;
 
-/// <summary>맞은편 쪽.</summary>
+/// <summary>The opposite side.</summary>
 function OppositeDir(ADir: TLineDir): TLineDir;
 
-/// <summary>그 줄의 <b>화면 칸</b> <paramref name="ACol"/> 에 있는 글자.</summary>
-/// <param name="ALine">볼 줄.</param>
-/// <param name="ACol">화면 칸(0부터).</param>
-/// <returns>그 칸의 글자. 줄이 짧거나 넓은 글자 한가운데면 공백.</returns>
+/// <summary>The character at screen cell <paramref name="ACol"/> of the line.</summary>
+/// <param name="ALine">Line to look at.</param>
+/// <param name="ACol">Screen cell (from 0).</param>
+/// <returns>The character of that cell. A space if the line is short or it is the middle of a wide
+///   character.</returns>
 function CharAtColumn(const ALine: string; ACol: Integer): Char;
 
-/// <summary>그 줄의 화면 칸 <paramref name="ACol"/> 에 해당하는 <b>글자 자리</b>(1부터).</summary>
-/// <param name="ALine">볼 줄.</param>
-/// <param name="ACol">화면 칸(0부터).</param>
-/// <returns>글자 자리. 줄이 더 짧으면 끝 다음 자리.</returns>
-/// <remarks>주의: 캐럿을 옮길 때 쓴다 — 편집기의 <c>TextPosition.Char</c> 가 글자 자리이기 때문이다.</remarks>
+/// <summary>The character position (from 1) corresponding to screen cell <paramref name="ACol"/> of the
+///   line.</summary>
+/// <param name="ALine">Line to look at.</param>
+/// <param name="ACol">Screen cell (from 0).</param>
+/// <returns>Character position. The position after the end if the line is shorter.</returns>
+/// <remarks>Warning: used when moving the caret, because the editor's <c>TextPosition.Char</c> is a character
+///   position.</remarks>
 function CharIndexAtColumn(const ALine: string; ACol: Integer): Integer;
 
-/// <summary>그 줄의 화면 칸 <paramref name="ACol"/> 에 <paramref name="AChar"/> 를 <b>놓는다</b>.</summary>
-/// <param name="ALine">고칠 줄.</param>
-/// <param name="ACol">화면 칸(0부터).</param>
-/// <param name="AChar">놓을 글자. 공백이면 지우는 것이다.</param>
-/// <returns>고친 줄. 뒤쪽 공백은 털어 낸다.</returns>
+/// <summary>Puts <paramref name="AChar"/> at screen cell <paramref name="ACol"/> of the line.</summary>
+/// <param name="ALine">Line to change.</param>
+/// <param name="ACol">Screen cell (from 0).</param>
+/// <param name="AChar">Character to put. A space means erasing.</param>
+/// <returns>The changed line. Trailing spaces are trimmed.</returns>
 /// <remarks>
-///   주의: <b>끼워 넣지 않고 덮어쓴다</b> — 미는 순간 오른쪽 그림이 통째로 어긋난다.
-///   주의: 줄이 짧으면 공백으로 늘린다.
-///   주의: <b>넓은 글자 한가운데에 놓으면 그 글자를 공백 둘로 바꾼다.</b> 한글은 두 칸이라
-///     반쪽에 선을 그을 수 없다. 통째로 비우면 <b>뒤따르는 칸이 그대로 있는다</b> —
-///     한 칸만 지우면 그 줄부터 오른쪽이 전부 한 칸씩 당겨져 그림이 무너진다.
+///   Warning: overwrites, does not insert: the moment it pushes, the whole drawing on the right is off.
+///   Warning: a short line is padded with spaces.
+///   Warning: putting into the middle of a wide character turns it into two spaces. Korean takes two cells, so
+///     a line cannot be drawn on half of it. Emptying it whole keeps the following cells where they are:
+///     erasing just one cell would pull everything to the right one cell from that line on and break the drawing.
 /// </remarks>
 function PutAtColumn(const ALine: string; ACol: Integer; AChar: Char): string;
 
-/// <summary><b>이웃이 받쳐 주는</b> 방향만 남긴다.</summary>
-/// <param name="ADirs">지금 방향들.</param>
-/// <param name="ALeft">왼쪽 이웃 글자.</param>
-/// <param name="ARight">오른쪽 이웃 글자.</param>
-/// <param name="AUp">위쪽 이웃 글자.</param>
-/// <param name="ADown">아래쪽 이웃 글자.</param>
-/// <returns>맞은편에서도 이쪽으로 이어진다고 말하는 방향들만.</returns>
+/// <summary>Keeps only the directions that a neighbor supports.</summary>
+/// <param name="ADirs">Current directions.</param>
+/// <param name="ALeft">Left neighbor character.</param>
+/// <param name="ARight">Right neighbor character.</param>
+/// <param name="AUp">Upper neighbor character.</param>
+/// <param name="ADown">Lower neighbor character.</param>
+/// <returns>Only the directions that the opposite side also says connect this way.</returns>
 /// <remarks>
-///   주의: <b>이 걸음이 없으면 모서리가 서지 않는다.</b> <c>─</c> 는 「왼쪽·오른쪽 <u>둘 다</u>」로
-///   되읽히므로 — 한쪽으로만 그은 칸을 나타낼 글자가 <b>유니코드에 없다</b> — 오른쪽으로 한 칸
-///   긋고 아래로 꺾으면 <c>{좌,우,하}</c> 가 되어 <c>┬</c> 가 나온다. 왼쪽에 아무것도 없으면
-///   그 방향을 털어 <c>┌</c> 로 세우는 것이 이 함수다(실측 2026-09-10).
-///   주의: <b>지우기도 이것으로 완성된다</b> — 방향을 뺀 뒤 남은 것이 허공을 가리키면 함께 사라진다.
+///   Warning: without this step corners do not form. <c>─</c> reads back as "left and right <u>both</u>"
+///   (Unicode has no character for a cell drawn to one side only), so drawing one cell to the right and
+///   turning down gives <c>{left,right,down}</c> and <c>┬</c> comes out. This function drops that direction when
+///   there is nothing on the left and makes it <c>┌</c>.
+///   Warning: erasing is also completed by this: after removing a direction, what remains pointing into
+///   nothing disappears with it.
 /// </remarks>
 function SupportedDirs(ADirs: TLineDirs; ALeft, ARight, AUp, ADown: Char): TLineDirs;
 
-/// <summary>그 줄에서 <b>글자 자리</b> <paramref name="AIndex"/> 가 몇째 화면 칸인가.</summary>
-/// <param name="ALine">볼 줄.</param>
-/// <param name="AIndex">글자 자리(1부터).</param>
-/// <returns>화면 칸(0부터).</returns>
+/// <summary>Which screen cell the character position <paramref name="AIndex"/> of the line is.</summary>
+/// <param name="ALine">Line to look at.</param>
+/// <param name="AIndex">Character position (from 1).</param>
+/// <returns>Screen cell (from 0).</returns>
 function ColumnOfCharIndex(const ALine: string; AIndex: Integer): Integer;
 
 implementation

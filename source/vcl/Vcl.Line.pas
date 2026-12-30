@@ -1,20 +1,20 @@
 ﻿/// <summary>
-///   선 하나를 긋는 <b>장식용</b> 컨트롤 — 실선·점선·파선·물결 등.
+///   A decorative control drawing one line: solid, dotted, dashed, wavy and so on.
 /// </summary>
 /// <remarks>
-///   주의: <b>오로지 장식이다.</b> 누를 수도, 포커스를 받을 수도, 값을 가질 수도 없다.
-///   그래서 <c>TGraphicControl</c> 파생이고 <b>창 핸들이 없다</b> — 화면에 선 하나
-///   그으려고 윈도 핸들을 하나 태우는 것은 낭비다(구분선은 한 창에 여럿 놓인다).
+///   Warning: purely decorative. It cannot be pressed, focused or hold a value. So it derives from
+///   <c>TGraphicControl</c> and has no window handle — spending a window handle to draw one line is wasteful
+///   (several dividers sit in one window).
 ///
-///   주의: <b>UI Automation 트리에 <u>올리지 않는다</u>.</b> 스크린리더가 「구분선, 구분선,
-///   구분선」을 읽으면 <b>정작 읽어야 할 것이 밀린다</b>. 그래픽 컨트롤은 <c>WM_GETOBJECT</c>
-///   를 받지 못하므로 이것은 <b>공짜로 얻는 성질</b>이다 — 일부러 그렇게 골랐다.
-///   <para>주의: 뜻이 있는 구분(문단 나눔·그룹 경계)이라면 이 컨트롤이 아니라 <b>그룹 상자나
-///   제목</b>을 쓰는 것이 맞다. 선은 눈에만 보이고 귀에는 없다.</para>
+///   Warning: it is <u>not put</u> in the UI Automation tree. A screen reader reading "divider, divider,
+///   divider" pushes back what actually needs reading. A graphic control cannot receive <c>WM_GETOBJECT</c>, so
+///   this is a property gained for free — chosen on purpose.
+///   <para>Warning: for a meaningful division (paragraph break, group boundary), a group box or title is right,
+///   not this control. A line exists to the eyes only, not to the ears.</para>
 ///
-///   주의: <b>가로냐 세로냐를 따로 정하지 않는다</b> — 컨트롤이 <b>납작한 쪽</b>으로 긋는다.
-///   폭이 높이보다 크면 가로, 아니면 세로다. 두 값을 따로 두면 <c>Orientation</c> 과
-///   실제 모양이 어긋난 상태가 만들어진다(높이 200 짜리 「가로선」).
+///   Warning: horizontal or vertical is not set separately — the control draws along its flat side.
+///   Horizontal if width exceeds height, otherwise vertical. Keeping two values would create states where
+///   <c>Orientation</c> disagrees with the actual shape (a 200-high "horizontal line").
 /// </remarks>
 unit Vcl.Line;
 
@@ -32,25 +32,25 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>선 모양.</summary>
+  /// <summary>Line style.</summary>
   TLineStyle = (
-    /// <summary>실선.</summary>
+    /// <summary>Solid line.</summary>
     lsSolid,
-    /// <summary>점선 — 짧은 점이 촘촘히.</summary>
+    /// <summary>Dotted line: short dots closely spaced.</summary>
     lsDot,
-    /// <summary>파선 — 긴 선분이 띄엄띄엄.</summary>
+    /// <summary>Dashed line: long segments sparsely.</summary>
     lsDash,
-    /// <summary>일점쇄선 — 파선과 점이 번갈아.</summary>
+    /// <summary>Dash-dot line: dashes and dots alternating.</summary>
     lsDashDot,
-    /// <summary>물결선.</summary>
+    /// <summary>Wavy line.</summary>
     lsWave,
-    /// <summary>두 줄.</summary>
+    /// <summary>Double line.</summary>
     lsDouble,
-    /// <summary>양 끝으로 갈수록 흐려지는 실선.</summary>
+    /// <summary>Solid line fading toward both ends.</summary>
     lsFade
   );
 
-  /// <summary>선 하나를 긋는 장식용 컨트롤.</summary>
+  /// <summary>Decorative control drawing one line.</summary>
   [ComponentPlatforms(pfidWindows)]
   TLine = class(TGraphicControl)
   private
@@ -71,7 +71,7 @@ type
     procedure SetColorToken(const AValue: string);
     procedure SetDashLength(const AValue: Integer);
     procedure SetGapLength(const AValue: Integer);
-    { 두 줄·물결이 보일 만큼 띠(가로면 높이)를 넓힌다. }
+    { Widens the band (the height, if horizontal) enough for double lines and waves to show. }
     procedure EnsureCrossSize;
     procedure SetLineStyle(const AValue: TLineStyle);
     procedure SetLineWidth(const AValue: Integer);
@@ -84,38 +84,38 @@ type
   public
     constructor Create(AOwner: TComponent); override;
   published
-    /// <summary>선 색. <c>clNone</c>(기본)이면 테마의 <c>border</c> 를 씁니다.</summary>
+    /// <summary>Line color. With <c>clNone</c> (default), the theme's <c>border</c> is used.</summary>
     /// <remarks>
-    ///   주의: <b>기본을 <c>clNone</c> 으로 둔다</b> — 색을 박으면 테마를 바꿔도 이 선만
-    ///   그대로 남아, 어두운 테마에서 <b>혼자 밝은 줄</b>이 된다.
+    ///   Warning: the default is left <c>clNone</c> — with a fixed color, only this line stays as is when the
+    ///   theme changes, becoming a lone bright line in a dark theme.
     /// </remarks>
     property Color: TColor read FColor write SetColor default clNone;
     /// <summary>
-    ///   <see cref="Color"/> 가 <c>clNone</c> 일 때 쓸 테마 토큰(기본 <c>'border'</c>).
+    ///   Theme token to use when <see cref="Color"/> is <c>clNone</c> (default <c>'border'</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>진하기를 여기서 고른다</b> — 옅게는 <c>'border'</c>, 진하게는
-    ///   <c>'text.secondary'</c>. 색을 직접 박으면 테마를 바꿔도 그 선만 그대로 남는다.
-    ///   주의: 없는 토큰을 주면 테마가 폴백을 준다 — 조용히 안 보이지는 않는다.
+    ///   Warning: strength is chosen here — light is <c>'border'</c>, dark is <c>'text.secondary'</c>. Fixing a
+    ///   color directly leaves only that line unchanged when the theme changes.
+    ///   Warning: a nonexistent token gets the theme's fallback — it does not silently disappear.
     /// </remarks>
     property ColorToken: string read FColorToken write SetColorToken stored IsColorTokenStored;
-    /// <summary>선 모양(기본 <see cref="lsSolid"/>).</summary>
+    /// <summary>Line style (default <see cref="lsSolid"/>).</summary>
     property LineStyle: TLineStyle read FLineStyle write SetLineStyle default lsSolid;
-    /// <summary>선 굵기(96DPI 논리값, 기본 1).</summary>
+    /// <summary>Line thickness (96 DPI logical, default 1).</summary>
     property LineWidth: Integer read FLineWidth write SetLineWidth default 1;
-    /// <summary>점·파선의 <b>그리는</b> 길이(96DPI 논리값, 기본 4).</summary>
-    /// <remarks>주의: <see cref="lsDot"/> 은 이 값 대신 굵기를 지름으로 삼는다 — 점은 동그래야 점이다.</remarks>
+    /// <summary>Drawn length of dots and dashes (96 DPI logical, default 4).</summary>
+    /// <remarks>Warning: <see cref="lsDot"/> uses the thickness as diameter instead of this value — a dot must be round to be a dot.</remarks>
     property DashLength: Integer read FDashLength write SetDashLength default 4;
-    /// <summary>점·파선의 <b>띄우는</b> 길이(96DPI 논리값, 기본 3).</summary>
+    /// <summary>Gap length of dots and dashes (96 DPI logical, default 3).</summary>
     property GapLength: Integer read FGapLength write SetGapLength default 3;
-    /// <summary>물결의 높이(96DPI 논리값, 기본 2).</summary>
+    /// <summary>Wave height (96 DPI logical, default 2).</summary>
     property WaveAmplitude: Integer read FWaveAmplitude write SetWaveAmplitude default 2;
-    /// <summary>물결 한 주기의 길이(96DPI 논리값, 기본 8).</summary>
+    /// <summary>Length of one wave period (96 DPI logical, default 8).</summary>
     property WaveLength: Integer read FWaveLength write SetWaveLength default 8;
-    /// <summary>불투명도(0.0~1.0, 기본 1.0).</summary>
+    /// <summary>Opacity (0.0-1.0, default 1.0).</summary>
     /// <remarks>
-    ///   주의: 구분선은 <b>0.5 안팎이 보기 좋다</b> — 또렷한 선은 내용보다 먼저 눈에 들어와
-    ///   정작 나누려던 것들을 밀어낸다.
+    ///   Warning: a divider looks good around 0.5 — a crisp line catches the eye before the content and pushes
+    ///   back the very things it was meant to separate.
     /// </remarks>
     property Alpha: Single read FAlpha write SetAlpha stored IsAlphaStored;
 
@@ -126,7 +126,7 @@ type
     property Top;
     property Visible;
     property Width;
-    /// <summary>선 컨트롤은 바탕을 칠하지 않는 것이 기본이다.</summary>
+    /// <summary>By default a line control does not paint a background.</summary>
     property Transparent default True;
 
   public

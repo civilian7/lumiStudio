@@ -1,5 +1,5 @@
-﻿/// <summary>3D 씬 — 데이터 좌표를 정규화 큐브(aspectratio 적용)로 매핑하고 MVP·뷰포트로
-/// 화면 픽셀에 투영한다. 깊이(페인터 정렬 키)도 반환. 순수 변환(테스트 가능).</summary>
+﻿/// <summary>3D scene: maps data coordinates to the normalized cube (aspectratio applied) and projects them to screen
+/// pixels with the MVP and viewport. Also returns the depth (painter sort key). Pure transform (testable).</summary>
 unit Charting.Scene3D;
 
 interface
@@ -12,14 +12,14 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>투영 결과 — 화면 좌표 + 깊이(카메라 거리, 클수록 가까움).</summary>
+  /// <summary>Projection result: screen coordinates + depth (camera distance; larger is closer).</summary>
   TChartProjected = record
     Screen: TPointF;
     Depth: Single;
-    Behind: Boolean;   // near 평면 뒤(w<=0)면 True
+    Behind: Boolean;   // True if behind the near plane (w<=0)
   end;
 
-  /// <summary>씬 컨텍스트 — 데이터 범위·MVP·뷰포트 보관, ProjectData 로 투영.</summary>
+  /// <summary>Scene context: holds the data ranges, MVP and viewport, and projects with ProjectData.</summary>
   TChartScene3D = record
     MVP: TChartMat4;
     PlotRect: TRectF;
@@ -28,15 +28,15 @@ type
     ZMin: Single; ZMax: Single;
     AspectX: Single; AspectY: Single; AspectZ: Single;
 
-    /// <summary>데이터 좌표 → 정규화 큐브 [-0.5,0.5]×aspect.</summary>
+    /// <summary>Data coordinates → normalized cube [-0.5,0.5]×aspect.</summary>
     function Normalize(const AData: TChartVec3): TChartVec3;
-    /// <summary>데이터 좌표 → 화면 픽셀 + 깊이.</summary>
+    /// <summary>Data coordinates → screen pixels + depth.</summary>
     function ProjectData(const AData: TChartVec3): TChartProjected;
-    /// <summary>정규화 좌표 → 화면 픽셀 + 깊이 (축/박스용).</summary>
+    /// <summary>Normalized coordinates → screen pixels + depth (for axes and box).</summary>
     function ProjectNorm(const ANorm: TChartVec3): TChartProjected;
   end;
 
-/// <summary>카메라·데이터 범위·뷰포트로 씬 컨텍스트를 구성.</summary>
+/// <summary>Builds the scene context from the camera, data ranges and viewport.</summary>
 function BuildScene3D(const ASpec: TChartScene3DSpec; const APlotRect: TRectF;
   AXMin, AXMax, AYMin, AYMax, AZMin, AZMax: Single): TChartScene3D;
 

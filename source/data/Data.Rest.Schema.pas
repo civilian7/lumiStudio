@@ -11,7 +11,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>서비스 응답의 모양.</summary>
+  /// <summary>Shape of a service response.</summary>
   TRestResultKind = (
     rkList,
     rkSingle,
@@ -19,27 +19,28 @@ type
     rkNone
   );
 
-  /// <summary>응답 필드 하나의 정의(계약 §2.4 의 fields 항목).</summary>
+  /// <summary>Definition of one response field (an item of fields in contract §2.4).</summary>
   /// <remarks>
-  ///   주의: 어휘는 계약서를 그대로 따른다 — <c>Size</c> 는 <b>문자열 길이</b>이고 십진 자릿수가
-  ///   아니다. <c>decimal</c> 의 자릿수는 <c>Precision</c>(전체)·<c>Scale</c>(소수)로 따로 온다.
-  ///   주의: <c>Required</c> 필드는 두지 않는다 — 계약의 <c>fields[]</c> 에는 <c>required</c> 키가
-  ///   없고(그것은 <c>params[]</c> 의 성질이다) <c>nullable</c> 만 있다. 필수 여부는
-  ///   <c>Nullable</c> 한 곳에서만 결정된다(<c>TFieldDef.Required := not Nullable</c>).
+  ///   Warning: the vocabulary follows the contract as is — <c>Size</c> is the string length, not a number
+  ///   of decimal digits. The digits of <c>decimal</c> come separately as <c>Precision</c> (total) and
+  ///   <c>Scale</c> (fraction).
+  ///   Warning: there is no <c>Required</c> field — the contract's <c>fields[]</c> has no <c>required</c> key (that
+  ///   is a property of <c>params[]</c>), only <c>nullable</c>. Whether it is required is decided in one place,
+  ///   <c>Nullable</c> (<c>TFieldDef.Required := not Nullable</c>).
   /// </remarks>
   TRestFieldSpec = record
     FieldName: string;
-    Caption: string;      // 계약의 label — TField.DisplayLabel 로 간다
-    Description: string;  // 계약의 description — TFieldDef.Description 으로 간다
+    Caption: string;      // the contract's label — goes to TField.DisplayLabel
+    Description: string;  // the contract's description — goes to TFieldDef.Description
     DataType: TFieldType;
-    Size: Integer;        // 계약의 size — 문자열 최대 길이
-    Precision: Integer;   // 계약의 precision — decimal 전체 자릿수
-    Scale: Integer;       // 계약의 scale — decimal 소수 자릿수
-    Nullable: Boolean;    // 계약의 nullable — 생략 시 True
-    Key: Boolean;         // 계약의 key — 행을 가리키는 필드(수정·삭제를 보낼 때). 생략 시 False
+    Size: Integer;        // the contract's size — maximum string length
+    Precision: Integer;   // the contract's precision — total digits of decimal
+    Scale: Integer;       // the contract's scale — fraction digits of decimal
+    Nullable: Boolean;    // the contract's nullable — True if omitted
+    Key: Boolean;         // the contract's key — a field that identifies the row (when sending updates and deletes). False if omitted
   end;
 
-  /// <summary>요청 파라미터 하나의 정의(계약 §2.3 의 params 항목).</summary>
+  /// <summary>Definition of one request parameter (an item of params in contract §2.3).</summary>
   TRestParamSpec = record
     ParamName: string;
     Caption: string;
@@ -48,14 +49,16 @@ type
     Required: Boolean;
   end;
 
-  /// <summary>종류별 저장 API 하나 — 계약 save.insert/update/delete. 문자열이면 배열로 한 번, {"serviceId","each":true} 면 한 건씩.</summary>
+  /// <summary>One save API per kind — the contract's save.insert/update/delete. A string means once as an array,
+/// {"serviceId","each":true} means one at a time.</summary>
   TRestSaveKindSpec = record
     ServiceId: string;
     EachRow: Boolean;
   end;
 
   /// <summary>
-  ///   계약의 save — serviceId(한 번에 받는 API) 또는 insert·update·delete(종류별 API), sendOriginal(수정 때 원래 값도).
+  ///   The contract's save — serviceId (an API that takes everything at once) or insert, update, delete (an API
+  ///   per kind), and sendOriginal (the original values too on update).
   /// </summary>
   TRestSaveSpec = record
     ServiceId: string;
@@ -63,13 +66,13 @@ type
     Update: TRestSaveKindSpec;
     Delete: TRestSaveKindSpec;
     SendOriginal: Boolean;
-    /// <summary>종류별 API 가 하나라도 있는가.</summary>
+    /// <summary>Whether there is at least one per-kind API.</summary>
     function HasPerKind: Boolean;
-    /// <summary>저장이 정해져 있는가(한 번에 또는 종류별).</summary>
+    /// <summary>Whether saving is defined (all at once or per kind).</summary>
     function Any: Boolean;
   end;
 
-  /// <summary>서비스 하나의 스키마(계약 §4.2 전체).</summary>
+  /// <summary>Schema of one service (all of contract §4.2).</summary>
   TRestServiceSchema = record
     ServiceId: string;
     Name: string;
@@ -80,33 +83,35 @@ type
     Save: TRestSaveSpec;
   end;
 
-/// <summary>계약 타입 어휘(§4.3)를 델파이 필드 타입으로 환산합니다.</summary>
-/// <param name="AType">계약 타입 이름(소문자).</param>
-/// <param name="ADataType">환산 결과.</param>
-/// <returns>아는 타입이면 True. 모르면 False 이고 ADataType 은 ftWideString.</returns>
+/// <summary>Converts the contract's type vocabulary (§4.3) to a Delphi field type.</summary>
+/// <param name="AType">Contract type name (lowercase).</param>
+/// <param name="ADataType">Conversion result.</param>
+/// <returns>True for a known type. If unknown, False and ADataType is ftWideString.</returns>
 /// <remarks>
-///   주의: 모르는 타입을 조용히 버리지 않는다 — 버리면 필드가 사라져 폼이 비는데 이유를
-///   찾을 수 없다. False 를 돌려 호출측이 경고를 남기게 한다.
+///   Warning: unknown types are not silently discarded — discarding one makes the field vanish, leaving the form
+///   empty with no way to find why. False is returned so that the caller can leave a warning.
 /// </remarks>
 function RestTypeToFieldType(const AType: string; out ADataType: TFieldType): Boolean;
 
-/// <summary>스키마 응답(§4.2)을 파싱합니다.</summary>
-/// <param name="AObj">응답 JSON 오브젝트.</param>
-/// <param name="ASchema">파싱 결과.</param>
-/// <param name="AWarnings">모르는 타입 등 흘려보낸 문제 목록.</param>
-/// <returns>serviceId 와 fields 를 읽어냈으면 True.</returns>
+/// <summary>Parses a schema response (§4.2).</summary>
+/// <param name="AObj">Response JSON object.</param>
+/// <param name="ASchema">Parse result.</param>
+/// <param name="AWarnings">List of problems passed over, such as unknown types.</param>
+/// <returns>True if serviceId and fields were read.</returns>
 function RestParseSchema(AObj: TJsonObject; out ASchema: TRestServiceSchema;
   out AWarnings: TArray<string>): Boolean;
 
-/// <summary>스키마를 데이터셋의 <c>FieldDefs</c> 에 적용합니다(기존 정의는 지웁니다).</summary>
+/// <summary>Applies the schema to the dataset's <c>FieldDefs</c> (existing definitions are cleared).</summary>
 procedure RestApplyToFieldDefs(const ASchema: TRestServiceSchema; AFieldDefs: TFieldDefs);
 
-/// <summary>계약에서 "key": true 인 필드 이름을 ; 로 이은 것 — 데이터셋 KeyFields 에 넣는다. 없으면 빈 문자열.</summary>
+/// <summary>Names of the fields with "key": true in the contract, joined with ; — put into the dataset's KeyFields.
+/// An empty string if there are none.</summary>
 function RestKeyFields(const ASchema: TRestServiceSchema): string;
 
 /// <summary>
-///   계약의 키·종류별 저장 API·sendOriginal 을 데이터셋에 넣는다(비어 있는 것은 건드리지 않는다).
-///   주의: 한 번에 받는 API(save.serviceId)는 서비스·REST 데이터셋의 SaveServiceId 라 부르는 쪽이 넣는다.
+///   Puts the contract's key, per-kind save APIs and sendOriginal into the dataset (empty ones are not touched).
+///   Warning: the all-at-once API (save.serviceId) is the SaveServiceId of a service or REST dataset, so the
+///   caller puts it in.
 /// </summary>
 procedure RestApplySave(const ASchema: TRestServiceSchema; ADataSet: TJsonDataSet);
 

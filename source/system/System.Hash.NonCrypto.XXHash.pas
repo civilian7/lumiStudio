@@ -1,12 +1,13 @@
 ﻿/// <summary>
-///   xxHash 계열 — XXH32·XXH64·XXH3(64비트). <b>비암호용</b> 고속 해시다.
-///   해시 테이블 키·캐시 키·중복 제거·체크섬에 쓴다. 역상·충돌 저항이 없으니 무결성 검증·서명·비밀번호에는 쓰지 않는다
-///   (그것은 System.Hash.Crypto.* 의 몫이다).
+///   The xxHash family: XXH32, XXH64, XXH3 (64-bit). Non-cryptographic fast hashes.
+///   For hash table keys, cache keys, deduplication and checksums. There is no preimage or collision resistance, so do
+///   not use them for integrity verification, signatures or passwords (that is the job of System.Hash.Crypto.*).
 /// </summary>
 /// <remarks>
-///   XXH3 는 HashLib4Pascal(MIT, source/system/LICENSE-HashLib4Pascal.txt)의 HlpXXHash3·HlpXXHash3X86Backend 를 다듬은 것이다
-///   (Acc512·Scramble 의 SSE2/AVX2 커널 포함). XXH64 는 기존 System.HashExt 의 구현을 옮긴 것이고 XXH32 는 명세대로 쓴 것이다.
-///   세 알고리즘 모두 xxHash 공식 sanity 벡터와 같은 값을 낸다.
+///   XXH3 is adapted from HlpXXHash3 and HlpXXHash3X86Backend of HashLib4Pascal (MIT,
+///   source/system/LICENSE-HashLib4Pascal.txt), including the SSE2/AVX2 kernels of Acc512 and Scramble. XXH64 is moved
+///   from the existing System.HashExt implementation, and XXH32 is written to the specification.
+///   All three algorithms give the same values as the official xxHash sanity vectors.
 /// </remarks>
 unit System.Hash.NonCrypto.XXHash;
 
@@ -22,7 +23,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>스트리밍 XXH32 계산기(값 타입). Init → Update(여러 번) → Final.</summary>
+  /// <summary>Streaming XXH32 calculator (value type). Init → Update (many) → Final.</summary>
   TXXH32 = record
   strict private
     FV: array[0..3] of UInt32;
@@ -31,17 +32,17 @@ type
     FTotalLen: UInt64;
     FSeed: UInt32;
   public
-    /// <summary>시드 ASeed 로 초기화한다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Initializes with seed ASeed. Must be called before use.</summary>
     procedure Init(ASeed: UInt32 = 0);
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>지금까지 더한 입력의 XXH32. 상태를 바꾸지 않으므로 이어서 Update 할 수 있다.</summary>
+    /// <summary>XXH32 of the input added so far. Does not change the state, so Update can continue.</summary>
     function Final: UInt32;
   end;
 
-  /// <summary>스트리밍 XXH64 계산기(값 타입). Init → Update(여러 번) → Final.</summary>
+  /// <summary>Streaming XXH64 calculator (value type). Init → Update (many) → Final.</summary>
   TXXH64 = record
   strict private
     FV: array[0..3] of UInt64;
@@ -50,17 +51,17 @@ type
     FTotalLen: UInt64;
     FSeed: UInt64;
   public
-    /// <summary>시드 ASeed 로 초기화한다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Initializes with seed ASeed. Must be called before use.</summary>
     procedure Init(ASeed: UInt64 = 0);
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>지금까지 더한 입력의 XXH64. 상태를 바꾸지 않으므로 이어서 Update 할 수 있다.</summary>
+    /// <summary>XXH64 of the input added so far. Does not change the state, so Update can continue.</summary>
     function Final: UInt64;
   end;
 
-  /// <summary>스트리밍 XXH3-64 계산기(값 타입, 약 600바이트). Init → Update(여러 번) → Final.</summary>
+  /// <summary>Streaming XXH3-64 calculator (value type, about 600 bytes). Init → Update (many) → Final.</summary>
   TXXH3_64 = record
   strict private
     FAcc: array[0..7] of UInt64;
@@ -72,22 +73,22 @@ type
     FSeed: UInt64;
     procedure DigestLong(var AAcc: array of UInt64);
   public
-    /// <summary>시드 ASeed 로 초기화한다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Initializes with seed ASeed. Must be called before use.</summary>
     procedure Init(ASeed: UInt64 = 0);
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>지금까지 더한 입력의 XXH3-64. 상태를 바꾸지 않으므로 이어서 Update 할 수 있다.</summary>
+    /// <summary>XXH3-64 of the input added so far. Does not change the state, so Update can continue.</summary>
     function Final: UInt64;
   end;
 
-/// <summary>AData 의 ALen 바이트를 시드 ASeed 로 해시한 XXH32.</summary>
+/// <summary>XXH32 of ALen bytes of AData with seed ASeed.</summary>
 function HashXXH32(const AData; ALen: NativeInt; ASeed: UInt32 = 0): UInt32;
-/// <summary>AData 의 ALen 바이트를 시드 ASeed 로 해시한 XXH64. 기존 THashExt.XXHash64 와 같은 값이다.</summary>
+/// <summary>XXH64 of ALen bytes of AData with seed ASeed. Same value as the existing THashExt.XXHash64.</summary>
 function HashXXH64(const AData; ALen: NativeInt; ASeed: UInt64 = 0): UInt64;
-/// <summary>AData 의 ALen 바이트를 시드 ASeed 로 해시한 XXH3 64비트(XXH3_64bits_withSeed).</summary>
-/// <remarks>짧은 키(16바이트 이하)에서 XXH64 보다 빠르고, 긴 입력은 SIMD 로 XXH64 의 몇 배를 낸다.</remarks>
+/// <summary>XXH3 64-bit of ALen bytes of AData with seed ASeed (XXH3_64bits_withSeed).</summary>
+/// <remarks>Faster than XXH64 on short keys (16 bytes or less), and several times XXH64 on long input with SIMD.</remarks>
 function HashXXH3_64(const AData; ALen: NativeInt; ASeed: UInt64 = 0): UInt64;
 
 implementation

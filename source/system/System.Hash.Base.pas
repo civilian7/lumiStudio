@@ -1,10 +1,11 @@
 ﻿/// <summary>
-///   System.Hash.* 공통 기반 — CPU 기능 판별, SIMD 경로 선택기 등록, 비트 연산, 16진 변환, 상수 시간 비교.
-///   해시 핵심 유닛은 모두 이 유닛과 System 만 쓴다(RTL 의존을 줄여 다른 컴파일러로 옮기기 쉽게).
+///   Common base of System.Hash.*: CPU feature detection, SIMD path selector registration, bit operations, hex
+///   conversion, constant-time comparison. All core hash units use only this unit and System (fewer RTL dependencies
+///   make porting to another compiler easy).
 /// </summary>
 /// <remarks>
-///   CPU 판별(cpuid·xgetbv)은 HashLib4Pascal(MIT, source/system/LICENSE-HashLib4Pascal.txt)의 HlpX86SimdFeatures 를
-///   다듬은 것이다.
+///   CPU detection (cpuid, xgetbv) is adapted from HlpX86SimdFeatures of HashLib4Pascal (MIT,
+///   source/system/LICENSE-HashLib4Pascal.txt).
 /// </remarks>
 unit System.Hash.Base;
 
@@ -15,81 +16,82 @@ unit System.Hash.Base;
 interface
 
 type
-  /// <summary>해시 경로 선택에 쓰는 x86 CPU 기능.</summary>
+  /// <summary>x86 CPU features used to select hash paths.</summary>
   THashCpuFeature = (hcSSE2, hcSSSE3, hcSSE41, hcSSE42, hcAVX2, hcSHANI, hcPCLMUL, hcVPCLMUL);
-  /// <summary>CPU 기능 집합.</summary>
+  /// <summary>Set of CPU features.</summary>
   THashCpuFeatures = set of THashCpuFeature;
 
-  /// <summary>알고리즘 유닛이 SIMD 경로를 다시 고르는 절차. 인자 없는 전역 절차여야 한다.</summary>
+  /// <summary>Procedure by which an algorithm unit reselects its SIMD path. Must be a global procedure without arguments.</summary>
   THashSelector = procedure;
 
-  /// <summary>16바이트(128비트) 다이제스트 — MD5 등.</summary>
+  /// <summary>16-byte (128-bit) digest: MD5 and so on.</summary>
   TDigest16 = array[0..15] of Byte;
-  /// <summary>20바이트(160비트) 다이제스트 — SHA-1.</summary>
+  /// <summary>20-byte (160-bit) digest: SHA-1.</summary>
   TDigest20 = array[0..19] of Byte;
-  /// <summary>28바이트(224비트) 다이제스트 — SHA-224·SHA-512/224·SHA3-224.</summary>
+  /// <summary>28-byte (224-bit) digest: SHA-224, SHA-512/224, SHA3-224.</summary>
   TDigest28 = array[0..27] of Byte;
-  /// <summary>32바이트(256비트) 다이제스트 — SHA-256·SHA-512/256·SHA3-256·BLAKE2s·BLAKE3.</summary>
+  /// <summary>32-byte (256-bit) digest: SHA-256, SHA-512/256, SHA3-256, BLAKE2s, BLAKE3.</summary>
   TDigest32 = array[0..31] of Byte;
-  /// <summary>48바이트(384비트) 다이제스트 — SHA-384·SHA3-384.</summary>
+  /// <summary>48-byte (384-bit) digest: SHA-384, SHA3-384.</summary>
   TDigest48 = array[0..47] of Byte;
-  /// <summary>64바이트(512비트) 다이제스트 — SHA-512·SHA3-512·BLAKE2b.</summary>
+  /// <summary>64-byte (512-bit) digest: SHA-512, SHA3-512, BLAKE2b.</summary>
   TDigest64 = array[0..63] of Byte;
 
-/// <summary>지금 쓸 수 있는 CPU 기능. SIMD 를 끈 상태면 빈 집합이다.</summary>
+/// <summary>CPU features usable now. Empty set when SIMD is off.</summary>
 function HashCpuFeatures: THashCpuFeatures;
-/// <summary>하드웨어가 가진 CPU 기능(SIMD 를 꺼도 그대로다).</summary>
+/// <summary>CPU features the hardware has (unchanged even when SIMD is off).</summary>
 function HashCpuFeaturesDetected: THashCpuFeatures;
-/// <summary>SIMD 경로를 켜거나 끈다. 끄면 모든 알고리즘이 스칼라 경로로 돈다.</summary>
-/// <remarks>주의: 시험·성능 비교용이다. 다른 스레드가 해시하는 중에 바꾸면 그 호출은 어느 경로로 끝날지
-///   정해지지 않는다(결과는 같다). 바꾼 뒤 새로 시작한 계산부터 새 경로를 쓴다.</remarks>
+/// <summary>Turns SIMD paths on or off. When off, all algorithms run the scalar path.</summary>
+/// <remarks>Warning: for testing and performance comparison. Changing it while another thread is hashing leaves it
+///   undefined which path that call finishes on (the result is the same). Computations started after the change use
+///   the new path.</remarks>
 procedure HashSetSimdEnabled(AEnabled: Boolean);
-/// <summary>SIMD 경로가 켜져 있는가.</summary>
+/// <summary>Whether SIMD paths are on.</summary>
 function HashSimdEnabled: Boolean;
-/// <summary>쓸 CPU 기능을 AAllowed 로 좁힌다(하드웨어가 가진 것과의 교집합). 모든 선택기를 다시 부른다.</summary>
-/// <remarks>주의: 시험용이다 — SHA-NI 가 있는 CPU 에서 AVX2 경로를 돌려 보려면 hcSHANI 를 뺀다.
-///   되돌릴 때는 HashSetCpuFeatureMask(HashCpuFeaturesDetected).</remarks>
+/// <summary>Narrows the CPU features to use to AAllowed (intersected with the hardware). Recalls all selectors.</summary>
+/// <remarks>Warning: for testing: to run the AVX2 path on a CPU with SHA-NI, remove hcSHANI.
+///   To restore, use HashSetCpuFeatureMask(HashCpuFeaturesDetected).</remarks>
 procedure HashSetCpuFeatureMask(const AAllowed: THashCpuFeatures);
-/// <summary>알고리즘 유닛의 경로 선택기를 등록하고 곧바로 한 번 부른다(유닛 initialization 에서).</summary>
+/// <summary>Registers the path selector of an algorithm unit and calls it once right away (in unit initialization).</summary>
 procedure HashRegisterSelector(ASelector: THashSelector);
 
-/// <summary>32비트 왼쪽 회전.</summary>
+/// <summary>32-bit rotate left.</summary>
 function HashRotL32(AValue: UInt32; ABits: Integer): UInt32; inline;
-/// <summary>32비트 오른쪽 회전.</summary>
+/// <summary>32-bit rotate right.</summary>
 function HashRotR32(AValue: UInt32; ABits: Integer): UInt32; inline;
-/// <summary>64비트 왼쪽 회전.</summary>
+/// <summary>64-bit rotate left.</summary>
 function HashRotL64(AValue: UInt64; ABits: Integer): UInt64; inline;
-/// <summary>64비트 오른쪽 회전.</summary>
+/// <summary>64-bit rotate right.</summary>
 function HashRotR64(AValue: UInt64; ABits: Integer): UInt64; inline;
-/// <summary>32비트 바이트 순서 뒤집기.</summary>
+/// <summary>32-bit byte order swap.</summary>
 function HashBSwap32(AValue: UInt32): UInt32; inline;
-/// <summary>64비트 바이트 순서 뒤집기.</summary>
+/// <summary>64-bit byte order swap.</summary>
 function HashBSwap64(AValue: UInt64): UInt64; inline;
-/// <summary>빅엔디언 32비트 읽기.</summary>
+/// <summary>Big-endian 32-bit read.</summary>
 function HashLoadBE32(AP: PByte): UInt32; inline;
-/// <summary>빅엔디언 64비트 읽기.</summary>
+/// <summary>Big-endian 64-bit read.</summary>
 function HashLoadBE64(AP: PByte): UInt64; inline;
-/// <summary>빅엔디언 32비트 쓰기.</summary>
+/// <summary>Big-endian 32-bit write.</summary>
 procedure HashStoreBE32(AP: PByte; AValue: UInt32); inline;
-/// <summary>빅엔디언 64비트 쓰기.</summary>
+/// <summary>Big-endian 64-bit write.</summary>
 procedure HashStoreBE64(AP: PByte; AValue: UInt64); inline;
 
-/// <summary>메모리를 0 으로 지운다. 비밀(키·중간 상태)을 버리기 전에 부른다.</summary>
+/// <summary>Zeroes memory. Call before discarding secrets (keys, intermediate state).</summary>
 procedure HashWipe(var ABuf; ALen: NativeInt);
 
-/// <summary>ALen 바이트를 소문자 16진 문자열로.</summary>
+/// <summary>ALen bytes as a lowercase hex string.</summary>
 function HashToHex(const AData; ALen: NativeInt): string; overload;
-/// <summary>바이트 배열을 소문자 16진 문자열로.</summary>
+/// <summary>A byte array as a lowercase hex string.</summary>
 function HashToHex(const AData: TArray<Byte>): string; overload;
-/// <summary>16진 문자열(대소문자 무관)을 바이트로. 홀수 길이·16진이 아닌 문자가 있으면 False.</summary>
+/// <summary>Hex string (case-insensitive) to bytes. False on odd length or a non-hex character.</summary>
 function HashTryFromHex(const AHex: string; out AData: TArray<Byte>): Boolean;
 
-/// <summary>두 메모리 블록을 상수 시간에 비교한다 — 비교 시간으로 MAC 을 한 바이트씩 맞혀 가지 못하게.</summary>
+/// <summary>Compares two memory blocks in constant time, so a MAC cannot be guessed byte by byte from timing.</summary>
 function HashEqual(const A, B; ALen: NativeInt): Boolean; overload;
-/// <summary>두 바이트 배열을 상수 시간에 비교한다. 길이가 다르면 곧바로 False.</summary>
+/// <summary>Compares two byte arrays in constant time. False at once if the lengths differ.</summary>
 function HashEqual(const A, B: TArray<Byte>): Boolean; overload;
 
-/// <summary>메모리 블록을 새 바이트 배열로 복사한다.</summary>
+/// <summary>Copies a memory block into a new byte array.</summary>
 function HashBytesOf(const AData; ALen: NativeInt): TArray<Byte>;
 
 implementation

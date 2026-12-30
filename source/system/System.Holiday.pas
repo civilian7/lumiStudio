@@ -1,17 +1,18 @@
 /// <summary>
-///   System.Holiday — 대한민국 공휴일. 양력 고정일·음력 기준일·<b>대체공휴일</b>을 계산합니다.
+///   System.Holiday: public holidays of Korea. Computes fixed solar days, lunar-based days and
+///   substitute holidays.
 /// </summary>
 /// <remarks>
 ///   <para>
-///     음력 기준 공휴일(설날·추석·부처님오신날)은 <b>미리 변환한 표</b>를 씁니다. 매번
-///     <c>System.Lunar</c> 로 계산해도 되지만, 표로 두면 눈으로 확인·대조할 수 있고 달력이 한 화면에
-///     42칸을 그릴 때 변환 비용도 들지 않습니다. 표 생성·검증 절차는
-///     <c>docs/reference/holiday-table.md</c> 를 보십시오.
+///     Lunar-based holidays (Seollal, Chuseok, Buddha's Birthday) use a pre-converted table. They could be
+///     computed with <c>System.Lunar</c> each time, but a table can be checked and compared by eye, and there is no
+///     conversion cost when a calendar draws 42 cells on one screen. For how the table is generated and verified see
+///     <c>docs/reference/holiday-table.md</c>.
 ///   </para>
 ///   <para>
-///     주의: 임시공휴일(선거일·정부 지정)은 <b>예측할 수 없으므로 담지 않습니다.</b>
-///     그런 날은 앱이 <c>TKoreanHolidays.Add</c>·<c>AddFromFile</c> 로 한 번 더하면 모든 달력과 업무일 계산에
-///     함께 반영됩니다.
+///     Warning: temporary holidays (election days, government designations) cannot be predicted and are not
+///     included. An app adds such a day once with <c>TKoreanHolidays.Add</c> or <c>AddFromFile</c>, and it applies
+///     to all calendars and business day calculations.
 ///   </para>
 /// </remarks>
 unit System.Holiday;
@@ -28,9 +29,10 @@ uses
 
 resourcestring
   SHolidayYearOutOfRange = '%d년은 공휴일 표 범위(%d~%d)를 벗어납니다';
-  { 주의: 아래 이름들은 <c>화면 표시용</c>이다 — 내부 판정(대체공휴일 시행년도·토요일 대체 여부)은
-    이 표의 <b>원문 한글</b>로 비교하므로 <c>HolidayDisplayName</c> 을 거친 뒤의 값을 다시
-    비교에 쓰면 안 된다(구현부의 SubstituteFromYear·TriggersOnSaturday 참조). }
+  { Warning: the names below are <c>for display</c>. Internal decisions (year substitute holidays took effect, whether
+    Saturday is substituted) compare the original Korean of this table, so a value that went through
+    <c>HolidayDisplayName</c> must not be used in comparisons again (see SubstituteFromYear and TriggersOnSaturday in
+    the implementation). }
   SHolidayBadLine = '공휴일 자료 %d번째 줄을 읽을 수 없습니다: %s';
   SHolidayBadJson = '공휴일 자료의 JSON 형식이 맞지 않습니다';
   SHolidayNameMissing = '공휴일 이름이 비어 있습니다';
@@ -52,33 +54,33 @@ resourcestring
   SHolidaySubstitute = '대체공휴일';
 
 type
-  /// <summary>공휴일 조회에서 범위를 벗어난 경우 발생합니다.</summary>
+  /// <summary>Raised when a holiday query is out of range.</summary>
   EHolidayError = class(Exception);
 
-  /// <summary>공휴일의 종류.</summary>
+  /// <summary>Kind of holiday.</summary>
   THolidayKind = (
-    /// <summary>양력 고정일(새해첫날·삼일절 등).</summary>
+    /// <summary>Fixed solar day (New Year's Day, March 1st Movement Day etc.).</summary>
     hkFixed,
-    /// <summary>음력 기준일(설날·추석·부처님오신날).</summary>
+    /// <summary>Lunar-based day (Seollal, Chuseok, Buddha's Birthday).</summary>
     hkLunar,
-    /// <summary>대체공휴일.</summary>
+    /// <summary>Substitute holiday.</summary>
     hkSubstitute,
-    /// <summary>앱이 더한 날(<c>TKoreanHolidays.Add</c>): 임시공휴일·선거일.</summary>
+    /// <summary>A day added by the app (<c>TKoreanHolidays.Add</c>): temporary holiday, election day.</summary>
     hkAdded
   );
 
-  /// <summary>공휴일 하루.</summary>
+  /// <summary>One holiday.</summary>
   THoliday = record
     Date: TDate;
     Name: string;
     Kind: THolidayKind;
 
-    /// <summary>이 날이 대체공휴일이면 그 원인이 된 공휴일의 이름.</summary>
+    /// <summary>If this day is a substitute holiday, the name of the holiday that caused it.</summary>
     SubstituteFor: string;
   end;
 
   /// <summary>
-  ///   대한민국 공휴일 계산.
+  ///   Public holiday calculation of Korea.
   /// </summary>
   TKoreanHolidays = class
   strict private
@@ -88,96 +90,96 @@ type
     class procedure NotifyChanged; static;
     class procedure CallListeners; static;
   public
-    /// <summary>표가 담고 있는 가장 이른 해.</summary>
+    /// <summary>Earliest year the table holds.</summary>
     class function MinYear: Integer; static;
 
-    /// <summary>표가 담고 있는 가장 늦은 해.</summary>
+    /// <summary>Latest year the table holds.</summary>
     class function MaxYear: Integer; static;
 
     /// <summary>
-    ///   한 해의 공휴일을 날짜순으로 돌려줍니다.
+    ///   Returns the holidays of one year in date order.
     /// </summary>
-    /// <param name="AYear">대상 연도.</param>
+    /// <param name="AYear">Target year.</param>
     /// <param name="AUseSubstitute">
-    ///   대체공휴일을 포함할지 여부(기본 True). 끄면 법정 공휴일만 돌려줍니다.
+    ///   Whether to include substitute holidays (default True). If off, only statutory holidays are returned.
     /// </param>
-    /// <exception cref="EHolidayError">표 범위를 벗어난 경우</exception>
+    /// <exception cref="EHolidayError">Out of the table range</exception>
     class function ForYear(AYear: Integer; AUseSubstitute: Boolean = True): TArray<THoliday>; static;
 
     /// <summary>
-    ///   그 날짜가 공휴일인지 확인합니다.
+    ///   Checks whether that date is a holiday.
     /// </summary>
-    /// <param name="ADate">확인할 날짜.</param>
-    /// <param name="AName">공휴일 이름. 아니면 빈 문자열.</param>
-    /// <param name="AUseSubstitute">대체공휴일을 포함할지 여부.</param>
+    /// <param name="ADate">Date to check.</param>
+    /// <param name="AName">Holiday name. Empty string if not one.</param>
+    /// <param name="AUseSubstitute">Whether to include substitute holidays.</param>
     class function IsHoliday(ADate: TDate; out AName: string;
       AUseSubstitute: Boolean = True): Boolean; static;
 
     /// <summary>
-    ///   임시공휴일·선거일처럼 내장 자료에 없는 공휴일을 더합니다. 이 프로그램의 모든 달력
-    ///   (<c>UseKoreanHolidays</c> 를 켠 것)과 업무일 계산에 바로 반영됩니다.
+    ///   Adds holidays not in the built-in data, such as temporary holidays and election days. Applies at once to all
+    ///   calendars of this program (those with <c>UseKoreanHolidays</c> on) and to business day calculations.
     /// </summary>
     /// <remarks>
-    ///   이미 더한 날이면 이름을 바꿉니다. 내장 자료에서 이미 공휴일이거나 대체공휴일인 날은 내장 자료의 이름이
-    ///   그대로 나옵니다 — 한 해 공휴일 전체를 받아 와 넣어도 겹치지 않습니다. 더한 날 때문에 대체공휴일이 새로 생기거나
-    ///   밀리지는 않습니다. 어느 스레드에서 불러도 됩니다.
+    ///   If the day was already added, its name is changed. For a day that is already a holiday or substitute holiday
+    ///   in the built-in data, the built-in name still shows, so loading a whole year of holidays does not duplicate.
+    ///   Added days do not create or shift substitute holidays. Can be called from any thread.
     /// </remarks>
-    /// <param name="ADate">날짜.</param>
-    /// <param name="AName">공휴일 이름.</param>
-    /// <exception cref="EHolidayError">표 범위를 벗어나거나 이름이 빈 경우</exception>
+    /// <param name="ADate">Date.</param>
+    /// <param name="AName">Holiday name.</param>
+    /// <exception cref="EHolidayError">Out of the table range or the name is empty</exception>
     class procedure Add(ADate: TDate; const AName: string); static;
 
     /// <summary>
-    ///   글에 적힌 공휴일을 더합니다. <c>2026-06-03=지방선거일</c> 처럼 한 줄에 하나씩 적은 글(빈 줄과 <c>//</c> 줄은
-    ///   건너뜀)이나 <see cref="ToJson"/> 이 내는 JSON 을 읽습니다.
+    ///   Adds the holidays written in a text. Reads text with one per line like <c>'2026-06-03=지방선거일'</c> (empty
+    ///   lines and <c>//</c> lines are skipped), or the JSON that <see cref="ToJson"/> produces.
     /// </summary>
-    /// <remarks>한 줄이라도 틀리면 아무것도 더하지 않습니다.</remarks>
-    /// <exception cref="EHolidayError">읽을 수 없는 줄이나 표 범위 밖의 날짜가 있는 경우</exception>
+    /// <remarks>If even one line is wrong, nothing is added.</remarks>
+    /// <exception cref="EHolidayError">There is an unreadable line or a date outside the table range</exception>
     class procedure AddFromText(const AText: string); static;
 
-    /// <summary>UTF-8 파일에서 <see cref="AddFromText"/> 의 형식으로 읽어 더합니다.</summary>
-    /// <exception cref="EHolidayError">읽을 수 없는 줄이나 표 범위 밖의 날짜가 있는 경우</exception>
+    /// <summary>Reads from a UTF-8 file in the format of <see cref="AddFromText"/> and adds.</summary>
+    /// <exception cref="EHolidayError">There is an unreadable line or a date outside the table range</exception>
     class procedure AddFromFile(const AFileName: string); static;
 
-    /// <summary><see cref="Add"/> 로 더한 날을 뺍니다. 내장 자료의 날은 빠지지 않습니다.</summary>
-    /// <returns>더한 날이어서 뺐으면 True.</returns>
+    /// <summary>Removes a day added with <see cref="Add"/>. Days of the built-in data are not removed.</summary>
+    /// <returns>True if it was an added day and was removed.</returns>
     class function Remove(ADate: TDate): Boolean; static;
 
-    /// <summary>더한 날을 모두 뺍니다.</summary>
+    /// <summary>Removes all added days.</summary>
     class procedure ClearAdded; static;
 
-    /// <summary>토·일요일도 공휴일(대체공휴일 포함)도 아닌 날인지.</summary>
-    /// <exception cref="EHolidayError">표 범위를 벗어난 경우</exception>
+    /// <summary>Whether the day is neither Saturday, Sunday nor a holiday (including substitute holidays).</summary>
+    /// <exception cref="EHolidayError">Out of the table range</exception>
     class function IsWorkday(ADate: TDate): Boolean; static;
 
     /// <summary>
-    ///   그날이 업무일이면 그날을, 쉬는 날이면 그 뒤의 첫 업무일을 돌려줍니다 — 신고·납부 기한이 토·일요일이나
-    ///   공휴일이면 다음 업무일로 미루는 계산입니다.
+    ///   Returns that day if it is a business day, otherwise the first business day after it: the calculation that
+    ///   moves a filing or payment deadline falling on a Saturday, Sunday or holiday to the next business day.
     /// </summary>
-    /// <exception cref="EHolidayError">표 범위를 벗어난 경우</exception>
+    /// <exception cref="EHolidayError">Out of the table range</exception>
     class function WorkdayOnOrAfter(ADate: TDate): TDate; static;
 
-    /// <summary>더한 날이 바뀔 때 부를 처리기를 겁니다. 주 스레드에서 불립니다.</summary>
+    /// <summary>Installs a handler called when the added days change. It is called on the main thread.</summary>
     class procedure Subscribe(AHandler: TNotifyEvent); static;
 
-    /// <summary><see cref="Subscribe"/> 로 건 처리기를 뗍니다.</summary>
+    /// <summary>Removes a handler installed with <see cref="Subscribe"/>.</summary>
     class procedure Unsubscribe(AHandler: TNotifyEvent); static;
 
     /// <summary>
-    ///   <c>날짜=이름</c> 형식(<c>TCalendarWeekOptions.Holidays</c> 가 읽는 형식)으로 채웁니다.
+    ///   Fills in <c>date=name</c> form (the form <c>TCalendarWeekOptions.Holidays</c> reads).
     /// </summary>
-    /// <param name="ATarget">채울 목록. 기존 내용은 지워집니다.</param>
-    /// <param name="AFromYear">시작 연도.</param>
-    /// <param name="AToYear">끝 연도.</param>
-    /// <param name="AUseSubstitute">대체공휴일 포함 여부.</param>
-    /// <exception cref="EHolidayError">표 범위를 벗어난 경우</exception>
+    /// <param name="ATarget">List to fill. Existing content is cleared.</param>
+    /// <param name="AFromYear">Start year.</param>
+    /// <param name="AToYear">End year.</param>
+    /// <param name="AUseSubstitute">Whether to include substitute holidays.</param>
+    /// <exception cref="EHolidayError">Out of the table range</exception>
     class procedure FillStrings(ATarget: TStrings; AFromYear, AToYear: Integer;
       AUseSubstitute: Boolean = True); static;
 
     /// <summary>
-    ///   연도 구간의 공휴일을 JSON 문서로 돌려줍니다.
+    ///   Returns the holidays of a range of years as a JSON document.
     /// </summary>
-    /// <exception cref="EHolidayError">표 범위를 벗어난 경우</exception>
+    /// <exception cref="EHolidayError">Out of the table range</exception>
     class function ToJson(AFromYear, AToYear: Integer;
       AUseSubstitute: Boolean = True): string; static;
   end;

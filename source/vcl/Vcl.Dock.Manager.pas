@@ -1,29 +1,29 @@
 ﻿unit Vcl.Dock.Manager;
 
 {
-  SC 도킹 컴포넌트 — 오케스트레이터.
+  SC docking component — orchestrator.
 
-  레이아웃 트리(Vcl.Dock.Layout)를 **단일 권위**로 삼아 화면을 구성한다.
-    트리(리프)  ⟷  TDockSite   (존 컨테이너, 패널 2개↑면 탭)
-    트리(분할)  ⟷  TDockSplitter (자식 사이 손잡이)
-    패널 ID     ⟷  TDockPanel  (매니저가 레지스트리로 보유·소유)
+  Builds the screen with the layout tree (Vcl.Dock.Layout) as the single authority.
+    tree (leaf)   ⟷  TDockSite   (zone container, tabs if 2 or more panels)
+    tree (split)  ⟷  TDockSplitter (handle between children)
+    panel ID      ⟷  TDockPanel  (held and owned by the manager via a registry)
 
-  [배치 모델 — 절대 좌표]
-  VCL Align 으로 배치하지 않는다. `Layout.Compute` 가 낸 사각형을 그대로 `SetBounds` 한다.
-  이유: VCL 정렬을 쓰면 "트리"와 "VCL 정렬"이라는 두 권위가 생겨 어긋난다. 트리만이 권위여야
-  T1 에서 단위테스트한 배분·히트테스트(T4 드래그 도킹이 쓸)가 화면과 일치한다.
+  [Placement model — absolute coordinates]
+  Placement is not done with VCL Align. The rectangles `Layout.Compute` produced are applied with `SetBounds` as is.
+  Reason: using VCL alignment creates two authorities, "tree" and "VCL alignment", which diverge. The tree must be the
+  only authority so that the distribution and hit testing unit-tested in T1 (used by T4 drag docking) match the screen.
 
-  분할 손잡이는 자식 경계 위에 걸쳐 놓고, 양옆 자식을 손잡이 두께의 절반씩 물러나게 배치한다
-  (레이아웃 계산은 손잡이를 모른 채 순수하게 유지된다).
+  Split handles straddle child boundaries, and the children on both sides retreat by half the handle thickness each
+  (layout computation stays pure, unaware of handles).
 
-  [수명 — 소유자는 언제나 VCL Owner 하나뿐]
-  - 패널: **호출자가 지정한 Owner**(보통 폼)가 해제한다. 매니저는 등록만 받아 참조한다.
-  - 사이트/손잡이: 매니저를 Owner 로 만들어지고 매니저가 해제될 때 함께 해제된다.
-  - 패널의 콘텐츠 컨트롤: 패널도 매니저도 소유하지 않는다(호출자 몫).
-  내부 목록(FPanels/FSites/FSplitters)은 전부 **비소유 인덱스**다. 목록도 소유하게 두면
-  Owner 와 이중 해제되어 종료 시 EInvalidPointer 가 난다(실측으로 겪음).
+  [Lifetime — the owner is always the one VCL Owner]
+  - Panels: freed by the Owner the caller specified (usually a form). The manager only registers and references them.
+  - Sites/handles: created with the manager as Owner and freed with the manager.
+  - Panel content controls: owned by neither the panel nor the manager (the caller's job).
+  Internal lists (FPanels/FSites/FSplitters) are all non-owning indexes. If the lists also owned, they would be freed
+  twice with the Owner and EInvalidPointer occurs at shutdown.
 
-  설계: LumiReport/docs/design/25-sc-docking-component.md §2·§3
+  Design: LumiReport/docs/design/25-sc-docking-component.md §2·§3
 }
 
 interface
@@ -47,7 +47,7 @@ uses
   Vcl.Dock.DragGhost,
   Vcl.Dock.Float,
   Vcl.Dock.AutoHide,
-  System.Json,   { 다중 호스트 레이아웃 직렬화 }
+  System.Json,   { Multi-host layout serialization }
   System.Log;
 {$ENDREGION}
 
@@ -60,77 +60,77 @@ resourcestring
 type
   TDockManager = class;
 
-  /// <summary>레이아웃이 바뀌었을 때(도킹/제거/접기/드래그 종료).</summary>
+  /// <summary>When the layout changed (docking/removal/collapse/drag end).</summary>
   TDockManagerEvent = procedure(ASender: TDockManager) of object;
 
   /// <summary>
-  ///   드롭 허용 여부를 앱이 최종 결정한다. 패널·호스트 규칙을 모두 통과한 뒤에만 불린다.
+  ///   The app finally decides whether to allow a drop. Called only after passing all panel and host rules.
   /// </summary>
-  /// <param name="ASender">대상 호스트의 매니저.</param>
-  /// <param name="APanel">끌고 있는 패널.</param>
-  /// <param name="ATargetPanelId">붙일 기준 패널 ID(빈 도크면 빈 문자열).</param>
-  /// <param name="AArea">붙일 방향.</param>
-  /// <param name="AAllow">기본 True. False 로 두면 그 방향은 가이드에도 나오지 않는다.</param>
+  /// <param name="ASender">Manager of the target host.</param>
+  /// <param name="APanel">Panel being dragged.</param>
+  /// <param name="ATargetPanelId">Reference panel ID to attach to (empty string for an empty dock).</param>
+  /// <param name="AArea">Direction to attach.</param>
+  /// <param name="AAllow">True by default. If set to False that direction does not appear in the guide.</param>
   TDockCanDockEvent = procedure(ASender: TDockManager; APanel: TDockPanel;
     const ATargetPanelId: string; AArea: TDockArea; var AAllow: Boolean) of object;
 
   /// <summary>
-  ///   도크 매니저. 트리 · 패널 레지스트리 · 사이트/손잡이 컨트롤을 총괄한다.
+  ///   Dock manager. Oversees the tree, panel registry and site/handle controls.
   /// </summary>
   TDockManager = class(TComponent)
   strict private
     /// <summary>
-    ///   살아 있는 모든 매니저. <b>매니저 사이로 패널을 옮기기 위해</b> 필요하다.
+    ///   All live managers. Needed to move panels between managers.
     /// </summary>
     /// <remarks>
-    ///   주의: 한 매니저는 자기 호스트만 안다 — 이 목록이 없으면 커서가 다른 호스트 위에 있어도
-    ///   그쪽 레이아웃을 물어볼 방법이 없어, 다른 호스트에 떨군 패널이 "대상 없음" 으로 판정돼
-    ///   플로팅으로 떨어지거나 트리 밖에 남는다(사라진다).
+    ///   Warning: a manager knows only its own host — without this list there is no way to ask another host's layout
+    ///   even when the cursor is over it, so a panel dropped on another host is judged "no target" and falls to
+    ///   floating or stays outside the tree (disappears).
     /// </remarks>
     class var FManagers: TList<TDockManager>;
-    /// <summary>지금 열려 있는 끌기 세션 수(모든 매니저 합계).</summary>
+    /// <summary>Number of drag sessions open now (sum over all managers).</summary>
     /// <remarks>
-    ///   주의: 클래스 변수인 까닭 — 끄는 판은 한 매니저 것이지만 띠를 펼쳐야 하는 것은
-    ///   <b>다른</b> 빈 호스트다. 그 호스트의 매니저는 남의 끌기를 알 길이 없다.
+    ///   Warning: why it is a class variable — the dragged panel belongs to one manager, but the one that must open a
+    ///   strip is another, empty host. That host's manager has no way of knowing about another's drag.
     /// </remarks>
     class var FDragSessions: Integer;
     class constructor CreateClass;
     class destructor DestroyClass;
   private
     type
-      /// <summary>손잡이 ↔ 그것이 나누는 분할 노드와 왼쪽(위쪽) 자식 인덱스.</summary>
+      /// <summary>Handle ↔ the split node it divides and the left (upper) child index.</summary>
       TSplitterLink = record
         Node: TDockNode;
         ChildIndex: Integer;
       end;
   private
     FDragArea: TDockArea;
-    FDragFloating: Boolean;      // 현재 드래그가 플로팅 창 이동인지
-    FDragOffset: TPoint;         // 플로팅 창 좌상단 − 커서(창 이동 오프셋)
+    FDragFloating: Boolean;      // Whether the current drag is moving a floating window
+    FDragOffset: TPoint;         // Floating window top left - cursor (window move offset)
     FDragPanelId: string;
     FDragTargetId: string;
     FFloatOfPanel: TDictionary<string, TDockFloatForm>;
-    FFloats: TObjectList<TDockFloatForm>;   // 비소유(창 Owner 는 매니저)
+    FFloats: TObjectList<TDockFloatForm>;   // Non-owning (the window's Owner is the manager)
     FGuides: TDockGuides;
-    FGhost: TDockDragGhost;    // 떼어내기 드래그 시 커서를 따라다니는 반투명 고스트
-    FHiddenEdge: TDictionary<string, TDockArea>;   // 자동숨김 패널 → 접힌 에지
-    FLastDock: TDictionary<string, TPair<string, TDockArea>>;   // 패널 → 마지막 도크 위치 힌트(기준 패널, 방향)
+    FGhost: TDockDragGhost;    // Translucent ghost following the cursor during a tear-off drag
+    FHiddenEdge: TDictionary<string, TDockArea>;   // Auto-hidden panel → edge it is folded on
+    FLastDock: TDictionary<string, TPair<string, TDockArea>>;   // Panel → last dock position hint (reference panel, direction)
     FHost: TWinControl;
-    FPoppedId: string;                        // 현재 팝아웃된 자동숨김 패널(없으면 '')
-    FPopTimer: TTimer;                        // 팝아웃 중 커서 이탈 감시
+    FPoppedId: string;                        // Auto-hidden panel currently popped out ('' if none)
+    FPopTimer: TTimer;                        // Watches for the cursor leaving while popped out
     FShowAutoHideStrips: Boolean;
     FPopArmed: Boolean;
-    FAppliedMinLeaf: Integer;                 // 배율에 맞춰 마지막으로 넣은 최소 영역 크기(처음은 기본값)                       // 펼친 판에 커서나 포커스가 한 번이라도 들어왔는지 — 그 전에는 접지 않는다
-    FPreferredHideEdge: TDockArea;          // 호스트의 바깥 변 — 접을 변을 정할 때 이긴다(daNone 이면 가까운 변)
+    FAppliedMinLeaf: Integer;                 // Minimum area size last put in to fit the scale (default at first)                       // whether the cursor or focus has ever entered the popped-out panel — it is not folded before that
+    FPreferredHideEdge: TDockArea;          // Outer side of the host — wins when deciding the side to fold to (nearest side if daNone)
     FStrips: TDictionary<TDockArea, TAutoHideStrip>;
     FHostOldResize: TNotifyEvent;
     FLayout: TDockLayout;
     FLayoutLocked: Boolean;
-    FPanels: TObjectList<TDockPanel>;          // 소유
+    FPanels: TObjectList<TDockPanel>;          // Owned
     FSiteOfNode: TDictionary<TDockNode, TDockSite>;
-    FSites: TObjectList<TDockSite>;            // 소유
+    FSites: TObjectList<TDockSite>;            // Owned
     FSplitterLinks: TDictionary<TDockSplitter, TSplitterLink>;
-    FSplitters: TObjectList<TDockSplitter>;    // 소유
+    FSplitters: TObjectList<TDockSplitter>;    // Owned
     FSplitterSize: Integer;
     FTabPosition: TTabPosition;
     FCompactTabs: Boolean;
@@ -138,554 +138,557 @@ type
 
     FDockGroup: string;
     /// <summary>
-    ///   지금 끄는 판이 움직일 수 없어 이번 끌기를 통째로 무시하는 중인지.
+    ///   Whether this drag is being ignored entirely because the panel being dragged cannot move.
     /// </summary>
     /// <remarks>
-    ///   주의: 끌기 시작에서만 판정하고 이동·놓기는 이 표식만 본다 — 끄는 도중 잠금이 바뀌어도
-    ///   시작에 가이드를 안 띄운 끌기가 놓을 때 갑자기 떼어지는 일이 없다.
+    ///   Warning: judged only at drag start; move and drop look only at this mark — even if the lock changes during the
+    ///   drag, a drag that showed no guide at the start is not suddenly torn off on drop.
     /// </remarks>
     FDragBlocked: Boolean;
-    FDragCancelled: Boolean;   // 드래그 중 ESC — 놓아도 아무 일도 하지 않는다
-    FInDragSession: Boolean;   // 이 매니저가 FDragSessions 를 하나 올려 둔 상태인지(짝 맞추기)
-    FRescuing: Boolean;   // EnsureNoOrphanPanels 재진입 방지(구조 취소 시 무한 루프 차단)
+    FDragCancelled: Boolean;   // ESC during drag — dropping does nothing
+    FInDragSession: Boolean;   // Whether this manager has raised FDragSessions by one (to keep pairs)
+    FRescuing: Boolean;   // Prevents reentry of EnsureNoOrphanPanels (blocks an infinite loop when rescue is cancelled)
     /// <summary>
-    ///   <b>의도적으로 닫아 둔</b> 패널 ID. 안전망이 이것을 다시 끌어올리지 않게 한다.
+    ///   IDs of panels intentionally closed. Keeps the safety net from dragging them up again.
     /// </summary>
     /// <remarks>
-    ///   주의: "닫힘" 과 "사라짐" 은 구조적으로 <b>구분되지 않는다</b> — 둘 다 트리에도 없고 부모도
-    ///   없다. 차이는 <b>의도</b>뿐이라 기록해 두는 수밖에 없다. 기록이 어긋나지 않도록
-    ///   해제는 안전망이 한다: 패널이 트리·플로팅·스트립 중 어디든 들어가 있으면 그 순간
-    ///   이 표시를 지운다(어느 경로로 돌아왔든 자동으로 맞는다).
+    ///   Warning: "closed" and "lost" are structurally indistinguishable — both are not in the tree and have no parent.
+    ///   The only difference is intent, so it must be recorded. So the record does not go stale, the safety net
+    ///   releases it: the moment the panel is in the tree, floating or a strip, this mark is cleared (it fits
+    ///   automatically whatever path it came back by).
     /// </remarks>
     FUndocked: TDictionary<string, Boolean>;
     /// <summary>
-    ///   <b>한 번이라도 배치된 적 있는</b> 패널 ID. 안전망은 이 목록에 든 패널만 구조한다.
+    ///   IDs of panels that have ever been placed. The safety net rescues only panels in this list.
     /// </summary>
     /// <remarks>
-    ///   주의: "등록은 됐지만 아직 배치 전" 은 <b>정상 상태</b>다 — 앱은 패널을 여러 개 등록해 두고
-    ///   AddFirstPanel/DockPanel 로 하나씩 배치한다. 그 중간 단계를 "사라짐" 으로 보고 되살리면
-    ///   <b>앱이 짜려던 배치가 통째로 뒤집힌다</b>(분할로 만들려던 것이 전부 탭이 됐다 —
-    ///   UI 자동화 스크린샷이 잡아냈다). 잃어버린 패널은 정의상 <b>전에 배치돼 있었다</b>.
+    ///   Warning: "registered but not placed yet" is a normal state — apps register several panels and place them one by
+    ///   one with AddFirstPanel/DockPanel. If that intermediate stage were seen as "lost" and revived, the placement
+    ///   the app meant to build would be turned upside down entirely (what was meant to be splits all became tabs). A
+    ///   lost panel is by definition one that was placed before.
     /// </remarks>
     FEverPlaced: TDictionary<string, Boolean>;
 
     FOnCanDock: TDockCanDockEvent;
     FOnHostSync: TDockManagerEvent;
     FOnLayoutChanged: TDockManagerEvent;
-    /// <summary>끌기 세션을 연다 — 세션 수를 올리고 모든 매니저에 OnHostSync 를 보낸다. 두 번 불러도 한 번이다.</summary>
+    /// <summary>Opens a drag session — raises the session count and sends OnHostSync to all managers. Calling twice counts once.</summary>
     procedure BeginDragSession;
-    /// <summary>끌기 세션을 닫는다(취소 포함) — 세션 수를 내리고 모든 매니저에 OnHostSync 를 보낸다.</summary>
+    /// <summary>Closes the drag session (including cancel) — lowers the session count and sends OnHostSync to all managers.</summary>
     procedure EndDragSession;
-    /// <summary>등록된 모든 판의 실제 보임을 다시 잰다(VCL 이 알려 주지 않는 경로를 메운다).</summary>
+    /// <summary>Remeasures the actual visibility of all registered panels (covers paths VCL does not report).</summary>
     procedure CheckShownAll;
-    /// <summary>OnHostSync 를 낸다.</summary>
+    /// <summary>Raises OnHostSync.</summary>
     procedure DoHostSync;
-    /// <summary>살아 있는 모든 매니저에 OnHostSync 를 낸다.</summary>
+    /// <summary>Raises OnHostSync on all live managers.</summary>
     class procedure HostSyncAll;
-    /// <summary>사람이 탭을 눌러 사이트의 활성 판이 바뀌었을 때 — 트리를 맞추고 보임을 다시 잰다.</summary>
+    /// <summary>When a person clicks a tab and the site's active panel changes — syncs the tree and remeasures visibility.</summary>
     procedure HandleSiteActivePanelChanged(ASender: TDockSite);
     function  GetPanel(AIndex: Integer): TDockPanel;
     function  GetPanelCount: Integer;
     procedure HandleHostResize(ASender: TObject);
-    /// <summary>패널 캡션의 닫기 — 도크 안이든 플로팅이든 같은 길로 보낸다.</summary>
+    /// <summary>Close on the panel caption — sends it the same way whether docked or floating.</summary>
     procedure HandlePanelCloseRequest(ASender: TDockPanel);
     procedure HandleSiteDragStart(ASender: TDockSite; APanel: TDockPanel; const AScreenPos: TPoint);
     procedure HandleSiteDragMove(ASender: TDockSite; APanel: TDockPanel; const AScreenPos: TPoint);
     procedure HandleSiteDragEnd(ASender: TDockSite; APanel: TDockPanel; const AScreenPos: TPoint);
-    /// <summary>같은 탭 그룹 안 순서 변경을 트리에 반영한다.</summary>
+    /// <summary>Reflects an order change within the same tab group into the tree.</summary>
     procedure HandleSiteReorder(ASender: TDockSite; APanel: TDockPanel; ANewIndex: Integer);
     procedure HandleSplitDrag(ASender: TDockSplitter; ADelta: Integer);
     procedure HandlePanelDragStart(ASender: TDockPanel; const AScreenPos: TPoint);
     procedure HandlePanelDragMove(ASender: TDockPanel; const AScreenPos: TPoint);
     procedure HandlePanelDragEnd(ASender: TDockPanel; const AScreenPos: TPoint);
-    /// <summary>놓기 처리 본체 — 재도킹·이관·띄우기를 정한다. 끌기 세션은 부르는 쪽이 닫는다.</summary>
+    /// <summary>Body of drop handling — decides redock, transfer or float. The drag session is closed by the caller.</summary>
     procedure DropDraggedPanel(const AScreenPos: TPoint);
     procedure HandlePanelPin(ASender: TDockPanel);
-    /// <summary>플로팅 창 캡션 더블클릭 — 마지막 도크 위치로 복귀시킨다.</summary>
+    /// <summary>Floating window caption double-click — returns to the last dock position.</summary>
     procedure HandlePanelCaptionDblClick(ASender: TDockPanel);
-    /// <summary>캡션의 도크 복귀 버튼 — 마지막 도크 위치로 복귀시킨다.</summary>
+    /// <summary>Return-to-dock button in the caption — returns to the last dock position.</summary>
     procedure HandlePanelRedock(ASender: TDockPanel);
-    /// <summary>패널이 레이아웃을 떠나기 직전, 복귀용 위치 힌트(기준 패널·방향)를 기억한다.</summary>
+    /// <summary>Just before a panel leaves the layout, remembers the position hint (reference panel, direction) for return.</summary>
     procedure RememberLocation(const APanelId: string);
     /// <summary>
-    ///   <b>불변식 검사</b> — 등록된 패널은 반드시 셋 중 하나에 있어야 한다:
-    ///   레이아웃 트리 · 플로팅 창 · 자동숨김 스트립. 어디에도 없으면 되살린다.
+    ///   Invariant check — every registered panel must be in one of three places: the layout tree, a floating window or
+    ///   an auto-hide strip. If in none, it is revived.
     /// </summary>
     /// <remarks>
-    ///   주의: 도킹은 경로가 많아(드래그·탭 드래그·플로팅 복귀·이관·닫기·핀·레이아웃 복원)
-    ///   한 곳만 빠뜨려도 패널이 화면에서 사라진다. 개별 경로를 다 고쳐도 <b>다음에 새로
-    ///   추가되는 경로</b>가 또 같은 실수를 한다. 그래서 재배치 끝에서 한 번 훑어
-    ///   "사라짐" 을 구조적으로 불가능하게 만든다. 정상 경로에서는 아무 일도 하지 않는다.
+    ///   Warning: docking has many paths (drag, tab drag, return from floating, transfer, close, pin, layout restore),
+    ///   and missing just one makes a panel disappear from the screen. Even if each path is fixed, the next newly added
+    ///   path makes the same mistake again. So one sweep at the end of relayout makes "disappearance" structurally
+    ///   impossible. On normal paths it does nothing.
     /// </remarks>
     procedure EnsureNoOrphanPanels;
-    /// <summary>실제 구조 작업. <see cref="EnsureNoOrphanPanels"/> 가 재진입 가드 안에서 부른다.</summary>
+    /// <summary>The actual rescue work. <see cref="EnsureNoOrphanPanels"/> calls it inside the reentry guard.</summary>
     procedure DoRescueOrphans;
     /// <summary>
-    ///   화면 좌표를 품는 <b>다른</b> 매니저를 찾는다(자기 자신은 제외). 없으면 nil.
+    ///   Finds another manager containing the screen coordinates (excluding itself). nil if none.
     /// </summary>
     /// <remarks>
-    ///   주의: 끌고 있는 패널을 <b>인자로</b> 받는다 — <c>HandlePanelDragEnd</c> 는 맨 앞에서
-    ///   <c>FDragPanelId</c> 를 비우므로, 필드에서 읽으면 언제나 nil 이 되어 어떤 호스트도
-    ///   대상이 되지 못한다(자동화 테스트가 잡았다. 같은 실수를 <c>DropInfoAt</c> 에서도 했다).
+    ///   Warning: the dragged panel is received as an argument — <c>HandlePanelDragEnd</c> clears <c>FDragPanelId</c>
+    ///   at the very start, so reading it from the field would always give nil and no host could ever become the target.
     /// </remarks>
     function  ManagerAt(APanel: TDockPanel; const AScreenPos: TPoint): TDockManager;
     /// <summary>
-    ///   그 지점이 <b>어떤 도크 호스트 위</b>이기라도 한지(받아 줄 수 있는지와 무관하게).
+    ///   Whether that point is over any dock host at all (regardless of whether it can accept).
     /// </summary>
     function  HostOfAnyManagerAt(const AScreenPos: TPoint): Boolean;
     /// <summary>
-    ///   이 매니저의 패널 하나를 <b>다른 매니저로 이관</b>한다(등록·레이아웃·이벤트 배선까지).
+    ///   Transfers one panel of this manager to another manager (including registration, layout and event wiring).
     /// </summary>
     /// <remarks>
-    ///   대상 매니저에서 붙일 자리를 찾지 못하면 첫 패널로 넣는다 — 어떤 경로로도 패널이
-    ///   트리 밖에 남지 않게 한다(패널이 사라지는 유일한 원인이었다).
+    ///   If no place to attach is found in the target manager, it is put in as the first panel — so that by no path a
+    ///   panel stays outside the tree (that was the only cause of panels disappearing).
     /// </remarks>
-    /// <param name="APanelId">옮길 패널 ID.</param>
-    /// <param name="ATarget">받을 매니저.</param>
-    /// <param name="AScreenPos">드롭 지점(대상 존 판정에 쓴다).</param>
+    /// <param name="APanelId">ID of the panel to move.</param>
+    /// <param name="ATarget">Receiving manager.</param>
+    /// <param name="AScreenPos">Drop point (used to judge the target zone).</param>
     procedure TransferPanelTo(const APanelId: string; ATarget: TDockManager;
       const AScreenPos: TPoint);
     /// <summary>
-    ///   이 호스트가 그 패널을 <b>받을 수 있는지</b>(패널의 AllowedGroups ↔ 호스트 DockGroup).
+    ///   Whether this host can accept that panel (panel's AllowedGroups ↔ host DockGroup).
     /// </summary>
     function  AcceptsPanel(APanel: TDockPanel): Boolean;
     /// <summary>
-    ///   이 호스트에서 그 패널에 실제로 허용되는 방향 집합. 받을 수 없으면 빈 집합.
+    ///   Set of directions actually allowed for that panel in this host. Empty set if it cannot accept.
     /// </summary>
     /// <remarks>
-    ///   패널의 <c>AllowedAreas</c> 로 시작해 호스트 수용 여부·<c>OnCanDock</c> 이벤트로 좁힌다.
-    ///   드래그 가이드는 이 집합만 그린다 — 화면에 보이는 것과 실제로 붙는 곳이 항상 같다.
+    ///   Starts from the panel's <c>AllowedAreas</c> and narrows by host acceptance and the <c>OnCanDock</c> event.
+    ///   The drag guide draws only this set — what is visible on screen and where it actually attaches are always the
+    ///   same.
     /// </remarks>
-    /// <param name="APanel">끌고 있는 패널.</param>
-    /// <param name="ATargetPanelId">기준 패널 ID.</param>
-    /// <returns>허용 방향 집합.</returns>
+    /// <param name="APanel">Panel being dragged.</param>
+    /// <param name="ATargetPanelId">Reference panel ID.</param>
+    /// <returns>Set of allowed directions.</returns>
     function  AllowedAreasFor(APanel: TDockPanel; const ATargetPanelId: string): TDockAreas;
-    /// <summary>노드 아래 첫 패널 ID(재귀). 없으면 ''.</summary>
+    /// <summary>First panel ID under the node (recursive). '' if none.</summary>
     function  FirstPanelOf(ANode: TDockNode): string;
-    /// <summary>패널이 속한 존에서 그 패널을 활성 탭으로 만든다.</summary>
+    /// <summary>Makes the panel the active tab in the zone it belongs to.</summary>
     procedure ActivatePanel(const APanelId: string);
     procedure HandleStripTabClick(ASender: TAutoHideStrip; const APanelId: string);
     procedure HandlePopTimer(ASender: TObject);
-    /// <summary>레이아웃 노드가 해제되기 직전 — 그 노드로 만든 매핑(사이트·손잡이 링크)을
-    ///   dangling 이 되기 전에 정리한다.</summary>
+    /// <summary>Just before a layout node is freed — cleans up mappings made with that node (site, handle link) before
+    ///   they dangle.</summary>
     procedure HandleNodeDestroying(ANode: TDockNode);
-    /// <summary>패널을 자동숨김한다 — 도크에서 빼서 에지 스트립으로 접는다.</summary>
-    /// <param name="APanelId">접을 판 ID. 트리에 있어야 한다.</param>
-    /// <param name="AEdge">접을 에지. daNone 이면 존에서 가장 가까운 에지.</param>
+    /// <summary>Auto-hides a panel — takes it out of the dock and folds it to an edge strip.</summary>
+    /// <param name="APanelId">ID of the panel to fold. Must be in the tree.</param>
+    /// <param name="AEdge">Edge to fold to. If daNone, the edge nearest the zone.</param>
     procedure HidePanelToEdge(const APanelId: string; AEdge: TDockArea = daNone);
     /// <summary>
-    ///   접을 에지를 판의 허용 방향에 맞춘다. 원하는 에지가 막혔으면 허용된 에지 중 첫째,
-    ///   하나도 없으면 daNone.
+    ///   Fits the edge to fold to to the panel's allowed directions. If the wanted edge is blocked, the first allowed
+    ///   edge; if none, daNone.
     /// </summary>
     function  ResolveHideEdge(APanel: TDockPanel; AEdge: TDockArea): TDockArea;
     /// <summary>
-    ///   복원 전에 띄운 창·자동 숨김을 모두 거둔다. 거둔 판은 「닫힘」으로 표시해 안전망이
-    ///   복원 도중에 끌어올리지 않게 한다. 배치는 다시 하지 않는다.
+    ///   Before restoring, collects all floated windows and auto-hidden panels. Collected panels are marked "closed" so
+    ///   the safety net does not drag them up during restoring. Does not relayout.
     /// </summary>
     procedure ClearDetachedForLoad;
     /// <summary>
-    ///   판 하나를 이 매니저의 모든 자리(트리·띄운 창·자동 숨김)와 등록에서 뺀다 — 다른 매니저로
-    ///   소속을 옮기기 직전에 쓴다(끌어 놓기 이관·배치 복원).
+    ///   Removes one panel from all places of this manager (tree, floating window, auto-hide) and from registration —
+    ///   used just before moving it to another manager (drag-and-drop transfer, layout restore).
     /// </summary>
     procedure ForgetPanel(const APanelId: string);
-    /// <summary>판을 담은 띄운 창을 거둔다(판은 창에서 떼어 남긴다).</summary>
-    /// <returns>거둘 창이 있었으면 True.</returns>
+    /// <summary>Collects the floating window holding the panel (the panel is detached and left).</summary>
+    /// <returns>True if there was a window to collect.</returns>
     function  DiscardFloat(const APanelId: string): Boolean;
     /// <summary>
-    ///   어느 자리(트리·띄운 창·자동 숨김)에도 없는 등록 판을 「닫힘」으로 다시 표시한다.
+    ///   Marks again as "closed" registered panels that are in no place (tree, floating window, auto-hide).
     /// </summary>
     /// <remarks>
-    ///   주의: 표시하지 않으면 안전망이 사라진 판으로 보고 억지로 되살려, 복원한 배치가 저장한
-    ///   것과 달라진다.
+    ///   Warning: without marking, the safety net sees them as lost panels and forcibly revives them, so the restored
+    ///   layout differs from the saved one.
     /// </remarks>
     procedure RecomputeUndocked;
-    /// <summary>자동숨김 패널을 에지에서 팝아웃한다(임시 표시).</summary>
+    /// <summary>Pops an auto-hidden panel out from the edge (temporary display).</summary>
     procedure PopOutPanel(const APanelId: string);
-    /// <summary>팝아웃을 접는다(패널은 여전히 자동숨김 상태, 스트립 탭만 남음).</summary>
+    /// <summary>Folds the pop-out (the panel is still auto-hidden, only the strip tab remains).</summary>
     procedure CollapsePopout;
-    /// <summary>사라진 패널을 자동 숨김 목록·펼친 판에서 거둔다.</summary>
+    /// <summary>Removes a vanished panel from the auto-hide list and popped-out panel.</summary>
     procedure ForgetHiddenPanel(const APanelId: string);
-    /// <summary>자동숨김 패널을 도크로 복귀시킨다(핀).</summary>
+    /// <summary>Returns an auto-hidden panel to the dock (pin).</summary>
     procedure RestoreHidden(const APanelId: string);
-    /// <summary>에지별 스트립 탭을 현재 숨김 목록으로 다시 채운다.</summary>
+    /// <summary>Refills the strip tabs of each edge with the current hidden list.</summary>
     procedure RebuildStrips;
-    /// <summary>에지 스트립을 얻는다(없으면 만든다).</summary>
+    /// <summary>Gets the edge strip (creates it if absent).</summary>
     function  StripFor(AEdge: TDockArea): TAutoHideStrip;
-    /// <summary>존 사각형이 호스트 안에서 가장 가까운 에지.</summary>
+    /// <summary>Edge of the host nearest to the zone rectangle.</summary>
     function  NearestEdge(const AZone: TRect): TDockArea;
-    /// <summary>드래그 중 커서(스크린) 아래의 드롭 판정 — 기준 존·프리뷰·방향을 낸다.
-    ///   드래그 중인 패널 자신이 유일한 존은 대상에서 제외한다(자기 위로 못 놓음).</summary>
-    /// <returns>유효한 드롭 대상을 찾았으면 True.</returns>
+    /// <summary>Drop judgment under the cursor (screen) while dragging — gives the reference zone, preview and direction.
+    ///   A zone where the dragged panel itself is the only one is excluded (cannot drop onto itself).</summary>
+    /// <returns>True if a valid drop target was found.</returns>
     /// <remarks>
-    ///   주의: 끌고 있는 패널을 <b>인자로</b> 받는다 — 다른 매니저에게 물을 때(호스트 간 이동)
-    ///   그쪽 <c>FDragPanelId</c> 는 비어 있어서, 필드에서 읽으면 언제나 "대상 없음" 이 된다.
+    ///   Warning: the dragged panel is received as an argument — when asking another manager (moving between hosts) its
+    ///   <c>FDragPanelId</c> is empty, so reading from the field would always give "no target".
     /// </remarks>
     function  DropInfoAt(APanel: TDockPanel; const AScreenPos: TPoint;
       out AZoneScreen, APreviewScreen: TRect; out AArea: TDockArea; out ATargetId: string;
       out AAllowed: TDockAreas): Boolean;
-    /// <summary>존 사각형 + 방향 → 프리뷰 사각형(클라이언트 좌표).</summary>
+    /// <summary>Zone rectangle + direction → preview rectangle (client coordinates).</summary>
     function  PreviewRectFor(const AZone: TRect; AArea: TDockArea): TRect;
-    /// <summary>방향에 따라 프리뷰를 잴 <b>기준 사각형</b>을 고른다(클라이언트 좌표).</summary>
+    /// <summary>Picks the reference rectangle to measure the preview by direction (client coordinates).</summary>
     /// <remarks>
-    ///   주의: 바깥 네 방향은 <b>도크 사이트 전체</b>가 기준이다 — <c>DockPanel</c> 이 그렇게
-    ///   붙이기 때문이다. 여기서 잎을 기준으로 재면 <b>보여 준 자리와 붙는 자리가 갈린다</b>.
-    ///   가운데(탭 합류)만 커서가 얹힌 잎이 기준이다.
+    ///   Warning: the four outer directions are relative to the whole dock site — because <c>DockPanel</c> attaches
+    ///   that way. Measuring relative to the leaf here would make the place shown differ from the place attached.
+    ///   Only the center (join as tab) is relative to the leaf under the cursor.
     /// </remarks>
     function  PreviewBaseClient(const AZoneClient: TRect; AArea: TDockArea): TRect;
-    /// <summary>방향이 바뀌었을 때 프리뷰만 다시 잡는다(화면 좌표 입출력).</summary>
+    /// <summary>Recomputes only the preview when the direction changes (screen coordinates in and out).</summary>
     procedure RecomputePreview(const AZoneScreen: TRect; AArea: TDockArea;
       var APreviewScreen: TRect);
-    /// <summary>커서가 다이아몬드 칸 위면 그 칸이 방향을 정한다(가장자리 근접 판정보다 우선).</summary>
-    /// <param name="AScreenPos">판정 기준점 — <b>커서</b>다. 끌리는 창의 모서리가 아니다.</param>
-    /// <param name="AZoneOwner">존·프리뷰 좌표계를 가진 매니저. 다른 도크로 옮길 땐 그쪽이다.</param>
+    /// <summary>If the cursor is over a diamond cell, that cell decides the direction (prior to the edge proximity judgment).</summary>
+    /// <param name="AScreenPos">Judgment point — the cursor. Not a corner of the dragged window.</param>
+    /// <param name="AZoneOwner">Manager with the zone/preview coordinate system. The other one when moving to another dock.</param>
     /// <remarks>
-    ///   주의: <b>이 판정을 두 갈래가 함께 쓴다</b> — 같은 호스트 위(HandlePanelDragMove 끝부분)와
-    ///   다른 호스트 위(중간 분기·TransferPanelTo). 한쪽에만 두면
-    ///   <b>다른 도크로 옮기는 드래그는 칸을 눌러도 방향이 안 먹는다</b>. 그리는 자리와 맞히는
-    ///   자리를 <c>TDockGuides.CellRect</c> 한 곳에서 내는 것과 같은 이유다 —
-    ///   같은 판단을 두 곳에 두면 갈라진다.
+    ///   Warning: both branches use this judgment — over the same host (end of HandlePanelDragMove) and over another
+    ///   host (middle branch, TransferPanelTo). Putting it on only one side would make a drag moving to another dock
+    ///   ignore the direction even when a cell is pressed. Same reason as producing the draw and hit places in one
+    ///   place, <c>TDockGuides.CellRect</c> — the same judgment in two places diverges.
     /// </remarks>
     procedure ApplyGuideCell(const AScreenPos: TPoint; AZoneOwner: TDockManager;
       const AZoneScreen: TRect; var AArea: TDockArea; var APreviewScreen: TRect;
       const AAllowed: TDockAreas);
-    /// <summary>커서(스크린)가 도크 호스트 영역 안인지.</summary>
+    /// <summary>Whether the cursor (screen) is inside the dock host area.</summary>
     function  PointOverHost(const AScreenPos: TPoint): Boolean;
-    /// <summary>패널을 떼어내 커서 근처에 플로팅 창으로 띄운다.</summary>
+    /// <summary>Tears a panel off and floats it as a floating window near the cursor.</summary>
     procedure FloatPanelAt(const APanelId: string; const AScreenPos: TPoint);
-    /// <summary>플로팅 창의 패널을 도크로 되돌리고 창을 해제한다.</summary>
+    /// <summary>Returns a floating window's panel to the dock and frees the window.</summary>
     procedure RedockFloating(const APanelId, ATargetId: string; AArea: TDockArea);
-    /// <summary>사용하지 않게 된 사이트/손잡이를 해제한다(트리에 대응 노드가 없는 것들).</summary>
+    /// <summary>Frees sites/handles no longer used (those with no corresponding node in the tree).</summary>
     procedure PruneControls(AUsedSites: TList<TDockSite>; AUsedSplitters: TList<TDockSplitter>);
-    /// <summary>노드에 대응하는 사이트를 얻는다(없으면 만든다).</summary>
+    /// <summary>Gets the site corresponding to a node (creates it if absent).</summary>
     function  SiteFor(ANode: TDockNode): TDockSite;
-    /// <summary>손잡이 하나를 얻는다(풀에서 재사용하거나 새로 만든다).</summary>
+    /// <summary>Gets one handle (reused from the pool or newly created).</summary>
     function  TakeSplitter(AIndex: Integer): TDockSplitter;
-    /// <summary>노드를 재귀 배치한다. AUsed* 에 이번에 쓴 컨트롤을 기록한다.</summary>
+    /// <summary>Places a node recursively. Records the controls used this time in AUsed*.</summary>
     procedure PlaceNode(ANode: TDockNode; AUsedSites: TList<TDockSite>;
       AUsedSplitters: TList<TDockSplitter>; var ASplitterIndex: Integer);
-    /// <summary>분할 축 방향 길이.</summary>
+    /// <summary>Length along the split axis.</summary>
     function  AxisExtent(const ARect: TRect; AOrientation: TDockOrientation): Integer;
     procedure SetLayoutLocked(AValue: Boolean);
     procedure SetTabPosition(AValue: TTabPosition);
     procedure SetCompactTabs(AValue: Boolean);
     procedure SetShowAutoHideStrips(AValue: Boolean);
-    /// <summary>등록된 모든 판의 핀 단추를 지금의 움직임 허용 상태에 맞춘다.</summary>
+    /// <summary>Fits the pin buttons of all registered panels to the current movement permission.</summary>
     /// <remarks>
-    ///   주의: 띄운 창 안의 판은 늘 감춘다(Vcl.Dock.Float 의 규칙과 같다). 자동 숨김으로 접힌 판은
-    ///   잠가도 남긴다 — 핀이 도크로 되돌리는 유일한 단추라, 감추면 그 판은 잠금을 풀 때까지
-    ///   가장자리에 갇힌다.
-    ///   주의: 띄운 창에서 도크로 돌아올 때 <c>DetachPanel</c> 이 핀을 무조건 되살리므로
-    ///   <see cref="Relayout"/> 끝에서도 부른다.
+    ///   Warning: panels in floated windows are always hidden (same rule as Vcl.Dock.Float). Panels folded by auto-hide
+    ///   keep it even when locked — the pin is the only button returning to the dock, so hiding it would trap the panel
+    ///   at the edge until unlocked.
+    ///   Warning: <c>DetachPanel</c> revives the pin unconditionally on return from a floated window to the dock, so it
+    ///   is called at the end of <see cref="Relayout"/> too.
     /// </remarks>
     procedure SyncPinButtons;
   protected
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
-    /// <summary>펼친 판을 접을 때인지 — 커서 이탈 감시 타이머가 부른다.</summary>
-    /// <param name="ACursor">화면 좌표의 커서 위치.</param>
-    /// <returns>접어야 하면 True.</returns>
+    /// <summary>Whether it is time to fold the popped-out panel — called by the cursor-leave watch timer.</summary>
+    /// <param name="ACursor">Cursor position in screen coordinates.</param>
+    /// <returns>True if it should fold.</returns>
     /// <remarks>
-    ///   주의: 커서만 보지 않는다 — 판 안에 포커스가 있거나, 끌기·누름이 진행 중이면(캡처·왼쪽 단추) 둔다. 커서만
-    ///   보면 판 가장자리 밖으로 펼친 콤보 목록에 올라가거나, 제목줄을 끌어 다시 붙이거나, 글을 끌어 고르는 도중에
-    ///   판이 사라졌다. 코드(<c>ShowPanel</c>·<c>PopOut</c>)로 편 판은 커서가 다른 곳에 있으므로, 커서나 포커스가 한 번
-    ///   들어오기 전에는 접지 않는다(그러지 않으면 첫 틱에 접혀 깜박이고 끝났다).
+    ///   Warning: not only the cursor is looked at — if focus is in the panel, or a drag or press is in progress
+    ///   (capture, left button), it is left. Looking only at the cursor, the panel vanished while moving onto a combo
+    ///   list dropped outside the panel edge, dragging the title bar to reattach, or drag-selecting text. A panel opened
+    ///   by code (<c>ShowPanel</c>, <c>PopOut</c>) has the cursor elsewhere, so it is not folded until the cursor or
+    ///   focus has entered once (otherwise it folded on the first tick and just blinked).
     /// </remarks>
     function  ShouldCollapsePopout(const ACursor: TPoint): Boolean;
-    /// <summary>레이아웃 변경 통지.</summary>
+    /// <summary>Layout change notification.</summary>
     procedure DoLayoutChanged; virtual;
   public
     /// <summary>
-    ///   저장된 띄운 창 사각형을 화면 안으로 들인다 — 어느 모니터와도 겹치지 않으면 주 모니터 작업 영역 가운데로,
-    ///   걸쳐 있어도 제목줄이 잡히지 않으면 그 모니터 작업 영역 안으로 당긴다.
+    ///   Brings a saved floating window rectangle into the screen — if it overlaps no monitor, to the center of the
+    ///   primary monitor work area; if it straddles but the title bar cannot be grabbed, pulls it inside that monitor's
+    ///   work area.
     /// </summary>
-    /// <param name="ABounds">저장된 사각형(화면 좌표).</param>
-    /// <returns>화면 안의 사각형. 이미 괜찮으면 그대로.</returns>
+    /// <param name="ABounds">Saved rectangle (screen coordinates).</param>
+    /// <returns>Rectangle within the screen. As is if already fine.</returns>
     /// <remarks>
-    ///   크기는 지키고, 작업 영역보다 크면 작업 영역에 맞춰 줄인다. 모니터를 떼어 낸 뒤 연
-    ///   경우 창이 보이지 않는 곳에 뜨는 것을 막는다.
+    ///   The size is kept; if larger than the work area it is shrunk to fit. Prevents a window from appearing in an
+    ///   invisible place when opened after a monitor was removed.
     /// </remarks>
     class function OnScreenBounds(const ABounds: TRect): TRect;
-    /// <summary>매니저를 만든다. AHost 의 클라이언트 영역 전체를 도크 영역으로 쓴다.</summary>
-    /// <param name="AHost">도크 존들을 담을 컨테이너. 이 컨트롤을 Owner 로 삼는다.</param>
+    /// <summary>Creates the manager. Uses AHost's whole client area as the dock area.</summary>
+    /// <param name="AHost">Container to hold the dock zones. This control is the Owner.</param>
     constructor Create(AHost: TWinControl); reintroduce;
     destructor Destroy; override;
 
-    /// <summary>패널을 매니저에 등록한다. **소유권은 옮겨지지 않는다** — 패널 수명은
-    ///   호출자가 지정한 Owner 가 관리한다. 아직 화면에 배치되지는 않는다.</summary>
+    /// <summary>Registers a panel with the manager. Ownership is not transferred — the panel's lifetime is managed by
+    ///   the Owner the caller specified. It is not placed on screen yet.</summary>
     procedure RegisterPanel(APanel: TDockPanel);
-    /// <summary>등록된 패널을 ID 로 찾는다(없으면 nil).</summary>
+    /// <summary>Finds a registered panel by ID (nil if none).</summary>
     function  FindPanel(const APanelId: string): TDockPanel;
 
-    /// <summary>첫 패널을 빈 레이아웃에 넣는다.</summary>
+    /// <summary>Puts the first panel into an empty layout.</summary>
     procedure AddFirstPanel(const APanelId: string);
-    /// <summary>패널을 기준 패널이 있는 존에 도킹한다.</summary>
-    /// <param name="ATargetPanelId">기준 패널 ID(그 패널이 속한 존이 분할/합류 대상).</param>
-    /// <param name="AArea">붙일 방향. daCenter 면 탭으로 합류.</param>
-    /// <param name="APanelId">도킹할 패널 ID.</param>
-    /// <exception cref="EDockError">기준 패널을 찾을 수 없을 때.</exception>
+    /// <summary>Docks a panel in the zone holding the reference panel.</summary>
+    /// <param name="ATargetPanelId">Reference panel ID (the zone holding it is split/joined).</param>
+    /// <param name="AArea">Direction to attach. daCenter joins as a tab.</param>
+    /// <param name="APanelId">ID of the panel to dock.</param>
+    /// <exception cref="EDockError">When the reference panel cannot be found.</exception>
     procedure DockPanel(const ATargetPanelId: string; AArea: TDockArea; const APanelId: string);
-    /// <summary>사람이 <b>끌어다 놓은</b> 결과로 도킹한다 — 바깥 방향은 사이트 가장자리.</summary>
+    /// <summary>Docks as the result of a person dragging and dropping — outer directions are the site edges.</summary>
     /// <remarks>
-    ///   주의: <c>DockPanel</c> 과 <b>일부러 다른</b> 규칙이다. 그쪽은 앱이 초기 배치를 짤 때 쓰는
-    ///   <b>잎 기준</b>이고, 이쪽은 다이아몬드가 가리키는 <b>사이트 기준</b>이다.
-    ///   한 메서드로 합치면 셸의 초기 도구창 배치가 통째로 달라진다.
+    ///   Warning: a deliberately different rule from <c>DockPanel</c>. That one is leaf-based, used when the app builds
+    ///   the initial layout; this one is site-based, what the diamond points at.
+    ///   Merging them into one method would change the shell's initial tool window layout entirely.
     /// </remarks>
     procedure DockPanelDropped(const ATargetPanelId: string; AArea: TDockArea;
       const APanelId: string);
     /// <summary>
-    ///   <b>모든 도크 호스트</b>의 레이아웃과 패널 소속을 한 문자열(JSON)로 저장한다.
+    ///   Saves the layouts of all dock hosts and the panel membership into one string (JSON).
     /// </summary>
     /// <remarks>
-    ///   주의: 패널을 호스트 사이로 옮길 수 있게 되면서 <b>매니저별 SaveLayout 만으로는 부족</b>해졌다 —
-    ///   어느 패널이 어느 호스트에 있었는지가 빠지기 때문이다. 이 함수는 호스트를 그 이름
-    ///   (<c>DockGroup</c>, 없으면 호스트 컴포넌트 <c>Name</c>)으로 구분해 함께 저장한다.
-    ///   복원은 <see cref="LoadAllLayouts"/> 가 같은 키로 되돌린다.
+    ///   Warning: once panels could move between hosts, SaveLayout per manager became insufficient — which panel was in
+    ///   which host is missing. This function distinguishes hosts by name (<c>DockGroup</c>, or else the host
+    ///   component <c>Name</c>) and saves them together.
+    ///   <see cref="LoadAllLayouts"/> restores with the same keys.
     /// </remarks>
-    /// <returns>JSON 문자열. <see cref="SaveLayouts"/> 에 살아 있는 매니저 전부를 넘긴 것과 같다.</returns>
+    /// <returns>JSON string. Same as passing all live managers to <see cref="SaveLayouts"/>.</returns>
     class function  SaveAllLayouts: string;
     /// <summary>
-    ///   <see cref="SaveAllLayouts"/> 로 저장한 상태를 되돌린다. 패널이 다른 호스트에 있었으면
-    ///   <b>그 호스트로 옮긴 뒤</b> 각자의 레이아웃을 복원한다.
+    ///   Restores the state saved with <see cref="SaveAllLayouts"/>. If a panel was in another host, it is moved to that
+    ///   host first and then each layout restored.
     /// </summary>
-    /// <param name="AText">SaveAllLayouts 가 만든 JSON.</param>
-    /// <exception cref="EDockError">AText 가 JSON 객체가 아닐 때.</exception>
+    /// <param name="AText">JSON made by SaveAllLayouts.</param>
+    /// <exception cref="EDockError">When AText is not a JSON object.</exception>
     class procedure LoadAllLayouts(const AText: string);
     /// <summary>
-    ///   넘긴 매니저들의 배치를 한 문자열(JSON)로 저장한다 — 트리, 소속 판 목록, 띄운 창의
-    ///   화면 사각형, 자동 숨김 판과 그 에지까지.
+    ///   Saves the layouts of the given managers into one string (JSON) — tree, member panel list, screen rectangles of
+    ///   floated windows, and auto-hidden panels with their edges.
     /// </summary>
     /// <remarks>
-    ///   호스트 하나의 모양:
-    ///   <c>{"key":…,"layout":"{트리}","panels":[…],"floats":[{"id","l","t","w","h"}],"hidden":[{"id","edge"}]}</c>.
-    ///   트리 크기는 96dpi 논리값이다(호스트의 지금 배율에서 환산). 띄운 창 좌표는 <b>화면 물리 px</b>
-    ///   그대로다 — 모니터 배치를 되돌리는 값이라 논리값으로 바꾸지 않는다.
-    ///   넘기지 않은 매니저는 저장하지 않는다.
+    ///   Shape of one host:
+    ///   <c>{"key":…,"layout":"{tree}","panels":[…],"floats":[{"id","l","t","w","h"}],"hidden":[{"id","edge"}]}</c>.
+    ///   Tree sizes are 96 dpi logical values (converted from the host's current scale). Floating window coordinates
+    ///   are screen physical px as is — they restore the monitor placement, so they are not turned into logical values.
+    ///   Managers not passed are not saved.
     /// </remarks>
-    /// <param name="AManagers">저장할 매니저들. nil 항목은 건너뛴다.</param>
-    /// <returns>JSON 문자열(<c>{"hosts":[…]}</c>).</returns>
+    /// <param name="AManagers">Managers to save. nil entries are skipped.</param>
+    /// <returns>JSON string (<c>{"hosts":[…]}</c>).</returns>
     class function  SaveLayouts(const AManagers: TArray<TDockManager>): string;
     /// <summary>
-    ///   <see cref="SaveLayouts"/> 로 저장한 배치를 넘긴 매니저들에 되돌린다.
+    ///   Restores the layout saved with <see cref="SaveLayouts"/> into the given managers.
     /// </summary>
     /// <remarks>
-    ///   순서: 저장본에 있는 매니저의 띄운 창·자동 숨김을 거두고 → 판 소속을 옮기고 →
-    ///   트리를 읽고 → 띄운 창을 다시 띄우고(어느 모니터와도 겹치지 않으면 주 모니터 작업
-    ///   영역 안으로 옮긴다) → 자동 숨김을 되돌린다.
-    ///   저장본에 키가 없는 매니저는 건드리지 않는다. <c>"layout":""</c> 는 「트리 없음」이라 트리를
-    ///   그대로 둔다. 등록되지 않은 판 ID 는 조용히 버린다.
-    ///   띄우기는 <see cref="FloatPanel"/> 규칙을 따르므로 움직일 수 없는 판은 제자리에 남는다.
-    ///   자동 숨김은 <see cref="AutoHideTo"/> 로 되돌리므로 잠금과 무관하다.
+    ///   Order: collect floated windows and auto-hidden panels of the managers in the saved data → move panel
+    ///   membership → read the trees → refloat windows (moved inside the primary monitor work area if overlapping no
+    ///   monitor) → restore auto-hide.
+    ///   Managers whose key is not in the saved data are untouched. <c>"layout":""</c> means "no tree", so the tree is
+    ///   left. Unregistered panel IDs are silently discarded.
+    ///   Floating follows the <see cref="FloatPanel"/> rules, so panels that cannot move stay in place.
+    ///   Auto-hide is restored with <see cref="AutoHideTo"/>, so it is independent of locking.
     /// </remarks>
-    /// <param name="AManagers">되돌릴 매니저들. 키(<see cref="LayoutKey"/>)로 저장본과 짝짓는다.</param>
-    /// <param name="AText">SaveLayouts 가 만든 JSON. 빈 문자열이면 아무 일도 하지 않는다.</param>
-    /// <exception cref="EDockError">AText 가 JSON 객체가 아니거나 트리가 깨졌을 때.</exception>
+    /// <param name="AManagers">Managers to restore. Matched with the saved data by key (<see cref="LayoutKey"/>).</param>
+    /// <param name="AText">JSON made by SaveLayouts. Does nothing if empty.</param>
+    /// <exception cref="EDockError">When AText is not a JSON object or a tree is broken.</exception>
     class procedure LoadLayouts(const AManagers: TArray<TDockManager>; const AText: string);
-    /// <summary>이 매니저를 식별하는 키(DockGroup → 호스트 Name → 빈 문자열).</summary>
+    /// <summary>Key identifying this manager (DockGroup → host Name → empty string).</summary>
     function  LayoutKey: string;
     /// <summary>
-    ///   판을 레이아웃에서 뺀다(「닫힘」). 도킹·띄움·자동 숨김 어느 상태에서든 화면에서 거둔다.
-    ///   판 객체는 남아 <see cref="ShowPanel"/> 로 다시 열 수 있다.
+    ///   Removes a panel from the layout ("closed"). Takes it off the screen from any state: docked, floating or
+    ///   auto-hidden. The panel object stays and can be opened again with <see cref="ShowPanel"/>.
     /// </summary>
-    /// <param name="APanelId">닫을 판 ID.</param>
-    /// <returns>어딘가에서 거뒀으면 True.</returns>
+    /// <param name="APanelId">ID of the panel to close.</param>
+    /// <returns>True if it was removed from somewhere.</returns>
     function  UndockPanel(const APanelId: string): Boolean;
     /// <summary>
-    ///   판의 소속을 다른 매니저로 옮긴다 — 이 매니저의 모든 자리(트리·띄운 창·자동 숨김)에서
-    ///   빼고 대상에 <b>등록만</b> 한다.
+    ///   Moves a panel's membership to another manager — removes it from all places of this manager (tree, floating
+    ///   window, auto-hide) and only registers it with the target.
     /// </summary>
     /// <remarks>
-    ///   배치는 하지 않는다. 호출자가 대상의 <see cref="AddFirstPanel"/>·<see cref="DockPanel"/>
-    ///   로 자리를 정한다(정하기 전까지 대상에서 「닫힘」이라 안전망이 끌어올리지 않는다).
-    ///   프로그램이 배치를 짜는 경로라 <see cref="LayoutLocked"/>·<c>Movable</c>·<c>AllowedGroups</c>
-    ///   를 보지 않는다 — 사람이 끄는 이동은 여전히 그 규칙을 따른다.
-    ///   판이 이 매니저에 없거나 대상이 nil·자신이면 아무 일도 하지 않는다.
+    ///   Does not place it. The caller decides the place with the target's <see cref="AddFirstPanel"/> or
+    ///   <see cref="DockPanel"/> (until decided it is "closed" in the target, so the safety net does not drag it up).
+    ///   As a path where the program builds the layout, it ignores <see cref="LayoutLocked"/>, <c>Movable</c> and
+    ///   <c>AllowedGroups</c> — moves dragged by a person still follow those rules.
+    ///   Does nothing if the panel is not in this manager or the target is nil or itself.
     /// </remarks>
-    /// <param name="APanelId">옮길 판 ID.</param>
-    /// <param name="ATarget">새 소속 매니저.</param>
+    /// <param name="APanelId">ID of the panel to move.</param>
+    /// <param name="ATarget">New owning manager.</param>
     procedure MovePanelTo(const APanelId: string; ATarget: TDockManager);
     /// <summary>
-    ///   판을 이 매니저에서 <b>완전히</b>뺀다 — 모든 자리(트리·띄운 창·자동 숨김)·복귀 기억·등록·사건 배선을 걷는다.
-    ///   판을 풀기 직전에 쓴다.
+    ///   Removes a panel completely from this manager — takes away all places (tree, floating window, auto-hide),
+    ///   return memory, registration and event wiring. Use just before freeing a panel.
     /// </summary>
     /// <remarks>
-    ///   주의: 판 객체는 풀지 않는다(수명은 판의 Owner 가 진다). 그냥 풀어 버리면 트리·복귀 기억에 ID 가 남아 다음
-    ///   배치 되읽기가 없는 판을 찾아 어긋난다.
+    ///   Warning: the panel object is not freed (its Owner holds the lifetime). Just freeing it would leave the ID in
+    ///   the tree and return memory, and the next layout reload would look for a missing panel and go wrong.
     /// </remarks>
-    /// <param name="APanelId">뺄 판 ID.</param>
-    /// <returns>등록된 판이었으면 True.</returns>
+    /// <param name="APanelId">ID of the panel to remove.</param>
+    /// <returns>True if it was a registered panel.</returns>
     function  UnregisterPanel(const APanelId: string): Boolean;
 
-    /// <summary>패널이 현재 화면에 있는지(도킹됐거나 플로팅 중).</summary>
+    /// <summary>Whether the panel is on screen now (docked or floating).</summary>
     function  IsPanelVisible(const APanelId: string): Boolean;
-    /// <summary>패널을 마지막 도크 위치로 되돌린다. 플로팅 중이면 창을 닫고 도킹하고,
-    ///   닫혀 있으면(레이아웃·플로팅 모두 없음) 기억된 위치(없으면 폴백)로 재도킹한다.
-    ///   이미 도킹돼 있으면 활성 탭으로 만든다.</summary>
+    /// <summary>Returns the panel to its last dock position. If floating, closes the window and docks; if closed (in
+    ///   neither layout nor floating), redocks at the remembered position (else fallback).
+    ///   If already docked, makes it the active tab.</summary>
     procedure RedockToLast(const APanelId: string);
     /// <summary>
-    ///   패널을 화면에 보이게 한다 — 어느 상태에 있든 그 상태를 지키며 앞으로 낸다.
-    ///   도킹돼 있으면 활성 탭으로, 자동 숨김이면 가장자리에서 펼치고, 띄워져 있으면 창을
-    ///   앞으로, 닫혀 있으면 마지막 도크 자리로 되붙인다.
+    ///   Makes a panel visible on screen — brings it forward keeping whatever state it is in.
+    ///   Docked: the active tab; auto-hidden: unfolds from the edge; floated: brings the window to front; closed:
+    ///   reattaches at the last dock position.
     /// </summary>
-    /// <param name="APanelId">보일 판 ID. 등록되지 않았으면 아무 일도 하지 않는다.</param>
+    /// <param name="APanelId">ID of the panel to show. Does nothing if not registered.</param>
     procedure ShowPanel(const APanelId: string);
-    /// <summary>패널 하나를 다른 매니저의 패널 옆(AArea, daCenter 면 탭)으로 옮긴다 — 프로그램이 짜는
-    ///   배치용(끌어다 놓기는 TransferPanelTo).</summary>
+    /// <summary>Moves one panel next to a panel of another manager (AArea, a tab if daCenter) — for layouts the program
+    ///   builds (drag and drop is TransferPanelTo).</summary>
     procedure MovePanelTo(const APanelId: string; ATarget: TDockManager; const ATargetPanelId: string; AArea: TDockArea);
     /// <summary>
-    ///   판을 지정한 화면 사각형의 떠 있는 창으로 띄운다. 도킹돼 있으면 마지막 자리를
-    ///   기억한 뒤 트리에서 빼고, 자동 숨김이면 가장자리에서 거둔다.
+    ///   Floats a panel as a floating window of the given screen rectangle. If docked, remembers the last position and
+    ///   removes it from the tree; if auto-hidden, collects it from the edge.
     /// </summary>
     /// <remarks>
-    ///   <see cref="IsMovable"/> 가 False 거나 판의 <c>AllowFloat</c> 가 False 면 아무 일도
-    ///   하지 않는다(판은 제자리에 남는다). 이미 떠 있으면 그대로 둔다.
-    ///   캡션을 도크 밖으로 끌어 놓을 때도 이 길을 탄다.
+    ///   Does nothing if <see cref="IsMovable"/> is False or the panel's <c>AllowFloat</c> is False (the panel stays in
+    ///   place). If already floating, left as is.
+    ///   Dragging the caption out of the dock also takes this path.
     /// </remarks>
-    /// <param name="APanelId">띄울 판 ID.</param>
-    /// <param name="AScreenBounds">창이 놓일 화면 좌표 사각형(px).</param>
+    /// <param name="APanelId">ID of the panel to float.</param>
+    /// <param name="AScreenBounds">Screen rectangle (px) where the window goes.</param>
     procedure FloatPanel(const APanelId: string; const AScreenBounds: TRect);
-    /// <summary>트리에 판이 하나도 없으면 True(떠 있는 판·자동 숨김으로 접힌 판은 세지 않는다).</summary>
+    /// <summary>True if there is no panel in the tree (floating panels and auto-hidden ones are not counted).</summary>
     function  IsEmpty: Boolean;
     /// <summary>
-    ///   어느 매니저에서든 판을 끄는 중이면 True. 빈 호스트가 놓일 띠를 펼칠지 정할 때 쓴다.
+    ///   True if a panel is being dragged in any manager. Used by an empty host to decide whether to open a drop strip.
     /// </summary>
     class function  DragSessionActive: Boolean;
 
-    /// <summary>패널이 속한 존의 접힘을 설정한다.</summary>
+    /// <summary>Sets the collapse state of the zone the panel belongs to.</summary>
     procedure SetCollapsed(const APanelId: string; AValue: Boolean);
-    /// <summary>패널이 속한 존이 접혀 있는지.</summary>
+    /// <summary>Whether the zone the panel belongs to is collapsed.</summary>
     function  IsCollapsed(const APanelId: string): Boolean;
 
-    /// <summary>트리를 다시 계산해 사이트/손잡이를 배치한다.</summary>
+    /// <summary>Recomputes the tree and places sites/handles.</summary>
     procedure Relayout;
 
-    /// <summary>레이아웃을 JSON 문자열로 저장한다.</summary>
+    /// <summary>Saves the layout as a JSON string.</summary>
     function  SaveLayout: string;
-    /// <summary>레이아웃을 복원하고 등록된 패널을 다시 붙인다.
-    ///   JSON 에 있으나 등록되지 않은 패널 ID 는 조용히 버린다(구버전 설정 방어).</summary>
-    /// <exception cref="EDockError">JSON 이 올바르지 않을 때.</exception>
+    /// <summary>Restores the layout and reattaches registered panels.
+    ///   Panel IDs in the JSON but not registered are silently discarded (guard for old-version settings).</summary>
+    /// <exception cref="EDockError">When the JSON is invalid.</exception>
     procedure LoadLayout(const AText: string);
 
-    /// <summary>패널을 자동숨김한다(핀 해제와 동일 경로) — 가까운 에지 스트립으로 접는다.
-    ///   보기 메뉴 토글 등에서 프로그램적으로 호출할 수 있다.
-    ///   <see cref="IsMovable"/> 가 False 인 판(움직임 막힘·레이아웃 잠금)은 아무 일도 하지 않는다.</summary>
+    /// <summary>Auto-hides a panel (same path as unpinning) — folds it to the nearest edge strip.
+    ///   Can be called programmatically from a view menu toggle and so on.
+    ///   Does nothing for a panel whose <see cref="IsMovable"/> is False (movement blocked, layout locked).</summary>
     procedure AutoHide(const APanelId: string);
     /// <summary>
-    ///   판을 지정한 에지의 자동 숨김으로 접는다. 도킹돼 있으면 트리에서 빼고, 닫혀 있으면
-    ///   (트리 밖) 그대로 에지 띠에 탭으로 올린다.
+    ///   Folds a panel into auto-hide at the given edge. If docked, removes it from the tree; if closed (outside the
+    ///   tree), puts it up as a tab on the edge strip as is.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>복원 경로</b>다 — <see cref="LayoutLocked"/> 와 판의 <c>Movable</c> 을 보지 않는다.
-    ///   저장해 둔 배치를 되돌리는 것은 사람의 조작이 아니며, 셸은 복원한 뒤에 잠금을 건다.
-    ///   사람이 누르는 핀(<see cref="AutoHide"/>)은 여전히 거절된다.
-    ///   에지가 판의 <c>AllowedAreas</c> 에 없으면 허용된 에지 중 첫째로 접고, 허용된 에지가
-    ///   없으면 아무 일도 하지 않는다. 띄워져 있거나 이미 숨겨진 판도 그대로 둔다.
+    ///   Warning: this is the restore path — it ignores <see cref="LayoutLocked"/> and the panel's <c>Movable</c>.
+    ///   Restoring a saved layout is not a person's operation, and the shell locks after restoring.
+    ///   The pin a person presses (<see cref="AutoHide"/>) is still refused.
+    ///   If the edge is not in the panel's <c>AllowedAreas</c>, folds to the first allowed edge, and does nothing if no
+    ///   edge is allowed. Floating or already hidden panels are left as they are.
     /// </remarks>
-    /// <param name="APanelId">접을 판 ID. 등록되지 않았으면 아무 일도 하지 않는다.</param>
-    /// <param name="AEdge">접을 에지(daLeft/daRight/daTop/daBottom).</param>
+    /// <param name="APanelId">ID of the panel to fold. Does nothing if not registered.</param>
+    /// <param name="AEdge">Edge to fold to (daLeft/daRight/daTop/daBottom).</param>
     procedure AutoHideTo(const APanelId: string; AEdge: TDockArea);
-    /// <summary>판이 떠 있는 창에 들어 있으면 True.</summary>
-    /// <param name="APanelId">물어볼 판 ID.</param>
+    /// <summary>True if the panel is in a floating window.</summary>
+    /// <param name="APanelId">ID of the panel to ask about.</param>
     function  IsFloating(const APanelId: string): Boolean;
-    /// <summary>[검증용] 판을 담은 떠 있는 창. 떠 있지 않으면 nil.</summary>
-    /// <param name="APanelId">판 ID.</param>
+    /// <summary>[For testing] Floating window holding the panel. nil if not floating.</summary>
+    /// <param name="APanelId">Panel ID.</param>
     function  FloatFormForTest(const APanelId: string): TDockFloatForm;
     function  StripForTest(AEdge: TDockArea): TAutoHideStrip;
-    /// <summary>자동숨김 패널을 에지에서 팝아웃한다(스트립 탭 클릭과 동일 경로).</summary>
+    /// <summary>Pops an auto-hidden panel out from the edge (same path as clicking the strip tab).</summary>
     procedure PopOut(const APanelId: string);
-    /// <summary>자동숨김 패널을 도크로 복귀시킨다(팝아웃 상태에서 핀과 동일 경로).</summary>
+    /// <summary>Returns an auto-hidden panel to the dock (same path as the pin in the popped-out state).</summary>
     procedure Pin(const APanelId: string);
 
-    /// <summary>[검증용] 자동숨김된 패널 수.</summary>
+    /// <summary>[For testing] Number of auto-hidden panels.</summary>
     function  HiddenCount: Integer;
     /// <summary>
-    ///   자동숨김한 판을 가장자리 세로 탭 띠로 보일지(기본 True). 같은 판을 이미 아이콘 줄(셸의 레일)이 보이면 끈다 —
-    ///   끄면 띠 자리도 비우지 않고, 판은 아이콘으로 펼친다(<see cref="ShowPanel"/>).
+    ///   Whether to show auto-hidden panels as a vertical tab band at the edge (default True). Turn off if an icon row
+    ///   (the shell's rail) already shows the same panels — then no band space is reserved, and panels unfold by icon
+    ///   (<see cref="ShowPanel"/>).
     /// </summary>
     property ShowAutoHideStrips: Boolean read FShowAutoHideStrips write SetShowAutoHideStrips;
-    /// <summary>[검증용] 패널이 자동숨김 상태인지.</summary>
+    /// <summary>[For testing] Whether the panel is auto-hidden.</summary>
     function  IsHidden(const APanelId: string): Boolean;
-    /// <summary>[검증용] 현재 팝아웃된 자동숨김 패널 ID(없으면 빈 문자열).</summary>
+    /// <summary>[For testing] ID of the auto-hidden panel currently popped out (empty string if none).</summary>
     function  PoppedPanelId: string;
 
     /// <summary>
-    ///   판을 지금 <b>제자리에서 옮길 수 있는지</b> — 판의 <c>Movable</c> 이 켜져 있고
-    ///   레이아웃이 잠겨 있지 않을 때만 True.
+    ///   Whether the panel can be moved from its place now — True only when the panel's <c>Movable</c> is on and the
+    ///   layout is not locked.
     /// </summary>
     /// <remarks>
-    ///   False 면 끌어 떼기·다른 자리나 다른 호스트로 옮기기·띄우기·자동 숨김(핀)을 거절한다.
-    ///   같은 탭 줄 안의 순서 바꾸기·닫기·크기 조절은 이 값과 무관하게 된다.
-    ///   이미 띄운 판의 창은 화면에서 옮길 수 있다 — 놓아도 도크에 붙지 않고 그 자리에 남는다.
+    ///   If False, tearing off by dragging, moving to another place or host, floating and auto-hide (pin) are refused.
+    ///   Reordering within the same tab row, closing and resizing work regardless of this value.
+    ///   The window of an already floated panel can be moved on screen — dropping it does not attach to a dock and it
+    ///   stays there.
     /// </remarks>
-    /// <param name="APanel">물어볼 판. nil 이면 False.</param>
-    /// <returns>옮길 수 있으면 True.</returns>
+    /// <param name="APanel">Panel to ask about. False if nil.</param>
+    /// <returns>True if it can be moved.</returns>
     function  IsMovable(APanel: TDockPanel): Boolean;
 
-    /// <summary>[검증용] 지금 화면에 있는 도크 사이트 전부.</summary>
-    /// <returns>사이트 배열(복사본). 사이트 자체는 매니저가 소유한다.</returns>
+    /// <summary>[For testing] All dock sites on screen now.</summary>
+    /// <returns>Site array (copy). The sites themselves are owned by the manager.</returns>
     function  SitesForTest: TArray<TDockSite>;
     /// <summary>
-    ///   [검증용] 판 캡션 끌기를 그대로 흉내 낸다 — 판 가운데에서 시작해 <c>AScreenDrop</c> 로
-    ///   옮긴 뒤 놓는다.
+    ///   [For testing] Mimics dragging a panel caption as is — starts at the panel center, moves to
+    ///   <c>AScreenDrop</c> and drops.
     /// </summary>
     /// <remarks>
-    ///   마우스가 쓰는 경로(<c>HandlePanelDragStart</c> → <c>HandlePanelDragMove</c> →
-    ///   <c>HandlePanelDragEnd</c>)를 그대로 부르므로 잠금·움직임 막기·띄우기 판정이 실제와 같다.
+    ///   It calls the path the mouse uses (<c>HandlePanelDragStart</c> → <c>HandlePanelDragMove</c> →
+    ///   <c>HandlePanelDragEnd</c>) as is, so lock, movement block and floating judgments are as in reality.
     /// </remarks>
-    /// <param name="APanel">끌 판. 이 매니저에 등록돼 있어야 한다.</param>
-    /// <param name="AScreenDrop">놓을 화면 좌표.</param>
+    /// <param name="APanel">Panel to drag. Must be registered with this manager.</param>
+    /// <param name="AScreenDrop">Screen coordinates to drop at.</param>
     procedure SimulateDragForTest(APanel: TDockPanel; const AScreenDrop: TPoint);
-    /// <summary>[검증용] 끌기 세션의 시작 통지만 낸다(세션 수 올림 + 모든 매니저 OnHostSync).</summary>
-    /// <param name="APanel">끄는 판. 실제 끌기와 같은 모양으로 부르려고 받는다 — 통지에는 쓰지 않는다.</param>
+    /// <summary>[For testing] Issues only the start notification of a drag session (session count up + OnHostSync on all managers).</summary>
+    /// <param name="APanel">Dragged panel. Taken to call it in the same shape as a real drag — not used in the notification.</param>
     procedure BeginDragForTest(APanel: TDockPanel);
-    /// <summary>[검증용] 끌기 세션의 끝 통지만 낸다(세션 수 내림 + 모든 매니저 OnHostSync).</summary>
+    /// <summary>[For testing] Issues only the end notification of a drag session (session count down + OnHostSync on all managers).</summary>
     procedure EndDragForTest;
 
-    /// <summary>레이아웃 트리(고급 사용·검증용).</summary>
+    /// <summary>Layout tree (advanced use and testing).</summary>
     property Layout: TDockLayout read FLayout;
-    /// <summary>이 매니저에 등록된 패널 수를 돌려준다. 숨겨져 있거나 떠 있는 패널도 포함한다.</summary>
+    /// <summary>Returns the number of panels registered with this manager. Includes hidden or floating panels.</summary>
     property PanelCount: Integer read GetPanelCount;
-    /// <summary>이 매니저의 패널 등록 목록에서 0부터 시작하는 인덱스로 패널을 가져온다.</summary>
+    /// <summary>Gets a panel by 0-based index in this manager's panel registry list.</summary>
     property Panels[AIndex: Integer]: TDockPanel read GetPanel;
-    /// <summary>분할 손잡이 두께(96DPI 기준 논리값). 기본 DOCK_SPLITTER_SIZE. 화면에서는 호스트 배율만큼 커집니다.</summary>
+    /// <summary>Split handle thickness (logical at 96 DPI). Default DOCK_SPLITTER_SIZE. On screen it grows by the host scale.</summary>
     property SplitterSize: Integer read FSplitterSize write FSplitterSize;
 
     /// <summary>
-    ///   이 도크의 <b>그룹 이름</b>. 패널의 <c>AllowedGroups</c> 와 대조해 수용 여부를 정한다.
-    ///   비우면 그룹 제한이 없는 도크다(모든 패널을 받는다).
+    ///   Group name of this dock. Compared with the panel's <c>AllowedGroups</c> to decide acceptance.
+    ///   If empty it is a dock without group restriction (accepts all panels).
     /// </summary>
     property DockGroup: string read FDockGroup write FDockGroup;
 
     /// <summary>
-    ///   레이아웃 잠금. True 면 모든 판이 <see cref="IsMovable"/> = False 가 되어 끌어 떼기·핀·
-    ///   다른 호스트 이동이 막힌다. 닫기·크기 조절·같은 탭 줄 안의 순서 바꾸기는 된다.
+    ///   Layout lock. If True, every panel has <see cref="IsMovable"/> = False, blocking tear-off, pin and moving to
+    ///   other hosts. Closing, resizing and reordering within the same tab row work.
     /// </summary>
-    /// <remarks>쓰는 순간 등록된 모든 판의 핀 단추를 다시 맞춘다(잠그면 감추고, 풀면 되살린다).</remarks>
+    /// <remarks>On write, the pin buttons of all registered panels are fitted again (hidden when locked, revived when unlocked).</remarks>
     property LayoutLocked: Boolean read FLayoutLocked write SetLayoutLocked;
 
     /// <summary>
-    ///   탭으로 합쳐진 사이트의 탭 줄 자리. 기본 <c>tpTop</c>.
+    ///   Position of the tab row on sites merged into tabs. Default <c>tpTop</c>.
     /// </summary>
-    /// <remarks>바꾸면 지금 있는 모든 사이트에 즉시 내려 주고, 나중에 생기는 사이트도 이 값으로 만든다.</remarks>
+    /// <remarks>Changing it pushes down to all existing sites immediately, and sites made later use this value too.</remarks>
     property TabPosition: TTabPosition read FTabPosition write SetTabPosition default tpTop;
     property CompactTabs: Boolean read FCompactTabs write SetCompactTabs default False;
 
-    /// <summary>드롭 허용 여부를 앱이 최종 결정한다(패널·호스트 규칙 통과 후).</summary>
+    /// <summary>The app finally decides whether to allow a drop (after passing panel and host rules).</summary>
     property OnCanDock: TDockCanDockEvent read FOnCanDock write FOnCanDock;
-    /// <summary>도킹이나 활성 탭 전환 등으로 레이아웃이 바뀌면 이 매니저를 인자로 전달해 호출한다.</summary>
-    /// <remarks>주의: 분할 손잡이로 크기만 바꾸면 이 이벤트를 호출하지 않는다.</remarks>
+    /// <summary>Called with this manager as argument when the layout changes by docking, switching the active tab and so on.</summary>
+    /// <remarks>Warning: just resizing with the split handle does not call this event.</remarks>
     property OnLayoutChanged: TDockManagerEvent read FOnLayoutChanged write FOnLayoutChanged;
     /// <summary>
-    ///   <b><c>TDockHost</c> 전용</b> 통지 — 배치(<see cref="Relayout"/>)가 끝날 때와 어느
-    ///   매니저에서든 끌기 세션이 열리고 닫힐 때 부른다. 호스트가 빈 영역을 접고 펼치는 데 쓴다.
+    ///   Notification for <c>TDockHost</c> only — called when placement (<see cref="Relayout"/>) ends and when a drag
+    ///   session opens or closes in any manager. The host uses it to collapse and expand empty areas.
     /// </summary>
-    /// <remarks>앱은 <see cref="OnLayoutChanged"/> 를 쓴다. 호스트가 이 자리를 차지하므로 덮어쓰지 않는다.</remarks>
+    /// <remarks>Apps use <see cref="OnLayoutChanged"/>. The host occupies this slot, so do not overwrite it.</remarks>
     property OnHostSync: TDockManagerEvent read FOnHostSync write FOnHostSync;
     /// <summary>
-    ///   판을 가장자리로 접을 때 쓸 변. <c>daNone</c> 이면 판이 가장 가까운 변으로 접힌다.
-    ///   도크 호스트가 자기 바깥 변(<c>DockEdge</c>)으로 채운다.
+    ///   Side to use when folding a panel to the edge. With <c>daNone</c> the panel folds to the nearest side.
+    ///   The dock host fills it with its outer side (<c>DockEdge</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: 판 하나가 호스트를 꽉 채우면 좌우 거리가 같아 「가까운 변」이 늘 왼쪽이다 — 이 값이 없으면
-    ///   오른쪽 사이드바의 판이 <b>안쪽(왼쪽)</b> 띠로 접힌다.
+    ///   Warning: when one panel fills the host, left and right distances are equal and the "nearest side" is always
+    ///   left — without this value, a panel of the right sidebar folds to the inner (left) band.
     /// </remarks>
     property PreferredHideEdge: TDockArea read FPreferredHideEdge write FPreferredHideEdge;
   end;

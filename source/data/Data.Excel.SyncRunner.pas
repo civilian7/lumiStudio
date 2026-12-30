@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   Excel Smart Import — Phase 4: 동기화 실행 (UPSERT/DELETE).
-///   매니페스트 기반으로 PK 매칭 → 변경분만 적용. 트랜잭션 + 배치.
+///   Excel Smart Import — Phase 4: sync execution (UPSERT/DELETE).
+///   Matches PKs based on the manifest and applies only the changes. Transaction + batch.
 /// </summary>
 unit Data.Excel.SyncRunner;
 
@@ -18,15 +18,16 @@ uses
 
 type
   /// <summary>
-  ///   동기화 모드.
+  ///   Sync mode.
   /// </summary>
   TSyncMode = (
-    smInsertOnly,   // 새 행 추가만 (기존 변경 무시, 삭제 안함)
-    smMerge,        // INSERT + UPDATE (삭제 안함)
+    smInsertOnly,   // only adds new rows (ignores changes to existing ones, no deletes)
+    smMerge,        // INSERT + UPDATE (no deletes)
     smFullSync      // INSERT + UPDATE + DELETE (DB = XLSX)
   );
 
-  /// <summary>동기화 결과를 담는다. 실패 사유는 Error 에, 변경 행 수는 Inserted·Updated·Deleted 에 든다.</summary>
+  /// <summary>Holds the sync result. The failure reason is in Error, the changed row counts in Inserted, Updated
+/// and Deleted.</summary>
   TSyncResult = record
     Success: Boolean;
     Error: string;
@@ -37,14 +38,15 @@ type
 
   TExcelSyncProgress = reference to procedure(const APhase: string; ATableIdx, ATableTotal, ARowIdx, ARowTotal: Integer);
 
-  /// <summary>매니페스트 기반 엑셀→DB 동기화 실행기다. PK 로 행을 맞춘다.</summary>
+  /// <summary>Manifest-based Excel→DB sync runner. Matches rows by PK.</summary>
   TExcelSyncRunner = class
   private
     class function ReadCellAsString(ASheet: HXlsxSheet; ARow, ACol: Integer): string; static;
     class function FormatLiteral(const AValue, ADbType: string; const ADialect: ISQLDialect): string; static;
     class procedure SyncSheet(AProvider: IDatabaseProvider; ABook: HXlsxBook; const AManTable: TManifestTable; AMode: TSyncMode; var AResult: TSyncResult); static;
   public
-    /// <summary>항목의 XLSX 를 AMode 에 따라 DB 와 맞춘다. 한 트랜잭션으로 묶으며 실패하면 롤백하고 Error 를 채운다.</summary>
+    /// <summary>Brings the DB in line with the item's XLSX according to AMode. Runs in one transaction; on failure
+/// it rolls back and fills Error.</summary>
     class function Run(AProvider: IDatabaseProvider; const AEntry: TManifestEntry; AMode: TSyncMode; const AOnProgress: TExcelSyncProgress = nil): TSyncResult; static;
   end;
 

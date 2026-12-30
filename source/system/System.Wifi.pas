@@ -1,5 +1,6 @@
 ﻿/// <summary>
-///   Wi-Fi 어댑터, 지금의 연결, 보이는 네트워크를 읽습니다. 연결을 바꾸거나 저장된 암호를 읽지 않습니다.
+///   Reads Wi-Fi adapters, the current connection and visible networks. Does not change connections or read saved
+///   passwords.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -8,11 +9,12 @@
 ///       Memo1.Lines.Add(TWifi.Connection(Adapter.Id).Ssid);
 ///   </code>
 ///
-///   <para><b>위치 권한.</b> 보이는 네트워크로 있는 곳을 알 수 있어, Windows 11 24H2 부터는 <c>Connection</c> 과 <c>Networks</c> 에 위치 권한이
-///   있어야 한다. 처음 부를 때 Windows 가 사용자에게 물을 수 있으니, 사용자가 까닭을 알 수 있는 때(단추를 눌렀을 때)
-///   부른다. 권한이 없으면 예외가 난다. <c>Adapters</c> 에는 필요 없다.</para>
-///   <para>Wi-Fi 가 없는 PC 는 <c>Available</c> 이 False 이고, 다른 메서드는 예외(<c>EOSError</c>)가 난다. 어느 스레드에서 불러도
-///   된다.</para>
+///   <para>Location permission. Visible networks reveal where you are, so from Windows 11 24H2 <c>Connection</c> and
+///   <c>Networks</c> need location permission. Windows may ask the user on the first call, so call them at a time when
+///   the user can tell why (when a button was pressed). Without permission an exception is raised. <c>Adapters</c>
+///   does not need it.</para>
+///   <para>On a PC without Wi-Fi, <c>Available</c> is False and the other methods raise an exception
+///   (<c>EOSError</c>). May be called from any thread.</para>
 /// </remarks>
 unit System.Wifi;
 
@@ -24,18 +26,18 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>어댑터의 상태.</summary>
+  /// <summary>State of an adapter.</summary>
   TWifiState = (wsNotReady, wsDisconnected, wsConnecting, wsConnected, wsDisconnecting, wsAdHoc);
 
-  /// <summary>네트워크의 보안 방식.</summary>
+  /// <summary>Security method of a network.</summary>
   TWifiSecurity = (
-    /// <summary>모르는 방식.</summary>
+    /// <summary>An unknown method.</summary>
     wcUnknown,
-    /// <summary>암호가 없고 암호화도 하지 않는다.</summary>
+    /// <summary>No password and no encryption.</summary>
     wcOpen,
-    /// <summary>암호 없이 암호화한다(OWE).</summary>
+    /// <summary>Encrypts without a password (OWE).</summary>
     wcEnhancedOpen,
-    /// <summary>안전하지 않은 옛 방식.</summary>
+    /// <summary>An old, insecure method.</summary>
     wcWep,
     wcWpaPersonal,
     wcWpaEnterprise,
@@ -45,52 +47,53 @@ type
     wcWpa3Enterprise
   );
 
-  /// <summary>어댑터.</summary>
+  /// <summary>Adapter.</summary>
   TWifiAdapter = record
     Id: TGUID;
     Description: string;
     State: TWifiState;
   end;
 
-  /// <summary>지금의 연결.</summary>
+  /// <summary>The current connection.</summary>
   TWifiConnection = record
-    /// <summary>연결되어 있는지. False 면 나머지는 비어 있다.</summary>
+    /// <summary>Whether it is connected. If False, the rest is empty.</summary>
     Connected: Boolean;
     Ssid: string;
-    /// <summary>저장된 프로필의 이름.</summary>
+    /// <summary>Name of the saved profile.</summary>
     ProfileName: string;
-    /// <summary>공유기의 주소(BSSID).</summary>
+    /// <summary>Address of the access point (BSSID).</summary>
     AccessPoint: string;
-    /// <summary>신호 세기, 0~100.</summary>
+    /// <summary>Signal strength, 0~100.</summary>
     SignalPercent: Integer;
     ReceiveKbps: Cardinal;
     TransmitKbps: Cardinal;
     Security: TWifiSecurity;
   end;
 
-  /// <summary>보이는 네트워크.</summary>
+  /// <summary>A visible network.</summary>
   TWifiNetwork = record
-    /// <summary>이름. 숨긴 네트워크면 빈 글.</summary>
+    /// <summary>Name. Empty for a hidden network.</summary>
     Ssid: string;
     SignalPercent: Integer;
     Security: TWifiSecurity;
-    /// <summary>지금 연결된 네트워크인지.</summary>
+    /// <summary>Whether it is the network connected now.</summary>
     Connected: Boolean;
-    /// <summary>프로필이 저장되어 있는지.</summary>
+    /// <summary>Whether a profile is saved.</summary>
     Saved: Boolean;
-    /// <summary>같은 이름의 공유기 수.</summary>
+    /// <summary>Number of access points with the same name.</summary>
     AccessPointCount: Integer;
   end;
 
-  /// <summary>Wi-Fi 조회.</summary>
+  /// <summary>Wi-Fi query.</summary>
   TWifi = class
   public
-    /// <summary>Wi-Fi 서비스가 돌고 어댑터가 있는지.</summary>
+    /// <summary>Whether the Wi-Fi service is running and there is an adapter.</summary>
     class function Available: Boolean; static;
     class function Adapters: TArray<TWifiAdapter>; static;
-    /// <summary>어댑터의 지금 연결. 위치 권한이 있어야 할 수 있다.</summary>
+    /// <summary>The current connection of an adapter. Location permission may be needed.</summary>
     class function Connection(const AAdapterId: TGUID): TWifiConnection; static;
-    /// <summary>어댑터에서 보이는 네트워크, 신호가 센 것부터. Windows 가 마지막으로 찾은 것이다. 위치 권한이 있어야 할 수 있다.</summary>
+    /// <summary>Networks visible from the adapter, strongest signal first. This is what Windows last found. Location
+/// permission may be needed.</summary>
     class function Networks(const AAdapterId: TGUID): TArray<TWifiNetwork>; static;
   end;
 

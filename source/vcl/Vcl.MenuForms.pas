@@ -1,11 +1,12 @@
 ﻿(******************************************************************************
-  Vcl.MenuForms — 메뉴 동작이 폼을 <b>띄우는</b> 공통 길.
+  Vcl.MenuForms: the common path by which menu actions <c>show</c> a form.
 
-  모델리스/모달 정하기, 같은 메뉴로 이미 떠 있는 폼을 앞으로 가져오기, 닫으면 해제하기, 폼에 눌린 항목의 정보 넘기기를
-  한 곳에 둔다(<c>Vcl.MenuActions</c> 의 패키지·내장 폼, <c>Vcl.MenuWebAction</c> 의 브라우저 창이 같이 쓴다).
+  Deciding modeless/modal, bringing forward a form already open from the same menu, freeing on close and passing the
+  clicked item's information to the form are kept in one place (shared by the package and built-in forms of
+  <c>Vcl.MenuActions</c> and the browser window of <c>Vcl.MenuWebAction</c>).
 
-  항목의 자유 키: <c>"mode"</c>: <c>modeless</c>(기본) / <c>modal</c> · <c>"title"</c>: 창 제목 ·
-  <c>"multiple"</c>: true 면 이미 떠 있어도 또 연다.
+  Free keys of an item: <c>"mode"</c>: <c>modeless</c> (default) / <c>modal</c> · <c>"title"</c>: window title ·
+  <c>"multiple"</c>: if true, opens again even if already open.
 *****************************************************************************)
 unit Vcl.MenuForms;
 
@@ -16,7 +17,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
-  Winapi.Windows,   { 주의: 여기에도 TMenuInfo 가 있다 — Vcl.MenuManager 가 뒤에 와야 우리 것이 된다 }
+  Winapi.Windows,   { Warning: there is a TMenuInfo here too: Vcl.MenuManager must come later for ours to be used }
   Vcl.WinForms,
   Vcl.MenuManager;
 {$ENDREGION}
@@ -26,36 +27,41 @@ resourcestring
 
 type
   /// <summary>
-  ///   메뉴로 열린 폼이 구현하면 보이기 직전에 눌린 항목의 정보를 받는다 — 폼이 자기 매개변수를 항목 JSON 의
-  ///   자유 키에서 읽는 길이다.
+  ///   A form opened from a menu that implements this receives the clicked item's information just before showing: this
+  ///   is how a form reads its parameters from the free keys of the item JSON.
   /// </summary>
   IMenuTarget = interface
     ['{8A3D5E1C-6B72-4F09-9C4A-2E7B1D0F5A63}']
-    /// <summary>폼이 보이기 직전. <paramref name="AInfo"/> 는 메뉴 정의를 다시 읽기 전까지만 유효하니, 쥐려면 값을 복사한다.</summary>
+    /// <summary>Just before the form is shown. <paramref name="AInfo"/> is valid only until the menu definition is
+/// reread, so copy values to keep them.</summary>
     procedure MenuOpened(const AInfo: TMenuInfo);
   end;
 
-  /// <summary>메뉴가 폼을 띄우는 공통 도우미. 정적 클래스 — 직접 만들지 않는다.</summary>
+  /// <summary>Common helper by which menus show forms. A static class: do not create it.</summary>
   TMenuForms = class sealed
   strict private
     class var FOpen: TObjectDictionary<string, TComponent>;
     class constructor Create;
     class destructor Destroy;
   public
-    /// <summary>이 항목의 <c>mode</c> 가 모달인지(아니면 모델리스). 알 수 없는 값은 예외.</summary>
+    /// <summary>Whether the <c>mode</c> of this item is modal (otherwise modeless). An unknown value raises an
+/// exception.</summary>
     class function IsModal(const AInfo: TMenuInfo): Boolean; static;
     /// <summary>
-    ///   같은 메뉴로 이미 떠 있는 모델리스 폼이 있으면 앞으로 가져오고 True(<c>multiple</c> 이거나 모달이면 아무 일도 안 하고 False).
+    ///   If a modeless form is already open from the same menu, brings it forward and returns True (if <c>multiple</c>
+    ///   or modal, does nothing and returns False).
     /// </summary>
     class function BringExisting(const AInfo: TMenuInfo): Boolean; static;
-    /// <summary>폼에 제목(<c>title</c>)을 주고 <see cref="IMenuTarget"/> 이면 항목 정보를 넘긴다.</summary>
+    /// <summary>Gives the form its title (<c>title</c>) and, if it is an <see cref="IMenuTarget"/>, passes the item
+/// information.</summary>
     class procedure Prepare(const AInfo: TMenuInfo; AForm: TWinForm); static;
     /// <summary>
-    ///   폼을 띄운다. 모달이면 닫힐 때까지 기다리고 해제한다. 모델리스는 기록해 두고(같은 메뉴 재사용) 닫히면 스스로
-    ///   해제되게 한다(폼이 <c>OnClose</c> 를 이미 정했다면 그 결정을 따른다). <paramref name="AForm"/> 의 소유는 이 호출이 가져간다.
+    ///   Shows the form. If modal, waits until closed and frees it. A modeless one is recorded (for reuse from the same
+    ///   menu) and made to free itself on close (if the form already set <c>OnClose</c>, that decision is followed).
+    ///   This call takes ownership of <paramref name="AForm"/>.
     /// </summary>
     class procedure Present(const AInfo: TMenuInfo; AForm: TWinForm); static;
-    /// <summary>폼이 사라질 때 기록을 뺀다(내부용 — 낡은 기록만 뺀다).</summary>
+    /// <summary>Removes the record when the form goes away (internal: removes only the stale record).</summary>
     class procedure Forget(const AKey: string; AWatch: TObject); static;
   end;
 

@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   날짜·시각 타입 — <c>System.DateUtils</c> 에 없는 것들
-///   (.NET 의 <c>DateOnly</c> · <c>TimeOnly</c> · <c>DateTimeOffset</c> 대응)과 시간대.
+///   Date and time types: what <c>System.DateUtils</c> lacks
+///   (counterparts of .NET <c>DateOnly</c> · <c>TimeOnly</c> · <c>DateTimeOffset</c>) and time zones.
 /// </summary>
 unit System.DateTypes;
 
@@ -28,18 +28,18 @@ resourcestring
   SLocalToUtcConversionFailed = '지역 → UTC 변환에 실패했습니다: %s';
 
 type
-  /// <summary>날짜/시간 타입 변환·해석에 실패했을 때 발생합니다.</summary>
+  /// <summary>Raised when converting or parsing a date/time type fails.</summary>
   EDateError = class(Exception);
 
   /// <summary>
-  ///   <b>날짜만</b> 담는 값 타입. .NET 의 <c>DateOnly</c> 에 대응합니다.
+  ///   Value type that holds only a date. Counterpart of .NET <c>DateOnly</c>.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>TDate</c> 는 <c>TDateTime</c> 의 <b>별칭일 뿐</b>이라 시각이 섞여 들어가도 컴파일러가
-  ///   막지 못합니다. 이 타입은 별개 레코드라 <b>섞어 쓰면 컴파일 오류</b>가 납니다 —
-  ///   그것이 이 타입의 존재 이유입니다.
+  ///   Warning: <c>TDate</c> is just an alias of <c>TDateTime</c>, so the compiler cannot stop a time from
+  ///   getting mixed in. This type is a distinct record, so mixing them is a compile error: that is why it
+  ///   exists.
   ///
-  ///   내부 저장은 <b>0001-01-01 을 0 으로 하는 일련번호</b>(.NET <c>DayNumber</c> 와 같은 규약)입니다.
+  ///   Internally stored as a serial number with 0001-01-01 as 0 (same convention as .NET <c>DayNumber</c>).
   /// </remarks>
   TDateOnly = record
   strict private
@@ -51,43 +51,43 @@ type
     function  GetMonth: Word;
     function  GetYear: Word;
   public
-    /// <summary>연·월·일로 만듭니다.</summary>
-    /// <exception cref="EDateError">없는 날짜인 경우(2월 30일 등)</exception>
+    /// <summary>Creates from year, month and day.</summary>
+    /// <exception cref="EDateError">The date does not exist (February 30, for example)</exception>
     class function Create(AYear, AMonth, ADay: Word): TDateOnly; static;
 
-    /// <summary><c>TDateTime</c> 의 <b>날짜 부분만</b> 취합니다. 시각은 버려집니다.</summary>
+    /// <summary>Takes only the date part of a <c>TDateTime</c>. The time is discarded.</summary>
     class function FromDateTime(const AValue: TDateTime): TDateOnly; static;
 
-    /// <summary>0001-01-01 부터의 일련번호로 만듭니다.</summary>
+    /// <summary>Creates from the serial number counted from 0001-01-01.</summary>
     class function FromDayNumber(ADayNumber: Integer): TDateOnly; static;
 
-    /// <summary>오늘 날짜.</summary>
+    /// <summary>Today's date.</summary>
     class function Today: TDateOnly; static;
 
-    /// <summary>담을 수 있는 가장 이른 날짜(0001-01-01).</summary>
+    /// <summary>Earliest date that can be held (0001-01-01).</summary>
     class function MinValue: TDateOnly; static;
 
-    /// <summary>담을 수 있는 가장 늦은 날짜(9999-12-31).</summary>
+    /// <summary>Latest date that can be held (9999-12-31).</summary>
     class function MaxValue: TDateOnly; static;
 
-    /// <summary>자정(00:00)을 시각으로 갖는 <c>TDateTime</c> 으로.</summary>
+    /// <summary>As a <c>TDateTime</c> with midnight (00:00) as the time.</summary>
     function  ToDateTime: TDateTime; overload;
 
-    /// <summary>이 날짜에 <paramref name="ATime"/> 를 얹어 <c>TDateTime</c> 으로.</summary>
+    /// <summary>As a <c>TDateTime</c> by putting <paramref name="ATime"/> on this date.</summary>
     function  ToDateTime(const ATime: TDateTime): TDateTime; overload;
 
-    /// <summary>날짜 일련번호에 지정한 일수를 더한 날짜를 돌려줍니다.</summary>
+    /// <summary>Returns the date with the given number of days added to the date serial number.</summary>
     function  AddDays(ADays: Integer): TDateOnly;
-    /// <summary>지정한 달 수를 더한 날짜를 돌려줍니다. 새 달에 해당 일자가 없으면 말일로 맞춥니다.</summary>
+    /// <summary>Returns the date with the given months added. Uses the month's last day if the day does not exist.</summary>
     function  AddMonths(AMonths: Integer): TDateOnly;
-    /// <summary>지정한 해 수를 더한 날짜를 돌려줍니다. 새 달에 해당 일자가 없으면 말일로 맞춥니다.</summary>
+    /// <summary>Returns the date with the given years added. Uses the month's last day if the day does not exist.</summary>
     function  AddYears(AYears: Integer): TDateOnly;
 
-    /// <summary>두 날짜 사이의 일수(이 날짜 − <paramref name="AOther"/>).</summary>
+    /// <summary>Number of days between two dates (this date − <paramref name="AOther"/>).</summary>
     function  DaysUntil(const AOther: TDateOnly): Integer;
 
-    /// <summary><c>'yyyy-mm-dd'</c> 형태. 서식을 주면 그대로 따릅니다.</summary>
-    /// <remarks>주의: 프로토콜 문자열이면 <c>TFormatSettings.Invariant</c> 를 쓰는 서식을 주십시오.</remarks>
+    /// <summary>In <c>'yyyy-mm-dd'</c> form. A given format is followed as is.</summary>
+    /// <remarks>Warning: for protocol strings, pass a format that uses <c>TFormatSettings.Invariant</c>.</remarks>
     function  ToString(const AFormat: string = 'yyyy-mm-dd'): string;
 
     class operator Equal(const A, B: TDateOnly): Boolean;
@@ -97,29 +97,29 @@ type
     class operator GreaterThan(const A, B: TDateOnly): Boolean;
     class operator GreaterThanOrEqual(const A, B: TDateOnly): Boolean;
 
-    /// <summary>0001-01-01 부터의 일련번호.</summary>
+    /// <summary>Serial number counted from 0001-01-01.</summary>
     property DayNumber: Integer read FDayNumber;
 
-    /// <summary>이 날짜가 속한 해의 연도(1 ~ 9999).</summary>
+    /// <summary>Year of this date (1 ~ 9999).</summary>
     property Year: Word read GetYear;
-    /// <summary>이 날짜가 속한 달의 번호(1 ~ 12).</summary>
+    /// <summary>Month number of this date (1 ~ 12).</summary>
     property Month: Word read GetMonth;
-    /// <summary>그달 첫날부터 센 날짜 순번(1 ~ 31).</summary>
+    /// <summary>Day number counted from the first of the month (1 ~ 31).</summary>
     property Day: Word read GetDay;
 
-    /// <summary>요일(1=일 … 7=토). <c>System.DateUtils</c> 규약과 같습니다.</summary>
+    /// <summary>Day of week (1=Sunday … 7=Saturday). Same convention as <c>System.DateUtils</c>.</summary>
     property DayOfWeek: Word read GetDayOfWeek;
 
-    /// <summary>그해 첫날부터 센 날짜 순번(1 ~ 366).</summary>
+    /// <summary>Day number counted from the first day of the year (1 ~ 366).</summary>
     property DayOfYear: Word read GetDayOfYear;
   end;
 
   /// <summary>
-  ///   <b>하루 안의 시각만</b> 담는 값 타입. .NET 의 <c>TimeOnly</c> 에 대응합니다.
+  ///   Value type that holds only a time of day. Counterpart of .NET <c>TimeOnly</c>.
   /// </summary>
   /// <remarks>
-  ///   내부 저장은 <b>자정부터의 밀리초</b>입니다(0 ~ 86,399,999).
-  ///   주의: <c>TDateTime</c> 의 해상도가 밀리초이므로 그에 맞췄습니다.
+  ///   Internally stored as milliseconds since midnight (0 ~ 86,399,999).
+  ///   Warning: this matches the resolution of <c>TDateTime</c>, which is a millisecond.
   /// </remarks>
   TTimeOnly = record
   strict private
@@ -130,47 +130,48 @@ type
     function  GetMinute: Word;
     function  GetSecond: Word;
   public
-    /// <summary>시·분·초·밀리초로 만듭니다.</summary>
-    /// <exception cref="EDateError">범위를 벗어난 값인 경우</exception>
+    /// <summary>Creates from hour, minute, second and millisecond.</summary>
+    /// <exception cref="EDateError">A value is out of range</exception>
     class function Create(AHour, AMinute: Word; ASecond: Word = 0;
       AMillisecond: Word = 0): TTimeOnly; static;
 
-    /// <summary><c>TDateTime</c> 의 <b>시각 부분만</b> 취합니다. 날짜는 버려집니다.</summary>
+    /// <summary>Takes only the time part of a <c>TDateTime</c>. The date is discarded.</summary>
     class function FromDateTime(const AValue: TDateTime): TTimeOnly; static;
 
-    /// <summary>자정부터의 밀리초로 만듭니다.</summary>
+    /// <summary>Creates from milliseconds since midnight.</summary>
     class function FromMilliseconds(AValue: Integer): TTimeOnly; static;
 
-    /// <summary>지금 시각.</summary>
+    /// <summary>The current time.</summary>
     class function Now: TTimeOnly; static;
 
-    /// <summary>자정(00:00:00.000).</summary>
+    /// <summary>Midnight (00:00:00.000).</summary>
     class function MinValue: TTimeOnly; static;
 
-    /// <summary>하루의 마지막 밀리초(23:59:59.999).</summary>
+    /// <summary>Last millisecond of the day (23:59:59.999).</summary>
     class function MaxValue: TTimeOnly; static;
 
-    /// <summary>시각만 담은 <c>TDateTime</c> 으로(날짜부는 0).</summary>
+    /// <summary>As a <c>TDateTime</c> holding only the time (date part 0).</summary>
     function  ToDateTime: TDateTime;
 
     /// <summary>
-    ///   시각을 더합니다. <b>하루를 넘으면 되감깁니다</b>(23:00 + 2시간 = 01:00).
+    ///   Adds time. Wraps around past a day (23:00 + 2 hours = 01:00).
     /// </summary>
-    /// <remarks>주의: 날짜가 넘어간 사실은 알려 주지 않습니다. 날짜까지 필요하면 <c>TDateTime</c> 을 쓰십시오.</remarks>
+    /// <remarks>Warning: it does not tell you that the date rolled over. If you need the date too, use
+    /// <c>TDateTime</c>.</remarks>
     function  AddHours(AHours: Integer): TTimeOnly;
-    /// <summary>지정한 분 수를 더하고 자정을 넘나들면 하루 안의 시각으로 되감습니다.</summary>
+    /// <summary>Adds the given minutes, wrapping around within a day when crossing midnight.</summary>
     function  AddMinutes(AMinutes: Integer): TTimeOnly;
-    /// <summary>지정한 밀리초 수를 더하고 자정을 넘나들면 하루 안의 시각으로 되감습니다.</summary>
+    /// <summary>Adds the given milliseconds, wrapping around within a day when crossing midnight.</summary>
     function  AddMilliseconds(AMilliseconds: Int64): TTimeOnly;
 
     /// <summary>
-    ///   이 시각이 <paramref name="AStart"/> 이상 <paramref name="AEnd"/> 미만인지.
-    ///   주의: <paramref name="AEnd"/> 가 <paramref name="AStart"/> 보다 이르면 <b>자정을 걸친</b>
-    ///   구간으로 봅니다(야간 근무 시간대 등).
+    ///   Whether this time is at or after <paramref name="AStart"/> and before <paramref name="AEnd"/>.
+    ///   Warning: if <paramref name="AEnd"/> is earlier than <paramref name="AStart"/>, the range is taken to
+    ///   span midnight (a night shift, for example).
     /// </summary>
     function  IsBetween(const AStart, AEnd: TTimeOnly): Boolean;
 
-    /// <summary><c>'20:30:00'</c> 형태. 서식을 주면 그대로 따릅니다.</summary>
+    /// <summary>In <c>'20:30:00'</c> form. A given format is followed as is.</summary>
     function  ToString(const AFormat: string = 'hh:nn:ss'): string;
 
     class operator Equal(const A, B: TTimeOnly): Boolean;
@@ -180,100 +181,101 @@ type
     class operator GreaterThan(const A, B: TTimeOnly): Boolean;
     class operator GreaterThanOrEqual(const A, B: TTimeOnly): Boolean;
 
-    /// <summary>자정부터의 밀리초.</summary>
+    /// <summary>Milliseconds since midnight.</summary>
     property Milliseconds: Integer read FMilliseconds;
 
-    /// <summary>자정부터 센 시(0 ~ 23).</summary>
+    /// <summary>Hour counted from midnight (0 ~ 23).</summary>
     property Hour: Word read GetHour;
-    /// <summary>해당 시 안의 분(0 ~ 59).</summary>
+    /// <summary>Minute within the hour (0 ~ 59).</summary>
     property Minute: Word read GetMinute;
-    /// <summary>해당 분 안의 초(0 ~ 59).</summary>
+    /// <summary>Second within the minute (0 ~ 59).</summary>
     property Second: Word read GetSecond;
-    /// <summary>해당 초 안의 밀리초(0 ~ 999).</summary>
+    /// <summary>Millisecond within the second (0 ~ 999).</summary>
     property Millisecond: Word read GetMillisecond;
   end;
 
   /// <summary>
-  ///   <b>UTC 로부터의 오프셋을 함께 담는</b> 시각. .NET 의 <c>DateTimeOffset</c> 에 대응합니다.
+  ///   A point in time that carries its offset from UTC. Counterpart of .NET <c>DateTimeOffset</c>.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>TDateTime</c> 만으로는 그 값이 UTC 인지 로컬인지 알 수 없습니다. 이 타입은 오프셋을
-  ///   값에 실어 그 모호함을 없앱니다 — 통신·로그처럼 <b>어느 지역에서 만든 값인지</b>가
-  ///   중요한 곳에 씁니다.
+  ///   Warning: a <c>TDateTime</c> alone does not tell whether its value is UTC or local. This type carries the offset
+  ///   in the value and removes the ambiguity. Use it where which region the value was made in matters, such as
+  ///   communication and logs.
   /// </remarks>
   TDateTimeOffset = record
   strict private
-    FLocal: TDateTime;        // 그 오프셋에서의 벽시계 시각
-    FOffsetMinutes: SmallInt; // UTC 로부터의 분 단위 오프셋(KST = +540)
+    FLocal: TDateTime;        // wall clock time at that offset
+    FOffsetMinutes: SmallInt; // offset from UTC in minutes (KST = +540)
   public
-    /// <summary>벽시계 시각과 오프셋으로 만듭니다.</summary>
-    /// <param name="ALocal">그 오프셋에서 읽히는 시각.</param>
-    /// <param name="AOffsetMinutes">UTC 로부터의 분(동쪽이 양수). 한국은 540.</param>
-    /// <exception cref="EDateError">오프셋이 ±14시간을 벗어난 경우</exception>
+    /// <summary>Creates from a wall clock time and an offset.</summary>
+    /// <param name="ALocal">Time as read at that offset.</param>
+    /// <param name="AOffsetMinutes">Minutes from UTC (east is positive). Korea is 540.</param>
+    /// <exception cref="EDateError">The offset is outside ±14 hours</exception>
     class function Create(const ALocal: TDateTime; AOffsetMinutes: Integer): TDateTimeOffset; static;
 
-    /// <summary>UTC 시각으로 만듭니다(오프셋 0).</summary>
+    /// <summary>Creates from a UTC time (offset 0).</summary>
     class function CreateUtc(const AUtc: TDateTime): TDateTimeOffset; static;
 
-    /// <summary>이 컴퓨터의 현재 시각과 오프셋.</summary>
+    /// <summary>Current time and offset of this computer.</summary>
     class function Now: TDateTimeOffset; static;
 
     /// <summary>
-    ///   ISO 8601 문자열을 읽습니다(<c>yyyy-mm-ddThh:nn:ss+09:00</c> · <c>...Z</c>).
+    ///   Reads an ISO 8601 string (<c>yyyy-mm-ddThh:nn:ss+09:00</c> · <c>...Z</c>).
     /// </summary>
-    /// <exception cref="EDateError">해석할 수 없는 문자열인 경우</exception>
+    /// <exception cref="EDateError">The string cannot be parsed</exception>
     class function Parse(const AText: string): TDateTimeOffset; static;
 
-    /// <summary>예외 없이 읽습니다.</summary>
+    /// <summary>Reads without raising exceptions.</summary>
     class function TryParse(const AText: string; out AValue: TDateTimeOffset): Boolean; static;
 
-    /// <summary>같은 순간을 다른 오프셋으로 다시 표현합니다.</summary>
+    /// <summary>Expresses the same instant again at another offset.</summary>
     function  ToOffset(AOffsetMinutes: Integer): TDateTimeOffset;
 
     /// <summary>
-    ///   ISO 8601 로. 오프셋이 0 이면 <c>Z</c>, 아니면 <c>+09:00</c> 형태가 붙습니다.
+    ///   To ISO 8601. Appends <c>Z</c> if the offset is 0, otherwise a form like <c>+09:00</c>.
     /// </summary>
-    /// <remarks>주의: <c>TFormatSettings.Invariant</c> 를 쓰므로 로케일에 영향받지 않습니다.</remarks>
+    /// <remarks>Warning: uses <c>TFormatSettings.Invariant</c>, so the locale has no effect.</remarks>
     function  ToString: string;
 
-    /// <summary>같은 순간인지 비교합니다(오프셋이 달라도 순간이 같으면 True).</summary>
+    /// <summary>Compares whether it is the same instant (True even with different offsets if the instant is equal).</summary>
     class operator Equal(const A, B: TDateTimeOffset): Boolean;
     class operator NotEqual(const A, B: TDateTimeOffset): Boolean;
     class operator LessThan(const A, B: TDateTimeOffset): Boolean;
     class operator GreaterThan(const A, B: TDateTimeOffset): Boolean;
 
-    /// <summary>그 오프셋에서 읽히는 벽시계 시각.</summary>
+    /// <summary>Wall clock time as read at that offset.</summary>
     property LocalDateTime: TDateTime read FLocal;
 
-    /// <summary>UTC 로부터의 분 단위 오프셋.</summary>
+    /// <summary>Offset from UTC in minutes.</summary>
     property OffsetMinutes: SmallInt read FOffsetMinutes;
   end;
 
 
-  /// <summary>한 시간대의 이름 정보.</summary>
+  /// <summary>Name information of one time zone.</summary>
   TTimeZoneNames = record
-    /// <summary>레지스트리 키 이름. 조회에 쓰는 식별자입니다(예: <c>'Korea Standard Time'</c>).</summary>
+    /// <summary>Registry key name. The identifier used for lookup (e.g. <c>'Korea Standard Time'</c>).</summary>
     Id: string;
-    /// <summary>사람이 읽는 이름(예: <c>'(UTC+09:00) 서울'</c>).</summary>
+    /// <summary>Human-readable name (e.g. <c>'(UTC+09:00) 서울'</c>).</summary>
     DisplayName: string;
-    /// <summary>표준시 이름.</summary>
+    /// <summary>Standard time name.</summary>
     StandardName: string;
-    /// <summary>일광 절약 시간 이름. 없는 시간대면 표준시와 같습니다.</summary>
+    /// <summary>Daylight saving time name. Same as the standard name if the time zone has none.</summary>
     DaylightName: string;
   end;
 
   /// <summary>
-  ///   <b>임의 시간대</b>. .NET 의 <c>TimeZoneInfo</c> 에 대응합니다.
+  ///   Any time zone. Counterpart of .NET <c>TimeZoneInfo</c>.
   /// </summary>
   /// <remarks>
   ///   <para>
-  ///     RTL 의 <c>TTimeZone</c> 은 <c>Local</c> 하나뿐이라 다른 지역 시각을 다룰 수 없습니다.
-  ///     이 타입은 시스템이 아는 <b>모든 시간대</b>(Windows 이 장비 기준 141개)를 ID 로 찾아 씁니다.
+  ///     The RTL <c>TTimeZone</c> has only <c>Local</c>, so it cannot handle times of other regions.
+  ///     This type finds and uses every time zone the system knows (on Windows, 141 on this machine) by ID.
   ///   </para>
   ///   <para>
-  ///     주의: DST 규칙 판정은 <b>직접 계산하지 않고</b> 시스템에 맡깁니다
-  ///     (<c>System.Internal.OsApi</c>; Windows 는 <c>GetTimeZoneInformationForYear</c> · <c>SystemTimeToTzSpecificLocalTime</c>).
-  ///     연도별 과거 규칙까지 OS 가 알고 있으므로, 규칙을 손으로 옮기면 틀릴 일만 늘어납니다.
+  ///     Warning: DST rules are not computed here but left to the system
+  ///     (<c>System.Internal.OsApi</c>; on Windows <c>GetTimeZoneInformationForYear</c> ·
+  ///     <c>SystemTimeToTzSpecificLocalTime</c>). The OS knows even past rules by year, so copying the rules by hand
+  ///     only adds chances to be wrong.
   ///   </para>
   /// </remarks>
   TTimeZoneExt = record
@@ -281,60 +283,60 @@ type
     FId: string;
 
   public
-    /// <summary>ID 로 시간대를 얻습니다.</summary>
-    /// <param name="AId">레지스트리 키 이름(예: <c>'Korea Standard Time'</c>).</param>
-    /// <exception cref="EDateError">그런 시간대가 없는 경우</exception>
+    /// <summary>Gets a time zone by ID.</summary>
+    /// <param name="AId">Registry key name (e.g. <c>'Korea Standard Time'</c>).</param>
+    /// <exception cref="EDateError">There is no such time zone</exception>
     class function FindById(const AId: string): TTimeZoneExt; static;
 
-    /// <summary>예외 없이 찾습니다.</summary>
+    /// <summary>Finds without raising exceptions.</summary>
     class function TryFindById(const AId: string; out AZone: TTimeZoneExt): Boolean; static;
 
-    /// <summary>이 컴퓨터의 시간대.</summary>
+    /// <summary>The time zone of this computer.</summary>
     class function Local: TTimeZoneExt; static;
 
     /// <summary>UTC.</summary>
     class function Utc: TTimeZoneExt; static;
 
-    /// <summary>윈도우가 아는 모든 시간대의 ID 를 이름순으로 돌려줍니다.</summary>
+    /// <summary>Returns the IDs of all time zones Windows knows, sorted by name.</summary>
     class function GetSystemTimeZoneIds: TArray<string>; static;
 
-    /// <summary>이름 정보를 읽습니다.</summary>
+    /// <summary>Reads the name information.</summary>
     function  Names: TTimeZoneNames;
 
     /// <summary>
-    ///   그 시각에서의 UTC 오프셋(분). 동쪽이 양수입니다(한국은 540).
+    ///   UTC offset in minutes at that time. East is positive (Korea is 540).
     /// </summary>
-    /// <param name="ALocal">이 시간대에서 읽히는 벽시계 시각.</param>
+    /// <param name="ALocal">Wall clock time as read in this time zone.</param>
     function  GetUtcOffsetMinutes(const ALocal: TDateTime): Integer;
 
-    /// <summary>그 시각이 일광 절약 시간인지.</summary>
+    /// <summary>Whether that time is in daylight saving time.</summary>
     function  IsDaylightSavingTime(const ALocal: TDateTime): Boolean;
 
-    /// <summary>이 시간대에 일광 절약 시간 제도가 있는지(그 해 기준).</summary>
+    /// <summary>Whether this time zone observes daylight saving time (for that year).</summary>
     function  SupportsDaylightSavingTime(AYear: Word): Boolean;
 
-    /// <summary>UTC 시각을 이 시간대의 벽시계 시각으로.</summary>
+    /// <summary>Converts a UTC time to the wall clock time of this time zone.</summary>
     function  ToLocalTime(const AUtc: TDateTime): TDateTime;
 
-    /// <summary>이 시간대의 벽시계 시각을 UTC 로.</summary>
+    /// <summary>Converts a wall clock time of this time zone to UTC.</summary>
     function  ToUniversalTime(const ALocal: TDateTime): TDateTime;
 
-    /// <summary>이 시간대의 시각을 오프셋을 실은 값으로.</summary>
+    /// <summary>Converts a time of this time zone to a value that carries the offset.</summary>
     function  ToDateTimeOffset(const ALocal: TDateTime): TDateTimeOffset;
 
     /// <summary>
-    ///   한 시간대의 시각을 다른 시간대로 옮깁니다.
+    ///   Moves a time from one time zone to another.
     /// </summary>
-    /// <param name="ALocal"><paramref name="AFrom"/> 에서 읽히는 시각.</param>
+    /// <param name="ALocal">Time as read in <paramref name="AFrom"/>.</param>
     class function ConvertTime(const ALocal: TDateTime;
       const AFrom, ATo: TTimeZoneExt): TDateTime; static;
 
-    /// <summary>레지스트리 키 이름.</summary>
+    /// <summary>Registry key name.</summary>
     property Id: string read FId;
   end;
 
 /// <summary>
-///   분 단위 오프셋을 <c>+09:00</c> 형태로. 0 이면 <c>Z</c> 를 돌려줍니다.
+///   An offset in minutes in <c>+09:00</c> form. Returns <c>Z</c> if it is 0.
 /// </summary>
 function OffsetToString(AOffsetMinutes: Integer): string;
 

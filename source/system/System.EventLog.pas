@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Windows 이벤트 기록을 조건으로 읽고, 새 기록을 기다리고, 앱의 기록을 씁니다.
+///   Reads Windows event logs by condition, waits for new records and writes the app's records.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -9,10 +9,11 @@
 ///   for var Item in TEventLog.Query(Query).Records do
 ///     Memo1.Lines.Add(DateTimeToStr(Item.TimeCreated) + ' ' + Item.Source + ': ' + Item.Text);
 ///   </code>
-///   <para><c>Security</c> 기록은 관리자만 읽는다. 읽을 수 없으면 빈 목록이 아니라 <see cref="EEventLog"/> 가 난다
-///   (<c>ErrorCode</c> 5).</para>
-///   <para><b>글이 없는 기록.</b> 기록에는 값만 있고 글은 쓴 프로그램의 자원에서 온다. 프로그램이 지워졌거나 원본을
-///   등록하지 않았으면 글을 만들 수 없다. 그때도 <c>Values</c> 에 값이 있고 <c>MessageError</c> 에 까닭이 있다.</para>
+///   <para>Only administrators read the <c>Security</c> log. If it cannot be read, <see cref="EEventLog"/> is raised
+///   rather than an empty list (<c>ErrorCode</c> 5).</para>
+///   <para>Records without text. A record holds only values; the text comes from the resources of the program
+///   that wrote it. If the program was removed or never registered its source, the text cannot be made. Even then
+///   <c>Values</c> has the values and <c>MessageError</c> has the reason.</para>
 /// </remarks>
 unit System.EventLog;
 
@@ -26,104 +27,105 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>이벤트 기록을 읽거나 쓰지 못했을 때의 예외. <c>ErrorCode</c> 는 Windows 오류 코드.</summary>
+  /// <summary>Exception when an event log cannot be read or written. <c>ErrorCode</c> is the Windows error code.</summary>
   EEventLog = class(EOSError);
 
-  /// <summary>수준. 수준을 정하지 않은 기록(0)은 이벤트 뷰어처럼 정보로 본다.</summary>
+  /// <summary>Level. A record with no level (0) is treated as information, like Event Viewer does.</summary>
   TEventLevel = (elCritical, elError, elWarning, elInformation, elVerbose);
   TEventLevels = set of TEventLevel;
 
-  /// <summary>쓸 기록의 종류.</summary>
+  /// <summary>Kind of record to write.</summary>
   TEventReportKind = (erInformation, erWarning, erError);
 
-  /// <summary>읽을 조건. 비워 둔 것은 가리지 않는다.</summary>
+  /// <summary>Read conditions. Empty ones do not filter.</summary>
   TEventQuery = record
-    /// <summary>기록의 이름: <c>Application</c>, <c>System</c>, <c>Security</c> 또는 <see cref="TEventLog.Logs"/> 의 이름.</summary>
+    /// <summary>Name of the log: <c>Application</c>, <c>System</c>, <c>Security</c> or a name from <see cref="TEventLog.Logs"/>.</summary>
     LogName: string;
-    /// <summary>원본(기록을 쓴 프로그램)의 이름들.</summary>
+    /// <summary>Names of sources (programs that wrote records).</summary>
     Sources: TArray<string>;
     Levels: TEventLevels;
-    /// <summary>이 시각부터, 이 시각까지(이 PC 의 시간). 0 이면 가리지 않는다.</summary>
+    /// <summary>From this time and to this time (this PC's time). 0 does not filter.</summary>
     Since: TDateTime;
     UpTo: TDateTime;
     EventIds: TArray<Integer>;
-    /// <summary>한 번에 읽을 수. 0 이면 모두.</summary>
+    /// <summary>Number to read at once. 0 means all.</summary>
     MaxCount: Integer;
-    /// <summary>새것부터. False 면 옛것부터.</summary>
+    /// <summary>Newest first. If False, oldest first.</summary>
     NewestFirst: Boolean;
-    /// <summary>이어 읽을 자리: 앞서 받은 <see cref="TEventPage.Bookmark"/>. 비면 처음부터.</summary>
+    /// <summary>Where to continue: a previously received <see cref="TEventPage.Bookmark"/>. Empty starts from the beginning.</summary>
     Bookmark: string;
-    /// <summary>글도 만든다. 글이 필요 없으면 False 가 훨씬 빠르다.</summary>
+    /// <summary>Also make the text. If the text is not needed, False is much faster.</summary>
     WithMessage: Boolean;
 
-    /// <summary>새것부터 100개, 글도 함께.</summary>
+    /// <summary>100 from the newest, with text.</summary>
     class function Create(const ALogName: string): TEventQuery; static;
-    /// <summary>조건을 Windows 에 넘길 XPath 로.</summary>
-    /// <exception cref="EEventLog">원본 이름에 작은따옴표와 큰따옴표가 함께 있어 적을 수 없는 경우</exception>
+    /// <summary>The conditions as XPath to pass to Windows.</summary>
+    /// <exception cref="EEventLog">A source name has both single and double quotes and cannot be written</exception>
     function ToXPath: string;
   end;
 
-  /// <summary>기록 하나.</summary>
+  /// <summary>One record.</summary>
   TEventRecord = record
-    /// <summary>기록 안의 번호. 기록을 지우면 1부터 다시 센다.</summary>
+    /// <summary>Number within the log. Counting restarts at 1 when the log is cleared.</summary>
     RecordId: UInt64;
     LogName: string;
     Source: string;
     EventId: Integer;
     Level: TEventLevel;
-    /// <summary>기록된 시각(이 PC 의 시간).</summary>
+    /// <summary>Time recorded (this PC's time).</summary>
     TimeCreated: TDateTime;
     Computer: string;
-    /// <summary>기록을 쓴 사용자의 SID. 없으면 빈 문자열.</summary>
+    /// <summary>SID of the user who wrote the record. Empty string if none.</summary>
     UserSid: string;
-    /// <summary>기록을 쓴 프로세스와 스레드. 적혀 있지 않으면 0.</summary>
+    /// <summary>Process and thread that wrote the record. 0 if not written.</summary>
     ProcessId: Cardinal;
     ThreadId: Cardinal;
-    /// <summary>글. 만들지 못했으면 빈 문자열이고 까닭이 <c>MessageError</c> 에 있다.</summary>
+    /// <summary>Text. Empty string if it could not be made, with the reason in <c>MessageError</c>.</summary>
     MessageText: string;
-    /// <summary>글을 만들지 못한 까닭의 Windows 오류 코드. 0 이면 만들었거나 묻지 않았다.</summary>
+    /// <summary>Windows error code of why the text could not be made. 0 if made or not requested.</summary>
     MessageError: Cardinal;
-    /// <summary>기록에 든 값들.</summary>
+    /// <summary>Values in the record.</summary>
     Values: TArray<string>;
 
-    /// <summary>보여 줄 글: 글이 없으면 값들을 이어 붙인다.</summary>
+    /// <summary>Text to show: the values joined if there is no text.</summary>
     function Text: string;
   end;
 
-  /// <summary>한 번 읽은 결과.</summary>
+  /// <summary>Result of one read.</summary>
   TEventPage = record
     Records: TArray<TEventRecord>;
-    /// <summary>마지막으로 읽은 기록의 자리. 같은 조건에 이것을 넣으면 그 다음부터 읽는다. 읽은 것이 없으면 조건에 있던 것 그대로.</summary>
+    /// <summary>Position of the last record read. Put it in the same conditions to read from the next one. If nothing was
+///   read, what the conditions had.</summary>
     Bookmark: string;
-    /// <summary>더 있을 수 있으면 True: <c>MaxCount</c> 를 채워서 멈췄다.</summary>
+    /// <summary>True if there may be more: stopped because <c>MaxCount</c> was filled.</summary>
     More: Boolean;
   end;
 
-  /// <summary>이벤트 기록 읽기와 쓰기.</summary>
+  /// <summary>Reading and writing event logs.</summary>
   TEventLog = class
   public
-    /// <summary>조건에 맞는 기록을 읽는다.</summary>
+    /// <summary>Reads the records matching the conditions.</summary>
     class function Query(const AQuery: TEventQuery): TEventPage; static;
-    /// <summary>기록의 새것부터 몇 개.</summary>
+    /// <summary>Some of the newest records of a log.</summary>
     class function Latest(const ALogName: string; ACount: Integer = 100): TArray<TEventRecord>; static;
-    /// <summary>이 PC 의 기록 이름들.</summary>
+    /// <summary>Names of the logs of this PC.</summary>
     class function Logs: TArray<string>; static;
 
-    /// <summary>기록 하나를 쓴다. 관리자가 아니어도 된다.</summary>
-    /// <param name="ASource">원본의 이름. 등록되지 않은 이름이면 <c>Application</c> 기록에 쓰이고, 이벤트 뷰어는 설명을 찾을 수 없다는 말과 함께 글을 보여 준다.</param>
-    /// <remarks>원본을 등록하는 일은 관리자 권한이 필요하고 PC 에 남으므로 설치 프로그램의 몫이다. 여기서는 하지 않는다.</remarks>
+    /// <summary>Writes one record. Administrator rights are not needed.</summary>
+    /// <param name="ASource">Source name. If not registered, the record goes to the <c>Application</c> log, and Event Viewer shows the text with a note that the description cannot be found.</param>
+    /// <remarks>Registering a source needs administrator rights and stays on the PC, so it is the installer's job. It is not done here.</remarks>
     class procedure Report(const ASource, AText: string; AKind: TEventReportKind = erInformation; AEventId: Word = 0;
       ACategory: Word = 0); static;
   end;
 
   TEventRecordEvent = procedure(Sender: TObject; const ARecord: TEventRecord) of object;
 
-  /// <summary>조건에 맞는 새 기록을 알린다.</summary>
+  /// <summary>Reports new records matching the conditions.</summary>
   /// <remarks>
-  ///   <para>켠 뒤의 기록만 온다. 앱이 꺼져 있던 동안의 것도 받으려면 <c>OnRecord</c> 에서 <c>Bookmark</c> 를 저장해
-  ///   두었다가 다음에 <c>StartBookmark</c> 에 넣는다. 그 사이에 기록이 지워져 빠진 것이 있으면 <c>OnError</c> 로 알리고
-  ///   남은 것부터 온다.</para>
-  ///   <para>조건의 <c>MaxCount</c>, <c>NewestFirst</c>, <c>Bookmark</c> 는 쓰지 않는다.</para>
+  ///   <para>Only records after turning on arrive. To also receive those from while the app was off, save
+  ///   <c>Bookmark</c> in <c>OnRecord</c> and put it in <c>StartBookmark</c> next time. If records were deleted in
+  ///   between and some are missing, <c>OnError</c> reports it and the remaining ones arrive.</para>
+  ///   <para>The conditions' <c>MaxCount</c>, <c>NewestFirst</c> and <c>Bookmark</c> are not used.</para>
   /// </remarks>
   TEventLogMonitor = class(TSystemMonitor)
   strict private
@@ -140,14 +142,14 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>마지막으로 알린 기록의 자리.</summary>
+    /// <summary>Position of the last record reported.</summary>
     property Bookmark: string read FBookmark;
-    /// <summary>받을 조건. 켜 둔 채 바꾸면 다시 켠다.</summary>
+    /// <summary>Conditions to receive. Changing them while on turns it on again.</summary>
     property Query: TEventQuery read FQuery write SetQuery;
-    /// <summary>켤 때 이 자리의 다음 기록부터 받는다. 비면 켠 뒤의 기록부터.</summary>
+    /// <summary>When turned on, receives from the record after this position. If empty, records after turning on.</summary>
     property StartBookmark: string read FStartBookmark write SetStartBookmark;
   published
-    /// <summary>새 기록마다.</summary>
+    /// <summary>For each new record.</summary>
     property OnRecord: TEventRecordEvent read FOnRecord write FOnRecord;
   end;
 

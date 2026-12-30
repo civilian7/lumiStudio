@@ -1,8 +1,9 @@
 /// <summary>
-///   도구 모음 단추 — <c>TToolBar</c> 에 올리면 툴바가 호스트 항목으로 맡아 한 줄로 늘어놓는 <b>컨트롤</b>이다
-///   (Delphi 의 <c>TToolButton</c>). 이름이 있고, 팔레트에서 놓고, 인스펙터·이벤트·복사·실행 취소가 다른
-///   컨트롤과 같다. 단추·체크·드롭다운·구분선·세로줄을 <c>Kind</c> 하나로 고른다. 입력 칸·콤보 같은 다른 컨트롤도
-///   툴바에 그냥 올리면 된다.
+///   Toolbar button — a control that, placed on a <c>TToolBar</c>, is taken by the toolbar as a host item and laid
+///   out in one row (Delphi's <c>TToolButton</c>). It has a name, is dropped from the palette, and its inspector,
+///   events, copy and undo are the same as other controls. Push button, check, drop-down, separator and divider are
+///   chosen with the single <c>Kind</c>. Other controls such as edit boxes and combos can also simply be placed on
+///   the toolbar.
 /// </summary>
 unit Vcl.ToolButton;
 
@@ -34,8 +35,8 @@ uses
 
 type
   /// <summary>
-  ///   단추의 종류: 누르면 <c>OnClick</c> 이 도는 단추, 눌린 채 남는 체크, 오른쪽 화살표로 메뉴를 여는 드롭다운,
-  ///   빈 간격 구분선, 세로줄 구분선.
+  ///   Button kind: a button that runs <c>OnClick</c> when clicked, a check that stays pressed, a drop-down that
+  ///   opens a menu with the right arrow, a blank gap separator, a vertical line separator.
   /// </summary>
   TToolButtonKind = (tbkButton, tbkCheck, tbkDropDown, tbkSeparator, tbkDivider);
 
@@ -75,15 +76,16 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>캡션·아이콘·종류에 맞춰 폭을 다시 잡는다(<c>AutoFit</c> 일 때만).</summary>
+    /// <summary>Sets the width again according to the caption, icon and kind (only when <c>AutoFit</c>).</summary>
     procedure FitWidth;
   published
-    /// <summary>캡션·아이콘이 바뀌면 폭을 맞춘다. 폭을 직접 정하려면 끈다.</summary>
+    /// <summary>Fits the width when the caption or icon changes. Turn off to set the width yourself.</summary>
     property AutoFit: Boolean read FAutoFit write SetAutoFit default True;
-    /// <summary>드롭다운의 화살표를 누르면 펼칠 메뉴.</summary>
+    /// <summary>Menu to open when the drop-down arrow is clicked.</summary>
     property DropdownMenu: TPopupMenu read FDropdownMenu write SetDropdownMenu;
-    /// <summary>아이콘의 SVG 레지스트리 이름 — 바꾸면 폭도 다시 맞춘다. 비어 있으면 <c>ImageIndex</c> 의 그림을
-    ///   <c>Images</c> 에서, 그것이 없으면 바의 <c>Images</c> 에서 그린다. 그것도 없으면 <c>Glyph</c>.</summary>
+    /// <summary>SVG registry name of the icon — changing it fits the width again. If empty, the picture of
+    ///   <c>ImageIndex</c> is drawn from <c>Images</c>, and if there is none, from the bar's <c>Images</c>. If there
+    ///   is none either, <c>Glyph</c>.</summary>
     property IconName: string read GetToolIcon write SetToolIcon;
     property Kind: TToolButtonKind read FKind write SetKind default tbkButton;
   end;

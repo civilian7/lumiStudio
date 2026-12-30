@@ -1,21 +1,22 @@
 ﻿/// <summary>
-///   SC 컨트롤 <b>전용 TAction</b> 모음(다국어 LangKey 는 기본 액션 Vcl.ActionList.TAction 에 있다).
-///   폼에 액션을 놓고 메뉴·버튼에 연결하기만 하면 코드를 쓰지 않고도 컨트롤의 자주 쓰는 기능이
-///   동작한다(리뷰 41-42).
+///   Collection of TActions dedicated to SC controls (the multilingual LangKey is in the base action
+///   Vcl.ActionList.TAction).
+///   Just place an action on a form and connect it to a menu or button, and frequently used control features work
+///   without writing code.
 /// </summary>
 /// <remarks>
-///   <para><b>어떻게 코드가 필요 없어지는가</b> — VCL 의 <b>액션 타깃(action target)</b> 메커니즘을
-///   쓴다. <c>TCustomAction.HandlesTarget</c> 이 True 를 돌려주면 VCL 이 그 객체를
-///   <c>ExecuteTarget</c>/<c>UpdateTarget</c> 에 넘겨 준다. VCL 은 <b>현재 포커스를 가진 컨트롤</b>을
-///   후보로 주므로, 사용자가 대상을 지정하지 않아도 "지금 보고 있는 그리드/목록"에 적용된다
-///   (<c>Vcl.StdActns</c> 의 <c>TEditCopy</c> 등이 쓰는 것과 같은 방식).</para>
+///   <para>How code becomes unnecessary: it uses VCL's action target mechanism. When
+///   <c>TCustomAction.HandlesTarget</c> returns True, VCL passes that object to
+///   <c>ExecuteTarget</c>/<c>UpdateTarget</c>. VCL offers the control currently focused as candidate, so it
+///   applies to "the grid or list you are looking at" without the user specifying a target (the same way as
+///   <c>TEditCopy</c> etc. of <c>Vcl.StdActns</c>).</para>
 ///
-///   <para><b>Enabled 도 자동</b>이다 — <c>UpdateTarget</c> 에서 대상 상태를 보고 켜고 끈다.
-///   대상이 없거나 조건이 맞지 않으면 액션이 스스로 흐려지므로 사용자가 <c>OnUpdate</c> 를
-///   쓸 필요가 없다.</para>
+///   <para>Enabled is automatic too: <c>UpdateTarget</c> looks at the target state to enable or disable.
+///   Without a target or when conditions do not fit, the action dims itself, so the user need not write
+///   <c>OnUpdate</c>.</para>
 ///
-///   <para>대상을 <b>고정</b>하고 싶으면 <see cref="TControlAction.Control"/> 에 컨트롤을
-///   지정한다. 지정하면 포커스와 무관하게 그 컨트롤에만 적용된다.</para>
+///   <para>To fix the target, set a control in <see cref="TControlAction.Control"/>. When set, it applies only
+///   to that control regardless of focus.</para>
 /// </remarks>
 unit Vcl.StdActns;
 
@@ -40,36 +41,37 @@ uses
 
 type
   /// <summary>
-  ///   SC 컨트롤을 대상으로 하는 액션의 공통 베이스. 파생은 <see cref="TargetClass"/> 로
-  ///   대상 클래스를 정하고 <see cref="ExecuteTarget"/> 만 구현하면 된다.
+  ///   Common base of actions targeting SC controls. A descendant sets the target class with
+  ///   <see cref="TargetClass"/> and only implements <see cref="ExecuteTarget"/>.
   /// </summary>
   TControlAction = class(TCustomAction)
   private
     FControl: TControl;
     procedure SetControl(AValue: TControl);
   protected
-    /// <summary>이 액션이 다룰 컨트롤 클래스. 파생이 반드시 재정의한다.</summary>
+    /// <summary>Control class this action handles. Descendants must override it.</summary>
     function TargetClass: TControlClass; virtual; abstract;
     /// <summary>
-    ///   실제로 적용할 대상을 고른다. <see cref="Control"/> 이 지정돼 있으면 그것을,
-    ///   아니면 VCL 이 넘겨준 후보(포커스 컨트롤)를 쓴다.
+    ///   Picks the actual target: <see cref="Control"/> if set, else the candidate VCL passed (the focused control).
     /// </summary>
-    /// <param name="ATarget">VCL 이 넘겨준 후보.</param>
-    /// <returns>대상 컨트롤. 없으면 nil.</returns>
+    /// <param name="ATarget">Candidate passed by VCL.</param>
+    /// <returns>Target control. nil if none.</returns>
     function ResolveTarget(ATarget: TObject): TControl;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>고정 컨트롤이 대상 클래스에 속하거나 VCL 후보가 대상 클래스에 속하고 보이면 True를 반환한다.</summary>
-    /// <remarks>고정 컨트롤이 있으면 그것만 본다. 그 클래스가 맞지 않으면 포커스 쪽으로 넘어가지 않고 False다.</remarks>
+    /// <summary>Returns True if the fixed control belongs to the target class, or the VCL candidate belongs to it and
+/// is visible.</summary>
+    /// <remarks>If there is a fixed control, only it is checked. If its class does not fit, it is False without
+    /// falling over to the focused one.</remarks>
     function HandlesTarget(Target: TObject): Boolean; override;
     /// <summary><see cref="Control"/>.</summary>
     function FixedTarget: TComponent; override;
-    /// <summary>대상 컨트롤을 찾으면 액션을 활성화하고, 없으면 비활성화한다.</summary>
-    /// <remarks>주의: 숨겨진 컨트롤도 대상으로 해석되면 액션이 활성화된다.</remarks>
+    /// <summary>Enables the action if a target control is found, else disables it.</summary>
+    /// <remarks>Warning: the action is enabled even if a hidden control resolves as the target.</remarks>
     procedure UpdateTarget(Target: TObject); override;
   published
     /// <summary>
-    ///   적용할 컨트롤을 <b>고정</b>한다. 비워 두면(기본) 포커스를 가진 컨트롤에 적용된다.
+    ///   Fixes the control to apply to. If empty (default), it applies to the focused control.
     /// </summary>
     property Control: TControl read FControl write SetControl;
     property Caption;
@@ -82,22 +84,23 @@ type
     property OnHint;
   end;
 
-  /// <summary>컨트롤이 아니라 프로그램에 하는 일(파일 열기, 도움말, 웹 주소 …)의 바탕. 창이 앞에 있는 동안 언제나 쓸 수 있다.</summary>
+  /// <summary>Base of things done to the program rather than a control (open file, help, web address …). Always
+/// usable while the window is in front.</summary>
   TProgramAction = class(TCustomAction)
   private
     FBeforeExecute: TNotifyEvent;
     FOnAccept: TNotifyEvent;
     FOnCancel: TNotifyEvent;
   protected
-    /// <summary>명령이 정해졌는가(없음이 아닌가).</summary>
+    /// <summary>Whether a command is set (not none).</summary>
     function  HasCommand: Boolean; virtual;
-    /// <summary>지금 할 수 있는가.</summary>
+    /// <summary>Whether it can be done now.</summary>
     function  CanRun: Boolean; virtual;
-    /// <summary>일을 한다.</summary>
-    /// <returns>했으면 True. 사용자가 대화상자에서 취소했으면 False.</returns>
+    /// <summary>Does the job.</summary>
+    /// <returns>True if done. False if the user cancelled in a dialog.</returns>
     function  Run: Boolean; virtual; abstract;
   public
-    /// <summary>명령이 정해졌고 후보가 <c>Application</c> 이면 True.</summary>
+    /// <summary>True if a command is set and the candidate is <c>Application</c>.</summary>
     function  HandlesTarget(Target: TObject): Boolean; override;
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
@@ -109,59 +112,59 @@ type
     property ImageIndex;
     property ShortCut;
     property Visible;
-    /// <summary>하기 전에 불린다 — 대화상자에 보일 처음 값을 여기서 넣는다.</summary>
+    /// <summary>Called before doing: put initial values to show in the dialog here.</summary>
     property BeforeExecute: TNotifyEvent read FBeforeExecute write FBeforeExecute;
-    /// <summary>한 뒤에 불린다. 고른 것은 액션의 속성에 들어 있다.</summary>
+    /// <summary>Called after doing. What was chosen is in the action's properties.</summary>
     property OnAccept: TNotifyEvent read FOnAccept write FOnAccept;
-    /// <summary>사용자가 대화상자에서 취소하면 불린다.</summary>
+    /// <summary>Called when the user cancels in the dialog.</summary>
     property OnCancel: TNotifyEvent read FOnCancel write FOnCancel;
     property OnHint;
   end;
 
-  /// <summary>스크롤 컨트롤을 대상으로 하는 액션의 베이스.</summary>
+  /// <summary>Base of actions targeting scroll controls.</summary>
   TScrollAction = class(TControlAction)
   public
-    /// <summary>False — 화면만 옮긴다.</summary>
+    /// <summary>False: only moves the screen.</summary>
     function FinishesEditFirst: Boolean; override;
   protected
     function TargetClass: TControlClass; override;
-    /// <summary>대상 스크롤 컨트롤. 없으면 nil.</summary>
+    /// <summary>Target scroll control. nil if none.</summary>
     function ScrollTarget(ATarget: TObject): TScrollControl;
   end;
 
-  /// <summary>맨 처음으로 스크롤한다.</summary>
+  /// <summary>Scrolls to the very beginning.</summary>
   TScrollHomeAction = class(TScrollAction)
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>대상 스크롤 컨트롤이 있으면 세로 스크롤을 맨 위로 옮긴다.</summary>
+    /// <summary>If there is a target scroll control, moves the vertical scroll to the top.</summary>
     procedure ExecuteTarget(Target: TObject); override;
   end;
 
-  /// <summary>맨 끝으로 스크롤한다.</summary>
+  /// <summary>Scrolls to the very end.</summary>
   TScrollEndAction = class(TScrollAction)
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>대상 스크롤 컨트롤이 있으면 세로 스크롤을 맨 아래로 옮긴다.</summary>
+    /// <summary>If there is a target scroll control, moves the vertical scroll to the bottom.</summary>
     procedure ExecuteTarget(Target: TObject); override;
   end;
 
-  /// <summary>한 화면 위로 스크롤한다.</summary>
+  /// <summary>Scrolls up one screen.</summary>
   TScrollPageUpAction = class(TScrollAction)
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>대상 스크롤 컨트롤이 있으면 컨트롤 높이만큼 위로 스크롤한다.</summary>
+    /// <summary>If there is a target scroll control, scrolls up by the control height.</summary>
     procedure ExecuteTarget(Target: TObject); override;
   end;
 
-  /// <summary>한 화면 아래로 스크롤한다.</summary>
+  /// <summary>Scrolls down one screen.</summary>
   TScrollPageDownAction = class(TScrollAction)
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>대상 스크롤 컨트롤이 있으면 컨트롤 높이만큼 아래로 스크롤한다.</summary>
+    /// <summary>If there is a target scroll control, scrolls down by the control height.</summary>
     procedure ExecuteTarget(Target: TObject); override;
   end;
 
-  /// <summary>표준 편집 액션의 명령.</summary>
+  /// <summary>Commands of standard edit actions.</summary>
   TEditCommand = (
     ecNone,
     ecCut,
@@ -174,13 +177,15 @@ type
   );
 
   /// <summary>
-  ///   표준 편집(잘라내기·복사·붙여넣기·삭제·전체 선택·실행 취소·다시 실행)을 <see cref="Command"/> 하나로 고르는 액션.
+  ///   Action choosing a standard edit (cut, copy, paste, delete, select all, undo, redo) with one
+  ///   <see cref="Command"/>.
   /// </summary>
   /// <remarks>
-  ///   <see cref="TControlAction.Control"/> 을 비워 두면 <b>지금 포커스를 가진</b> 편집 컨트롤(<c>IEditTarget</c> 를 구현한
-  ///   편집상자·메모·그리드·목록·트리·뷰어)에 적용된다. 포커스가 컨트롤 안쪽 자식에 있어도 그것을 품은 컨트롤을 찾는다.
-  ///   <para>주의: 단축키를 기본으로 걸지 않는다 — 편집 컨트롤이 Ctrl+C·Ctrl+Z 를 자기 <c>KeyDown</c> 에서 이미 처리하므로,
-  ///   액션에도 걸면 같은 키를 두 곳이 잡는다.</para>
+  ///   With <see cref="TControlAction.Control"/> empty, it applies to the edit control currently focused (an
+  ///   edit box, memo, grid, list, tree or viewer implementing <c>IEditTarget</c>). Even if focus is in a child
+  ///   inside a control, the containing control is found.
+  ///   <para>Warning: no shortcut is assigned by default: edit controls already handle Ctrl+C and Ctrl+Z in their own
+  ///   <c>KeyDown</c>, so assigning them to the action too would catch the same key in two places.</para>
   /// </remarks>
   TEditAction = class(TControlAction)
   private
@@ -188,50 +193,56 @@ type
     procedure SetCommand(AValue: TEditCommand);
     function  EditControl(ATarget: TObject): TControl;
   public
-    /// <summary>False — 치고 있는 글을 다루는 명령이라 확정하지 않는다.</summary>
+    /// <summary>False: the command deals with the text being typed, so it does not commit.</summary>
     function FinishesEditFirst: Boolean; override;
-    /// <summary>잘라내기·붙여넣기·삭제는 고정했거나 포커스가 있는 컨트롤에만 한다.</summary>
+    /// <summary>Cut, paste and delete are done only to a fixed or focused control.</summary>
     function NeedsChosenTarget: Boolean; override;
   protected
     function TargetClass: TControlClass; override;
   public
-    /// <summary>대상 컨트롤이 편집 계약을 구현하면 True.</summary>
+    /// <summary>True if the target control implements the edit contract.</summary>
     function  HandlesTarget(Target: TObject): Boolean; override;
-    /// <summary>대상의 지금 상태로 사용 가능 여부를 정한다(선택 유무·읽기 전용·되돌릴 기록 등).</summary>
+    /// <summary>Decides availability from the target's current state (selection, read-only, undo history
+/// etc.).</summary>
     procedure UpdateTarget(Target: TObject); override;
-    /// <summary>대상에 명령을 수행한다.</summary>
+    /// <summary>Performs the command on the target.</summary>
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다 — 코드로 붙이는 한 줄.</summary>
-    /// <param name="AClient">액션을 받을 쪽(버튼·메뉴 항목·툴바 항목 등 <c>Action</c> 속성이 있는 것).</param>
-    /// <param name="ACommand">수행할 명령.</param>
-    /// <param name="AControl">고정할 대상. <c>nil</c> 이면 포커스를 가진 편집 컨트롤.</param>
-    /// <returns>만든 액션. 받는 쪽의 주인(폼)이 소유한다.</returns>
+    /// <summary>Creates an action and connects it to a button or menu item: a one line attachment in code.</summary>
+    /// <param name="AClient">Side receiving the action (a button, menu item, toolbar item etc. with an
+    /// <c>Action</c> property).</param>
+    /// <param name="ACommand">Command to perform.</param>
+    /// <param name="AControl">Target to fix. If <c>nil</c>, the focused edit control.</param>
+    /// <returns>The created action. Owned by the owner (form) of the receiving side.</returns>
     class function Bind(AClient: TObject; ACommand: TEditCommand;
       AControl: TControl = nil): TEditAction; static;
   published
-    /// <summary>수행할 편집 명령. 고르면 캡션·힌트가 비어 있거나 기본값일 때 그 명령의 것으로 채워진다.</summary>
+    /// <summary>Edit command to perform. Choosing it fills caption and hint from the command if they are empty or
+/// default.</summary>
     property Command: TEditCommand read FCommand write SetCommand default ecNone;
   end;
 
   /// <summary>
-  ///   계약(인터페이스)을 구현한 컨트롤에 일을 시키는 액션의 바탕 — 컨트롤 종류를 모르고 계약만 본다.
+  ///   Base of actions that make controls implementing a contract (interface) do something: it looks only at the
+  ///   contract without knowing the control kind.
   /// </summary>
-  /// <remarks><see cref="TControlAction.Control"/> 을 비워 두면 포커스를 가진 컨트롤에서 부모로 거슬러 올라가며 계약을 찾는다.</remarks>
+  /// <remarks>With <see cref="TControlAction.Control"/> empty, the contract is searched from the focused control up
+  /// through its parents.</remarks>
   TTargetAction = class(TControlAction)
   protected
     function TargetClass: TControlClass; override;
-    /// <summary>대상이 구현해야 할 계약.</summary>
+    /// <summary>Contract the target must implement.</summary>
     function TargetIID: TGUID; virtual; abstract;
-    /// <summary>명령이 정해졌는가(없음이 아닌가).</summary>
+    /// <summary>Whether a command is set (not none).</summary>
     function HasCommand: Boolean; virtual; abstract;
-    /// <summary>계약을 구현한 대상 컨트롤. 없으면 nil.</summary>
+    /// <summary>Target control implementing the contract. nil if none.</summary>
     function FindTarget(ATarget: TObject): TControl;
   public
-    /// <summary>명령이 정해졌고 계약을 구현한 대상이 있으면 True.</summary>
+    /// <summary>True if a command is set and there is a target implementing the contract.</summary>
     function HandlesTarget(Target: TObject): Boolean; override;
   end;
 
-  /// <summary>보기 액션 — 확대·축소·맞춤, 모두 펼치기·접기, 새로 고침. 대상은 <c>IViewTarget</c>.</summary>
+  /// <summary>View actions: zoom in, zoom out, fit, expand all, collapse all, refresh. The target is
+/// <c>IViewTarget</c>.</summary>
   TViewAction = class(TTargetAction)
   private
     FCommand: TViewCommand;
@@ -242,22 +253,23 @@ type
   public
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TViewCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
-    /// <param name="AClient">액션을 받을 쪽.</param>
-    /// <param name="AControl">대상. nil 이면 포커스를 가진 컨트롤.</param>
-    /// <param name="ACommand">명령.</param>
+    /// <summary>Creates an action and connects it to a button or menu item.</summary>
+    /// <param name="AClient">Side receiving the action.</param>
+    /// <param name="AControl">Target. If nil, the focused control.</param>
+    /// <param name="ACommand">Command.</param>
     class function Bind(AClient: TObject; AControl: TControl;
       ACommand: TViewCommand): TViewAction; static;
-    { 보기를 바꿀 뿐이다 }
+    { only changes the view }
     function FinishesEditFirst: Boolean; override;
   published
-    /// <summary>보기 명령. 고르면 캡션·힌트가 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>View command. Choosing it fills caption and hint if they are empty or default.</summary>
     property Command: TViewCommand read FCommand write SetCommand default vwNone;
   end;
 
-  /// <summary>이동 액션 — 처음·이전·다음·마지막, 뒤로·앞으로, 오늘. 대상은 <c>INavigateTarget</c>.</summary>
+  /// <summary>Navigation actions: first, previous, next, last, back, forward, today. The target is
+/// <c>INavigateTarget</c>.</summary>
   TNavigateAction = class(TTargetAction)
   private
     FCommand: TNavigateCommand;
@@ -268,20 +280,20 @@ type
   public
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TNavigateCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
-    /// <param name="AClient">액션을 받을 쪽.</param>
-    /// <param name="AControl">대상. nil 이면 포커스를 가진 컨트롤.</param>
-    /// <param name="ACommand">명령.</param>
+    /// <summary>Creates an action and connects it to a button or menu item.</summary>
+    /// <param name="AClient">Side receiving the action.</param>
+    /// <param name="AControl">Target. If nil, the focused control.</param>
+    /// <param name="ACommand">Command.</param>
     class function Bind(AClient: TObject; AControl: TControl;
       ACommand: TNavigateCommand): TNavigateAction; static;
   published
-    /// <summary>이동 명령. 고르면 캡션·힌트가 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Navigation command. Choosing it fills caption and hint if they are empty or default.</summary>
     property Command: TNavigateCommand read FCommand write SetCommand default nvNone;
   end;
 
-  /// <summary>찾기 액션 — 찾기·다음 찾기·이전 찾기·바꾸기. 대상은 <c>IFindTarget</c>.</summary>
+  /// <summary>Find actions: find, find next, find previous, replace. The target is <c>IFindTarget</c>.</summary>
   TFindAction = class(TTargetAction)
   private
     FCommand: TFindCommand;
@@ -292,22 +304,23 @@ type
   public
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TFindCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
-    /// <param name="AClient">액션을 받을 쪽.</param>
-    /// <param name="AControl">대상. nil 이면 포커스를 가진 컨트롤.</param>
-    /// <param name="ACommand">명령.</param>
+    /// <summary>Creates an action and connects it to a button or menu item.</summary>
+    /// <param name="AClient">Side receiving the action.</param>
+    /// <param name="AControl">Target. If nil, the focused control.</param>
+    /// <param name="ACommand">Command.</param>
     class function Bind(AClient: TObject; AControl: TControl;
       ACommand: TFindCommand): TFindAction; static;
-    { 치던 글 안에서 찾는다 }
+    { searches within the text being typed }
     function FinishesEditFirst: Boolean; override;
   published
-    /// <summary>찾기 명령. 고르면 캡션·힌트가 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Find command. Choosing it fills caption and hint if they are empty or default.</summary>
     property Command: TFindCommand read FCommand write SetCommand default fdNone;
   end;
 
-  /// <summary>재생 액션 — 재생·일시 정지·전환·정지. 대상은 <c>IMediaTarget</c>(동영상·카메라·화이트보드 기록 재생).</summary>
+  /// <summary>Playback actions: play, pause, toggle, stop. The target is <c>IMediaTarget</c> (video, camera,
+/// whiteboard record playback).</summary>
   TMediaAction = class(TTargetAction)
   private
     FCommand: TMediaCommand;
@@ -323,30 +336,31 @@ type
     function  HandlesTarget(Target: TObject): Boolean; override;
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TMediaCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
-    /// <param name="AClient">액션을 받을 쪽.</param>
-    /// <param name="AControl">대상. nil 이면 포커스를 가진 컨트롤.</param>
-    /// <param name="ACommand">명령.</param>
+    /// <summary>Creates an action and connects it to a button or menu item.</summary>
+    /// <param name="AClient">Side receiving the action.</param>
+    /// <param name="AControl">Target. If nil, the focused control.</param>
+    /// <param name="ACommand">Command.</param>
     class function Bind(AClient: TObject; AControl: TControl;
       ACommand: TMediaCommand): TMediaAction; static;
-    /// <summary><see cref="Player"/>, 없으면 Control.</summary>
+    /// <summary><see cref="Player"/>, or Control if none.</summary>
     function FixedTarget: TComponent; override;
-    { 재생은 칸의 값과 상관없다 }
+    { playback does not depend on the cell value }
     function FinishesEditFirst: Boolean; override;
   published
-    /// <summary>재생 명령. 고르면 캡션·힌트가 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Playback command. Choosing it fills caption and hint if they are empty or default.</summary>
     property Command: TMediaCommand read FCommand write SetCommand default mdNone;
-    /// <summary>화면이 없는 재생기(오디오 플레이어 등). 지정하면 Control·포커스보다 이것이 먼저다.</summary>
-    /// <remarks>Control 은 컨트롤만 받으므로, 컴포넌트인 재생기는 이것으로 잇는다.</remarks>
+    /// <summary>A player without a screen (audio player etc.). If set, it takes precedence over Control and
+/// focus.</summary>
+    /// <remarks>Control accepts only controls, so a player that is a component is connected with this.</remarks>
     property Player: TComponent read FPlayer write SetPlayer;
   end;
 
   /// <summary>
-  ///   내보내기 액션 — CSV·엑셀·HTML·PNG·SVG·JSON·마크다운. 대상은 <c>IExportTarget</c>.
+  ///   Export actions: CSV, Excel, HTML, PNG, SVG, JSON, Markdown. The target is <c>IExportTarget</c>.
   /// </summary>
-  /// <remarks><see cref="FileName"/> 이 비어 있으면 저장 대화상자로 묻는다.</remarks>
+  /// <remarks>If <see cref="FileName"/> is empty, a save dialog asks.</remarks>
   TExportAction = class(TTargetAction)
   private
     FCommand: TExportFormat;
@@ -358,22 +372,22 @@ type
   public
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>형식의 기본 캡션.</summary>
+    /// <summary>Default caption of the format.</summary>
     class function CommandCaption(ACommand: TExportFormat): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
-    /// <param name="AClient">액션을 받을 쪽.</param>
-    /// <param name="AControl">대상. nil 이면 포커스를 가진 컨트롤.</param>
-    /// <param name="ACommand">형식.</param>
+    /// <summary>Creates an action and connects it to a button or menu item.</summary>
+    /// <param name="AClient">Side receiving the action.</param>
+    /// <param name="AControl">Target. If nil, the focused control.</param>
+    /// <param name="ACommand">Format.</param>
     class function Bind(AClient: TObject; AControl: TControl;
       ACommand: TExportFormat): TExportAction; static;
   published
-    /// <summary>내보낼 형식. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Format to export. Choosing it fills caption, hint and icon if they are empty or default.</summary>
     property Command: TExportFormat read FCommand write SetCommand default exNone;
-    /// <summary>쓸 경로. 비우면 저장 대화상자로 묻는다.</summary>
+    /// <summary>Path to write. If empty, a save dialog asks.</summary>
     property FileName: string read FFileName write FFileName;
   end;
 
-  /// <summary>내용 액션 — 지우기·회전·뒤집기. 대상은 <c>IContentTarget</c>.</summary>
+  /// <summary>Content actions: clear, rotate, flip. The target is <c>IContentTarget</c>.</summary>
   TContentAction = class(TTargetAction)
   private
     FCommand: TContentCommand;
@@ -384,26 +398,26 @@ type
     function HasCommand: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>지우기는 고정했거나 포커스가 있는 컨트롤에만 한다.</summary>
+    /// <summary>Clear is done only to a fixed or focused control.</summary>
     function  NeedsChosenTarget: Boolean; override;
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TContentCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
-    /// <param name="AClient">액션을 받을 쪽.</param>
-    /// <param name="AControl">대상. nil 이면 포커스를 가진 컨트롤.</param>
-    /// <param name="ACommand">명령.</param>
+    /// <summary>Creates an action and connects it to a button or menu item.</summary>
+    /// <param name="AClient">Side receiving the action.</param>
+    /// <param name="AControl">Target. If nil, the focused control.</param>
+    /// <param name="ACommand">Command.</param>
     class function Bind(AClient: TObject; AControl: TControl;
       ACommand: TContentCommand): TContentAction; static;
   published
-    /// <summary>내용 명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Content command. Choosing it fills caption, hint and icon if they are empty or default.</summary>
     property Command: TContentCommand read FCommand write SetCommand default ccNone;
-    /// <summary>지우기 전에 묻는다(기본 켬). 기본 단추는 「아니오」다.</summary>
+    /// <summary>Asks before clearing (on by default). The default button is "No".</summary>
     property ConfirmClear: Boolean read FConfirmClear write FConfirmClear default True;
   end;
 
-  /// <summary>인쇄 액션의 명령.</summary>
+  /// <summary>Commands of print actions.</summary>
   TPrintCommand = (
     prNone,
     prPrint,
@@ -412,9 +426,11 @@ type
   );
 
   /// <summary>
-  ///   인쇄·미리보기·파일로 내보내기 액션. 대상은 <c>IPrintable</c> 을 구현한 컨트롤(그리드·목록·트리·간트·칸반·코드 편집기 …).
+  ///   Print, preview and export-to-file actions. The target is a control implementing <c>IPrintable</c> (grid, list,
+  ///   tree, gantt, kanban, code editor …).
   /// </summary>
-  /// <remarks>인쇄 권한·기관 도장은 인쇄 잡이 확정하므로 이 액션으로 내보내도 빠지지 않는다.</remarks>
+  /// <remarks>Print permission and institution stamps are settled by the print job, so they are not skipped when
+  /// exporting with this action.</remarks>
   TPrintAction = class(TTargetAction)
   private
     FCommand: TPrintCommand;
@@ -427,50 +443,55 @@ type
   public
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TPrintCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
-    /// <param name="AClient">액션을 받을 쪽.</param>
-    /// <param name="AControl">대상. nil 이면 포커스를 가진 컨트롤.</param>
-    /// <param name="ACommand">명령.</param>
+    /// <summary>Creates an action and connects it to a button or menu item.</summary>
+    /// <param name="AClient">Side receiving the action.</param>
+    /// <param name="AControl">Target. If nil, the focused control.</param>
+    /// <param name="ACommand">Command.</param>
     class function Bind(AClient: TObject; AControl: TControl;
       ACommand: TPrintCommand): TPrintAction; static;
   published
-    /// <summary>인쇄 명령. 고르면 캡션·힌트가 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Print command. Choosing it fills caption and hint if they are empty or default.</summary>
     property Command: TPrintCommand read FCommand write SetCommand default prNone;
-    /// <summary>문서 제목. 비우면 대상이 놓인 폼의 캡션.</summary>
+    /// <summary>Document title. If empty, the caption of the form holding the target.</summary>
     property Title: string read FTitle write FTitle;
   end;
 
-  { 그리드 액션은 Vcl.GridActions 에 둔다 — 여기 두면 기본 액션을 쓰려는 것만으로
-    Vcl.Grid 전체가 딸려 온다. }
+  { Grid actions go in Vcl.GridActions: putting them here would pull in all of Vcl.Grid just for using the basic
+    actions. }
 
-/// <summary>버튼·메뉴 항목·툴바 항목 등 <c>Action</c> 속성이 있는 쪽에 액션을 잇는다.</summary>
-/// <remarks>컨트롤은 바로, 그 밖(툴바·메뉴 항목 등)은 RTTI 로 <c>Action</c> 속성을 찾아 쓴다.</remarks>
-/// <param name="AClient">액션을 받을 쪽.</param>
-/// <param name="AAction">이을 액션.</param>
-/// <exception cref="EArgumentException"><c>Action</c> 속성이 없는 쪽을 준 경우.</exception>
+/// <summary>Connects an action to something with an <c>Action</c> property, such as a button, menu item or toolbar
+/// item.</summary>
+/// <remarks>Controls are handled directly; others (toolbar, menu items etc.) find the <c>Action</c> property with
+/// RTTI.</remarks>
+/// <param name="AClient">Side receiving the action.</param>
+/// <param name="AAction">Action to connect.</param>
+/// <exception cref="EArgumentException">If something without an <c>Action</c> property is given.</exception>
 procedure LinkAction(AClient: TObject; AAction: TBasicAction);
 
-/// <summary>코드로 만든 액션의 주인을 정한다 — 받는 쪽의 주인(폼), 없으면 대상의 주인.</summary>
-/// <remarks>주의: 주인 없는 액션은 아무도 풀지 않는다. 그래서 둘 다 없으면 예외로 알린다.</remarks>
-/// <param name="AClient">액션을 받을 쪽.</param>
-/// <param name="ATarget">액션의 대상(컨트롤·데이터소스 등). 없어도 된다.</param>
-/// <returns>액션을 소유할 컴포넌트.</returns>
-/// <exception cref="EArgumentException">둘 다 주인을 찾지 못한 경우.</exception>
+/// <summary>Decides the owner of an action made in code: the owner (form) of the receiving side, else the target's
+/// owner.</summary>
+/// <remarks>Warning: nobody frees an ownerless action. So if neither exists, it raises an exception.</remarks>
+/// <param name="AClient">Side receiving the action.</param>
+/// <param name="ATarget">Target of the action (control, data source etc.). May be absent.</param>
+/// <returns>Component to own the action.</returns>
+/// <exception cref="EArgumentException">If no owner is found from either.</exception>
 function ActionOwner(AClient: TObject; ATarget: TComponent): TComponent;
 
-/// <summary>캡션·힌트를 명령의 기본값으로 바꿀지 — 사용자가 고친 값은 지키고, 비었거나 이전 명령의 기본값일 때만 바꾼다.</summary>
-/// <param name="AAction">액션.</param>
-/// <param name="AOldDefault">이전 명령의 기본 캡션.</param>
-/// <param name="ANewDefault">새 명령의 기본 캡션.</param>
+/// <summary>Whether to change caption and hint to the command's defaults: user-edited values are kept, and they are
+/// changed only when empty or the previous command's default.</summary>
+/// <param name="AAction">Action.</param>
+/// <param name="AOldDefault">Default caption of the previous command.</param>
+/// <param name="ANewDefault">Default caption of the new command.</param>
 procedure ApplyDefaultCaption(AAction: TCustomAction; const AOldDefault, ANewDefault: string);
 
-/// <summary>아이콘(<c>ImageName</c>, SVG 레지스트리 이름)을 명령의 기본값으로 바꿀지 — 비었거나 이전 명령의 기본값일 때만 바꾼다.</summary>
-/// <remarks>SC 툴바·메뉴 항목은 자기 아이콘이 없으면 액션의 <c>ImageName</c> 을 그린다.</remarks>
-/// <param name="AAction">액션.</param>
-/// <param name="AOldDefault">이전 명령의 기본 아이콘.</param>
-/// <param name="ANewDefault">새 명령의 기본 아이콘.</param>
+/// <summary>Whether to change the icon (<c>ImageName</c>, SVG registry name) to the command's default: changed only
+/// when empty or the previous command's default.</summary>
+/// <remarks>SC toolbar and menu items draw the action's <c>ImageName</c> if they have no icon of their own.</remarks>
+/// <param name="AAction">Action.</param>
+/// <param name="AOldDefault">Default icon of the previous command.</param>
+/// <param name="ANewDefault">Default icon of the new command.</param>
 procedure ApplyDefaultIcon(AAction: TCustomAction; const AOldDefault, ANewDefault: string);
 
 
@@ -478,19 +499,20 @@ procedure ApplyDefaultIcon(AAction: TCustomAction; const AOldDefault, ANewDefaul
 
 
 type
-  /// <summary>표준 편집 명령을 등록하는 도우미.</summary>
+  /// <summary>Helper registering standard edit commands.</summary>
   TStdCommands = class
   public
-    /// <summary>표준 편집 명령을 매니저에 등록한다.</summary>
+    /// <summary>Registers the standard edit commands with the manager.</summary>
     /// <remarks>
-    ///   주의: 두 번 불러도 안전하다 — 이미 등록된 이름(앱이 먼저 등록한 같은 이름 포함)은 그대로 둔다.
+    ///   Warning: safe to call twice: already registered names (including the same name the app registered first) are
+    ///   left as is.
     /// </remarks>
-    /// <param name="AManager">등록할 매니저. <c>nil</c> 이면 전역 인스턴스.</param>
+    /// <param name="AManager">Manager to register with. The global instance if <c>nil</c>.</param>
     class procedure Install(AManager: TCommandManager = nil); static;
   end;
 
 const
-  /// <summary>표준 편집 명령의 이름 — 툴바·메뉴가 <c>CommandName</c> 에 적는다.</summary>
+  /// <summary>Names of standard edit commands: toolbars and menus write them in <c>CommandName</c>.</summary>
   CMD_EDIT_CUT       = 'edit.cut';
   CMD_EDIT_COPY      = 'edit.copy';
   CMD_EDIT_PASTE     = 'edit.paste';

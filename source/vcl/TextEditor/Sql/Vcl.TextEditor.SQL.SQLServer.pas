@@ -1,6 +1,6 @@
 ﻿unit Vcl.TextEditor.SQL.SQLServer;
 
-/// <summary>Microsoft SQL Server (T-SQL) 방언 등록.</summary>
+/// <summary>Registers the Microsoft SQL Server (T-SQL) dialect.</summary>
 
 interface
 

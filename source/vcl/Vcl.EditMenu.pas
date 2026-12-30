@@ -1,10 +1,10 @@
 ﻿unit Vcl.EditMenu;
 
-// 편집 컨트롤(TEdit·TMemo 등)이 공유하는 표준 오른쪽 클릭 메뉴.
+// The standard right click menu shared by edit controls (TEdit, TMemo and so on).
 //
-// 항목 구성·순서·캡션·아이콘·단축키 표기를 이 유닛 하나가 소유한다. 컨트롤은
-// "지금 무엇을 할 수 있는지"만 알려 주고 사용자가 고른 명령을 받아 실행한다.
-// 컨트롤마다 조금씩 다른 편집 메뉴가 생기는 것을 막는 것이 목적이다.
+// This one unit owns the item set, order, captions, icons and shortcut labels. A control only tells
+// "what can be done now" and receives and executes the command the user chose.
+// The purpose is to prevent each control from having a slightly different edit menu.
 
 interface
 
@@ -22,39 +22,39 @@ resourcestring
   SEditMenuSelectAll = '모두 선택';
 
 type
-  /// <summary>표준 편집 메뉴가 제공하는 명령.</summary>
+  /// <summary>Commands the standard edit menu provides.</summary>
   TEditMenuCommand = (
-    /// <summary>마지막 편집을 되돌린다.</summary>
+    /// <summary>Undoes the last edit.</summary>
     emcUndo,
-    /// <summary>선택 영역을 잘라내 클립보드에 넣는다.</summary>
+    /// <summary>Cuts the selection to the clipboard.</summary>
     emcCut,
-    /// <summary>선택 영역을 클립보드에 복사한다.</summary>
+    /// <summary>Copies the selection to the clipboard.</summary>
     emcCopy,
-    /// <summary>클립보드의 텍스트를 캐럿 위치에 넣는다.</summary>
+    /// <summary>Inserts the clipboard text at the caret position.</summary>
     emcPaste,
-    /// <summary>선택 영역을 지운다(클립보드에 넣지 않는다).</summary>
+    /// <summary>Deletes the selection (not put on the clipboard).</summary>
     emcDelete,
-    /// <summary>전체를 선택한다.</summary>
+    /// <summary>Selects all.</summary>
     emcSelectAll
   );
 
-  /// <summary>지금 실행할 수 있는 명령의 집합.</summary>
+  /// <summary>Set of commands that can be executed now.</summary>
   /// <remarks>
-  ///   주의: 여기 없는 명령도 <b>메뉴에는 남고 회색으로 보인다</b> — 항목이 나타났다
-  ///   사라지면 자리가 매번 바뀌어 손이 위치를 기억하지 못한다. 윈도우 표준 동작이다.
+  ///   Warning: commands not in here still stay in the menu and show grayed - if items appeared and disappeared the
+  ///   position would change every time and the hand could not memorize it. This is standard Windows behavior.
   /// </remarks>
   TEditMenuCommands = set of TEditMenuCommand;
 
-  /// <summary>메뉴에서 고른 명령을 실행하는 핸들러.</summary>
+  /// <summary>Handler that executes the command chosen in the menu.</summary>
   TEditMenuExecEvent = procedure(ACommand: TEditMenuCommand) of object;
 
-/// <summary>표준 편집 메뉴를 화면 좌표에 띄웁니다.</summary>
-/// <param name="AScreenPos">메뉴 왼쪽 위 모서리가 놓일 <b>화면</b> 좌표.</param>
-/// <param name="AEnabled">지금 실행할 수 있는 명령들. 나머지는 회색으로 표시됩니다.</param>
-/// <param name="AExec">사용자가 항목을 고르면 호출됩니다. nil 이면 메뉴를 띄우지 않습니다.</param>
+/// <summary>Shows the standard edit menu at screen coordinates.</summary>
+/// <param name="AScreenPos">Screen coordinates where the top left corner of the menu is placed.</param>
+/// <param name="AEnabled">Commands that can be executed now. The rest are shown grayed.</param>
+/// <param name="AExec">Called when the user chooses an item. If nil the menu is not shown.</param>
 /// <remarks>
-///   메뉴가 닫힐 때까지 반환하지 않습니다(모달). <paramref name="AExec"/> 는 메뉴가
-///   닫힌 <b>뒤에</b> 호출되므로, 안에서 다시 모달 창을 띄워도 안전합니다.
+///   Does not return until the menu is closed (modal). <paramref name="AExec"/> is called after the menu has closed,
+///   so it is safe to show a modal window inside it.
 /// </remarks>
 procedure PopupEditMenu(const AScreenPos: TPoint;
   const AEnabled: TEditMenuCommands; const AExec: TEditMenuExecEvent);

@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   ODBC IDatabaseConnection 구현. TOdbcDatabase를 래핑합니다.
+///   ODBC IDatabaseConnection implementation. Wraps TOdbcDatabase.
 /// </summary>
 unit Data.Sql.Odbc.Connection;
 
@@ -23,7 +23,7 @@ uses
 
 type
   /// <summary>
-  ///   ODBC IQueryResult 구현 (간이 쿼리용)
+  ///   ODBC IQueryResult implementation (for simple queries)
   /// </summary>
   TOdbcQueryResult = class(TBaseQueryResult)
   end;
@@ -32,55 +32,58 @@ type
   TRunWay = (rwRows, rwCounted, rwRowless);
 
   /// <summary>
-  ///   ODBC IDatabaseConnection 구현
+  ///   ODBC IDatabaseConnection implementation
   /// </summary>
   TOdbcConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbSessionRenewal, IDbmsName)
   private
     FDatabase: TOdbcDatabase;
     FOwnsDatabase: Boolean;
-    FInternalQuery: Boolean;  { ReadBlobChunk/GetBlobSize 내부 SELECT 동안 BLOB lazy 주입 차단 }
-    { 페이징 커서 }
+    FInternalQuery: Boolean;  { blocks BLOB lazy injection during the internal SELECT of ReadBlobChunk/GetBlobSize }
+    { paging cursor }
     FCursorStmt: HOdbcStmt;
     FCursorCols: TArray<TResultColumn>;
     FCursorColCount: Integer;
 
-    { SQL Server 가 추론한 파라미터 타입(PlanNumbers) }
+    { parameter types inferred by SQL Server (PlanNumbers) }
     FInferred: TInferredTypeCache;
-    { SQL Server 에 숫자 파라미터를 어떤 모양으로 보낼지 정한다. 소수를 잃을 자리면 오류 글을 돌려준다. }
+    { Decides in what shape to send numeric parameters to SQL Server. Returns error text for a position where decimals would be lost. }
     function PlanNumbers(AStmt: HOdbcStmt; const ASQL: string; const AParams: TArray<TParamValue>;
       out ASending: TArray<TNumberSending>): string;
     function FetchRows(AStmt: HOdbcStmt; AResult: TQueryResult; AColCount, AMaxRows: Integer): Boolean;
-    { LumiOdbc_GetSqlState 를 예외-안전하게 감싸는 헬퍼. delayed import 실패를 삼킨다. }
+    { Helper that wraps LumiOdbc_GetSqlState exception-safely. Swallows delayed import failures. }
     function SafeGetSqlState: string;
   protected
-    { TBaseConnection 훅 — 타입이 있는 FDatabase 위임. }
+    { TBaseConnection hooks — delegation to the typed FDatabase. }
     function  DoDatabaseConnected: Boolean; override;
     procedure DoDatabaseExecute(const ASQL: string); override;
     procedure DoDatabaseClose; override;
     procedure DoDatabaseInterrupt; override;
     procedure DoSetCommandTimeout(ATimeoutMs: Integer); override;
     function DoDatabaseBroken: Boolean; override;
-    { 문장 실행 — 공개 메서드(추적 포함)는 TBaseConnection 의 것. }
-    /// <summary>SQL을 실행하고 행 값을 문자열로 담은 IQueryResult를 반환합니다.</summary>
+    { Statement execution — the public methods (with tracing) are those of TBaseConnection. }
+    /// <summary>Executes SQL and returns an IQueryResult holding row values as strings.</summary>
     function  DoQuery(const ASQL: string): IQueryResult; override;
-    /// <summary>첫 행의 첫 열을 64비트 정수로 반환합니다.</summary>
-    /// <remarks>행이 없거나 NULL 이면 0입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
+    /// <summary>Returns the first column of the first row as a 64-bit integer.</summary>
+    /// <remarks>0 if there are no rows or it is NULL. Raises if not connected or the statement fails.</remarks>
     function  DoQueryInt(const ASQL: string): Int64; override;
-    /// <summary>첫 행의 첫 열을 문자열로 반환합니다.</summary>
-    /// <remarks>행이 없거나 NULL 이면 빈 문자열입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
+    /// <summary>Returns the first column of the first row as a string.</summary>
+    /// <remarks>An empty string if there are no rows or it is NULL. Raises if not connected or the statement
+    /// fails.</remarks>
     function  DoQueryStr(const ASQL: string): string; override;
-    /// <summary>SQL을 실행하고 열 정보, 행 및 BLOB 데이터를 TQueryResult에 담아 반환합니다.</summary>
+    /// <summary>Executes SQL and returns column information, rows and BLOB data in a TQueryResult.</summary>
     function  DoQueryResult(const ASQL: string): TQueryResult; overload; override;
-    /// <summary>이름 있는 SQL 매개변수를 등장 순서대로 바인딩해 실행하고 TQueryResult를 반환합니다.</summary>
+    /// <summary>Binds the named SQL parameters in order of appearance, executes and returns a
+/// TQueryResult.</summary>
     function  DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
     { SQL Server hides the count of a statement after SET NOCOUNT ON, and a trigger may tell counts of its own before it:
       @@ROWCOUNT is asked for along with the statement }
     function  DoQueryCounted(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; override;
     function  DoRunRowless(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; override;
     function  RunPrepared(const ASQL: string; const AParams: TArray<TParamValue>; AWay: TRunWay): TQueryResult;
-    /// <summary>SQL을 실행해 첫 페이지를 반환하고 다음 조회에 사용할 커서를 유지할 수 있습니다.</summary>
-    /// <param name="AMaxRows">가져올 최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
-    /// <remarks>주의: 행 수가 한도에 도달하면 다음 행을 확인하지 않고 HasMore를 설정합니다.</remarks>
+    /// <summary>Executes SQL, returns the first page and can keep a cursor for the next fetch.</summary>
+    /// <param name="AMaxRows">Maximum number of rows to fetch. 0 or less reads all remaining rows.</param>
+    /// <remarks>Warning: when the row count reaches the limit, HasMore is set without checking for a next
+    /// row.</remarks>
     function  DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; override;
     { SQL Server rolls the whole transaction back on some errors (a conversion, a deadlock, any with XACT_ABORT ON),
       and what follows would be saved statement by statement. }
@@ -99,50 +102,55 @@ type
   public
     constructor Create(ADatabase: TOdbcDatabase; AOwnsDatabase: Boolean = False);
     destructor Destroy; override;
-    /// <summary>프로바이더가 데이터베이스를 해제하기 직전 — 커서를 닫고 데이터베이스 참조를 끊는다.</summary>
+    /// <summary>Right before the provider releases the database — closes the cursor and drops the database
+/// reference.</summary>
     procedure DetachDatabase;
 
-    /// <summary>ODBC 연결 URI를 반환합니다.</summary>
+    /// <summary>Returns the ODBC connection URI.</summary>
     function  GetFilePath: string;
-    /// <summary>열린 페이징 커서에서 다음 페이지를 읽습니다. 커서가 없으면 빈 성공 결과를 반환합니다.</summary>
-    /// <param name="AMaxRows">가져올 최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
-    /// <remarks>주의: 행 읽기에 실패해도 Success가 True이므로 ErrorMessage를 확인해야 합니다.</remarks>
+    /// <summary>Reads the next page from the open paging cursor. Returns an empty successful result if there is no
+/// cursor.</summary>
+    /// <param name="AMaxRows">Maximum number of rows to fetch. 0 or less reads all remaining rows.</param>
+    /// <remarks>Warning: Success is True even if reading rows fails, so check ErrorMessage.</remarks>
     function  FetchMore(AMaxRows: Integer): TQueryResult;
-    /// <summary>열린 페이징 커서의 ODBC 문장 핸들을 해제합니다.</summary>
+    /// <summary>Releases the ODBC statement handle of the open paging cursor.</summary>
     procedure CloseCursor; override;
-    /// <summary>SQL을 문장 단위로 실행해 결과를 순서대로 반환하며, 실패한 결과를 포함하고 실행을 중단합니다.</summary>
+    /// <summary>Executes SQL statement by statement, returns the results in order, and stops execution after
+/// including a failed result.</summary>
     function  QueryMultiResult(const ASQL: string): TArray<TQueryResult>;
 
-    { ODBC 고유 — LumiOdbc_Begin/Commit/Rollback 직접 호출 형태라 베이스 override. }
-    /// <summary>ODBC 연결의 자동 커밋을 끄고 실패하면 EOdbcError를 발생시킵니다.</summary>
+    { ODBC specific — it calls LumiOdbc_Begin/Commit/Rollback directly, so the base is overridden. }
+    /// <summary>Turns off the ODBC connection's autocommit and raises EOdbcError on failure.</summary>
     procedure BeginTransaction; override;
-    /// <summary>현재 트랜잭션을 확정하고 자동 커밋 복원을 시도합니다.</summary>
+    /// <summary>Commits the current transaction and tries to restore autocommit.</summary>
     procedure Commit; override;
-    /// <summary>현재 트랜잭션을 취소하고 자동 커밋 복원을 시도합니다.</summary>
+    /// <summary>Rolls back the current transaction and tries to restore autocommit.</summary>
     procedure Rollback; override;
-    { ODBC 로 붙는 다른 데이터베이스는 베이스의 표준 문장(SAVEPOINT / ROLLBACK TO SAVEPOINT)을 쓰고, SQL Server 는
-      SAVE TRANSACTION / ROLLBACK TRANSACTION 이름 을 쓴다. 푸는 문장은 없다. }
+    { Other databases connected through ODBC use the base's standard statements (SAVEPOINT / ROLLBACK TO SAVEPOINT), and
+      SQL Server uses SAVE TRANSACTION / ROLLBACK TRANSACTION name. There is no release statement. }
     procedure BeginSavepoint(const AName: string); override;
     procedure ReleaseSavepoint(const AName: string); override;
     procedure RollbackToSavepoint(const AName: string); override;
-    { LumiOdbc_IsAutoCommit(SQL_ATTR_AUTOCOMMIT) 으로 정확 추적 — MSSQL provider 도 동일. }
-    /// <summary>ODBC 연결의 자동 커밋이 꺼져 있으면 True를 반환합니다.</summary>
+    { Tracked accurately with LumiOdbc_IsAutoCommit(SQL_ATTR_AUTOCOMMIT) — the MSSQL provider does the same. }
+    /// <summary>Returns True if the ODBC connection's autocommit is off.</summary>
     function  InTransaction: Boolean; override;
-    /// <summary>풀에 돌아가기 직전의 정리. SQL Server 에서 글로 연 트랜잭션(BEGIN TRANSACTION)도 되돌린다.</summary>
+    /// <summary>Cleanup right before returning to the pool. On SQL Server, a transaction opened by text (BEGIN
+/// TRANSACTION) is also rolled back.</summary>
     procedure ResetForReuse; override;
-    /// <summary>ODBC 연결에 쌓인 서버 정보 메시지를 꺼냅니다.</summary>
-    /// <remarks>주의: DLL이 반환한 메시지 개수를 문자열 길이로 사용하므로 메시지가 잘릴 수 있습니다.</remarks>
+    /// <summary>Takes out the server information messages accumulated in the ODBC connection.</summary>
+    /// <remarks>Warning: the message count returned by the DLL is used as the string length, so messages may be
+    /// truncated.</remarks>
     function  DrainServerMessages: string;
-    /// <summary>SQL Server의 행 위치 키로 지정한 BLOB에서 바이트 범위를 읽습니다.</summary>
-    /// <param name="AOffset">0부터 시작하는 바이트 오프셋입니다.</param>
-    /// <param name="ASize">읽을 바이트 수입니다. 음수이면 최대 MaxInt 바이트를 읽습니다.</param>
+    /// <summary>Reads a byte range from the BLOB specified by a SQL Server row locator key.</summary>
+    /// <param name="AOffset">0-based byte offset.</param>
+    /// <param name="ASize">Number of bytes to read. If negative, reads at most MaxInt bytes.</param>
     function  ReadBlobChunk(const ATable, AColumn, ARowKey: string; AOffset, ASize: Int64): TBytes;
-    /// <summary>SQL Server의 행 위치 키로 지정한 BLOB의 바이트 길이를 반환합니다.</summary>
-    /// <returns>바이트 길이를 얻지 못하면 -1을 반환합니다.</returns>
+    /// <summary>Returns the length in bytes of the BLOB specified by a SQL Server row locator key.</summary>
+    /// <returns>-1 if the length cannot be obtained.</returns>
     function  GetBlobSize(const ATable, AColumn, ARowKey: string): Int64;
 
     /// <summary>
-    ///   내부 ODBC database 객체 (엔진 고유 기능용)
+    ///   Internal ODBC database object (for engine-specific features)
     /// </summary>
     property Database: TOdbcDatabase read FDatabase;
   end;

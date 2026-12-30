@@ -1,4 +1,4 @@
-﻿/// <summary>TDataSet 을 피벗 소스로 감싸는 어댑터.</summary>
+﻿/// <summary>Adapter wrapping a TDataSet as a pivot source.</summary>
 unit Vcl.PivotDataSetSource;
 
 interface
@@ -13,17 +13,18 @@ uses
   System.Pivot.Types;
 {$ENDREGION}
 
-{ 주의: interface 절에 둬야 한다 — gen-resstrings.ps1 은 interface 의 resourcestring 만
-  스캔한다. implementation 에 두면 컴파일도 되고 한국어도 나오는데 등록이 영영 안 돼
-  번역을 못 받는다(조용히 실패). }
+{ Warning: must be in the interface section: gen-resstrings.ps1 scans only resourcestring in the
+  interface. In the implementation it compiles and Korean shows, but it is never registered
+  and gets no translation (silent failure). }
 resourcestring
   SPivotSourceNoDataSet = '데이터셋이 지정되지 않아 피벗 소스를 만들 수 없습니다.';
   SPivotSourceClosed = '데이터셋이 닫혀 있어 피벗 소스를 만들 수 없습니다.';
 
 type
   /// <summary>
-  ///   <c>TDataSet</c> 의 내용을 자체 버퍼로 한 번 복사해 랜덤 액세스를 제공한다.
-  ///   데이터셋 커서를 계속 붙들지 않으므로 복사 이후 원본이 닫히거나 이동해도 안전하다.
+  ///   Copies the content of a <c>TDataSet</c> once into its own buffer to provide random access.
+  ///   It does not keep holding the dataset cursor, so it is safe even if the original is closed or moved after the
+  ///   copy.
   /// </summary>
   TPivotDataSetSource = class(TInterfacedObject, IPivotDataSource)
   private
@@ -31,27 +32,27 @@ type
     FRows: TList<TArray<Variant>>;
     procedure LoadFrom(ADataSet: TDataSet);
   public
-    /// <summary>데이터셋 내용을 복사한다. 닫혀 있으면 예외.</summary>
-    /// <param name="ADataSet">복사할 데이터셋</param>
-    /// <exception cref="EPivotError">데이터셋이 nil 이거나 닫혀 있을 때 발생</exception>
+    /// <summary>Copies the dataset content. Raises an exception if closed.</summary>
+    /// <param name="ADataSet">Dataset to copy</param>
+    /// <exception cref="EPivotError">Raised if the dataset is nil or closed</exception>
     constructor Create(ADataSet: TDataSet);
     destructor Destroy; override;
-    /// <summary>필드 수.</summary>
+    /// <summary>Number of fields.</summary>
     function  FieldCount: Integer;
-    /// <summary>인덱스로 필드 정보를 얻는다. 범위를 벗어나면 빈 레코드를 돌려준다.</summary>
-    /// <param name="AIndex">필드 인덱스</param>
-    /// <returns>필드 정보. 범위 밖이면 기본값(빈) 레코드</returns>
+    /// <summary>Gets field information by index. Returns an empty record if out of range.</summary>
+    /// <param name="AIndex">Field index</param>
+    /// <returns>Field information. A default (empty) record if out of range</returns>
     function  Field(AIndex: Integer): TPivotSourceField;
-    /// <summary>이름으로 필드 인덱스를 찾는다(대소문자 무시). 없으면 -1.</summary>
-    /// <param name="AName">찾을 필드 이름</param>
-    /// <returns>필드 인덱스. 없으면 -1</returns>
+    /// <summary>Finds the field index by name (case-insensitive). -1 if none.</summary>
+    /// <param name="AName">Field name to find</param>
+    /// <returns>Field index. -1 if none</returns>
     function  IndexOfField(const AName: string): Integer;
-    /// <summary>행 수.</summary>
+    /// <summary>Number of rows.</summary>
     function  RowCount: Integer;
-    /// <summary>지정한 행·필드의 값. 범위를 벗어나면 Null.</summary>
-    /// <param name="ARow">행 인덱스</param>
-    /// <param name="AField">필드 인덱스</param>
-    /// <returns>복사해 둔 값. 범위 밖이면 Null</returns>
+    /// <summary>Value of the given row and field. Null if out of range.</summary>
+    /// <param name="ARow">Row index</param>
+    /// <param name="AField">Field index</param>
+    /// <returns>Copied value. Null if out of range</returns>
     function  GetValue(ARow, AField: Integer): Variant;
   end;
 

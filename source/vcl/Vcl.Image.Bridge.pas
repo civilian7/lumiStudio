@@ -13,13 +13,13 @@ uses
   Vcl.Image.Types;
 
 type
-  /// <summary>IImage 와 VCL 의 TBitmap 사이를 픽셀 복사로 옮기는 변환기.</summary>
+  /// <summary>Converter that moves images between IImage and VCL's TBitmap by pixel copy.</summary>
   TImageBitmapBridge = class
   public
-    /// IImage → TBitmap (BGRA8 또는 BGR8 변환 후 ScanLine 복사)
+    /// IImage → TBitmap (converts to BGRA8 or BGR8, then ScanLine copy)
     class procedure CopyToBitmap(const ASource: IImage; ABitmap: TBitmap); static;
 
-    /// 새 TBitmap 생성하여 반환 (호출자 소유)
+    /// Creates a new TBitmap and returns it (owned by the caller)
     class function ToBitmap(const ASource: IImage): TBitmap; static;
   end;
 

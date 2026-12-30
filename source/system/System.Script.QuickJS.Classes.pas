@@ -1,11 +1,11 @@
 ﻿unit System.Script.QuickJS.Classes;
 
 /// <summary>
-///   QuickJS 고수준 래퍼 클래스
+///   QuickJS high-level wrapper classes
 /// </summary>
 /// <remarks>
-///   TQuickJSRuntime, TQuickJSContext, TQuickJSValue를 제공하여
-///   자동 메모리 관리와 Delphi 친화적 API를 구현합니다.
+///   Provides TQuickJSRuntime, TQuickJSContext and TQuickJSValue, implementing automatic memory management and a
+///   Delphi-friendly API.
 /// </remarks>
 
 interface
@@ -34,152 +34,151 @@ type
   TQuickJSContext = class;
 
   // -------------------------------------------------------------------------
-  //  TQuickJSValue — JSValue를 감싸는 record
+  //  TQuickJSValue: record wrapping a JSValue
   // -------------------------------------------------------------------------
 
-  /// <summary>JS 값 하나를 감싸는 record. 값은 만든 컨텍스트에 묶이므로 그 컨텍스트가 살아 있는 동안만 쓴다.</summary>
+  /// <summary>Record wrapping one JS value. The value is bound to the context that made it, so use it only while that context lives.</summary>
   TQuickJSValue = record
   private
     FCtx: PJSContext;
     FValue: JSValue;
   public
     /// <summary>
-    ///   레코드를 빈 상태(컨텍스트 없음, undefined)로 초기화합니다.
+    ///   Initializes the record to empty (no context, undefined).
     /// </summary>
     class operator Initialize(out ADest: TQuickJSValue);
 
     /// <summary>
-    ///   소유한 JSValue 참조를 자동으로 해제합니다 (스코프 종료 시).
+    ///   Releases the owned JSValue reference automatically (at scope end).
     /// </summary>
     class operator Finalize(var ADest: TQuickJSValue);
 
     /// <summary>
-    ///   복사 시 대상의 기존 참조를 해제하고 원본을 Dup 하여 안전하게 복제합니다.
+    ///   On copy, releases the target's existing reference and Dups the source to copy safely.
     /// </summary>
     class operator Assign(var ADest: TQuickJSValue; const [ref] ASrc: TQuickJSValue);
 
     /// <summary>
-    ///   내부 JSValue를 반환합니다.
+    ///   Returns the internal JSValue.
     /// </summary>
     property RawValue: JSValue read FValue;
 
     /// <summary>
-    ///   내부 PJSContext를 반환합니다.
+    ///   Returns the internal PJSContext.
     /// </summary>
     property Context: PJSContext read FCtx;
 
     /// <summary>
-    ///   Integer 값을 추출합니다.
+    ///   Extracts an Integer value.
     /// </summary>
     function AsInteger: Integer;
 
     /// <summary>
-    ///   Int64 값을 추출합니다.
+    ///   Extracts an Int64 value.
     /// </summary>
     function AsInt64: Int64;
 
     /// <summary>
-    ///   Double 값을 추출합니다.
+    ///   Extracts a Double value.
     /// </summary>
     function AsFloat: Double;
 
     /// <summary>
-    ///   문자열 값을 추출합니다.
+    ///   Extracts a string value.
     /// </summary>
     function AsString: string;
 
     /// <summary>
-    ///   Boolean 값을 추출합니다.
+    ///   Extracts a Boolean value.
     /// </summary>
     function AsBool: Boolean;
 
     /// <summary>
-    ///   null 여부를 확인합니다.
+    ///   Checks whether it is null.
     /// </summary>
     function IsNull: Boolean;
 
     /// <summary>
-    ///   undefined 여부를 확인합니다.
+    ///   Checks whether it is undefined.
     /// </summary>
     function IsUndefined: Boolean;
 
     /// <summary>
-    ///   exception 여부를 확인합니다.
+    ///   Checks whether it is an exception.
     /// </summary>
     function IsException: Boolean;
 
     /// <summary>
-    ///   object 여부를 확인합니다.
+    ///   Checks whether it is an object.
     /// </summary>
     function IsObject: Boolean;
 
     /// <summary>
-    ///   array 여부를 확인합니다.
+    ///   Checks whether it is an array.
     /// </summary>
     function IsArray: Boolean;
 
     /// <summary>
-    ///   string 여부를 확인합니다.
+    ///   Checks whether it is a string.
     /// </summary>
     function IsString: Boolean;
 
     /// <summary>
-    ///   number 여부를 확인합니다.
+    ///   Checks whether it is a number.
     /// </summary>
     function IsNumber: Boolean;
 
     /// <summary>
-    ///   boolean 여부를 확인합니다.
+    ///   Checks whether it is a boolean.
     /// </summary>
     function IsBool: Boolean;
 
     /// <summary>
-    ///   이름으로 프로퍼티를 가져옵니다.
+    ///   Gets a property by name.
     /// </summary>
     /// <param name="AName">
-    ///   프로퍼티 이름
+    ///   Property name
     /// </param>
     function GetProperty(const AName: string): TQuickJSValue;
 
     /// <summary>
-    ///   이름으로 프로퍼티를 설정합니다.
+    ///   Sets a property by name.
     /// </summary>
     /// <param name="AName">
-    ///   프로퍼티 이름
+    ///   Property name
     /// </param>
     /// <param name="AValue">
-    ///   설정할 값
+    ///   Value to set
     /// </param>
     procedure SetProperty(const AName: string; const AValue: TQuickJSValue);
 
     /// <summary>
-    ///   인덱스로 프로퍼티를 가져옵니다.
+    ///   Gets a property by index.
     /// </summary>
     /// <param name="AIndex">
-    ///   인덱스
+    ///   Index
     /// </param>
     function GetPropertyByIndex(AIndex: UInt32): TQuickJSValue;
 
     /// <summary>
-    ///   인덱스로 프로퍼티를 설정합니다.
+    ///   Sets a property by index.
     /// </summary>
     /// <param name="AIndex">
-    ///   인덱스
+    ///   Index
     /// </param>
     /// <param name="AValue">
-    ///   설정할 값
+    ///   Value to set
     /// </param>
     procedure SetPropertyByIndex(AIndex: UInt32; const AValue: TQuickJSValue);
 
     /// <summary>
-    ///   소유한 JSValue 참조를 즉시 해제합니다. 호출 후에는 빈 상태가 되며,
-    ///   스코프 종료 시 Finalize가 다시 해제하지 않습니다.
-    ///   (managed record 이므로 명시적 호출은 선택 사항입니다.)
+    ///   Releases the owned JSValue reference at once. Afterwards it is empty, and Finalize does not release it again at
+    ///   scope end. (It is a managed record, so calling explicitly is optional.)
     /// </summary>
     procedure Free;
 
     /// <summary>
-    ///   JS_DupValue를 호출하여 복제본을 반환합니다.
+    ///   Returns a copy by calling JS_DupValue.
     /// </summary>
     function Dup: TQuickJSValue;
   end;
@@ -188,40 +187,40 @@ type
   //  EQuickJSException
   // -------------------------------------------------------------------------
 
-  /// <summary>JS 실행 중 발생한 예외나 QuickJS 호출 실패를 나타낸다.</summary>
+  /// <summary>Represents an exception raised while running JS or a failed QuickJS call.</summary>
   EQuickJSException = class(Exception);
 
   // -------------------------------------------------------------------------
   //  IQuickJSRuntime
   // -------------------------------------------------------------------------
 
-  /// <summary>QuickJS 런타임 인터페이스. 메모리·스택 한도, 실행 시간 제한, 대기 job 실행, 전역 함수 등록을 맡는다.</summary>
+  /// <summary>QuickJS runtime interface: memory and stack limits, execution time limit, running pending jobs, registering global functions.</summary>
   IQuickJSRuntime = interface
     ['{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}']
-    /// <summary>대기 중인 job 하나를 실행한다. job 이 실행되었으면 True, 남은 job 이 없으면 False 를 돌려준다. 주의: job 이 던진 예외는 호출자에게 전달되지 않고 버려진다.</summary>
+    /// <summary>Runs one pending job. True if a job ran, False if none is left. Warning: an exception thrown by the job is not delivered to the caller and is discarded.</summary>
     function  ExecutePendingJob: Boolean;
-    /// <summary>원시 런타임 핸들(PJSRuntime)을 돌려준다.</summary>
+    /// <summary>Returns the raw runtime handle (PJSRuntime).</summary>
     function  GetHandle: PJSRuntime;
-    /// <summary>RegisterFunction 으로 등록된 전역 함수를 ACtx 의 글로벌 객체에 설치한다. 컨텍스트 생성 시 자동으로 호출된다.</summary>
+    /// <summary>Installs the global functions registered with RegisterFunction into the global object of ACtx. Called automatically at context creation.</summary>
     procedure InstallFunctions(ACtx: PJSContext);
-    /// <summary>ES 모듈 로더를 런타임에 설치한다.</summary>
+    /// <summary>Installs the ES module loader in the runtime.</summary>
     procedure InstallModuleLoader;
-    /// <summary>실행을 기다리는 job 이 있으면 True 를 돌려준다.</summary>
+    /// <summary>Returns True if a job is waiting to run.</summary>
     function  IsJobPending: Boolean;
-    /// <summary>네이티브 함수를 이후에 만들어질 컨텍스트의 전역 함수로 등록한다. 이미 만들어진 컨텍스트에는 설치되지 않는다.</summary>
+    /// <summary>Registers a native function as a global of contexts created later. Not installed in already created contexts.</summary>
     procedure RegisterFunction(const AName: string; AFunc: TJSCFunction; AArgCount: Integer);
-    /// <summary>실행 마감 시각을 지금부터 제한 시간만큼 뒤로 다시 잡는다. 제한 시간이 0 이면 마감을 두지 않는다.</summary>
+    /// <summary>Resets the execution deadline to the time limit from now. A limit of 0 sets no deadline.</summary>
     procedure ResetDeadline;
-    /// <summary>가비지 컬렉션을 즉시 실행한다.</summary>
+    /// <summary>Runs garbage collection at once.</summary>
     procedure RunGC;
-    /// <summary>스크립트 실행 시간 상한을 밀리초로 설정한다. 0 이면 제한을 끈다. 주의: 마감은 Eval 과 EvalModule 이 시작될 때마다 다시 잡힌다.</summary>
+    /// <summary>Sets the script execution time limit in ms. 0 turns it off. Warning: the deadline is reset each time Eval and EvalModule start.</summary>
     procedure SetExecutionTimeout(AMilliseconds: Cardinal);
-    /// <summary>JS 호출 스택의 최대 크기를 바이트 단위로 설정한다.</summary>
+    /// <summary>Sets the maximum size of the JS call stack in bytes.</summary>
     procedure SetMaxStackSize(ASize: NativeUInt);
-    /// <summary>JS 힙의 메모리 상한을 바이트 단위로 설정한다.</summary>
+    /// <summary>Sets the memory limit of the JS heap in bytes.</summary>
     procedure SetMemoryLimit(ALimit: NativeUInt);
 
-    /// <summary>원시 런타임 핸들(PJSRuntime)이다.</summary>
+    /// <summary>The raw runtime handle (PJSRuntime).</summary>
     property  Handle: PJSRuntime read GetHandle;
   end;
 
@@ -229,70 +228,69 @@ type
   //  IQuickJSContext
   // -------------------------------------------------------------------------
 
-  /// <summary>QuickJS 컨텍스트 인터페이스. 스크립트 평가, JS 값 생성·변환, 네이티브 함수 호출을 맡는다. JS 쪽 예외는 EQuickJSException 으로 올라온다.</summary>
+  /// <summary>QuickJS context interface: script evaluation, JS value creation and conversion, native function calls. JS exceptions come up as EQuickJSException.</summary>
   IQuickJSContext = interface
     ['{B2C3D4E5-F6A7-8901-BCDE-F12345678901}']
-    /// <summary>원시 컨텍스트 핸들(PJSContext)을 돌려준다.</summary>
+    /// <summary>Returns the raw context handle (PJSContext).</summary>
     function  GetHandle: PJSContext;
-    /// <summary>이 컨텍스트가 속한 런타임을 돌려준다.</summary>
+    /// <summary>Returns the runtime this context belongs to.</summary>
     function  GetRuntime: IQuickJSRuntime;
-    /// <summary>스크립트를 평가하고 그 결과를 돌려줍니다.</summary>
-    /// <param name="AScript">평가할 스크립트.</param>
-    /// <param name="AFileName">오류 메시지·스택에 찍힐 이름.</param>
-    /// <returns>평가 결과.</returns>
+    /// <summary>Evaluates a script and returns the result.</summary>
+    /// <param name="AScript">Script to evaluate.</param>
+    /// <param name="AFileName">Name shown in error messages and stacks.</param>
+    /// <returns>Evaluation result.</returns>
     /// <remarks>
-    ///   주의: <b>결과를 해제할 일이 없다.</b> <see cref="TQuickJSValue"/> 는 managed record 라
-    ///   (<c>Initialize</c>/<c>Finalize</c>/<c>Assign</c> 연산자) 스코프를 벗어날 때 자기가
-    ///   물고 있던 엔진 참조를 스스로 놓는다. 「클래스처럼 생겼으니 <c>Free</c> 해야 한다」는
-    ///   오해는 틀렸다 — 50,000회 평가에 늘어나는 메모리가 36KB(잡음)다.
+    ///   Warning: you never need to free the result. <see cref="TQuickJSValue"/> is a managed record
+    ///   (<c>Initialize</c>/<c>Finalize</c>/<c>Assign</c> operators), so on leaving scope it releases the engine
+    ///   reference it holds itself. The idea that "it looks like a class so it must be <c>Free</c>d" is wrong.
     /// </remarks>
     function  Eval(const AScript: string; const AFileName: string = '<eval>'): TQuickJSValue;
-    /// <summary>AScript 를 메인 ES 모듈로 평가하고 결과 값을 돌려준다.</summary>
+    /// <summary>Evaluates AScript as the main ES module and returns the result value.</summary>
     function  EvalModule(const AScript: string; const AFileName: string = '<module>'): TQuickJSValue; overload;
-    /// <summary>AScript 를 ES 모듈로 평가하고 결과 값을 돌려준다. AIsMain 은 import.meta 에 메인 모듈 여부로 반영된다.</summary>
+    /// <summary>Evaluates AScript as an ES module and returns the result value. AIsMain is reflected in import.meta as whether it is the main module.</summary>
     function  EvalModule(const AScript, AFileName: string; AIsMain: Boolean): TQuickJSValue; overload;
-    /// <summary>fetch·process.env·console 같은 런타임 기능과 표준 글로벌 폴리필을 설치한다.</summary>
+    /// <summary>Installs runtime features such as fetch, process.env and console, and standard global polyfills.</summary>
     procedure InstallStandardRuntime;
-    /// <summary>console 객체를 설치한다.</summary>
+    /// <summary>Installs the console object.</summary>
     procedure InstallConsole;
-    /// <summary>타이머·fetch·job 이 모두 끝날 때까지 이벤트 루프를 돈다. ACancelFlag 가 nil 이 아니고 가리키는 값이 0 이 아니면 루프를 중단한다.</summary>
+    /// <summary>Runs the event loop until all timers, fetches and jobs are done. Stops if ACancelFlag is not nil and the value it points to is not 0.</summary>
     procedure RunEventLoop(ACancelFlag: PInteger = nil);
-    /// <summary>완료된 fetch 를 가져오고 기한이 된 타이머를 실행한 뒤, 남은 타이머와 진행 중인 fetch 의 수를 돌려준다.</summary>
+    /// <summary>Takes completed fetches and runs due timers, then returns the number of remaining timers and fetches in progress.</summary>
     function  PollEvents: Integer;
-    /// <summary>글로벌 객체를 돌려준다.</summary>
+    /// <summary>Returns the global object.</summary>
     function  GetGlobalObject: TQuickJSValue;
-    /// <summary>빈 객체를 만든다.</summary>
+    /// <summary>Creates an empty object.</summary>
     function  NewObject: TQuickJSValue;
-    /// <summary>빈 배열을 만든다.</summary>
+    /// <summary>Creates an empty array.</summary>
     function  NewArray: TQuickJSValue;
-    /// <summary>문자열 값을 만든다. 내부적으로 UTF-8 로 인코딩한다.</summary>
+    /// <summary>Creates a string value. Encodes as UTF-8 internally.</summary>
     function  NewString(const AValue: string): TQuickJSValue;
-    /// <summary>32비트 정수 값을 만든다.</summary>
+    /// <summary>Creates a 32-bit integer value.</summary>
     function  NewInt32(AValue: Int32): TQuickJSValue;
-    /// <summary>64비트 부동소수점 값을 만든다.</summary>
+    /// <summary>Creates a 64-bit floating point value.</summary>
     function  NewFloat64(AValue: Double): TQuickJSValue;
-    /// <summary>불리언 값을 만든다.</summary>
+    /// <summary>Creates a boolean value.</summary>
     function  NewBool(AValue: Boolean): TQuickJSValue;
-    /// <summary>JSON 문자열을 파싱해 JS 값을 돌려준다. 문법이 잘못되면 EQuickJSException 이 발생한다.</summary>
+    /// <summary>Parses a JSON string and returns a JS value. EQuickJSException on a syntax error.</summary>
     function  ParseJSON(const AJSON: string): TQuickJSValue;
-    /// <summary>JS 값을 JSON 문자열로 바꾼다. JSON 으로 나타낼 수 없는 값이면 예외가 발생한다.</summary>
+    /// <summary>Turns a JS value into a JSON string. Raises an exception for a value JSON cannot represent.</summary>
     function  JSONStringify(const AValue: TQuickJSValue): string;
-    /// <summary>네이티브 함수를 이 컨텍스트의 글로벌 객체에 바로 등록한다. 같은 이름이 있으면 덮어쓴다.</summary>
+    /// <summary>Registers a native function directly in the global object of this context. Overwrites the same name.</summary>
     procedure RegisterFunction(const AName: string; AFunc: TJSCFunction; AArgCount: Integer);
-    /// <summary>AThis 를 this 로 하여 AFunc 를 AArgs 인자로 호출하고 결과를 돌려준다. JS 예외는 EQuickJSException 으로 올라온다.</summary>
+    /// <summary>Calls AFunc with AThis as this and AArgs, and returns the result. JS exceptions come up as EQuickJSException.</summary>
     function  Call(const AFunc, AThis: TQuickJSValue; const AArgs: array of TQuickJSValue): TQuickJSValue;
-    /// <summary>네이티브 함수 안에서 호출해 AMsg 메시지를 가진 Error 를 JS 쪽으로 던진다.</summary>
+    /// <summary>Called inside a native function to throw an Error with message AMsg to the JS side.</summary>
     procedure ThrowError(const AMsg: string);
-    /// <summary>보류 중인 예외의 메시지를 문자열로 돌려준다.</summary>
+    /// <summary>Returns the message of the pending exception as a string.</summary>
     function  GetException: string;
-    /// <summary>JS null 값을 만든다.</summary>
+    /// <summary>Creates a JS null value.</summary>
     function  JSNull: TQuickJSValue;
-    /// <summary>JS undefined 값을 만든다.</summary>
+    /// <summary>Creates a JS undefined value.</summary>
     function  JSUndefined: TQuickJSValue;
 
-    /// <summary>원시 컨텍스트 핸들(PJSContext)이다.</summary>
+    /// <summary>The raw context handle (PJSContext).</summary>
     property Handle: PJSContext read GetHandle;
-    /// <summary>이 컨텍스트가 속한 런타임이다.</summary>
+    /// <summary>The runtime this context belongs to.</summary>
     property Runtime: IQuickJSRuntime read GetRuntime;
   end;
 
@@ -300,14 +298,14 @@ type
   //  TQuickJSRuntime
   // -------------------------------------------------------------------------
 
-  /// <summary>RegisterFunction 으로 등록된 전역 함수 한 개의 이름, 네이티브 함수, 인자 개수.</summary>
+  /// <summary>Name, native function and argument count of one global function registered with RegisterFunction.</summary>
   TGlobalFunctionEntry = record
     Name: string;
     Func: TJSCFunction;
     ArgCount: Integer;
   end;
 
-  /// <summary>IQuickJSRuntime 구현. 원시 런타임 핸들을 소유하며 소멸 시 JS_FreeRuntime 으로 해제한다.</summary>
+  /// <summary>IQuickJSRuntime implementation. Owns the raw runtime handle and frees it with JS_FreeRuntime on destruction.</summary>
   TQuickJSRuntime = class(TInterfacedObject, IQuickJSRuntime)
   private
     FDeadlineTick: UInt64;
@@ -321,85 +319,84 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   내부 런타임 핸들을 반환합니다.
+    ///   Returns the internal runtime handle.
     /// </summary>
     property Handle: PJSRuntime read FHandle;
 
     /// <summary>
-    ///   pending job 존재 여부를 확인합니다.
+    ///   Checks whether there is a pending job.
     /// </summary>
     function IsJobPending: Boolean;
 
     /// <summary>
-    ///   pending job을 실행합니다.
+    ///   Runs a pending job.
     /// </summary>
     /// <returns>
-    ///   실행된 job이 있으면 True
+    ///   True if a job was run
     /// </returns>
     function ExecutePendingJob: Boolean;
 
     /// <summary>
-    ///   런타임 수준 글로벌 함수를 등록합니다. 이후 생성되는 모든 컨텍스트에 자동 설치됩니다.
+    ///   Registers a runtime-level global function. Installed automatically in all contexts created afterwards.
     /// </summary>
     /// <param name="AName">
-    ///   함수 이름
+    ///   Function name
     /// </param>
     /// <param name="AFunc">
-    ///   C 함수 포인터
+    ///   C function pointer
     /// </param>
     /// <param name="AArgCount">
-    ///   인자 수
+    ///   Number of arguments
     /// </param>
     procedure RegisterFunction(const AName: string; AFunc: TJSCFunction; AArgCount: Integer);
 
     /// <summary>
-    ///   GC를 실행합니다.
+    ///   Runs GC.
     /// </summary>
     procedure RunGC;
 
     /// <summary>
-    ///   메모리 제한을 설정합니다 (0이면 무제한).
+    ///   Sets the memory limit (0 = unlimited).
     /// </summary>
     /// <param name="ALimit">
-    ///   바이트 단위 메모리 제한
+    ///   Memory limit in bytes
     /// </param>
     procedure SetMemoryLimit(ALimit: NativeUInt);
 
     /// <summary>
-    ///   최대 스택 크기를 설정합니다 (0이면 검사 안 함).
+    ///   Sets the maximum stack size (0 = no check).
     /// </summary>
     /// <param name="ASize">
-    ///   바이트 단위 스택 크기
+    ///   Stack size in bytes
     /// </param>
     procedure SetMaxStackSize(ASize: NativeUInt);
 
     /// <summary>
-    ///   스크립트 실행 시간 제한을 설정합니다. 0이면 제한 없음(인터럽트 해제).
-    ///   양수면 인터럽트 핸들러를 설치하고, 이후 각 Eval 호출은 시작 시점부터
-    ///   AMilliseconds 밀리초가 지나면 InternalError 예외로 중단됩니다.
-    ///   이로써 <c>while(true){}</c> 같은 무한 루프가 DLL을 멈추는 것을 막습니다.
+    ///   Sets the script execution time limit. 0 means no limit (removes the interrupt). A positive value installs an
+    ///   interrupt handler, and each later Eval call is stopped with an InternalError exception once AMilliseconds ms
+    ///   have passed since it started. This keeps infinite loops such as <c>while(true){}</c> from hanging the DLL.
     /// </summary>
     /// <param name="AMilliseconds">
-    ///   허용 실행 시간(밀리초). 0이면 무제한.
+    ///   Allowed execution time (ms). Unlimited if 0.
     /// </param>
     procedure SetExecutionTimeout(AMilliseconds: Cardinal);
 
     /// <summary>
-    ///   실행 데드라인을 현재 시각 기준으로 다시 설정합니다.
-    ///   Eval 진입 시 자동으로 호출되며, 직접 호출할 필요는 보통 없습니다.
+    ///   Resets the execution deadline relative to now. Called automatically on entering Eval; normally no need to call
+    ///   it directly.
     /// </summary>
     procedure ResetDeadline;
 
     /// <summary>
-    ///   런타임에 ES module 로더를 설치합니다. EvalModule / import 사용 전에 호출.
+    ///   Installs the ES module loader in the runtime. Call before using EvalModule / import.
     /// </summary>
     procedure InstallModuleLoader;
 
     /// <summary>
-    ///   등록된 글로벌 함수들을 지정한 컨텍스트에 설치합니다.
+    ///   Installs the registered global functions into the given context.
     /// </summary>
     /// <param name="ACtx">
-    ///   대상 컨텍스트
+    ///   Target context
     /// </param>
     procedure InstallFunctions(ACtx: PJSContext);
   end;
@@ -408,7 +405,7 @@ type
   //  TQuickJSContext
   // -------------------------------------------------------------------------
 
-  /// <summary>IQuickJSContext 구현. 원시 컨텍스트 핸들을 소유하며 소멸 시 런타임 확장 상태를 거둔 뒤 컨텍스트를 해제한다.</summary>
+  /// <summary>IQuickJSContext implementation. Owns the raw context handle; on destruction cleans up runtime extension state, then frees the context.</summary>
   TQuickJSContext = class(TInterfacedObject, IQuickJSContext)
   private
     FHandle: PJSContext;
@@ -420,196 +417,195 @@ type
     function GetRuntime: IQuickJSRuntime;
   public
     /// <summary>
-    ///   지정한 런타임에서 새 컨텍스트를 생성합니다.
+    ///   Creates a new context in the given runtime.
     /// </summary>
     /// <param name="ARuntime">
-    ///   소유 런타임
+    ///   Owning runtime
     /// </param>
     constructor Create(ARuntime: IQuickJSRuntime);
     destructor Destroy; override;
 
     /// <summary>
-    ///   내부 컨텍스트 핸들을 반환합니다.
+    ///   Returns the internal context handle.
     /// </summary>
     property Handle: PJSContext read FHandle;
 
     /// <summary>
-    ///   소유 런타임을 반환합니다.
+    ///   Returns the owning runtime.
     /// </summary>
     property Runtime: IQuickJSRuntime read FRuntime;
 
     /// <summary>
-    ///   JavaScript 코드를 평가합니다.
+    ///   Evaluates JavaScript code.
     /// </summary>
     /// <param name="AScript">
-    ///   실행할 JS 코드
+    ///   JS code to run
     /// </param>
     /// <param name="AFileName">
-    ///   파일 이름 (디버그용)
+    ///   File name (for debugging)
     /// </param>
     function Eval(const AScript: string; const AFileName: string = '<eval>'): TQuickJSValue;
 
     /// <summary>
-    ///   모듈로서 JavaScript 코드를 평가합니다.
+    ///   Evaluates JavaScript code as a module.
     /// </summary>
     /// <param name="AScript">
-    ///   실행할 JS 모듈 코드
+    ///   JS module code to run
     /// </param>
     /// <param name="AFileName">
-    ///   파일 이름 (디버그용)
+    ///   File name (for debugging)
     /// </param>
     function EvalModule(const AScript: string; const AFileName: string = '<module>'): TQuickJSValue; overload;
 
     /// <summary>
-    ///   모듈로서 평가하되 <c>import.meta.main</c> 값을 지정합니다.
+    ///   Evaluates as a module, specifying the <c>import.meta.main</c> value.
     /// </summary>
-    /// <param name="AScript">실행할 JS 모듈 코드</param>
-    /// <param name="AFileName">모듈 이름. <b>전체 경로</b>를 주면 상대 import 와 import.meta.dirname 이 그 폴더를 기준으로 섭니다.</param>
-    /// <param name="AIsMain">진입 모듈이면 True (<c>import.meta.main</c>)</param>
+    /// <param name="AScript">JS module code to run</param>
+    /// <param name="AFileName">Module name. Given a full path, relative imports and import.meta.dirname are based
+    /// on that folder.</param>
+    /// <param name="AIsMain">True for the entry module (<c>import.meta.main</c>)</param>
     function EvalModule(const AScript, AFileName: string; AIsMain: Boolean): TQuickJSValue; overload;
 
     /// <summary>
-    ///   범용 런타임(console, setTimeout, fetch, fs, path, crypto, process, os 등)을
-    ///   이 컨텍스트에 설치합니다. lumiquickjs.dll 의 QJS_InstallRuntime 을 호출합니다.
+    ///   Installs the general runtime (console, setTimeout, fetch, fs, path, crypto, process, os etc.) into this context.
+    ///   Calls QJS_InstallRuntime of lumiquickjs.dll.
     /// </summary>
     procedure InstallStandardRuntime;
 
     /// <summary>
-    ///   console 객체만 설치합니다(assert/count/clear 등 포함, Pascal 구현).
-    ///   InstallStandardRuntime 과 함께 쓰면 console 이 중복 설치되므로 둘 중
-    ///   하나만 사용하십시오.
+    ///   Installs only the console object (including assert/count/clear etc., Pascal implementation). Using it together
+    ///   with InstallStandardRuntime installs console twice, so use only one of the two.
     /// </summary>
     procedure InstallConsole;
 
     /// <summary>
-    ///   통합 이벤트 루프를 실행합니다. Promise microtask + 타이머 + 비동기 fetch
-    ///   완료를 모두 처리하며, 더 이상 처리할 작업이 없으면 반환합니다.
-    ///   비동기 fetch / setTimeout / Promise 를 사용하는 스크립트 실행 후 호출하십시오.
+    ///   Runs the unified event loop. Handles Promise microtasks, timers and async fetch completions, and returns when
+    ///   there is nothing more to do. Call after running scripts that use async fetch / setTimeout / Promise.
     /// </summary>
     /// <param name="ACancelFlag">
-    ///   0이 아닌 값으로 설정하면 루프를 중단합니다(다른 스레드에서 설정). nil 가능.
+    ///   Setting a non-zero value stops the loop (set from another thread). May be nil.
     /// </param>
     procedure RunEventLoop(ACancelFlag: PInteger = nil);
 
     /// <summary>
-    ///   이벤트를 한 번 폴링합니다(비차단). 완료된 fetch resolve + 타이머 발화 처리.
+    ///   Polls events once (non-blocking). Resolves completed fetches and fires timers.
     /// </summary>
     /// <returns>
-    ///   남아있는 활성 타이머 + 진행 중 fetch 수(0이면 더 이상 대기할 비동기 작업 없음)
+    ///   Number of remaining active timers plus fetches in progress (0 means no more async work to wait for)
     /// </returns>
     function PollEvents: Integer;
 
     /// <summary>
-    ///   전역 객체를 반환합니다.
+    ///   Returns the global object.
     /// </summary>
     function GetGlobalObject: TQuickJSValue;
 
     /// <summary>
-    ///   새 빈 객체를 생성합니다.
+    ///   Creates a new empty object.
     /// </summary>
     function NewObject: TQuickJSValue;
 
     /// <summary>
-    ///   새 빈 배열을 생성합니다.
+    ///   Creates a new empty array.
     /// </summary>
     function NewArray: TQuickJSValue;
 
     /// <summary>
-    ///   Delphi 문자열에서 JS 문자열을 생성합니다.
+    ///   Creates a JS string from a Delphi string.
     /// </summary>
     /// <param name="AValue">
-    ///   입력 문자열
+    ///   Input string
     /// </param>
     function NewString(const AValue: string): TQuickJSValue;
 
     /// <summary>
-    ///   Int32에서 JS 숫자를 생성합니다.
+    ///   Creates a JS number from an Int32.
     /// </summary>
     /// <param name="AValue">
-    ///   입력 값
+    ///   Input value
     /// </param>
     function NewInt32(AValue: Int32): TQuickJSValue;
 
     /// <summary>
-    ///   Double에서 JS 숫자를 생성합니다.
+    ///   Creates a JS number from a Double.
     /// </summary>
     /// <param name="AValue">
-    ///   입력 값
+    ///   Input value
     /// </param>
     function NewFloat64(AValue: Double): TQuickJSValue;
 
     /// <summary>
-    ///   Boolean에서 JS 불리언을 생성합니다.
+    ///   Creates a JS boolean from a Boolean.
     /// </summary>
     /// <param name="AValue">
-    ///   입력 값
+    ///   Input value
     /// </param>
     function NewBool(AValue: Boolean): TQuickJSValue;
 
     /// <summary>
-    ///   JSON 문자열을 파싱합니다.
+    ///   Parses a JSON string.
     /// </summary>
     /// <param name="AJSON">
-    ///   JSON 문자열
+    ///   JSON string
     /// </param>
     function ParseJSON(const AJSON: string): TQuickJSValue;
 
     /// <summary>
-    ///   JS 값을 JSON 문자열로 변환합니다.
+    ///   Converts a JS value to a JSON string.
     /// </summary>
     /// <param name="AValue">
-    ///   변환할 값
+    ///   Value to convert
     /// </param>
     function JSONStringify(const AValue: TQuickJSValue): string;
 
     /// <summary>
-    ///   글로벌 객체에 C 함수를 등록합니다.
+    ///   Registers a C function on the global object.
     /// </summary>
     /// <param name="AName">
-    ///   함수 이름
+    ///   Function name
     /// </param>
     /// <param name="AFunc">
-    ///   C 함수 포인터
+    ///   C function pointer
     /// </param>
     /// <param name="AArgCount">
-    ///   인자 수
+    ///   Number of arguments
     /// </param>
     procedure RegisterFunction(const AName: string; AFunc: TJSCFunction; AArgCount: Integer);
 
     /// <summary>
-    ///   JS 함수를 호출합니다.
+    ///   Calls a JS function.
     /// </summary>
     /// <param name="AFunc">
-    ///   호출할 함수
+    ///   Function to call
     /// </param>
     /// <param name="AThis">
-    ///   this 객체
+    ///   this object
     /// </param>
     /// <param name="AArgs">
-    ///   인자 배열
+    ///   Argument array
     /// </param>
     function Call(const AFunc, AThis: TQuickJSValue; const AArgs: array of TQuickJSValue): TQuickJSValue;
 
     /// <summary>
-    ///   에러를 throw합니다.
+    ///   Throws an error.
     /// </summary>
     /// <param name="AMsg">
-    ///   에러 메시지
+    ///   Error message
     /// </param>
     procedure ThrowError(const AMsg: string);
 
     /// <summary>
-    ///   현재 예외 메시지를 가져옵니다.
+    ///   Gets the current exception message.
     /// </summary>
     function GetException: string;
 
     /// <summary>
-    ///   JS_NULL을 TQuickJSValue로 반환합니다.
+    ///   Returns JS_NULL as a TQuickJSValue.
     /// </summary>
     function JSNull: TQuickJSValue;
 
     /// <summary>
-    ///   JS_UNDEFINED를 TQuickJSValue로 반환합니다.
+    ///   Returns JS_UNDEFINED as a TQuickJSValue.
     /// </summary>
     function JSUndefined: TQuickJSValue;
   end;

@@ -12,7 +12,7 @@ unit Net.Lanes;
 interface
 
 type
-  /// <summary>줄에 넣는 일감 하나. 넣은 뒤에는 줄을 비우는 쪽의 것이다.</summary>
+  /// <summary>One work item to put on a queue. Once put, it belongs to whoever empties the queue.</summary>
   TLaneItem = class
     NextItem: TLaneItem;
     {$IFDEF NETFAULTS}
@@ -25,13 +25,14 @@ type
   strict private
     FTop: Pointer;
   public
-    /// <summary>비어 있으면 일감 없이 주인이 된다. 참이면 Take 가 nil 을 줄 때까지 비워야 한다.</summary>
+    /// <summary>If empty, becomes the owner without a work item. If True, must empty it until Take gives nil.</summary>
     function TryEnter: Boolean;
-    /// <summary>일감을 넣는다. 참이면 부른 쪽이 주인이 되었다.</summary>
+    /// <summary>Puts in a work item. True means the caller became the owner.</summary>
     function Push(AItem: TLaneItem): Boolean;
-    /// <summary>주인만 부른다. 기다리던 일감 모두(먼저 온 것부터 NextItem 으로 이어짐). nil 이면 줄을 놓았다.</summary>
+    /// <summary>Only the owner calls. All waiting work items (chained by NextItem, earliest first). nil means the queue
+/// has been released.</summary>
     function Take: TLaneItem;
-    /// <summary>주인만 부른다. 기다리는 일감이 있는가. 줄은 놓지 않는다.</summary>
+    /// <summary>Only the owner calls. Whether there is a waiting work item. Does not release the queue.</summary>
     function HasItems: Boolean;
   end;
 

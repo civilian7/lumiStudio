@@ -1,5 +1,5 @@
-﻿/// <summary>3D 축·경계 박스 렌더 — 정규화 큐브의 12 모서리를 투영해 선으로 그린다.
-/// 카메라에서 먼 모서리는 옅게(뒷벽), 가까운 쪽은 진하게.</summary>
+﻿/// <summary>3D axis and bounding box rendering: projects the 12 edges of the normalized cube and draws them as lines.
+/// Edges far from the camera are faint (back wall), near ones dark.</summary>
 unit Charting.Axes3D;
 
 interface
@@ -11,13 +11,13 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>3D 씬의 경계 박스와 축 눈금을 그리는 정적 도우미.</summary>
+  /// <summary>Static helper that draws the bounding box and axis ticks of a 3D scene.</summary>
   TChartAxes3DRenderer = class
   public
-    /// <summary>경계 박스 와이어프레임을 그린다.</summary>
+    /// <summary>Draws the bounding box wireframe.</summary>
     class procedure DrawBox(const AScene: TChartScene3D; const ACanvas: TCanvasBase);
-    /// <summary>세 축(X/Y/Z)의 눈금 마크 + 값 라벨을 min 코너 모서리에 그린다.
-    /// AFontName 은 라벨 폰트(레이아웃 폰트 주입 — 하드코딩 회피).</summary>
+    /// <summary>Draws the tick marks and value labels of the three axes (X/Y/Z) on the edges at the min corner.
+    /// AFontName is the label font (injected layout font, to avoid hard-coding).</summary>
     class procedure DrawTicks(const AScene: TChartScene3D; const ACanvas: TCanvasBase;
       const AFontName: string = '맑은 고딕');
   end;

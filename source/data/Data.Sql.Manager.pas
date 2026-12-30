@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   데이터베이스 매니저. 전역 싱글턴으로 DB 연결/스키마/활성 상태를 관리합니다.
-///   각 DB 유닛이 initialization에서 RegisterFactory로 자신을 등록합니다.
+///   Database manager. A global singleton that manages DB connections, schema and active state.
+///   Each DB unit registers itself with RegisterFactory in initialization.
 /// </summary>
 unit Data.Sql.Manager;
 
@@ -20,7 +20,7 @@ type
   TDatabaseChangedEvent = reference to procedure(AProvider: IDatabaseProvider);
 
   /// <summary>
-  ///   데이터베이스 매니저. TDatabaseManager.Instance로 전역 접근.
+  ///   Database manager. Accessed globally through TDatabaseManager.Instance.
   /// </summary>
   TDatabaseManager = class
   strict private
@@ -30,11 +30,12 @@ type
     class destructor Destroy;
   private
     FActiveProvider: IDatabaseProvider;
-    FConnecting: TDictionary<string, Boolean>;   // 동시 Connect 동일 경로 중복 생성 방지 마커(락 밖 CreateProvider 가드)
+    FConnecting: TDictionary<string, Boolean>;   // marker preventing duplicate creation from concurrent Connect of the same path (guards CreateProvider outside the
+    // lock)
     FFactories: TDictionary<string, IDatabaseProviderFactory>;
     FLock: TCriticalSection;
     FPools: TObjectDictionary<string, TConnectionPool>;
-    FPoolRefs: TDictionary<string, Integer>;   // 풀별 공유 소유자 수(마지막 참조 해제 시에만 실제 DestroyPool)
+    FPoolRefs: TDictionary<string, Integer>;   // number of shared owners per pool (DestroyPool actually only when the last reference is released)
     FProviders: TList<IDatabaseProvider>;
 
     FOnActiveChanged: TDatabaseChangedEvent;
@@ -45,142 +46,147 @@ type
     function  PoolKey(const AURI, ADialect: string): string;
     procedure SetActiveProvider(const AValue: IDatabaseProvider);
   public
-    /// <summary>새 매니저를 만들고 Provider 목록, 팩토리 및 연결 풀 레지스트리를 초기화합니다.</summary>
+    /// <summary>Creates a new manager and initializes the provider list, factories and connection pool
+/// registry.</summary>
     constructor CreateInstance;
     destructor Destroy; override;
 
-    /// <summary>클래스 초기화 시 생성한 전역 데이터베이스 매니저를 반환합니다.</summary>
+    /// <summary>Returns the global database manager created at class initialization.</summary>
     class function Instance: TDatabaseManager; static;
 
     /// <summary>
-    ///   DB Provider 팩토리를 방언 이름으로 등록합니다.
-    ///   각 DB 유닛의 initialization에서 호출.
+    ///   Registers a DB Provider factory under a dialect name.
+    ///   Called from the initialization of each DB unit.
     /// </summary>
     /// <param name="ADialect">
-    ///   방언 이름 (sqlite, mysql, postgresql, mssql 등)
+    ///   Dialect name (sqlite, mysql, postgresql, mssql etc.)
     /// </param>
     /// <param name="AFactory">
-    ///   팩토리 인스턴스
+    ///   Factory instance
     /// </param>
     procedure RegisterFactory(const ADialect: string; AFactory: IDatabaseProviderFactory);
 
     /// <summary>
-    ///   팩토리 등록을 뺀다. 각 DB 유닛의 finalization 에서 호출.
+    ///   Removes a factory registration. Called from the finalization of each DB unit.
     /// </summary>
     /// <remarks>
-    ///   주의: 빼지 않으면 그 DB 패키지가 먼저 내려간 뒤(IDE 에서 패키지를 내리거나 IDE 를 닫을 때) 매니저가 풀리면서
-    ///   이미 사라진 코드의 인터페이스를 해제해 AV 가 난다.
+    ///   Warning: without removing it, after that DB package is unloaded first (unloading the package in the IDE or
+    ///   closing the IDE), releasing the manager frees interfaces of code that is already gone and causes an AV.
     /// </remarks>
     procedure UnregisterFactory(const ADialect: string);
 
     /// <summary>
-    ///   등록된 팩토리를 방언 이름으로 찾습니다.
+    ///   Finds a registered factory by dialect name.
     /// </summary>
     function GetFactory(const ADialect: string): IDatabaseProviderFactory;
 
     /// <summary>
-    ///   등록된 방언 목록을 반환합니다.
+    ///   Returns the list of registered dialects.
     /// </summary>
     function RegisteredDialects: TArray<string>;
 
     /// <summary>
-    ///   DB 파일을 연결하고 Provider를 등록합니다.
+    ///   Connects a DB file and registers the Provider.
     /// </summary>
     /// <param name="ADialect">
-    ///   방언 이름 (기본 'sqlite')
+    ///   Dialect name (default 'sqlite')
     /// </param>
     function  Connect(const AFilePath: string; const APassword: string = ''; const ADialect: string = TDialects.SQLite): IDatabaseProvider;
-    /// <summary>지정한 Provider를 목록에서 제거하고 연결을 닫습니다. 활성 Provider였다면 활성 상태도 해제합니다.</summary>
-    /// <remarks>주의: 등록되지 않은 Provider도 연결을 닫고 OnProviderRemoved 핸들러가 지정되어 있으면 호출합니다.</remarks>
+    /// <summary>Removes the given Provider from the list and closes the connection. If it was the active Provider,
+/// the active state is released too.</summary>
+    /// <remarks>Warning: even for an unregistered Provider, the connection is closed and the OnProviderRemoved
+    /// handler is called if set.</remarks>
     procedure Disconnect(AProvider: IDatabaseProvider);
-    /// <summary>파일 경로의 대소문자를 무시하고 등록된 Provider를 찾아 반환합니다. 일치 항목이 없으면 nil을 반환합니다.</summary>
+    /// <summary>Finds and returns a registered Provider ignoring the case of the file path. nil if there is no
+/// match.</summary>
     function  FindProvider(const AFilePath: string): IDatabaseProvider;
 
     /// <summary>
-    ///   DSN 별 연결 풀에서 1개를 빌립니다. lease 변수가 스코프를
-    ///   벗어나거나 nil 대입되면 자동 반납. 풀이 없으면 기본 구성으로 생성합니다.
+    ///   Borrows one from the per-DSN connection pool. Returned automatically when the lease variable goes out of
+    ///   scope or is assigned nil. If there is no pool, it is created with the default configuration.
     /// </summary>
     /// <param name="AURI">
-    ///   연결 URI(스키마/경로 포함). 풀 식별자로도 사용됨.
+    ///   Connection URI (including scheme/path). Also used as the pool identifier.
     /// </param>
     /// <param name="ADialect">
-    ///   방언(기본 sqlite).
+    ///   Dialect (default sqlite).
     /// </param>
     /// <param name="APassword">
-    ///   최초 연결 시 사용할 비밀번호.
+    ///   Password to use at the first connection.
     /// </param>
     function AcquireLease(const AURI: string; const ADialect: string = TDialects.SQLite; const APassword: string = ''): IDbLease; overload;
     /// <summary>
-    ///   풀 구성을 명시해서 빌립니다. 풀이 이미 있으면 기존 구성 사용.
+    ///   Borrows with an explicit pool configuration. If the pool already exists, its configuration is used.
     /// </summary>
     function AcquireLease(const AURI, ADialect, APassword: string; const AConfig: TConnectionPoolConfig): IDbLease; overload;
     /// <summary>
-    ///   풀을 명시적으로 생성·구성합니다. 동일 URI/Dialect 풀이 이미 있으면
-    ///   그대로 반환합니다(파라미터 변경 시 ConfigurePool 호출 후 ReplacePool 사용).
+    ///   Explicitly creates and configures a pool. If a pool with the same URI/Dialect already exists, it is
+    ///   returned as is (to change parameters, call ConfigurePool and then use ReplacePool).
     /// </summary>
     function GetOrCreatePool(const AURI, ADialect: string; const APassword: string; const AConfig: TConnectionPoolConfig): TConnectionPool;
     /// <summary>
-    ///   풀에 대한 공유 참조를 등록하고 풀 인스턴스를 반환합니다(없으면 생성).
-    ///   이미 참조 중이면 참조 카운트만 증가시키고 기존 풀을 반환합니다.
-    ///   TDBPool 같은 장기 소유 컴포넌트가 사용 — 마지막 <see cref="ReleasePoolRef"/>
-    ///   호출 시에만 실제로 풀이 파괴됩니다. AcquireLease/GetOrCreatePool 로 얻은
-    ///   풀은 참조 카운트에 잡히지 않으므로(비대칭), 명시적 소유가 필요한 호출자만
-    ///   AcquirePoolRef/ReleasePoolRef 쌍으로 사용하세요.
+    ///   Registers a shared reference to a pool and returns the pool instance (created if absent).
+    ///   If already referenced, only the reference count is increased and the existing pool is returned.
+    ///   Used by long-term owners such as the TDBPool component — the pool is actually destroyed only on the last
+    ///   <see cref="ReleasePoolRef"/> call. Pools obtained with AcquireLease/GetOrCreatePool are not counted in
+    ///   the reference count (asymmetric), so only callers that need explicit ownership should use the
+    ///   AcquirePoolRef/ReleasePoolRef pair.
     /// </summary>
     function AcquirePoolRef(const AURI, ADialect: string; const APassword: string; const AConfig: TConnectionPoolConfig): TConnectionPool;
     /// <summary>
-    ///   AcquirePoolRef 로 얻은 참조를 반환합니다. 참조 카운트가 0 이 되면
-    ///   DestroyPool 과 동일하게 풀을 실제로 닫고 제거합니다. 참조가 없는 키에
-    ///   호출하면 방어적으로 무시됩니다(대응 AcquirePoolRef 없이 호출된 경우).
+    ///   Returns a reference obtained with AcquirePoolRef. When the reference count reaches 0, the pool is actually
+    ///   closed and removed, the same as DestroyPool. A call for a key with no reference is defensively ignored
+    ///   (called without a matching AcquirePoolRef).
     /// </summary>
     procedure ReleasePoolRef(const AURI, ADialect: string);
     /// <summary>
-    ///   등록된 풀을 닫고 제거. lease 가 살아있어도 환원 시 즉시 폐기됨.
-    ///   참조 카운트(FPoolRefs)와 무관하게 강제로 파괴하며, 해당 키의 참조 카운트도
-    ///   함께 정리합니다.
+    ///   Closes and removes a registered pool. Even if leases are alive, they are discarded immediately on return.
+    ///   Destroys by force regardless of the reference count (FPoolRefs) and also clears the reference count of
+    ///   that key.
     /// </summary>
     procedure DestroyPool(const AURI, ADialect: string);
     /// <summary>
-    ///   풀의 통계를 얻습니다(미존재 시 zero record).
+    ///   Gets the statistics of a pool (zero record if it does not exist).
     /// </summary>
     function PoolStats(const AURI, ADialect: string): TConnectionPoolStats;
 
-    /// <summary>현재 활성 Provider를 읽거나 설정합니다. 값이 바뀌면 OnActiveChanged 이벤트가 발생합니다.</summary>
-    /// <remarks>주의: 목록에 등록되지 않은 Provider도 활성으로 설정할 수 있습니다.</remarks>
+    /// <summary>Reads or sets the currently active Provider. The OnActiveChanged event is raised when the value
+/// changes.</summary>
+    /// <remarks>Warning: a Provider not registered in the list can also be set as active.</remarks>
     property ActiveProvider: IDatabaseProvider read GetActiveProvider write SetActiveProvider;
-    /// <summary>현재 등록된 Provider 수를 반환합니다.</summary>
+    /// <summary>Returns the number of currently registered Providers.</summary>
     function ProviderCount: Integer;
-    /// <summary>등록 목록에서 0부터 시작하는 인덱스의 Provider를 반환합니다. 범위를 벗어나면 nil을 반환합니다.</summary>
+    /// <summary>Returns the Provider at the 0-based index of the registration list. nil if out of range.</summary>
     function ProviderAt(AIndex: Integer): IDatabaseProvider;
-    /// <summary>활성 Provider의 Connection을 반환합니다. 활성 Provider가 없으면 nil을 반환합니다.</summary>
+    /// <summary>Returns the Connection of the active Provider. nil if there is no active Provider.</summary>
     function ActiveConnection: IDatabaseConnection;
-    /// <summary>활성 Provider의 SQL 방언을 반환합니다. 활성 Provider가 없으면 nil을 반환합니다.</summary>
+    /// <summary>Returns the SQL dialect of the active Provider. nil if there is no active Provider.</summary>
     function ActiveDialect: ISQLDialect;
 
     /// <summary>
-    ///   활성 Provider 가 변경될 때 발생합니다(SetActiveProvider/Disconnect 경유).
-    ///   Disconnect 로 활성이 해제되면 nil 인자로 호출됩니다.
+    ///   Raised when the active Provider changes (through SetActiveProvider/Disconnect).
+    ///   When the active one is released by Disconnect, it is called with a nil argument.
     /// </summary>
     /// <remarks>
-    ///   이벤트는 Connect/Disconnect/ActiveProvider 설정을 호출한 임의의 스레드에서
-    ///   동기 실행될 수 있습니다(워커 스레드 가능). 핸들러에서 VCL/FMX UI 를 갱신할 때는
-    ///   반드시 TThread.Queue/Synchronize 로 메인 스레드에 위임하세요.
+    ///   The event may run synchronously on whatever thread called Connect/Disconnect/set ActiveProvider (possibly
+    ///   a worker thread). When updating VCL/FMX UI in the handler, always delegate to the main thread with
+    ///   TThread.Queue/Synchronize.
     /// </remarks>
     property OnActiveChanged: TDatabaseChangedEvent read FOnActiveChanged write FOnActiveChanged;
     /// <summary>
-    ///   새 Provider 가 등록될 때 발생합니다(Connect 경유).
+    ///   Raised when a new Provider is registered (through Connect).
     /// </summary>
     /// <remarks>
-    ///   임의의 스레드에서 동기 실행될 수 있습니다(워커 스레드 가능).
-    ///   핸들러에서 UI 를 갱신할 때는 TThread.Queue/Synchronize 를 사용하세요.
+    ///   It may run synchronously on any thread (possibly a worker thread).
+    ///   When updating UI in the handler, use TThread.Queue/Synchronize.
     /// </remarks>
     property OnProviderAdded: TDatabaseChangedEvent read FOnProviderAdded write FOnProviderAdded;
     /// <summary>
-    ///   Provider 가 제거될 때 발생합니다(Disconnect 경유).
+    ///   Raised when a Provider is removed (through Disconnect).
     /// </summary>
     /// <remarks>
-    ///   임의의 스레드에서 동기 실행될 수 있습니다(워커 스레드 가능).
-    ///   핸들러에서 UI 를 갱신할 때는 TThread.Queue/Synchronize 를 사용하세요.
+    ///   It may run synchronously on any thread (possibly a worker thread).
+    ///   When updating UI in the handler, use TThread.Queue/Synchronize.
     /// </remarks>
     property OnProviderRemoved: TDatabaseChangedEvent read FOnProviderRemoved write FOnProviderRemoved;
   end;

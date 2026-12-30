@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Vcl.Bar 툴바 및 메뉴바 컴포넌트
+///   Vcl.Bar toolbar and menu bar components
 /// </summary>
 unit Vcl.Bar;
 
@@ -17,7 +17,7 @@ uses
   System.Async,
   Winapi.Windows,
   Winapi.Messages,
-  Vcl.ActnList,   { TCustomAction — Action 프로퍼티가 캡션·활성·체크를 끌어온다 }
+  Vcl.ActnList,   { TCustomAction: the Action property pulls in caption, enabled and checked }
   Vcl.WinControls,
   Vcl.Graphics,
   Vcl.WinForms,
@@ -43,30 +43,31 @@ uses
 
 const
   /// <summary>
-  ///   드롭다운 아이템이 우측에 비워 두는 폭(96DPI 논리 px).
+  ///   Width a dropdown item leaves empty on the right (96 DPI logical px).
   /// </summary>
   /// <remarks>
-  ///   주의: 꺾쇠 <b>글리프 박스(14, <c>Vcl.ButtonRender.CChevronSz</c>)에 좌우 1px 여유</b>만 준 값이다.
-  ///   꺾쇠는 SVG 를 14×14 박스에 그리는 것이라 실제 획은 그보다 작아, 칸을 더 벌려도
-  ///   여백만 늘 뿐 보기 좋아지지 않는다(28 이면 8px 이 통째로 빈 칸이고 20 도 헐겁다). 꺾쇠는 이 칸의 <b>중앙</b>에 놓는다(PaintTo 참조).
+  ///   Warning: it is the chevron glyph box (14, <c>Vcl.ButtonRender.CChevronSz</c>) plus just 1px slack on each
+  ///   side. The chevron is an SVG drawn in a 14×14 box, so the actual stroke is smaller, and widening the slot
+  ///   only adds margin without looking better (at 28, 8px is entirely blank, and 20 is loose too). The chevron is
+  ///   placed at the center of this slot (see PaintTo).
   /// </remarks>
   CBarDropdownArrowWidth = 16;
   CBarItemPaddingH = 8;
   CBarMenuItemPaddingH = 6;
   CBarMenuItemHeight = 26;
-  /// <summary>팝업 메뉴의 위·아래 안쪽 여백. 높이 계산(CalcMenuHeight)과 배치(DoLayout)가
-  ///   <b>둘 다</b> 이 값을 써야 창과 콘텐츠가 어긋나지 않는다.</summary>
+  /// <summary>Top and bottom inner padding of a popup menu. Height computation (CalcMenuHeight) and layout (DoLayout)
+  ///   must both use this value so window and content do not go off.</summary>
   CBarPopupPadV = 4;
-  /// <summary>팝업 메뉴 구분선 한 줄의 높이.</summary>
+  /// <summary>Height of one popup menu separator line.</summary>
   CBarPopupSepH = 7;
   /// <summary>
-  ///   <see cref="TMenuItem.SubCaption"/> 이 있는 항목이 <b>덧쓰는</b> 높이.
-  ///   그 항목의 전체 높이는 <c>CBarMenuItemHeight + 이 값</c> 이다.
+  ///   Height that an item with <see cref="TMenuItem.SubCaption"/> adds. That item's total height is
+  ///   <c>CBarMenuItemHeight + this value</c>.
   /// </summary>
   /// <remarks>
-  ///   주의: 높이를 재는 곳(<c>CalcMenuHeight</c>)과 배치하는 곳(<c>DoLayout</c>)이 <b>같은
-  ///   계산</b>을 써야 한다 — 어긋나면 창 높이와 항목 자리가 맞지 않는다.
-  ///   그래서 둘 다 <c>TPopupWindow.MenuRowHeight</c> 를 거친다.
+  ///   Warning: where height is measured (<c>CalcMenuHeight</c>) and where it is laid out (<c>DoLayout</c>) must use
+  ///   the same calculation: if they differ, window height and item positions do not match. So both go through
+  ///   <c>TPopupWindow.MenuRowHeight</c>.
   /// </remarks>
   CBarMenuSubCaptionH = 16;
   CBarMenuGutterWidth = 28;
@@ -74,26 +75,28 @@ const
 
 type
   /// <summary>
-  ///   펼친 메뉴(팝업 메뉴·메뉴 줄과 그 하위 메뉴, 툴바 드롭다운 목록)의 간격 — 모두 96DPI 논리 px.
+  ///   Spacing of opened menus (popup menus, menu rows and their submenus, toolbar dropdown lists): all 96 DPI logical
+  ///   px.
   /// </summary>
   /// <remarks>
-  ///   주의: 툴바 드롭다운(<c>TToolItem.SubItems</c>)은 메뉴 창이 아니라 <c>TListBox</c> 라 제 기본값
-  ///   (줄 24 · 여백 8 · 폭 150)이 따로 있다 — 여기서 기본과 <b>다르게</b> 정한 값만 그 목록에 적용된다.
+  ///   Warning: a toolbar dropdown (<c>TToolItem.SubItems</c>) is a <c>TListBox</c>, not a menu window, and has its
+  ///   own defaults (row 24, padding 8, width 150): only values set differently from the default here apply to
+  ///   that list.
   /// </remarks>
   TMenuMetrics = record
-    /// <summary>항목 한 줄의 높이.</summary>
+    /// <summary>Height of one item row.</summary>
     ItemHeight: Integer;
-    /// <summary>항목 내용의 좌우 여백.</summary>
+    /// <summary>Left and right padding of item content.</summary>
     PaddingH: Integer;
-    /// <summary>메뉴의 최소 폭.</summary>
+    /// <summary>Minimum menu width.</summary>
     MinWidth: Integer;
-    /// <summary>기본 여백보다 넓힌 만큼 — 아이콘·글자·화살표가 이만큼 안으로 들어온다.</summary>
+    /// <summary>Amount widened beyond the default padding: icon, text and arrow come in this much.</summary>
     function ExtraPadding: Integer;
   end;
 
 var
   /// <summary>
-  ///   앱 전체 메뉴 간격. 바꾸면 다음에 여는 메뉴부터 적용된다.
+  ///   App-wide menu spacing. Changing it applies from the next menu opened.
   /// </summary>
   /// <example>
   ///   <code>
@@ -107,16 +110,16 @@ var
 const
 
   /// <summary>
-  ///   UIA ExpandCollapse/Invoke 의 비동기 드롭다운·메뉴 오픈 트리거 메시지(ToolBar/MenuBar 공용).
-  ///   OpenMenu / ShowDropdown 은 자체 모달 메시지 루프로 팝업이 닫힐 때까지 반환하지 않으므로,
-  ///   UIA 패턴 메서드(RunMain → TThread.Synchronize)에서 직접 호출하면 UIA 스레드가 hang 된다.
-  ///   PostMessage 로 메인 스레드에 위임하고 즉시 반환한다. WParam = 대상 항목/메뉴 인덱스.
+  ///   Message that triggers asynchronous dropdown/menu opening for UIA ExpandCollapse/Invoke (shared by ToolBar and
+  ///   MenuBar). OpenMenu / ShowDropdown do not return until the popup closes because of their own modal message loop,
+  ///   so calling them directly from a UIA pattern method (RunMain → TThread.Synchronize) hangs the UIA thread. It
+  ///   delegates to the main thread with PostMessage and returns at once. WParam = target item/menu index.
   /// </summary>
   CM_SCUIA_EXPAND = WM_APP + 219;
 
   /// <summary>
-  ///   Alt·F10 으로 메뉴바를 여는 메시지(<see cref="TMenuKeys"/> 가 보낸다). 메뉴는 모달 루프로 열리므로
-  ///   메시지 훅 안에서 열지 않고 이 메시지로 미룬다.
+  ///   Message that opens the menu bar by Alt or F10 (sent by <see cref="TMenuKeys"/>). Menus open with a modal loop,
+  ///   so it is not opened inside the message hook but deferred with this message.
   /// </summary>
   CM_SCMENUBAR_KEYACTIVATE = WM_APP + 223;
 
@@ -125,16 +128,17 @@ type
   TPopupMenu = class;
 
   /// <summary>
-  ///   메뉴 아이템 클릭 이벤트. <c>ASender</c> 로 <b>눌린 아이템</b>(<see cref="TMenuItem"/>)이 넘어옵니다.
+  ///   Menu item click event. The pressed item (<see cref="TMenuItem"/>) comes in <c>ASender</c>.
   /// </summary>
   /// <remarks>
-  ///   <c>Vcl.ControlEvents</c> 의 <see cref="TNotifyProc"/> 별칭이다 — <c>AddItem</c>·<c>AddToolItem</c> 이 받는
-  ///   람다이고, 같은 람다를 <c>MapEvent</c> 로 감싸 툴바 항목의 <c>OnClick</c> 에도 걸 수 있다.
+  ///   An alias of <see cref="TNotifyProc"/> in <c>Vcl.ControlEvents</c>: the lambda that <c>AddItem</c> and
+  ///   <c>AddToolItem</c> take, and the same lambda wrapped with <c>MapEvent</c> can also be hooked on a toolbar
+  ///   item's <c>OnClick</c>.
   /// </remarks>
   TMenuClickEvent = Vcl.ControlEvents.TNotifyProc;
 
   /// <summary>
-  ///   버튼 스타일
+  ///   Button style
   /// </summary>
   TToolButtonStyle = (
     bbsNormal,
@@ -142,7 +146,7 @@ type
   );
 
   /// <summary>
-  ///   버튼 표시 스타일
+  ///   Button display style
   /// </summary>
   TDisplayStyle = (
     dsIconOnly,
@@ -151,7 +155,7 @@ type
   );
 
   /// <summary>
-  ///   툴바 아이템 종류
+  ///   Kind of toolbar item
   /// </summary>
   TToolItemType = (
     tisButton,
@@ -159,22 +163,23 @@ type
     tisToggle,
     tisSeparator,
     tisText,
-    tisSpacer,      // 빈 간격. Width>0 이면 고정 간격, Width=0 이면 스프링(잔여 공간 흡수).
-    tisControlHost  // 자식 컨트롤 호스트(폰트명/크기 콤보·스타일 그룹·색버튼). 자식이 직접 그림.
+    tisSpacer,      // Empty gap. Width>0 is a fixed gap, Width=0 a spring (absorbs remaining space).
+    tisControlHost  // Child control host (font name/size combo, style group, color button). The child draws itself.
   );
 
   TToolItem = class;
 
   /// <summary>
-  ///   툴바 항목의 상태를 갱신하는 람다 — <c>MapEvent</c> 로 감싸 <c>TToolItem.OnUpdate</c> 에 건다.
+  ///   Lambda that updates a toolbar item's state: wrap with <c>MapEvent</c> and hook on <c>TToolItem.OnUpdate</c>.
   /// </summary>
   /// <remarks>
-  ///   보낸 이를 항목 타입으로 받는다 — <c>OnUpdate</c>(<c>TNotifyEvent</c>)는 항목 자신을 <c>Sender</c> 로 넘긴다.
+  ///   The sender is received as the item type: <c>OnUpdate</c> (<c>TNotifyEvent</c>) passes the item itself as
+  ///   <c>Sender</c>.
   /// </remarks>
   TToolUpdateEvent = reference to procedure(AItem: TToolItem);
 
   /// <summary>
-  ///   드롭다운 하위 아이템(데이터 모델). 드롭다운 표시 시 런타임 TListBox로 변환됩니다.
+  ///   Dropdown sub-item (data model). Converted into a run-time TListBox when the dropdown is shown.
   /// </summary>
   TToolSubItem = class(TCollectionItem)
   private
@@ -205,105 +210,108 @@ type
     procedure ActionChanged;
   public
     destructor Destroy; override;
-    /// <summary>클릭을 보낸다 — 처리기가 따로 있으면 그것, 아니면 연결된 액션을 실행한다.</summary>
+    /// <summary>Sends the click: the handler if there is a separate one, otherwise executes the linked action.</summary>
     procedure InvokeClick;
     constructor Create(ACollection: TCollection); override;
 
     /// <summary>
-    ///   선택 핸들러가 하나라도 붙어 있는지 — <see cref="OnClick"/> / <see cref="OnSelect"/> / 액션 중 아무거나.
+    ///   Whether any selection handler is attached: any of <see cref="OnClick"/> / <see cref="OnSelect"/> / action.
     /// </summary>
-    /// <returns>하나라도 지정돼 있으면 True</returns>
+    /// <returns>True if any is set</returns>
     function  HasSelectHandler: Boolean;
 
     /// <summary>
-    ///   지정된 선택 핸들러를 <b>모두</b> 실행합니다(<c>OnClick</c>·액션 → <c>OnSelect</c> 순).
-    ///   자기 자신을 <c>Sender</c> 로 넘깁니다.
+    ///   Runs all set selection handlers (<c>OnClick</c> or action → <c>OnSelect</c> order). Passes itself as
+    ///   <c>Sender</c>.
     /// </summary>
     procedure InvokeSelectHandlers;
 
-    /// <summary>선택 시 콜백 (런타임 전용 — 스트리밍 불가)</summary>
+    /// <summary>Callback on selection (run time only: cannot be streamed)</summary>
     property OnSelect: TProc read FOnSelect write FOnSelect;
   published
-    /// <summary>연결할 액션. 캡션·활성·표시·힌트·아이콘·체크가 액션을 따라가고, 누르면 실행된다.</summary>
+    /// <summary>Action to link. Caption, enabled, visible, hint, icon and check follow the action, and pressing executes
+///   it.</summary>
     property Action: TBasicAction read GetAction write SetAction;
-    /// <summary>표시 텍스트</summary>
+    /// <summary>Display text</summary>
     property Caption: string read FCaption write SetCaption;
-    /// <summary>식별 색상 (clNone이면 없음)</summary>
+    /// <summary>Identifying color (none if clNone)</summary>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>연결할 커맨드 이름. 드롭다운 표시 직전 Enabled가 이 커맨드에서 재동기화됩니다.</summary>
+    /// <summary>Command name to link. Enabled is resynced from this command right before the dropdown is shown.</summary>
     property CommandName: string read FCommandName write FCommandName;
     /// <summary>
-    ///   이 항목이 <b>지금 값</b>인지. 소유 아이템의 <c>ShowSubItemMarks</c> 가 켜져 있을 때
-    ///   드롭다운에 체크 표시로 나온다.
+    ///   Whether this item is the current value. Shown with a check mark in the dropdown when the owning item's
+    ///   <c>ShowSubItemMarks</c> is on.
     /// </summary>
     property Checked: Boolean read FChecked write SetChecked default False;
-    /// <summary>활성화 여부</summary>
+    /// <summary>Whether enabled</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
-    /// <summary>SVG 아이콘 이름</summary>
+    /// <summary>SVG icon name</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>바의 <c>Images</c> 에서 그릴 번호. 유효하면 <see cref="IconName"/> 보다 우선한다. -1 이면 쓰지 않는다.</summary>
+    /// <summary>Number to draw from the bar's <c>Images</c>. If valid, takes precedence over <see cref="IconName"/>. -1
+///   means unused.</summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
     /// <summary>
-    ///   호출자가 쓰는 임의의 정수. 컴포넌트는 읽지도 쓰지도 않는다 — 셸이 "이 항목이
-    ///   무엇인지" 를 항목 자신에 담아 두는 자리다(인덱스로 맞추면 항목을 끼워 넣는 순간
-    ///   어긋난다).
+    ///   Arbitrary integer for the caller. The component neither reads nor writes it: a place where the shell keeps
+    ///   "what this item is" on the item itself (matching by index goes off the moment an item is inserted).
     /// </summary>
     property Tag: Integer read FTag write FTag default 0;
-    /// <summary>구분선 여부</summary>
+    /// <summary>Whether a separator</summary>
     property IsSeparator: Boolean read FIsSeparator write SetIsSeparator default False;
-    /// <summary>툴팁·상태 표시줄에 낼 설명. <c>'짧은힌트|긴힌트'</c> 관례를 쓴다.</summary>
+    /// <summary>Description for the tooltip and status bar. Uses the <c>'짧은힌트|긴힌트'</c> (short|long hint)
+///   convention.</summary>
     /// <remarks>
-    ///   주의: 툴바가 좁아 항목이 <b>드롭다운으로 접힐 때</b> 원래 항목의 힌트를 여기로 옮긴다
-    ///   (<c>TToolBar.AddOverflowEntry</c>). 접힌 자리는 아이콘도 캡션도 줄어들어
-    ///   <b>설명이 더 필요한</b> 곳인데, 옮기지 않으면 거기서만 설명이 사라진다.
+    ///   Warning: when the toolbar is narrow and an item folds into a dropdown, the original item's hint is
+    ///   moved here (<c>TToolBar.AddOverflowEntry</c>). The folded place has less icon and caption and needs
+    ///   explanation more, but without moving, the explanation would vanish only there.
     /// </remarks>
     property Hint: string read FHint write FHint;
 
     /// <summary>
-    ///   선택 시 실행되는 <b>디자이너용 이벤트</b>. <c>Sender</c> 로 고른 하위 항목 자신이 넘어옵니다.
+    ///   Designer event run on selection. The chosen sub-item itself comes as <c>Sender</c>.
     /// </summary>
     /// <remarks>
-    ///   중첩 컬렉션 에디터에서 하위 항목을 고른 뒤 오브젝트 인스펙터로 붙일 수 있는 유일한
-    ///   선택 이벤트다 — 익명 메서드인 <see cref="OnSelect"/> 는 DFM 에 스트리밍되지 않기 때문이다.
-    ///   코드로 람다를 걸 때는 <c>MapEvent</c> 를 쓰되 주인은 툴바로 준다(항목은 컴포넌트가 아니다).
+    ///   The only selection event that can be attached from the Object Inspector after picking a sub-item in the
+    ///   nested collection editor, because the anonymous method <see cref="OnSelect"/> is not streamed to the DFM.
+    ///   When hooking a lambda in code use <c>MapEvent</c> but give the toolbar as owner (items are not components).
     /// </remarks>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
-    /// <summary>메뉴 정보 식별자. 비어 있지 않으면 선택될 때 <c>TMenuManager.Instance.Click</c> 으로 메뉴 정보가 넘어간다.</summary>
+    /// <summary>Menu info identifier. If not empty, menu info is passed to <c>TMenuManager.Instance.Click</c> when
+///   selected.</summary>
     property MenuId: string read FMenuId write FMenuId;
   end;
 
   /// <summary>
-  ///   드롭다운 하위 아이템 컬렉션
+  ///   Dropdown sub-item collection
   /// </summary>
   TToolSubItems = class(TControlOwnedCollection)
   private
     function GetItem(AIndex: Integer): TToolSubItem;
   protected
-    { 주의: 항목이 부르는 <c>Changed</c> 를 <b>실제 다시 그리기로 잇는다</b>.
-      이 재정의가 없으면 하위 항목의 값을 코드로 바꿔도 <b>화면은 그대로</b>다 —
-      <c>TCollection.Update</c> 기본 구현이 비어 있기 때문이다(메뉴 컬렉션도 같다). }
+    { Warning: connects the <c>Changed</c> that items call to an actual repaint. Without this override, changing a
+      sub-item's value in code leaves the screen as it was: because the default <c>TCollection.Update</c> is
+      empty (the menu collection is the same). }
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>하위 아이템을 추가합니다.</summary>
+    /// <summary>Adds a sub-item.</summary>
     function Add: TToolSubItem; overload;
-    /// <summary>캡션·실행 본문을 지정해 하위 항목을 추가합니다(코드 조립용).</summary>
-    /// <param name="ACaption">표시 텍스트.</param>
-    /// <param name="AOnSelect">선택 시 실행할 본문. nil 이면 나중에 붙인다.</param>
-    /// <param name="AIconName">SVG 아이콘 이름.</param>
-    /// <returns>추가된 하위 항목.</returns>
+    /// <summary>Adds a sub-item specifying caption and body to run (for code assembly).</summary>
+    /// <param name="ACaption">Display text.</param>
+    /// <param name="AOnSelect">Body to run on selection. If nil, attach later.</param>
+    /// <param name="AIconName">SVG icon name.</param>
+    /// <returns>The added sub-item.</returns>
     function Add(const ACaption: string; AOnSelect: TProc = nil;
       const AIconName: string = ''): TToolSubItem; overload;
-    /// <summary>구분선을 추가합니다.</summary>
-    /// <returns>추가된 구분선 항목.</returns>
+    /// <summary>Adds a separator.</summary>
+    /// <returns>The added separator item.</returns>
     function AddSeparator: TToolSubItem;
 
-    /// <summary>인덱스로 하위 항목에 접근합니다.</summary>
+    /// <summary>Accesses a sub-item by index.</summary>
     property Items[AIndex: Integer]: TToolSubItem read GetItem; default;
   end;
 
   /// <summary>
-  ///   통합 툴바 아이템. ItemType으로 버튼/드롭다운/토글/구분선/텍스트를 모두 표현합니다.
-  ///   기존 5개 서브클래스(TToolButton/TBarDropdownItem/...)는 이 클래스의 별칭입니다.
+  ///   Unified toolbar item. ItemType expresses button, dropdown, toggle, separator and text. The former 5 subclasses
+  ///   (TToolButton/TBarDropdownItem/...) are aliases of this class.
   /// </summary>
   TToolItem = class(TBarItem)
   private
@@ -311,8 +319,8 @@ type
     FButtonStyle: TToolButtonStyle;
     FChecked: Boolean;
     FColor: TColor;
-    FColorKind: TColorKind;   // tisControlHost 색버튼의 종류(전경/배경) — SetColor 매칭용
-    FControl: TControl;   // 호스팅 자식 컨트롤(nil=일반 D2D 아이템). 소유는 toolbar.
+    FColorKind: TColorKind;   // Kind of a tisControlHost color button (foreground/background): for SetColor matching
+    FControl: TControl;   // Hosted child control (nil = ordinary D2D item). Owned by the toolbar.
     FDisplayStyle: TDisplayStyle;
     FFinishesEdit: Boolean;
     FGroupIndex: Integer;
@@ -320,9 +328,10 @@ type
     FShowSubItemMarks: Boolean;
     FSubItems: TToolSubItems;
     FTextColor: TColor;
-    { 툴바가 자식 컨트롤을 맡아 만든 호스트 항목 — 폼 파일에 쓰지 않고(컨트롤이 파일에 있다), 컨트롤은 폼이 소유한다 }
+    { A host item that the toolbar made to take a child control: not written to the form file (the control is in the
+    file), and the control is owned by the form }
     FAuto: Boolean;
-    { 툴바가 스스로 채운 항목(TControlToolBar) — 폼 파일에 쓰지 않는다 }
+    { Items the toolbar filled itself (TControlToolBar): not written to the form file }
     FBuiltIn: Boolean;
 
     FOnChanged: TProc<Boolean>;
@@ -334,7 +343,8 @@ type
     procedure SetColor(AValue: TColor);
     { the picture ImageIndex gives of the bar's Images; nil: IconName is drawn }
     function  ListIcon: TSvgIcon;
-    /// <summary>바의 Images 에서 그릴 번호 — 제 ImageIndex, 제 그림이 없으면 액션의 것.</summary>
+    /// <summary>Number to draw from the bar's Images: its own ImageIndex, or the action's if it has no picture of its
+///   own.</summary>
     function  ListIndex: Integer;
     procedure SetButtonStyle(AValue: TToolButtonStyle);
     procedure SetDisplayStyle(AValue: TDisplayStyle);
@@ -347,9 +357,9 @@ type
     procedure SetAction(AValue: TBasicAction);
     procedure SetChecked(AValue: Boolean);
     procedure SetCommand(AValue: TCommand);
-    /// <summary>DFM 스트리밍용 SubItems 세터. Assign으로 컬렉션을 복사합니다.</summary>
+    /// <summary>SubItems setter for DFM streaming. Copies the collection with Assign.</summary>
     procedure SetSubItems(const AValue: TToolSubItems);
-    /// <summary>하위 항목이 있을 때만 <c>.dfm</c> 에 <c>SubItems</c> 를 쓴다.</summary>
+    /// <summary>Writes <c>SubItems</c> to <c>.dfm</c> only when there are sub-items.</summary>
     function IsSubItemsStored: Boolean;
   protected
     function  ActionIconName: string; override;
@@ -360,207 +370,211 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   화면에 보일 체크 상태. 명령이 연결돼 있으면 <b>명령 쪽 값</b>을 돌려줍니다.
+    ///   Checked state to show on screen. If a command is linked, returns the command's value.
     /// </summary>
     function  GetDisplayChecked: Boolean; override;
     /// <summary>
-    ///   체크 상태를 바꿉니다. 명령이 연결돼 있으면 <b>명령에</b> 씁니다.
+    ///   Changes the checked state. If a command is linked, writes to the command.
     /// </summary>
     procedure SetDisplayChecked(AValue: Boolean); override;
 
     /// <summary>
-    ///   눌렀을 때 실제로 실행될 것이 있는지 — 명령·클릭 핸들러·드롭다운 하위 항목 중 하나.
+    ///   Whether pressing actually runs something: a command, click handler or dropdown sub-item.
     /// </summary>
-    /// <returns>실행 수단이 하나라도 있으면 True</returns>
+    /// <returns>True if there is any means of running</returns>
     /// <remarks>
-    ///   주의: 클릭 대상이 아닌 종류(구분선·간격·텍스트·호스트)는 <b>항상 True</b> 로 답한다 —
-    ///   실행 수단이 없는 게 정상이라, 자동 비활성 대상이 되면 안 된다.
-    ///   드롭다운은 하위 항목이 있으면 여는 것 자체가 동작이고, 토글은
-    ///   <see cref="OnChanged"/> 도 실행 수단이다.
+    ///   Warning: kinds that are not click targets (separator, gap, text, host) answer always True: having no
+    ///   means of running is normal for them, so they must not be auto disabled. A dropdown's opening is itself the
+    ///   action if it has sub-items, and for a toggle <see cref="OnChanged"/> is also a means of running.
     /// </remarks>
     function  HasExecutableTarget: Boolean; override;
 
     /// <summary>
-    ///   툴팁을 세팅하고, 컨트롤을 담은 항목이면 <b>그 컨트롤에도 함께</b> 건다.
+    ///   Sets the tooltip, and if the item holds a control, sets it on that control too.
     /// </summary>
-    /// <param name="AValue">툴팁 문자열.</param>
+    /// <param name="AValue">Tooltip string.</param>
     /// <remarks>
-    ///   주의: <b>호스트 항목의 툴팁은 항목에만 달면 뜨지 않는다.</b> 마우스가 자식 컨트롤
-    ///   위에 있으므로 VCL 은 힌트를 <b>그 컨트롤에게</b> 묻고, 툴바의
-    ///   <c>CMHintShow</c> 는 아예 불리지 않는다 — 색 선택기·글자 크기 콤보처럼
-    ///   컨트롤로 만든 항목만 <b>조용히</b> 툴팁이 안 나오는 상태가 된다.
-    ///   주의: <c>ShowHint</c> 도 함께 켠다 — 자식 컨트롤의 기본값은 <c>False</c> 라
-    ///   힌트만 넣어서는 여전히 뜨지 않는다.
+    ///   Warning: a host item's tooltip does not show if set only on the item. The mouse is over the child
+    ///   control, so VCL asks that control for the hint and the toolbar's <c>CMHintShow</c> is not called at
+    ///   all: only items made of controls, such as the color picker and font size combo, would silently have no
+    ///   tooltip.
+    ///   Warning: <c>ShowHint</c> is turned on too: the child control's default is <c>False</c>, so setting just the
+    ///   hint would still not show it.
     /// </remarks>
     procedure SetHint(const AValue: string); override;
 
-    /// <summary>드롭다운 하위 아이템을 추가합니다.</summary>
-    /// <param name="ACaption">표시 텍스트</param>
-    /// <param name="AIconName">SVG 아이콘 이름 (Vcl.Svg 레지스트리 키)</param>
-    /// <param name="AColor">아이템 식별 색상 (clNone이면 없음)</param>
-    /// <param name="AOnSelect">선택 시 콜백</param>
-    /// <returns>만들어진 하위 항목 — <c>Hint</c> 등을 이어서 세울 수 있다.</returns>
+    /// <summary>Adds a dropdown sub-item.</summary>
+    /// <param name="ACaption">Display text</param>
+    /// <param name="AIconName">SVG icon name (Vcl.Svg registry key)</param>
+    /// <param name="AColor">Item identifying color (none if clNone)</param>
+    /// <param name="AOnSelect">Callback on selection</param>
+    /// <returns>The sub-item made: <c>Hint</c> and so on can be set on it.</returns>
     function  AddItem(const ACaption: string; const AIconName: string = '';
       AColor: TColor = clNone; AOnSelect: TProc = nil): TToolSubItem;
-    /// <summary>명령(Command) 기반 드롭다운 하위 아이템을 추가합니다. 표시 시 Enabled가 동기화됩니다.</summary>
+    /// <summary>Adds a command based dropdown sub-item. Enabled is synced when shown.</summary>
     procedure AddCmdItem(ACommand: TCommand);
-    /// <summary>드롭다운 하위에 구분선을 추가합니다.</summary>
+    /// <summary>Adds a separator to the dropdown.</summary>
     procedure AddSeparator;
-    /// <summary>모든 드롭다운 하위 아이템을 제거합니다.</summary>
+    /// <summary>Removes all dropdown sub-items.</summary>
     procedure ClearItems;
-    /// <summary>드롭다운을 표시합니다.</summary>
+    /// <summary>Shows the dropdown.</summary>
     procedure ShowDropdown;
     { where the dropdown's list opens, in screen pixels: under the item (beside it in a vertical bar) }
     function DropdownOrigin: TPoint;
-    /// <summary>클릭 X 좌표가 화살표 영역에 속하는지 판정합니다. Split 버튼 판별용.</summary>
+    /// <summary>Judges whether the click X coordinate is in the arrow area. For split buttons.</summary>
     function  IsArrowHit(AX: Integer): Boolean;
 
     /// <summary>
-    ///   클릭 핸들러가 하나라도 붙어 있는지 — <see cref="OnClick"/> / <see cref="OnExecute"/> 중 아무거나.
+    ///   Whether any click handler is attached: any of <see cref="OnClick"/> / <see cref="OnExecute"/>.
     /// </summary>
-    /// <returns>하나라도 지정돼 있으면 True</returns>
+    /// <returns>True if any is set</returns>
     /// <remarks>
-    ///   드롭다운이 <b>split 버튼</b>인지(메인 액션을 갖는지) 판정하는 데 쓴다.
-    ///   주의: <c>OnExecute</c> 하나만 보면 다른 클릭 이벤트로 메인 액션을 붙인 항목이
-    ///   split 으로 인식되지 않는다.
+    ///   Used to judge whether a dropdown is a split button (has a main action).
+    ///   Warning: looking only at <c>OnExecute</c> would not recognize an item with a main action attached by another
+    ///   click event as split.
     /// </remarks>
     function  HasClickHandler: Boolean;
 
     /// <summary>
-    ///   지정된 클릭 핸들러를 <b>모두</b> 실행합니다(액션 → <c>OnClick</c> → <c>OnExecute</c> 순).
-    ///   자기 자신을 <c>Sender</c> 로 넘깁니다.
+    ///   Runs all set click handlers (action → <c>OnClick</c> → <c>OnExecute</c> order). Passes itself as
+    ///   <c>Sender</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>명령(CommandName) 검사는 하지 않는다</b> — 호출하는 쪽이 명령 경로와
-    ///   섞이지 않도록 판단한 뒤 부른다.
+    ///   Warning: it does not check the command (CommandName): the caller judges and calls it so as not to mix
+    ///   with the command path.
     /// </remarks>
     procedure InvokeClickHandlers;
 
-    /// <summary>소유 툴바</summary>
+    /// <summary>Owning toolbar</summary>
     property Bar: TToolBar read GetBar;
-    /// <summary>연결 커맨드. 설정 시 CommandName이 갱신되며, 읽으면 CommandName으로 해석된 커맨드(없으면 nil)를 반환합니다.</summary>
+    /// <summary>Linked command. Setting it updates CommandName; reading returns the command resolved from CommandName
+///   (nil if none).</summary>
     property Command: TCommand read GetCommand write SetCommand;
-    /// <summary>호스팅 자식 컨트롤(tisControlHost 전용, 내부용). nil이면 일반 D2D 아이템입니다.</summary>
+    /// <summary>Hosted child control (for tisControlHost only, internal). nil means an ordinary D2D item.</summary>
     property Control: TControl read FControl write FControl;
-    /// <summary>텍스트 아이템 색상 (clNone이면 테마 기본색)</summary>
+    /// <summary>Text item color (theme default if clNone)</summary>
     property TextColor: TColor read FTextColor write SetTextColor;
 
-    /// <summary>Checked 상태 변경 콜백 (토글)</summary>
+    /// <summary>Checked state change callback (toggle)</summary>
     property OnChanged: TProc<Boolean> read FOnChanged write FOnChanged;
-    /// <summary>메인 영역 클릭 시 실행. 드롭다운에 지정 시 split 버튼으로 동작. (런타임 전용 — 스트리밍 불가)</summary>
+    /// <summary>Runs when the main area is clicked. Set on a dropdown it works as a split button. (run time only: cannot
+///   be streamed)</summary>
     property OnExecute: TProc read FOnExecute write FOnExecute;
-    /// <summary>드롭다운 항목 선택 시 인덱스 콜백</summary>
+    /// <summary>Index callback when a dropdown item is selected</summary>
     property OnItemSelect: TProc<Integer> read FOnItemSelect write FOnItemSelect;
   published
     /// <summary>
-    ///   연결할 표준 <c>TAction</c>. 캡션·힌트·활성·체크를 액션에서 가져오고,
-    ///   눌리면 액션을 실행합니다.
+    ///   Standard <c>TAction</c> to link. Takes caption, hint, enabled and checked from the action and runs the action
+    ///   when pressed.
     /// </summary>
     /// <remarks>
-    ///   <para>주의: <b>VCL 이 이 항목을 갱신해 주지 않는다</b> — 컨트롤이 아니라 컬렉션
-    ///   항목이라 <c>TCustomWinForm.UpdateActions</c> 가 닿지 않는다. 그래서 툴바가 유휴
-    ///   시점에 <c>Action.Update</c> 를 직접 부른다(<see cref="TToolBar.UpdateActions"/>).</para>
-    ///   <para><see cref="Command"/> 와 함께 쓰지 마십시오 — 명령이 우선합니다.</para>
-    ///   <para>주의: <c>.dfm</c> 에 실을 수 있도록 published 다 — 액션을 디자이너에서 붙이던
-    ///   VCL 툴바를 그대로 옮길 수 있어야 하기 때문이다.</para>
+    ///   <para>Warning: VCL does not update this item: it is a collection item, not a control, so
+    ///   <c>TCustomWinForm.UpdateActions</c> does not reach it. So the toolbar calls <c>Action.Update</c> itself at
+    ///   idle time (<see cref="TToolBar.UpdateActions"/>).</para>
+    ///   <para>Do not use it together with <see cref="Command"/>: the command takes precedence.</para>
+    ///   <para>Warning: published so it can be put in <c>.dfm</c>: a VCL toolbar that attached actions in the
+    ///   designer must be movable as is.</para>
     /// </remarks>
     property Action: TBasicAction read FAction write SetAction;
-    /// <summary>버튼 스타일 (bbsNormal/bbsCheck)</summary>
+    /// <summary>Button style (bbsNormal/bbsCheck)</summary>
     property ButtonStyle: TToolButtonStyle read FButtonStyle write SetButtonStyle default bbsNormal;
     /// <summary>
-    ///   체크 상태(토글·체크버튼). <see cref="GroupIndex"/> 가 0 이 아니면 라디오로 동작해,
-    ///   켜는 순간 같은 바의 같은 그룹이 모두 꺼집니다.
+    ///   Checked state (toggle, check button). If <see cref="GroupIndex"/> is not 0 it acts as radio: the moment it is
+    ///   turned on, all of the same group in the same bar turn off.
     /// </summary>
     property Checked: Boolean read FChecked write SetChecked default False;
-    /// <summary>식별 색상. 드롭다운 버튼 배경에 옅게 표시됩니다.</summary>
+    /// <summary>Identifying color. Shown faintly on the dropdown button background.</summary>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>표시 스타일 (아이콘/텍스트/아이콘+텍스트)</summary>
+    /// <summary>Display style (icon/text/icon+text)</summary>
     property DisplayStyle: TDisplayStyle read FDisplayStyle write SetDisplayStyle default dsIconOnly;
-    /// <summary>실행하기 전에 치던 칸을 값으로 확정하는지. 값이 될 수 없으면 실행하지 않는다.</summary>
-    /// <remarks>치던 글을 다루거나(굵게) 버리는(취소) 항목에서 끈다. 명령과 액션은 제 <c>FinishesEdit</c> 도 본다.</remarks>
+    /// <summary>Whether the field being typed is committed to its value before running. If it cannot become a value, it
+///   does not run.</summary>
+    /// <remarks>Turn off on items that handle the text being typed (bold) or discard it (cancel). Commands and actions
+    ///   look at their own <c>FinishesEdit</c> too.</remarks>
     property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit default True;
     /// <summary>
-    ///   라디오 그룹 번호(0 = 배타 아님). 같은 바 안에서 같은 번호끼리 하나만 켜집니다.
+    ///   Radio group number (0 = not exclusive). Among the same number in the same bar only one is on.
     /// </summary>
     /// <remarks>
-    ///   켜진 항목이 생기면 같은 그룹의 나머지를 끈다.
-    ///   <para><see cref="TBarItem.CommandName"/> 으로 명령에 묶인 아이템은 <b>명령 쪽</b>
-    ///   <c>GroupIndex</c> 가 적용된다 — 같은 명령을 여러 바에 걸어도 배타가 유지되려면
-    ///   그룹이 명령에 있어야 하기 때문이다.</para>
+    ///   When an item turns on, the rest of the same group turn off.
+    ///   <para>For items bound to a command by <see cref="TBarItem.CommandName"/>, the command side
+    ///   <c>GroupIndex</c> applies: for exclusivity to hold when the same command is on several bars, the group has to
+    ///   be on the command.</para>
     /// </remarks>
     property GroupIndex: Integer read FGroupIndex write FGroupIndex default 0;
-    /// <summary>아이템 종류</summary>
+    /// <summary>Item kind</summary>
     property ItemType: TToolItemType read FItemType write FItemType default tisButton;
-    /// <summary>드롭다운 하위 아이템 컬렉션 (데이터). DFM 스트리밍·중첩 컬렉션 에디터 지원.</summary>
+    /// <summary>Dropdown sub-item collection (data). Supports DFM streaming and the nested collection editor.</summary>
     property SubItems: TToolSubItems read FSubItems write SetSubItems stored IsSubItemsStored;
     /// <summary>
-    ///   드롭다운에 <b>지금 값</b>을 체크 표시로 낼지. 하나만 켜지는 값 목록(라디오)에 켠다.
+    ///   Whether the dropdown marks the current value with a check. Turn on for value lists where only one is
+    ///   on (radio).
     /// </summary>
     /// <remarks>
-    ///   주의: 켜 두면 왼쪽 자리를 늘 차지한다 — 체크된 항목이 있을 때만 자리를 내면 목록을
-    ///   열 때마다 글자가 좌우로 움직인다. 값을 <c>TToolSubItem.Checked</c> 로 넣는다.
-    ///   주의: 여러 개를 켜고 끄는 목록에는 쓰지 않는다 — 그쪽은 상자(<c>ShowCheckBoxes</c>)다.
+    ///   Warning: when on, the space on the left is always taken: giving space only when an item is checked would make
+    ///   the text shift sideways every time the list opens. Put values in with <c>TToolSubItem.Checked</c>.
+    ///   Warning: not used for lists that turn several on and off: those are boxes (<c>ShowCheckBoxes</c>).
     /// </remarks>
     property ShowSubItemMarks: Boolean read FShowSubItemMarks write SetShowSubItemMarks
       default False;
 
     /// <summary>
-    ///   클릭 시 실행되는 <b>디자이너용 이벤트</b>. <c>Sender</c> 로 눌린 아이템 자신이 넘어옵니다.
+    ///   Designer event run on click. The pressed item itself comes as <c>Sender</c>.
     /// </summary>
     /// <remarks>
-    ///   컬렉션 에디터에서 아이템을 고른 뒤 오브젝트 인스펙터로 붙일 수 있는 유일한 클릭
-    ///   이벤트다 — 익명 메서드인 <see cref="OnExecute"/> 는 DFM 에 스트리밍되지 않기 때문이다.
-    ///   코드로 람다를 걸 때는 <c>MapEvent</c> 를 쓰되 주인은 툴바로 준다(항목은 컴포넌트가 아니다).
-    ///   <para>주의: <see cref="TBarItem.CommandName"/> 이 지정된 아이템에서는 <b>돌지 않는다</b> —
-    ///   그 경우 명령이 실행의 주인이다(중복 실행 방지). 명령 쪽에서 호출자를 알아야 하면
-    ///   <c>TCommand.Invoker</c> 나 <c>OnExecuteSender</c> 를 쓴다.</para>
+    ///   The only click event that can be attached from the Object Inspector after picking an item in the collection
+    ///   editor, because the anonymous method <see cref="OnExecute"/> is not streamed to the DFM.
+    ///   When hooking a lambda in code use <c>MapEvent</c> but give the toolbar as owner (items are not components).
+    ///   <para>Warning: on an item with <see cref="TBarItem.CommandName"/> set, it does not run: there the
+    ///   command owns execution (prevents running twice). If the command side needs to know the caller, use
+    ///   <c>TCommand.Invoker</c> or <c>OnExecuteSender</c>.</para>
     /// </remarks>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
     /// <summary>
-    ///   항목의 상태(<c>Enabled</c>·<c>Checked</c>·<c>Caption</c> 등)를 지금 값에 맞출
-    ///   기회를 줍니다. <b>유휴 시점</b>에 불립니다.
+    ///   Gives the chance to match the item's state (<c>Enabled</c>, <c>Checked</c>, <c>Caption</c> and so on) to the
+    ///   current values. Called at idle time.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>메뉴에는 진작 있었는데 툴바에만 없었다.</b> 그래서 <c>Action</c> 을 쓰지
-    ///   않는 툴바 항목의 상태를 코드로 맞추려면 <c>TCommand</c> 로 묶거나
-    ///   <c>Application.OnIdle</c> 을 직접 거는 수밖에 없었다(전역 지침에 그 우회책이
-    ///   적혀 있다). 이제 메뉴와 대칭이다.
-    ///   <para>주의: <b>부르는 시점이 메뉴와 다르다.</b> 메뉴는 팝업이 <b>열리기 직전 한 번</b>
-    ///   이지만, 툴바는 늘 보이므로 그런 시점이 없어 <b>유휴</b>에 붙였다 —
-    ///   <c>Action.Update</c> 와 <b>같은 시점</b>이라 두 경로의 갱신이 어긋나지 않는다.</para>
-    ///   <para>주의: 그래서 <b>여기서 무거운 일을 하면 안 된다</b>(DB 조회·파일 접근 금지).
-    ///   이미 들고 있는 값으로 판단만 한다.</para>
-    ///   <para>주의: <c>Action</c> 이 걸린 항목에서는 <b>불리지 않는다</b> — 그쪽은 액션이
-    ///   상태의 원천이고, 둘 다 쓰면 어느 쪽이 이겼는지 화면만 보고 알 수 없다.</para>
+    ///   Warning: menus had it long ago but toolbars did not. So to set the state of toolbar items not using
+    ///   <c>Action</c> in code, one had to bind them with <c>TCommand</c> or hook <c>Application.OnIdle</c> directly
+    ///   (that workaround is written in the global guidance). Now it is symmetric with menus.
+    ///   <para>Warning: the timing differs from menus. A menu calls it once right before the popup
+    ///   opens, but a toolbar is always visible so there is no such moment and it was attached to idle: the
+    ///   same moment as <c>Action.Update</c>, so the updates of the two paths do not diverge.</para>
+    ///   <para>Warning: so do no heavy work here (no DB query or file access). Only judge from values already
+    ///   held.</para>
+    ///   <para>Warning: it is not called for items with an <c>Action</c>: there the action is the source of the
+    ///   state, and using both, you could not tell from the screen which one won.</para>
     /// </remarks>
     property OnUpdate: TNotifyEvent read FOnUpdate write FOnUpdate;
 
     /// <summary>
-    ///   폼 파일 작성기가 이름으로 묻는 <b>저장 제외</b> 표시 — 툴바가 자식 컨트롤을 맡아 만든 호스트 항목이면 True.
-    ///   그 컨트롤은 폼 파일에 컨트롤로 들어 있으므로 항목까지 쓰면 읽을 때 둘로 불어난다.
+    ///   Exclude from save mark the form file writer asks by name: True if the toolbar made a host item to take
+    ///   a child control. The control is in the form file as a control, so writing the item too would double it when
+    ///   read.
     /// </summary>
     function IsTransientItem: Boolean;
-    /// <summary>툴바가 스스로 채운 항목으로 표시한다 — 폼 파일에 저장되지 않는다.</summary>
+    /// <summary>Marks it as an item the toolbar filled itself: not saved to the form file.</summary>
     procedure MarkBuiltIn;
 
-    /// <summary>다른 항목의 값을 그대로 받습니다 — 하위 항목까지 재귀 복사합니다.</summary>
+    /// <summary>Takes another item's values as they are: copies sub-items recursively.</summary>
     /// <remarks>
-    ///   주의: <c>published</c> 는 <see cref="CopyPublished"/> 가 옮기고, <c>public</c> 에만
-    ///   있는 익명 핸들러(<c>OnExecute</c>·<c>OnItemSelect</c>·<c>OnChanged</c>)는 여기서 따로 옮긴다.
+    ///   Warning: <c>published</c> ones are moved by <see cref="CopyPublished"/>, and anonymous handlers that exist
+    ///   only in <c>public</c> (<c>OnExecute</c>, <c>OnItemSelect</c>, <c>OnChanged</c>) are moved separately here.
     /// </remarks>
     procedure Assign(ASource: TPersistent); override;
   end;
 
-  // 기존 5개 서브클래스 — DataChat 등 외부 코드 호환을 위한 별칭(모두 TToolItem)
-  // 주의: 구 별칭 TDropDownButton 은 Vcl.Buttons/Vcl.DropDownButton 의 동명 타입과
-  // 충돌(Delphi 식별자는 대소문자 무시)해 TBarDropdownItem 으로 개명했다.
+  // The former 5 subclasses: aliases for compatibility with external code such as DataChat (all TToolItem)
+  // Warning: the old alias TDropDownButton collided with the same-named type in Vcl.Buttons/Vcl.DropDownButton
+  // (Delphi identifiers are case insensitive) and was renamed TBarDropdownItem.
   TBarDropdownItem = TToolItem;
   TToolToggleButton = TToolItem;
   TToolSeparator = TToolItem;
   TToolText = TToolItem;
 
   /// <summary>
-  ///   툴바 아이템 컬렉션 (ItemClass = TToolItem)
+  ///   Toolbar item collection (ItemClass = TToolItem)
   /// </summary>
   TToolItems = class(TBarItems)
   private
@@ -569,24 +583,24 @@ type
     constructor Create(AOwner: TPersistent);
 
     /// <summary>
-    ///   <c>Name</c> 으로 아이템을 찾습니다. 조상의 <c>Find</c> 와 같은 동작이지만
-    ///   <see cref="TToolItem"/> 로 돌려주어 호출측이 형변환하지 않아도 됩니다.
+    ///   Finds an item by <c>Name</c>. Same behavior as the ancestor's <c>Find</c> but returns <see cref="TToolItem"/>
+    ///   so the caller need not cast.
     /// </summary>
-    /// <param name="AName">찾을 아이템의 <c>Name</c> 값. 대소문자를 가리지 않습니다.</param>
-    /// <returns>일치하는 아이템. 없으면 <c>nil</c>.</returns>
+    /// <param name="AName"><c>Name</c> value of the item to find. Case insensitive.</param>
+    /// <returns>Matching item. <c>nil</c> if none.</returns>
     /// <remarks>
-    ///   주의: 툴바 아이템은 <b>컴포넌트가 아니라 컬렉션 항목</b>이라 폼의 필드로 잡히지 않습니다.
-    ///   VCL <c>TToolButton</c> 을 쓰던 코드를 옮길 때는 폼에 같은 이름의 필드를 두고
-    ///   <c>.dfm</c> 을 읽은 뒤 이것으로 한 번 묶어 두십시오.
+    ///   Warning: toolbar items are collection items, not components, so they are not caught as form fields.
+    ///   When moving code that used VCL <c>TToolButton</c>, put fields of the same name on the form and bind them once
+    ///   with this after reading the <c>.dfm</c>.
     /// </remarks>
     function FindItem(const AName: string): TToolItem;
 
-    /// <summary>인덱스로 툴바 아이템에 접근합니다. 베이스의 TBarItem을 TToolItem으로 노출합니다.</summary>
+    /// <summary>Accesses a toolbar item by index. Exposes the base TBarItem as TToolItem.</summary>
     property Items[AIndex: Integer]: TToolItem read GetItem; default;
   end;
 
   /// <summary>
-  ///   툴바 방향 (기존 외부 코드 호환용 — 베이스 TBarOrientation으로 매핑)
+  ///   Toolbar orientation (for compatibility with existing external code: maps to the base TBarOrientation)
   /// </summary>
   TToolBarOrientation = (
     tboHorizontal,
@@ -594,28 +608,30 @@ type
   );
 
   /// <summary>
-  ///   Vcl.Bar 툴바. TCustomBar 위에 구축되며 버튼/드롭다운/토글/구분선/텍스트를 지원합니다.
+  ///   Vcl.Bar toolbar. Built on TCustomBar; supports button, dropdown, toggle, separator and text.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TToolBar = class(TCustomBar, IAccessibleControl)
   private
     FIdleHooked: Boolean;
-    FPendingControlFree: TList<TControl>;   // 해제를 미뤄 둔 호스트 컨트롤(먼저 해제되면 Notification 이 뺀다)
-    FAliveToken: IAliveToken;  // 지연 Free 클로저 생존 확인용. Destroy 시 Alive 를 False 로 내린다(참조 계수로 해제)
+    FPendingControlFree: TList<TControl>;   // Host controls whose freeing was deferred (Notification removes those freed earlier)
+    FAliveToken: IAliveToken;  // For checking liveness of deferred Free closures. Alive is set False on Destroy (freed by reference counting)
     FBottomLine: Boolean;
     FIconSize: Integer;
-    FInDestroy: Boolean;       // True = TToolBar.Destroy 진행 중(FreeAndNil(FItems) 경로) — ItemRemoved 가 동기 Free 로 분기
+    FInDestroy: Boolean;       // True = TToolBar.Destroy in progress (FreeAndNil(FItems) path): ItemRemoved branches to synchronous Free
     FIndent: Integer;
     FItemPadding: Integer;
     FTopLine: Boolean;
     FUpdatingFormat: Boolean;
     FAutoOverflow: Boolean;
-    FFocusIndex: Integer;   // 키보드 포커스 항목(-1 = 없음)
-    FOverflowItem: TToolItem;   // 넘친 아이템을 담는 ⋯ 드롭다운(바가 소유·관리)
-    FArrangeChildren: Boolean;   // 자식 컨트롤을 호스트 항목으로 맡아 한 줄로 늘어놓는가(디자인 중·폼 파일에서 읽은 툴바)
-    FInHostLayout: Boolean;      // 호스트 자식을 놓는 중 — 그 SetBounds 가 되돌아와 배치를 또 무효화하지 않게
-    FHostSlots: string;          // 읽은 파일의 "컨트롤이름=항목번호" 목록 — 첫 배치에서 순서를 되살리고 비운다
-    FInOverflowUpdate: Boolean;   // UpdateOverflow 재진입 방지   // True인 동안 Set메서드가 서식을 반영 중 — 자식 이벤트 재발화를 억제(재진입 방지)
+    FFocusIndex: Integer;   // Keyboard focus item (-1 = none)
+    FOverflowItem: TToolItem;   // ⋯ dropdown holding overflowing items (owned and managed by the bar)
+    FArrangeChildren: Boolean;   // Whether child controls are taken as host items and laid out in one row (toolbar at design time or read from a
+// form file)
+    FInHostLayout: Boolean;      // Placing a hosted child: so its SetBounds does not come back and invalidate the layout again
+    FHostSlots: string;          // "controlName=itemNumber" list from the read file: restores order at the first layout and then is cleared
+    FInOverflowUpdate: Boolean;   // Guards against UpdateOverflow reentry   // While True, Set methods are applying formatting: suppresses child
+// events firing again (reentry guard)
 
     FOnColorChange: TFontColorEvent;
     FOnFeatureToggle: TFontFeatureEvent;
@@ -627,24 +643,24 @@ type
     procedure UnhookIdle;
     function  GetOrientation: TToolBarOrientation;
     procedure SetAutoOverflow(AValue: Boolean);
-    /// <summary>넘치는 아이템을 접고 ⋯ 드롭다운을 채운다(배치 직전에 호출).</summary>
+    /// <summary>Folds overflowing items and fills the ⋯ dropdown (called right before layout).</summary>
     procedure UpdateOverflow(AD2D: TD2DCanvas);
-    /// <summary>모든 접힘을 풀고 ⋯ 드롭다운을 감춘다.</summary>
+    /// <summary>Unfolds everything and hides the ⋯ dropdown.</summary>
     procedure ClearOverflow;
-    /// <summary>접힌 아이템 하나를 ⋯ 메뉴 항목으로 옮겨 담는다.</summary>
+    /// <summary>Moves one folded item into a ⋯ menu item.</summary>
     procedure AddOverflowEntry(AItem: TToolItem);
-    /// <summary>메뉴에 보일 이름 — 캡션이 없으면 힌트의 첫 줄을 쓴다.</summary>
+    /// <summary>Name to show in the menu: if there is no caption, the first line of the hint.</summary>
     function  OverflowLabel(AItem: TToolItem): string;
     function  GetToolItem(AIndex: Integer): TToolItem;
     function  GetToolItems: TToolItems;
-    /// <summary>TopLine·BottomLine 을 BorderEdges 집합에 반영한다(선을 긋는 곳은 한 군데).</summary>
+    /// <summary>Reflects TopLine and BottomLine into the BorderEdges set (lines are drawn in one place).</summary>
     procedure ApplyEdgeLines;
     procedure SetBottomLine(AValue: Boolean);
     procedure SetIconSize(AValue: Integer);
     procedure SetItemPadding(AValue: Integer);
     procedure SetTopLine(AValue: Boolean);
     procedure SetIndent(AValue: Integer);
-    /// <summary>DFM 스트리밍용 Items 세터. Assign으로 컬렉션을 복사합니다.</summary>
+    /// <summary>Items setter for DFM streaming. Copies the collection with Assign.</summary>
     procedure SetItems(const AValue: TToolItems);
     procedure SetOrientation(AValue: TToolBarOrientation);
     procedure CMHintShow(var AMsg: TCMHintShow); message CM_HINTSHOW;
@@ -655,15 +671,16 @@ type
     procedure DoFeatureToggle(AFeature: TFontFeature; AOn: Boolean);
     procedure DoFontNameChange(const AName: string);
     procedure DoFontSizeChange(ASize: Double);
-    /// <summary>FControl 이 지정 클래스인 첫 호스트 아이템을 반환합니다(없으면 nil).</summary>
+    /// <summary>Returns the first host item whose FControl is the given class (nil if none).</summary>
     function  FindHostItem(AControlClass: TClass): TToolItem;
-    /// <summary>자식 색버튼의 색 변경을 종류(전경/배경)와 함께 OnColorChange 로 전달합니다.</summary>
+    /// <summary>Passes a child color button's color change to OnColorChange with the kind
+///   (foreground/background).</summary>
     procedure HandleChildColor(Sender: TObject);
-    /// <summary>자식 스타일 그룹의 속성 토글을 OnFeatureToggle 로 전달합니다.</summary>
+    /// <summary>Passes the property toggle of the child style group to OnFeatureToggle.</summary>
     procedure HandleChildFeature(Sender: TObject; AFeature: TFontFeature; AOn: Boolean);
-    /// <summary>자식 폰트명 콤보의 확정 변경을 OnFontNameChange 로 전달합니다.</summary>
+    /// <summary>Passes a committed change of the child font name combo to OnFontNameChange.</summary>
     procedure HandleChildFontName(Sender: TObject; const AName: string);
-    /// <summary>자식 크기 콤보의 확정 변경을 OnFontSizeChange 로 전달합니다.</summary>
+    /// <summary>Passes a committed change of the child size combo to OnFontSizeChange.</summary>
     procedure HandleChildFontSize(Sender: TObject; ASize: Double);
     function  IsItemsStored: Boolean;
     function  GetArrangeChildren: Boolean;
@@ -671,7 +688,8 @@ type
     function  IsHostSlotsStored: Boolean;
     procedure SetHostSlots(const AValue: string);
     procedure SetArrangeChildren(AValue: Boolean);
-    { 자식 컨트롤을 호스트 항목으로 맡고(없어진 자식의 항목은 거두고), 끌어 옮긴 자식은 항목 순서에 반영한다 }
+    { Takes child controls as host items (dropping items of children that are gone), and reflects a dragged child into the
+  item order }
     procedure AdoptChildren;
     function  HostSlotOf(const AName: string): Integer;
   protected
@@ -682,16 +700,16 @@ type
     procedure Loaded; override;
     procedure DispatchClick(const AItem: TBarItem); override;
     /// <summary>
-    ///   키보드로 항목 사이를 옮기고 실행합니다.
+    ///   Moves between items and runs them by keyboard.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>TabStop</c> 과 <c>KeyDown</c> 이 없으면 접근성 트리(UIA)에 항목이 나와도
-    ///   <b>조작할 방법이 없다</b> — 스크린 리더 사용자에게는 읽히기만 하고 눌리지 않는
-    ///   버튼 줄이 된다. 메뉴바와 같은 방식으로 둘 다 갖춘다.
-    ///   <para>규칙은 윈도우 툴바·WAI-ARIA 와 같다 — 툴바 전체가 <b>탭 스톱 하나</b>이고,
-    ///   그 안에서는 화살표로 옮긴다(Tab 은 툴바를 <b>빠져나간다</b>).</para>
-    ///   <para>실행은 <see cref="UIAElementInvoke"/> 를 그대로 쓴다 — 드롭다운·split 을
-    ///   커서 위치에 기대지 않고 <b>결정적으로</b> 처리하는 경로가 이미 거기 있다.</para>
+    ///   Warning: without <c>TabStop</c> and <c>KeyDown</c>, items show in the accessibility tree (UIA) but there
+    ///   is no way to operate them: for screen reader users it is a row of buttons that are only read and cannot
+    ///   be pressed. Both are provided, the same way as the menu bar.
+    ///   <para>The rules are the same as Windows toolbars and WAI-ARIA: the whole toolbar is one tab stop, and
+    ///   inside it arrows move (Tab leaves the toolbar).</para>
+    ///   <para>Execution uses <see cref="UIAElementInvoke"/> as is: a path that handles dropdown and split
+    ///   deterministically, without relying on the cursor position, is already there.</para>
     /// </remarks>
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
   public
@@ -699,60 +717,60 @@ type
     function FocusOnClick: Boolean; override;
     function GivesCommands: Boolean; override;
     /// <summary>
-    ///   자식 컨트롤(<c>TToolButton</c>·입력 칸·콤보 …)을 호스트 항목으로 맡아 한 줄로 늘어놓고 넘치면 접는가
-    ///   (Delphi 의 <c>TToolBar</c>). 디자인 중과 폼 파일에서 자식이 읽힌 툴바는 자동으로 켜진다.
+    ///   Whether child controls (<c>TToolButton</c>, input fields, combos …) are taken as host items, laid out in one
+    ///   row and folded when overflowing (Delphi's <c>TToolBar</c>). Automatically on for toolbars whose children were
+    ///   read at design time or from a form file.
     /// </summary>
     property ArrangeChildren: Boolean read GetArrangeChildren write SetArrangeChildren;
   published
     /// <summary>
-    ///   자식 컨트롤이 항목 줄에서 앉는 자리(<c>이름=번호,…</c>) — 폼 파일에 순서를 남긴다. 컨트롤의 <c>Left</c> 만으로는
-    ///   파일에 있는 일반 항목(<c>Items</c>)과의 앞뒤를 정할 수 없다(항목 폭은 디자인과 실행이 다르다).
-    ///   직접 고치지 않는다.
+    ///   Where child controls sit in the item row (<c>name=number,…</c>): keeps the order in the form file. The
+    ///   control's <c>Left</c> alone cannot decide the order relative to the ordinary items (<c>Items</c>) in the file
+    ///   (item widths differ between design and run time). Do not edit directly.
     /// </summary>
     property HostSlots: string read GetHostSlots write SetHostSlots stored IsHostSlotsStored;
   public
   protected
-    /// <summary>포커스를 받으면 첫 항목에 키보드 포커스를 놓습니다.</summary>
+    /// <summary>Receiving focus puts keyboard focus on the first item.</summary>
     procedure DoEnter; override;
-    /// <summary>포커스를 잃으면 키보드 포커스 표시를 지웁니다.</summary>
+    /// <summary>Losing focus removes the keyboard focus mark.</summary>
     procedure DoExit; override;
-    /// <summary>화살표 키를 받으려면 대화상자 키 처리에서 가져와야 합니다.</summary>
+    /// <summary>To receive arrow keys they must be taken from dialog key handling.</summary>
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
     /// <summary>
-    ///   키보드 포커스를 <c>ADelta</c> 방향으로 옮깁니다. 구분선·스페이서·감춘 항목·
-    ///   접힌 항목은 건너뜁니다.
+    ///   Moves keyboard focus in the <c>ADelta</c> direction. Skips separators, spacers, hidden and folded items.
     /// </summary>
-    /// <param name="ADelta">+1 이면 다음, -1 이면 이전. 0 이면 현재 자리를 다시 잡습니다.</param>
+    /// <param name="ADelta">+1 next, -1 previous. 0 takes the current place again.</param>
     procedure MoveKeyFocus(ADelta: Integer);
     /// <summary>
-    ///   키보드로 고를 수 있는 항목인지. <see cref="UIAElements"/> 와 <b>같은 판정</b>이다.
+    ///   Whether the item can be chosen by keyboard. The same test as <see cref="UIAElements"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: 접근성 트리에 있는데 키보드로 못 가거나 그 반대이면, 두 경로가 서로 다른
-    ///   툴바를 말하게 된다.
+    ///   Warning: if something is in the accessibility tree but cannot be reached by keyboard, or the reverse, the two
+    ///   paths describe different toolbars.
     /// </remarks>
-    /// <param name="AIndex">항목 인덱스.</param>
-    /// <returns>고를 수 있으면 True.</returns>
+    /// <param name="AIndex">Item index.</param>
+    /// <returns>True if it can be chosen.</returns>
     function  KeyFocusable(AIndex: Integer): Boolean;
     /// <summary>
-    ///   얹어 둔 컨트롤이 먼저 해제되면 그 자리의 참조를 끊습니다.
+    ///   If a placed control is freed first, cuts the reference at that place.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="AddControlHost"/> 로 얹은 컨트롤의 <b>수명은 호출측</b>에 있어
-    ///   툴바보다 먼저 죽을 수 있습니다. 끊어 두지 않으면 다음 배치·그리기가
-    ///   해제된 객체를 만져 <c>EInvalidPointer</c> 가 납니다(프로브가 실제로 잡았다).
+    ///   Warning: the lifetime of a control placed with <see cref="AddControlHost"/> is the caller's, so it can
+    ///   die before the toolbar. Unless cut, the next layout or draw touches a freed object and raises
+    ///   <c>EInvalidPointer</c> (a probe actually caught it).
     /// </remarks>
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
-    /// <summary>레이아웃 계산 후 호스팅 자식 컨트롤을 각 아이템 사각형에 배치합니다.</summary>
+    /// <summary>After layout computation, places hosted child controls in each item's rectangle.</summary>
     procedure DoItemLayout(AD2D: TD2DCanvas); override;
-    /// <summary>첫 아이템 앞 여백(Indent, 96DPI 논리 px)을 leading 여백으로 반환합니다.</summary>
+    /// <summary>Returns the margin before the first item (Indent, 96 DPI logical px) as the leading margin.</summary>
     function  GetContentIndent: Integer; override;
-    /// <summary>아이템이 제거되면 호스팅 자식 컨트롤도 함께 해제해 수명을 동기화합니다.</summary>
+    /// <summary>When an item is removed, frees the hosted child control too, keeping lifetimes in sync.</summary>
     procedure ItemRemoved(AItem: TBarItem); override;
-    /// <summary>Width=0 스페이서를 스프링(잔여 공간 흡수)으로 판정합니다.</summary>
+    /// <summary>Judges a Width=0 spacer as a spring (absorbs remaining space).</summary>
     function  ItemAutoWidth(const AItem: TBarItem): Boolean; override;
 
-    // IAccessibleControl — UIA(툴바: urToolBar + 툴 항목 urButton Invoke) 노출.
+    // IAccessibleControl: exposes to UIA (toolbar: urToolBar + tool items urButton Invoke).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -775,21 +793,21 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
   public
-    /// <summary>액션이 걸린 항목의 상태를 갱신합니다(유휴 시점에 자동 호출됩니다).</summary>
+    /// <summary>Updates the state of items with actions (called automatically at idle time).</summary>
     /// <remarks>
-    ///   주의: VCL 은 이 항목들을 갱신해 주지 않는다 — 컨트롤이 아니라 컬렉션 항목이라
-    ///   <c>TCustomWinForm.UpdateActions</c> 가 닿지 않는다. 그래서 툴바가 직접 돈다.
+    ///   Warning: VCL does not update these items: they are collection items, not controls, so
+    ///   <c>TCustomWinForm.UpdateActions</c> does not reach them. So the toolbar runs itself.
     /// </remarks>
     procedure UpdateActions;
 
     /// <summary>
-    ///   <c>Name</c> 으로 툴바 아이템을 찾습니다(<c>Items.FindItem</c> 과 같습니다).
+    ///   Finds a toolbar item by <c>Name</c> (same as <c>Items.FindItem</c>).
     /// </summary>
-    /// <param name="AName">찾을 아이템의 <c>Name</c> 값. 대소문자를 가리지 않습니다.</param>
-    /// <returns>일치하는 아이템. 없으면 <c>nil</c>.</returns>
+    /// <param name="AName"><c>Name</c> value of the item to find. Case insensitive.</param>
+    /// <returns>Matching item. <c>nil</c> if none.</returns>
     /// <remarks>
-    ///   주의: 툴바 아이템은 컴포넌트가 아니라 컬렉션 항목이라 폼의 필드로 잡히지 않습니다 —
-    ///   VCL <c>TToolButton</c> 을 쓰던 코드를 옮길 때 이것으로 한 번 묶어 두십시오.
+    ///   Warning: toolbar items are collection items, not components, so they are not caught as form fields: when
+    ///   moving code that used VCL <c>TToolButton</c>, bind them once with this.
     /// </remarks>
     function  FindByName(const AName: string): TToolItem;
 
@@ -797,220 +815,221 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   아이콘 + 핸들러 버튼을 추가합니다.
+    ///   Adds an icon + handler button.
     /// </summary>
     function AddButton(const AIconName: string; AOnExecute: TProc): TToolItem; overload;
     /// <summary>
-    ///   Command 연동 SVG 아이콘 버튼을 추가합니다. Enabled 상태가 자동 반영됩니다.
+    ///   Adds a Command-linked SVG icon button. The Enabled state is reflected automatically.
     /// </summary>
     function AddButton(ACommand: TCommand): TToolItem; overload;
     /// <summary>
-    ///   <b>명령 이름만</b>으로 단추를 추가합니다. 캡션·아이콘·활성·표시·클릭이 모두
-    ///   그 명령을 따라옵니다.
+    ///   Adds a button by command name only. Caption, icon, enabled, visible and click all follow that command.
     /// </summary>
-    /// <param name="ACommandName">등록된 명령 이름. 해석은 폼 스코프 우선 → 전역 폴백.</param>
-    /// <returns>추가된 아이템.</returns>
+    /// <param name="ACommandName">Registered command name. Resolution: form scope first, then global
+    ///   fallback.</param>
+    /// <returns>Added item.</returns>
     /// <remarks>
-    ///   주의: 기존 <c>AddButton(ACommand)</c> 는 <b>명령 객체</b>를 요구해 호출부가 매니저를
-    ///   먼저 뒤져야 했다. 이름만 아는 쪽(디자이너·설정 파일·스크립트)이 훨씬 흔하다.
+    ///   Warning: the existing <c>AddButton(ACommand)</c> required a command object, so the call site had to
+    ///   search the manager first. Those that only know a name (designer, settings file, script) are far more common.
     /// </remarks>
     function AddCommandItem(const ACommandName: string): TToolItem;
-    /// <summary>드롭다운 목록을 가진 항목을 툴바에 추가합니다.</summary>
-    /// <param name="ACaption">항목에 표시할 텍스트.</param>
-    /// <returns>추가된 항목. 반환값의 <c>SubItems</c> 에 하위 항목을 채우십시오.</returns>
+    /// <summary>Adds an item with a dropdown list to the toolbar.</summary>
+    /// <param name="ACaption">Text shown on the item.</param>
+    /// <returns>Added item. Fill sub-items into its <c>SubItems</c>.</returns>
     function AddDropdown(const ACaption: string): TBarDropdownItem;
     /// <summary>
-    ///   Split 버튼 헬퍼 — 아이콘 + 메인 액션 + 드롭다운 메뉴.
-    ///   메인 영역 클릭 → AOnExecute, 화살표 클릭 → 드롭다운 메뉴.
-    ///   AOnExecute 가 nil 이면 전체가 드롭다운.
+    ///   Split button helper: icon + main action + dropdown menu. Clicking the main area → AOnExecute, clicking the
+    ///   arrow → dropdown menu. If AOnExecute is nil, the whole is a dropdown.
     /// </summary>
     function AddSplitButton(const AIconName: string; AOnExecute: TProc): TBarDropdownItem;
     /// <summary>
-    ///   구분선을 추가합니다.
+    ///   Adds a separator.
     /// </summary>
     function AddSeparator: TToolSeparator;
     /// <summary>
-    ///   스페이서(빈 간격)를 추가합니다. AWidth &gt; 0 이면 고정 간격(96DPI 논리 px),
-    ///   AWidth = 0(기본)이면 스프링 — 잔여 공간을 흡수해 이후 아이템을 반대쪽으로 밀어냅니다.
-    ///   Align 을 taRightJustify 로 두면 우측/하단 그룹으로 배치됩니다.
+    ///   Adds a spacer (empty gap). AWidth &gt; 0 is a fixed gap (96 DPI logical px), AWidth = 0 (default) a spring:
+    ///   it absorbs remaining space and pushes later items to the other side. With Align set to taRightJustify they
+    ///   are placed as a right/bottom group.
     /// </summary>
     function AddSpacer(AWidth: Integer = 0): TToolItem;
     /// <summary>
-    ///   텍스트를 추가합니다.
+    ///   Adds text.
     /// </summary>
     function AddText(const ACaption: string): TToolText;
     /// <summary>
-    ///   토글 버튼을 추가합니다.
+    ///   Adds a toggle button.
     /// </summary>
     /// <param name="ACaption">
-    ///   버튼 캡션
+    ///   Button caption
     /// </param>
     /// <param name="AOnChanged">
-    ///   토글 상태 변경 콜백
+    ///   Toggle state change callback
     /// </param>
     function AddToggle(const ACaption: string; AOnChanged: TProc<Boolean> = nil): TToolToggleButton;
 
     /// <summary>
-    ///   <b>임의의 컨트롤</b>을 툴바 한 자리에 얹습니다(줌 콤보·페이지 번호 입력처럼
-    ///   기성 항목으로 표현되지 않는 것). 컨트롤은 스스로 그리고, 툴바는 자리만 잡아 줍니다.
+    ///   Places an arbitrary control in one toolbar slot (things not expressible by ready-made items, such as a
+    ///   zoom combo or page number input). The control draws itself and the toolbar only holds the slot.
     /// </summary>
-    /// <param name="AControl">얹을 컨트롤. 이 툴바가 <c>Parent</c> 가 됩니다.</param>
+    /// <param name="AControl">Control to place. This toolbar becomes its <c>Parent</c>.</param>
     /// <param name="AWidth">
-    ///   자리 폭(96DPI 기준 논리값). <c>0</c>(기본)이면 컨트롤의 현재 <c>Width</c> 를 그대로 씁니다.
+    ///   Slot width (logical value at 96 DPI). <c>0</c> (default) uses the control's current <c>Width</c>.
     /// </param>
-    /// <returns>만들어진 호스트 아이템.</returns>
+    /// <returns>The host item made.</returns>
     /// <remarks>
-    ///   <para>주의: <c>Parent</c> 를 여기서 <b>가장 먼저</b> 설정합니다 — 호출측이 미리
-    ///   <c>SetFocus</c>·<c>Handle</c> 을 건드렸다면 "Control has no parent window" 가 납니다.
-    ///   컨트롤을 만든 직후 바로 넘기십시오.</para>
-    ///   <para>주의: 수명은 <c>Owner</c> 가 쥡니다 — 이 메서드는 <c>Parent</c> 만 바꿉니다.
-    ///   아이템을 지워도 컨트롤은 사라지지 않으므로 호출측이 해제하십시오.</para>
-    ///   <para>주의: 글꼴 콤보·색 버튼처럼 <b>정해진 것</b>은 전용 진입점
-    ///   (<see cref="AddFontNameCombo"/> 등)을 쓰십시오 — 툴바가 값 변경까지 엮어 줍니다.
-    ///   이것은 그런 배선 없이 자리만 내어 줍니다.</para>
+    ///   <para>Warning: <c>Parent</c> is set here first of all: if the caller already touched <c>SetFocus</c>
+    ///   or <c>Handle</c>, "Control has no parent window" is raised. Pass the control right after making it.</para>
+    ///   <para>Warning: the lifetime is held by <c>Owner</c>: this method changes only <c>Parent</c>. Removing the
+    ///   item does not remove the control, so the caller frees it.</para>
+    ///   <para>Warning: for set things such as font combos and color buttons, use the dedicated entry points
+    ///   (<see cref="AddFontNameCombo"/> and so on): the toolbar wires value changes too. This only gives a slot
+    ///   without such wiring.</para>
     /// </remarks>
     function AddControlHost(AControl: TControl; AWidth: Integer = 0): TToolItem;
 
     /// <summary>
-    ///   글꼴 이름 콤보를 추가합니다. 설치된 글꼴 목록(Screen.Fonts)으로 채워집니다.
+    ///   Adds a font name combo. Filled with the installed font list (Screen.Fonts).
     /// </summary>
     function AddFontNameCombo: TToolItem;
     /// <summary>
-    ///   글꼴 크기 콤보를 추가합니다.
+    ///   Adds a font size combo.
     /// </summary>
     function AddFontSizeCombo: TToolItem;
     /// <summary>
-    ///   색상 선택기(전경/배경)를 추가합니다.
+    ///   Adds a color picker (foreground/background).
     /// </summary>
-    /// <param name="AKind">전경색(ckForeground) 또는 배경색(ckBackground)</param>
+    /// <param name="AKind">Foreground (ckForeground) or background (ckBackground)</param>
     function AddColorPicker(AKind: TColorKind): TToolItem;
     /// <summary>
-    ///   폰트 스타일 기능(굵게/기울임/밑줄 등) 토글 버튼들을 일괄 추가합니다.
+    ///   Adds all font style feature (bold/italic/underline and so on) toggle buttons at once.
     /// </summary>
-    /// <param name="AFeatures">추가할 기능 집합</param>
+    /// <param name="AFeatures">Set of features to add</param>
     procedure AddFontFeatures(AFeatures: TFontFeatures);
     /// <summary>
-    ///   모든 아이템을 제거합니다.
+    ///   Removes all items.
     /// </summary>
     procedure Clear;
     /// <summary>
-    ///   레이아웃을 즉시 계산합니다. Bounds 값을 읽기 전에 호출하세요.
+    ///   Computes the layout at once. Call before reading Bounds values.
     /// </summary>
     procedure UpdateLayout;
     /// <summary>
-    ///   가시 아이템 전체를 한 줄에 담는 데 필요한 폭(현재 DPI 로 스케일된 디바이스 px)을 반환합니다.
-    ///   각 아이템의 선호 폭(콤보/색픽커 등 호스팅 자식 컨트롤 폭 포함)과 아이템 간 간격(ItemSpacing),
-    ///   좌우 패딩(PaddingLeft/PaddingRight) + 첫 아이템 앞 Indent 를 합산하며, 폭이 0인 스프링
-    ///   스페이서는 잔여 공간 흡수용이라 선호 폭 0 으로 제외합니다.
-    ///   레이아웃 배치를 수행하지 않고 측정만 하므로(BeginDraw 불필요) 부작용이 없습니다.
-    ///   멀티밴드 컨테이너(TBarContainer)가 각 밴드(툴바)의 선호 폭으로 행 배치·랩 경계를 계산할 때 사용합니다.
+    ///   Returns the width (device px scaled to the current DPI) needed to hold all visible items in one row. Sums
+    ///   each item's preferred width (including hosted child control widths such as combos and color pickers), the gap
+    ///   between items (ItemSpacing), the left and right padding (PaddingLeft/PaddingRight) and the Indent before the
+    ///   first item; a 0-width spring spacer is for absorbing remaining space and counts as preferred width 0.
+    ///   It only measures without performing layout (no BeginDraw needed), so it has no side effects.
+    ///   Used when a multi-band container (TBarContainer) computes row placement and wrap boundaries from each band's
+    ///   (toolbar's) preferred width.
     /// </summary>
-    /// <returns>가시 아이템을 한 줄에 담는 데 필요한 폭(디바이스 px). 가시 아이템이 없으면 패딩만 반환합니다.</returns>
+    /// <returns>Width (device px) needed to hold visible items in one row. Returns only the padding if there are no
+    ///   visible items.</returns>
     function ContentWidth: Integer;
 
     /// <summary>
-    ///   지정한 부분(part)·상태로 해석된 스타일을 반환합니다. <c>TBarItem</c>(TCollectionItem —
-    ///   컨트롤이 아니라 protected <c>ResolvedPartStyle</c> 을 직접 부를 수 없다)이 자신을
-    ///   그리는 아이템 렌더러(<c>BarSegmentColors</c> 등)의 결과를 캐스케이드로 덮어쓸 수 있게
-    ///   여는 공개 창구입니다.
+    ///   Returns the style resolved for the given part and state. A public window so that <c>TBarItem</c>
+    ///   (a TCollectionItem, not a control, so it cannot call the protected <c>ResolvedPartStyle</c> directly) can
+    ///   overwrite by cascade the result of the item renderer that draws it (<c>BarSegmentColors</c> and so on).
     /// </summary>
-    /// <param name="APart">부분 이름(예: 'item'·'separator'). CSS `::part` 표기의 part 이름.</param>
-    /// <param name="AState">조회할 상태(Normal/Hover/Pressed/Checked/Disabled).</param>
-    /// <returns>캐스케이드 병합된 스타일. 매칭 규칙이 없으면 미설정 센티넬로 채워집니다.</returns>
+    /// <param name="APart">Part name (e.g. 'item', 'separator'). The part name in CSS `::part` notation.</param>
+    /// <param name="AState">State to query (Normal/Hover/Pressed/Checked/Disabled).</param>
+    /// <returns>Cascade-merged style. Filled with unset sentinels if no rule matches.</returns>
     function PartStyle(const APart: string; AState: TControlStyleState): TResolvedStyle;
 
     /// <summary>
-    ///   지정한 종류(전경/배경)의 색상 선택기 버튼 색상을 설정합니다.
-    ///   소비자(에디터)가 커서 위치 서식을 툴바 UI에 반영할 때 사용하며, 이벤트를 발생시키지 않습니다.
+    ///   Sets the color of the color picker button of the given kind (foreground/background). Used by the consumer
+    ///   (editor) to reflect the formatting at the cursor position into the toolbar UI; raises no event.
     /// </summary>
-    /// <param name="AKind">전경색(ckForeground) 또는 배경색(ckBackground)</param>
-    /// <param name="AColor">설정할 색상</param>
+    /// <param name="AKind">Foreground (ckForeground) or background (ckBackground)</param>
+    /// <param name="AColor">Color to set</param>
     procedure SetColor(AKind: TColorKind; AColor: TColor);
     /// <summary>
-    ///   AddFontFeatures로 생성된 폰트 스타일 그룹의 켜짐 상태를 AFeatures 기준으로 일괄 설정합니다.
-    ///   이벤트를 발생시키지 않습니다.
+    ///   Sets the on state of the font style groups made by AddFontFeatures all at once based on AFeatures. Raises no
+    ///   event.
     /// </summary>
-    /// <param name="AFeatures">켜짐 상태로 표시할 폰트 기능 집합</param>
+    /// <param name="AFeatures">Set of font features to show as on</param>
     procedure SetFeatures(AFeatures: TFontFeatures);
     /// <summary>
-    ///   글꼴 이름 콤보의 선택 글꼴을 설정합니다. 이벤트를 발생시키지 않습니다.
+    ///   Sets the selected font of the font name combo. Raises no event.
     /// </summary>
-    /// <param name="AName">설정할 글꼴 이름</param>
+    /// <param name="AName">Font name to set</param>
     procedure SetFontName(const AName: string);
     /// <summary>
-    ///   글꼴 크기 콤보의 선택 크기를 설정합니다. 이벤트를 발생시키지 않습니다.
+    ///   Sets the selected size of the font size combo. Raises no event.
     /// </summary>
-    /// <param name="ASize">설정할 글꼴 크기</param>
+    /// <param name="ASize">Font size to set</param>
     procedure SetFontSize(ASize: Double);
 
     /// <summary>
-    ///   인덱스로 툴바 아이템에 접근합니다.
+    ///   Accesses a toolbar item by index.
     /// </summary>
     property ToolItems[AIndex: Integer]: TToolItem read GetToolItem;
 
 
     /// <summary>
-    ///   자리가 모자라면 넘치는 아이템을 접어 <b>오른쪽 끝 ⋯ 단추</b>에 모읍니다. 기본 True.
+    ///   If there is not enough room, folds overflowing items and gathers them in a ⋯ button at the right end.
+    ///   Default True.
     /// </summary>
     /// <remarks>
-    ///   <para>일반적인 툴바의 동작이다. 끄면 넘치는 아이템이 <b>그대로 잘려</b> 그려진다.
-    ///   창을 넓히면 접혔던 아이템이 다시 제자리로 돌아온다.</para>
+    ///   <para>The behavior of an ordinary toolbar. When off, overflowing items are drawn cut off as they are.
+    ///   Widening the window returns folded items to their places.</para>
     ///
-    ///   <para>주의: 접기는 <c>Visible</c> 이 아니라 <c>TBarItem.Overflowed</c> 로 표시한다 —
-    ///   Visible 을 건드리면 사용자가 감춰 둔 아이템까지 되살아난다.</para>
+    ///   <para>Warning: folding is marked with <c>TBarItem.Overflowed</c>, not <c>Visible</c>: touching Visible would
+    ///   revive even items the user hid.</para>
     ///
-    ///   <para>구분자만 남는 자리는 만들지 않는다 — 접힌 구간의 맨 앞·뒤 구분자는 메뉴에
-    ///   넣지 않는다.</para>
+    ///   <para>No place with only separators remaining is made: separators at the very front and end of the folded
+    ///   section are not put into the menu.</para>
     /// </remarks>
   published
-    { 주의: 아래 여섯은 <b>보이는 모양</b>을 정한다 — 디자이너에서 잡고 .dfm 에 실을 수
-      있어야 한다. VCL 툴바의 Indent·BorderWidth 를 옮겨 오는 자리이기도 하다. }
+    { Warning: the six below decide the visible look: they must be settable in the designer and storable in .dfm.
+      It is also where a VCL toolbar's Indent and BorderWidth are carried over. }
     /// <summary>
-    ///   폭이 모자라 다 못 그리는 항목을 <b>오버플로 단추(»)</b> 아래로 모을지 여부(기본 True).
+    ///   Whether to gather items that cannot all be drawn for lack of width under an overflow button (»)
+    ///   (default True).
     /// </summary>
     /// <remarks>
-    ///   끄면 넘치는 항목이 <b>그냥 잘려</b> 보이지 않게 됩니다 — 창을 좁히면 손이 닿지 않는
-    ///   기능이 생기므로, 항목 수가 고정이고 폭이 늘 충분한 자리에서만 끄십시오.
+    ///   When off, overflowing items are simply cut off and invisible: narrowing the window makes functions out
+    ///   of reach, so turn it off only where the item count is fixed and the width is always enough.
     /// </remarks>
     property AutoOverflow: Boolean read FAutoOverflow write SetAutoOverflow default True;
 
-    { 주의: 조상(TCustomBar)이 만든 것을 디자이너에 내놓기만 한다 — 뜻과 기본값(False)은
-      거기 주석에 있다. 인자 없는 재선언은 <b>상속받은</b> 프로퍼티에만 되는데,
-      이것이 정확히 그 경우다. }
+    { Warning: it only exposes in the designer what the ancestor (TCustomBar) made: the meaning and default (False) are in
+      the comment there. A redeclaration without arguments works only on inherited properties, which is exactly
+      this case. }
     property ShowFocusRect;
-    /// <summary>아래쪽 끝에 가로 구분선 하나(기본 꺼짐).</summary>
+    /// <summary>One horizontal separator line at the bottom edge (default off).</summary>
     /// <remarks>
-    ///   색·굵기는 <see cref="TBorderedControl.Border"/> 를 따르고, 색이 <c>clNone</c>
-    ///   (기본)이면 테마의 <c>border</c> 토큰이다.
-    ///   값은 <see cref="TBorderedControl.BorderEdges"/> 의 <c>beBottom</c> 으로 흘려보낸다.
-    ///   주의: 그래서 <c>BorderEdges</c> 를 <b>직접</b> 만지면 이 값과 어긋날 수 있다 — 둘 중
-    ///   하나만 쓴다.
+    ///   Color and width follow <see cref="TBorderedControl.Border"/>, and if the color is <c>clNone</c> (default) it
+    ///   is the theme's <c>border</c> token.
+    ///   The value is passed to <c>beBottom</c> of <see cref="TBorderedControl.BorderEdges"/>.
+    ///   Warning: so touching <c>BorderEdges</c> directly can get out of sync with this value: use only one of
+    ///   the two.
     /// </remarks>
     property BottomLine: Boolean read FBottomLine write SetBottomLine default False;
     /// <summary>
-    ///   아이콘 크기 (16 또는 24). 툴바 높이/너비가 자동 조정됩니다.
+    ///   Icon size (16 or 24). The toolbar height/width is adjusted automatically.
     /// </summary>
     property IconSize: Integer read FIconSize write SetIconSize default 16;
     /// <summary>
-    ///   첫 아이템 앞에 띄울 leading 여백(96DPI 논리 px, DPI 스케일됨). 기본 0.
-    ///   PaddingLeft 와 별개로 툴바 시작 지점을 안쪽으로 밀어낸다.
+    ///   Leading margin before the first item (96 DPI logical px, DPI scaled). Default 0. Separately from PaddingLeft
+    ///   it pushes the toolbar start inward.
     /// </summary>
     property Indent: Integer read FIndent write SetIndent default 0;
     /// <summary>
-    ///   아이템 수평 패딩 (기본 8). 줄이면 버튼 폭이 좁아집니다.
+    ///   Horizontal item padding (default 8). Reducing it narrows buttons.
     /// </summary>
     property ItemPadding: Integer read FItemPadding write SetItemPadding default CBarItemPaddingH;
     /// <summary>
-    ///   툴바 방향 (기본 가로). 베이스 TBarOrientation으로 매핑됩니다.
+    ///   Toolbar orientation (default horizontal). Maps to the base TBarOrientation.
     /// </summary>
     property Orientation: TToolBarOrientation read GetOrientation write SetOrientation default tboHorizontal;
     /// <summary>
-    ///   항목 아이콘을 줄 이미지 리스트. 항목의 <c>ImageIndex</c> 로 찾고, 없거나 -1 이면 <c>IconName</c>(SVG)으로 물러난다.
-    ///   자기 <c>Images</c> 가 없는 <c>TToolButton</c> 도 이 목록에서 그린다.
+    ///   Image list to give item icons. Found by the item's <c>ImageIndex</c>; if missing or -1, falls back to
+    ///   <c>IconName</c> (SVG). A <c>TToolButton</c> without its own <c>Images</c> is also drawn from this list.
     /// </summary>
     property Images;
-    /// <summary>위쪽 끝에 가로 구분선 하나(기본 꺼짐).</summary>
-    /// <remarks><see cref="BottomLine"/> 과 같은 규칙이다 — 그쪽 설명 참고.</remarks>
+    /// <summary>One horizontal separator line at the top edge (default off).</summary>
+    /// <remarks>Same rules as <see cref="BottomLine"/>: see its description.</remarks>
     property TopLine: Boolean read FTopLine write SetTopLine default False;
 
     property Align;
@@ -1020,32 +1039,32 @@ type
     property Visible;
     property Color;
     /// <summary>
-    ///   툴바 아이템 컬렉션. 디자인타임 DFM 스트리밍·컬렉션 에디터를 지원합니다.
-    ///   베이스의 TBarItems를 TToolItems로 노출하여 Items[I]가 TToolItem을 반환합니다.
+    ///   Toolbar item collection. Supports design-time DFM streaming and the collection editor. Exposes the base
+    ///   TBarItems as TToolItems so Items[I] returns TToolItem.
     /// </summary>
     property Items: TToolItems read GetToolItems write SetItems stored IsItemsStored;
-    // 베이스 TCustomBar 의 여백·간격 프로퍼티를 디자인타임에 노출.
+    // Exposes the padding and spacing properties of the base TCustomBar at design time.
     property ItemSpacing;
     property Padding;
 
-    /// <summary>색상 선택기 버튼에서 색을 선택했을 때 발생</summary>
+    /// <summary>Raised when a color is chosen from the color picker button</summary>
     property OnColorChange: TFontColorEvent read FOnColorChange write FOnColorChange;
-    /// <summary>폰트 속성 토글(AddFontFeatures) 클릭 시 발생</summary>
+    /// <summary>Raised when a font property toggle (AddFontFeatures) is clicked</summary>
     property OnFeatureToggle: TFontFeatureEvent read FOnFeatureToggle write FOnFeatureToggle;
-    /// <summary>글꼴 이름 콤보 값이 확정(편집 또는 드롭다운 선택)되었을 때 발생</summary>
+    /// <summary>Raised when the font name combo value is committed (edit or dropdown selection)</summary>
     property OnFontNameChange: TFontNameEvent read FOnFontNameChange write FOnFontNameChange;
-    /// <summary>글꼴 크기 콤보 값이 확정되었을 때 발생</summary>
+    /// <summary>Raised when the font size combo value is committed</summary>
     property OnFontSizeChange: TFontSizeEvent read FOnFontSizeChange write FOnFontSizeChange;
-    { 주의: 가리키는 버튼의 <c>Hint</c> 를 상태 표시줄에 한 줄로 내라고 있는 것(베이스에서 옴).
-      아이콘만 있는 버튼은 이것이 <b>유일한 설명</b>이므로 Hint 를 반드시 채운다. }
+    { Warning: there to show the <c>Hint</c> of the pointed button as one line in the status bar (from the base). For
+      icon-only buttons this is the only explanation, so be sure to fill Hint. }
     property OnLongHint;
 
-    { 주의: <b>툴바 위 우클릭을 셸이 받을 수 있게 공개한다</b>. 「어느 툴바를
-      보일지」를 툴바 자리에서 바로 고르는 것이 관례다(Office · Visual Studio · 탐색기) —
-      그것 없이는 <b>보기 ▸ 툴바 ▸ 항목</b> 3단계를 매번 지나야 한다.
-      주의: <c>TControl</c> 이 <c>WM_CONTEXTMENU</c> 에서 이미 발생시키는 이벤트다 — 여기서는
-      <b>공개만</b> 한다(동작을 새로 만들지 않는다).
-      주의: <c>PopupMenu</c> 도 함께 연다 — VCL <c>TPopupMenu</c> 를 붙이는 앱을 막을 이유가 없다. }
+    { Warning: published so that the shell can receive right-clicks over the toolbar. Choosing "which toolbars to
+      show" right at the toolbar is the convention (Office, Visual Studio, Explorer): without it the 3 steps View ▸
+      Toolbars ▸ item must be passed every time.
+      Warning: an event <c>TControl</c> already raises from <c>WM_CONTEXTMENU</c>: here it is only published
+      (no new behavior is made).
+      Warning: <c>PopupMenu</c> is opened too: no reason to block apps that attach a VCL <c>TPopupMenu</c>. }
     property OnContextPopup;
     property PopupMenu;
   end;
@@ -1053,41 +1072,46 @@ type
   TMenuItem = class;
 
   /// <summary>
-  ///   메뉴 아이템의 상태를 갱신하는 람다 — <c>MapEvent</c> 로 감싸 <c>TMenuItem.OnUpdate</c> 에 건다.
+  ///   Lambda that updates a menu item's state: wrap with <c>MapEvent</c> and hook on <c>TMenuItem.OnUpdate</c>.
   /// </summary>
   /// <remarks>
-  ///   보낸 이를 항목 타입으로 받는다 — <c>OnUpdate</c>(<c>TNotifyEvent</c>)는 항목 자신을 <c>Sender</c> 로 넘긴다.
+  ///   The sender is received as the item type: <c>OnUpdate</c> (<c>TNotifyEvent</c>) passes the item itself as
+  ///   <c>Sender</c>.
   /// </remarks>
   TMenuUpdateEvent = reference to procedure(AItem: TMenuItem);
 
   TMenuItems = class;
 
-  /// <summary>델파이의 <c>AutoHotkeys</c> 값 — 캡션의 <c>&amp;</c> 단축 글자를 메뉴가 스스로 매길지.</summary>
+  /// <summary>Delphi's <c>AutoHotkeys</c> value: whether the menu assigns the <c>&amp;</c> accelerator letters of
+///   captions itself.</summary>
   /// <remarks>
-  ///   주의: 이 메뉴는 <b>단축 글자를 스스로 매기지 않는다</b>(늘 <c>maManual</c> 처럼 동작). 값은 옮겨 온 코드의
-  ///   <c>AutoHotkeys := maManual</c> 이 그대로 되도록 받아서 간직할 뿐이다.
+  ///   Warning: this menu does not assign accelerator letters itself (it always acts like <c>maManual</c>). The
+  ///   value is only accepted and kept so that <c>AutoHotkeys := maManual</c> in migrated code works as is.
   /// </remarks>
   TMenuItemAutoFlag = (maAutomatic, maManual, maParent);
-  /// <summary>항목이 메뉴의 새 열을 시작하는지 — 델파이의 <c>TMenuBreak</c>.</summary>
-  /// <remarks><c>mbBreak</c> 는 새 열, <c>mbBarBreak</c> 는 세로줄을 그은 새 열이다.</remarks>
+  /// <summary>Whether the item starts a new column of the menu: Delphi's <c>TMenuBreak</c>.</summary>
+  /// <remarks><c>mbBreak</c> is a new column, <c>mbBarBreak</c> a new column with a vertical line.</remarks>
   TMenuBreak = (mbNone, mbBreak, mbBarBreak);
 
   /// <summary>
-  ///   앱이 그리는 항목의 크기를 묻는다. <c>AWidth</c>·<c>AHeight</c> 는 항목의 온 크기이고, 이 메뉴가 그렸을 때의 값이 들어 있다.
+  ///   Asks the size of an item the app draws. <c>AWidth</c> and <c>AHeight</c> are the whole size of the item and
+  ///   hold the values as if this menu drew it.
   /// </summary>
   TMenuMeasureItemEvent = procedure(ASender: TObject; ACanvas: Vcl.Graphics.TCanvas;
     var AWidth, AHeight: Integer) of object;
-  /// <summary>앱이 항목을 그린다 — <c>ARect</c> 는 항목의 온 자리이고 바탕은 칠해져 있다.</summary>
+  /// <summary>The app draws the item: <c>ARect</c> is the whole place of the item and the background is painted.
+///   </summary>
   TMenuDrawItemEvent = procedure(ASender: TObject; ACanvas: Vcl.Graphics.TCanvas; ARect: TRect;
     ASelected: Boolean) of object;
-  /// <summary>메뉴가 뜨는 자리: 받은 점이 메뉴의 왼쪽 끝·오른쪽 끝·가운데.</summary>
+  /// <summary>Where the menu appears: the given point is the left end, right end or center of the menu.</summary>
   TPopupAlignment = (paLeft, paRight, paCenter);
 
-  /// <summary>메뉴 자신(<c>TPopupMenu</c>·<c>TMenuBar</c>)이 갖는 <see cref="TMenuItemAutoFlag"/> 범위.</summary>
+  /// <summary>Range of <see cref="TMenuItemAutoFlag"/> the menu itself (<c>TPopupMenu</c>, <c>TMenuBar</c>)
+///   has.</summary>
   TMenuAutoFlag = maAutomatic..maManual;
 
   /// <summary>
-  ///   메뉴 아이템. 팝업 메뉴와 메뉴바에서 공용. 자식 아이템을 가질 수 있는 트리 노드.
+  ///   Menu item. Shared by popup menus and the menu bar. A tree node that can have child items.
   /// </summary>
   TMenuItem = class(TCollectionItem)
   private
@@ -1126,18 +1150,18 @@ type
 
     FOnMeasureItem: TMenuMeasureItemEvent;
     FOnDrawItem: TMenuDrawItemEvent;
-    { OnMeasureItem 이 정한 크기 — 메뉴를 재는 쪽이 채운다 }
+    { Size decided by OnMeasureItem: filled by the side that measures the menu }
     FOwnSize: TSize;
 
     FOnClick: TNotifyEvent;
-    { AddItem·AddCmd·AddToolItem 이 받은 람다. 공개 프로퍼티가 아니다 — 코드로 람다를 걸 자리는
-      OnClick + MapEvent 다. 항목마다 쥐는 까닭: 다시 짓는 메뉴(최근 파일·창 목록·애드온)에서 어댑터가
-      메뉴 주인 아래 쌓이지 않고 항목과 함께 풀린다. }
+    { Lambda received by AddItem, AddCmd, AddToolItem. Not a public property: the place to hook a lambda in code is
+      OnClick + MapEvent. Why it is held per item: in rebuilt menus (recent files, window list, add-ons) adapters do
+      not pile up under the menu owner but are released with the item. }
     FClickProc: TMenuClickEvent;
     FOnPopup: TNotifyEvent;
     FOnUpdate: TNotifyEvent;
 
-    { 런타임 }
+    { Run time }
     FBounds: TRect;
     FState: TBarItemStates;
     function  RootMenu: TPersistent;
@@ -1156,7 +1180,7 @@ type
     procedure SetRadioItem(AValue: Boolean);
     function GetCaption: string;
     function GetEnabled: Boolean;
-    /// <summary>자식을 집계하지 않은 자기 활성 상태(Command → Action → 자기 값).</summary>
+    /// <summary>Its own enabled state without aggregating children (Command → Action → own value).</summary>
     function OwnEnabled: Boolean;
     function GetChecked: Boolean;
     procedure SetChecked(AValue: Boolean);
@@ -1164,11 +1188,11 @@ type
     function GetIconName: string;
     function GetIsSeparator: Boolean;
     function GetParent: TMenuItem;
-    { 뿌리(TMenuItems.Root)로 만든다 — AItems 를 제 하위 항목으로 쓸 뿐 갖지 않는다. }
+    { Made with the root (TMenuItems.Root): it only uses AItems as its own sub-items and does not own them. }
     constructor CreateRoot(AItems: TMenuItems);
-    { 주의: published 게터가 <b>남의 값</b>(Command·LangKey·자식 집계)을 돌려주는 자리들이다 —
-      그대로 두면 그 남의 값이 .dfm 에 저장되고, 다시 읽을 때 이 항목 자신의 값으로
-      굳어 버린다. 자기 값일 때만 저장하도록 stored 로 가른다. }
+    { Warning: places where a published getter returns someone else's value (Command, LangKey, child aggregate):
+      left as is, that value would be saved to .dfm and freeze into this item's own value when read again. stored
+      separates it so it is saved only when it is its own value. }
     function IsCaptionStored: Boolean;
     function IsCheckedStored: Boolean;
     function IsEnabledStored: Boolean;
@@ -1177,7 +1201,7 @@ type
     function IsShortcutStored: Boolean;
     function GetShortcut: string;
     function GetCommand: TCommand;
-    /// <summary>묶인 명령이 해제될 때 참조를 끊는다(<c>TCommand.AddFreeObserver</c>).</summary>
+    /// <summary>Cuts the reference when the bound command is freed (<c>TCommand.AddFreeObserver</c>).</summary>
     procedure HandleCommandFreed(ACommand: TCommand);
     procedure SetCaption(const AValue: string);
     procedure SetSubCaption(const AValue: string);
@@ -1191,7 +1215,7 @@ type
     function IsBitmapStored: Boolean;
     procedure BitmapChanged(ASender: TObject);
     procedure SetItems(AValue: TMenuItems);
-    /// <summary>하위 항목이 있을 때만 <c>.dfm</c> 에 <c>Items</c> 를 쓴다.</summary>
+    /// <summary>Writes <c>Items</c> to <c>.dfm</c> only when there are sub-items.</summary>
     function IsItemsStored: Boolean;
   protected
     function  GetDisplayName: string; override;
@@ -1199,404 +1223,425 @@ type
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
 
-    /// <summary>다른 항목의 값을 그대로 받습니다 — 하위 항목까지 재귀 복사합니다.</summary>
+    /// <summary>Takes another item's values as they are: copies sub-items recursively.</summary>
     /// <remarks>
-    ///   주의: <c>published</c> 는 <see cref="CopyPublished"/> 가 통째로 옮기고, <c>AddItem</c> 이 받은
-    ///   람다는 여기서 따로 옮긴다 — 빠뜨리면 <b>복사한 메뉴가 눌러도 아무 일도 하지 않는다</b>.
-    ///   주의: <c>OnClick</c> 에 <c>MapEvent</c> 로 건 람다는 메서드 포인터로 옮겨진다 — 그 어댑터는 원본의
-    ///   주인에 딸려 있으니, 복사본이 원본 메뉴보다 오래 살면 안 된다(디자이너가 붙인 메서드와 같은 조건).
+    ///   Warning: <c>published</c> ones are moved whole by <see cref="CopyPublished"/>, and the lambda received by
+    ///   <c>AddItem</c> is moved separately here: leaving it out makes the copied menu do nothing when
+    ///   pressed.
+    ///   Warning: a lambda hooked on <c>OnClick</c> with <c>MapEvent</c> is moved as a method pointer: that adapter
+    ///   belongs to the source's owner, so the copy must not outlive the source menu (the same condition as methods
+    ///   attached by the designer).
     /// </remarks>
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>클릭 콜백을 발생시킵니다(액션 → <c>OnClick</c> → <c>AddItem</c> 이 받은 람다 순).</summary>
+    /// <summary>Raises the click callback (action → <c>OnClick</c> → the lambda <c>AddItem</c> received).</summary>
     procedure DoClick(ASender: TObject);
-    /// <summary>이 항목과 함께 풀리는 <c>MapEvent</c> 의 주인. 처음 물을 때 만든다.</summary>
+    /// <summary>Owner of <c>MapEvent</c> released together with this item. Made at the first request.</summary>
     /// <remarks>
-    ///   다시 짓는 메뉴(서버 메뉴·애드온·최근 파일)의 항목에 <c>OnClick</c>·<c>OnUpdate</c> 를 코드로 걸 때 쓴다 —
-    ///   주인을 메뉴나 폼으로 주면 다시 지을 때마다 옛 어댑터가 그 아래 쌓인다.
+    ///   Use it when hooking <c>OnClick</c> or <c>OnUpdate</c> in code on items of rebuilt menus (server menus,
+    ///   add-ons, recent files): giving the menu or form as owner would pile old adapters under it on every rebuild.
     ///   <code>AItem.OnClick := MapEvent(AItem.EventOwner, procedure(Sender: TObject) begin ... end);</code>
-    ///   주의: 그 메서드 포인터를 다른 항목에 옮겨 걸면 이 항목이 풀릴 때 함께 죽는다.
+    ///   Warning: if that method pointer is moved onto another item, it dies when this item is released.
     /// </remarks>
     function EventOwner: TComponent;
-    /// <summary>펼침 직전 콜백(<c>OnPopup</c>)을 발생시킵니다.</summary>
+    /// <summary>Raises the callback right before expanding (<c>OnPopup</c>).</summary>
     procedure DoPopup;
-    /// <summary>상태 갱신 콜백(<c>OnUpdate</c>)을 발생시킵니다.</summary>
+    /// <summary>Raises the state update callback (<c>OnUpdate</c>).</summary>
     procedure DoUpdate;
-    /// <summary>이 항목과 <b>모든 하위 항목</b>의 상태 갱신 훅을 부른다.</summary>
+    /// <summary>Calls the state update hook of this item and all sub-items.</summary>
     /// <remarks>
-    ///   주의: 서브메뉴 부모의 <c>Enabled</c> 는 <b>자식을 집계</b>한다(GetEnabled). 그런데
-    ///   자식은 그 서브메뉴가 열릴 때만 갱신되므로, 한 레벨만 갱신하면 <b>부모가 만들 때의
-    ///   값으로 남아</b> 처음 연 메뉴에서 잘못된 활성 상태가 보인다 — 마우스로 서브메뉴를
-    ///   한 번 열어 봐야 그때 고쳐진다. 팝업을 열 때는 이것을 부른다.
+    ///   Warning: the <c>Enabled</c> of a submenu parent aggregates its children (GetEnabled). But children are
+    ///   updated only when that submenu opens, so updating only one level leaves the parent at the value from when
+    ///   it was made and the first opened menu shows a wrong enabled state: it is fixed only after opening the
+    ///   submenu once with the mouse. Call this when opening a popup.
     /// </remarks>
     procedure DoUpdateTree;
 
     /// <summary>
-    ///   이 항목의 클릭 핸들러를 <b>지금 값으로 묶어</b> 하나의 익명 메서드로 돌려줍니다.
-    ///   붙은 것이 없으면 <c>nil</c>.
+    ///   Returns this item's click handlers, bound to their current values, as one anonymous method. <c>nil</c>
+    ///   if nothing is attached.
     /// </summary>
     /// <remarks>
-    ///   주의: 팝업은 <b>닫은 뒤에</b> 클릭을 실행한다(모달 대화상자 데드락 방지) — 그때는
-    ///   항목이 이미 해제됐을 수 있으므로 <b>닫기 전에</b> 핸들러를 떠 두어야 한다.
-    ///   액션·이벤트·<c>AddItem</c> 의 람다를 각각 들고 다니지 않도록 여기서 하나로 묶는다.
+    ///   Warning: a popup runs the click after closing (to avoid modal dialog deadlock): by then the item may
+    ///   already be freed, so the handlers must be captured before closing. Bundled into one here so the
+    ///   action, event and <c>AddItem</c> lambda need not be carried separately.
     /// </remarks>
     function  ClickHandler: TMenuClickEvent;
 
     /// <summary>
-    ///   이 항목이 든 메뉴의 이미지 리스트(<c>TPopupMenu.Images</c>·<c>TMenuBar.Images</c>). 하위 메뉴의 항목도
-    ///   맨 위 메뉴의 것을 쓴다. 없으면 nil.
+    ///   Image list of the menu holding this item (<c>TPopupMenu.Images</c>, <c>TMenuBar.Images</c>). Items of
+    ///   submenus also use the topmost menu's. nil if none.
     /// </summary>
     function  MenuImages: TImageList;
-    /// <summary>메뉴의 Images 에서 그릴 번호 — 제 <c>ImageIndex</c>, 제 그림이 없으면 액션의 <c>ImageIndex</c>.</summary>
+    /// <summary>Number to draw from the menu's Images: its own <c>ImageIndex</c>, or the action's <c>ImageIndex</c> if it
+///   has no picture of its own.</summary>
     function  ListIndex: Integer;
-    /// <summary>그릴 그림이 있는가 — <c>ImageIndex</c>(메뉴의 Images), <c>IconName</c>, <c>Bitmap</c> 중 하나.</summary>
+    /// <summary>Whether there is a picture to draw: one of <c>ImageIndex</c> (menu Images), <c>IconName</c> and
+///   <c>Bitmap</c>.</summary>
     function  HasPicture: Boolean;
-    /// <summary>항목의 그림을 (AX, AY)에 한 변 ASize 로 그린다. 우선순위는 ImageIndex → IconName → Bitmap.</summary>
-    /// <remarks>Bitmap 은 제 색 그대로 그린다(AColor 는 쓰이지 않는다). ASize 보다 크면 줄이고, 작으면 가운데에 둔다.</remarks>
+    /// <summary>Draws the item's picture at (AX, AY) with side ASize. Priority is ImageIndex → IconName →
+///   Bitmap.</summary>
+    /// <remarks>A Bitmap is drawn in its own colors (AColor is not used). Shrunk if larger than ASize, centered if
+    ///   smaller.</remarks>
     procedure DrawPicture(AD2D: TD2DCanvas; AX, AY, ASize: Integer; AColor: TColor; AAlpha: Single = 1.0);
 
     /// <summary>
-    ///   명령 이름으로 자식 메뉴 아이템을 추가합니다.
+    ///   Adds a child menu item by command name.
     /// </summary>
     function AddCmd(const ACmdName: string): TMenuItem;
     /// <summary>
-    ///   일반 자식 메뉴 아이템을 추가합니다.
+    ///   Adds an ordinary child menu item.
     /// </summary>
     function AddItem(const ACaption: string; AOnClick: TMenuClickEvent = nil; const AShortcut: string = ''; const AIcon: string = ''): TMenuItem;
     /// <summary>
-    ///   구분선을 추가합니다.
+    ///   Adds a separator.
     /// </summary>
     function AddSeparator: TMenuItem;
     /// <summary>
-    ///   메뉴 한 줄을 <b>컨트롤 자리</b>로 추가합니다(예: 글꼴 콤보).
+    ///   Adds a menu row as a control slot (e.g. a font combo).
     /// </summary>
-    /// <param name="AControl">그 자리에 놓을 컨트롤. 수명은 원래 Owner 가 갖습니다.</param>
+    /// <param name="AControl">Control to put there. Its lifetime stays with the original Owner.</param>
     /// <param name="AHeight">
-    ///   줄 높이(96DPI 논리값). <b>0 이면 컨트롤 자신의 높이 + 여백 2px</b> — 대개 이쪽이 맞다.
-    ///   주의: 컨트롤이 필요로 하는 높이보다 작게 주면 그만큼 눌려 <b>잘린다</b>(예: 슬라이더의
-    ///   썸은 14px + 포커스 링이라 24 미만이면 위아래가 잘린다).
+    ///   Row height (96 DPI logical value). 0 means the control's own height + 2px margin: usually right.
+    ///   Warning: giving less than the height the control needs squeezes it and cuts it off (e.g. a slider
+    ///   thumb is 14px + focus ring, so below 24 the top and bottom are cut).
     /// </param>
-    /// <returns>추가된 항목.</returns>
+    /// <returns>Added item.</returns>
     function AddControl(AControl: TControl; AHeight: Integer = 0): TMenuItem;
     /// <summary>
-    ///   서브메뉴가 있는 자식 아이템을 추가합니다. 반환된 아이템에 자식을 추가하세요.
+    ///   Adds a child item that has a submenu. Add children to the returned item.
     /// </summary>
     function AddSubmenu(const ACaption: string; const ALangKey: string = ''): TMenuItem;
     /// <summary>
-    ///   눌렀을 때 실제로 실행될 것이 있는지 — 명령·<c>OnClick</c>·서브메뉴·<c>OnPopup</c> 중 하나.
+    ///   Whether pressing actually runs something: a command, <c>OnClick</c>, submenu or <c>OnPopup</c>.
     /// </summary>
-    /// <returns>실행 수단이 하나라도 있으면 True</returns>
+    /// <returns>True if there is any means of running</returns>
     /// <remarks>
-    ///   <see cref="AutoDisableDeadItems"/> 가 켜졌을 때 활성 여부 판정에 쓴다.
-    ///   구분선·컨트롤 호스트 줄은 클릭 대상이 아니므로 <b>항상 True</b>,
-    ///   <see cref="OnPopup"/> 이 있으면 자식이 <b>펼칠 때 만들어지므로</b> 역시 True 다.
+    ///   Used to judge enablement when <see cref="AutoDisableDeadItems"/> is on.
+    ///   Separators and control host rows are not click targets, so always True, and with
+    ///   <see cref="OnPopup"/> the children are made at expand time, so also True.
     /// </remarks>
     function HasExecutableTarget: Boolean;
 
     /// <summary>
-    ///   이름으로 자손 아이템을 재귀 검색합니다.
+    ///   Recursively searches descendant items by name.
     /// </summary>
     function FindByName(const AName: string): TMenuItem;
     /// <summary>
-    ///   하위 항목 가운데 캡션이 <paramref name="ACaption"/> 인 첫 항목 — 델파이 <c>Find</c>. 없으면 <c>nil</c>.
+    ///   First sub-item whose caption is <paramref name="ACaption"/>: Delphi <c>Find</c>. <c>nil</c> if none.
     /// </summary>
     /// <remarks>
-    ///   양쪽에서 단축 글자 표시(<c>&amp;</c>)를 떼고 대소문자를 가리지 않고 견준다. 더 아래 항목은 찾지 않는다.
-    ///   주의: 캡션은 번역되면 달라진다 — 새 코드는 이름으로 찾는 <see cref="FindByName"/> 을 쓴다.
+    ///   Compares with accelerator marks (<c>&amp;</c>) stripped on both sides, case insensitively. Does not search
+    ///   deeper items.
+    ///   Warning: captions change when translated: new code uses <see cref="FindByName"/>, which searches by name.
     /// </remarks>
     function Find(const ACaption: string): TMenuItem;
-    /// <summary>하위 항목 하나 — 델파이처럼 이름 없이 <c>Item[0]</c> 으로 쓴다(<c>Item.Items[0]</c> 와 같다).</summary>
+    /// <summary>One sub-item: used as <c>Item[0]</c> without a name, like Delphi (same as <c>Item.Items[0]</c>).</summary>
     property SubItems[AIndex: Integer]: TMenuItem read GetSubItem; default;
-    /// <summary>하위 항목 수 — 델파이 <c>TMenuItem.Count</c>(<c>Items.Count</c> 와 같다).</summary>
+    /// <summary>Number of sub-items: Delphi <c>TMenuItem.Count</c> (same as <c>Items.Count</c>).</summary>
     function Count: Integer;
-    /// <summary>이미 만든 항목을 하위 항목의 끝에 붙인다 — 델파이 <c>TMenuItem.Add(Item)</c>.</summary>
-    /// <remarks>다른 메뉴에 있던 항목이면 거기서 떼어 옮긴다. 항목은 <c>TMenuItem.Create(nil)</c> 로 만든다.</remarks>
+    /// <summary>Appends an already made item at the end of the sub-items: Delphi <c>TMenuItem.Add(Item)</c>.</summary>
+    /// <remarks>An item that was in another menu is detached from there and moved. Make the item with
+    ///   <c>TMenuItem.Create(nil)</c>.</remarks>
     procedure Add(AItem: TMenuItem);
-    /// <summary>이미 만든 항목을 하위 항목의 <paramref name="AIndex"/> 자리에 넣는다 — 델파이 <c>Insert</c>.</summary>
+    /// <summary>Inserts an already made item at <paramref name="AIndex"/> of the sub-items: Delphi
+///   <c>Insert</c>.</summary>
     procedure Insert(AIndex: Integer; AItem: TMenuItem);
-    /// <summary>하위 항목 하나를 지우고 해제한다 — 델파이 <c>Delete</c>.</summary>
+    /// <summary>Removes and frees one sub-item: Delphi <c>Delete</c>.</summary>
     procedure Delete(AIndex: Integer);
-    /// <summary>하위 항목을 <b>해제하지 않고</b> 떼어 낸다 — 델파이 <c>Remove</c>. 뗀 항목은 부른 쪽이 해제한다.</summary>
+    /// <summary>Detaches a sub-item without freeing it: Delphi <c>Remove</c>. The caller frees the detached
+///   item.</summary>
     procedure Remove(AItem: TMenuItem);
-    /// <summary>하위 항목 가운데 <paramref name="AItem"/> 의 자리. 없으면 -1.</summary>
+    /// <summary>Position of <paramref name="AItem"/> among the sub-items. -1 if none.</summary>
     function IndexOf(AItem: TMenuItem): Integer;
-    /// <summary>하위 항목을 모두 지운다 — 델파이 <c>Clear</c>.</summary>
+    /// <summary>Removes all sub-items: Delphi <c>Clear</c>.</summary>
     procedure Clear;
-    /// <summary>델파이의 <c>AutoHotkeys</c>. 간직만 한다 — <see cref="TMenuItemAutoFlag"/> 참고.</summary>
+    /// <summary>Delphi's <c>AutoHotkeys</c>. Only kept: see <see cref="TMenuItemAutoFlag"/>.</summary>
     property AutoHotkeys: TMenuItemAutoFlag read FAutoHotkeys write FAutoHotkeys;
-    /// <summary>델파이의 도움말 번호. 간직만 한다 — 도움말은 번호가 아니라 이름으로 찾는다.</summary>
+    /// <summary>Delphi's help number. Only kept: help is found by name, not number.</summary>
     property HelpContext: THelpContext read FHelpContext write FHelpContext;
-    /// <summary>이 항목이 <b>컨트롤 자리</b>인지(Control 이 지정됐는지).</summary>
+    /// <summary>Whether this item is a control slot (Control is set).</summary>
     function IsControl: Boolean;
     /// <summary>
-    ///   자식이 있는지 확인합니다.
+    ///   Checks whether there are children.
     /// </summary>
     function HasChildren: Boolean;
 
     /// <summary>
-    ///   마지막으로 그린 화면 사각형. 렌더러가 채우며 히트 테스트에 쓰입니다(런타임 전용).
+    ///   Screen rectangle last drawn. Filled by the renderer and used for hit testing (run time only).
     /// </summary>
     property Bounds: TRect read FBounds write FBounds;
-    /// <summary>앱이 그리는 항목인지 — 메뉴의 <c>OwnerDraw</c> 가 켜져 있고 <see cref="OnDrawItem"/> 이 걸려 있다.</summary>
+    /// <summary>Whether it is an item the app draws: the menu's <c>OwnerDraw</c> is on and <see cref="OnDrawItem"/> is
+///   hooked.</summary>
     function  OwnerDrawn: Boolean;
-    /// <summary>앱이 그리는 항목의 크기를 묻는다(<see cref="OnMeasureItem"/>). 받은 크기는 이 메뉴가 그렸을 때의 것이다.</summary>
+    /// <summary>Asks the size of an item the app draws (<see cref="OnMeasureItem"/>). The size received is the one if this
+///   menu drew it.</summary>
     procedure MeasureOwn(AFont: Vcl.Graphics.TFont; var AWidth: Integer; AHeight: Integer);
-    /// <summary>마지막으로 물은 크기.</summary>
+    /// <summary>Size last asked.</summary>
     property OwnSize: TSize read FOwnSize;
-    /// <summary><see cref="OnDrawItem"/> 으로 그린다. <paramref name="AVisible"/> 밖은 그리지 않는다.</summary>
+    /// <summary>Draws through <see cref="OnDrawItem"/>. Does not draw outside <paramref name="AVisible"/>.</summary>
     procedure DrawOwn(AD2D: TD2DCanvas; AFont: Vcl.Graphics.TFont; const AVisible: TRect; ABackColor: TColor;
       ASelected: Boolean);
-    /// <summary>연결 커맨드. 지정하면 <see cref="CommandName"/> 이 함께 갱신됩니다.</summary>
+    /// <summary>Linked command. Setting it updates <see cref="CommandName"/> too.</summary>
     /// <remarks>
-    ///   주의: <c>TCommand</c> 는 컴포넌트가 아니라 <c>.dfm</c> 에 참조를 실을 수 없다 —
-    ///   디자이너에서는 <see cref="CommandName"/> 으로 이름을 적는다(툴바와 같은 규칙).
+    ///   Warning: <c>TCommand</c> is not a component, so a reference cannot be put in <c>.dfm</c>: in the designer
+    ///   write the name in <see cref="CommandName"/> (the same rule as the toolbar).
     /// </remarks>
     property Command: TCommand read GetCommand write SetCommand;
     /// <summary>
-    ///   이 자리에 놓을 <b>임의 VCL 컨트롤</b>(예: 글꼴 콤보, 슬라이더).
+    ///   Arbitrary VCL control to put in this slot (e.g. a font combo or slider).
     /// </summary>
     /// <remarks>
-    ///   팝업이 열릴 때 팝업 창을 <c>Parent</c> 로 잡고 그 줄에 배치하며, <b>팝업이 닫힐 때
-    ///   Parent 를 놓아 준다</b> — 팝업 창은 열 때마다 새로 만들고 닫을 때 파괴되므로,
-    ///   놓아 주지 않으면 VCL 이 자식으로 보고 함께 해제해 버린다.
-    ///   수명은 원래 Owner 가 계속 갖는다.
+    ///   When the popup opens, the popup window becomes its <c>Parent</c> and it is placed in that row, and the
+    ///   Parent is released when the popup closes: the popup window is made anew on each open and destroyed on
+    ///   close, so without releasing, VCL would see it as a child and free it together. The original Owner keeps the
+    ///   lifetime.
     ///
-    ///   컨트롤 자리는 클릭·키보드 이동 대상이 아니다 — 컨트롤 자신이 입력을 받는다.
+    ///   A control slot is not a target of click or keyboard movement: the control itself takes input.
     /// </remarks>
     property Control: TControl read FControl write FControl;
-    /// <summary>이 항목이 구분선인지(캡션이 <c>'-'</c> 이면 참).</summary>
+    /// <summary>Whether this item is a separator (true if the caption is <c>'-'</c>).</summary>
     property IsSeparator: Boolean read GetIsSeparator;
     /// <summary>
-    ///   부모 항목. 메뉴의 최상위 항목이면 그 메뉴의 뿌리(<see cref="TMenuItems.Root"/>)이고, 뿌리이거나 아직 메뉴에
-    ///   넣지 않은 항목이면 <c>nil</c> 이다 — 델파이와 같다.
+    ///   Parent item. For a top-level item of a menu it is the menu's root (<see cref="TMenuItems.Root"/>), and
+    ///   <c>nil</c> for the root or an item not yet put in a menu: same as Delphi.
     /// </summary>
     property Parent: TMenuItem read GetParent;
-    /// <summary>메뉴의 뿌리인지(<see cref="TMenuItems.Root"/>). 화면에 나오는 항목은 모두 False 다.</summary>
+    /// <summary>Whether it is the root of the menu (<see cref="TMenuItems.Root"/>). Items shown on screen are all
+///   False.</summary>
     property IsRoot: Boolean read FIsRoot;
-    /// <summary>렌더 상태(호버·눌림 등). 렌더러가 채웁니다(런타임 전용).</summary>
+    /// <summary>Render state (hover, pressed and so on). Filled by the renderer (run time only).</summary>
     property State: TBarItemStates read FState write FState;
   published
     /// <summary>
-    ///   메뉴에 표시할 텍스트. <c>'-'</c> 이면 구분선이 됩니다.
+    ///   Text to show in the menu. <c>'-'</c> makes a separator.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="Command"/> 나 <see cref="LangKey"/> 가 지정돼 있으면 <b>그쪽 값</b>이
-    ///   읽힙니다 — 여기에 넣은 값은 그때 화면에 나오지 않습니다.
+    ///   Warning: if <see cref="Command"/> or <see cref="LangKey"/> is set, their value is read: the value put
+    ///   here does not appear then.
     /// </remarks>
     property Caption: string read GetCaption write SetCaption stored IsCaptionStored;
     /// <summary>
-    ///   캡션 <b>아래 줄</b>에 작게 덧붙일 글자. 파일 경로·설명처럼 <b>제목만으로는 같은
-    ///   것이 여럿일 때</b> 가려 주는 값에 쓴다(탭 목록·최근 파일·명령 팔레트).
+    ///   Small text added on the line below the caption. Used for values that tell apart several things
+    ///   with the same title, such as file path or description (tab list, recent files, command palette).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>비어 있으면 그 항목은 한 줄로 그려진다</b> — 지정한 항목만 두 줄이 되므로
-    ///   기존 메뉴의 모양은 바뀌지 않는다.
-    ///   주의: 긴 경로는 줄이지 않고 <b>가운데를 생략</b>해 앞머리와 파일명을 남긴다 —
-    ///   경로는 끝이 중요해서 뒤를 자르면 정작 볼 것이 사라진다.
+    ///   Warning: if empty, the item is drawn in one line: only items that set it become two lines, so the look
+    ///   of existing menus does not change.
+    ///   Warning: long paths are not shortened but elided in the middle, keeping the head and file name: the end
+    ///   of a path matters, and cutting the back would lose what you need to see.
     /// </remarks>
     property SubCaption: string read FSubCaption write SetSubCaption;
     /// <summary>
-    ///   체크 상태. <see cref="Command"/> 가 연결돼 있으면 <b>명령이 진실의 출처</b>다.
+    ///   Checked state. If <see cref="Command"/> is linked, the command is the source of truth.
     /// </summary>
     /// <remarks>
-    ///   주의: 캡션·활성·힌트·아이콘·단축키는 진작 명령을 따랐는데 <b>체크만 빠져 있었다</b> —
-    ///   토글 명령을 메뉴에 걸어도 체크 표시가 붙지 않았다(툴바와 같은 구멍이었다).
+    ///   Warning: caption, enabled, hint, icon and shortcut long followed the command, but only the check was
+    ///   missing: a toggle command put on a menu got no check mark (the same hole as in the toolbar).
     /// </remarks>
     property Checked: Boolean read GetChecked write SetChecked stored IsCheckedStored;
     /// <summary>
-    ///   라디오 그룹 번호. 0(기본)이면 일반 토글(체크마크)이고, 1 이상이면 같은 번호끼리
-    ///   <b>배타 선택</b>되며 <b>가운데 점</b>으로 그려집니다 — 윈도우 메뉴의 통상 표기입니다.
+    ///   Radio group number. 0 (default) is an ordinary toggle (check mark), 1 or more selects exclusively
+    ///   among the same number and draws a center dot: the usual notation of Windows menus.
     /// </summary>
     property GroupIndex: Integer read FGroupIndex write FGroupIndex default 0;
     /// <summary>
-    ///   메뉴바에서 이 항목을 <b>오른쪽 끝에</b> 붙일지 여부('도움말' 처럼 떨어뜨려 두는 항목).
-    ///   주의: 오른쪽 정렬 항목이 하나라도 있으면 메뉴바는 내용에 맞춘 <b>자동 폭 조정을 멈춥니다</b>
-    ///   — 폭이 내용에 맞춰 줄어들면 "오른쪽 끝"이 왼쪽 항목 바로 옆이 되어 의미가 없습니다.
-    ///   이 경우 메뉴바를 <c>Align</c> 등으로 원하는 폭에 맞춰 두십시오.
+    ///   Whether to put this item at the right end of the menu bar (items kept apart, like "도움말" (Help)).
+    ///   Warning: if even one right-aligned item exists, the menu bar stops automatic width adjustment to its
+    ///   content: if the width shrank to the content, the "right end" would be right beside the left items and
+    ///   meaningless. Then set the menu bar to the wanted width with <c>Align</c> and so on.
     /// </summary>
     property RightAligned: Boolean read FRightAligned write SetRightAligned default False;
-    /// <summary>이 항목부터 메뉴의 새 열을 시작한다(델파이의 <c>Break</c>). 긴 메뉴를 여러 열로 나눌 때 쓴다.</summary>
-    /// <remarks>주의: 펼친 메뉴(팝업·하위 메뉴)에서만 듣는다. 메뉴 줄에 늘어선 맨 위 항목은 한 줄로 남는다.</remarks>
+    /// <summary>Starts a new column of the menu from this item (Delphi's <c>Break</c>). Used to split a long menu into
+///   several columns.</summary>
+    /// <remarks>Warning: works only in opened menus (popups, submenus). Top items lined up on the menu row stay in one
+    ///   row.</remarks>
     property Break: TMenuBreak read FBreak write SetBreak default mbNone;
     /// <summary>
-    ///   항목 고유 색. <c>clNone</c>(기본)이면 테마 색을 그대로 씁니다.
+    ///   The item's own color. <c>clNone</c> (default) uses the theme color as is.
     /// </summary>
     /// <remarks>
-    ///   쓰임이 <see cref="IconName"/> 유무로 갈립니다 — 아이콘이 있으면 <b>그 아이콘을 이 색으로</b>
-    ///   그리고(예: 색깔별 북마크), 아이콘이 없으면 아이콘 자리에 <b>색 견본</b>을 채웁니다
-    ///   (예: 글자색 고르기). 어느 쪽이든 캡션 색은 건드리지 않습니다.
-    ///   주의: 체크된 항목에는 나타나지 않습니다 — 같은 자리에 체크마크가 그려집니다.
+    ///   The use depends on whether there is an <see cref="IconName"/>: with an icon the icon is drawn in this
+    ///   color (e.g. colored bookmarks), without one a color swatch fills the icon place (e.g. picking text
+    ///   color). Either way the caption color is not touched.
+    ///   Warning: it does not appear on a checked item: the check mark is drawn in the same place.
     /// </remarks>
     property Color: TColor read FColor write SetColor default clNone;
     /// <summary>
-    ///   연결할 표준 <c>TAction</c>. 캡션·힌트·활성·체크·단축키를 액션에서 가져오고,
-    ///   눌리면 액션을 실행합니다.
+    ///   Standard <c>TAction</c> to link. Takes caption, hint, enabled, checked and shortcut from the action and runs
+    ///   the action when pressed.
     /// </summary>
     /// <remarks>
-    ///   <para>주의: <b>VCL 이 이 항목을 갱신해 주지 않는다.</b> <c>TCustomWinForm.UpdateActions</c> 는
-    ///   폼·메인메뉴·<c>csActionClient</c> <b>컨트롤</b>만 훑는데 이 항목은 컨트롤이 아니라
-    ///   컬렉션 항목이다. 그래서 이 프로퍼티를 쓰면 SC 가 직접 <c>Action.Update</c> 를 부른다 —
-    ///   메뉴는 <b>펼쳐지기 직전</b>(<see cref="DoPopup"/>), 툴바는 유휴 시점이다.</para>
-    ///   <para><see cref="Command"/> 와 함께 쓰지 마십시오 — 명령이 우선합니다.</para>
+    ///   <para>Warning: VCL does not update this item. <c>TCustomWinForm.UpdateActions</c> only walks the
+    ///   form, main menu and <c>csActionClient</c> controls, but this item is not a control but a collection
+    ///   item. So when this property is used, SC calls <c>Action.Update</c> itself: menus right before
+    ///   expanding (<see cref="DoPopup"/>), toolbars at idle time.</para>
+    ///   <para>Do not use it together with <see cref="Command"/>: the command takes precedence.</para>
     /// </remarks>
     property Action: TBasicAction read FAction write SetAction;
-    /// <summary>연결할 명령의 이름 — <b>식별용 꼬리표일 뿐이다.</b></summary>
+    /// <summary>Name of the command to link: only an identifying tag.</summary>
     /// <remarks>
-    ///   주의: <b>이 프로퍼티만 세우면 아무 일도 일어나지 않는다.</b> <see cref="DoClick"/> 는
-    ///   <c>Action</c>·<c>OnClick</c>·<c>AddItem</c> 의 람다만 보고, <c>GetCaption</c>·
-    ///   <c>GetEnabled</c>·<c>GetChecked</c> 는 <see cref="Command"/> <b>객체</b>를 본다 —
-    ///   어느 쪽도 이 문자열을 읽지 않는다. 눌러도 반응이 없는 메뉴가 이렇게 생긴다.
-    ///   <para>명령을 실제로 물리려면 <see cref="AddCmd"/> 를 쓴다 — 그 안에서
-    ///   <see cref="Command"/> 대입과 실행 람다 배선을 <b>둘 다</b> 한다.</para>
-    ///   <para>주의: <see cref="Command"/> 를 묶으면 캡션·아이콘도 명령 것으로 고정된다.
-    ///   서버가 준 캡션이나 <see cref="LangKey"/> 를 살려야 하면 <c>Command</c> 를 비워 두고
-    ///   <c>OnClick</c> 으로 실행을, <c>OnUpdate</c> 로 상태를 잇는다(코드에서는 <c>MapEvent</c>).</para>
+    ///   Warning: setting only this property does nothing. <see cref="DoClick"/> looks only at <c>Action</c>,
+    ///   <c>OnClick</c> and the <c>AddItem</c> lambda, and <c>GetCaption</c>, <c>GetEnabled</c> and <c>GetChecked</c>
+    ///   look at the <see cref="Command"/> object: neither reads this string. That is how a menu that does not
+    ///   respond when pressed arises.
+    ///   <para>To actually wire a command use <see cref="AddCmd"/>: inside it both assigns
+    ///   <see cref="Command"/> and wires the run lambda.</para>
+    ///   <para>Warning: binding <see cref="Command"/> fixes caption and icon to the command's too. To keep a caption
+    ///   given by the server or a <see cref="LangKey"/>, leave <c>Command</c> empty and connect execution with
+    ///   <c>OnClick</c> and state with <c>OnUpdate</c> (in code, <c>MapEvent</c>).</para>
     /// </remarks>
     property CommandName: string read FCommandName write FCommandName;
     /// <summary>
-    ///   활성 여부. False 면 회색으로 그려지고 눌리지 않습니다.
+    ///   Whether enabled. If False it is drawn grey and cannot be pressed.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>읽을 때는 자기 값이 아닐 수 있습니다.</b> 자식이 있으면 자식이 모두 비활성일 때
-    ///   부모도 비활성으로 읽히고, <see cref="Command"/> 가 있으면 명령 쪽 값을 돌려줍니다.
-    ///   잎이 아닌 항목의 이 값을 읽어 비교하는 코드는 의도한 대로 동작하지 않습니다.
+    ///   Warning: when read it may not be its own value. With children, the parent reads as disabled when all
+    ///   children are disabled, and with a <see cref="Command"/> the command's value is returned.
+    ///   Code that reads this value of a non-leaf item and compares it will not work as intended.
     /// </remarks>
     property Enabled: Boolean read GetEnabled write SetEnabled stored IsEnabledStored default True;
     /// <summary>
-    ///   상태표시줄에 표시할 롱힌트. Command가 있으면 Command.Hint 우선.
+    ///   Long hint to show in the status bar. If there is a Command, Command.Hint takes precedence.
     /// </summary>
     property Hint: string read GetHint write FHint stored IsHintStored;
     /// <summary>
-    ///   아이콘의 SVG 레지스트리 이름. <see cref="Command"/> 가 있으면 명령 쪽 값이 우선합니다.
+    ///   SVG registry name of the icon. If there is a <see cref="Command"/>, the command's value takes precedence.
     /// </summary>
     property IconName: string read GetIconName write SetIconNameProp stored IsIconNameStored;
     /// <summary>
-    ///   메뉴의 <c>Images</c>(<c>TPopupMenu.Images</c>·<c>TMenuBar.Images</c>)에서 그릴 그림의 번호. -1(기본)이면
-    ///   쓰지 않는다 — 델파이 <c>TMenuItem.ImageIndex</c> 대응. 유효하면 <see cref="IconName"/> 보다 먼저다.
+    ///   Number of the picture to draw from the menu <c>Images</c> (<c>TPopupMenu.Images</c>, <c>TMenuBar.Images</c>).
+    ///   -1 (default) is unused: corresponds to Delphi <c>TMenuItem.ImageIndex</c>. If valid it comes before
+    ///   <see cref="IconName"/>.
     /// </summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
     /// <summary>
-    ///   항목 앞에 그릴 비트맵 — 델파이 <c>TMenuItem.Bitmap</c> 대응. <c>ImageIndex</c>·<c>IconName</c> 이 없을 때 쓰인다.
+    ///   Bitmap drawn before the item: corresponds to Delphi <c>TMenuItem.Bitmap</c>. Used when there is no
+    ///   <c>ImageIndex</c> or <c>IconName</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 옛 폼을 옮기기 위한 자리다. 비트맵은 배율·테마 색을 따라가지 못한다 — 새 코드는 <c>IconName</c> 을 쓴다.
+    ///   Warning: a place for moving old forms. A bitmap cannot follow scale or theme colors: new code uses
+    ///   <c>IconName</c>.
     /// </remarks>
     property Bitmap: TBitmap read GetBitmap write SetBitmap stored IsBitmapStored;
     /// <summary>
-    ///   컨트롤 자리의 줄 높이(96DPI 논리값). <c>0</c>(기본)이면 컨트롤 자신의 높이.
+    ///   Row height of a control slot (96 DPI logical value). <c>0</c> (default) is the control's own height.
     /// </summary>
     property ControlHeight: Integer read FControlHeight write SetControlHeight default 0;
     /// <summary>
-    ///   기본 항목으로 표시할지(VCL <c>TMenuItem.Default</c> 대응). True 면 캡션을
-    ///   <b>굵게</b> 그립니다 — 탐색기에서 "더블클릭하면 이것이 실행된다"를 알리는 관용 표기입니다.
+    ///   Whether to show as the default item (corresponds to VCL <c>TMenuItem.Default</c>). True draws the caption
+    ///   bold: the usual notation in Explorer to say "double-click runs this".
     /// </summary>
     /// <remarks>
-    ///   <para>주의: <b>표시만 바뀝니다</b> — 더블클릭·기본 실행을 이 컴포넌트가 대신 걸어 주지는
-    ///   않습니다. 실제 동작은 호출측이 이 항목의 <see cref="OnClick"/> 을 직접 부르십시오.</para>
-    ///   <para>주의: 한 메뉴에 <b>하나만</b> 두는 것이 관례입니다 — 여럿을 굵게 하면 "기본"이라는
-    ///   뜻이 사라집니다(컴포넌트가 강제하지는 않습니다).</para>
+    ///   <para>Warning: only the display changes: this component does not wire double-click or default
+    ///   execution for you. For the actual action, the caller calls this item's <see cref="OnClick"/> directly.</para>
+    ///   <para>Warning: by convention only one per menu: bolding several loses the meaning of "default" (the
+    ///   component does not enforce it).</para>
     /// </remarks>
     property Default: Boolean read FDefault write SetDefault default False;
-    /// <summary>자식(서브메뉴) 항목. 폼 디자이너에서 단계별로 편집할 수 있습니다.</summary>
+    /// <summary>Child (submenu) items. Can be edited level by level in the form designer.</summary>
     property Items: TMenuItems read FItems write SetItems stored IsItemsStored;
     /// <summary>
-    ///   다국어 키. 설정하면 ApplyLanguage에서 SLang(키)로 캡션을 갱신합니다.
+    ///   Multilingual key. If set, ApplyLanguage updates the caption with SLang(key).
     /// </summary>
     property LangKey: string read FLangKey write FLangKey;
     /// <summary>
-    ///   항목 식별 이름. <see cref="FindByName"/> 으로 찾을 때 씁니다.
+    ///   Identifying name of the item. Used when finding with <see cref="FindByName"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: UI 를 <b>캡션</b>으로 식별하지 마십시오 — 번역되면 비교가 깨져 기능이 조용히
-    ///   사라집니다. 이 이름으로 판별하십시오.
+    ///   Warning: do not identify UI by caption: once translated the comparison breaks and the function
+    ///   silently vanishes. Distinguish by this name.
     /// </remarks>
     property Name: string read FName write FName;
     /// <summary>
-    ///   메뉴 정보 식별자. 비어 있지 않으면 이 항목이 눌릴 때 <c>TMenuManager.Instance.Click(MenuId, 이 항목)</c> 으로
-    ///   <b>메뉴 정보</b>가 처리기로 넘어간다. 메뉴 JSON 의 <c>id</c> 와 같은 값이다.
+    ///   Menu info identifier. If not empty, when this item is pressed <c>TMenuManager.Instance.Click(MenuId, this
+    ///   item)</c> passes menu info to the handler. Same value as <c>id</c> of the menu JSON.
     /// </summary>
     property MenuId: string read FMenuId write FMenuId;
     /// <summary>
-    ///   호출측이 자유롭게 쓰는 사용자 데이터. 컴포넌트는 해석하지 않습니다.
+    ///   User data the caller uses freely. The component does not interpret it.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>.dfm</c> 에 실을 수 있도록 <c>published</c> 다 — VCL <c>TMenuItem.Tag</c> 를
-    ///   명령 번호 운반에 쓰던 폼을 그대로 옮길 수 있어야 하기 때문이다.
+    ///   Warning: <c>published</c> so it can be put in <c>.dfm</c>: forms that used VCL <c>TMenuItem.Tag</c> to carry
+    ///   command numbers must be movable as is.
     /// </remarks>
     property Tag: NativeInt read FTag write FTag default 0;
     /// <summary>
-    ///   오른쪽에 표시할 단축키 문자열(<c>'Ctrl+S'</c> 등). <see cref="Command"/> 가 있으면
-    ///   명령 쪽 값이 우선합니다.
+    ///   Shortcut string to show on the right (<c>'Ctrl+S'</c> and so on). If there is a <see cref="Command"/>, the
+    ///   command's value takes precedence.
     /// </summary>
-    /// <remarks>주의: 표시만 합니다 — 실제 키 처리는 폼이나 명령 매니저가 합니다.</remarks>
+    /// <remarks>Warning: display only: the actual key handling is done by the form or command manager.</remarks>
     property Shortcut: string read GetShortcut write FShortcut stored IsShortcutStored;
     /// <summary>
-    ///   VCL <c>TMenuItem.RadioItem</c> 대응 — <c>True</c> 면 라디오 표기(가운데 점)가 됩니다.
+    ///   Corresponds to VCL <c>TMenuItem.RadioItem</c>: <c>True</c> gives radio notation (center dot).
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="GroupIndex"/> 의 다른 얼굴입니다. <c>True</c> 로 두면 <c>GroupIndex</c> 가
-    ///   0 일 때 1 로 올리고, <c>False</c> 로 두면 0 으로 되돌립니다. 여러 무리를 나누려면
-    ///   <c>GroupIndex</c> 를 직접 지정하십시오.
+    ///   Warning: another face of <see cref="GroupIndex"/>. Setting <c>True</c> raises <c>GroupIndex</c> to 1 when it
+    ///   is 0, and <c>False</c> returns it to 0. To split into several groups, set <c>GroupIndex</c> directly.
     /// </remarks>
     property RadioItem: Boolean read GetRadioItem write SetRadioItem stored False;
-    /// <summary>False 면 메뉴에 나타나지 않습니다.</summary>
+    /// <summary>If False it does not appear in the menu.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
-    /// <summary>눌렀을 때 팝업을 닫을지(기본 True).</summary>
+    /// <summary>Whether to close the popup when pressed (default True).</summary>
     /// <remarks>
-    ///   주의: <b><u>여러 개를 연속으로 켜는</u> 체크 메뉴에 <c>False</c> 를 주십시오.</b>
-    ///   「툴바 보이기」처럼 항목 여럿을 켜고 끄는 목록에서는, 하나 누를 때마다 메뉴가 닫혀
-    ///   <b>보기 ▸ 툴바 ▸ 항목</b> 을 매번 다시 열어야 한다 — 둘만 켜도 그 왕복을 두 번 한다.
-    ///   주의: <b>기본은 True 로 둔다</b> — 메뉴는 「고르면 닫힌다」가 관례이고, 실행형 항목
-    ///   (열기·저장·창 띄우기)에서 열린 채로 남으면 방금 연 창을 가린다.
-    ///   주의: <c>False</c> 인 항목은 <b>체크가 그 자리에서 다시 그려진다</b> — 눌렀는데 표시가
-    ///   그대로면 안 먹은 줄 안다.
-    ///   주의: 서브메뉴를 가진 항목에는 뜻이 없다(그쪽은 원래 닫지 않는다).
+    ///   Warning: give <c>False</c> to check menus where <u>several are turned on in a row</u>. In a list like
+    ///   "show toolbars" that turns several items on and off, the menu closes on each press and you must reopen View
+    ///   ▸ Toolbars ▸ item every time: turning on just two makes the round trip twice.
+    ///   Warning: leave the default True: a menu "closes when chosen" by convention, and on action items
+    ///   (open, save, show window) staying open covers the window just opened.
+    ///   Warning: for an item with <c>False</c>, the check is redrawn right there: if the mark stayed the same
+    ///   after pressing, you would think it did not work.
+    ///   Warning: meaningless for items with a submenu (those do not close anyway).
     /// </remarks>
     property CloseOnClick: Boolean read FCloseOnClick write FCloseOnClick default True;
-    /// <summary>실행하기 전에 치던 칸을 값으로 확정하는지. 값이 될 수 없으면 실행하지 않는다.</summary>
-    /// <remarks>치던 글을 다루거나(복사) 버리는(취소) 항목에서 끈다. 명령과 액션은 제 <c>FinishesEdit</c> 도 본다.</remarks>
+    /// <summary>Whether the field being typed is committed to its value before running. If it cannot become a value, it
+///   does not run.</summary>
+    /// <remarks>Turn off on items that handle the text being typed (copy) or discard it (cancel). Commands and actions
+    ///   look at their own <c>FinishesEdit</c> too.</remarks>
     property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit default True;
-    /// <summary>항목을 눌렀을 때 발생합니다. 디자이너에서 붙일 수 있습니다.</summary>
+    /// <summary>Raised when the item is pressed. Can be attached in the designer.</summary>
     /// <remarks>
-    ///   코드로 람다를 걸 때는 <c>MapEvent</c> 를 쓰되 주인은 메뉴(팝업·메뉴바)나 폼으로 준다 — 항목은
-    ///   컴포넌트가 아니다. 주의: 다시 짓는 항목이면 주인을 <see cref="EventOwner"/> 로 주거나
-    ///   <see cref="AddItem"/> 에 람다를 넘긴다 — 어댑터가 주인 아래 쌓이지 않고 항목과 함께 풀린다.
+    ///   When hooking a lambda in code use <c>MapEvent</c> but give the menu (popup, menu bar) or the form as owner:
+    ///   items are not components. Warning: for rebuilt items, give <see cref="EventOwner"/> as owner or pass a lambda
+    ///   to <see cref="AddItem"/>: adapters then do not pile under the owner and are released with the item.
     /// </remarks>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
     /// <summary>
-    ///   서브메뉴가 펼쳐지기 직전 호출되는 콜백 (동적 메뉴 구성용).
-    ///   <c>ASender</c> 로 펼쳐지는 아이템 자신이 넘어옵니다.
+    ///   Callback called right before a submenu expands (for dynamic menu building). The expanding item itself comes
+    ///   in <c>ASender</c>.
     /// </summary>
     property OnPopup: TNotifyEvent read FOnPopup write FOnPopup;
     /// <summary>
-    ///   이 항목이 담긴 팝업이 표시되기 직전 호출되는 상태 갱신 콜백.
-    ///   Enabled/Checked/Caption 등을 현재 맥락에 맞게 갱신하는 용도(VCL TAction.OnUpdate 유사).
-    ///   표시 시점 훅이므로 단축키 실행 경로에서는 호출되지 않는다 — 실행 핸들러의 자체 가드는 유지할 것.
+    ///   State update callback called right before the popup holding this item is shown. For updating
+    ///   Enabled/Checked/Caption to fit the current context (similar to VCL TAction.OnUpdate). Being a show-time hook,
+    ///   it is not called on the shortcut execution path: keep the execution handler's own guard.
     /// </summary>
     property OnUpdate: TNotifyEvent read FOnUpdate write FOnUpdate;
     /// <summary>
-    ///   앱이 그리는 항목의 크기. 메뉴의 <c>OwnerDraw</c> 와 <see cref="OnDrawItem"/> 이 함께 있을 때만 온다.
+    ///   Size of an item the app draws. Comes only when the menu has both <c>OwnerDraw</c> and
+    ///   <see cref="OnDrawItem"/>.
     /// </summary>
-    /// <remarks>메뉴바에 놓인 맨 위 항목은 폭만 듣는다 — 높이는 막대의 것이다.</remarks>
+    /// <remarks>A top item placed on the menu bar listens only to the width: the height is the bar's.</remarks>
     property OnMeasureItem: TMenuMeasureItemEvent read FOnMeasureItem write SetOnMeasureItem;
     /// <summary>
-    ///   앱이 항목을 그린다. 메뉴의 <c>OwnerDraw</c> 가 True 일 때만 온다. 하위 메뉴의 화살표는 메뉴가 그린다.
+    ///   The app draws the item. Comes only when the menu <c>OwnerDraw</c> is True. The submenu arrow is drawn by the
+    ///   menu.
     /// </summary>
     property OnDrawItem: TMenuDrawItemEvent read FOnDrawItem write SetOnDrawItem;
   end;
 
   /// <summary>
-  ///   <see cref="TMenuItem"/> 의 컬렉션. 폼 디자이너에서 메뉴를 만들고 편집할 수 있습니다.
+  ///   Collection of <see cref="TMenuItem"/>. Menus can be made and edited in the form designer.
   /// </summary>
   TMenuItems = class(TControlOwnedCollection)
   protected
-    { 주의: 항목이 부르는 <c>Changed</c> 를 <b>실제 다시 그리기로 잇는다</b>.
-      이 재정의가 없어서 메뉴 항목 세터들이 이미 <c>Changed(False)</c> 를 부르고 있었는데도
-      아무 일도 일어나지 않았다 — <c>TCollection.Update</c> 기본 구현이 비어 있기 때문이다.
-      형제인 <c>TBarItems</c> 에는 같은 재정의가 처음부터 있었다(툴바는 되고 메뉴는 안 되던 이유). }
+    { Warning: connects the <c>Changed</c> that items call to an actual repaint. Without this override, although the
+      menu item setters already called <c>Changed(False)</c>, nothing happened: because the default
+      <c>TCollection.Update</c> is empty. The sibling <c>TBarItems</c> had the same override from the start (why the
+      toolbar worked and the menu did not). }
     procedure Update(AItem: TCollectionItem); override;
   public
-    { 주의: TCollection 의 기본 열거자는 TCollectionItem 을 준다 — for-in 을 쓰려면
-      타입이 실린 열거자가 필요하다. }
+    { Warning: the default enumerator of TCollection gives TCollectionItem: to use for-in, an enumerator carrying the type
+      is needed. }
     type
       TEnumerator = record
       private
@@ -1605,7 +1650,7 @@ type
         function  GetCurrent: TMenuItem;
       public
         function  MoveNext: Boolean;
-        /// <summary>현재 항목.</summary>
+        /// <summary>Current item.</summary>
         property Current: TMenuItem read GetCurrent;
       end;
   private
@@ -1616,79 +1661,81 @@ type
   public
     constructor Create(AOwner: TPersistent);
     destructor Destroy; override;
-    /// <summary>빈 항목을 추가합니다.</summary>
+    /// <summary>Adds an empty item.</summary>
     function  Add: TMenuItem; overload;
-    /// <summary>이미 만든 항목을 끝에 붙인다 — 델파이 <c>Items.Add(Item)</c>. 다른 메뉴에 있던 항목이면 옮긴다.</summary>
+    /// <summary>Appends an already made item: Delphi <c>Items.Add(Item)</c>. Moves it if it was in another menu.</summary>
     procedure Add(AItem: TMenuItem); overload;
-    /// <summary>지정한 자리에 빈 항목을 끼워 넣습니다.</summary>
-    /// <param name="AIndex">끼워 넣을 자리(0부터). 범위를 벗어나면 예외가 납니다.</param>
-    /// <returns>새로 만들어진 항목.</returns>
+    /// <summary>Inserts an empty item at the given position.</summary>
+    /// <param name="AIndex">Position to insert (from 0). Raises an exception if out of range.</param>
+    /// <returns>The newly made item.</returns>
     /// <remarks>
-    ///   VCL <c>TMenuItem.Insert</c> 에 해당합니다 — 최근 파일 목록처럼 <b>구분선 앞</b>에
-    ///   넣어야 하는 자리에 씁니다. 넣을 자리는 <c>기준항목.Index</c> 로 구하십시오.
+    ///   Corresponds to VCL <c>TMenuItem.Insert</c>: used where it must go before a separator, like a recent
+    ///   file list. Get the position with <c>referenceItem.Index</c>.
     /// </remarks>
     function  Insert(AIndex: Integer): TMenuItem; overload;
-    /// <summary>이미 만든 항목을 지정한 자리에 넣는다 — 델파이 <c>Items.Insert(Index, Item)</c>.</summary>
+    /// <summary>Inserts an already made item at the given position: Delphi <c>Items.Insert(Index, Item)</c>.</summary>
     procedure Insert(AIndex: Integer; AItem: TMenuItem); overload;
-    /// <summary>항목을 <b>해제하지 않고</b> 떼어 낸다 — 델파이 <c>Items.Remove(Item)</c>.</summary>
+    /// <summary>Detaches an item without freeing it: Delphi <c>Items.Remove(Item)</c>.</summary>
     procedure Remove(AItem: TMenuItem);
-    /// <summary><paramref name="AItem"/> 의 자리. 이 목록의 항목이 아니면 -1.</summary>
+    /// <summary>Position of <paramref name="AItem"/>. -1 if not an item of this list.</summary>
     function  IndexOf(AItem: TMenuItem): Integer;
-    /// <summary>이 컬렉션을 소유한 컴포넌트(메뉴바·팝업 등). 없으면 <c>nil</c>.</summary>
-    /// <returns>소유 컴포넌트 또는 <c>nil</c>.</returns>
+    /// <summary>Component owning this collection (menu bar, popup and so on). <c>nil</c> if none.</summary>
+    /// <returns>Owning component or <c>nil</c>.</returns>
     /// <remarks>
-    ///   주의: <c>TOwnedCollection.GetOwner</c> 는 protected 라 밖에서 못 부른다 —
-    ///   <see cref="TMenuItem.Action"/> 이 파괴 알림을 걸려면 소유자가 필요해 열어 둔다.
+    ///   Warning: <c>TOwnedCollection.GetOwner</c> is protected and cannot be called from outside: exposed because
+    ///   <see cref="TMenuItem.Action"/> needs the owner to hook destruction notification.
     /// </remarks>
     function  OwnerComponent: TComponent;
     /// <summary>
-    ///   <c>Name</c> 으로 항목을 <b>자손까지 재귀로</b> 찾습니다.
+    ///   Finds an item by <c>Name</c>, recursively including descendants.
     /// </summary>
-    /// <param name="AName">찾을 항목의 <c>Name</c> 값. 대소문자를 가리지 않습니다.</param>
-    /// <returns>일치하는 항목. 없으면 <c>nil</c>.</returns>
+    /// <param name="AName"><c>Name</c> value of the item to find. Case insensitive.</param>
+    /// <returns>Matching item. <c>nil</c> if none.</returns>
     /// <remarks>
-    ///   주의: 메뉴 항목은 <b>컴포넌트가 아니라 컬렉션 항목</b>이라 폼의 필드로 잡히지 않습니다.
-    ///   VCL <c>TMenuItem</c> 을 쓰던 코드를 옮길 때는 폼에 같은 이름의 필드를 두고
-    ///   <c>.dfm</c> 을 읽은 뒤 이것으로 한 번 묶어 두십시오.
+    ///   Warning: menu items are collection items, not components, so they are not caught as form fields. When
+    ///   moving code that used VCL <c>TMenuItem</c>, put fields of the same name on the form and bind them once with
+    ///   this after reading the <c>.dfm</c>.
     /// </remarks>
     function  FindByName(const AName: string): TMenuItem;
     /// <summary>
-    ///   이 목록의 항목 가운데 캡션이 <paramref name="ACaption"/> 인 첫 항목 — 델파이 <c>Items.Find</c>.
-    ///   <see cref="TMenuItem.Find"/> 와 같다.
+    ///   First item of this list whose caption is <paramref name="ACaption"/>: Delphi <c>Items.Find</c>. Same as
+    ///   <see cref="TMenuItem.Find"/>.
     /// </summary>
     function  Find(const ACaption: string): TMenuItem;
-    /// <summary>for-in 순회를 지원합니다.</summary>
+    /// <summary>Supports for-in iteration.</summary>
     function  GetEnumerator: TEnumerator;
     /// <summary>
-    ///   이 목록을 하위 항목으로 갖는 <c>TMenuItem</c>. 하위 메뉴의 목록이면 그 항목이고, 메뉴의 목록이면 화면에
-    ///   나오지 않는 뿌리 항목이다 — 델파이의 <c>MainMenu1.Items</c> 에 해당한다.
+    ///   The <c>TMenuItem</c> that has this list as its sub-items. For a submenu's list it is that item, and for a
+    ///   menu's list it is the root item that is not shown on screen: corresponds to Delphi's <c>MainMenu1.Items</c>.
     /// </summary>
     /// <remarks>
-    ///   메뉴를 <c>TMenuItem</c> 하나로 받아 아래로 내려가는 코드에 쓴다: <c>Walk(MainMenu1.Items.Root)</c>.
-    ///   뿌리에 넣고 빼는 것은 이 목록에 하는 것과 같다. 뿌리는 이 목록이 갖는다 — 해제하지 않는다.
+    ///   Use it for code that takes a menu as one <c>TMenuItem</c> and goes down: <c>Walk(MainMenu1.Items.Root)</c>.
+    ///   Adding to and removing from the root is the same as doing it on this list. This list holds the root: do not
+    ///   free it.
     /// </remarks>
     property Root: TMenuItem read GetRoot;
-    /// <summary>인덱스로 항목에 접근합니다.</summary>
+    /// <summary>Accesses an item by index.</summary>
     property Items[AIndex: Integer]: TMenuItem read GetItem write SetItem; default;
   end;
 
   /// <summary>
-  ///   팝업 메뉴 (루트 컨테이너 + 팝업 표시)
+  ///   Popup menu (root container + popup display)
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   /// <summary>
-  ///   컨트롤이 스스로 가진 컨텍스트 메뉴 항목을 앱의 메뉴에 함께 보일지. <c>dmNone</c> 앱의 항목만(델파이), <c>dmBefore</c> 컨트롤의
-  ///   항목이 앞, <c>dmAfter</c> 컨트롤의 항목이 뒤.
+  ///   Whether to show the control's own context menu items together in the app's menu. <c>dmNone</c> only the app's
+  ///   items (Delphi), <c>dmBefore</c> the control's items first, <c>dmAfter</c> the control's items after.
   /// </summary>
   TDefaultMenuItems = (dmNone, dmBefore, dmAfter);
 
-  /// <summary>누른 자리에 맞춰 컨텍스트 메뉴를 스스로 짜는 컨트롤(그리드·피벗·스프레드시트)의 계약.</summary>
+  /// <summary>Contract of a control that builds its own context menu according to the clicked place (grid, pivot,
+///   spreadsheet).</summary>
   IDefaultMenu = interface
     ['{E7A15C3D-8B42-4D96-A0F7-2C9B6E4D1F58}']
-    /// <summary>메뉴에 항목을 더한다.</summary>
-    /// <param name="AMenu">더할 메뉴.</param>
-    /// <param name="ASpot">누른 자리(클라이언트 좌표). 키보드로 열었으면 (-1,-1).</param>
-    /// <returns>항목이 살아 있는 동안 함께 살아야 하는 것(명령 목록). 부른 쪽이 해제한다. 없으면 nil.</returns>
+    /// <summary>Adds items to the menu.</summary>
+    /// <param name="AMenu">Menu to add to.</param>
+    /// <param name="ASpot">Clicked place (client coordinates). (-1,-1) if opened by keyboard.</param>
+    /// <returns>What must live as long as the items (command list). The caller frees it. nil if none.</returns>
     function FillDefaultMenu(AMenu: TPopupMenu; const ASpot: TPoint): TObject;
   end;
 
@@ -1709,12 +1756,12 @@ type
     procedure SetPopupComponent(AValue: TComponent);
     procedure SetItems(AValue: TMenuItems);
     procedure SetToolbarItems(AValue: TMenuItems);
-    /// <summary>항목이 있을 때만 <c>.dfm</c> 에 <c>Items</c> 를 쓴다.</summary>
+    /// <summary>Writes <c>Items</c> to <c>.dfm</c> only when there are items.</summary>
     function IsItemsStored: Boolean;
-    /// <summary>항목이 있을 때만 <c>.dfm</c> 에 <c>ToolbarItems</c> 를 쓴다.</summary>
+    /// <summary>Writes <c>ToolbarItems</c> to <c>.dfm</c> only when there are items.</summary>
     function IsToolbarItemsStored: Boolean;
   protected
-    /// <summary>팝업 표시 직전 콜백을 발생시킵니다(이벤트 → 익명 순).</summary>
+    /// <summary>Raises the callback right before the popup is shown (event → anonymous order).</summary>
     procedure DoPopup; virtual;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
@@ -1722,129 +1769,133 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   명령 이름으로 메뉴 아이템을 추가합니다.
+    ///   Adds a menu item by command name.
     /// </summary>
     function AddCmd(const ACmdName: string): TMenuItem;
     /// <summary>
-    ///   일반 메뉴 아이템을 추가합니다.
+    ///   Adds an ordinary menu item.
     /// </summary>
     function AddItem(const ACaption: string; AOnClick: TMenuClickEvent = nil; const AShortcut: string = ''; const AIcon: string = ''): TMenuItem;
     /// <summary>
-    ///   구분선을 추가합니다.
+    ///   Adds a separator.
     /// </summary>
     function AddSeparator: TMenuItem;
     /// <summary>
-    ///   메뉴 한 줄을 <b>컨트롤 자리</b>로 추가합니다(예: 글꼴 콤보).
-    ///   자세한 계약은 <see cref="TMenuItem.Control"/> 참조.
+    ///   Adds a menu row as a control slot (e.g. a font combo). For the detailed contract see
+    ///   <see cref="TMenuItem.Control"/>.
     /// </summary>
-    /// <param name="AControl">그 자리에 놓을 컨트롤. 수명은 원래 Owner 가 갖습니다.</param>
+    /// <param name="AControl">Control to put there. Its lifetime stays with the original Owner.</param>
     /// <param name="AHeight">
-    ///   줄 높이(96DPI 논리값). <b>0 이면 컨트롤 자신의 높이 + 여백 2px</b> — 대개 이쪽이 맞다.
-    ///   주의: 컨트롤이 필요로 하는 높이보다 작게 주면 그만큼 눌려 <b>잘린다</b>(예: 슬라이더의
-    ///   썸은 14px + 포커스 링이라 24 미만이면 위아래가 잘린다).
+    ///   Row height (96 DPI logical value). 0 means the control's own height + 2px margin: usually right.
+    ///   Warning: giving less than the height the control needs squeezes it and cuts it off (e.g. a slider
+    ///   thumb is 14px + focus ring, so below 24 the top and bottom are cut).
     /// </param>
-    /// <returns>추가된 항목.</returns>
+    /// <returns>Added item.</returns>
     function AddControl(AControl: TControl; AHeight: Integer = 0): TMenuItem;
     /// <summary>
-    ///   서브메뉴가 있는 아이템을 추가합니다. 반환된 아이템에 자식을 추가하세요.
+    ///   Adds an item with a submenu. Add children to the returned item.
     /// </summary>
     function AddSubmenu(const ACaption: string; const ALangKey: string = ''): TMenuItem;
     /// <summary>
-    ///   메뉴 <b>위쪽 툴바 줄</b>에 아이콘 버튼을 추가합니다(잘라내기·복사·붙여넣기처럼
-    ///   자주 쓰는 명령을 한 줄로 모으는 최신 컨텍스트 메뉴 형태).
-    ///   툴바 항목이 하나도 없으면 줄 자체가 나오지 않습니다.
+    ///   Adds an icon button to the top toolbar row of the menu (the modern context menu form that gathers
+    ///   frequently used commands such as cut, copy and paste in one row). With no toolbar items the row itself does
+    ///   not appear.
     /// </summary>
-    /// <param name="AIconName">SVG 아이콘 레지스트리 이름. 등록되지 않은 이름이면 그려지지 않습니다.</param>
-    /// <param name="AHint">버튼 힌트. 캡션을 비워 두면 아이콘만 보이므로 여기에 무엇인지 적습니다.</param>
+    /// <param name="AIconName">SVG icon registry name. An unregistered name is not drawn.</param>
+    /// <param name="AHint">Button hint. With an empty caption only the icon shows, so write here what it is.</param>
     /// <param name="ACaption">
-    ///   아이콘 <b>아래</b>에 표시할 글자. 비워 두면(기본) 아이콘만 있는 낮은 줄이 됩니다.
-    ///   주의: 한 항목이라도 캡션이 있으면 <b>줄 전체</b>가 아이콘+글자 형태(높은 줄)가 됩니다 —
-    ///   같은 줄에서 어떤 칸은 크고 어떤 칸은 작으면 줄이 어그러집니다.
+    ///   Text shown below the icon. Left empty (default) it is a low row with icons only.
+    ///   Warning: if even one item has a caption, the whole row takes the icon + text form (tall row): if some
+    ///   cells in the same row were big and some small, the row would be crooked.
     /// </param>
     function AddToolItem(const AIconName, AHint: string; AOnClick: TMenuClickEvent = nil;
       const ACaption: string = ''): TMenuItem;
     /// <summary>
-    ///   위쪽 툴바 줄에 <b>세로 구분선</b>을 추가합니다(무리를 가를 때). 클릭 대상이 아닙니다.
+    ///   Adds a vertical separator to the top toolbar row (to split groups). Not a click target.
     /// </summary>
     function AddToolSeparator: TMenuItem;
     /// <summary>
-    ///   모든 아이템을 제거합니다(툴바 줄 포함).
+    ///   Removes all items (including the toolbar row).
     /// </summary>
     procedure Clear;
-    /// <summary>델파이의 <c>AutoHotkeys</c>. 간직만 한다 — 이 메뉴는 단축 글자를 스스로 매기지 않는다.</summary>
+    /// <summary>Delphi's <c>AutoHotkeys</c>. Only kept: this menu does not assign accelerator letters itself.</summary>
     property AutoHotkeys: TMenuAutoFlag read FAutoHotkeys write FAutoHotkeys;
-    /// <summary>델파이의 도움말 번호. 간직만 한다 — 도움말은 번호가 아니라 이름으로 찾는다.</summary>
+    /// <summary>Delphi's help number. Only kept: help is found by name, not number.</summary>
     property HelpContext: THelpContext read FHelpContext write FHelpContext;
 
     /// <summary>
-    ///   팝업 메뉴를 화면 좌표에 표시합니다.
+    ///   Shows the popup menu at screen coordinates.
     /// </summary>
     procedure Popup(AX, AY: Integer);
     /// <summary>
-    ///   컨트롤의 컨텍스트 메뉴로 띄운다(<see cref="IControlContextMenu"/> — SC 컨트롤의 <c>PopupMenu</c> 가 부른다).
+    ///   Shows it as the control's context menu (<see cref="IControlContextMenu"/>: called by the <c>PopupMenu</c> of
+    ///   SC controls).
     /// </summary>
-    /// <returns><see cref="AutoPopup"/> 이 꺼져 있으면 False — 띄우지 않는다.</returns>
+    /// <returns>False if <see cref="AutoPopup"/> is off: it is not shown.</returns>
     function PopupContext(AControl: TControl; const AScreenPt: TPoint): Boolean;
-    /// <summary>메뉴를 띄운 컴포넌트(델파이) — 컨트롤의 <c>PopupMenu</c> 로 뜨면 그 컨트롤. OnPopup 과 항목의 처리기에서 읽습니다.</summary>
+    /// <summary>Component that showed the menu (Delphi): if shown through a control's <c>PopupMenu</c>, that control. Read
+///   in OnPopup and item handlers.</summary>
     property PopupComponent: TComponent read FPopupComponent write SetPopupComponent;
 
     /// <summary>
-    ///   <c>Name</c> 으로 항목을 <b>자손까지 재귀로</b> 찾습니다. <c>Items</c> 를 먼저 보고,
-    ///   없으면 위쪽 툴바 줄(<c>ToolbarItems</c>)까지 찾습니다.
+    ///   Finds an item by <c>Name</c>, recursively including descendants. Looks at <c>Items</c> first, and if
+    ///   not there searches the top toolbar row (<c>ToolbarItems</c>).
     /// </summary>
-    /// <param name="AName">찾을 항목의 <c>Name</c> 값. 대소문자를 가리지 않습니다.</param>
-    /// <returns>일치하는 항목. 없으면 <c>nil</c>.</returns>
+    /// <param name="AName"><c>Name</c> value of the item to find. Case insensitive.</param>
+    /// <returns>Matching item. <c>nil</c> if none.</returns>
     /// <remarks>
-    ///   주의: 메뉴 항목은 컴포넌트가 아니라 컬렉션 항목이라 폼의 필드로 잡히지 않습니다 —
-    ///   VCL <c>TPopupMenu</c> 를 쓰던 코드를 옮길 때 이것으로 한 번 묶어 두십시오.
+    ///   Warning: menu items are collection items, not components, so they are not caught as form fields: when moving
+    ///   code that used VCL <c>TPopupMenu</c>, bind them once with this.
     /// </remarks>
     function FindByName(const AName: string): TMenuItem;
   published
     /// <summary>
-    ///   메뉴 항목. 폼 디자이너의 컬렉션 에디터에서 단계별로 편집할 수 있고
-    ///   <c>.dfm</c> 으로 저장·복원됩니다.
+    ///   Menu items. Can be edited level by level in the form designer's collection editor and are saved to and
+    ///   restored from <c>.dfm</c>.
     /// </summary>
     property Items: TMenuItems read FItems write SetItems stored IsItemsStored;
 
     /// <summary>
-    ///   메뉴 위쪽 툴바 줄의 항목들(잘라내기·복사처럼 자주 쓰는 명령을 한 줄로 모으는
-    ///   최신 컨텍스트 메뉴 형태). 코드로는 <see cref="AddToolItem"/> 로 채웁니다.
+    ///   Items of the menu's top toolbar row (the modern context menu form gathering frequently used commands such as
+    ///   cut and copy in one row). Fill in code with <see cref="AddToolItem"/>.
     /// </summary>
     property ToolbarItems: TMenuItems read FToolbarItems write SetToolbarItems stored IsToolbarItemsStored;
 
     /// <summary>
-    ///   항목의 <c>ImageIndex</c> 가 가리키는 이미지 리스트 — 델파이 <c>TPopupMenu.Images</c> 대응. 하위 메뉴의 항목도
-    ///   이것을 쓴다.
+    ///   Image list the items' <c>ImageIndex</c> points to: corresponds to Delphi <c>TPopupMenu.Images</c>. Submenu
+    ///   items use it too.
     /// </summary>
     property Images: TImageList read FImages write SetImages;
 
     /// <summary>
-    ///   컨트롤의 <c>PopupMenu</c> 로 걸었을 때 오른쪽 단추(와 Shift+F10·메뉴 글쇠)로 열리는가. 끄면 <see cref="Popup"/> 을
-    ///   불러야만 뜬다.
+    ///   Whether it opens on the right button (and Shift+F10, menu key) when hooked as a control's <c>PopupMenu</c>. If
+    ///   off, it shows only when <see cref="Popup"/> is called.
     /// </summary>
     property AutoPopup: Boolean read FAutoPopup write FAutoPopup default True;
 
     /// <summary>
-    ///   컨트롤의 <c>PopupMenu</c> 로 뜰 때 그 컨트롤의 기본 메뉴 항목(그리드의 복사·정렬, 로그 뷰의 지우기 …)도 함께 보일지.
-    ///   <c>dmNone</c>(기본)이면 이 메뉴의 항목만 뜬다. 기본 항목은 뜰 때마다 더했다가 닫히면 뺀다 — <c>Items</c> 에 남지 않는다.
+    ///   Whether to also show the control's default menu items (a grid's copy and sort, a log view's clear …) when
+    ///   shown through the control's <c>PopupMenu</c>. <c>dmNone</c> (default) shows only this menu's items. Default
+    ///   items are added each time it is shown and removed on close: they do not remain in <c>Items</c>.
     /// </summary>
     property DefaultItems: TDefaultMenuItems read FDefaultItems write FDefaultItems default dmNone;
 
     /// <summary>
-    ///   <see cref="Popup"/> 이 받은 점이 메뉴의 어디인지 — <c>paLeft</c>(기본) 왼쪽 끝, <c>paRight</c> 오른쪽 끝,
-    ///   <c>paCenter</c> 가운데. 화면을 벗어나면 안으로 민다.
+    ///   What point of the menu the point <see cref="Popup"/> receives is: <c>paLeft</c> (default) left end,
+    ///   <c>paRight</c> right end, <c>paCenter</c> center. Pushed inward if it goes off screen.
     /// </summary>
     property Alignment: TPopupAlignment read FAlignment write FAlignment default paLeft;
 
-    /// <summary>True 면 <c>OnDrawItem</c> 이 걸린 항목을 앱이 그린다(하위 메뉴까지). 걸리지 않은 항목은 그대로다.</summary>
+    /// <summary>If True, the app draws items with <c>OnDrawItem</c> hooked (submenus too). Items not hooked are as
+///   before.</summary>
     property OwnerDraw: Boolean read FOwnerDraw write FOwnerDraw default False;
 
-    /// <summary>팝업이 표시되기 직전 발생합니다. 디자이너에서 붙일 수 있습니다.</summary>
+    /// <summary>Raised right before the popup is shown. Can be attached in the designer.</summary>
     property OnPopup: TNotifyEvent read FOnPopup write FOnPopup;
   end;
 
   /// <summary>
-  ///   Vcl.Bar 메뉴바
+  ///   Vcl.Bar menu bar
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TMenuBar = class(TCustomControl, IAccessibleControl)
@@ -1858,18 +1909,19 @@ type
     FLayoutDirtyMenu: Boolean;
     FAutoHotkeys: TMenuAutoFlag;
     FMaxWidth: Integer;
-    /// <summary>폭이 모자라 숨긴 첫 최상위 항목의 인덱스. 숨긴 것이 없으면 -1.</summary>
+    /// <summary>Index of the first top-level item hidden for lack of width. -1 if none is hidden.</summary>
     FOverflowFrom: Integer;
-    /// <summary>「»」 단추 자리. 숨긴 것이 없으면 빈 사각형.</summary>
+    /// <summary>Place of the "»" button. An empty rectangle if nothing is hidden.</summary>
     FOverflowBounds: TRect;
     FOverflowHot: Boolean;
-    /// <summary>「»」 팝업에 띄울 목록 — 숨긴 메뉴의 이름들. 열 때마다 다시 채운다.</summary>
+    /// <summary>List to show in the "»" popup: names of the hidden menus. Refilled on every open.</summary>
     FOverflowItems: TMenuItems;
     FNextOpenIndex: Integer;
     FOpenIndex: Integer;
     FShowFocusRect: Boolean;
     FTrackingMenu: Boolean;
-    /// <summary>열린 메뉴가 닫히면 메뉴바 강조(키보드 모드)로 돌아간다 — 맨 위 팝업에서 Esc 를 눌렀다.</summary>
+    /// <summary>When the open menu closes, returns to menu bar highlight (keyboard mode): Esc was pressed on the top
+///   popup.</summary>
     FReturnToBar: Boolean;
     FKeyboardMode: Boolean;
 
@@ -1877,33 +1929,35 @@ type
     procedure SetImages(AValue: TImageList);
     procedure SetMaxWidth(AValue: Integer);
     procedure SetOwnerDraw(AValue: Boolean);
-    { 맨 위 항목의 폭 }
+    { Widths of the top items }
     function  BarItemWidth(AIndex: Integer): Integer;
     procedure SetMenuItems(AValue: TMenuItems);
-    /// <summary>「»」 를 눌렀다 — 숨긴 메뉴의 이름을 늘어놓고, 고른 것을 「»」 아래에 연다.</summary>
+    /// <summary>"»" was pressed: lists the names of hidden menus and opens the chosen one below "»".</summary>
     procedure ShowOverflow;
     procedure SetShowFocusRect(AValue: Boolean);
     function  FindItemAt(AX, AY: Integer): Integer;
     /// <summary>
-    ///   메뉴를 연다. <c>ABarMode</c> 면 팝업 없이 메뉴바만 강조한 키보드 모드로 시작한다(F10·Alt 단독).
+    ///   Opens the menu. With <c>ABarMode</c> it starts in keyboard mode, highlighting only the menu bar without a
+    ///   popup (F10 or Alt alone).
     /// </summary>
     procedure OpenMenu(AIndex: Integer; ABarMode: Boolean = False);
     /// <summary>
-    ///   메뉴바 키보드 모드 — 팝업 없이 항목을 강조하고 키를 읽는다. 열 항목의 번호를 돌려주고, 메뉴를 나가면 -1.
+    ///   Menu bar keyboard mode: highlights an item without a popup and reads keys. Returns the number of the item to
+    ///   open, or -1 when leaving the menu.
     /// </summary>
     /// <remarks>
-    ///   주의: 메뉴바는 키보드 포커스를 받지 않으므로(누름이 포커스를 남긴다) 팝업 루프처럼 스레드의 키 메시지를 직접
-    ///   꺼내 읽고 버린다 — 포커스 컨트롤에 글자가 들어가지 않는다. 마우스 단추를 누르면 그 메시지를 남겨 두고
-    ///   나간다 — 누른 자리가 평소대로 처리한다.
+    ///   Warning: the menu bar does not take keyboard focus (a press leaves focus), so like a popup loop it takes the
+    ///   thread's key messages itself and discards them: no characters go into the focus control. Pressing a mouse
+    ///   button leaves that message and exits: the pressed place handles it as usual.
     /// </remarks>
     function  TrackBarKeys(AIndex: Integer): Integer;
-    /// <summary>TrackBarKeys 의 키 읽기 — 열 항목의 번호, 나가면 -1.</summary>
+    /// <summary>Key reading of TrackBarKeys: the number of the item to open, -1 to leave.</summary>
     function  ReadBarKeys: Integer;
-    /// <summary>키보드 강조를 옮긴다 — 강조 항목만 hot 으로 칠한다.</summary>
+    /// <summary>Moves the keyboard highlight: only the highlighted item is painted hot.</summary>
     procedure SetKeyboardHot(AIndex: Integer);
     /// <summary>
-    ///   강조 항목을 바꾼다. 마우스 이동뿐 아니라 <b>키보드 탐색</b>으로도 옮겨지므로,
-    ///   대입 지점이 흩어지지 않도록 여기로 모은다(전환 시작도 여기서 한 번만 한다).
+    ///   Changes the highlighted item. It moves not only by mouse movement but also by keyboard navigation, so
+    ///   it is gathered here so assignment points are not scattered (transitions are started here only once).
     /// </summary>
     procedure SetHotIndex(AValue: Integer);
     procedure NotifyLongHint;
@@ -1912,21 +1966,21 @@ type
     procedure CMSCUIAExpand(var AMsg: TMessage); message CM_SCUIA_EXPAND;
 
     /// <summary>
-    ///   <c>Alt+글자</c> 로 최상위 메뉴를 연다. VCL 이 Alt 조합을 <c>CM_DIALOGCHAR</c> 로
-    ///   폼 아래 컨트롤에 뿌려 주므로 후킹이 필요 없다.
+    ///   Opens a top-level menu by <c>Alt+letter</c>. VCL scatters Alt combinations to controls under the form as
+    ///   <c>CM_DIALOGCHAR</c>, so no hook is needed.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>이것이 없으면 캡션의 <c>&amp;</c> 는 밑줄만 그리는 거짓 약속이 된다.</b>
-    ///   <c>KeyDown</c> 의 니모닉 매칭은 메뉴바가 <b>이미 키보드 포커스를 가진 뒤</b>에만
-    ///   돌아서, 순수 <c>Alt+글자</c> 로는 아무 일도 일어나지 않는다.
-    ///   <para><see cref="TRibbon"/> 이 키팁에 쓰는 것과 같은 경로다.</para>
+    ///   Warning: without this, the <c>&amp;</c> in a caption is a false promise that only draws an underline.
+    ///   The mnemonic matching in <c>KeyDown</c> runs only after the menu bar already has keyboard focus, so
+    ///   pure <c>Alt+letter</c> does nothing.
+    ///   <para>The same path <see cref="TRibbon"/> uses for key tips.</para>
     /// </remarks>
     procedure CMDialogChar(var AMsg: TCMDialogChar); message CM_DIALOGCHAR;
     procedure CMKeyActivate(var AMsg: TMessage); message CM_SCMENUBAR_KEYACTIVATE;
     function  IsItemsStored: Boolean;
   protected
     function  FollowsFormFont: Boolean; override;
-    /// <summary>디자인 중 그 점의 메뉴.</summary>
+    /// <summary>Menu at that point at design time.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
     procedure ApplyLanguage; override;
   public
@@ -1934,11 +1988,12 @@ type
     function FocusOnClick: Boolean; override;
     function GivesCommands: Boolean; override;
   protected
-    /// <summary>포커스가 들어오면(F10·Alt 이후, 코드로 준 포커스) 첫 항목을 키보드 커서로 잡는다.</summary>
+    /// <summary>When focus comes in (after F10 or Alt, or focus given in code), takes the first item as the keyboard
+///   cursor.</summary>
     /// <remarks>
-    ///   주의: <c>FHotIndex</c> 가 -1 로 시작하므로 이것이 없으면 <c>KeyDown</c> 의 ←→ 가
-    ///   <b>곧바로 Exit</b> 한다 — 탭으로 들어와도 화살표가 아무 일도 하지 않는다.
-    ///   자매인 <c>TToolBar</c> 도 <c>DoEnter</c> 에서 <c>MoveKeyFocus(0)</c> 한다.
+    ///   Warning: <c>FHotIndex</c> starts at -1, so without this the ←→ of <c>KeyDown</c> exits at once: even
+    ///   after coming in with Tab the arrows do nothing. The sister <c>TToolBar</c> also does
+    ///   <c>MoveKeyFocus(0)</c> in <c>DoEnter</c>.
     /// </remarks>
     procedure DoEnter; override;
     procedure DoExit; override;
@@ -1950,7 +2005,7 @@ type
     procedure ThemeChanged; override;
     function  WantKeyDlgCode: Word; override;
 
-    // IAccessibleControl — UIA(메뉴바: urMenuBar + 최상위 항목 urMenuItem Invoke/ExpandCollapse) 노출.
+    // IAccessibleControl: exposes to UIA (menu bar: urMenuBar + top items urMenuItem Invoke/ExpandCollapse).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -1975,110 +2030,117 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>AIndex 번째 메뉴를 펼친다(눌렀을 때와 같다). 닫힐 때까지 돌아오지 않는다 — 메뉴의 메시지 루프가 돈다.</summary>
+    /// <summary>Expands the AIndex-th menu (same as pressing it). Does not return until it closes: the menu's message loop
+///   runs.</summary>
     procedure DropDown(AIndex: Integer);
 
 
     /// <summary>
-    ///   메뉴 항목을 추가합니다. 반환된 TMenuItem에 자식을 추가하세요.
+    ///   Adds a menu item. Add children to the returned TMenuItem.
     /// </summary>
     function AddMenu(const ACaption: string; const ALangKey: string = ''): TMenuItem;
     /// <summary>
-    ///   모든 메뉴를 제거합니다.
+    ///   Removes all menus.
     /// </summary>
     procedure Clear;
-    /// <summary>델파이의 <c>AutoHotkeys</c>. 간직만 한다 — 이 메뉴는 단축 글자를 스스로 매기지 않는다.</summary>
+    /// <summary>Delphi's <c>AutoHotkeys</c>. Only kept: this menu does not assign accelerator letters itself.</summary>
     property AutoHotkeys: TMenuAutoFlag read FAutoHotkeys write FAutoHotkeys;
     /// <summary>
-    ///   이름으로 메뉴 아이템을 재귀 검색합니다.
+    ///   Recursively searches menu items by name.
     /// </summary>
     function FindByName(const AName: string): TMenuItem;
     /// <summary>
-    ///   키보드 모드로 메뉴바를 활성화합니다. 첫 번째 항목을 선택하고 포커스를 가져옵니다.
+    ///   Activates the menu bar in keyboard mode. Selects the first item and takes focus.
     /// </summary>
     procedure ActivateKeyboard;
     /// <summary>
-    ///   현재 열린 메뉴를 기준으로 ADelta(±1) 방향의 인접 메뉴를 FNextOpenIndex에 예약합니다.
+    ///   Reserves into FNextOpenIndex the adjacent menu in the ADelta (±1) direction from the currently open menu.
     /// </summary>
     procedure OpenAdjacent(ADelta: Integer);
     /// <summary>
-    ///   열린 메뉴가 닫히면 메뉴바 강조로 돌아가게 한다. 맨 위 팝업의 Esc 가 부른다.
+    ///   Makes the open menu return to menu bar highlight when it closes. Called by Esc on the top popup.
     /// </summary>
     procedure ReturnToBar;
     /// <summary>
-    ///   팝업 없이 메뉴바만 강조한 키보드 모드(F10·Alt 단독, 맨 위 팝업의 Esc 뒤)인가.
+    ///   Whether in keyboard mode with only the menu bar highlighted and no popup (F10 or Alt alone, after Esc on the
+    ///   top popup).
     /// </summary>
     function KeyboardMode: Boolean;
-    /// <summary>키보드 모드에서 강조한 최상위 항목, 아니면 nil(시험·진단용).</summary>
+    /// <summary>The top-level item highlighted in keyboard mode, otherwise nil (for tests and diagnosis).</summary>
     function KeyboardHotItem: TMenuItem;
     /// <summary>
-    ///   항목 배치를 다시 계산하도록 표시하고 재도장합니다. 외부에서 최상위 항목의 Visible/
-    ///   순서/개수를 바꾼 뒤(예: 문서 유무에 따른 '파일' 메뉴 스위칭) 호출해 숨긴 항목의 슬롯이
-    ///   접히고 위치가 재계산되게 합니다. Invalidate 만으로는 재배치되지 않습니다.
+    ///   Marks the item layout to be recalculated and repaints. Call after changing Visible, order or count of
+    ///   top-level items from outside (e.g. switching the "파일" (File) menu depending on whether there is a document)
+    ///   so that hidden items' slots collapse and positions are recalculated. Invalidate alone does not re-lay out.
     /// </summary>
     procedure InvalidateLayout;
-    /// <summary>글꼴·배율이 바뀌면 항목 폭을 다시 잰다(MetricsChanged 주석 참조).</summary>
+    /// <summary>When font or scale changes, measures item widths again (see the MetricsChanged comment).</summary>
     procedure MetricsChanged; override;
     /// <summary>
-    ///   메뉴바가 차지할 수 있는 최대 폭(픽셀). <c>0</c> 이면 제한 없음(기본).
+    ///   Maximum width the menu bar can take (pixels). <c>0</c> is no limit (default).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>창이 좁아 메뉴가 다 들어가지 않으면 뒤쪽 메뉴를 숨기고 끝에 「»」 를 세운다</b> — 캡션바의 메뉴가
-    ///   오른쪽 단추 밑으로 잘리지 않게. 「»」 를 누르면 숨긴 메뉴가 나열되고, 고른 메뉴가
-    ///   「»」 아래에 열린다. Alt+글자로 숨긴 메뉴를 열 때도 「»」 아래에 열린다.
-    ///   <para>주의: 폭이 내용에 맞춰 스스로 줄어드는 것은 그대로다 — 이 값은 <b>위쪽 한도</b>일 뿐이다.
-    ///   캡션바 안의 메뉴바는 <c>TMainForm.CenterMenuBar</c> 가 캡션바 크기가 바뀔 때마다 세운다.</para>
-    ///   <para>주의: 오른쪽 정렬 항목(<c>RightAligned</c>)이 있는 바에는 적용하지 않는다 — 그 바는 폭을 바깥이 정한다.</para>
+    ///   Warning: if the window is narrow and the menus do not all fit, the later menus are hidden and "»" is put at
+    ///   the end, so caption bar menus are not cut under the right buttons. Pressing "»" lists the hidden menus and
+    ///   the chosen one opens below "»". Opening a hidden menu by Alt+letter also opens below "»".
+    ///   <para>Warning: the width still shrinks by itself to the content: this value is only an upper limit.
+    ///   The menu bar inside a caption bar is set by <c>TMainForm.CenterMenuBar</c> whenever the caption bar size
+    ///   changes.</para>
+    ///   <para>Warning: not applied to bars with right-aligned items (<c>RightAligned</c>): the width of such a bar is
+    ///   decided from outside.</para>
     /// </remarks>
     property MaxWidth: Integer read FMaxWidth write SetMaxWidth;
   published
     /// <summary>
-    ///   메뉴바의 최상위 항목. 폼 디자이너의 컬렉션 에디터에서 단계별로 편집할 수 있고
-    ///   <c>.dfm</c> 으로 저장·복원됩니다.
+    ///   Top-level items of the menu bar. Can be edited level by level in the form designer's collection editor and
+    ///   are saved to and restored from <c>.dfm</c>.
     /// </summary>
     property Items: TMenuItems read FItems write SetMenuItems stored IsItemsStored;
 
     /// <summary>
-    ///   펼친 메뉴의 항목이 <c>ImageIndex</c> 로 쓰는 이미지 리스트 — 델파이 <c>TMainMenu.Images</c> 대응.
+    ///   Image list used by <c>ImageIndex</c> of items of opened menus: corresponds to Delphi <c>TMainMenu.Images</c>.
     /// </summary>
-    /// <remarks>주의: 메뉴바에 놓인 맨 위 항목 자신에는 그림을 그리지 않는다 — 펼친 메뉴의 항목만이다.</remarks>
+    /// <remarks>Warning: pictures are not drawn on the top items on the menu bar itself: only on items of opened
+    ///   menus.</remarks>
     property Images: TImageList read FImages write SetImages;
 
-    /// <summary>True 면 <c>OnDrawItem</c> 이 걸린 항목을 앱이 그린다(하위 메뉴까지). 걸리지 않은 항목은 그대로다.</summary>
+    /// <summary>If True, the app draws items with <c>OnDrawItem</c> hooked (submenus too). Items not hooked are as
+///   before.</summary>
     property OwnerDraw: Boolean read FOwnerDraw write SetOwnerDraw default False;
 
     /// <summary>
-    ///   Alt(혼자 눌렀다 뗌)·F10 으로 이 메뉴바를 열지. 기본 True.
+    ///   Whether to open this menu bar by Alt (pressed and released alone) or F10. Default True.
     /// </summary>
     /// <remarks>
-    ///   <para>이 메뉴바가 놓인 폼이 활성일 때만 듣는다. 폼에 더 할 일은 없다 — 스레드 메시지 훅
-    ///   (<see cref="TMenuKeys"/>)이 받는다. Alt+글자(<c>&amp;F</c>)는 이 값과 무관하게 늘 된다(<c>CM_DIALOGCHAR</c>).</para>
-    ///   <para>주의: 끄면 Alt·F10 은 윈도우 기본 동작(시스템 메뉴)으로 간다.</para>
+    ///   <para>Listens only when the form holding this menu bar is active. Nothing more to do on the form: the thread
+    ///   message hook (<see cref="TMenuKeys"/>) receives it. Alt+letter (<c>&amp;F</c>) always works regardless of
+    ///   this value (<c>CM_DIALOGCHAR</c>).</para>
+    ///   <para>Warning: when off, Alt and F10 go to the Windows default behavior (system menu).</para>
     /// </remarks>
     property KeyboardActivation: Boolean read FKeyboardActivation write FKeyboardActivation default True;
 
     /// <summary>
-    ///   항목의 <c>Shortcut</c> 문자열(<c>'Ctrl+S'</c>)을 실제 단축키로 쓸지. 기본 True.
+    ///   Whether to use items' <c>Shortcut</c> strings (<c>'Ctrl+S'</c>) as actual shortcuts. Default True.
     /// </summary>
     /// <remarks>
-    ///   <para>폼이 활성일 때 그 키를 누르면 항목의 클릭 처리기를 부르고 키를 삼킨다.
-    ///   <c>Action</c> 이나 명령(<c>CommandName</c>)이 걸린 항목은 여기서 다루지 않는다 — 그쪽 단축키는
-    ///   <c>TActionList</c>·명령 매니저가 처리한다.</para>
-    ///   <para>순서는 VCL <c>TCustomWinForm.IsShortCut</c> 과 같다: 폼 <c>OnShortCut</c>(Handled 면 끝) → 메뉴 항목 →
-    ///   <c>TActionList</c>·명령 매니저. 눌러도 실행될 것이 없는 항목(처리기 없음)은 고르지 않고 키를 흘린다.</para>
-    ///   <para>주의: 같은 키를 가진 항목이 여럿이면 앞의 것 하나만 실행된다. 같은 키를 <c>TActionList</c> 에도 걸면
-    ///   메뉴 항목이 먼저다(VCL 메인 메뉴와 같다).</para>
+    ///   <para>When the form is active and the key is pressed, calls the item's click handler and swallows the key.
+    ///   Items with an <c>Action</c> or command (<c>CommandName</c>) are not handled here: their shortcuts are handled
+    ///   by <c>TActionList</c> and the command manager.</para>
+    ///   <para>The order is the same as VCL <c>TCustomWinForm.IsShortCut</c>: form <c>OnShortCut</c> (end if Handled) →
+    ///   menu items → <c>TActionList</c> and command manager. An item with nothing to run when pressed (no handler) is
+    ///   not chosen and the key passes on.</para>
+    ///   <para>Warning: if several items have the same key, only the first runs. If the same key is also on a
+    ///   <c>TActionList</c>, the menu item comes first (same as a VCL main menu).</para>
     /// </remarks>
     property ShortCutKeys: Boolean read FShortCutKeys write FShortCutKeys default True;
 
     /// <summary>
-    ///   키보드 포커스가 놓인 항목을 <b>점선으로 표시할지</b>. 기본 <c>False</c>.
+    ///   Whether to show a dotted outline on the item with keyboard focus. Default <c>False</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>기본이 꺼짐이다</b>. 메뉴 항목은 마우스를 올리면 이미
-    ///   배경이 밝아져 어디를 가리키는지 보이는데, 그 위에 점선까지 얹으면
-    ///   <b>메뉴를 한 번 쓴 뒤로 계속 남아</b> 지저분해 보인다.
-    ///   <para>키보드만으로 쓰는 화면에서는 켜십시오.</para>
+    ///   Warning: the default is off. A menu item already brightens its background on hover so you see where
+    ///   you point, and adding a dotted line over that stays after using the menu once and looks messy.
+    ///   <para>Turn it on for screens used by keyboard only.</para>
     /// </remarks>
     property ShowFocusRect: Boolean read FShowFocusRect write SetShowFocusRect default False;
 
@@ -2089,88 +2151,92 @@ type
   end;
 
   /// <summary>
-  ///   폼에 놓인 SC 메뉴에 키보드를 잇는다 — Alt·F10 으로 <see cref="TMenuBar"/> 를 열고, 메뉴 항목의
-  ///   <c>Shortcut</c> 을 실제 단축키로 실행한다.
+  ///   Connects the keyboard to SC menus on a form: opens <see cref="TMenuBar"/> by Alt or F10 and runs the menu item
+  ///   <c>Shortcut</c> as actual shortcuts.
   /// </summary>
   /// <remarks>
-  ///   <para>스레드 메시지 훅(<c>WH_GETMESSAGE</c>) 하나가 키 메시지를 보고 <see cref="Route"/> 로 판정한다. 메뉴바·팝업
-  ///   메뉴가 실행 중에 하나라도 살아 있으면 걸리고, 모두 사라지면 풀린다(디자인 중에는 걸지 않는다).</para>
-  ///   <para>대상: 키가 온 창의 최상위 폼에 놓인 메뉴바(<see cref="TMenuBar.KeyboardActivation"/>·
-  ///   <see cref="TMenuBar.ShortCutKeys"/>)와, 포커스 컨트롤 또는 그 조상의 <c>PopupMenu</c> 에 걸린 팝업 메뉴.</para>
-  ///   <para>주의: 메뉴를 열거나 항목을 실행하는 일은 훅 안에서 하지 않고 미룬다(메뉴바는 메시지, 항목은
-  ///   <c>TThread.ForceQueue</c>) — 둘 다 모달 루프나 대화상자를 띄울 수 있어서다.</para>
-  ///   <para>주의: SC 팝업이 열려 있는 동안은 아무것도 하지 않는다 — 키는 팝업의 루프가 받는다.</para>
+  ///   <para>One thread message hook (<c>WH_GETMESSAGE</c>) looks at key messages and judges with
+  ///   <see cref="Route"/>. It is installed while at least one menu bar or popup menu is alive at run time, and
+  ///   removed when all are gone (not installed at design time).</para>
+  ///   <para>Targets: menu bars on the top-level form of the window the key came to
+  ///   (<see cref="TMenuBar.KeyboardActivation"/>, <see cref="TMenuBar.ShortCutKeys"/>), and popup menus hooked to
+  ///   the <c>PopupMenu</c> of the focus control or its ancestors.</para>
+  ///   <para>Warning: opening menus or running items is not done inside the hook but deferred (menu bars by message,
+  ///   items by <c>TThread.ForceQueue</c>): both may show a modal loop or dialog.</para>
+  ///   <para>Warning: while an SC popup is open it does nothing: the keys are received by the popup loop.</para>
   /// </remarks>
   TMenuKeys = class abstract
   public
-    /// <summary>키·마우스 메시지 하나를 판정한다. True 면 그 메시지를 삼켜야 한다.</summary>
-    /// <remarks>메시지 훅이 부른다. 시험이 키를 흉내 내도록 공개한다.</remarks>
+    /// <summary>Judges one key or mouse message. True means that message must be swallowed.</summary>
+    /// <remarks>Called by the message hook. Public so tests can imitate keys.</remarks>
     class function Route(const AMsg: TMsg): Boolean; static;
-    /// <summary>폼 <paramref name="AForm"/>·포커스 창 <paramref name="AFocus"/> 기준으로 단축키에 걸린 항목. 없으면 nil.</summary>
+    /// <summary>Item hit by a shortcut based on form <paramref name="AForm"/> and focus window
+///   <paramref name="AFocus"/>. nil if none.</summary>
     class function FindShortcutItem(AForm: TCustomWinForm; AFocus: HWND; AShortCut: TShortCut): TMenuItem; static;
-    /// <summary>폼에서 Alt·F10 으로 열 메뉴바. 없으면 nil.</summary>
+    /// <summary>Menu bar to open by Alt or F10 on the form. nil if none.</summary>
     class function FindKeyboardBar(AForm: TCustomWinForm): TMenuBar; static;
-    /// <summary>메시지 훅이 지금 걸려 있는지.</summary>
+    /// <summary>Whether the message hook is currently installed.</summary>
     class function HookInstalled: Boolean; static;
   end;
 
-{ ---- 드로잉 프로시저 ---- }
+{ ---- Drawing procedures ---- }
 
-/// <summary>툴바 항목 상태(호버·눌림·비활성)에 맞는 글자색을 테마에서 고릅니다.</summary>
-/// <param name="AState">항목의 현재 렌더 상태.</param>
-/// <returns>그 상태에서 쓸 글자색.</returns>
+/// <summary>Picks from the theme the text color fitting the toolbar item state (hover, pressed, disabled).</summary>
+/// <param name="AState">Current render state of the item.</param>
+/// <returns>Text color to use in that state.</returns>
 function BarTextColor(AState: TBarItemStates): TColor;
-/// <summary>메뉴 항목 상태에 맞는 글자색을 테마에서 고릅니다.</summary>
-/// <param name="AState">항목의 현재 렌더 상태.</param>
-/// <returns>그 상태에서 쓸 글자색.</returns>
-/// <remarks>주의: 툴바와 팝업 메뉴는 배경이 달라 색 규칙도 다릅니다 — 섞어 쓰지 마십시오.</remarks>
+/// <summary>Picks from the theme the text color fitting the menu item state.</summary>
+/// <param name="AState">Current render state of the item.</param>
+/// <returns>Text color to use in that state.</returns>
+/// <remarks>Warning: toolbars and popup menus have different backgrounds, so their color rules differ too: do not mix
+///   them.</remarks>
 function BarMenuTextColor(AState: TBarItemStates): TColor;
 
 type
   /// <summary>
-  ///   메뉴/툴바 렌더러. 인스턴스를 만들지 않는다.
+  ///   Menu/toolbar renderer. No instances are made.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>TD2DCanvas</c> 의 class helper 로 만들지 않는다. 델파이는 한 타입에 대해
-  ///   <b>스코프에 헬퍼를 하나만</b> 인정하므로, 다른 헬퍼(<c>Vcl.HtmlText</c> 의 HTML 렌더)를 쓰는
-  ///   유닛에서 이쪽을 같이 부르면 나중에 uses 된 쪽이 이기고 진 쪽 메서드가 아예 안 보인다
-  ///   (<c>E2003 Undeclared identifier</c>). 정적 클래스라 그 제약이 없다.
+  ///   Warning: not made as a class helper of <c>TD2DCanvas</c>. Delphi allows only one helper in scope for a
+  ///   type, so calling this together with another helper (the HTML rendering of <c>Vcl.HtmlText</c>) in a unit makes
+  ///   the one in uses later win and the loser's methods invisible (<c>E2003 Undeclared identifier</c>). A static class
+  ///   has no such constraint.
   ///
-  ///   호출자가 <c>TToolItem</c>(컬렉션 항목) · <c>TMenuBar</c>(컨트롤) ·
-  ///   <c>TPopupWindow</c>(폼)로 공통 조상이 없어, 특정 클래스의 메서드로는 둘 수 없다.
+  ///   The callers are <c>TToolItem</c> (collection item), <c>TMenuBar</c> (control) and <c>TPopupWindow</c> (form)
+  ///   with no common ancestor, so it cannot be a method of a particular class.
   /// </remarks>
   TBarRenderer = class
   public
-    /// <summary>툴바 구분선(세로 막대 또는 가로 선)을 그린다.</summary>
-    /// <param name="AColor">구분선 색. 호출측이 ::separator 오버레이를 미리 해석해 넘긴다
-    ///   (기본값은 호출측의 <c>Theme('text.secondary')</c> 폴백과 같다).</param>
+    /// <summary>Draws a toolbar separator (vertical bar or horizontal line).</summary>
+    /// <param name="AColor">Separator color. The caller resolves the ::separator overlay beforehand and passes it
+    ///   (the default is the same as the caller's <c>Theme('text.secondary')</c> fallback).</param>
     class procedure DrawSeparator(AD2D: TD2DCanvas; const ARect: TRect; AVertical: Boolean; AColor: TColor); static;
-    /// <summary>메뉴바 항목 한 칸을 그린다.</summary>
+    /// <summary>Draws one menu bar item cell.</summary>
     /// <param name="AHoverAlpha">
-    ///   호버 세기(0~1). 상태 전환 진행률을 넘기면 배경이 서서히 차오르고 빠진다.
-    ///   주의: 생략(음수)하면 <c>bisHot</c> 유무로 즉시 켜고 끈다.
+    ///   Hover strength (0~1). Passing the state transition progress makes the background fill and drain gradually.
+    ///   Warning: if omitted (negative), turns on and off at once by the presence of <c>bisHot</c>.
     /// </param>
     class procedure DrawMenuBarItem(AD2D: TD2DCanvas; const ARect: TRect;
       AState: TBarItemStates; const ACaption: string; AHoverAlpha: Single = -1); static;
-    /// <summary>팝업 메뉴 배경(거터 포함)을 그린다.</summary>
+    /// <summary>Draws the popup menu background (including the gutter).</summary>
     class procedure DrawMenuBg(AD2D: TD2DCanvas; const ARect: TRect); static;
     /// <summary>
-    ///   팝업 메뉴의 <b>호버 배경색</b>. 항목 줄과 위쪽 툴바 줄이 <b>같은 색</b>을 써야
-    ///   같은 메뉴 안에서 강조가 두 가지로 보이지 않으므로, 값을 여기 한 곳에만 둡니다.
+    ///   Hover background color of popup menus. Item rows and the top toolbar row must use the same color
+    ///   so highlighting does not look two different ways in one menu, so the value is kept in this one place.
     /// </summary>
     class function MenuHoverColor: TColor; static;
     /// <summary>
-    ///   팝업 메뉴 항목 한 줄(체크/아이콘/캡션/단축키/서브메뉴 화살표)을 그린다.
-    ///   <c>ASubCaption</c> 이 있으면 두 줄로 그린다.
+    ///   Draws one popup menu item row (check/icon/caption/shortcut/submenu arrow). With <c>ASubCaption</c> it draws
+    ///   two lines.
     /// </summary>
     /// <param name="AHoverAlpha">
-    ///   호버 세기(0~1). 넘기면 <c>bisHot</c> 대신 이 값으로 배경을 판정하므로, 마우스가
-    ///   이미 빠져나가 상태가 지워진 항목도 빠지는 동안 계속 그려진다.
-    ///   주의: 생략(음수)하면 <c>bisHot</c> 유무로 즉시 켜고 끈다.
+    ///   Hover strength (0~1). If passed, the background is judged by this value instead of <c>bisHot</c>, so an item
+    ///   whose state was cleared because the mouse already left is still drawn while draining.
+    ///   Warning: if omitted (negative), turns on and off at once by the presence of <c>bisHot</c>.
     /// </param>
     /// <remarks>
-    ///   주의: <c>ASubCaption</c> 은 <b>기본값이 있는 마지막 인자</b>다 — 기존 호출부는 그대로
-    ///   한 줄로 그려진다. 높이는 부르는 쪽이 <c>ARect</c> 로 정해 넘긴다.
+    ///   Warning: <c>ASubCaption</c> is the last argument with a default: existing call sites still draw one
+    ///   line. The height is decided by the caller through <c>ARect</c>.
     /// </remarks>
     class procedure DrawMenuItem(AD2D: TD2DCanvas; const ARect: TRect; AState: TBarItemStates;
       const ACaption, AShortcut: string; AHasSubmenu, AIsSeparator: Boolean;
@@ -2179,33 +2245,37 @@ type
   end;
 
 /// <summary>
-///   단축키 문자열의 mkdocs 스타일 키 캡 그룹 너비를 측정합니다.
+///   Measures the width of the mkdocs-style key cap group for a shortcut string.
 /// </summary>
 function MeasureKbdShortcut(AFont: TFont; const AShortcut: string; APPI: Integer = 0; AZoom: Single = 1): Integer;
 
 /// <summary>
-///   메뉴 아이템 목록에서 액셀러레이터(&)가 없는 항목에 자동으로 부여합니다. 형제 항목 간
-///   중복을 피하며, 캡션에 사용 가능한 영숫자가 있으면 그 앞에 &를 삽입(밑줄)하고, 없으면
-///   (예: 한글 전용) "(&X)" 형태로 뒤에 덧붙입니다. 이미 액셀러레이터가 있거나 명령/언어키
-///   기반 캡션(자체 관리)은 건너뜁니다. 팝업 표시 직전 전역으로 호출되어 모든 메뉴 항목이
-///   기본적으로 액셀러레이터를 갖게 합니다.
+///   Automatically assigns accelerators (&) to items of a menu list that have none. Avoids duplicates among siblings,
+///   inserts & (underline) before a usable alphanumeric in the caption, and if there is none (e.g. Korean only)
+///   appends it behind in the form "(&X)". Items that already have an accelerator or have command/language key based
+///   captions (self-managed) are skipped. Called globally right before a popup is shown so all menu items have
+///   accelerators by default.
 /// </summary>
 procedure AssignMenuAccelerators(AItems: TMenuItems);
 
-/// <summary>람다를 <c>TToolItem.OnUpdate</c> 에 걸 <c>TNotifyEvent</c> 로 바꾼다 — 람다는 항목을 타입 그대로 받는다.</summary>
-/// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 툴바. 주인이 해제될 때 람다도 풀린다.</param>
-/// <param name="AProc">부를 람다.</param>
-/// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
+/// <summary>Turns a lambda into a <c>TNotifyEvent</c> to hook on <c>TToolItem.OnUpdate</c>: the lambda receives the
+///   item with its type.</summary>
+/// <param name="AOwner">Owner of the adapter holding the lambda: usually the toolbar. The lambda is released when the
+///   owner is freed.</param>
+/// <param name="AProc">Lambda to call.</param>
+/// <returns>Method pointer to assign to the event property.</returns>
 function MapEvent(AOwner: TComponent; const AProc: TToolUpdateEvent): TNotifyEvent; overload;
-/// <summary>람다를 <c>TMenuItem.OnUpdate</c> 에 걸 <c>TNotifyEvent</c> 로 바꾼다 — 람다는 항목을 타입 그대로 받는다.</summary>
-/// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 메뉴(팝업·메뉴바)나 폼. 주인이 해제될 때 람다도 풀린다.</param>
-/// <param name="AProc">부를 람다.</param>
-/// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
+/// <summary>Turns a lambda into a <c>TNotifyEvent</c> to hook on <c>TMenuItem.OnUpdate</c>: the lambda receives the
+///   item with its type.</summary>
+/// <param name="AOwner">Owner of the adapter holding the lambda: usually the menu (popup, menu bar) or the form. The
+///   lambda is released when the owner is freed.</param>
+/// <param name="AProc">Lambda to call.</param>
+/// <returns>Method pointer to assign to the event property.</returns>
 function MapEvent(AOwner: TComponent; const AProc: TMenuUpdateEvent): TNotifyEvent; overload;
 
 var
   /// <summary>
-  ///   현재 키보드 네비게이션 중인 메뉴바. 팝업이 인접 메뉴 전환에 사용합니다.
+  ///   Menu bar currently in keyboard navigation. Popups use it to switch to adjacent menus.
   /// </summary>
   GActiveMenuBar: TMenuBar;
 
@@ -2213,7 +2283,8 @@ resourcestring
   SBarCommandNotFoundMenuItemSkippedFormat = '명령 "%s" 를 찾지 못해 메뉴 항목을 만들지 않았습니다';
 
 var
-  /// <summary>컨트롤의 기본 메뉴 항목을 메뉴에 더하는 갈고리(<c>Vcl.ControlCommands</c>). 돌려준 것은 항목이 사라진 뒤 해제한다.</summary>
+  /// <summary>Hook that adds a control's default menu items to a menu (<c>Vcl.ControlCommands</c>). What it returns is
+///   freed after the items are gone.</summary>
   DefaultMenuFiller: function(AControl: TControl; AMenu: TPopupMenu; const ASpot: TPoint): TObject;
 
 implementation

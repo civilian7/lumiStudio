@@ -1,43 +1,44 @@
 ﻿/// <summary>
-///   Mustache 계열 HTML 템플릿 엔진. 데이터는 System.Json 의 <c>TJsonObject</c> 다.
+///   Mustache-style HTML template engine. The data is a <c>TJsonObject</c> of System.Json.
 /// </summary>
 /// <remarks>
 ///   <para>
-///     문법 — 두 갈래를 <b>함께</b> 받는다:
-///       {{name}}              변수(HTML 이스케이프)
-///       {{{name}}} · {{&amp; name}}  변수(원본 그대로)
-///       {{a.b.c}}             점 표기(중첩 객체)
-///       {{.}} · {{@index}}    반복 중 현재 스칼라 · 순번
-///       {{@lang_key}}         언어 파일 값(SLang, 이스케이프 없음)
-///       {{! 주석 }}           무시
-///       {{> partial}}         부분 템플릿(등록한 것, 없으면 ViewsDir 의 파일)
-///     Mustache 섹션:
-///       {{#name}}…{{/name}}   배열이면 반복 · 객체면 그 안으로 · 참값이면 한 번
-///       {{^name}}…{{/name}}   거짓·빈 배열·없음일 때
-///     Handlebars 식 지시어:
+///     Syntax: both families are accepted together:
+///       {{name}}              variable (HTML escaped)
+///       {{{name}}} · {{&amp; name}}  variable (as it is)
+///       {{a.b.c}}             dot notation (nested objects)
+///       {{.}} · {{@index}}    current scalar and index inside a loop
+///       {{@lang_key}}         language file value (SLang, not escaped)
+///       {{! comment }}        ignored
+///       {{> partial}}         partial template (a registered one, otherwise a file in ViewsDir)
+///     Mustache sections:
+///       {{#name}}…{{/name}}   loops if an array, enters it if an object, once if truthy
+///       {{^name}}…{{/name}}   when false, an empty array or missing
+///     Handlebars-style directives:
 ///       {{#if name}}…{{else}}…{{/if}} · {{#unless name}}…{{/unless}} · {{#each list}}…{{/each}}
-///       {{#if !name}}          부정
+///       {{#if !name}}          negation
 ///   </para>
 ///   <para>
-///     주의: <b>템플릿 엔진은 이것 하나다</b> — 같은 이름의 엔진을 두 벌 두지 않는다.
-///     문법과 API 는 Handlebars 식 지시어·SetVar API 와 Mustache 섹션·레이아웃·뷰 폴더·컴파일 캐시의
-///     합집합이고, 뼈대는 한 번 트리로 컴파일하는 방식이다.
-///     HTTP 전송 편의(<c>RenderTo(IHttpResponse)</c> 류)는 두지 않는다:
-///     렌더한 글을 응답의 <c>Send</c> 에 넘기면 같다.
+///     Warning: this is the only template engine: do not keep two engines of the same name.
+///     The syntax and API are the union of Handlebars-style directives and the SetVar API with Mustache sections,
+///     layouts, the view folder and the compile cache, and the core compiles into a tree once.
+///     There are no HTTP sending conveniences (the <c>RenderTo(IHttpResponse)</c> kind):
+///     passing the rendered text to the response's <c>Send</c> is the same.
 ///   </para>
 ///   <para>
-///     주의: <b><c>if</c>·<c>unless</c>·<c>each</c>·<c>else</c> 는 예약어다.</b> <c>{{#each}}</c> 처럼
-///     뒤에 인자가 없으면 그 이름의 Mustache 섹션으로 읽지만, <c>{{else}}</c> 는 열린
-///     <c>if</c>/<c>unless</c> 안에서는 언제나 갈림이다.
+///     Warning: <c>if</c>, <c>unless</c>, <c>each</c> and <c>else</c> are reserved words. Without an argument after
+///     it, as in <c>{{#each}}</c>, it is read as a Mustache section of that name, but <c>{{else}}</c> is always the
+///     branch inside an open <c>if</c>/<c>unless</c>.
 ///   </para>
 ///   <para>
-///     주의: <b>너그럽게 읽는다.</b> 닫히지 않은 블록은 끝에서 닫고, 짝이 없는 닫는 태그는 무시한다 —
-///     디자이너에서 쓰는 중인 템플릿이 예외로 터지지 않게 하려는 것이다(옛 core 의 동작).
+///     Warning: it reads leniently. Unclosed blocks are closed at the end, and unmatched closing tags are ignored,
+///     so that a template being written in the designer does not blow up with an exception (the old core behavior).
 ///   </para>
 ///   <para>
-///     스레드: <c>CacheEnabled = True</c>(기본)면 파일 템플릿을 한 번 컴파일해 락 안에서 나눠 쓴다.
-///     <c>False</c>(개발용 핫리로드)는 파일이 바뀌면 다시 컴파일해 옛 트리를 버리므로 동시 렌더에 맞지 않는다.
-///     <c>SetVar</c> 류 데이터 API 는 스레드 안전하지 않다.
+///     Threads: with <c>CacheEnabled = True</c> (default) a file template is compiled once and shared inside a lock.
+///     <c>False</c> (hot reload for development) recompiles when the file changes and discards the old tree, so it is
+///     not suitable for concurrent rendering.
+///     The data APIs such as <c>SetVar</c> are not thread-safe.
 ///   </para>
 /// </remarks>
 unit System.Template;
@@ -59,10 +60,10 @@ resourcestring
   STemplateFileNotFound = '템플릿 파일이 없습니다: %s';
 
 type
-  /// <summary>레거시 호환: 변수 딕셔너리 타입.</summary>
+  /// <summary>Legacy compatibility: variable dictionary type.</summary>
   TTemplateVars = TDictionary<string, string>;
 
-  /// <summary>컴파일된 템플릿 노드의 종류(내부용).</summary>
+  /// <summary>Kind of a compiled template node (internal).</summary>
   TTemplateNodeKind = (
     tnkText,
     tnkVar,
@@ -75,7 +76,7 @@ type
     tnkPartial
   );
 
-  /// <summary>컴파일된 템플릿 노드(내부용). 블록은 자식 목록을 갖는다.</summary>
+  /// <summary>Compiled template node (internal). A block has a list of children.</summary>
   TTemplateNode = class
   private
     FChildren: TObjectList<TTemplateNode>;
@@ -89,18 +90,18 @@ type
     destructor Destroy; override;
   end;
 
-  /// <summary>컴파일된 템플릿(최상위 노드 목록, 노드를 소유한다).</summary>
+  /// <summary>Compiled template (list of top-level nodes; owns the nodes).</summary>
   TTemplateProgram = TObjectList<TTemplateNode>;
 
-  /// <summary>Mustache 계열 HTML 템플릿 엔진(데이터 = System.Json <c>TJsonObject</c>).</summary>
+  /// <summary>Mustache-style HTML template engine (data = System.Json <c>TJsonObject</c>).</summary>
   TTemplate = class
   private
-    { 이름 → 컴파일한 프로그램. 주의: 값을 소유하지만 사전이 해제하게 두지 않는다 — 다른 스레드가 렌더 중인 프로그램을
-      바꿔 끼우거나 비울 수 있어서다. 바뀐 것은 Retire 로 넘긴다. }
+    { name → compiled program. Warning: owns the values but does not let the dictionary free them, because another thread
+      may be rendering a program while it is replaced or cleared. Changed ones are handed to Retire. }
     FCache: TDictionary<string, TTemplateProgram>;
-    { 렌더 중에 캐시에서 빠진 프로그램 — 진행 중인 렌더가 모두 끝나면 해제한다. }
+    { programs removed from the cache during rendering: freed when all renders in progress have finished. }
     FRetired: TObjectList<TTemplateProgram>;
-    { 진행 중인 렌더 수(FLock 안에서만 바꾼다). }
+    { number of renders in progress (changed only inside FLock). }
     FActiveRenders: Integer;
     FCacheEnabled: Boolean;
     FData: TJsonObject;
@@ -125,104 +126,110 @@ type
     procedure RenderNodes(const ANodes: TTemplateProgram; const AStack: TList<TJsonObject>;
       const AIndex: TList<Integer>; const ASB: TStringBuilder; const ADepth: Integer);
   public
-    /// <summary>빈 데이터로 만든다(엔진이 데이터를 소유한다).</summary>
+    /// <summary>Creates with empty data (the engine owns the data).</summary>
     constructor Create; overload;
-    /// <summary>외부 JSON 객체를 데이터로 쓴다.</summary>
-    /// <param name="AData">데이터 객체.</param>
-    /// <param name="AOwnsData">True 면 엔진이 해제될 때 함께 해제한다.</param>
+    /// <summary>Uses an external JSON object as data.</summary>
+    /// <param name="AData">Data object.</param>
+    /// <param name="AOwnsData">If True, it is freed together with the engine.</param>
     constructor Create(AData: TJsonObject; AOwnsData: Boolean = False); overload;
     destructor Destroy; override;
 
-    /// <summary>컴파일 캐시(파일·등록 파셜)를 비운다. 개발 중 강제로 다시 읽을 때 쓴다.</summary>
+    /// <summary>Clears the compile cache (files and registered partials). Use it to force rereading during
+/// development.</summary>
     procedure ClearCache;
 
-    /// <summary>부분 템플릿을 등록한다. <c>{{> AName}}</c> 으로 부른다. 같은 이름이면 바꾼다.</summary>
-    /// <param name="AName">파셜 이름.</param>
-    /// <param name="ATemplate">템플릿 글.</param>
+    /// <summary>Registers a partial template. Call it with <c>{{> AName}}</c>. Replaces one with the same name.</summary>
+    /// <param name="AName">Partial name.</param>
+    /// <param name="ATemplate">Template text.</param>
     procedure RegisterPartial(const AName, ATemplate: string);
 
-    /// <summary>파일(UTF-8)을 읽어 부분 템플릿으로 등록한다.</summary>
-    /// <param name="AName">파셜 이름.</param>
-    /// <param name="AFilePath">템플릿 파일 경로.</param>
+    /// <summary>Reads a file (UTF-8) and registers it as a partial template.</summary>
+    /// <param name="AName">Partial name.</param>
+    /// <param name="AFilePath">Template file path.</param>
     procedure RegisterPartialFromFile(const AName, AFilePath: string);
 
-    /// <summary>템플릿 글을 엔진의 <c>Data</c> 로 렌더한다.</summary>
-    /// <param name="ATemplate">템플릿 글.</param>
-    /// <returns>렌더한 글.</returns>
-    /// <exception cref="Exception">중첩·파셜 깊이가 상한을 넘은 경우(순환 파셜).</exception>
+    /// <summary>Renders template text with the engine's <c>Data</c>.</summary>
+    /// <param name="ATemplate">Template text.</param>
+    /// <returns>Rendered text.</returns>
+    /// <exception cref="Exception">Nesting or partial depth exceeded the limit (circular partial).</exception>
     function  Render(const ATemplate: string): string; overload;
 
-    /// <summary>템플릿 글을 주어진 데이터로 렌더한다. 엔진의 <c>Data</c> 는 쓰지 않는다.</summary>
-    /// <param name="ATemplate">템플릿 글. 매번 컴파일한다(캐시하지 않는다).</param>
-    /// <param name="AData">데이터. <c>nil</c> 이면 빈 데이터.</param>
-    /// <returns>렌더한 글.</returns>
-    /// <exception cref="Exception">중첩·파셜 깊이가 상한을 넘은 경우.</exception>
+    /// <summary>Renders template text with the given data. The engine's <c>Data</c> is not used.</summary>
+    /// <param name="ATemplate">Template text. Compiled every time (not cached).</param>
+    /// <param name="AData">Data. <c>nil</c> means empty data.</param>
+    /// <returns>Rendered text.</returns>
+    /// <exception cref="Exception">Nesting or partial depth exceeded the limit.</exception>
     function  Render(const ATemplate: string; const AData: TJsonObject): string; overload;
 
-    /// <summary>템플릿 파일(전체 경로)을 엔진의 <c>Data</c> 로 렌더한다. 캐시하지 않는다.</summary>
-    /// <param name="AFilePath">파일 경로. <c>ViewsDir</c>·<c>Ext</c> 를 쓰지 않는다.</param>
-    /// <returns>렌더한 글. 파일이 없으면 <c>&lt;!-- Template not found: … --&gt;</c>.</returns>
-    /// <remarks>주의: 인자가 둘인 판과 <b>뜻이 다르다</b> — 이쪽은 경로, 그쪽은 뷰 폴더 안의 이름이다.</remarks>
+    /// <summary>Renders a template file (full path) with the engine's <c>Data</c>. Not cached.</summary>
+    /// <param name="AFilePath">File path. <c>ViewsDir</c> and <c>Ext</c> are not used.</param>
+    /// <returns>Rendered text. <c>&lt;!-- Template not found: … --&gt;</c> if there is no file.</returns>
+    /// <remarks>Warning: the meaning differs from the two-argument version: this one takes a path, that one a name in
+    /// the view folder.</remarks>
     function  RenderFile(const AFilePath: string): string; overload;
 
-    /// <summary>뷰 폴더의 템플릿을 주어진 데이터로 렌더한다(컴파일 결과를 캐시한다).</summary>
-    /// <param name="AName">이름. 확장자가 없으면 <c>Ext</c> 를 붙이고 <c>ViewsDir</c> 아래에서 찾는다.</param>
-    /// <param name="AData">데이터. <c>nil</c> 이면 빈 데이터.</param>
-    /// <returns>렌더한 글.</returns>
-    /// <exception cref="Exception">파일이 없거나 깊이 상한을 넘은 경우.</exception>
+    /// <summary>Renders a template of the view folder with the given data (the compiled result is cached).</summary>
+    /// <param name="AName">Name. Without an extension, <c>Ext</c> is appended, and it is looked up under
+    /// <c>ViewsDir</c>.</param>
+    /// <param name="AData">Data. <c>nil</c> means empty data.</param>
+    /// <returns>Rendered text.</returns>
+    /// <exception cref="Exception">There is no file or the depth limit was exceeded.</exception>
     function  RenderFile(const AName: string; const AData: TJsonObject): string; overload;
 
     /// <summary>
-    ///   <c>AName</c> 을 렌더해 레이아웃 <c>ALayout</c> 의 <c>{{{body}}}</c> 자리에 넣는다.
-    ///   레이아웃은 <c>AData</c> 의 값도 함께 본다.
+    ///   Renders <c>AName</c> and inserts it at the <c>{{{body}}}</c> place of layout <c>ALayout</c>.
+    ///   The layout also sees the values of <c>AData</c>.
     /// </summary>
-    /// <param name="ALayout">레이아웃 뷰 이름.</param>
-    /// <param name="AName">본문 뷰 이름.</param>
-    /// <param name="AData">데이터(<c>nil</c> 허용).</param>
-    /// <returns>렌더한 글.</returns>
-    /// <exception cref="Exception">파일이 없거나 깊이 상한을 넘은 경우.</exception>
+    /// <param name="ALayout">Layout view name.</param>
+    /// <param name="AName">Body view name.</param>
+    /// <param name="AData">Data (<c>nil</c> allowed).</param>
+    /// <returns>Rendered text.</returns>
+    /// <exception cref="Exception">There is no file or the depth limit was exceeded.</exception>
     function  RenderFileWithLayout(const ALayout, AName: string; const AData: TJsonObject): string;
 
-    /// <summary>EML(이메일) 파일로 저장한다(평문 파트는 태그를 걷어 만든다).</summary>
+    /// <summary>Saves as an EML (email) file (the plain text part is made by stripping tags).</summary>
     class procedure SaveToEml(const APath, AHtmlBody: string; const AFrom, ATo, ASubject: string;
       const ACc: string = ''); static;
-    /// <summary>HTML 파일로 저장한다(UTF-8).</summary>
+    /// <summary>Saves as an HTML file (UTF-8).</summary>
     class procedure SaveToHtml(const APath, AHtml: string); static;
-    /// <summary>MHT(MIME HTML Archive) 파일로 저장한다.</summary>
+    /// <summary>Saves as an MHT (MIME HTML Archive) file.</summary>
     class procedure SaveToMht(const APath, AHtml: string; const ASubject: string = ''); static;
 
-    /// <summary>문자열 배열 값을 넣는다.</summary>
+    /// <summary>Puts a string array value.</summary>
     procedure SetArray(const AKey: string; const AValues: array of string);
-    /// <summary>참/거짓 값을 넣는다.</summary>
+    /// <summary>Puts a true/false value.</summary>
     procedure SetBool(const AKey: string; AValue: Boolean);
-    /// <summary>JSON 글로 데이터를 통째로 바꾼다(엔진이 새 데이터를 소유한다).</summary>
-    /// <exception cref="Exception">루트가 객체가 아닌 경우.</exception>
+    /// <summary>Replaces the whole data from JSON text (the engine owns the new data).</summary>
+    /// <exception cref="Exception">The root is not an object.</exception>
     procedure SetDataFromJson(const AJson: string);
-    /// <summary>정수 값을 넣는다.</summary>
+    /// <summary>Puts an integer value.</summary>
     procedure SetInt(const AKey: string; AValue: Int64);
-    /// <summary>레거시 호환: 딕셔너리 배열을 객체 배열로 넣는다.</summary>
+    /// <summary>Legacy compatibility: puts a dictionary array as an object array.</summary>
     procedure SetList(const AKey: string; const AItems: TArray<TTemplateVars>);
-    /// <summary>문자열 값을 넣는다.</summary>
+    /// <summary>Puts a string value.</summary>
     procedure SetVar(const AKey, AValue: string);
-    /// <summary>여러 문자열 값을 한 번에 넣는다(<c>[키1, 값1, 키2, 값2, …]</c>).</summary>
+    /// <summary>Puts several string values at once (<c>[key1, value1, key2, value2, …]</c>).</summary>
     procedure SetVars(const APairs: array of string);
 
-    /// <summary>True(기본)면 파일 템플릿의 컴파일 결과를 영구히 캐시한다. False 면 파일 시각이 바뀔 때 다시 컴파일한다.</summary>
+    /// <summary>If True (default), caches the compiled result of file templates permanently. If False, recompiles when
+/// the file time changes.</summary>
     property CacheEnabled: Boolean read FCacheEnabled write FCacheEnabled;
-    /// <summary>엔진이 가진 데이터(<c>Render(글)</c>·<c>RenderFile(경로)</c> 가 쓴다).</summary>
+    /// <summary>The data the engine holds (used by <c>Render(text)</c> and <c>RenderFile(path)</c>).</summary>
     property Data: TJsonObject read FData;
-    /// <summary>뷰 파일 확장자(기본 <c>.html</c>). 이름에 확장자가 없을 때 붙인다.</summary>
+    /// <summary>View file extension (default <c>.html</c>). Appended when the name has no extension.</summary>
     property Ext: string read FExt write FExt;
     /// <summary>
-    ///   True(기본)면 블록 태그(<c>{{#}} {{/}} {{^}} {{!}} {{>}} {{else}}</c>)가 한 줄을 혼자 차지할 때
-    ///   그 줄의 앞뒤 공백과 줄바꿈을 걷는다(Mustache standalone). 반복·주석이 빈 줄을 남기지 않는다.
+    ///   If True (default), when a block tag (<c>{{#}} {{/}} {{^}} {{!}} {{>}} {{else}}</c>) occupies a line by
+    ///   itself, the surrounding whitespace and the line break are removed (Mustache standalone). Loops and comments
+    ///   leave no blank lines.
     /// </summary>
     property TrimStandalone: Boolean read FTrimStandalone write FTrimStandalone;
-    /// <summary>뷰·파일 파셜·레이아웃을 찾는 폴더. 비어 있으면 파일 파셜을 찾지 않는다.</summary>
+    /// <summary>Folder where views, file partials and layouts are looked up. If empty, file partials are not looked
+/// up.</summary>
     property ViewsDir: string read FViewsDir write FViewsDir;
   end;
 
-/// <summary>레거시 호환: 단일 항목용 딕셔너리를 만든다(호출한 쪽이 해제한다).</summary>
+/// <summary>Legacy compatibility: creates a dictionary for a single item (the caller frees it).</summary>
 function TemplateItem(const APairs: array of string): TTemplateVars;
 
 implementation

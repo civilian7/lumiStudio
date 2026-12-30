@@ -1,13 +1,11 @@
 ﻿/// <summary>
-///   탭 <b>모양의 단일 출처(SSOT)</b>. 스타일 열거형과 배경 렌더를 여기서만 정의한다.
+///   The single source of truth (SSOT) for tab shapes. The style enumeration and background rendering are defined
+///   only here.
 /// </summary>
 /// <remarks>
-///   탭 스타일은 <c>TPageControl</c> 안에만 있었고 <c>TTabSet</c>·<c>TTabControl</c> 은
-///   스타일 개념 없이 각자 단색으로 그렸다. 같은 "탭"인데 컨트롤마다 모양이 달라지는 구조였다
-///   (리뷰 225: "탭스타일은 하위 컴포넌트다 — 타 컴포넌트에서도 쓸 수 있도록 공통화").
-///
-///   <para>이 유닛은 <b>배경 형태만</b> 그린다. 텍스트·아이콘·닫기 버튼·고정 표시처럼 컨트롤마다
-///   다른 요소는 각 컨트롤이 그린다 — 공통화할 수 있는 것과 없는 것을 섞지 않기 위해서다.</para>
+///   <para>This unit draws only the background shape. Elements that differ per control, such as text, icons, the
+///   close button and the pinned mark, are drawn by each control, so that what can be shared is not mixed with what
+///   cannot.</para>
 /// </remarks>
 unit Vcl.TabStyleRenderer;
 
@@ -25,151 +23,160 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>탭 모양.</summary>
+  /// <summary>Tab shape.</summary>
   TTabStyle = (
-    tsFlat,            /// 직사각형 + 하단 액센트 바
-    tsUnderline,       /// 텍스트 아래 밑줄만
-    tsRounded,         /// 둥근 상단 모서리 (Chrome 스타일)
-    tsCard,            /// 둥근 사각형 카드
-    tsPill,            /// 캡슐형 (pill)
-    tsButton,          /// 버튼형 (활성 탭 밝은 배경, 출력 패널용)
-    tsNone,            /// 탭바 숨김 (컨텐츠만 표시)
-    tsTrapezoid,       /// 사다리꼴(직선 대각선 베벨) — 곡선 없는 각진 형태
-    tsLine,            /// 상단 라인 + 활성 탭 외곽선만 (비활성 탭은 텍스트만)
-    tsCompact,         /// 작고 심플한 텍스트 탭 (폼 에디터 하단 Code/Design 형)
-    tsDock             /// 도크 툴창 전용 — 각진 사각 탭 + 활성 탭 콘텐츠 연결
+    tsFlat,            /// Rectangle + accent bar at the bottom
+    tsUnderline,       /// Only an underline below the text
+    tsRounded,         /// Rounded top corners (Chrome style)
+    tsCard,            /// Rounded rectangle card
+    tsPill,            /// Capsule (pill)
+    tsButton,          /// Button style (light background on the active tab, for output panels)
+    tsNone,            /// Tab bar hidden (content only)
+    tsTrapezoid,       /// Trapezoid (straight diagonal bevel) — an angular shape without curves
+    tsLine,            /// Top line + outline of the active tab only (inactive tabs are text only)
+    tsCompact,         /// Small and simple text tabs (like Code/Design at the bottom of a form editor)
+    tsDock             /// For docked tool windows only — square tabs + the active tab joins the content
   );
 
-  /// <summary>탭 바가 놓인 위치. 모양의 상하 반전을 결정한다.</summary>
+  /// <summary>Where the tab bar sits. Decides whether the shape is flipped vertically.</summary>
   TTabBarPosition = (
     tbpTop,
     tbpBottom
   );
 
-  /// <summary>탭 줄을 컨트롤의 어느 변에 둘지. <c>TPageControl</c>·<c>TTabControl</c> 이 함께 쓴다.</summary>
+  /// <summary>Which edge of the control holds the tab row. Shared by <c>TPageControl</c> and <c>TTabControl</c>.</summary>
   /// <remarks>
-  ///   주의: <b>순서를 바꾸지 않는다</b> — 왼쪽·오른쪽은 끝에 붙였다. 서수로 저장된 설정이 다른 변으로
-  ///   읽히지 않게 한다.
-  ///   <para>왼쪽·오른쪽은 위쪽 탭 줄을 <b>돌려 얹은</b> 모양이다 — 왼쪽은 −90도(글자는 아래→위),
-  ///   오른쪽은 +90도(글자는 위→아래). 탭의 열린 쪽이 늘 내용을 향한다.</para>
-  ///   <para>모양의 상하 반전(<see cref="TTabBarPosition"/>)과는 다른 축이다 — 세로 띠는 위쪽 모양을
-  ///   돌린 것이므로 렌더러에는 <c>tbpTop</c> 으로 넘긴다.</para>
+  ///   Warning: do not change the order — left and right were appended at the end, so that settings stored as
+  ///   ordinals are not read as another edge.
+  ///   <para>Left and right are the top tab row rotated onto the side — left is −90 degrees (text reads bottom to
+  ///   top), right is +90 degrees (text reads top to bottom). The open side of a tab always faces the content.</para>
+  ///   <para>This is a different axis from the vertical flip of the shape (<see cref="TTabBarPosition"/>) — a
+  ///   vertical strip is the top shape rotated, so it is passed to the renderer as <c>tbpTop</c>.</para>
   /// </remarks>
   TTabPosition = (
-    /// <summary>위쪽(기본).</summary>
+    /// <summary>Top (default).</summary>
     tpTop,
-    /// <summary>아래쪽.</summary>
+    /// <summary>Bottom.</summary>
     tpBottom,
-    /// <summary>왼쪽(탭 줄을 −90도 돌린 세로 띠).</summary>
+    /// <summary>Left (a vertical strip with the tab row rotated −90 degrees).</summary>
     tpLeft,
-    /// <summary>오른쪽(탭 줄을 +90도 돌린 세로 띠).</summary>
+    /// <summary>Right (a vertical strip with the tab row rotated +90 degrees).</summary>
     tpRight
   );
 
-  /// <summary>사용자가 다른 탭으로 옮기기 직전. <c>AAllowChange</c> 를 <c>False</c> 로 주면 옮기지 않는다.</summary>
+  /// <summary>Just before the user moves to another tab. Set <c>AAllowChange</c> to <c>False</c> to stay.</summary>
   TTabChangingEvent = procedure(ASender: TObject; var AAllowChange: Boolean) of object;
 
   /// <summary>
-  ///   모양을 그리는 데 필요한 수치. 컨트롤마다 프로퍼티 이름이 달라 레코드로 받는다.
+  ///   Metrics needed to draw the shape. Passed as a record because property names differ between controls.
   /// </summary>
   /// <remarks>
-  ///   주의: 길이 필드는 전부 <b>96DPI 논리값</b>이고, 렌더러가 <see cref="Scale"/> 로 올린다.
-  ///   호출부마다 스스로 스케일하게 두었더니 한 곳(PageControl)만 하고 나머지는 안 해서
-  ///   같은 탭 모양이 컨트롤마다 다른 크기로 그려졌다.
-  ///   주의: 레코드는 <see cref="TTabStyleRenderer.DefaultParams"/> 로 만든다 — 지역 레코드를
-  ///   그냥 선언하면 <c>Scale</c> 이 쓰레기 값이다.
+  ///   Warning: all length fields are logical values at 96 DPI, and the renderer scales them up by
+  ///   <see cref="Scale"/>. Leaving scaling to each call site made the same tab shape draw at different sizes in
+  ///   different controls.
+  ///   Warning: create the record with <see cref="TTabStyleRenderer.DefaultParams"/> — if you just declare a local
+  ///   record, <c>Scale</c> holds a garbage value.
   /// </remarks>
   TTabShapeParams = record
-    /// <summary>둥근 모서리 반경(크롬형 탭, 96DPI).</summary>
+    /// <summary>Radius of the rounded corners (Chrome-style tab, 96 DPI).</summary>
     CornerRadius: Integer;
-    /// <summary>탭 본체 좌우 인셋 — 인접 탭 본체 사이 간격(96DPI).</summary>
+    /// <summary>Left and right inset of the tab body — the gap between adjacent tab bodies (96 DPI).</summary>
     Inset: Integer;
-    /// <summary>어깨 곡선 폭(크롬형) / 베벨 폭(사다리꼴)(96DPI).</summary>
+    /// <summary>Width of the shoulder curve (Chrome style) / width of the bevel (trapezoid) (96 DPI).</summary>
     ShoulderWidth: Integer;
-    /// <summary>탭 바 위치.</summary>
+    /// <summary>Position of the tab bar.</summary>
     Position: TTabBarPosition;
-    /// <summary>96DPI 값을 화면 px 로 올리는 배율(현재 PPI/96 × 앱 줌). 컨트롤의 <c>Sc(1.0)</c>.</summary>
+    /// <summary>Factor that scales 96 DPI values to screen px (current PPI/96 × app zoom). The control's
+/// <c>Sc(1.0)</c>.</summary>
     Scale: Single;
-    /// <summary>96DPI 논리값을 <see cref="Scale"/> 로 올린 화면 px.</summary>
+    /// <summary>A 96 DPI logical value scaled by <see cref="Scale"/> to screen px.</summary>
     function Px(AValue: Integer): Integer; inline;
   end;
 
-  /// <summary>탭 배경 렌더러. 인스턴스를 만들지 않는다.</summary>
+  /// <summary>Tab background renderer. No instances are created.</summary>
   TTabStyleRenderer = class
   public
     /// <summary>
-    ///   지정 스타일·상태로 탭 <b>배경</b>을 그린다. 텍스트·아이콘은 호출자가 그린다.
+    ///   Draws the tab background for the given style and state. The caller draws the text and icon.
     /// </summary>
-    /// <param name="AD2D">캔버스.</param>
-    /// <param name="ARect">탭 하나가 차지하는 영역.</param>
-    /// <param name="AStyle">탭 모양.</param>
-    /// <param name="AActive">활성(선택) 탭이면 True.</param>
-    /// <param name="AHover">마우스가 올라간 탭이면 True.</param>
-    /// <param name="AParams">모양 수치.</param>
-    /// <param name="AOverlay">호출측이 <c>ResolvedPartStyle('tab', 상태)</c> 로 미리 해석해 둔
-    ///   스타일. 스타일시트가 <c>::tab</c> 부분을 지정하지 않으면 이 레코드는 미설정 상태이고,
-    ///   그 경우 아래 각 분기의 <c>Theme(...)</c> 리터럴이 그대로 쓰여 오늘과 동일하게 렌더된다
-    ///   (오버레이 관용구 — ResolveStyleColor 참조).</param>
+    /// <param name="AD2D">Canvas.</param>
+    /// <param name="ARect">Area occupied by one tab.</param>
+    /// <param name="AStyle">Tab shape.</param>
+    /// <param name="AActive">True for the active (selected) tab.</param>
+    /// <param name="AHover">True for the tab under the mouse.</param>
+    /// <param name="AParams">Shape metrics.</param>
+    /// <param name="AOverlay">Style the caller resolved beforehand with <c>ResolvedPartStyle('tab', state)</c>.
+    ///   If the style sheet does not specify the <c>::tab</c> part, this record is unset, and then the
+    ///   <c>Theme(...)</c> literal of each branch below is used as is and renders the same as without an overlay
+    ///   (overlay idiom — see ResolveStyleColor).</param>
     class procedure PaintBackground(AD2D: TD2DCanvas; const ARect: TRect;
       AStyle: TTabStyle; AActive, AHover: Boolean;
       const AParams: TTabShapeParams; const AOverlay: TResolvedStyle); static;
 
     /// <summary>
-    ///   기본 모양 수치를 만든다. 스타일별로 어울리는 값이 달라 여기서 한 번만 정한다.
+    ///   Makes the default shape metrics. The fitting values differ per style, so they are decided here only once.
     /// </summary>
-    /// <param name="AStyle">탭 모양.</param>
-    /// <param name="APosition">탭 바 위치.</param>
-    /// <param name="AScale">96DPI → 화면 px 배율. 컨트롤에서는 <c>Sc(1.0)</c> 을 넘긴다.</param>
-    /// <returns>기본 수치(길이는 96DPI 논리값).</returns>
+    /// <param name="AStyle">Tab shape.</param>
+    /// <param name="APosition">Position of the tab bar.</param>
+    /// <param name="AScale">Factor from 96 DPI to screen px. In a control, pass <c>Sc(1.0)</c>.</param>
+    /// <returns>The default metrics (lengths are 96 DPI logical values).</returns>
     class function DefaultParams(AStyle: TTabStyle;
       APosition: TTabBarPosition = tbpTop; AScale: Single = 1.0): TTabShapeParams; static;
 
     /// <summary>
-    ///   활성 탭의 <b>액센트 표시</b>(플랫/도크의 바, 밑줄형의 밑줄)를 그린다.
+    ///   Draws the accent mark of the active tab (the bar of flat/dock, the underline of the underline style).
     /// </summary>
     /// <remarks>
-    ///   주의: 배경만으로 활성을 나타내는 스타일(<c>tsRounded</c>·<c>tsCard</c>·<c>tsPill</c>·
-    ///   <c>tsButton</c>)에서는 아무것도 그리지 않는다 — 호출자가 스타일을 분기할 필요가 없다.
+    ///   Warning: styles that show the active state with the background alone (<c>tsRounded</c>, <c>tsCard</c>,
+    ///   <c>tsPill</c>, <c>tsButton</c>) draw nothing — the caller does not need to branch on the style.
     ///
-    ///   바는 언제나 <b>콘텐츠와 맞닿는 변</b>에 붙는다. 탭 바가 아래에 있으면(<c>tbpBottom</c>)
-    ///   위쪽 변이 콘텐츠 쪽이므로 위로 뒤집힌다.
+    ///   The bar is always attached to the edge that touches the content. If the tab bar is at the bottom
+    ///   (<c>tbpBottom</c>), the top edge is the content side, so it flips to the top.
     /// </remarks>
-    /// <param name="AD2D">캔버스.</param>
-    /// <param name="ARect">탭 하나가 차지하는 영역(탭 바 높이 전체).</param>
-    /// <param name="AStyle">탭 모양.</param>
-    /// <param name="AParams">모양 수치(위치 포함).</param>
-    /// <param name="AColor">액센트 색.</param>
-    /// <param name="APadding">밑줄형에서 좌우로 줄일 여백(화면 px — 호출측이 이미 스케일한 값).</param>
+    /// <param name="AD2D">Canvas.</param>
+    /// <param name="ARect">Area occupied by one tab (the full height of the tab bar).</param>
+    /// <param name="AStyle">Tab shape.</param>
+    /// <param name="AParams">Shape metrics (including the position).</param>
+    /// <param name="AColor">Accent color.</param>
+    /// <param name="APadding">Margin to cut from the left and right in the underline style (screen px — already
+    ///   scaled by the caller).</param>
     class procedure PaintAccent(AD2D: TD2DCanvas; const ARect: TRect;
       AStyle: TTabStyle; const AParams: TTabShapeParams; AColor: TColor;
       APadding: Integer = 0); static;
 
-    /// <summary>스타일에 어울리는 탭 바 높이(96DPI 논리값).</summary>
-    /// <param name="AStyle">탭 모양.</param>
-    /// <returns>권장 높이.</returns>
+    /// <summary>Tab bar height that fits the style (96 DPI logical value).</summary>
+    /// <param name="AStyle">Tab shape.</param>
+    /// <returns>Recommended height.</returns>
     class function DefaultBarHeight(AStyle: TTabStyle): Integer; static;
 
     /// <summary>
-    ///   <b>탭 줄 좌표</b>를 표면에 얹는 변환. 위·아래면 항등.
+    ///   The transform that places tab row coordinates onto the surface. Identity for top and bottom.
     /// </summary>
     /// <remarks>
-    ///   탭 줄 좌표는 위쪽 탭 줄의 좌표계다 — x(u)가 탭이 늘어서는 방향, y(v)가 바깥(0)에서 내용 쪽으로.
-    ///   세로 띠는 배치·판정·그리기를 전부 이 좌표로 하고 그리기만 이 변환으로 돌려 얹는다.
-    ///   <para>주의: 왼쪽은 <b>전치</b>(x=v, y=u)다 — 순수 −90도 회전이면 u 가 위로 자라 첫 탭이 맨 아래에
-    ///   선다. 거울상이 된 탭 하나하나는 <see cref="UnmirrorMatrix"/> 로 제자리에서 다시 뒤집어
-    ///   −90도 회전으로 되돌린다. 오른쪽은 +90도 회전(x=AAcross−v, y=u)이라 뒤집을 것이 없다.</para>
-    ///   <para>90도 단위라 정수 좌표가 정수로, 반 픽셀이 반 픽셀로 간다 — 렌더러의 반 픽셀 보정이 그대로 산다.</para>
+    ///   Tab row coordinates are the coordinate system of the top tab row — x(u) is the direction the tabs line up,
+    ///   y(v) goes from outside (0) toward the content. A vertical strip does layout, hit testing and drawing all
+    ///   in these coordinates, and only drawing is rotated onto the surface with this transform.
+    ///   <para>Warning: left is a transpose (x=v, y=u) — with a pure −90 degree rotation u would grow upward and the
+    ///   first tab would stand at the bottom. Each tab, which comes out mirrored, is flipped back in place with
+    ///   <see cref="UnmirrorMatrix"/>, giving a −90 degree rotation. Right is a +90 degree rotation
+    ///   (x=AAcross−v, y=u), so there is nothing to flip.</para>
+    ///   <para>Since rotation is in 90 degree steps, integer coordinates map to integers and half pixels to half
+    ///   pixels — the renderer's half-pixel correction keeps working.</para>
     /// </remarks>
-    /// <param name="APosition">탭 줄 위치.</param>
-    /// <param name="AAcross">표면의 가로 폭(px) — 오른쪽 띠가 오른쪽 변에서 안쪽으로 자란다.</param>
+    /// <param name="APosition">Position of the tab row.</param>
+    /// <param name="AAcross">Horizontal width of the surface (px) — the right strip grows inward from the right
+    ///   edge.</param>
     class function BarMatrix(APosition: TTabPosition; AAcross: Integer): TD2D1Matrix3x2F; static;
-    /// <summary>탭 줄 x 구간 <paramref name="ALeft"/>~<paramref name="ARight"/> 를 제자리에서 뒤집는 변환(왼쪽 띠용).</summary>
+    /// <summary>Transform that flips the tab row x range <paramref name="ALeft"/> to <paramref name="ARight"/> in place
+/// (for the left strip).</summary>
     class function UnmirrorMatrix(ALeft, ARight: Integer): TD2D1Matrix3x2F; static;
-    /// <summary>클라이언트 <b>픽셀</b>을 탭 줄 좌표로. 오른쪽 띠의 픽셀 열 x 는 v = AWidth−1−x 칸이다.</summary>
+    /// <summary>Converts a client pixel to tab row coordinates. Pixel column x of the right strip is cell
+/// v = AWidth−1−x.</summary>
     class function ClientToBar(APosition: TTabPosition; AWidth: Integer; const APoint: TPoint): TPoint; static;
-    /// <summary>탭 줄 좌표의 점(연속 좌표)을 클라이언트로 — 팝업 기준점용.</summary>
+    /// <summary>Converts a point in tab row coordinates (continuous) to client coordinates — for popup anchor
+/// points.</summary>
     class function BarToClient(APosition: TTabPosition; AWidth: Integer; const APoint: TPoint): TPoint; static;
-    /// <summary>탭 줄 좌표의 사각형을 클라이언트 사각형으로.</summary>
+    /// <summary>Rectangle in tab line coordinates to a client rectangle.</summary>
     class function BarRectToClient(APosition: TTabPosition; AWidth: Integer; const ARect: TRect): TRect; static;
   end;
 

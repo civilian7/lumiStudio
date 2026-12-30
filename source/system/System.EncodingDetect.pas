@@ -1,7 +1,8 @@
 ﻿/// <summary>
-///   바이트 버퍼의 인코딩/BOM 감지. RTL TEncoding 엔 감지 기능이 없음.
-///     BOM(UTF-8/UTF-16 LE·BE) 스니핑 + BOM 없으면 UTF-8 유효성 휴리스틱 → 아니면 ANSI(시스템 코드페이지=한글 CP949).
-///     반환은 공유 TEncoding 인스턴스(TEncoding.UTF8 등) — 호출자가 Free 하면 안 됨.
+///   Encoding/BOM detection of a byte buffer. The RTL TEncoding has no detection.
+///     Sniffs the BOM (UTF-8/UTF-16 LE·BE); without a BOM, a UTF-8 validity heuristic, else ANSI (system code page,
+///     CP949 for Korean). The return value is a shared TEncoding instance (TEncoding.UTF8 etc.): the caller must not
+///     Free it.
 /// </summary>
 unit System.EncodingDetect;
 
@@ -14,45 +15,46 @@ uses
 
 type
   /// <summary>
-  ///   인코딩 감지(클래스 메서드 전용).
+  ///   Encoding detection (class methods only).
   /// </summary>
   TEncodingDetector = class
   public
     /// <summary>
-    ///   감지 후 BOM 건너뛰고 문자열로 디코드.
+    ///   Detects, skips the BOM and decodes to a string.
     /// </summary>
     class function DecodeToString(const ABytes: TBytes): string; static;
     /// <summary>
-    ///   인코딩 감지(공유 인스턴스).
+    ///   Detects the encoding (shared instance).
     /// </summary>
     class function Detect(const ABytes: TBytes): TEncoding; static;
     /// <summary>
-    ///   인코딩 감지 + BOM 바이트 길이 반환.
+    ///   Detects the encoding and returns the BOM byte length.
     /// </summary>
     class function DetectWithBomLength(const ABytes: TBytes; out ABomLength: Integer): TEncoding; static;
     /// <summary>
-    ///   BOM 존재 여부(있으면 AEncoding 에 해당 인코딩).
+    ///   Whether there is a BOM (if so, AEncoding gets the matching encoding).
     /// </summary>
     class function HasBom(const ABytes: TBytes; out AEncoding: TEncoding): Boolean; static;
     /// <summary>
-    ///   RFC 3629 well-formed UTF-8 인지 검사(overlong/surrogate/범위 배제). 빈 배열·ASCII 는 True.
+    ///   Checks whether it is well-formed UTF-8 per RFC 3629 (excludes overlong, surrogate and out of range).
+    ///   True for an empty array and ASCII.
     /// </summary>
-    /// <param name="ABytes">검사할 바이트 배열.</param>
+    /// <param name="ABytes">Byte array to check.</param>
     /// <param name="AAllowTruncatedTail">
-    ///   True 면 <b>배열 끝에서 잘린</b> 멀티바이트 시퀀스를 유효로 본다.
-    ///   파일 앞부분만 읽어 인코딩을 판정하는 호출자는 반드시 True 를 줘야 한다 —
-    ///   버퍼 경계가 한글 같은 3바이트 문자를 가르면 False 가 되어 UTF-8 파일이
-    ///   ANSI 로 오판되고 글자가 깨진다. 전체 파일을 검사할 때는 False(기본).
+    ///   If True, a multibyte sequence cut off at the end of the array is considered valid.
+    ///   A caller that judges the encoding by reading only the start of a file must pass True: if the buffer boundary
+    ///   splits a 3-byte character such as a Korean one, the result is False, the UTF-8 file is misjudged as ANSI and
+    ///   the characters break. When checking a whole file, False (default).
     /// </param>
     class function IsValidUtf8(const ABytes: TBytes;
       AAllowTruncatedTail: Boolean = False): Boolean; static;
     /// <summary>
-    ///   문자열을 JavaScript 작은따옴표 리터럴에 안전하게 삽입하도록 이스케이프합니다.
-    ///   `\` → `\\`, `'` → `\'`, CR 제거, LF → `\n`. 단일 패스(TStringBuilder).
+    ///   Escapes a string so that it can be safely inserted into a JavaScript single-quoted literal.
+    ///   `\` → `\\`, `'` → `\'`, removes CR, LF → `\n`. Single pass (TStringBuilder).
     /// </summary>
     class function JsStringEscape(const S: string): string; static;
     /// <summary>
-    ///   파일 바이트 읽어 감지+디코드.
+    ///   Reads the file bytes, detects and decodes.
     /// </summary>
     class function ReadFileAsString(const AFileName: string): string; static;
   end;

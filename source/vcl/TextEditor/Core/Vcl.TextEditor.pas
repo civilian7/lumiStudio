@@ -2,18 +2,18 @@
 unit Vcl.TextEditor;
 
 (*
-  주의: 이 코드는 업스트림(TTextEditor)과 단절돼 있다 — 동기화하지 말 것.
+  Warning: this code is cut off from upstream (TTextEditor): do not sync.
 
-  2026-08-14 로 원본 프로젝트와의 관계를 끝냈다. 업스트림을 보지 않고, 받지 않고,
-  병합하지 않는다. 기능이 필요하면 이 저장소에서 만든다.
+  The relationship with the original project was ended. Upstream is not watched, received or merged. Features that
+  are needed are made in this repository.
 
-  · 공통 조상 히스토리가 없어 git merge·rebase·cherry-pick 이 전부 불가능하다.
-  · 렌더링을 D2D(TextEditor.D2DRenderer + TD2DCanvas)로 갈아엎어 paint 경로가 닿는
-    유닛은 원본과 구조가 다르다.
-  · 마지막 전수 대조(99유닛)의 결과와 "무엇을 왜 안 가져왔는지"는 ../README.md 에 있다.
-    같은 조사를 반복하지 말고 그 기록을 읽을 것.
+  · There is no common ancestor history, so git merge, rebase and cherry-pick are all impossible.
+  · Rendering was replaced with D2D (TextEditor.D2DRenderer + TD2DCanvas), so the units that the paint path touches
+    are structured differently from the original.
+  · The result of the last full comparison (99 units) and "what was not taken and why" are in ../README.md.
+    Read that record instead of repeating the same survey.
 
-  원저작권: Lasse Markus Rautiainen, MIT License — ../LICENSE 참조.
+  Original copyright: Lasse Markus Rautiainen, MIT License, see ../LICENSE.
 *)
 
 {$I Vcl.TextEditor.Defines.inc}
@@ -26,16 +26,16 @@ uses
   Vcl.TextEditor.ActiveLine, Vcl.TextEditor.Border, Vcl.TextEditor.Caret, Vcl.TextEditor.CodeFolding, Vcl.TextEditor.CodeFolding.Hint.Form,
   Vcl.TextEditor.CodeFolding.Ranges, Vcl.TextEditor.CodeFolding.Regions, Vcl.TextEditor.Colors, Vcl.TextEditor.CompletionProposal,
   Vcl.TextEditor.CompletionProposal.PopupWindow, Vcl.TextEditor.CompletionProposal.Snippets, Vcl.TextEditor.Consts, Vcl.TextEditor.Fonts, Vcl.TextEditor.Glyph,
-  Vcl.Printers,        { IPrintable · TPrintPageInfo — 편집기가 SC 공용 인쇄에 얹힌다 }
-  Vcl.Canvas,       { TCanvasBase — 인쇄가 받는 캔버스(화면/프린터/PDF 공용) }
+  Vcl.Printers,        { IPrintable, TPrintPageInfo: the editor sits on the common SC printing }
+  Vcl.Canvas,       { TCanvasBase: the canvas that printing receives (common to screen/printer/PDF) }
   Vcl.TextEditor.Highlighter, Vcl.TextEditor.Highlighter.Attributes, Vcl.TextEditor.HighlightLine,
   Vcl.TextEditor.KeyboardHandler, Vcl.TextEditor.KeyCommands, Vcl.TextEditor.LeftMargin, Vcl.TextEditor.Lines, Vcl.TextEditor.MacroRecorder, Vcl.TextEditor.Marks,
   Vcl.TextEditor.D2DRenderer, Vcl.TextEditor.MatchingPairs, Vcl.TextEditor.Minimap, Vcl.TextEditor.PaintHelper, Vcl.TextEditor.PartialLoad, Vcl.TextEditor.Replace, Vcl.TextEditor.RightMargin,
   Vcl.TextEditor.Ruler, Vcl.TextEditor.Scroll, Vcl.TextEditor.Search, Vcl.TextEditor.Search.Base, Vcl.TextEditor.Selection, Vcl.TextEditor.SkipRegions,
   Vcl.TextEditor.SpecialChars, Vcl.TextEditor.SyncEdit, Vcl.TextEditor.Tabs, Vcl.TextEditor.Types, Vcl.TextEditor.Undo, Vcl.TextEditor.Undo.List,
   Vcl.TextEditor.UnknownChars, Vcl.TextEditor.Utils, Vcl.TextEditor.WordWrap,
-  Vcl.TextEditor.RowLayout,   { SC: 픽셀 스크롤 — 행 배치 층(줄 ↔ 픽셀) }
-  Vcl.TextEditor.WrapRows,    { SC: 줄 바꿈 — 끊김 계산과 행 구간 표 }
+  Vcl.TextEditor.RowLayout,   { SC: pixel scrolling: row layout layer (line ↔ pixel) }
+  Vcl.TextEditor.WrapRows,    { SC: word wrap: break computation and row range table }
   Vcl.Controls,
   Vcl.ScrollBarRenderer,
   Vcl.ScrollController,
@@ -49,7 +49,8 @@ uses
 {$ENDIF};
 
 const
-  // SC: 줄 바꿈 — OnWrapChanged 를 메시지 루프로 미루는 편집기 자기 창 메시지(다른 창에는 보내지 않는다).
+  // SC: word wrap. A window message of the editor itself that defers OnWrapChanged to the message loop (not sent to
+//   other windows).
   WM_SC_TEXTEDITOR_WRAPCHANGED = WM_APP + $2D1;
 
 type
@@ -74,8 +75,9 @@ type
     ZoomPercentage = 100;
   end;
 
-  /// <summary>[SC] 스크롤바의 분할 상자 — 어느 쪽으로 나누는 손잡이를 보일까.</summary>
-  /// <remarks>「가로/세로 분할」은 선을 말하는지 칸을 말하는지 엇갈려 쓰지 않는다 — 칸이 놓이는 모양으로 부른다.</remarks>
+  /// <summary>[SC] Split box of the scroll bar: which way the handle for splitting is shown.</summary>
+  /// <remarks>"Horizontal/vertical split" is not used because it is unclear whether it means the line or the panes:
+  ///   they are named after how the panes are laid out.</remarks>
   TEditorSplitMode = (
     esmNone,
     esmTopBottom,
@@ -83,16 +85,17 @@ type
     esmBoth
   );
 
-  /// <summary>[SC] 나누는 방향 — 위아래로 나누기(가로 분할선) · 좌우로 나누기(세로 분할선).</summary>
+  /// <summary>[SC] Split direction: top/bottom (horizontal split line), left/right (vertical split line).</summary>
   TEditorSplitDirection = (
     esdTopBottom,
     esdLeftRight
   );
 
-  /// <summary>[SC] 분할 상자를 끌어 놓았다.</summary>
-  /// <param name="ASender">편집기.</param>
-  /// <param name="ADirection">나눌 방향.</param>
-  /// <param name="APosition">분할선을 둘 자리 — 편집기 클라이언트 좌표(위아래면 Y, 좌우면 X).</param>
+  /// <summary>[SC] The split box was dragged and dropped.</summary>
+  /// <param name="ASender">The editor.</param>
+  /// <param name="ADirection">Direction to split.</param>
+  /// <param name="APosition">Where to put the split line, in editor client coordinates (Y for top/bottom, X for
+  ///   left/right).</param>
   TEditorSplitBoxDropEvent = procedure(ASender: TObject; ADirection: TEditorSplitDirection;
     APosition: Integer) of object;
 
@@ -163,12 +166,12 @@ type
       OnCompletionProposalExecute: TOnCompletionProposalExecute;
       OnCompletionProposalInserted: TOnCompletionProposalInserted;
       OnConceal: TTextEditorConcealEvent;
-      OnConcealEx: TTextEditorConcealExEvent; // [SC] 대체 글자를 주는 conceal
+      OnConcealEx: TTextEditorConcealExEvent; // [SC] conceal that gives replacement characters
       OnCreateHighlighterStream: TTextEditorCreateHighlighterStreamEvent;
       OnCustomLineColors: TTextEditorCustomLineColorsEvent;
       OnCustomTokenAttribute: TTextEditorCustomTokenAttributeEvent;
       OnDropFiles: TTextEditorDropFilesEvent;
-      OnFoldChanged: TNotifyEvent; // SC: 비교 화면 좌우 접기 동기
+      OnFoldChanged: TNotifyEvent; // SC: synchronized folding of the left and right sides of the compare view
       OnHideProgressDialog: TNotifyEvent;
       OnKeyPressW: TTextEditorKeyPressWEvent;
       OnLeftMarginClick: TLeftMarginClickEvent;
@@ -250,7 +253,7 @@ type
       CurrentMatch: TTextEditorMatchingPairMatch;
     end;
 
-    // 미니맵은 D2D 로 그린다 — GDI 시절의 버퍼·그림자·인디케이터 비트맵 필드는 없다.
+    // The minimap is drawn with D2D: the buffer, shadow and indicator bitmap fields of the GDI days are gone.
     TTextEditorMinimapHelper = record
       ClickOffsetY: Integer;
       Left: Integer;
@@ -258,10 +261,10 @@ type
     end;
 
     /// <summary>
-    ///   호스트가 「여기는 뛸 수 있는 낱말」이라고 지목한 구간. 밑줄과 손 모양 커서로 알린다.
+    ///   A range the host pointed out as "a word you can jump from". Shown with an underline and a hand cursor.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>Line</c> 이 0 이면 없는 것이다. 글자 자리는 <b>1-based</b>, <c>EndChar</c> 는 배타다.
+    ///   Warning: <c>Line</c> 0 means none. Character positions are 1-based, <c>EndChar</c> is exclusive.
     /// </remarks>
     TTextEditorLinkWord = record
       Line: Integer;
@@ -272,9 +275,9 @@ type
     TTextEditorMouse = record
       Down: TPoint;
       DownInText: Boolean;
-      { 이번 누름이 <b>마지막 줄 아래 빈 자리</b>에서 시작했는가 — 끌기가 블록을 잡을지
-        가리는 데 쓴다. 주의: <c>DownInText</c> 로 대신할 수 없다: 그것은 왼쪽 거터를 눌렀을 때
-        갱신되지 않아 <b>앞선 누름의 값이 남는다</b>. }
+      { Whether this press started in the empty area below the last line: used to tell whether dragging takes a
+        block. Warning: <c>DownInText</c> cannot replace it: it is not updated on a press on the left gutter, so
+        the value of an earlier press remains. }
       DownPastEnd: Boolean;
       IsScrolling: Boolean;
       OverURI: Boolean;
@@ -307,29 +310,32 @@ type
 
 
 
-    // 네이티브 D2D 스크롤바 입력 상태(썸 드래그/호버). 기하는 GetV/HScrollBarRect 계열이 단일 원천.
+    // Native D2D scroll bar input state (thumb drag/hover). The GetV/HScrollBarRect family is the single source of
+// geometry.
     TTextEditorScrollBarsState = record
-      ControlHot: Boolean;      // 포인터가 <b>컨트롤 어디든</b> 올라와 있는지 — auto-hide 표시 판정용
-      DragOffset: Integer;     // 드래그 시작 시 썸 내부 포인터 오프셋(스크롤 축 방향 픽셀)
-      HBarAreaHot: Boolean;     // 가로 트랙 영역(썸 포함 전체) 호버 — 확장 단계 판정용
+      ControlHot: Boolean;      // Whether the pointer is anywhere over the control: for deciding the auto-hide display
+      DragOffset: Integer;     // pointer offset inside the thumb at drag start (pixels along the scroll axis)
+      HBarAreaHot: Boolean;     // horizontal track area (whole, including thumb) hovered: for deciding the expand stage
       HThumbDragging: Boolean;
       HThumbHot: Boolean;
-      VBarAreaHot: Boolean;     // 세로 트랙 영역(썸 포함 전체) 호버 — auto-hide 표시 판정용
+      VBarAreaHot: Boolean;     // vertical track area (whole, including thumb) hovered: for deciding the auto-hide display
       VThumbDragging: Boolean;
       VThumbHot: Boolean;
     end;
 
     TTextEditorScrollHelper = record
       Delta: TPoint;
-      HorizontalNeeded: Boolean;   // 가로 바 필요 여부(overflow and FScroll.Bars 허용) — auto-hide 와 무관, rect/히트테스트/예약 판정의 기준
+      HorizontalNeeded: Boolean;   // whether a horizontal bar is needed (overflow and FScroll.Bars allows): independent of auto-hide, the basis for
+// rect/hit test/reservation decisions
       HorizontalPosition: Integer;
       HorizontalScrollMax: Integer;
-      HorizontalVisible: Boolean;  // 가로 바 실효 가시성(그릴지) = Needed and (auto-hide 아니거나 포커스/트랙호버/드래그) — 페인트 전용
+      HorizontalVisible: Boolean;  // effective visibility of the horizontal bar (to draw) = Needed and (not auto-hide, or focus/track hover/drag):
+// paint only
       IsScrolling: Boolean;
       PageWidth: Integer;
       Timer: TTextEditorTimer;
-      VerticalNeeded: Boolean;     // 세로 바 필요 여부(overflow and FScroll.Bars 허용) — auto-hide 와 무관
-      VerticalVisible: Boolean;    // 세로 바 실효 가시성(그릴지) — 페인트 전용
+      VerticalNeeded: Boolean;     // whether a vertical bar is needed (overflow and FScroll.Bars allows): independent of auto-hide
+      VerticalVisible: Boolean;    // effective visibility of the vertical bar (to draw): paint only
 {$IFDEF ALPHASKINS}
       Wnd: TacScrollWnd;
 {$ENDIF}
@@ -376,20 +382,21 @@ type
       UnderlineColor: TColor;
     end;
 
-    // 진단(구문 오류 등) 물결 밑줄 레코드 — D2D 페인트에서 직접 렌더한다(AddDiagnostic 로 적재).
+    // Diagnostic (syntax error and so on) wavy underline record: rendered directly in the D2D paint (loaded with
+// AddDiagnostic).
     TTextEditorDiagnostic = record
-      Line0: Integer;     // 0-base 텍스트 줄
-      StartCol: Integer;  // 0-base 시작 컬럼
-      EndCol: Integer;    // 0-base 끝 컬럼(배타)
+      Line0: Integer;     // 0-based text line
+      StartCol: Integer;  // 0-based start column
+      EndCol: Integer;    // 0-based end column (exclusive)
       Color: TColor;
-      Fade: Boolean;      // 물결 대신 글자를 흐리게(안 쓰는 코드) — 배경색을 반투명하게 덮는다
+      Fade: Boolean;      // fade the text instead of a wavy line (unused code): covers it with a translucent background color
     end;
 
     TTextEditorZoom = record
       Divider: Integer;
       Percentage: Integer;
       Return: Boolean;
-      InProgress: Boolean; // Zoom() 호출 동안 True — 미니맵 등 줌 제외 대상 식별
+      InProgress: Boolean; // True during a Zoom() call: identifies things excluded from zoom, such as the minimap
     end;
 
     TTextEditorWordWrapLine = record
@@ -399,7 +406,7 @@ type
     end;
 
   strict private
-    // 클래스 레벨 인스턴스 레지스트리(CLAUDE.md 규약: strict private + class var + class ctor/dtor)
+    // class-level instance registry (CLAUDE.md convention: strict private + class var + class ctor/dtor)
     class var FInstances: TList<TCustomTextEditor>;
     class var FActiveEditor: TCustomTextEditor;
     class constructor Create;
@@ -408,9 +415,9 @@ type
     class function GetEditorCount: Integer; static;
   strict private
     FActiveLine: TTextEditorActiveLine;
-    FBookmarkAnimLine: Integer;        // 추가 펄스 대상 줄(0-base), -1 = 비활성
-    FBookmarkAnimStartTick: Cardinal;  // 펄스 시작 시각(GetTickCount)
-    FBookmarkAnimTimer: TTextEditorTimer; // 펄스 구동 타이머
+    FBookmarkAnimLine: Integer;        // line to pulse additionally (0-based), -1 = inactive
+    FBookmarkAnimStartTick: Cardinal;  // pulse start time (GetTickCount)
+    FBookmarkAnimTimer: TTextEditorTimer; // timer driving the pulse
     FBookmarkList: TTextEditorMarkList;
     FBorder: TTextEditorBorder;
 {$IFDEF ALPHASKINS}
@@ -430,7 +437,7 @@ type
     FCompletionProposal: TTextEditorCompletionProposal;
     FCompletionProposalPopupWindow: TTextEditorCompletionProposalPopupWindow;
     FCompletionProposalTimer: TTextEditorTimer;
-    FDiagnostics: TList<TTextEditorDiagnostic>; // 구문 진단 물결 밑줄 적재(D2D 페인트에서 직접 렌더)
+    FDiagnostics: TList<TTextEditorDiagnostic>; // load a syntax diagnostic wavy underline (rendered directly in the D2D paint)
     FDoubleClickTime: Cardinal;
     FEvents: TTextEditorEvents;
     FFile: TTextEditorFile;
@@ -438,12 +445,12 @@ type
     FFontStyles: TTextEditorFontStyles;
     FHighlightedFoldRange: TTextEditorCodeFoldingRange;
     FHighlighter: TTextEditorHighlighter;
-    { 주의: <c>ShareHighlighter</c> 로 <b>빌려 쓰는 중</b>이면 소멸자가 해제하지 않는다. }
+    { Warning: while borrowing through <c>ShareHighlighter</c>, the destructor does not free it. }
     FHighlighterShared: Boolean;
     FHighlightLine: TTextEditorHighlightLine;
     FHookedCommandHandlers: TObjectList;
 
-    { 인쇄 배치 — PreparePrint 가 재고 PrintPage 가 쓴다. 둘이 갈리면 쪽이 어긋난다. }
+    { Print layout: PreparePrint measures and PrintPage uses. If the two diverge the pages drift. }
     FPrintFontSize: Integer;
     FPrintHeaderFooter: Boolean;
     FPrintRowsPerPage: Integer;
@@ -454,7 +461,7 @@ type
     FLast: TTextEditorLast;
     FLeftMargin: TTextEditorLeftMargin;
     FLeftMarginCharWidth: Integer;
-    FLeftMarginRemeasure: Boolean;   // 창이 없을 때 글꼴이 바뀌었다 — CreateWnd 에서 거터를 다시 잰다
+    FLeftMarginRemeasure: Boolean;   // the font changed while there was no window: the gutter is measured again in CreateWnd
     FGutterGap: Integer;
     FLeftMarginWidth: Integer;
     FLineNumbers: TTextEditorLineNumbers;
@@ -466,7 +473,7 @@ type
     FMatchingPairs: TTextEditorMatchingPairs;
     FLinkWord: TTextEditorLinkWord;
     FCtrlClickLinks: Boolean;
-    { [SC] 같은 이름의 자리들 — Top = 줄(0부터), Left·Right = 칸(1부터, Right 는 포함하지 않음) }
+    { [SC] Positions of the same names: Top = line (from 0), Left and Right = column (from 1, Right not included) }
     FNameSpots: TArray<TRect>;
     FMaxLength: Integer;
     FMinimap: TTextEditorMinimap;
@@ -490,46 +497,53 @@ type
     FReplace: TTextEditorReplace;
     FRightMargin: TTextEditorRightMargin;
     FRightMarginMovePosition: Integer;
-    // SC: 픽셀 스크롤 — 행 배치 캐시와 세로 스크롤 상태(px). FScrollY 는 SetScrollY 로만 바뀐다.
+    // SC: pixel scrolling: row layout cache and vertical scroll state (px). FScrollY changes only through SetScrollY.
     FRowLayout: TRowLayout;
-    // SC: 픽셀 스크롤 — 배치를 지을 때의 가로 막대 예약. 문서 끝 여백이 이것을 보므로 바뀌면 다시 짓는다.
+    // SC: pixel scrolling: horizontal bar reservation when the layout was built. The margin past the end of the document
+// looks at it, so rebuild when it changes.
     FRowLayoutHorizontalReserved: Boolean;
     FRowLayoutValid: Boolean;
-    // [SC] 줄별 글자 배율(OnLineScale 의 답, 0-based 글줄). 비었으면 모든 줄이 1 — 균일 행 경로다.
-    //   주의: 길이가 FLines.Count 와 다르면 낡은 것이라 쓰지 않는다(줄 번호 캐시를 다시 지을 때 함께 다시 묻는다).
+    // [SC] character scale per line (answers of OnLineScale, 0-based text lines). If empty, every line is 1: the uniform
+    //   row path.
+    //   Warning: if the length differs from FLines.Count it is stale and not used (asked again when the line number
+    //   cache is rebuilt).
     FLineScales: TArray<Single>;
-    // [SC] 시스템 캐럿을 만들 때의 행 높이 — 다른 높이의 행으로 옮기면 캐럿을 다시 만든다.
+    // [SC] row height when the system caret was created: moving to a row of another height recreates the caret.
     FCaretRowHeight: Integer;
-    // SC: 비교 화면 — 가로 막대 자리를 넘침과 상관없이 예약할 것인가 / 마지막 막대 갱신 때 실제로 넘쳤는가(예약과 무관)
+    // SC: compare view: whether to reserve the horizontal bar space regardless of overflow / whether it actually
+// overflowed at the last bar update (regardless of reservation)
     FReserveHorizontalScrollBar: Boolean;
     FHorizontalOverflow: Boolean;
-    // SC: 픽셀 스크롤 — 맨 위 행의 글줄 앵커. 배치를 다시 지을 때 뷰 행이 아니라 이 글줄로 되돌아간다.
+    // SC: pixel scrolling: text line anchor of the top row. When rebuilding the layout, return to this text line, not to
+// the view row.
     FScrollAnchor: TScrollAnchor;
-    // SC: 픽셀 스크롤 — 앵커 행의 글자 윗변에서 FScrollY 까지(칸 안이면 음수). 배치가 잘라 낸 값이 아니라
-    //   마지막으로 스크롤한 자리의 값이다 — 뷰 존을 지웠다 다시 넣어도 같은 자리로 돌아오게.
+    // SC: pixel scrolling: from the text top of the anchor row to FScrollY (negative if inside a zone). Not the value
+    //   clipped by the layout but that of the position last scrolled to, so that deleting and re-inserting view zones
+    //   returns to the same place.
     FScrollAnchorOffset: Integer;
-    // [SC] 공유 버퍼 — 남이 묶음(Updating) 편집으로 줄을 바꿨다. 편집한 쪽은 자기 EndUpdate 에서 다시 짓지만
-    //   이쪽은 그 길을 타지 않으므로, 묶음이 끝나는 LinesChanged 에서 줄 번호 캐시·배치·접기를 다시 짓는다.
+    // [SC] shared buffer: someone else changed lines with a batched (Updating) edit. The editing side rebuilds in its
+    //   own EndUpdate, but this side does not take that path, so it rebuilds the line number cache, layout and folds
+    //   in the LinesChanged at the end of the batch.
     FChainRebuildPending: Boolean;
-    // SC: 픽셀 스크롤 — 배치 재구축(앵커 복원)이 FScrollY 를 옮겼는데 아직 알리지 않았다
+    // SC: pixel scrolling: a layout rebuild (anchor restore) moved FScrollY but it has not been reported yet
     FScrollYChangedByLayout: Boolean;
-    // SC: 픽셀 스크롤 — PaintD2D 안인가(그리기 도중에는 OnScroll 을 부르지 않는다)
+    // SC: pixel scrolling: whether inside PaintD2D (OnScroll is not called during painting)
     FPaintingD2D: Integer;
-    // SC: 픽셀 스크롤 — BeginViewZoneUpdate 중첩 수
+    // SC: pixel scrolling: nesting count of BeginViewZoneUpdate
     FViewZoneUpdateCount: Integer;
-    // SC: 픽셀 스크롤 — 뷰 존 변경이 막대 갱신을 다음 그리기로 미뤘다
+    // SC: pixel scrolling: a view zone change deferred the bar update to the next paint
     FScrollBarsPending: Boolean;
     FRuler: TTextEditorRuler;
     FRulerMovePosition: Integer;
     FSaveScrollOption: Boolean;
     FSaveSelectionMode: TTextEditorSelectionMode;
     FScroll: TTextEditorScroll;
-    FScrollBars: TTextEditorScrollBarsState; // 네이티브 D2D 스크롤바 입력 상태(드래그/호버)
+    FScrollBars: TTextEditorScrollBarsState; // native D2D scroll bar input state (drag/hover)
     FScrollHelper: TTextEditorScrollHelper;
-    { 스크롤바의 북마크 눈금에 지금 띄워 둔 툴팁의 줄. -1 = 없음. }
+    { Line of the tooltip now shown on a bookmark tick of the scroll bar. -1 = none. }
     FScrollHintLine: Integer;
-    FScrollY: Integer; // SC: 픽셀 스크롤 — 세로 위치의 유일한 원천(px)
-    // [SC] 분할 상자 — 보일 손잡이·끄는 중인 방향과 자리(편집기 클라이언트 좌표).
+    FScrollY: Integer; // SC: pixel scrolling: the only source of the vertical position (px)
+    // [SC] split box: the handle to show, and the direction and position being dragged (editor client coordinates).
     FSplitBoxMode: TEditorSplitMode;
     FSplitDragActive: Boolean;
     FSplitDragDirection: TEditorSplitDirection;
@@ -549,52 +563,54 @@ type
 {$ENDIF}
     FD2DRenderer: TTextEditorD2DRenderer;
     FD2DLigatures: Boolean;
-    { conceal(글자 감추기) — OnConceal 이 준 범위를 <재는 동안만> 켠다.
-      주의: 한 줄을 재기 시작할 때 BeginConceal, 끝나면 EndConceal 로 반드시 되돌린다.
-        켜 둔 채로 다른 줄·미니맵·자[ruler]를 재면 그 폭이 통째로 틀어진다. }
-    FConcealLine: Integer;              // 지금 재고 있는 줄(0-base). -1 = 감추지 않음
-    FConcealSpans: TTextEditorConcealSpans;      // [SC] 그 줄에서 감추거나 바꿀 구간(시작 자리 오름차순)
-    FConcealCacheLine: Integer;         // 캐시가 담고 있는 줄
-    FConcealCacheText: string;          // 그때의 줄 내용 — 달라지면 다시 묻는다
+    { conceal (hiding characters): turns on the ranges given by OnConceal <only while measuring>.
+      Warning: when starting to measure a line call BeginConceal, and be sure to revert with EndConceal when done.
+        Measuring another line, the minimap or a ruler with it left on throws all those widths off. }
+    FConcealLine: Integer;              // line being measured now (0-based). -1 = not hiding
+    FConcealSpans: TTextEditorConcealSpans;      // [SC] ranges to hide or replace in that line (ascending start position)
+    FConcealCacheLine: Integer;         // line the cache holds
+    FConcealCacheText: string;          // line content at that time: asked again if it differs
     FConcealCacheSpans: TTextEditorConcealSpans; // [SC]
     FConcealReveal: TTextEditorConcealReveal;    // [SC]
-    FConcealRevealFrom: Integer;        // [SC] 마지막으로 다시 그리게 한 펼침 범위(0-base 줄) — 바뀌었을 때만 Invalidate
+    FConcealRevealFrom: Integer;        // [SC] expanded range last repainted for (0-based lines): Invalidate only when changed
     FConcealRevealTo: Integer;          // [SC]
-    FConcealRevealCaret: Integer;       // [SC] 그때의 캐럿 줄 — 선택 밖에 캐럿이 있을 수 있어 따로 둔다
-    FConcealRevealCaretChar: Integer;   // [SC] crHost — 그때의 캐럿 칸. 줄 안에서만 움직여도 드러낼 구간이 바뀐다
-    FConcealRevealSelEnd: TTextEditorTextPosition;   // [SC] crHost — 그때의 선택 끝
-    FConcealRevealSelStart: TTextEditorTextPosition; // [SC] crHost — 그때의 선택 시작
+    FConcealRevealCaret: Integer;       // [SC] caret line at that time: kept separately because the caret may be outside the selection
+    FConcealRevealCaretChar: Integer;   // [SC] crHost: caret column at that time. Even moving within a line changes the ranges to reveal
+    FConcealRevealSelEnd: TTextEditorTextPosition;   // [SC] crHost: selection end at that time
+    FConcealRevealSelStart: TTextEditorTextPosition; // [SC] crHost: selection start at that time
     FViewZones: TTextEditorViewZones;
-    FHiddenRanges: TTextEditorHiddenRanges;   // [SC] 줄 숨김 범위(실시간 미리보기의 표)
-    FHiddenActive: TArray<Boolean>;           // [SC] 줄 번호 캐시가 지금 숨기고 있는 범위
-    FHiddenZoneShown: TArray<Boolean>;        // [SC] 숨긴 범위의 그림 칸을 놓는가(첫 줄이 접혀 있으면 놓지 않는다)
-    FHiddenRevealFrom: Integer;               // [SC] 펼칠 줄 범위(캐럿 줄 + 선택) — 여기 닿은 범위는 숨기지 않는다
+    FHiddenRanges: TTextEditorHiddenRanges;   // [SC] line hiding ranges (tables of the live preview)
+    FHiddenActive: TArray<Boolean>;           // [SC] ranges the line number cache is hiding now
+    FHiddenZoneShown: TArray<Boolean>;        // [SC] whether to place the picture area of a hidden range (not placed if the first line is folded)
+    FHiddenRevealFrom: Integer;               // [SC] line range to expand (caret line + selection): ranges touching it are not hidden
     FHiddenRevealTo: Integer;                 // [SC]
-    FHiddenRangeReveal: Boolean;              // [SC] 캐럿·선택이 닿은 숨김 범위를 펼치는가(기본 True)
+    FHiddenRangeReveal: Boolean;              // [SC] whether to expand hiding ranges the caret or selection touches (default True)
     FInlineHints: TTextEditorInlineHints;
     FDiffLines: TTextEditorDiffLines;
     FCodeLensStyle: TTextEditorCodeLensStyle;
     FHoverLensZone: Integer;
     FHoverLensAction: Integer;
-    FD2DActiveRangeFrom: Integer;  // 줄-범위 하이라이트(예: SQL 현재 문장). -1 = 없음
+    FD2DActiveRangeFrom: Integer;  // line-range highlight (e.g. the current SQL statement). -1 = none
     FD2DActiveRangeTo: Integer;
     FD2DActiveRangeColor: TColor;
-    FD2DGhostLine: Integer;        // 인라인 고스트 텍스트(Copilot 스타일). -1 = 없음
+    FD2DGhostLine: Integer;        // inline ghost text (Copilot style). -1 = none
     FD2DGhostChar: Integer;        // 1-base
     FD2DGhostText: string;
-    FD2DCollapsedFoldLines: TArray<Integer>; // ClearD2DFoldRanges 가 기억한 접힌 사용자 fold 시작 줄 — RebuildD2DFoldCache 가 복원
-    FMinimapHot: Boolean;          // 마우스가 미니맵 위에 있다 — 보이는 구간을 더 진하게
-    FD2DMinimapCloseRect: TRect;   // 미니맵 우상단 닫기 버튼 히트 테스트용(PaintD2D 가 매 프레임 갱신)
-    FLanguageTimer: TTextEditorTimer; // 언어 분석 디바운스 타이머(자식이 DoLanguageRescan 으로 활용)
-    FHoverTimer: TTextEditorTimer;    // 호버 지연 — 자식이 GetHoverInfo 로 내용 제공
-    FHoverHint: TCustomHintWindow;          // 호버 팝업(TCustomHintWindow — 표준 툴팁 룩)
-    FHoverWord: string;               // 마지막 호버 단어(중복 트리거 회피)
-    { 그 자리에 <b>단어가 아닌</b> 볼거리가 있는가 — 파생이 HasHoverInfoAt 로 답한다.
-      주의: 없으면 줄 끝 공백·빈 줄의 물결 밑줄에는 호버가 영영 뜨지 않는다(거기엔 단어가 없다). }
+    FD2DCollapsedFoldLines: TArray<Integer>; // start lines of folded user folds remembered by ClearD2DFoldRanges: restored by RebuildD2DFoldCache
+    FMinimapHot: Boolean;          // the mouse is over the minimap: show the visible section darker
+    FD2DMinimapCloseRect: TRect;   // for hit testing the close button at the top right of the minimap (updated by PaintD2D every frame)
+    FLanguageTimer: TTextEditorTimer; // debounce timer of language analysis (descendants use it through DoLanguageRescan)
+    FHoverTimer: TTextEditorTimer;    // hover delay: descendants give the content through GetHoverInfo
+    FHoverHint: TCustomHintWindow;          // hover popup (TCustomHintWindow, the standard tooltip look)
+    FHoverWord: string;               // last hovered word (avoids duplicate triggering)
+    { Whether there is something to show at that position that is not a word: descendants answer with
+      HasHoverInfoAt.
+      Warning: without it the hover never appears for wavy underlines on trailing spaces or empty lines (there is no
+      word there). }
     FHoverHasInfo: Boolean;
-    FHoverDelay: Integer;             // 낱말 호버가 기다릴 밀리초(자리에 있는 것은 안 기다린다)
-    FHoverPoint: TPoint;              // 호버 시작 위치(팝업 표시 기준)
-    FHoverTextPosition: TTextEditorTextPosition; // 호버 단어의 텍스트 좌표(자식 컨텍스트 분석용)
+    FHoverDelay: Integer;             // milliseconds a word hover waits (what is at the position does not wait)
+    FHoverPoint: TPoint;              // hover start position (basis for showing the popup)
+    FHoverTextPosition: TTextEditorTextPosition; // text coordinates of the hovered word (for context analysis by descendants)
     FImeComposing: Boolean;
     FImeCompStart: TTextEditorTextPosition;
     FImeCompLength: Integer;
@@ -608,38 +624,45 @@ type
     FUndoList: TTextEditorUndoList;
     FUnknownChars: TTextEditorUnknownChars;
     FViewPosition: TTextEditorViewPosition;
-    { 주의: 세로 이동(↑↓·PageUp/Down)이 지켜야 하는 것은 <b>화면 x</b> 지 Column 이 아니다.
-        Column 은 <b>글자 수</b>라 한글(두 칸)이 섞인 줄 사이에서 같은 값이 다른 자리를
-        가리킨다 — 실측(2026-09-10, 박스 표): 「글자 열 16」이 머리줄에서는 20칸,
-        아랫줄에서는 21칸이었다. 아래로 내려갈수록 캐럿이 열을 벗어나는 것이 이 자국이다.
-      주의: x 를 <b>기억해 두는</b> 까닭: 짧은 줄을 지날 때 열이 거기서 잘리는데, 기억이 없으면
-        되돌아오지 못한다(여느 편집기의 goal column). 직전 세로 이동이 끝난 자리에
-        캐럿이 그대로 있을 때만 이어받는다 — 그래야 가로 이동·편집 뒤에는 저절로 풀린다. }
+    { Warning: what vertical movement (↑↓, PageUp/Down) must keep is the screen x, not Column.
+        Column is a character count, so between lines mixed with Korean (two cells) the same value points to
+        different places. The caret drifting off the column as it moves down is that trace.
+      Warning: why x is remembered: passing a short line cuts the column there, and without memory it cannot
+        come back (the goal column of common editors). It is carried over only when the caret is still where the
+        last vertical movement ended, so it is released by itself after horizontal movement or edits. }
     FVerticalMoveGoalX: Integer;
-    FVerticalMoveRow: Integer;      // 0 = 이어받을 것이 없다(행은 1-base)
+    FVerticalMoveRow: Integer;      // 0 = nothing to carry over (rows are 1-based)
     FVerticalMoveColumn: Integer;
     FWordWrap: TTextEditorWordWrap;
-    // SC: 줄 바꿈 — FLineNumbers.Cache·FWordWrapLine.* 는 이 표에서 채우는 파생 캐시다(채우는 곳은 FillWrapRowCaches 하나).
+    // SC: word wrap: FLineNumbers.Cache and FWordWrapLine.* are derived caches filled from this table (filled only in
+// FillWrapRowCaches).
     FWordWrapLine: TTextEditorWordWrapLine;
-    // SC: 줄 바꿈 — 행 구간 표(행·줄 0 기반). 줄 바꿈이 꺼져 있으면 비어 있다.
+    // SC: word wrap: row range table (rows and lines 0-based). Empty when word wrap is off.
     FWrapRows: TWrapRows;
-    // SC: 줄 바꿈 — 캐럿이 행 경계(앞 행 끝 = 다음 행 처음)에서 앞 행 끝에 서 있는가. SetViewPosition 이 정한다.
+    // SC: word wrap: whether the caret stands at the end of the preceding row on a row boundary (end of the preceding
+// row = start of the next). Decided by SetViewPosition.
     FCaretAtRowEnd: Boolean;
-    // SC: 줄 바꿈 — 숨은(또는 부모 없는) 편집기에서 토글해 다음 재구축 뒤 캐럿을 FPosition.Text 에서 다시 세워야 하는가.
+    // SC: word wrap: whether it was toggled in a hidden (or parentless) editor so the caret must be set again from
+// FPosition.Text after the next rebuild.
     FWrapCaretResyncPending: Boolean;
-    // SC: 줄 바꿈 — 줄별 행 수가 바뀌어 OnWrapChanged 를 불러야 하는가 / 그 메시지를 이미 보냈는가(합침 표시).
+    // SC: word wrap: whether the row counts per line changed and OnWrapChanged must be called / whether that message has
+// already been posted (coalescing mark).
     FWrapChangedPending: Boolean;
     FWrapChangedPosted: Boolean;
-    // SC: 줄 바꿈 — 폭을 재지 못하는 상태(숨김·폭 0)에서 줄마다 한 행으로 지은 표인가. 잴 수 있게 되면 다시 짓는다.
+    // SC: word wrap: whether the table was built with one row per line while widths could not be measured (hidden, width
+// 0). Rebuilt when measuring becomes possible.
     FWrapRowsUnmeasured: Boolean;
-    // SC: 줄 바꿈 — 줄 글 → 나눈 결과. 측정 조건(FWrapMeasureKey: 폭·글꼴·탭)이 같을 때만 다시 쓴다.
+    // SC: word wrap: line text → split result. Reused only when the measurement conditions (FWrapMeasureKey: width, font,
+// tabs) are the same.
     FWrapMeasureCache: TDictionary<string, TWrapLineMeasure>;
     FWrapMeasureKey: string;
-    FWrapConcealed: Boolean; // [SC] 줄 바꿈을 감춘 뒤의 폭으로 나눈다(WrapConcealed)
-    FWrapConcealQuery: Integer; // [SC] WrapConcealed — 줄을 재며 감춤 훅을 부르는 중(중첩 깊이)
-    // SC: 줄 바꿈 — 지난 재구축의 줄별 결과(줄 차례). 앞뒤로 그대로인 줄은 FWrapMeasureCache 를 거치지 않고 다시 쓴다.
+    FWrapConcealed: Boolean; // [SC] word wrap splits by the width after concealing (WrapConcealed)
+    FWrapConcealQuery: Integer; // [SC] WrapConcealed: calling the conceal hook while measuring lines (nesting depth)
+    // SC: word wrap: per-line results of the last rebuild (in line order). Unchanged lines at the start and end are
+    //   reused without going through FWrapMeasureCache.
     FWrapSlots: TArray<TWrapLineSlot>;
-    // SC: 줄 바꿈 — 표를 마지막으로 재며 지을 때의 본문 글꼴. 글꼴이 바뀌었는지 SizeOrFontChanged 가 본다.
+    // SC: word wrap: body font when the table was last built by measuring. SizeOrFontChanged checks whether the font
+// changed.
     FWrapFontKey: string;
     FOnWrapChanged: TNotifyEvent;
     FZoom: TTextEditorZoom;
@@ -677,22 +700,22 @@ type
     function GetLeadingExpandedLength(const AText: string; const ABorder: Integer = 0): Integer;
     function GetLeftMarginWidth: Integer;
     function GetLineHeight: Integer; inline;
-    function GetContentHeight: Integer; // SC: 픽셀 스크롤
-    procedure RebuildRowLayout; // SC: 픽셀 스크롤
-    function  CaretRowHeight: Integer; // [SC] 가변 행 높이
-    function  QueryLineScale(const ALine: Integer): Single; // [SC] 가변 행 높이
-    function  RefreshLineScales: Boolean; // [SC] 가변 행 높이
-    function  ScaledRowHeight(const AScale: Single): Integer; // [SC] 가변 행 높이
-    procedure SetOnLineScale(const AValue: TTextEditorLineScaleEvent); // [SC] 가변 행 높이
-    function  WrapMeasureCacheKey(const ALine: Integer; const AText: string): string; // [SC] 가변 행 높이
-    function  WrapConcealKey(const ALine: Integer; const AText: string): string; // [SC] WrapConcealed — 줄의 감춤 지문
+    function GetContentHeight: Integer; // SC: pixel scrolling
+    procedure RebuildRowLayout; // SC: pixel scrolling
+    function  CaretRowHeight: Integer; // [SC] variable row heights
+    function  QueryLineScale(const ALine: Integer): Single; // [SC] variable row heights
+    function  RefreshLineScales: Boolean; // [SC] variable row heights
+    function  ScaledRowHeight(const AScale: Single): Integer; // [SC] variable row heights
+    procedure SetOnLineScale(const AValue: TTextEditorLineScaleEvent); // [SC] variable row heights
+    function  WrapMeasureCacheKey(const ALine: Integer; const AText: string): string; // [SC] variable row heights
+    function  WrapConcealKey(const ALine: Integer; const AText: string): string; // [SC] WrapConcealed: conceal fingerprint of a line
     procedure SetWrapConcealed(const AValue: Boolean); // [SC]
-    function  GetScrollY: Integer; // SC: 픽셀 스크롤
-    procedure SetScrollY(const AValue: Integer); // SC: 픽셀 스크롤
-    procedure SyncTopLineFromScrollY(const AKeepOffset: Boolean); // SC: 픽셀 스크롤
-    procedure SyncMinimapTopLine; // SC: 픽셀 스크롤
-    procedure NotifyScrollYChangedByLayout; // SC: 픽셀 스크롤
-    procedure ViewZonesChanged; // SC: 픽셀 스크롤
+    function  GetScrollY: Integer; // SC: pixel scrolling
+    procedure SetScrollY(const AValue: Integer); // SC: pixel scrolling
+    procedure SyncTopLineFromScrollY(const AKeepOffset: Boolean); // SC: pixel scrolling
+    procedure SyncMinimapTopLine; // SC: pixel scrolling
+    procedure NotifyScrollYChangedByLayout; // SC: pixel scrolling
+    procedure ViewZonesChanged; // SC: pixel scrolling
     function GetVisibleLineCountFresh: Integer;
     function GetPastEndOfFileLines(const AVisibleCount: Integer): Integer;
     function GetLineIndentLevel(const ALine: Integer): Integer; inline;
@@ -703,7 +726,7 @@ type
     function GetPreviousCharAtCursor: Char;
     function GetRowCountFromPixel(const AY: Integer): Integer;
     function GetScrollPageWidth: Integer;
-    // 네이티브 D2D 스크롤바 — 페인트와 히트테스트가 정확히 같은 기하를 공유한다(비표시 = 빈 사각형)
+    // Native D2D scroll bar: paint and hit test share exactly the same geometry (not shown = empty rectangle)
     function GetScrollBarSize: Integer;
     function GetVScrollBarRect: TRect;
     function GetVScrollBarHitRect: TRect;
@@ -728,8 +751,8 @@ type
     function GetTokenWidthRaw(const AToken: string; const ALength: Integer; const ACharsBefore: Integer; const AMinimap: Boolean = False; const ARTLReading: Boolean = False): Integer;
     function BeginConceal(const ALine: Integer; const ALineText: string): Boolean;
     procedure EndConceal;
-    function ConcealSpanAt(const AChar: Integer): Integer; // [SC] IsConcealedChar 를 대신한다 — 구간 번호, 없으면 -1
-    function QueryConcealSpans(const ALine: Integer; const ALineText: string): TTextEditorConcealSpans; // [SC] 훅에 묻고 차례를 바로잡는다
+    function ConcealSpanAt(const AChar: Integer): Integer; // [SC] replaces IsConcealedChar: range number, -1 if none
+    function QueryConcealSpans(const ALine: Integer; const ALineText: string): TTextEditorConcealSpans; // [SC] asks the hook and corrects the order
     class procedure SortConcealSpans(var ASpans: TTextEditorConcealSpans); static; // [SC]
     function IsConcealRevealedLine(const ALine: Integer): Boolean; // [SC]
     procedure GetConcealRevealRange(out AFrom, ATo: Integer); // [SC]
@@ -743,8 +766,8 @@ type
     function IsCodeFoldingVisible: Boolean; inline;
     function IsRulerVisible: Boolean; inline;
     function IsScrollAutoHide: Boolean; inline;
-    function GetHasHorizontalOverflow: Boolean; // SC: 비교 화면
-    procedure SetReserveHorizontalScrollBar(const AValue: Boolean); // SC: 비교 화면 — 가로 막대 자리 강제 예약
+    function GetHasHorizontalOverflow: Boolean; // SC: compare view
+    procedure SetReserveHorizontalScrollBar(const AValue: Boolean); // SC: compare view: forced reservation of the horizontal bar space
     function IsTextPositionInSearchBlock(const ATextPosition: TTextEditorTextPosition): Boolean;
     function LeftSpaceCount(const ALine: string): Integer;
     function NextWordPosition(const ATextPosition: TTextEditorTextPosition): TTextEditorTextPosition; overload;
@@ -796,19 +819,21 @@ type
 
     procedure CreateCollapsedBackup;
     procedure CreateLineNumbersCache(const AReset: Boolean = False);
-    // SC: 줄 바꿈 — 행 구간 표를 짓고(RebuildWrapRows) 그 표에서 파생 캐시를 채운다(FillWrapRowCaches).
+    // SC: word wrap: builds the row range table (RebuildWrapRows) and fills the derived caches from it
+// (FillWrapRowCaches).
     procedure FillWrapRowCaches(const AViewLengths: TArray<Integer>; const AWidths: TArray<Integer>);
     procedure FillWrapRowCachesFromSlots(const AHidden: TArray<Boolean>);
     procedure RebuildWrapRows(const ACollapsed: array of Boolean);
-    // SC: 줄 바꿈 — 편집은 바뀐 줄만 다시 나눈다(RewrapLines). 전체 재구축과 같은 측정·나누기를 쓰도록 한 줄 단위로 뗐다.
+    // SC: word wrap: edits re-split only the changed lines (RewrapLines). Separated per line so it uses the same
+// measuring and splitting as a full rebuild.
     function  PrepareWrapMeasure(out AMaxWidth: Integer): Boolean;
     procedure RewrapLines(const AFromLine, AToLine: Integer);
-    // SC: 줄 바꿈 — 캐럿·히트 테스트가 행 구간 표를 직접 읽는다(앞 행 길이를 더해 가지 않는다).
+    // SC: word wrap: caret and hit test read the row range table directly (they do not add up preceding row lengths).
     function  IsWrapRowEndView(const AViewPosition: TTextEditorViewPosition): Boolean;
     function  IsWrapTextPosition(const ATextPosition: TTextEditorTextPosition): Boolean;
     function  PrepareWrapRows: Boolean;
     function  UnwrappedViewToTextPosition(const AViewPosition: TTextEditorViewPosition): TTextEditorTextPosition;
-    // SC: 줄 바꿈 — 줄별 행 수가 바뀌었으면 OnWrapChanged 를 안전한 지점(그리기 밖)에서 한 번 부른다.
+    // SC: word wrap: if the row counts per line changed, calls OnWrapChanged once at a safe point (outside painting).
     procedure NotifyWrapChanged;
     procedure PaintD2DMinimapWrappedRows(const AStartRow, ALeft, ALineHeight: Integer);
     function  WrapColumnToChar(const ARow: TWrapRow; const AText: string; const AColumn: Integer): Integer;
@@ -818,8 +843,8 @@ type
     procedure ResyncWrapCaret;
     procedure WrapLine(const ALine: Integer; const ACanBreak: Boolean; const AMaxWidth: Integer;
       out ABreaks: TArray<Integer>; out AIndent: Integer; const AViewLengths, AWidths: TList<Integer>);
-    // SC: 줄 바꿈 — 줄 하나를 재어 나누는 본체(MeasureWrapLine)는 재구축이 줄 글로 캐시해 다시 쓴다.
-    //   숨었다 보이면(CMVisibleChanged) 못 재고 지은 표를 다시 짓는다.
+    // SC: word wrap: the body that measures and splits one line (MeasureWrapLine) is reused by the rebuild, cached by
+    //   line text. When hidden then shown (CMVisibleChanged), a table built without measuring is rebuilt.
     function  IsWrapCollapsedHeader(const ALine: Integer): Boolean;
     function  IsSameWrapSlot(const ASlot: TWrapLineSlot; const ALine: Integer): Boolean;
     function  MeasureWrapLine(const ALine: Integer; const ACanBreak: Boolean; const AMaxWidth: Integer;
@@ -853,7 +878,7 @@ type
     procedure DoPageTopOrBottom(const ACommand: TTextEditorCommand);
     procedure DoPageUpOrDown(const ACommand: TTextEditorCommand);
     procedure DoPasteFromClipboard;
-    procedure DoScroll(const ACommand: TTextEditorCommand); overload; // SC: 픽셀 스크롤 — 알림용 DoScroll(TScrollBarKind) 와 겹쳐 overload
+    procedure DoScroll(const ACommand: TTextEditorCommand); overload; // SC: pixel scrolling: overload because it overlaps with the notification DoScroll(TScrollBarKind)
     procedure DoSelectedText(const APasteMode: TTextEditorSelectionMode; const AValue: PChar; const AAddToUndoList: Boolean; const ATextPosition: TTextEditorTextPosition; const AChangeBlockNumber: Integer = 0); overload;
     procedure DoSelectedText(const AValue: string); overload;
     procedure DoSetBookmark(const ACommand: TTextEditorCommand; const AData: Pointer);
@@ -884,7 +909,7 @@ type
     procedure LinesPutted(ASender: TObject; const AIndex: Integer; const ACount: Integer);
     procedure MinimapChanged(ASender: TObject);
     procedure MouseScrollTimerHandler(ASender: TObject);
-    // SC: 줄 바꿈 — AAtRowEnd: 경계에 닿으면 앞 행 끝에 세운다(End·위아래).
+    // SC: word wrap: AAtRowEnd: on a boundary, place it at the end of the preceding row (End, up/down).
     procedure MoveCaretAndSelection(const ABeforeTextPosition, AAfterTextPosition: TTextEditorTextPosition; const ASelectionCommand: Boolean;
       const AAtRowEnd: Boolean = False);
     procedure MoveCaretHorizontally(const X: Integer; const ASelectionCommand: Boolean);
@@ -928,7 +953,7 @@ type
     procedure SetGutterGap(const AValue: Integer);
     procedure SetLeftMargin(const AValue: TTextEditorLeftMargin);
     procedure SetLine(const ALine: Integer; const ALineText: string); inline;
-    procedure SetLineSpacing(const AValue: Integer); // SC: 픽셀 스크롤
+    procedure SetLineSpacing(const AValue: Integer); // SC: pixel scrolling
     procedure SetModified(const AValue: Boolean);
     procedure SetMouseScrollCursors(const AIndex: Integer; const AValue: HCursor);
     procedure SetOptions(const AValue: TTextEditorOptions);
@@ -975,7 +1000,7 @@ type
     procedure UpdateFoldingRanges(const ACurrentLine: Integer; const ALineCount: Integer); overload;
     procedure UpdateFoldingRanges(const AFoldRanges: TTextEditorCodeFoldingRanges; const ALineCount: Integer); overload;
     procedure UpdateScrollBars;
-    procedure UpdateScrollBarsVisibility; // Needed·포커스·트랙호버·드래그로 실효 가시성만 재계산(레이아웃 재계산 없음)
+    procedure UpdateScrollBarsVisibility; // Recomputes only effective visibility from Needed, focus, track hover and drag (no layout recalculation)
 {$IFDEF TEXT_EDITOR_SPELL_CHECK}
     procedure UpdateSpellCheckItems(const ALine: Integer; const ACount: Integer);
 {$ENDIF}
@@ -1012,16 +1037,16 @@ type
     procedure WMSize(var AMessage: TWMSize); message WM_SIZE;
     procedure WMUndo(var AMessage: TMessage); message WM_UNDO;
     procedure WMVScroll(var AMessage: TWMScroll); message WM_VSCROLL;
-    procedure WMWrapChanged(var AMessage: TMessage); message WM_SC_TEXTEDITOR_WRAPCHANGED; // SC: 줄 바꿈
+    procedure WMWrapChanged(var AMessage: TMessage); message WM_SC_TEXTEDITOR_WRAPCHANGED; // SC: word wrap
     procedure WordWrapChanged(ASender: TObject);
-    // 언어-인식 인프라 내부 핸들러(자식 클래스가 직접 호출할 일 없음)
+    // Internal handlers of the language-aware infrastructure (descendants never need to call them directly)
     procedure LanguageTimerTick(ASender: TObject);
     procedure UpdateGhostSuggestion;
     procedure AcceptGhost;
     procedure HoverTimerTick(ASender: TObject);
     procedure HideHoverHint;
-    procedure PaintD2DScrollBars;      // D2D 페인트 패스 마지막에 트랙+썸 렌더(텍스트와 원자적 한 프레임)
-    // [SC] 분할 상자
+    procedure PaintD2DScrollBars;      // Renders track+thumb at the end of the D2D paint pass (one frame atomic with the text)
+    // [SC] split box
     procedure FinishSplitDrag(const AAccept: Boolean);
     procedure PaintD2DSplitBoxes;
     procedure ReleaseHighlighterBorrowers;
@@ -1030,54 +1055,64 @@ type
     procedure PaintD2DScrollBarBookmarks(const ABarRect: TRect);
     function ScrollBarBookmarkAt(const APoint: TPoint; out ALine: Integer; out ASlot: Integer): Boolean;
     procedure UpdateScrollBarBookmarkHint(const APoint: TPoint; const AOverBar: Boolean);
-    procedure ShowVerticalScrollHint;  // 세로 썸 드래그 중 대상 줄 힌트(구 WMVScroll SB_THUMBTRACK 패리티)
+    procedure ShowVerticalScrollHint;  // target line hint while dragging the vertical thumb (parity with the old WMVScroll SB_THUMBTRACK)
   protected
-    // SC: 비교 화면 — 두 편집기의 글자 영역이 막대 자리를 똑같이 빼는지 시험이 파생 클래스로 확인하도록
-    //   strict private 에서 protected 로 옮겼다(동작은 그대로).
-    /// <summary>글자를 그려도 되는 <b>오른쪽 끝</b> — 자리를 예약한 세로 바·미니맵·검색맵을 뺀다.</summary>
+    // SC: compare view: moved from strict private to protected so that a test can check through a descendant class that
+    //   the text areas of the two editors subtract the bar space equally (behavior unchanged).
+    /// <summary>The right edge up to which text may be drawn: excludes the vertical bar, minimap and search
+    /// map that reserved space.</summary>
     /// <remarks>
-    ///   주의: <b><c>ClientWidth</c> 를 그대로 쓰면 글자가 스크롤바 <u>밑으로</u> 깔린다</b>(사용자 신고
-    ///   2026-09-09). 오버레이(<c>soAutoHide</c>)일 때는 그것이 맞지만, 바가 <b>자리를 예약</b>하고
-    ///   있으면 그 자리는 글자의 것이 아니다.
-    ///   <para>주의: <c>GetScrollPageWidth</c> 와 <b>같은 셈</b>이라야 한다 — 스크롤 범위와 그리는 범위가
-    ///   갈리면 「끝까지 스크롤해도 마지막 글자가 안 보이는」 자리가 생긴다.</para>
+    ///   Warning: using <c>ClientWidth</c> as is lays text <u>under</u> the scroll bar. That is right for an
+    ///   overlay (<c>soAutoHide</c>), but when the bar has reserved space, that space does not belong to text.
+    ///   <para>Warning: it must be the same calculation as <c>GetScrollPageWidth</c>: if the scroll range and
+    ///   the drawing range diverge, there are places where "the last character cannot be seen even when scrolled to
+    ///   the end".</para>
     /// </remarks>
     function TextAreaRight: Integer;
-    /// <summary>글자를 그려도 되는 <b>아래 끝</b> — 자리를 예약한 가로 바를 뺀다.</summary>
+    /// <summary>The bottom edge up to which text may be drawn: excludes the horizontal bar that reserved
+///   space.</summary>
     function TextAreaBottom: Integer;
-    procedure DoEnter; override; // 포커스 진입 시 ActiveEditor 갱신
-    /// <summary>텍스트 변경이 멈춘 후(디바운스) 호출. 자식이 언어별 분석을 수행(문장 분할/codelens/폴딩/AST 등).</summary>
+    procedure DoEnter; override; // update ActiveEditor on focus entry
+    /// <summary>Called after text changes stop (debounce). Descendants do per-language analysis (statement
+    /// splitting/codelens/folding/AST and so on).</summary>
     procedure DoLanguageRescan; virtual;
-    /// <summary>고스트 자동완성용 키워드 목록. 기본 빈 배열. 자식이 언어별 키워드 제공.</summary>
+    /// <summary>Keyword list for ghost auto completion. An empty array by default. Descendants provide per-language
+///   keywords.</summary>
     function GetCompletionKeywords: TArray<string>; virtual;
-    /// <summary>F5 등으로 호출되는 "현재 실행 단위". 기본 무동작. 자식이 현재 문장/함수 실행을 정의.</summary>
+    /// <summary>The "current execution unit" invoked by F5 and the like. No action by default. Descendants define
+///   running the current statement or function.</summary>
     procedure ExecuteCurrentUnit; virtual;
-    /// <summary>캐럿이 이동했을 때 호출. 기본 동작은 고스트 갱신. 자식이 inherited + 추가 작업(현재 문장 하이라이트 등).</summary>
+    /// <summary>Called when the caret moved. By default updates the ghost. Descendants call inherited and add work
+///   (highlighting the current statement and so on).</summary>
     procedure DoCaretMoved; virtual;
-    /// <summary>자동완성 팝업 실행(내부 직접 진입점). KeyDown 합성 없이 완성을 띄울 때 사용 —
-    ///  자식/호환 레이어가 KeyDown 을 오버라이드해도 상호 재귀가 생기지 않는다.</summary>
+    /// <summary>Runs the auto completion popup (internal direct entry point). Use it to show completion without
+    ///  synthesizing KeyDown: no mutual recursion arises even if descendant or compatibility layers override
+    ///  KeyDown.</summary>
     procedure DoExecuteCompletionProposal(const ATriggered: Boolean = False; const AManual: Boolean = False);
-    /// <summary>True 면 고스트 자동완성 미리보기를 억제. 기본 False. 스니펫 세션 등에서 자식이 override.</summary>
+    /// <summary>If True, suppresses the ghost auto completion preview. Default False. Descendants override it, e.g.
+///   during a snippet session.</summary>
     function IsGhostSuppressed: Boolean; virtual;
-    /// <summary>마우스 호버 시 표시할 정보(테이블/컬럼/함수 등). 빈 문자열 반환하면 팝업 안 띄움.
-    ///  자식이 언어별 분석(SQL: 스키마 조회 / JS: AST 등)으로 풍부한 정보 제공.</summary>
+    /// <summary>Information to show on mouse hover (table/column/function and so on). Returning an empty string shows
+    ///  no popup. Descendants give rich information through per-language analysis (SQL: schema lookup / JS: AST and
+    ///  so on).</summary>
     function GetHoverInfo(const AWord: string): string; virtual;
-    /// <summary>그 자리에 <b>단어와 무관하게</b> 보여 줄 것이 있는가.</summary>
-    /// <param name="ATextPosition">마우스 아래의 텍스트 좌표(<b>0 기준</b>).</param>
-    /// <returns>있으면 True — 호버 타이머가 돈다. 기본은 False.</returns>
+    /// <summary>Whether there is something to show at that position regardless of words.</summary>
+    /// <param name="ATextPosition">Text coordinates under the mouse (0-based).</param>
+    /// <returns>True if there is: the hover timer runs. Default False.</returns>
     /// <remarks>
-    ///   주의: <b>호버는 원래 「단어 위」에서만 떴다.</b> 그래서 줄 끝 공백·빈 줄에 그은 물결
-    ///   밑줄에는 <b>영영 아무것도 뜨지 않았다</b> — 거기엔 단어가 없다(실측 2026-09-15,
-    ///   markdownlint 의 MD009·MD012). 자리로 판단할 것이 있는 파생은 이것을 재정의한다.
-    ///   <para>주의: 마우스가 움직일 때마다 불린다 — <b>싸게</b> 답할 것.</para>
+    ///   Warning: a hover originally appeared only "over a word". So on wavy underlines drawn on trailing
+    ///   spaces or empty lines nothing ever appeared: there is no word there (markdownlint's MD009 and
+    ///   MD012). A descendant that has something to judge by position overrides this.
+    ///   <para>Warning: called on every mouse movement: answer cheaply.</para>
     /// </remarks>
     function HasHoverInfoAt(const ATextPosition: TTextEditorTextPosition): Boolean; virtual;
-    /// <summary>호버 중인 단어의 텍스트 좌표 — GetHoverInfo 에서 컨텍스트(해당 문장/블록) 분석용.</summary>
+    /// <summary>Text coordinates of the hovered word, for analyzing context (that statement or block) in
+///   GetHoverInfo.</summary>
     property HoverTextPosition: TTextEditorTextPosition read FHoverTextPosition;
-    /// <summary><b>낱말</b> 호버가 기다릴 밀리초(기본 500).</summary>
+    /// <summary>Milliseconds a word hover waits (default 500).</summary>
     /// <remarks>
-    ///   주의: <see cref="HasHoverInfoAt"/> 가 True 인 자리(린트 표식처럼 <b>이미 손에 있는 값</b>)는
-    ///   이 값을 쓰지 않고 곧바로 뜬다 — 기다릴 까닭이 없다.
+    ///   Warning: at places where <see cref="HasHoverInfoAt"/> is True (values already in hand, such as lint
+    ///   marks) this value is not used and it appears at once: there is no reason to wait.
     /// </remarks>
     property HoverDelay: Integer read FHoverDelay write FHoverDelay;
     function DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
@@ -1098,121 +1133,131 @@ type
     procedure DoCopyToClipboard(const AText: string);
     procedure DoGetGestureOptions(var Gestures: TInteractiveGestures; var Options: TInteractiveGestureOptions); override;
     procedure DoKeyPressW(var AMessage: TWMKey);
-    { [SC] 완성 후보를 물을 차례 — 기본은 <c>OnCompletionProposalExecute</c> 를 쏜다.
+    { [SC] The turn for asking for completion candidates: by default fires <c>OnCompletionProposalExecute</c>.
 
-      주의: <b>이벤트 슬롯은 <u>하나</u>라 나눠 쓸 수 없다.</b> 앱이 그것을 쓰고 있는데 라이브러리가
-        공급자 계층을 얹으려면 둘 중 하나가 밀려난다 — 가상 메서드를 사이에 두면 파생이
-        <c>inherited</c> 로 이벤트를 살려 두고 제 몫을 덧붙일 수 있다(<c>TCodeEditor</c> 가 그렇게 한다).
-      주의: <b>동기다.</b> 팝업이 이 호출 직후 목록을 그리므로 여기서 미룰 수 없다 — 오래 걸리는
-        후보(파일 목록·언어 서버)는 공급자가 스스로 캐시를 들고 있어야 한다. }
+      Warning: the event slot is <u>one</u> and cannot be shared. If an app uses it and the library adds a
+        provider layer, one of the two gets pushed out: with a virtual method in between, a descendant keeps the
+        event alive with <c>inherited</c> and adds its own part (<c>TCodeEditor</c> does so).
+      Warning: synchronous. The popup draws the list right after this call, so it cannot be postponed here:
+        slow candidates (file lists, language servers) require the provider to keep its own cache. }
     procedure DoCompletionProposalExecute(var AParams: TCompletionProposalParams); virtual;
     procedure DoOnCommandProcessed(ACommand: TTextEditorCommand; const AChar: Char; const AData: Pointer);
     procedure DoOnLeftMarginClick(AButton: TMouseButton; AShift: TShiftState; X, Y: Integer);
     procedure DoOnMinimapClick(const Y: Integer);
     procedure DoOnPaint;
-    { [SC] 거터의 <b>표시 칸</b>(MarksPanel)에 한 줄 몫을 덧그린다. 기본은 아무것도 하지 않는다.
+    { [SC] Draws one line's share in the mark column (MarksPanel) of the gutter. Does nothing by default.
 
-      주의: <b>오버레이(<c>OnPaint</c>)로는 이 일을 할 수 없다.</b> 오버레이는 본문 프레임이
-        닫힌 뒤 화면 좌표만 받으므로, 「지금 이 y 는 몇 번째 줄인가」를 <b>다시 풀어야</b>
-        한다 — 접힘·뷰존·워드랩이 얽힌 그 계산은 이미 <c>PaintD2D</c> 의 행 루프가 끝낸
-        것이고, 두 벌이 되면 언젠가 어긋나 <b>아이콘만 한 줄 밀린다</b>. 그래서 훅을 그
-        루프 <b>안</b>에 둔다.
-      주의: <b>북마크보다 <u>먼저</u> 불린다</b> — 같은 칸을 나눠 쓰므로 한 줄에 둘이 겹치면
-        북마크가 위에 온다. 사용자가 <b>직접 찍은</b> 표식이 자동으로 붙은 표식에 가려지면
-        「내가 찍은 게 사라졌다」가 되는데, 그 반대는 밑줄과 문제 목록이 대신 말해 준다.
-      주의: <b>본문과 <u>같은 프레임</u>에서 그린다</b> — 여기서 <c>BeginD2DPaint</c> 를 다시
-        부르지 않는다(이미 열려 있다). <c>D2D</c> 를 그대로 쓰면 된다. }
-    /// <param name="ALine">그릴 줄 — <b>1부터</b> 센다(마커·린트와 같은 셈).</param>
-    /// <param name="ARect">표시 칸에서 이 줄이 차지하는 사각형. 이 밖으로 나가지 말 것.</param>
+      Warning: this cannot be done with an overlay (<c>OnPaint</c>). An overlay receives only screen
+        coordinates after the body frame is closed, so "which line is this y" must be solved again: that
+        calculation, tangled with folding, view zones and word wrap, was already done by the row loop of
+        <c>PaintD2D</c>, and two copies would some day disagree so that only the icon is off by a line. So the
+        hook is placed inside that loop.
+      Warning: called <u>before</u> the bookmarks: they share the column, so when both are on one line the
+        bookmark is on top. A mark the user placed being hidden by an automatic mark reads as "what I placed
+        disappeared", while the reverse is covered by the underline and the problem list.
+      Warning: drawn in the <u>same frame</u> as the body: do not call <c>BeginD2DPaint</c> again here (it is
+        already open). Just use <c>D2D</c>. }
+    /// <param name="ALine">Line to draw: counted from 1 (like markers and lint).</param>
+    /// <param name="ARect">Rectangle this line occupies in the mark column. Do not go outside it.</param>
     procedure DoPaintLineGutter(const ALine: Integer; const ARect: TRect); virtual;
-    { [SC] 거터 <b>한 행</b>(줄 바꿈으로 이어지는 행 포함)에 덧그린다. 기본은 아무것도 하지 않는다.
-      주의: <c>DoPaintLineGutter</c> 와 다른 점: 그것은 줄의 <b>첫 행</b>에만, 표시 칸 안에만 불린다. 이것은 행마다,
-        접기 칸까지 다 그린 <b>뒤</b>에 거터 전체 폭(본문 앞 빈 띠 포함)을 준다 — 줄 하나를 세로로 덮는
-        표식(변경 줄 띠)이 줄 바꿈 행에서 끊기지 않게. }
-    /// <param name="ALine">그릴 줄 — <b>1부터</b> 센다.</param>
-    /// <param name="ARowRect">거터 전체에서 이 행이 차지하는 사각형 — 오른쪽 끝이 본문 시작이다(<c>GutterGap</c> 포함).</param>
-    /// <param name="AIsFirstRow">그 줄의 첫 행인가.</param>
-    /// <param name="AIsLastRow">그 줄의 마지막 행인가.</param>
+    { [SC] Draws extra on one gutter row (including wrapped continuation rows). Does nothing by default.
+      Warning: difference from <c>DoPaintLineGutter</c>: that is called only for the first row of a line, inside
+        the mark column. This one is called per row, after everything up to the fold column is drawn, and gives
+        the whole gutter width (including the empty band before the body), so that a mark covering one line
+        vertically (changed line band) is not broken on wrapped rows. }
+    /// <param name="ALine">Line to draw: counted from 1.</param>
+    /// <param name="ARowRect">Rectangle this row occupies in the whole gutter: its right end is where the body
+    ///   starts (includes <c>GutterGap</c>).</param>
+    /// <param name="AIsFirstRow">Whether it is the first row of the line.</param>
+    /// <param name="AIsLastRow">Whether it is the last row of the line.</param>
     procedure DoPaintGutterRow(const ALine: Integer; const ARowRect: TRect; const AIsFirstRow, AIsLastRow: Boolean); virtual;
-    { [SC] 줄 끝 글(<c>DoGetLineEndText</c>)을 그린 자리를 알린다 — 파생이 그 글을 누르게 하려면 자리를 알아야 한다.
-      기본은 아무것도 하지 않는다. }
-    /// <param name="ALine">그린 줄 — <b>1부터</b> 센다.</param>
-    /// <param name="ARect">글이 차지한 사각형(클라이언트 좌표).</param>
+    { [SC] Reports where the line end text (<c>DoGetLineEndText</c>) was drawn: a descendant must know the place to
+      make that text clickable. Does nothing by default. }
+    /// <param name="ALine">Line drawn: counted from 1.</param>
+    /// <param name="ARect">Rectangle the text occupies (client coordinates).</param>
     procedure DoLineEndTextPainted(const ALine: Integer; const ARect: TRect); virtual;
-    { 줄이 들어가거나(ACount > 0) 빠졌다(< 0): AIndex 는 첫 줄(0부터). 줄에 매인 것을 든 파생이 자리를 옮긴다.
-      주의: 묶음 갱신 안에서도 불린다 - 그리지 말 것. }
+    { Lines were inserted (ACount > 0) or removed (< 0): AIndex is the first line (from 0). Descendants holding things
+      tied to lines move their positions.
+      Warning: also called inside a batched update: do not paint. }
     procedure DoLinesShifted(const AIndex, ACount: Integer); virtual;
-    { [SC] 본문 한 행에 덧그린다. 기본은 <c>OnPaintLineOverlay</c> 를 부른다.
-      주의: <c>DoPaintLineGutter</c> 와 같은 까닭으로 행 루프 <b>안</b>에서 같은 프레임에 그린다 —
-        오버레이로 따로 그리면 「이 y 가 몇 번째 줄인가」를 다시 풀어야 하고 언젠가 어긋난다. }
-    /// <param name="ALine">그릴 줄 — <b>0부터</b> 센다(conceal·구간 스타일과 같은 셈).</param>
+    { [SC] Draws extra on one body row. By default calls <c>OnPaintLineOverlay</c>.
+      Warning: for the same reason as <c>DoPaintLineGutter</c>, it is drawn inside the row loop in the same
+        frame: drawing it separately as an overlay would require solving "which line is this y" again, and some day
+        they would disagree. }
+    /// <param name="ALine">Line to draw: counted from 0 (like conceal and range styles).</param>
     procedure DoPaintLineOverlay(const ALine: Integer; const ALayer: TTextEditorLinePaintLayer; const ARowRect: TRect;
       const AOffsets: TArray<Integer>; const AConcealed, AIsFirstRow, AIsLastRow: Boolean); virtual;
-    /// <summary>줄 <b>끝</b>에 덧붙일 글 — 파생이 준다. 기본은 빈 문자열(아무것도 안 그린다).</summary>
-    /// <param name="ALine">그릴 줄 — <b>1부터</b> 센다(<see cref="DoPaintLineGutter"/> 와 같은 셈).</param>
-    /// <param name="AColor"><b>글자</b> 색. 들어올 때는 인레이 힌트와 같은 색이다.</param>
-    /// <param name="ABackColor"><b>판</b> 색 — 글 뒤에 <b>옅게</b> 깐다.
-    ///   <c>TColors.SysNone</c>(기본)이면 판을 깔지 않는다.</param>
-    /// <returns>덧붙일 글. 빈 문자열이면 그리지 않는다.</returns>
+    /// <summary>Text appended at the end of a line, given by a descendant. An empty string by default (draws
+///   nothing).</summary>
+    /// <param name="ALine">Line to draw: counted from 1 (like <see cref="DoPaintLineGutter"/>).</param>
+    /// <param name="AColor">Text color. On entry it is the same color as inlay hints.</param>
+    /// <param name="ABackColor">Plate color, laid faintly behind the text.
+    ///   <c>TColors.SysNone</c> (default) lays no plate.</param>
+    /// <returns>The text to append. An empty string draws nothing.</returns>
     /// <remarks>
-    ///   주의: <b>밀어 넣지 않고 <u>물어본다</u></b> — 상태를 따로 두면 캐럿이 움직일 때마다
-    ///   맞춰 주어야 하고, 그 동기화를 한 번 빠뜨리면 <b>옛 글이 남는다</b>.
-    ///   <para>주의: 글자 칸을 밀지 않는다(캐럿·클릭에 영향 없음). 줄 클립 안이라 넘치면 잘린다.</para>
-    ///   <para>주의: <b>글자와 판을 <u>다른 색</u>으로 준다.</b> 둘을 같은 색으로 두면 옅은 판 위에
-    ///   같은 색 글자가 올라가 <b>대비가 사라진다</b> — 판만 보이고 글은 안 읽힌다(실측
-    ///   2026-09-15). 색으로 등급을 말하는 것은 <b>판</b>이고, 글자는 읽히는 것이 먼저다.</para>
+    ///   Warning: it is <u>asked for</u>, not pushed in: keeping state separately would require updating it
+    ///   every time the caret moves, and missing that sync once leaves old text.
+    ///   <para>Warning: it does not push character columns (no effect on caret or clicks). It is inside the line clip,
+    ///   so overflow is cut.</para>
+    ///   <para>Warning: give text and plate <u>different colors</u>. With the same color, same-colored text on a
+    ///   faint plate loses contrast: only the plate shows and the text is unreadable. It is the plate
+    ///   that states the grade by color; the text must be readable first.</para>
     /// </remarks>
     function DoGetLineEndText(const ALine: Integer; var AColor: TColor;
       var ABackColor: TColor): string; virtual;
-    { [SC] 세로 스크롤바의 <b>오버뷰 띠</b>에 덧그린다. 기본은 아무것도 하지 않는다.
+    { [SC] Draws extra on the overview band of the vertical scroll bar. Does nothing by default.
 
-      주의: <b>거터의 표식은 <u>지금 보이는 줄</u>에만 있다.</b> 천 줄 문서의 오백째 줄에 오류가
-        있으면 스크롤해 그 앞을 지나가야 알 수 있다 — 그래서 VS Code 는 오버뷰 룰러를 둔다.
-        스크롤바는 문서 전체를 한 자에 담으므로 「문서 어디에 무엇이 있나」가 여기 선다.
-        (같은 까닭으로 북마크가 이미 여기 그려진다 — <c>PaintD2DScrollBarBookmarks</c>.)
-      주의: <b>줄 → y 는 <c>ScrollBarBookmarkY</c> 로 구한다.</b> 자를 두 벌로 만들면 북마크와
-        문제가 <b>같은 줄인데 다른 높이</b>에 서고, 그 어긋남은 긴 문서에서만 드러나 찾기 어렵다.
-      주의: <b>썸 위에 그린다</b> — 가려서 안 보이는 것보다 겹쳐 보이는 편이 낫다. 표식은 장식이
-        아니라 「거기에 무엇이 있다」는 정보다.
-      주의: 본문 프레임 안이라 <c>BeginD2DPaint</c> 를 다시 부르지 않는다. }
-    /// <param name="ABarRect">세로 스크롤바 전체 사각형.</param>
-    /// <param name="ATrack">표식을 놓을 띠(위아래 화살표 자리를 뺀 것).</param>
+      Warning: gutter marks exist only for <u>lines now visible</u>. If there is an error on line five hundred
+        of a thousand-line document, one has to scroll past it to know: that is why VS Code has an overview ruler.
+        The scroll bar holds the whole document on one scale, so "what is where in the document" stands here.
+        (For the same reason bookmarks are already drawn here: <c>PaintD2DScrollBarBookmarks</c>.)
+      Warning: get line → y with <c>ScrollBarBookmarkY</c>. With two rulers, bookmarks and problems stand
+        at different heights on the same line, and that drift shows only in long documents and is hard to find.
+      Warning: drawn over the thumb: overlapping is better than being hidden. A mark is not decoration but the
+        information "there is something there".
+      Warning: inside the body frame, so do not call <c>BeginD2DPaint</c> again. }
+    /// <param name="ABarRect">Rectangle of the whole vertical scroll bar.</param>
+    /// <param name="ATrack">Band for placing marks (without the up and down arrow places).</param>
     procedure DoPaintScrollBarOverview(const ABarRect, ATrack: TRect); virtual;
-    /// <summary>오버뷰 띠에서 그 줄이 놓일 y(픽셀).</summary>
-    /// <param name="ATrack">표식을 놓을 띠.</param>
-    /// <param name="ALine">0부터 세는 줄 번호.</param>
-    /// <returns>띠 안의 y 좌표.</returns>
+    /// <summary>The y (pixels) where that line is placed on the overview band.</summary>
+    /// <param name="ATrack">Band for placing marks.</param>
+    /// <param name="ALine">Line number counted from 0.</param>
+    /// <returns>A y coordinate inside the band.</returns>
     /// <remarks>
-    ///   주의: <b>private 에서 올렸다</b>(2026-09-15) — <see cref="DoPaintScrollBarOverview"/> 를
-    ///   덮는 파생이 <b>북마크와 같은 자</b>로 재야 한다. 자를 두 벌로 만들면 같은 줄인데
-    ///   다른 높이에 서고, 그 어긋남은 긴 문서에서만 드러나 찾기 어렵다.
+    ///   Warning: raised from private: a descendant overriding <see cref="DoPaintScrollBarOverview"/> must
+    ///   measure with the same ruler as the bookmarks. With two rulers the same line stands at different
+    ///   heights, and that drift shows only in long documents and is hard to find.
     /// </remarks>
     function ScrollBarBookmarkY(const ATrack: TRect; const ALine: Integer): Integer;
-    /// <summary>표식을 놓을 <b>띠</b> — 스크롤바에서 위아래 화살표 자리를 뺀 사각형.</summary>
-    /// <returns>띠. 세로 바가 없거나 너무 얕으면 빈 사각형.</returns>
+    /// <summary>The band for placing marks: the scroll bar rectangle without the up and down arrow
+///   places.</summary>
+    /// <returns>The band. An empty rectangle if there is no vertical bar or it is too shallow.</returns>
     /// <remarks>
-    ///   주의: <b>북마크 사정을 보지 않는다</b> — 북마크가 없어도 띠는 있다.
-    ///   <see cref="ScrollBarBookmarkTrack"/> 과의 차이가 그것뿐이다.
+    ///   Warning: it does not look at bookmarks: the band exists even without bookmarks. That is the only
+    ///   difference from <see cref="ScrollBarBookmarkTrack"/>.
     /// </remarks>
     function ScrollBarOverviewTrack: TRect;
-    /// <summary>북마크를 놓을 띠 — 북마크가 하나도 없으면 빈 사각형.</summary>
-    /// <returns>띠. 북마크가 없으면 빈 사각형.</returns>
+    /// <summary>The band for placing bookmarks: an empty rectangle if there is no bookmark.</summary>
+    /// <returns>The band. An empty rectangle if there are no bookmarks.</returns>
     function ScrollBarBookmarkTrack: TRect;
-    /// <summary>오버뷰 띠에서 <b>북마크가 쓰는 레인</b>(가로 범위). 세로는 띠가 정한다.</summary>
-    /// <param name="ABarRect">세로 스크롤바 전체 사각형.</param>
-    /// <returns>왼쪽 절반.</returns>
+    /// <summary>The lane used by bookmarks (horizontal range) on the overview band. The vertical extent is set
+///   by the band.</summary>
+    /// <param name="ABarRect">Rectangle of the whole vertical scroll bar.</param>
+    /// <returns>The left half.</returns>
     function ScrollBarBookmarkLane(const ABarRect: TRect): TRect;
-    /// <summary>오버뷰 띠에서 <b>문제 표식이 쓰는 레인</b>(가로 범위). 세로는 띠가 정한다.</summary>
-    /// <param name="ABarRect">세로 스크롤바 전체 사각형.</param>
-    /// <returns>오른쪽 절반 — <see cref="ScrollBarBookmarkLane"/> 과 겹치지 않는다.</returns>
+    /// <summary>The lane used by problem marks (horizontal range) on the overview band. The vertical extent is
+///   set by the band.</summary>
+    /// <param name="ABarRect">Rectangle of the whole vertical scroll bar.</param>
+    /// <returns>The right half: does not overlap <see cref="ScrollBarBookmarkLane"/>.</returns>
     /// <remarks>
-    ///   주의: <b>레인을 가르는 자는 이 두 함수뿐이다.</b> 그리는 쪽마다 제 셈을 두면 한쪽만
-    ///   고쳤을 때 <b>같은 줄에서 하나가 다른 하나를 덮는다</b> — 실제로 그렇게 짰다가
-    ///   프로브로 잡았다(2026-09-15). 겹치지 않는다는 것은 여기서만 보장한다.
+    ///   Warning: these two functions are the only rulers that split the lanes. If each drawing side had its
+    ///   own calculation, fixing only one would make one cover the other on the same line. Non-overlap is
+    ///   guaranteed only here.
     /// </remarks>
     function ScrollBarOverviewLane(const ABarRect: TRect): TRect;
-    // [SC] 스니펫 placeholder 입력 표시 위치 — 호스트(앱) 서브클래스가 override 로 제공.
-    //   PaintD2D 가 각 마크에 D2D 박스를 그려 "여기 입력" 가이드를 표시(OS 캐럿 우회). 기본 빈 배열.
+    // [SC] position of the snippet placeholder input indicator: the host (app) subclass provides it by override.
+    //   PaintD2D draws a D2D box for each mark to show a "type here" guide (bypasses the OS caret). Empty array by
+    //   default.
     function GetSnippetMarks: TTextEditorSnippetMarks; virtual;
     procedure DoOnProcessCommand(var ACommand: TTextEditorCommand; var AChar: Char; const AData: Pointer); virtual;
     procedure DoOnSearchMapClick(const Y: Integer);
@@ -1232,145 +1277,171 @@ type
     procedure MouseMove(AShift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; X, Y: Integer); override;
     procedure NotifyHookedCommandHandlers(const AAfterProcessing: Boolean; var ACommand: TTextEditorCommand; var AChar: Char; const AData: Pointer);
-    // pretty comment 훅 — D2D 토큰 페인트가 줄 텍스트/토큰 위치와 함께 호출한다. 파생 클래스가
-    // 줄 주석 마커에 따라 전경색/스타일을 반환(적용 시 AApplied=True). 기본은 no-op.
+    // pretty comment hook: the D2D token paint calls it with the line text and token positions. A descendant class
+    // returns the foreground color and style according to the line comment marker (AApplied=True when applied).
+    // No-op by default.
     function DoGetPrettyCommentColor(const ALineText: string; const ATokenPos: Integer;
       const ADefault: TColor; var AStyles: TFontStyles; out AApplied: Boolean): TColor; virtual;
     function D2DCharOffsets(const ALine: string): TArray<Integer>;
-    /// <summary>[SC] 글줄 하나의 글자 오프셋 — <c>D2DCharOffsets</c> 에 그 줄의 배율(<see cref="LineScale"/>)을 곱한다.</summary>
-    /// <param name="ALine">0-based 글줄 — 배율을 정한다.</param>
-    /// <param name="AText">잴 글(보통 그 줄의 글, 접힌 머리 줄이면 요약 글). conceal 은 부르는 쪽이 켠다.</param>
-    /// <returns>Result[i] = 앞 i 글자의 폭(px).</returns>
-    /// <remarks>주의: 그리기·캐럿·히트테스트·줄 바꿈 측정이 모두 이것을 쓴다 — 한 곳이라도 배율 없이 재면
-    ///   큰 줄에서 캐럿이 글자와 따로 논다.</remarks>
+    /// <summary>[SC] Character offsets of one text line: <c>D2DCharOffsets</c> multiplied by the line's scale
+///   (<see cref="LineScale"/>).</summary>
+    /// <param name="ALine">0-based text line: decides the scale.</param>
+    /// <param name="AText">Text to measure (usually the line's text, the summary for a folded header line). The
+    ///   caller turns conceal on.</param>
+    /// <returns>Result[i] = width of the first i characters (px).</returns>
+    /// <remarks>Warning: drawing, caret, hit test and wrap measuring all use this: measuring without the scale
+    ///   anywhere makes the caret drift from the text on large lines.</remarks>
     function D2DLineOffsets(const ALine: Integer; const AText: string): TArray<Integer>;
     function D2DCollapsedFoldText(const AFoldRange: TTextEditorCodeFoldingRange): string;
     function D2DDiffKindForLine(const ATextLine: Integer): TTextEditorDiffKind;
-    // SC: 픽셀 스크롤 — 행 배치 층. 파생·시험이 줄 ↔ 픽셀을 같은 원천에서 묻게 protected 로 둔다.
-    /// <summary>행 배치를 돌려준다. 무효화됐으면 줄 번호 캐시와 함께 다시 만든다.</summary>
+    // SC: pixel scrolling: row layout layer. protected so that descendants and tests ask line ↔ pixel from the same
+    //   source.
+    /// <summary>Returns the row layout. If invalidated, rebuilds it together with the line number cache.</summary>
     function  RowLayout: TRowLayout;
-    /// <summary>행 배치를 무효화한다. 다음 <see cref="RowLayout"/> 호출이 다시 만든다.</summary>
+    /// <summary>Invalidates the row layout. The next <see cref="RowLayout"/> call rebuilds it.</summary>
     procedure InvalidateRowLayout;
-    /// <summary>뷰 존 하나의 현재 높이(px) — 줄 수 × 줄 높이 + 논리 px 의 DPI 환산.</summary>
-    /// <param name="AIndex">뷰 존 배열의 인덱스.</param>
+    /// <summary>Current height of one view zone (px): line count × line height + DPI conversion of logical
+///   px.</summary>
+    /// <param name="AIndex">Index into the view zone array.</param>
     function  ViewZonePixelHeight(const AIndex: Integer): Integer;
-    /// <summary>[SC] 줄 숨김 범위 하나의 그림 칸 높이(px) — 뷰 존과 같은 셈.</summary>
+    /// <summary>[SC] Picture area height of one line hiding range (px): computed like a view zone.</summary>
     function  HiddenRangePixelHeight(const AIndex: Integer): Integer;
-    /// <summary>[SC] 펼칠 줄 범위(캐럿 줄 + 선택이 걸친 줄)를 다시 정한다.</summary>
-    /// <param name="ACaretLine">캐럿이 설 줄(0-based).</param>
-    /// <returns>숨길 범위가 달라졌으면 True — 그때 줄 번호 캐시를 곧바로 다시 지었다(행 번호가 바뀌었다).</returns>
+    /// <summary>[SC] Decides again the line range to expand (caret line + lines the selection covers).</summary>
+    /// <param name="ACaretLine">Line where the caret will stand (0-based).</param>
+    /// <returns>True if the ranges to hide changed: the line number cache was then rebuilt at once (row numbers
+    ///   changed).</returns>
     function  UpdateHiddenReveal(const ACaretLine: Integer): Boolean;
-    /// <summary>[SC] 범위 하나를 지금 숨겨야 하는가(펼칠 줄 범위에 닿지 않고, 줄이 문서 안에 있다).</summary>
+    /// <summary>[SC] Whether one range should be hidden now (it does not touch the expanded line range and its lines are
+///   inside the document).</summary>
     function  HiddenRangeWanted(const AIndex: Integer): Boolean;
-    /// <summary>[SC] 캐럿을 한 행 옮기면 건너뛸 숨김 범위가 있는가.</summary>
-    /// <param name="ACurrent">지금 캐럿의 뷰 위치.</param>
-    /// <param name="AY">+1(아래) · -1(위). 그 밖이면 늘 -1 을 돌려준다(페이지 이동은 건너뛴다).</param>
-    /// <returns>들어갈 줄(아래로면 범위 첫 줄, 위로면 끝 줄). 없으면 -1.</returns>
+    /// <summary>[SC] Whether moving the caret one row would skip a hiding range.</summary>
+    /// <param name="ACurrent">Current view position of the caret.</param>
+    /// <param name="AY">+1 (down), -1 (up). Anything else always returns -1 (page movement skips).</param>
+    /// <returns>The line to enter (the first line of the range going down, the last going up). -1 if none.</returns>
     function  HiddenRangeCrossed(const ACurrent: TTextEditorViewPosition; const AY: Integer): Integer;
-    /// <summary>[SC] 줄을 넣고 지운 만큼 숨김 범위를 옮긴다(책갈피와 같은 셈).</summary>
-    /// <param name="AIndex">넣거나 지운 첫 줄(0-based).</param>
-    /// <param name="ACount">넣었으면 양수, 지웠으면 음수.</param>
+    /// <summary>[SC] Moves the hiding ranges by as many lines as were inserted or deleted (counted like
+///   bookmarks).</summary>
+    /// <param name="AIndex">First line inserted or deleted (0-based).</param>
+    /// <param name="ACount">Positive if inserted, negative if deleted.</param>
     procedure ShiftHiddenRanges(const AIndex, ACount: Integer);
-    function  IsLinesShared: Boolean; // [SC] 공유 버퍼
-    procedure ShiftChainedPositions(const AIndex, ACount: Integer); // [SC] 공유 버퍼
-    procedure UnchainDependents; // [SC] 공유 버퍼
-    function  FindChainSuccessor: TCustomTextEditor; // [SC] 공유 버퍼
-    // SC: 줄 바꿈 — 파생·시험이 행 구간을 같은 원천에서 묻게 protected 로 둔다.
-    /// <summary>화면 행 하나의 구간(어느 줄의 어느 글자부터 몇 글자, 이어지는 행 들여쓰기 px).</summary>
-    /// <param name="ARow">화면 행(0 기반). 줄 바꿈이 켜져 있을 때만 뜻이 있다.</param>
-    /// <returns>행 구간 표의 그 행. 범위 밖이면 빈 레코드(Line = -1).</returns>
+    function  IsLinesShared: Boolean; // [SC] shared buffer
+    procedure ShiftChainedPositions(const AIndex, ACount: Integer); // [SC] shared buffer
+    procedure UnchainDependents; // [SC] shared buffer
+    function  FindChainSuccessor: TCustomTextEditor; // [SC] shared buffer
+    // SC: word wrap: protected so that descendants and tests ask row ranges from the same source.
+    /// <summary>The range of one screen row (from which character of which line, how many characters, indent px of
+    /// continuation rows).</summary>
+    /// <param name="ARow">Screen row (0-based). Meaningful only when word wrap is on.</param>
+    /// <returns>That row of the row range table. An empty record (Line = -1) if out of range.</returns>
     function  WrapRowAt(const ARow: Integer): TWrapRow;
-    // SC: 줄 바꿈 — 그리기가 행마다 줄의 어느 구간을 어디에 그릴지. 시험이 그리기 대신 이것을 본다.
-    /// <summary>화면 행 하나가 그릴 줄 구간과 가로 이동량을 구한다. 줄 바꿈이 꺼져 있거나 줄이 한 행이면
-    ///   구간은 줄 전체, 이동은 0 이다.</summary>
-    /// <param name="ARow">화면 행(0 기반).</param>
-    /// <param name="AStart">구간 시작 글자(줄 안 0 기반).</param>
-    /// <param name="ALength">구간 글자 수.</param>
-    /// <param name="AXShift">글자 X(글 원점 + 오프셋)에 더할 값 = <c>IndentPx - Offsets[AStart]</c>.
-    ///   오프셋은 <c>D2DCharOffsets</c>(conceal 미반영)다.</param>
-    /// <param name="AIsFirst">줄의 첫 행인가 — 거터의 줄 번호·책갈피·접기 글리프는 여기에만.</param>
-    /// <param name="AIsLast">줄의 마지막 행인가 — 줄 끝 장식(접힘 글자·끝 인레이)은 여기에만.</param>
-    /// <returns>행이 범위 밖이면 False.</returns>
+    // SC: word wrap: which section of a line painting draws where, per row. Tests look at this instead of painting.
+    /// <summary>Gets the line section and horizontal shift that one screen row draws. When word wrap is off or the
+    ///   line is one row, the section is the whole line and the shift is 0.</summary>
+    /// <param name="ARow">Screen row (0-based).</param>
+    /// <param name="AStart">Start character of the section (0-based in the line).</param>
+    /// <param name="ALength">Number of characters in the section.</param>
+    /// <param name="AXShift">Value added to the character X (text origin + offset) =
+    ///   <c>IndentPx - Offsets[AStart]</c>. The offsets are <c>D2DCharOffsets</c> (conceal not applied).</param>
+    /// <param name="AIsFirst">Whether it is the first row of the line: gutter line number, bookmarks and fold glyph
+    ///   only here.</param>
+    /// <param name="AIsLast">Whether it is the last row of the line: line end decorations (fold characters, end
+    ///   inlay) only here.</param>
+    /// <returns>False if the row is out of range.</returns>
     function  RowPaintSegment(const ARow: Integer; out AStart, ALength, AXShift: Integer;
       out AIsFirst, AIsLast: Boolean): Boolean; overload;
-    /// <summary>그리기용 — 그 줄을 그릴 오프셋(conceal 반영)을 받아 이동량을 그것으로 센다.</summary>
-    /// <param name="ARow">화면 행(0 기반).</param>
-    /// <param name="ALine">그 행에 그리는 텍스트 줄(0 기반). 표의 줄과 다르면(표가 낡음) 줄 전체로 물러선다.</param>
-    /// <param name="AOffsets">그릴 글의 글자 오프셋. 길이 = 글 길이 + 1.</param>
-    /// <param name="AStart">구간 시작 글자(0 기반).</param>
-    /// <param name="ALength">구간 글자 수.</param>
+    /// <summary>For painting: receives the offsets for drawing that line (conceal applied) and counts the shift with
+///   them.</summary>
+    /// <param name="ARow">Screen row (0-based).</param>
+    /// <param name="ALine">Text line drawn on that row (0-based). If it differs from the table's line (stale table),
+    ///   falls back to the whole line.</param>
+    /// <param name="AOffsets">Character offsets of the text to draw. Length = text length + 1.</param>
+    /// <param name="AStart">Start character of the section (0-based).</param>
+    /// <param name="ALength">Number of characters in the section.</param>
     /// <param name="AXShift"><c>IndentPx - AOffsets[AStart]</c>.</param>
-    /// <param name="AIsFirst">줄의 첫 행인가.</param>
-    /// <param name="AIsLast">줄의 마지막 행인가.</param>
+    /// <param name="AIsFirst">Whether it is the first row of the line.</param>
+    /// <param name="AIsLast">Whether it is the last row of the line.</param>
     procedure RowPaintSegment(const ARow, ALine: Integer; const AOffsets: TArray<Integer>;
       out AStart, ALength, AXShift: Integer; out AIsFirst, AIsLast: Boolean); overload;
-    // SC: 줄 바꿈 — 그리기에서 떼어 시험이 직접 묻게 protected 로 둔다.
-    /// <summary>미니맵 뷰포트(지금 보이는 부분)의 자리. 줄 바꿈이 켜져 있으면 화면 행 기준이다.</summary>
-    /// <param name="ATopRow">미니맵 첫 행에서 뷰포트 윗변까지의 행 수.</param>
-    /// <param name="ARowCount">뷰포트 높이(행 수). 0 이상.</param>
+    // SC: word wrap: separated from painting and protected so that tests ask directly.
+    /// <summary>Position of the minimap viewport (the part now visible). With word wrap on it is in screen
+    /// rows.</summary>
+    /// <param name="ATopRow">Number of rows from the first minimap row to the top of the viewport.</param>
+    /// <param name="ARowCount">Viewport height (rows). 0 or more.</param>
     procedure MinimapViewportRows(out ATopRow, ARowCount: Integer);
     procedure SetMinimapHot(const AHot: Boolean);
     procedure PaintD2DMinimapMarks(const AStart, ALeft, ARight, ALineHeight: Integer; const AWrapped: Boolean);
-    /// <summary>눈금자에 긋는 캐럿 X(px, 클라이언트 좌표). 줄 바꿈이 켜져 있으면 캐럿이 그려지는 행의 X
-    ///   (이어지는 행 들여쓰기 포함)다.</summary>
+    /// <summary>Caret X drawn on the ruler (px, client coordinates). With word wrap on, the X on the row where the
+    ///   caret is drawn (including the indent of continuation rows).</summary>
     function  RulerCaretX: Integer;
-    /// <summary>눈금자 선택 띠의 선택 시작 쪽 X(px, 클라이언트 좌표). <c>RulerCaretX</c> 와 같은 좌표계다 —
-    ///   줄 바꿈이 켜져 있으면 선택 시작 글자가 그려지는 행의 X.</summary>
+    /// <summary>X of the selection start side of the ruler selection band (px, client coordinates). Same coordinate
+    ///   system as <c>RulerCaretX</c>: with word wrap on, the X on the row where the selection start character is
+    ///   drawn.</summary>
     function  RulerSelectionStartX: Integer;
-    // SC: 픽셀 스크롤 — 세로 스크롤 한계와 알림
-    /// <summary>글자가 놓이는 세로 영역의 높이(px) — 위 여백·룰러·예약된 가로 막대를 뺀 값.</summary>
+    // SC: pixel scrolling: vertical scroll limit and notification
+    /// <summary>Height (px) of the vertical area where text is placed: minus the top margin, ruler and reserved
+    /// horizontal bar.</summary>
     function  GetTextAreaHeight: Integer;
-    /// <summary><c>ScrollY</c> 의 최대값(px). 콘텐츠가 글자 영역보다 짧으면 0.</summary>
+    /// <summary>Maximum of <c>ScrollY</c> (px). 0 if the content is shorter than the text area.</summary>
     function  GetMaxScrollY: Integer;
-    // SC: 픽셀 스크롤 — 시험이 막대 상태(px)를 직접 물어보게 protected 로 둔다.
-    /// <summary>SC 스크롤바 렌더러에 넘길 상태를 만든다(기하·단계는 렌더러가 정한다).</summary>
+    // SC: pixel scrolling: protected so that tests can ask the bar state (px) directly.
+    /// <summary>Builds the state passed to the SC scroll bar renderer (the renderer decides geometry and
+    /// stages).</summary>
     function  ScrollBarState(const AVertical: Boolean): TScrollBarState;
-    // SC: 픽셀 스크롤 — 파생·시험이 픽셀→행 변환을 같은 원천(RowLayout)으로 물어보게 protected 로 둔다.
-    /// <summary>클라이언트 Y 좌표가 걸친 뷰 행(1 기반, 문서 범위로 자름).</summary>
+    // SC: pixel scrolling: protected so that descendants and tests ask the pixel→row conversion from the same source
+    //   (RowLayout).
+    /// <summary>View row (1-based, clamped to the document) that the client Y coordinate falls on.</summary>
     function  GetSelectedRow(const AY: Integer): Integer;
-    // SC: 픽셀 스크롤 — MouseDown 의 「글 밖/글 안」 판정을 한 곳에 두고 시험이 같은 함수를 묻게 한다.
-    /// <summary>클라이언트 Y 가 마지막 뷰 행의 아랫변보다 아래(문서 끝 빈 자리)인가.</summary>
-    /// <param name="AY">클라이언트 Y 좌표.</param>
-    /// <returns>마지막 줄 아래면 True. 마지막 줄 글자 위는 False.</returns>
+    // SC: pixel scrolling: keeps MouseDown's "outside/inside text" decision in one place so that tests ask the same
+    //   function.
+    /// <summary>Whether client Y is below the bottom of the last view row (the empty area past the end of the
+    /// document).</summary>
+    /// <param name="AY">Client Y coordinate.</param>
+    /// <returns>True if below the last line. False over the text of the last line.</returns>
     function  IsPastEndOfFileY(const AY: Integer): Boolean;
-    /// <summary>클라이언트 좌표가 실제 글 줄 위인가 — 호버 판정용.</summary>
-    /// <remarks>거터·칩 띠(view zone)·마지막 줄 아래는 줄 위가 아니다.</remarks>
-    /// <param name="X">클라이언트 X 좌표.</param>
-    /// <param name="Y">클라이언트 Y 좌표.</param>
-    /// <param name="AOnText">줄 위이면서 그 줄의 글자 끝보다 왼쪽이면 True.
-    ///   줄 바꿈이 켜져 있으면 줄 위인지만 본다.</param>
-    /// <returns>줄 위면 True.</returns>
+    /// <summary>Whether a client coordinate is over an actual text line: for hover decisions.</summary>
+    /// <remarks>The gutter, chip band (view zone) and below the last line are not over a line.</remarks>
+    /// <param name="X">Client X coordinate.</param>
+    /// <param name="Y">Client Y coordinate.</param>
+    /// <param name="AOnText">True if over a line and left of the end of that line's text. With word wrap on, only
+    ///   whether it is over a line is checked.</param>
+    /// <returns>True if over a line.</returns>
     function  IsPointOnTextRow(const X, Y: Integer; out AOnText: Boolean): Boolean;
-    /// <summary><c>OnScroll</c> 을 부른다. 스크롤 위치가 실제로 바뀐 세터에서만 불린다.</summary>
-    /// <param name="AScrollBar">바뀐 방향.</param>
+    /// <summary>Calls <c>OnScroll</c>. Called only from setters where the scroll position actually changed.</summary>
+    /// <param name="AScrollBar">Direction that changed.</param>
     procedure DoScroll(const AScrollBar: TScrollBarKind); overload; virtual;
-    // SC: 비교 화면 좌우 접기 동기
-    /// <summary><c>OnFoldChanged</c> 를 부른다. 접기·펴기 조작이 끝난 뒤 불린다.</summary>
+    // SC: synchronized folding of the left and right sides of the compare view
+    /// <summary>Calls <c>OnFoldChanged</c>. Called after a fold or unfold operation finishes.</summary>
     procedure DoFoldChanged; virtual;
-    // SC: 픽셀 스크롤 — 그리기 루프가 쓰는 행 Y. 캐럿(ViewPositionToPixels)과 같은 셈인지 시험이 확인한다.
-    /// <summary>글자 영역이 시작하는 클라이언트 Y — 위 여백과 (보이면) 룰러 높이.</summary>
+    // SC: pixel scrolling: the row Y used by the paint loop. A test checks it is the same calculation as the caret
+//   (ViewPositionToPixels).
+    /// <summary>Client Y where the text area starts: the top margin and (if shown) the ruler height.</summary>
     /// <returns>px.</returns>
     function  PaintTopOffset: Integer;
-    /// <summary>뷰 행의 칸 윗변(그 행 위 뷰 존 포함) 클라이언트 Y.</summary>
-    /// <param name="ALayout">이번 그리기에서 확정한 행 배치(<see cref="RowLayout"/> 를 별도 문장으로 먼저 받은 값).</param>
-    /// <param name="AViewRow0">0 기반 뷰 행.</param>
-    /// <returns>px. 부분 스크롤이면 글자 영역 위로 올라가 음수가 될 수 있다.</returns>
+    /// <summary>Client Y of the top of a view row's area (including the view zones above that row).</summary>
+    /// <param name="ALayout">Row layout settled for this paint (<see cref="RowLayout"/> received first in a separate
+    ///   statement).</param>
+    /// <param name="AViewRow0">0-based view row.</param>
+    /// <returns>px. With partial scrolling it can go above the text area and be negative.</returns>
     function  RowPaintTop(const ALayout: TRowLayout; const AViewRow0: Integer): Integer;
-    /// <summary>뷰 행의 글자 윗변 클라이언트 Y — 그리기 루프의 <c>LY</c>.</summary>
-    /// <param name="ALayout">이번 그리기에서 확정한 행 배치.</param>
-    /// <param name="AViewRow0">0 기반 뷰 행.</param>
+    /// <summary>Client Y of the text top of a view row: the <c>LY</c> of the paint loop.</summary>
+    /// <param name="ALayout">Row layout settled for this paint.</param>
+    /// <param name="AViewRow0">0-based view row.</param>
     /// <returns>px.</returns>
-    /// <remarks>단순 모드가 아니면 <see cref="ViewPositionToPixels"/> 의 Y 와 같아야 한다.</remarks>
+    /// <remarks>Outside simple mode it must equal the Y of <see cref="ViewPositionToPixels"/>.</remarks>
     function  RowPaintY(const ALayout: TRowLayout; const AViewRow0: Integer): Integer;
-    /// <summary>한 행 위에 붙은 뷰 존들을 위에서부터 쌓아 그린다. 코드렌즈 단추의 히트 사각형도 갱신한다.</summary>
-    /// <param name="AZones">그 행의 뷰 존(<c>TRowLayout.ZonesAt</c>).</param>
-    /// <param name="ATop">첫 뷰 존의 윗변 클라이언트 Y.</param>
-    /// <param name="ATextX0">가로 스크롤을 반영한 글자 영역 원점 X.</param>
+    /// <summary>Stacks and draws the view zones attached above one row, from the top. Also updates the hit rectangles of
+///   code lens buttons.</summary>
+    /// <param name="AZones">View zones of that row (<c>TRowLayout.ZonesAt</c>).</param>
+    /// <param name="ATop">Client Y of the top of the first view zone.</param>
+    /// <param name="ATextX0">Origin X of the text area with horizontal scrolling applied.</param>
     procedure PaintD2DViewZones(const AZones: TRowZones; const ATop, ATextX0: Integer);
-    /// <summary>뷰 행이 글자 영역에 한 픽셀이라도 걸치는가 — 위·아래가 잘린 부분 행도 참.</summary>
-    /// <param name="AViewRow1">1 기반 뷰 행.</param>
-    /// <returns>걸치면 True. 아래 경계에 딱 붙은 행까지 넉넉히 참으로 준다(그리기는 클립이 자른다).</returns>
-    /// <remarks><c>TopLine + VisibleCount</c> 는 버림값이라 부분 스크롤 때 맨 아래 걸친 행을 놓친다.</remarks>
+    /// <summary>Whether a view row covers even one pixel of the text area: also true for partial rows cut at the top or
+///   bottom.</summary>
+    /// <param name="AViewRow1">1-based view row.</param>
+    /// <returns>True if it does. Generously true even for a row just touching the lower boundary (the clip cuts the
+    ///   drawing).</returns>
+    /// <remarks><c>TopLine + VisibleCount</c> is rounded down, so it misses the partial bottom row when partially
+    ///   scrolled.</remarks>
     function  IsViewRowOnScreen(const AViewRow1: Integer): Boolean;
     function PaintD2D: Boolean;
     procedure Paint; override;
@@ -1396,55 +1467,66 @@ type
     function CursorHandleAt(X, Y: Single): HCURSOR; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    // 클래스 레벨 접근: 가장 최근 포커스를 받은 에디터·전체 인스턴스 목록
+    // class-level access: the editor that most recently received focus and the list of all instances
     class property ActiveEditor: TCustomTextEditor read FActiveEditor;
     class property EditorCount: Integer read GetEditorCount;
     class property Editors[const AIndex: Integer]: TCustomTextEditor read GetEditor;
 
-    /// <summary>[SC] 겉모양과 도우미를 다른 편집기에서 옮겨 온다 — 같은 문서를 나눠 보는 둘째 칸을 원본과 같게 세울 때.</summary>
-    /// <param name="ASource">본뜰 편집기. nil 이거나 자기 자신이면 아무것도 하지 않는다.</param>
+    /// <summary>[SC] Carries the look and helpers over from another editor: for making a second pane that views the same
+///   document the same as the source.</summary>
+    /// <param name="ASource">Editor to copy from. If nil or itself, nothing happens.</param>
     /// <remarks>
-    ///   <para>옮기는 것: 강조 정의(빌려 쓴다 — <see cref="ShareHighlighter"/>), 글꼴·글꼴 모양·색·확대, 옵션·줄 간격·
-    ///   덮어쓰기, 현재 줄·괄호 짝·특수 문자·알 수 없는 문자·검색·바꾸기·선택·탭·실행 취소·동기 편집 설정,
-    ///   왼쪽 여백(줄 번호·책갈피 칸)·오른쪽 여백·눈금자·미니맵·스크롤·줄 바꿈·접기 설정·자동 완성 설정·키 명령,
-    ///   읽기 전용·늘 캐럿 보이기·테두리·커서.</para>
-    ///   <para>주의: <b>옮기지 않는 것</b> — 칸마다 따로인 상태: 캐럿·선택·스크롤 위치·접힌 구간·책갈피·표식·멀티 캐럿·
-    ///   숨김 범위. 글(줄·실행 취소)은 <c>ChainEditor</c> 가 나눈다. 앱이 건 사건 처리기도 옮기지 않는다 —
-    ///   어느 편집기에서 온 사건인지 가르는 것은 앱의 몫이라서다.</para>
-    ///   <para>파생은 <c>override</c> 해 자기 필드를 더하고 <c>inherited</c> 를 먼저 부른다.</para>
+    ///   <para>Carried over: highlight definitions (borrowed, see <see cref="ShareHighlighter"/>), font, font style,
+    ///   colors, zoom, options, line spacing, overrides, current line, bracket pair, special characters, unknown
+    ///   characters, search, replace, selection, tab, undo and sync edit settings, left margin (line numbers,
+    ///   bookmark column), right margin, ruler, minimap, scroll, word wrap, folding settings, auto completion
+    ///   settings, key commands, read-only, always show caret, border, cursor.</para>
+    ///   <para>Warning: not carried over: state separate per pane: caret, selection, scroll position, folded
+    ///   sections, bookmarks, marks, multi-carets, hidden ranges. The text (lines, undo) is shared by
+    ///   <c>ChainEditor</c>. Event handlers the app hooked are not carried over either, because telling which editor
+    ///   an event came from is the app's job.</para>
+    ///   <para>A descendant <c>override</c>s it to add its own fields and calls <c>inherited</c> first.</para>
     /// </remarks>
     procedure AssignEditorSettings(const ASource: TCustomTextEditor); virtual;
-    /// <summary>[SC] 분할 상자를 끄는 중이면 그만둔다(미리보기 선을 지운다). 끄는 중이 아니면 아무것도 하지 않는다.</summary>
+    /// <summary>[SC] If a split box is being dragged, stops (removes the preview line). Does nothing if not
+///   dragging.</summary>
     procedure CancelSplitDrag;
-    /// <summary>[SC] 그 방향의 분할 상자가 보이는가(<see cref="SplitBoxMode"/> 가 그 방향을 담는가).</summary>
-    /// <param name="ADirection">물을 방향.</param>
-    /// <returns>보이면 True.</returns>
+    /// <summary>[SC] Whether the split box of that direction is visible (whether <see cref="SplitBoxMode"/> contains
+///   it).</summary>
+    /// <param name="ADirection">Direction asked about.</param>
+    /// <returns>True if visible.</returns>
     function  HasSplitBox(const ADirection: TEditorSplitDirection): Boolean;
-    /// <summary>[SC] 분할선을 그 자리에 두어도 되는가 — 가장자리에 너무 가까우면 거짓(놓으면 나누지 않는다).</summary>
-    /// <param name="ADirection">나눌 방향.</param>
-    /// <param name="APosition">편집기 클라이언트 좌표의 자리(위아래면 Y, 좌우면 X).</param>
-    /// <returns>양쪽 칸이 모두 96DPI 기준 40px 이상 남으면 True.</returns>
+    /// <summary>[SC] Whether the split line may be put at that position: false if too close to an edge (dropping there
+///   does not split).</summary>
+    /// <param name="ADirection">Direction to split.</param>
+    /// <param name="APosition">Position in editor client coordinates (Y for top/bottom, X for left/right).</param>
+    /// <returns>True if both panes keep at least 40px at 96DPI.</returns>
     function  IsSplitPositionValid(const ADirection: TEditorSplitDirection; const APosition: Integer): Boolean;
-    /// <summary>[SC] 그 점이 분할 상자 위인가.</summary>
-    /// <param name="APoint">편집기 클라이언트 좌표.</param>
-    /// <param name="ADirection">위라면 그 상자의 방향.</param>
-    /// <returns>보이는 분할 상자 위면 True.</returns>
+    /// <summary>[SC] Whether the point is over a split box.</summary>
+    /// <param name="APoint">Editor client coordinates.</param>
+    /// <param name="ADirection">If over one, the direction of that box.</param>
+    /// <returns>True if over a visible split box.</returns>
     function  SplitBoxAt(const APoint: TPoint; out ADirection: TEditorSplitDirection): Boolean;
-    /// <summary>[SC] 분할 상자의 자리(편집기 클라이언트 좌표). 그 방향이 꺼져 있으면 빈 사각형.</summary>
-    /// <param name="ADirection">상자의 방향.</param>
-    /// <returns>위아래 상자는 오른쪽 위 모서리(세로 막대 맨 위), 좌우 상자는 가로 막대의 오른쪽 끝 — 가로 막대가 없으면
-    ///   (줄 바꿈 등) 세로 막대 자리의 맨 아래.</returns>
-    /// <remarks>막대가 자동으로 숨어 있어도 상자는 늘 그 자리에 있다 — 숨은 막대처럼 「올려야 보이는」 손잡이는 찾을 수 없다.</remarks>
+    /// <summary>[SC] Position of the split box (editor client coordinates). An empty rectangle if that direction is
+///   off.</summary>
+    /// <param name="ADirection">Direction of the box.</param>
+    /// <returns>The top/bottom box is at the top right corner (top of the vertical bar); the left/right box is at the
+    ///   right end of the horizontal bar, or, without a horizontal bar (word wrap and so on), at the bottom of the
+    ///   vertical bar's place.</returns>
+    /// <remarks>Even when the bar is auto-hidden the box is always there: a handle that "shows only when you hover",
+    ///   like a hidden bar, could not be found.</remarks>
     function  SplitBoxRect(const ADirection: TEditorSplitDirection): TRect;
 
-    /// <summary>[SC] 스크롤바에 보일 분할 상자. 기본 <c>esmNone</c>(상자 없음 — 스크롤바 모양·동작이 예전과 같다).</summary>
-    /// <remarks>상자를 끌어 놓으면 <see cref="OnSplitBoxDrop"/> 만 온다 — 실제로 칸을 나누는 것은 받는 쪽
-    ///   (<c>TSplitEditorHost</c>)이다. 이미 나뉜 칸에서는 받는 쪽이 <c>esmNone</c> 으로 돌려 둔다.</remarks>
+    /// <summary>[SC] Split box to show on the scroll bar. Default <c>esmNone</c> (no box: the scroll bar looks and works
+///   as before).</summary>
+    /// <remarks>Dragging and dropping the box only raises <see cref="OnSplitBoxDrop"/>: the receiver
+    ///   (<c>TSplitEditorHost</c>) does the actual splitting. In already split panes the receiver sets it back to
+    ///   <c>esmNone</c>.</remarks>
     property SplitBoxMode: TEditorSplitMode read FSplitBoxMode write SetSplitBoxMode;
-    /// <summary>[SC] 분할 상자를 끄는 중인가.</summary>
+    /// <summary>[SC] Whether a split box is being dragged.</summary>
     property SplitDragging: Boolean read FSplitDragActive;
-    /// <summary>[SC] 분할 상자를 끌어 놓은 자리가 받아들일 만할 때(<see cref="IsSplitPositionValid"/>) 한 번 온다.
-    ///   상자를 두 번 누르면 가운데 자리로 온다.</summary>
+    /// <summary>[SC] Comes once when the position the split box was dropped at is acceptable
+    ///   (<see cref="IsSplitPositionValid"/>). Double-clicking the box gives the middle position.</summary>
     property OnSplitBoxDrop: TEditorSplitBoxDropEvent read FOnSplitBoxDrop write FOnSplitBoxDrop;
 
     function CanFocus: Boolean; override;
@@ -1471,129 +1553,142 @@ type
     function IsKeywordAtCaretPosition(const APOpenKeyWord: PBoolean = nil): Boolean;
     function IsKeywordAtCaretPositionOrAfter(const ATextPosition: TTextEditorTextPosition): Boolean;
     /// <summary>
-    ///   좌표(클라이언트 기준)가 편집기의 <b>어느 영역</b>에 있는지 답합니다.
+    ///   Answers which area of the editor a coordinate (client relative) is in.
     /// </summary>
-    /// <param name="X">클라이언트 X.</param>
-    /// <param name="Y">클라이언트 Y.</param>
-    /// <returns>그 자리의 영역. 본문이면 <c>ehtText</c>.</returns>
+    /// <param name="X">Client X.</param>
+    /// <param name="Y">Client Y.</param>
+    /// <returns>The area at that position. <c>ehtText</c> for the body.</returns>
     /// <remarks>
-    ///   주의: <b>마우스를 가로채는 쪽을 위한 것이다.</b> 파생이나 호스트가 클릭을 자기 뜻으로
-    ///   쓰려면(예: <c>Ctrl</c>+클릭을 「선언으로 가기」로) 「지금 누른 자리가 본문인가」를
-    ///   알아야 하는데, 그 판정에 쓰이는 값(<c>FLeftMarginWidth</c>·미니맵 좌우·검색 지도 폭)이
-    ///   전부 <c>strict private</c> 라 밖에서는 <b>다시 계산할 수밖에</b> 없었다 — 같은 규칙이
-    ///   두 벌이 되면 한쪽만 고쳐지는 날이 온다.
-    ///   <para>주의: <b>판정 순서는 <see cref="MouseDown"/> 과 같다</b> — 영역이 겹치는 자리에서
-    ///   먼저 잡는 쪽이 둘 사이에 달라지면, 히트테스트가 「본문」이라 답한 자리에서 실제로는
-    ///   미니맵이 반응하는 일이 생긴다.</para>
-    ///   <para>주의: 본문 경계는 <c>MouseDown</c> 과 같이 <b>4px 관대하다</b>(<c>X + 4 &gt;
-    ///   왼쪽여백</c>) — 첫 글자를 집기 쉽게 하려고 둔 여유이고, 그 여유가 여기에도 있어야
-    ///   두 곳의 답이 같다.</para>
+    ///   Warning: this is for whoever intercepts the mouse. For a descendant or host to use clicks its own way
+    ///   (e.g. <c>Ctrl</c>+click for "go to declaration"), it must know "is the clicked spot the body", but the values
+    ///   used for that test (<c>FLeftMarginWidth</c>, minimap sides, search map width) are all <c>strict private</c>,
+    ///   so it had to be recomputed outside: with two copies of the rule, some day only one gets fixed.
+    ///   <para>Warning: the order of the tests is the same as <see cref="MouseDown"/>: if which side catches
+    ///   first differed between the two where areas overlap, the minimap could react where the hit test answered
+    ///   "body".</para>
+    ///   <para>Warning: the body boundary is 4px lenient like <c>MouseDown</c> (<c>X + 4 &gt; left
+    ///   margin</c>): slack to make the first character easy to grab, and it must be here too for both places to
+    ///   answer the same.</para>
     /// </remarks>
     function HitTest(const X, Y: Integer): TTextEditorHitTest;
     /// <summary>
-    ///   낱말 하나를 <b>링크로 표시</b>합니다 — 밑줄을 긋고 마우스 커서를 손 모양으로 바꿉니다.
+    ///   Marks one word as a link: underlines it and changes the mouse cursor to a hand.
     /// </summary>
-    /// <param name="ALine">1-based 줄 번호.</param>
-    /// <param name="AStartChar">1-based 시작 글자.</param>
-    /// <param name="AEndChar">1-based 끝 글자(<b>배타</b> — 이 자리는 포함하지 않습니다).</param>
+    /// <param name="ALine">1-based line number.</param>
+    /// <param name="AStartChar">1-based start character.</param>
+    /// <param name="AEndChar">1-based end character (exclusive: this position is not included).</param>
     /// <remarks>
-    ///   주의: <b>편집기는 무엇이 링크인지 모른다.</b> 「이 이름으로 갈 데가 있는가」는 아웃라인·
-    ///   심볼 인덱스를 쥔 <b>호스트</b>만 답할 수 있다. 그래서 판단은 밖에서 하고, 편집기는
-    ///   <b>표시만</b> 한다 — <c>Ctrl</c> 을 누른 채 마우스를 옮기는 호스트가 낱말이 바뀔 때마다
-    ///   이것을 부르는 것이 쓰는 법이다.
-    ///   <para>주의: 같은 구간을 다시 주면 아무 일도 하지 않는다 — 마우스가 움직일 때마다 다시
-    ///   그리면 편집기가 깜빡인다.</para>
+    ///   Warning: the editor does not know what a link is. "Is there somewhere to go with this name" can be
+    ///   answered only by the host holding the outline and symbol index. So the decision is made outside and
+    ///   the editor only marks: the usage is that a host moving the mouse with <c>Ctrl</c> held calls this
+    ///   each time the word changes.
+    ///   <para>Warning: giving the same range again does nothing: redrawing on every mouse movement would make the
+    ///   editor flicker.</para>
     /// </remarks>
     procedure SetLinkWord(const ALine, AStartChar, AEndChar: Integer);
-    /// <summary>링크 표시를 지웁니다(<c>Ctrl</c> 을 떼거나 낱말 밖으로 나갔을 때).</summary>
+    /// <summary>Removes the link mark (when <c>Ctrl</c> is released or the pointer leaves the word).</summary>
     procedure ClearLinkWord;
     /// <summary>
-    ///   <see cref="CtrlClickLinks"/> 일 때 <c>Ctrl</c> 만 눌린 채 포인터(클라이언트 좌표 X, Y) 밑에 있는 코드
-    ///   낱말을 링크로 표시한다. 다른 보조키·버튼이 눌렸거나 낱말이 아니면(주석·문자열·숫자·예약어·기호,
-    ///   줄 끝 너머) 지운다.
+    ///   With <see cref="CtrlClickLinks"/>, marks as a link the code word under the pointer (client coordinates X, Y)
+    ///   while only <c>Ctrl</c> is pressed. Removes it if another modifier or button is pressed or it is not a word
+    ///   (comment, string, number, reserved word, symbol, past the end of the line).
     /// </summary>
     procedure UpdateCtrlLink(const AShift: TShiftState; const X, Y: Integer);
-    /// <summary>[SC] 같은 이름의 자리들을 옅게 칠한다(캐럿의 이름) — Top = 줄(0부터), Left·Right = 칸(1부터, Right 제외). 빈 배열이면 지운다.</summary>
+    /// <summary>[SC] Faintly paints the positions of the same name (the name at the caret): Top = line (from 0), Left and
+///   Right = column (from 1, Right excluded). An empty array removes them.</summary>
     procedure SetNameSpots(const ASpots: TArray<TRect>);
     function NameSpots: TArray<TRect>;
-    /// <summary>지금 링크로 표시된 낱말이 있는지.</summary>
+    /// <summary>Whether a word is marked as a link now.</summary>
     function  HasLinkWord: Boolean;
     function IsMultiEditCaretFound(const ALine: Integer): Boolean;
     function IsTextPositionInSelection(const ATextPosition: TTextEditorTextPosition): Boolean;
     function IsWordBreakChar(const AChar: Char): Boolean; inline;
     function IsWordSelected: Boolean;
-    // SC: 줄 바꿈 — 비교 화면이 두 편집기의 행을 맞출 때 쓰는 줄별 화면 행 수.
-    /// <summary>줄 하나가 화면에서 차지하는 행 수를 돌려줍니다. 줄 바꿈이 켜져 있으면 나뉜 행 수, 꺼져 있으면
-    ///   보이는 줄은 1 입니다. 접혀 숨은 줄은 0 입니다. 미뤄 둔 다시 나누기가 있으면 먼저 끝냅니다.</summary>
-    /// <remarks>편집기가 보이지 않거나(<c>Visible = False</c>) 아직 폭이 없으면 끊을 폭을 잴 수 없어, 켜져 있어도
-    ///   보이는 줄은 모두 1 입니다. 다시 보이면 다시 나누고, 행 수가 바뀌었으면 <c>OnWrapChanged</c> 가 불립니다.</remarks>
-    /// <param name="ALine">줄 번호(1 기반).</param>
-    /// <returns>화면 행 수. 줄 번호가 범위 밖이면 0.</returns>
+    // SC: word wrap. Number of screen rows per line, used by the compare view to align the rows of two editors.
+    /// <summary>Returns the number of rows one line takes on screen. With word wrap on, the number of split rows;
+    /// off, 1 for a visible line. A folded hidden line is 0. A deferred re-split is finished first.</summary>
+    /// <remarks>If the editor is not visible (<c>Visible = False</c>) or has no width yet, the break width cannot be
+    ///   measured, so even with wrap on every visible line is 1. When visible again it re-splits, and
+    ///   <c>OnWrapChanged</c> is called if the row count changed.</remarks>
+    /// <param name="ALine">Line number (1-based).</param>
+    /// <returns>Number of screen rows. 0 if the line number is out of range.</returns>
     function LineRowCount(const ALine: Integer): Integer;
-    /// <summary>모든 줄의 화면 행 수를 한 번에 돌려줍니다. 규칙은 <c>LineRowCount</c> 와 같습니다.</summary>
-    /// <returns>줄 수만큼의 배열(0 기반 — 색인 i 는 줄 번호 i + 1). 호출할 때마다 새로 만든 복사본입니다.</returns>
+    /// <summary>Returns the screen row counts of all lines at once. The rules are the same as <c>LineRowCount</c>.</summary>
+    /// <returns>An array as long as the line count (0-based: index i is line number i + 1). A new copy on every
+    ///   call.</returns>
     function LineRowCounts: TArray<Integer>;
     function PixelsToTextPosition(const X, Y: Integer): TTextEditorTextPosition; overload;
-    // SC: 줄 바꿈
-    /// <summary>픽셀 자리를 텍스트 위치로 바꾸고, 그 자리가 행 끝 너머(경계의 앞 행 쪽)인지도 알려 준다.</summary>
-    /// <param name="X">클라이언트 X(px).</param>
-    /// <param name="Y">클라이언트 Y(px).</param>
-    /// <param name="AAtRowEnd">줄 바꿈이 켜져 있고 이어지는 행이 있는 행의 끝 너머를 짚었으면 True.
-    ///   그 위치를 캐럿으로 세울 때 <c>SetCaretTextPosition</c> 에 넘긴다.</param>
-    /// <returns>텍스트 위치(줄 0 기반, 글자 1 기반).</returns>
+    // SC: word wrap
+    /// <summary>Converts a pixel position into a text position, and also tells whether it is past the end of a row
+    /// (the preceding-row side of a boundary).</summary>
+    /// <param name="X">Client X (px).</param>
+    /// <param name="Y">Client Y (px).</param>
+    /// <param name="AAtRowEnd">True if word wrap is on and the point is past the end of a row that has a
+    ///   continuation row. Pass it to <c>SetCaretTextPosition</c> when placing the caret there.</param>
+    /// <returns>Text position (line 0-based, character 1-based).</returns>
     function PixelsToTextPosition(const X, Y: Integer; out AAtRowEnd: Boolean): TTextEditorTextPosition; overload;
-    /// <summary>[SC] 클라이언트 점 아래에 그려진 <b>대체 글자</b>(<c>OnConcealEx</c> 의 <c>Replacement</c>)를 찾는다.</summary>
-    /// <param name="X">클라이언트 X(px).</param>
-    /// <param name="Y">클라이언트 Y(px).</param>
-    /// <param name="ALine">찾았으면 그 줄(0 기반), 아니면 -1.</param>
-    /// <param name="ASpan">찾은 구간(Start 는 1 기반).</param>
-    /// <returns>대체 글자 위를 짚었으면 True.</returns>
-    /// <remarks>주의: 펼친 줄(캐럿·선택)은 대체 글자가 그려지지 않으므로 늘 False 다. 감추기만 하는 구간(폭 0)도 짚을 수 없다.
-    ///   클릭을 캐럿 이동 <b>전에</b> 가로챌 때(체크박스 토글) 쓴다 — 캐럿이 들어가면 그 줄이 펼쳐져 글리프가 사라진다.</remarks>
+    /// <summary>[SC] Finds the replacement characters (<c>Replacement</c> of <c>OnConcealEx</c>) drawn under a
+///   client point.</summary>
+    /// <param name="X">Client X (px).</param>
+    /// <param name="Y">Client Y (px).</param>
+    /// <param name="ALine">If found, that line (0-based), otherwise -1.</param>
+    /// <param name="ASpan">The range found (Start is 1-based).</param>
+    /// <returns>True if the point is on replacement characters.</returns>
+    /// <remarks>Warning: expanded lines (caret, selection) draw no replacement characters, so it is always False
+    ///   there. Ranges that only hide (width 0) cannot be pointed at either.
+    ///   Use it to intercept a click before the caret moves (checkbox toggle): once the caret enters, the line
+    ///   expands and the glyph disappears.</remarks>
     function ConcealReplacementAt(const X, Y: Integer; out ALine: Integer; out ASpan: TTextEditorConcealSpan): Boolean;
-    // SC: 줄 바꿈 — 바깥(비교 화면 등)이 PixelsToTextPosition 의 행 끝 쪽 결과로 캐럿을 세우게 protected 에서 올렸다.
-    /// <summary>캐럿을 텍스트 위치로 옮깁니다. 그 위치가 행 경계(앞 행 끝 = 다음 행 처음)면 어느 행에 세울지 고릅니다.
-    ///   <c>TextPosition</c> 에 대입하는 것은 이것을 <c>AAtRowEnd = False</c> 로 부르는 것과 같습니다.</summary>
-    /// <param name="AValue">새 캐럿 위치(줄 0 기반, 글자 1 기반).</param>
-    /// <param name="AAtRowEnd">True 면 경계에서 앞 행 끝에 세웁니다(End 키·행 끝 너머 클릭과 같은 자리).
-    ///   그 위치가 경계가 아니거나 줄 바꿈이 꺼져 있으면 쓰이지 않습니다.</param>
+    // SC: word wrap: raised from protected so that outsiders (compare view and so on) can place the caret with the
+//   row-end result of PixelsToTextPosition.
+    /// <summary>Moves the caret to a text position. If it is a row boundary (end of the preceding row = start of the
+    /// next), chooses which row to stand on. Assigning <c>TextPosition</c> is the same as calling this with
+    /// <c>AAtRowEnd = False</c>.</summary>
+    /// <param name="AValue">New caret position (line 0-based, character 1-based).</param>
+    /// <param name="AAtRowEnd">True places it at the end of the preceding row on a boundary (same as the End key or a
+    ///   click past the row end). Not used if the position is not a boundary or word wrap is off.</param>
     procedure SetCaretTextPosition(const AValue: TTextEditorTextPosition; const AAtRowEnd: Boolean);
-    /// <summary>캐럿이 행 경계에서 앞 행 끝에 서 있는가(End 로 행 끝에 갔거나 행 끝 너머를 눌렀을 때).
-    ///   캐럿을 그리는 행은 이 값으로 고른 쪽입니다. 줄 바꿈이 꺼져 있으면 늘 False 입니다.</summary>
+    /// <summary>Whether the caret stands at the end of the preceding row on a row boundary (went to the row end with
+///   End or clicked past it). The row where the caret is drawn is the one chosen by this value. Always False when
+///   word wrap is off.</summary>
     property CaretAtRowEnd: Boolean read FCaretAtRowEnd;
     function ReplaceSelectedText(const AReplaceText: string; const ASearchText: string; const AAction: TTextEditorReplaceTextAction = rtaReplace): Boolean;
     function ReplaceText(const ASearchText: string; const AReplaceText: string; const AReplaceAll: Boolean = True; const APageIndex: Integer = -1): Integer;
     function SaveToFile(const AFilename: string; const AEncoding: System.SysUtils.TEncoding = nil): Boolean;
-    /// <summary>문서 전체에서 찾아 <c>Search.Items</c> 에 자리를 모은다(고치지 않는다).</summary>
-    /// <param name="ASearchText">찾을 말. 비우면 <c>Search.SearchText</c> 를 쓴다.</param>
-    /// <returns>한 군데라도 걸리면 True.</returns>
+    /// <summary>Searches the whole document and collects positions in <c>Search.Items</c> (changes nothing).</summary>
+    /// <param name="ASearchText">The text to find. If empty, <c>Search.SearchText</c> is used.</param>
+    /// <returns>True if there is at least one match.</returns>
     /// <remarks>
-    ///   주의: <b>protected 에서 올렸다</b>(2026-09-15) — 「몇 군데 걸리나」는 찾기 화면이 늘 묻는
-    ///   것인데(칸에 글자를 칠 때마다 「n개」를 보여 준다) 밖에서 물을 길이 없어, 쓰는 쪽이
-    ///   제 손으로 문서를 훑는 코드를 또 쓰고 있었다. 세는 것은 여기서 한 번만 한다.
-    ///   주의: <b>결과는 <c>Search.Items</c> 에 남는다</b> — 개수는 그쪽의 <c>Count</c> 다.
+    ///   Warning: raised from protected: "how many places match" is what a find screen always asks (it shows
+    ///   "n matches" each time a character is typed), but there was no way to ask from outside, so users wrote their
+    ///   own document-scanning code again. Counting is done once, here.
+    ///   Warning: the result stays in <c>Search.Items</c>: the count is its <c>Count</c>.
     /// </remarks>
     function SearchAll(const ASearchText: string = ''): Boolean;
     function SearchStatus: string;
     function TextToHTML(const AClipboardFormat: Boolean = False): string;
     function TextToViewPosition(const ATextPosition: TTextEditorTextPosition): TTextEditorViewPosition; overload;
-    // SC: 줄 바꿈
-    /// <summary>텍스트 위치를 뷰 위치(화면 행·행 안 열)로 바꾼다. 행 경계에서 어느 행으로 볼지 고른다.</summary>
-    /// <param name="ATextPosition">텍스트 위치(줄 0 기반, 글자 1 기반).</param>
-    /// <param name="APreferRowEnd">True 면 경계(앞 행 끝 = 다음 행 처음)를 앞 행 끝으로 본다. False 면 다음 행 처음.
-    ///   줄 바꿈이 꺼져 있으면 쓰이지 않는다.</param>
-    /// <returns>뷰 위치(행·열 1 기반). 열은 그 행 첫 글자부터 센 탭 펼친 칸이다.</returns>
+    // SC: word wrap
+    /// <summary>Converts a text position into a view position (screen row, column in the row). Chooses which row a
+    /// row boundary counts as.</summary>
+    /// <param name="ATextPosition">Text position (line 0-based, character 1-based).</param>
+    /// <param name="APreferRowEnd">True takes a boundary (end of the preceding row = start of the next) as the end of
+    ///   the preceding row; False as the start of the next. Not used when word wrap is off.</param>
+    /// <returns>View position (row and column 1-based). The column is the tab-expanded cell counted from the first
+    ///   character of that row.</returns>
     function TextToViewPosition(const ATextPosition: TTextEditorTextPosition;
       const APreferRowEnd: Boolean): TTextEditorViewPosition; overload;
     function TranslateKeyCode(const ACode: Word; const AShift: TShiftState): TTextEditorCommand;
     function ViewPositionToPixels(const AViewPosition: TTextEditorViewPosition; const ALineText: string = ''): TPoint;
     function ViewToTextPosition(const AViewPosition: TTextEditorViewPosition): TTextEditorTextPosition;
-    /// <summary>[SC] 미니맵 위 한 점(클라이언트 좌표)이 가리키는 텍스트 줄(0 기반). 미니맵 밖이면 -1.</summary>
-    /// <remarks>미니맵 미리보기(마우스 아래 코드를 띄우는 창)를 위해 연다.</remarks>
+    /// <summary>[SC] The text line (0-based) that a point on the minimap (client coordinates) points to. -1 outside the
+///   minimap.</summary>
+    /// <remarks>Opened for minimap previews (a window showing the code under the mouse).</remarks>
     function MinimapTextLineAt(const X, Y: Integer): Integer;
     function WordAtCursor: string;
-    /// <summary>[SC] 캐럿 자리의 호버 정보를 띄운다 — 마우스 호버와 같은 창·같은 내용(키보드 사용자용).</summary>
-    /// <remarks>정보가 없으면 아무것도 띄우지 않는다. 다음 키 입력·마우스 이동에 닫힌다.</remarks>
+    /// <summary>[SC] Shows the hover information at the caret: the same window and content as mouse hover (for keyboard
+///   users).</summary>
+    /// <remarks>If there is no information, nothing is shown. Closes on the next key press or mouse movement.</remarks>
     procedure ShowHoverInfoAtCaret;
     function WordAtMouse(const ASelect: Boolean = False): string;
     function WordAtTextPosition(const ATextPosition: TTextEditorTextPosition; const ASelect: Boolean = False; const AAllowedBreakChars: TSysCharSet = []): string;
@@ -1604,19 +1699,22 @@ type
     function WordStart: TTextEditorTextPosition; overload;
     procedure AddCaret(const AViewPosition: TTextEditorViewPosition);
     /// <summary>
-    ///   여러 캐럿: 선택이 없으면 캐럿의 낱말을 고르고, 있으면(한 줄 안) 그 글이 다음에 나오는 곳에 캐럿과 선택을
-    ///   더한다(끝에서 처음으로 돈다). AAll 이면 나오는 곳 모두. 입력은 선택마다 들어간다. 더한 것이 있으면 True.
+    ///   Multiple carets: with no selection, selects the word at the caret; with one (within a line), adds a caret and
+    ///   selection at the next occurrence of that text (wraps from the end to the start). With AAll, all occurrences.
+    ///   Input goes into each selection. True if something was added.
     /// </summary>
     function SelectNextOccurrence(const AAll: Boolean = False): Boolean;
-    /// <summary>캐럿 위(또는 아래) 줄 같은 칸에 캐럿을 더한다(여러 캐럿의 맨 위·맨 아래에서).</summary>
+    /// <summary>Adds a caret at the same column on the line above (or below) the caret (from the topmost or bottommost of
+///   the carets).</summary>
     procedure AddCaretVertically(const ADown: Boolean);
-    /// <summary>여러 캐럿의 수(없으면 0).</summary>
+    /// <summary>Number of multiple carets (0 if none).</summary>
     function MultiCaretCount: Integer;
-    /// <summary>구문 진단 물결 밑줄을 1건 추가하고 다시 그린다. 좌표는 0-base(줄/컬럼), 컬럼 구간은 [AStartCol, AEndCol) 배타.</summary>
-    /// <param name="ALine0">진단 대상 0-base 텍스트 줄</param>
-    /// <param name="AStartCol">0-base 시작 컬럼</param>
-    /// <param name="AEndCol">0-base 끝 컬럼(배타)</param>
-    /// <param name="AColor">물결 색</param>
+    /// <summary>Adds one syntax diagnostic wavy underline and repaints. Coordinates are 0-based (line/column), and the
+///   column range is [AStartCol, AEndCol), exclusive.</summary>
+    /// <param name="ALine0">0-based text line of the diagnostic</param>
+    /// <param name="AStartCol">0-based start column</param>
+    /// <param name="AEndCol">0-based end column (exclusive)</param>
+    /// <param name="AColor">Wave color</param>
     procedure AddDiagnostic(const ALine0, AStartCol, AEndCol: Integer; const AColor: TColor; const AFade: Boolean = False);
     procedure AddKeyCommand(const ACommand: TTextEditorCommand; const AShift: TShiftState; const AKey: Word; const ASecondaryShift: TShiftState = []; const ASecondaryKey: Word = 0);
     procedure AddKeyDownHandler(AHandler: TKeyEvent);
@@ -1629,66 +1727,80 @@ type
     procedure AfterConstruction; override;
     procedure Assign(ASource: TPersistent); override;
     procedure BeginUndoBlock;
-    // SC: 픽셀 스크롤 — 뷰 존 일괄 갱신
-    /// <summary>뷰 존 일괄 갱신을 시작합니다. 짝이 되는 <see cref="EndViewZoneUpdate"/> 까지는 뷰 존을 넣거나
-    ///   지워도 배치를 무효화하고 다시 그리기만 요청하며, 스크롤 막대 갱신은 끝에서 한 번 합니다.</summary>
-    /// <remarks>뷰 존을 여러 개 넣거나 지웠다 다시 넣을 때는 이것으로 감싸십시오. 끝나는 순간 막대·배치가 곧바로
-    ///   한 번 맞춰지고, 배치가 스크롤 위치를 옮겼으면 <c>OnScroll</c> 도 그때 한 번 옵니다. 감싸지 않으면 막대
-    ///   갱신이 다음 그리기로 미뤄져 그 사이에는 막대 상태가 낡아 있습니다(<c>ContentHeight</c>·<c>ScrollY</c> 는
-    ///   게터가 배치를 지으므로 늘 맞습니다). 중첩할 수 있고 가장 바깥 <see cref="EndViewZoneUpdate"/> 가 반영합니다.
-    ///   <c>try..finally</c> 로 짝을 맞추십시오.</remarks>
+    // SC: pixel scrolling: batched view zone update
+    /// <summary>Starts a batched view zone update. Until the matching <see cref="EndViewZoneUpdate"/>, adding or
+    /// removing view zones only invalidates the layout and requests repaint, and the scroll bars are updated once at
+    /// the end.</summary>
+    /// <remarks>Wrap with this when adding several view zones or removing and re-adding them. At the end the bars and
+    ///   layout are matched at once, and <c>OnScroll</c> comes once then if the layout moved the scroll position.
+    ///   Without wrapping, the bar update is deferred to the next paint and the bar state is stale meanwhile
+    ///   (<c>ContentHeight</c> and <c>ScrollY</c> are always right since their getters build the layout).
+    ///   It can be nested, and the outermost <see cref="EndViewZoneUpdate"/> applies it. Pair it with
+    ///   <c>try..finally</c>.</remarks>
     procedure BeginViewZoneUpdate;
-    /// <summary>뷰 존 일괄 갱신을 끝냅니다. 가장 바깥 호출이면 스크롤 막대를 한 번 갱신하고 다시 그립니다.</summary>
-    /// <remarks>배치 재구축이 보던 줄을 지키려고 스크롤 위치를 옮겼으면 여기서 <c>OnScroll</c> 을 한 번 부릅니다.
-    ///   짝 없이 부르면 아무 일도 하지 않습니다.</remarks>
+    /// <summary>Ends a batched view zone update. On the outermost call, updates the scroll bars once and repaints.</summary>
+    /// <remarks>If the layout rebuild moved the scroll position to keep the viewed line, <c>OnScroll</c> is called
+    ///   once here. Calling it without a match does nothing.</remarks>
     procedure EndViewZoneUpdate;
     procedure AddD2DCodeLensAction(const ALine: Integer; const ACaption: string; const AOnClick: TProc);
     procedure AddD2DDiffLine(const ALine: Integer; const AKind: TTextEditorDiffKind);
     procedure AddD2DInlineHint(const ALine: Integer; const AText: string);
     procedure AddD2DViewZone(const ALine, AHeight: Integer; const AText: string);
-    // SC: 픽셀 스크롤 — 줄 수로 높이를 주는 뷰 존
-    /// <summary>호출자가 그리는 뷰 존을 텍스트 줄 위에 붙입니다.</summary>
-    /// <param name="ALine">0 기반 텍스트 줄. 줄 수와 같으면 마지막 줄 아래에 붙습니다.</param>
-    /// <param name="ALineCount">높이(줄 수). 줌·DPI 가 바뀌어도 줄 높이를 따라갑니다.</param>
-    /// <param name="APaint">칸을 그리는 콜백. nil 이면 빈 칸입니다.</param>
+    // SC: pixel scrolling: a view zone whose height is given as a line count
+    /// <summary>Attaches a caller-drawn view zone above a text line.</summary>
+    /// <param name="ALine">0-based text line. If equal to the line count, it is attached below the last line.</param>
+    /// <param name="ALineCount">Height (line count). Follows the line height on zoom and DPI changes.</param>
+    /// <param name="APaint">Callback that draws the area. nil leaves it blank.</param>
     procedure AddD2DViewZonePainter(const ALine, ALineCount: Integer; const APaint: TTextEditorViewZonePaintProc); overload;
-    /// <summary>[SC] 호출자가 그리는 뷰 존을 줄 높이 배수 <b>더하기</b> 논리 px 높이로 붙입니다.</summary>
-    /// <param name="ALine">0 기반 텍스트 줄. 줄 수와 같으면 마지막 줄 아래에 붙습니다.</param>
-    /// <param name="ALineCount">줄 높이의 배수(0 이상).</param>
-    /// <param name="AHeightPx96">더할 높이(96DPI 논리 px, 0 이상). 배치가 지금 배율로 키웁니다.</param>
-    /// <param name="APaint">칸을 그리는 콜백. nil 이면 빈 칸입니다.</param>
-    /// <remarks>주의: 그림처럼 높이가 줄 높이와 무관한 칸에 쓴다 — 줄 수로만 주면 글꼴 크기를 바꿀 때 그림 칸이 따라 늘었다 줄었다 한다.</remarks>
+    /// <summary>[SC] Attaches a caller-drawn view zone with a height of a multiple of the line height plus logical
+///   px.</summary>
+    /// <param name="ALine">0-based text line. If equal to the line count, it is attached below the last line.</param>
+    /// <param name="ALineCount">Multiple of the line height (0 or more).</param>
+    /// <param name="AHeightPx96">Height to add (96DPI logical px, 0 or more). The layout scales it to the current
+    ///   scale.</param>
+    /// <param name="APaint">Callback that draws the area. nil leaves it blank.</param>
+    /// <remarks>Warning: use it for areas whose height is unrelated to the line height, such as pictures: given only
+    ///   as a line count, a picture area would grow and shrink with font size changes.</remarks>
     procedure AddD2DViewZonePainter(const ALine, ALineCount, AHeightPx96: Integer;
       const APaint: TTextEditorViewZonePaintProc); overload;
-    // SC: 비교 화면 — 줄 위치를 밖에서 픽셀로 묻는다(변경 이동·가운데 연결 띠)
-    /// <summary>텍스트 줄의 첫 뷰 행 윗변을 콘텐츠 기준 px 로 돌려줍니다. 그 줄 위에 붙은 뷰 존까지 포함합니다.</summary>
-    /// <param name="ATextLine">0 기반 텍스트 줄. 줄 수 이상이면 문서 끝(끝 뷰 존 윗변)입니다.</param>
-    /// <returns>콘텐츠 맨 위에서부터의 px. 화면 Y 는 이 값에서 <c>ScrollY</c> 를 빼고 글자 영역의 위 여백을 더한 값입니다.</returns>
-    /// <remarks>접혀 숨은 줄이면 그 줄을 감춘 접기 머리 행의 윗변을 줍니다. 필요하면 배치를 다시 짓습니다.</remarks>
+    // SC: compare view: asks line positions in pixels from outside (change navigation, center connector band)
+    /// <summary>Returns the top of the first view row of a text line in content px, including the view zones above
+    /// that line.</summary>
+    /// <param name="ATextLine">0-based text line. At or beyond the line count, the end of the document (top of the
+    ///   end view zone).</param>
+    /// <returns>px from the top of the content. Screen Y is this value minus <c>ScrollY</c> plus the top margin of
+    ///   the text area.</returns>
+    /// <remarks>For a folded hidden line, gives the top of the fold header row that hides it. Rebuilds the layout if
+    ///   needed.</remarks>
     function  LineTopY(const ATextLine: Integer): Integer;
-    /// <summary>[SC] 줄 숨김 범위를 통째로 바꿉니다 — 접기와 무관하게 줄을 숨기고 그 자리에 그림 칸을 둡니다.</summary>
-    /// <param name="ARanges">범위들. 줄이 문서 밖이거나 <c>FromLine &gt; ToLine</c> 인 범위는 숨기지 않습니다.
-    ///   서로 겹치지 않게 주십시오.</param>
+    /// <summary>[SC] Replaces all line hiding ranges: hides lines independently of folding and puts a picture area in
+///   their place.</summary>
+    /// <param name="ARanges">The ranges. A range with lines outside the document or <c>FromLine &gt; ToLine</c> is
+    ///   not hidden. Give ranges that do not overlap.</param>
     /// <remarks>
-    ///   주의: 캐럿이 든 줄과 선택이 걸친 줄에 닿은 범위는 숨기지 않습니다 — 캐럿이 범위로 들어가면(위·아래 화살표,
-    ///   찾기·책갈피·줄 이동, 그림 클릭) 편집기가 스스로 펼치고, 벗어나면 다시 숨깁니다.
-    ///   주의: 줄을 넣고 지우면 범위가 따라 움직입니다. 원문을 다시 훑은 뒤 이것으로 다시 주십시오.
-    ///   주의: 첫 줄이 접혀 있으면 그림 칸도 놓지 않습니다. 캐럿 위치(원문)는 바뀌지 않습니다.
+    ///   Warning: a range touching the line with the caret or lines covered by the selection is not hidden: when the
+    ///   caret enters a range (up/down arrows, find, bookmark, go to line, clicking the picture), the editor expands
+    ///   it by itself and hides it again when it leaves.
+    ///   Warning: inserting and deleting lines moves the ranges. After rescanning the source, give them again with
+    ///   this.
+    ///   Warning: if the first line is folded, no picture area is placed either. The caret position (source) does not
+    ///   change.
     /// </remarks>
     procedure SetHiddenRanges(const ARanges: TTextEditorHiddenRanges);
-    /// <summary>[SC] 줄 숨김 범위를 모두 없앱니다(<c>SetHiddenRanges(nil)</c>).</summary>
+    /// <summary>[SC] Removes all line hiding ranges (<c>SetHiddenRanges(nil)</c>).</summary>
     procedure ClearHiddenRanges;
-    /// <summary>[SC] 줄이 지금 숨김 범위에 가려져 있는가(접기로 숨은 것은 세지 않습니다).</summary>
-    /// <param name="ALine">0-based 글줄.</param>
+    /// <summary>[SC] Whether a line is covered by a hiding range now (lines hidden by folding do not count).</summary>
+    /// <param name="ALine">0-based text line.</param>
     function  IsLineInHiddenRange(const ALine: Integer): Boolean;
-    /// <summary>[SC] 클라이언트 점 아래의 숨김 범위 그림 칸을 찾습니다.</summary>
-    /// <param name="X">클라이언트 X(px).</param>
-    /// <param name="Y">클라이언트 Y(px).</param>
-    /// <param name="AIndex">찾았으면 범위 인덱스, 아니면 -1.</param>
-    /// <param name="ARect">찾았으면 그림 칸의 사각형(그리기 콜백이 받는 것과 같은 클라이언트 좌표).</param>
-    /// <returns>그림 칸 위를 짚었으면 True.</returns>
+    /// <summary>[SC] Finds the hiding range picture area under a client point.</summary>
+    /// <param name="X">Client X (px).</param>
+    /// <param name="Y">Client Y (px).</param>
+    /// <param name="AIndex">If found, the range index, otherwise -1.</param>
+    /// <param name="ARect">If found, the rectangle of the picture area (same client coordinates as the drawing
+    ///   callback receives).</param>
+    /// <returns>True if the point is on a picture area.</returns>
     function  HiddenRangeAtPixel(const X, Y: Integer; out AIndex: Integer; out ARect: TRect): Boolean;
-    /// <summary>[SC] 지금 걸린 줄 숨김 범위(줄을 넣고 지운 만큼 옮겨진 값).</summary>
+    /// <summary>[SC] The line hiding ranges now set (values moved by inserted and deleted lines).</summary>
     property HiddenRanges: TTextEditorHiddenRanges read FHiddenRanges;
     function GetD2DCodeLensText(const ALine: Integer): string;
     procedure SetD2DActiveLineRange(const AFromLine, AToLine: Integer; const AColor: TColor);
@@ -1697,31 +1809,33 @@ type
       const AFoldRangeLevel: Integer = 0);
     procedure ClearD2DFoldRanges;
     procedure RebuildD2DFoldCache;
-    /// <summary>수준이 <c>1..AMaxLevel</c> 인 <b>사용자 정의</b> fold 를 접는다.</summary>
-    /// <param name="AMaxLevel">여기까지 접는다. 0 이하면 아무것도 하지 않는다.</param>
+    /// <summary>Folds the user-defined folds of level <c>1..AMaxLevel</c>.</summary>
+    /// <param name="AMaxLevel">Folds up to here. 0 or less does nothing.</param>
     /// <remarks>
-    ///   주의: <c>CollapseAllByLevel</c> 과 <b>다른 셈</b>이다. 그쪽은 훑는 범위에서 <b>처음 만난</b>
-    ///   fold 의 수준을 0 으로 두고 거기서부터 상대로 센다 — 문서가 <c>##</c> 로 시작하거나
-    ///   제목보다 코드 블록이 먼저 나오면 기준이 통째로 밀린다. 「제목 2까지 접기」처럼
-    ///   <b>수준에 뜻이 있는</b> 호출자는 그 상대 셈을 쓸 수 없다.
-    ///   <para>주의: 수준은 <see cref="AddD2DFoldRange"/> 에 넘긴 값 그대로다(절대). 수준을 주지 않은
-    ///   fold 는 0 이라 이 메서드에 걸리지 않는다.</para>
+    ///   Warning: it is a different count from <c>CollapseAllByLevel</c>. That one takes the level of the
+    ///   first fold met in the scanned range as 0 and counts relative to it: if the document starts with
+    ///   <c>##</c> or a code block comes before a heading, the basis shifts wholesale. A caller for whom the level
+    ///   has meaning, like "fold down to heading 2", cannot use that relative count.
+    ///   <para>Warning: the level is the value passed to <see cref="AddD2DFoldRange"/> as is (absolute). A fold given
+    ///   no level is 0 and is not caught by this method.</para>
     /// </remarks>
     procedure CollapseD2DFoldsByLevel(const AMaxLevel: Integer);
     procedure SetD2DGhostText(const ALine, AChar: Integer; const AText: string);
-    /// <summary>자동완성 팝업을 사용자가 명시 호출(Ctrl+Space). 최소 글자수 게이트를 우회해 항상 띄운다.</summary>
-    { ── 인쇄(IPrintable) — 구현부 주석 참조 ── }
+    /// <summary>The user explicitly invokes the auto completion popup (Ctrl+Space). Bypasses the minimum character count
+///   gate and always shows it.</summary>
+    { ── Printing (IPrintable): see the implementation comments ── }
     function  PreparePrint(const APage: TPrintPageInfo): Integer;
     procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
-    /// <summary>바로 인쇄한다. <returns>찍은 쪽 수(0 이면 찍을 것이 없거나 취소).</returns></summary>
+    /// <summary>Prints right away. <returns>Number of pages printed (0 means nothing to print or canceled).</returns></summary>
     function  Print(const ATitle: string = ''): Integer;
-    /// <summary>미리보기 창을 띄운다 — 그 창이 인쇄·PDF 내보내기까지 갖고 있다.</summary>
+    /// <summary>Opens the preview window, which has printing and PDF export too.</summary>
     procedure PrintPreview(const ATitle: string = '');
     procedure ShowCompletion;
-    /// <summary>고른 후보를 넣은 <b>뒤</b> 호스트에 알린다 — 완성 팝업이 부른다.</summary>
-    /// <remarks>주의: <b>public 이라야 한다</b>: 팝업은 다른 유닛이라 protected 에 닿지 못한다.
-    ///   가상인 까닭은 <c>DoCompletionProposalExecute</c> 와 같다 — 이벤트 슬롯은 앱이 쓰므로, 파생 편집기가
-    ///   「최근 고른 것」을 기억하려면 <c>inherited</c> 로 이벤트를 살려 둔 채 제 몫을 덧붙여야 한다.</remarks>
+    /// <summary>Reports to the host after the picked candidate is inserted: called by the completion popup.</summary>
+    /// <remarks>Warning: it must be public: the popup is in another unit and cannot reach protected.
+    ///   It is virtual for the same reason as <c>DoCompletionProposalExecute</c>: the app uses the event slot, so a
+    ///   descendant editor that wants to remember "recently picked" must keep the event alive with <c>inherited</c>
+    ///   and add its own part.</remarks>
     procedure DoCompletionProposalInserted(const AKeyword: string); virtual;
     procedure ClearD2DGhostText;
     procedure BeginUpdate;
@@ -1731,7 +1845,7 @@ type
     procedure Clear;
     procedure ClearBookmarks;
     procedure ClearCodeFolding(const AKeepCustomRanges: Boolean = False);
-    /// <summary>적재된 모든 구문 진단 물결 밑줄을 제거한다. 적재분이 있을 때만 다시 그린다.</summary>
+    /// <summary>Removes all loaded syntax diagnostic wavy underlines. Repaints only when some were loaded.</summary>
     procedure ClearDiagnostics;
     { [platform] how many wavy underlines are loaded (an IDE's Error Insight, tests) }
     function DiagnosticCount: Integer;
@@ -1748,21 +1862,24 @@ type
     procedure CollapseAll(const AFromLineNumber: Integer = -1; const AToLineNumber: Integer = -1);
     procedure CollapseAllByLevel(const AFromLevel: Integer; const AToLevel: Integer);
     procedure CommandProcessor(const ACommand: TTextEditorCommand; const AChar: Char; const AData: Pointer);
-    /// <summary>[SC] conceal 캐시를 버리고 다시 그린다.</summary>
-    /// <remarks>주의: 줄 글은 그대로인데 감출 판정이 바뀔 때(울타리 블록이 열리고 닫힘, 설정 변경) 부른다 —
-    ///   코어의 캐시 열쇠는 줄 번호와 줄 글뿐이라 그 변화를 모른다.</remarks>
+    /// <summary>[SC] Discards the conceal cache and repaints.</summary>
+    /// <remarks>Warning: call it when the hiding decision changes while the line text does not (a fence block opening
+    ///   or closing, a setting change): the core's cache key is only line number and line text, so it cannot know
+    ///   of that change.</remarks>
     procedure ConcealChanged;
-    /// <summary>[SC] 줄 하나의 글자 들여 그리기 폭(<c>OnLineInset</c> 의 답).</summary>
-    /// <param name="ALine">0-based 글줄.</param>
-    /// <returns>픽셀. <c>OnLineInset</c> 이 없거나 범위 밖이면 0.</returns>
+    /// <summary>[SC] Character indent width of one line (answer of <c>OnLineInset</c>).</summary>
+    /// <param name="ALine">0-based text line.</param>
+    /// <returns>Pixels. 0 if there is no <c>OnLineInset</c> or it is out of range.</returns>
     function  LineInsetPx(const ALine: Integer): Integer;
-    /// <summary>[SC] 줄 하나의 글자 배율(<c>OnLineScale</c> 의 마지막 답).</summary>
-    /// <param name="ALine">0-based 글줄.</param>
-    /// <returns>배율. <c>OnLineScale</c> 이 없거나 범위 밖이면 1.</returns>
+    /// <summary>[SC] Character scale of one line (the last answer of <c>OnLineScale</c>).</summary>
+    /// <param name="ALine">0-based text line.</param>
+    /// <returns>The scale. 1 if there is no <c>OnLineScale</c> or it is out of range.</returns>
     function  LineScale(const ALine: Integer): Single;
-    /// <summary>[SC] 모든 줄의 배율을 다시 묻고, 달라졌으면 행 배치·줄 바꿈을 다시 짓고 다시 그린다.</summary>
-    /// <remarks>주의: 줄 글은 그대로인데 배율 판정이 바뀔 때(울타리 블록·밑줄식 제목이 다시 훑어짐, 설정 변경) 부른다 —
-    ///   편집기는 고쳐진 줄만 스스로 다시 묻는다. 달라진 것이 없으면 아무것도 하지 않는다.</remarks>
+    /// <summary>[SC] Asks the scale of all lines again and, if changed, rebuilds row layout and word wrap and
+///   repaints.</summary>
+    /// <remarks>Warning: call it when the scale decision changes while the line text does not (fence blocks or
+    ///   underline headings rescanned, a setting change): the editor asks again by itself only for edited lines.
+    ///   Does nothing if nothing differs.</remarks>
     procedure LineScalesChanged;
     procedure CopyToClipboard(const AWithLineNumbers: Boolean = False);
     procedure CutToClipboard;
@@ -1813,8 +1930,8 @@ type
     procedure InsertBlock(const ABlockBeginPosition, ABlockEndPosition: TTextEditorTextPosition; const AChangeStr: PChar; const AAddToUndoList: Boolean);
     procedure InsertLine(const ALineNumber: Integer; const AValue: string); overload;
     procedure InsertSnippet(const AItem: TTextEditorCompletionProposalSnippetItem; const ATextPosition: TTextEditorTextPosition);
-    // [SC] 완성 팝업이 스니펫 수락 시 호출 — OnSnippetExecute 를 발화한다. 호스트가 처리하면
-    //   AHandled := True 가 되어 팝업이 네이티브 단일-삽입을 스킵한다(멀티 탭스톱 위임).
+    // [SC] Called by the completion popup when a snippet is accepted: fires OnSnippetExecute. If the host handles it,
+    //   AHandled := True and the popup skips the native single insert (delegating multiple tab stops).
     procedure DoSnippetExecute(const ASnippetBody, AKeyword: string; var AHandled: Boolean);
     procedure InsertText(const AText: string);
     procedure LeftMarginChanged(ASender: TObject);
@@ -1836,20 +1953,19 @@ type
     procedure RemoveMouseUpHandler(AHandler: TMouseEvent);
     procedure ReplaceLine(const ALineNumber: Integer; const AValue: string; const AFlags: TTextEditorStringFlags);
     procedure RescanCodeFoldingRanges;
-    /// <summary>다른 편집기가 지어 둔 강조 정의를 <b>빌려</b> 쓴다 — 이 편집기는 그것을
-    ///   해제하지 않는다.</summary>
+    /// <summary>Borrows the highlight definition another editor built: this editor does not free it.</summary>
     /// <remarks>
-    ///   주의: <b>왜 있나</b>: 정의 하나를 짓는 데 <b>31ms</b> 가 든다(실측 2026-09-16 —
-    ///   마크다운은 <c>MultiHighlighter</c> 라 코드블록용 하위 정의 35개를 함께 엮는다).
-    ///   탭마다 <b>똑같은</b> 정의를 다시 짓는 것이 열두 탭이면 0.37초다.
-    ///   <para>주의: <b>나눠 써도 되는 까닭</b>: 줄마다의 스캔 상태는 <b>편집기</b>가 든다
-    ///   (<c>FLines.Ranges</c>). 하이라이터의 <c>FRange</c> 는 한 줄을 훑는 동안만 쓰는
-    ///   커서이고, 훑기 직전 <c>SetRange</c> 가 매번 채운다.</para>
-    ///   <para>주의: <b>색은 정의에 얹힌다</b> — 빌려 쓰면 <b>색도 공유된다</b>. 편집기마다
-    ///   다른 색을 주는 화면이면 쓰면 안 된다.</para>
-    ///   <para>주의: <b>문서에 따라 정의가 달라지는 갈래(YAML)는 나눠 쓸 수 없다</b> —
-    ///   그쪽은 <b>문서의 글자에서</b> 예약어를 뽑아 규칙을 고친다
-    ///   (<c>PrepareYAMLHighlighter</c>). 빌려 주는 쪽이 그것을 걸러야 한다.</para>
+    ///   Warning: why it exists: building one definition takes about 31ms (Markdown is a
+    ///   <c>MultiHighlighter</c> and weaves in 35 sub-definitions for code blocks). Rebuilding the same
+    ///   definition for each tab is 0.37 s with twelve tabs.
+    ///   <para>Warning: why sharing is all right: the per-line scan state is held by the editor
+    ///   (<c>FLines.Ranges</c>). The highlighter's <c>FRange</c> is a cursor used only while scanning one line, and
+    ///   <c>SetRange</c> fills it every time right before scanning.</para>
+    ///   <para>Warning: colors are put on the definition: borrowing also shares the colors. Do not use
+    ///   it on a screen that gives editors different colors.</para>
+    ///   <para>Warning: a kind whose definition varies by document (YAML) cannot be shared: it pulls reserved
+    ///   words from the document's text and modifies the rules (<c>PrepareYAMLHighlighter</c>). The lender
+    ///   must filter that out.</para>
     /// </remarks>
     procedure ShareHighlighter(const AValue: TTextEditorHighlighter);
     procedure RescanHighlighterRanges;
@@ -1882,8 +1998,8 @@ type
     procedure UpdateColors;
     procedure WndProc(var AMessage: TMessage); override;
     procedure Zoom(const APercentage: Integer);
-    procedure ZoomIn;    // 현재 줌 +10% (최대 400%)
-    procedure ZoomOut;   // 현재 줌 -10% (최소 30%)
+    procedure ZoomIn;    // current zoom +10% (max 400%)
+    procedure ZoomOut;   // current zoom -10% (min 30%)
     procedure ZoomReset; // 100%
     property Action;
     property ActiveLine: TTextEditorActiveLine read FActiveLine write SetActiveLine;
@@ -1903,47 +2019,57 @@ type
     property CaretIndex: Integer read GetCaretIndex write SetCaretIndex;
     property CharAtCursor: Char read GetCharAtCursor;
     property CharWidth: Integer read GetCharWidth;
-    /// <summary>지금 글꼴이 <b>고정폭</b>인가.</summary>
+    /// <summary>Whether the current font is fixed width.</summary>
     /// <remarks>
-    ///   주의: <b>편집기는 이 답을 이미 알고 있었는데 아무에게도 말하지 않았다.</b> 글꼴 재기
-    ///   (<c>TTextEditorFontStock</c>)가 <c>'W'</c> 와 <c>'!'</c> 폭을 견줘 진작 판정해 두는데
-    ///   밖으로 낼 길이 없어, 소비자가 <c>EnumFontFamiliesEx</c> 로 <b>처음부터 다시</b>
-    ///   구하고 있었다(LumiMD 실측). 같은 답을 두 벌로 두면 언젠가 갈린다.
-    ///   <para>주의: <b>가변폭이면 <u>칸</u>을 전제한 것이 전부 뜻을 잃는다</b> — 오른쪽 여백
-    ///   안내선·룰러 눈금·줄 끝 너머 캐럿은 「열이 같은 폭」이라야 성립한다. 가변폭 글꼴을
-    ///   받을 수 있는 편집기라면 이 값을 보고 그것들을 접거나 사용자에게 알려야 한다.</para>
+    ///   Warning: the editor already knew this answer but told no one. Font measuring
+    ///   (<c>TTextEditorFontStock</c>) had long decided it by comparing the <c>'W'</c> and <c>'!'</c> widths, but
+    ///   there was no way to get it out, so consumers worked it out from scratch again with
+    ///   <c>EnumFontFamiliesEx</c>. Two copies of the same answer diverge some day.
+    ///   <para>Warning: with a proportional font everything that assumes <u>cells</u> loses its meaning: the
+    ///   right margin guide, ruler ticks and caret past the end of line hold only if "columns are of equal width".
+    ///   An editor that can take proportional fonts must look at this value and turn those off or tell the user.</para>
     /// </remarks>
     property FixedPitchFont: Boolean read GetFixedPitchFont;
     property CodeFolding: TTextEditorCodeFolding read FCodeFolding write SetCodeFolding;
     property Colors: TTextEditorColors read FColors write FColors;
-    /// <summary>거터(줄 번호·접기)와 본문 사이에 비워 둘 폭(px). 기본 0.</summary>
+    /// <summary>Width (px) left empty between the gutter (line numbers, folding) and the body. Default 0.</summary>
     /// <remarks>
-    ///   주의: <b>거터 색과 본문 배경이 맞닿는 것을 막는 값</b>이다. 0 이면 코드 블록·인용처럼
-    ///   배경을 깔아 그리는 줄이 거터에 <b>딱 붙어</b> 두 색이 한 덩이로 보인다.
-    ///   <para>주의: 이 폭은 <b>거터 쪽이 아니라 본문 쪽</b>으로 붙는다 — 편집기 배경으로 남으므로
-    ///   테마가 무엇이든 본문과 같은 색이다.</para>
-    ///   <para>주의: <b>물리 픽셀</b>이다(96DPI 논리값이 아니다) — 쓰는 쪽에서 배율을 입힌다.</para>
+    ///   Warning: this value keeps the gutter color and the body background from touching. At 0, lines drawn
+    ///   with a background, such as code blocks and quotes, stick right to the gutter and the two colors look
+    ///   like one lump.
+    ///   <para>Warning: this width is attached to the body side, not the gutter side: it stays the editor
+    ///   background, so it has the same color as the body whatever the theme.</para>
+    ///   <para>Warning: physical pixels (not 96DPI logical values): the user applies the scale.</para>
     /// </remarks>
     property GutterGap: Integer read FGutterGap write SetGutterGap default 0;
     property CompletionProposal: TTextEditorCompletionProposal read FCompletionProposal write FCompletionProposal;
-    /// <summary>[SC] conceal 을 걸지 않고 원문으로 펼쳐 둘 줄. 기본 <c>crCaretLine</c>.</summary>
-    /// <remarks>바꾸면 conceal 캐시를 버리고 다시 그린다.</remarks>
+    /// <summary>[SC] Lines to keep expanded as source without conceal. Default <c>crCaretLine</c>.</summary>
+    /// <remarks>Changing it discards the conceal cache and repaints.</remarks>
     property ConcealReveal: TTextEditorConcealReveal read FConcealReveal write SetConcealReveal default crCaretLine;
-    /// <summary>[SC] 줄 바꿈의 끊는 자리를 <b>감춘 뒤의 폭</b>으로 정한다(기본 끔 — 원문 폭).</summary>
-    /// <remarks>켜면 화면에 보이는 글 폭대로 꺾는다 — 실시간 미리보기에서 링크 주소처럼 감춘 글 때문에 웹 미리보기보다
-    ///   일찍 꺾이지 않는다. 주의: 대가: 캐럿이 들어와 펼쳐진 줄은 원문 폭으로 다시 나뉘어 행이 늘 수 있다(옵시디언과 같다).
-    ///   감춤 답이 바뀌면(<see cref="ConcealChanged"/>) 다음 그리기 때 다시 나눈다 — 줄마다 감춤 훅을 한 번 더 부른다.</remarks>
+    /// <summary>[SC] Decides word wrap break positions by the width after concealing (default off: source
+///   width).</summary>
+    /// <remarks>When on, it wraps by the width of the text seen on screen: in the live preview it does not break
+    ///   earlier than in a web preview because of hidden text such as link addresses.
+    ///   Warning: the price: a line expanded because the caret entered is re-split by the source width and may gain
+    ///   rows (same as Obsidian).
+    ///   When the conceal answer changes (<see cref="ConcealChanged"/>) it re-splits at the next paint: the conceal
+    ///   hook is called once more per line.</remarks>
     property WrapConcealed: Boolean read FWrapConcealed write SetWrapConcealed default False;
-    /// <summary>[SC] 캐럿·선택이 닿은 줄 숨김 범위(<see cref="SetHiddenRanges"/>)를 원문으로 펼칠 것인가. 기본 True.</summary>
-    /// <remarks>False 면 범위는 늘 그림 칸으로 남는다 — 위아래 화살표는 칸을 건너뛰고, 칸을 눌러도 펼치지 않는다.
-    ///   읽기만 하는 화면(읽기 전용 문서의 실시간 미리보기)에서 쓴다. 바꾸면 곧바로 다시 접거나 편다.</remarks>
+    /// <summary>[SC] Whether to expand as source the line hiding ranges (<see cref="SetHiddenRanges"/>) that the caret or
+///   selection touches. Default True.</summary>
+    /// <remarks>If False, ranges always stay as picture areas: up/down arrows skip them and clicking does not expand.
+    ///   Use it on read-only screens (live preview of a read-only document). Changing it folds or expands at
+    ///   once.</remarks>
     property HiddenRangeReveal: Boolean read FHiddenRangeReveal write SetHiddenRangeReveal default True;
-    // SC: 픽셀 스크롤
-    /// <summary>행·뷰 존·문서 끝 여백을 합친 세로 콘텐츠 높이(px).</summary>
+    // SC: pixel scrolling
+    /// <summary>Vertical content height (px): rows, view zones and the margin past the end of the document
+    /// together.</summary>
     property ContentHeight: Integer read GetContentHeight;
-    // SC: 픽셀 스크롤
-    /// <summary>세로 스크롤 위치(콘텐츠 맨 위에서부터의 px). 쓰면 0..최대로 맞추고 다시 그립니다.</summary>
-    /// <remarks>값이 실제로 바뀔 때만 <c>OnScroll</c> 을 한 번 부릅니다 — 두 편집기를 서로 맞출 때 되먹임 가드는 호출자가 둡니다.</remarks>
+    // SC: pixel scrolling
+    /// <summary>Vertical scroll position (px from the top of the content). Writing clamps it to 0..maximum and
+    /// repaints.</summary>
+    /// <remarks><c>OnScroll</c> is called once only when the value actually changes: when matching two editors to each
+    ///   other, the caller puts a feedback guard.</remarks>
     property ScrollY: Integer read GetScrollY write SetScrollY;
     property Cursor default TTextEditorDefaults.Cursor;
     property FileDateTime: TDateTime read FFile.DateTime write FFile.DateTime;
@@ -1959,23 +2085,30 @@ type
     property HighlightLine: TTextEditorHighlightLine read FHighlightLine write SetHighlightLine;
     property Highlighter: TTextEditorHighlighter read FHighlighter write FHighlighter;
     property HorizontalScrollPosition: Integer read FScrollHelper.HorizontalPosition write SetHorizontalScrollPosition;
-    // SC: 비교 화면 — 가로 위치 세터는 한도를 넘는 값을 버리므로, 맞추는 쪽이 한도를 알아야 자를 수 있다
-    /// <summary><c>HorizontalScrollPosition</c> 이 받아들이는 가장 큰 값(px) 위의 경계 — 가장 긴 줄의 폭.</summary>
-    /// <remarks>부작용이 없습니다. 세터는 이 값 <b>미만</b>만 받아들이므로 맞출 때는 <c>Max(값 - 1, 0)</c> 까지 자릅니다.</remarks>
+    // SC: compare view: the horizontal position setter discards values over the limit, so whoever matches needs to know
+//   the limit to clamp
+    /// <summary>The boundary above the largest value (px) that <c>HorizontalScrollPosition</c> accepts: the width of
+    /// the longest line.</summary>
+    /// <remarks>No side effects. The setter accepts only values less than this, so when matching clamp to
+    ///   <c>Max(value - 1, 0)</c>.</remarks>
     property HorizontalScrollMax: Integer read GetHorizontalScrollMax;
-    // SC: 비교 화면 — 막대 예약이 넘침에 따라 갈리면 두 편집기의 글 영역 높이가 달라져 1:1 스크롤이 바닥에서 어긋난다
-    /// <summary>마지막 막대 갱신 때 글이 가로로 넘쳤는가(가로 막대가 스크롤할 거리가 있는가).</summary>
-    /// <remarks><c>ReserveHorizontalScrollBar</c> 와 상관없이 넘침만 봅니다. 뷰 존 변경이 막대 갱신을 다음
-    ///   그리기로 미뤄 두었으면 먼저 그것을 치릅니다(그때 위치가 잘리면 <c>OnScroll</c> 이 날 수 있습니다).
-    ///   비교 화면처럼 여러 편집기의 예약을 맞추는 쪽이 「누가 막대를 정말 필요로 하는가」를 묻는 통로입니다.</remarks>
+    // SC: compare view: if bar reservation differs by overflow, the text area heights of two editors differ and 1:1
+//   scrolling drifts at the bottom
+    /// <summary>Whether the text overflowed horizontally at the last bar update (whether the horizontal bar has a
+    /// distance to scroll).</summary>
+    /// <remarks>Looks only at overflow, regardless of <c>ReserveHorizontalScrollBar</c>. If a view zone change
+    ///   deferred the bar update to the next paint, that is done first (<c>OnScroll</c> may fire if the position is
+    ///   clamped then).
+    ///   It is the channel by which whoever matches the reservations of several editors, like the compare view, asks
+    ///   "who really needs a bar".</remarks>
     property HasHorizontalOverflow: Boolean read GetHasHorizontalOverflow;
-    /// <summary>글이 폭에 맞아도 가로 막대 자리를 예약할 것인가(기본 False).</summary>
+    /// <summary>Whether to reserve the horizontal bar space even when the text fits the width (default False).</summary>
     /// <remarks>
-    ///   켜면 넘치지 않아도 막대 트랙을 그리고(엄지 없음) 그만큼 글 영역 높이를 줄입니다. 자동 숨김
-    ///   (<c>soAutoHide</c>)이면 막대가 자리를 차지하지 않으므로 효과가 없습니다. <c>Scroll.Bars</c> 가 가로를
-    ///   허용하지 않아도 효과가 없습니다. 바꾸면 곧바로 막대와 배치를 다시 잽니다.
-    ///   <para>여러 편집기의 글 영역 높이를 같게 맞출 때 씁니다 — 넘치는 쪽만 막대 자리를 빼면 최대 세로
-    ///   스크롤 위치가 서로 달라집니다.</para>
+    ///   When on, the bar track is drawn without overflow (no thumb) and the text area height is reduced by that much.
+    ///   With auto-hide (<c>soAutoHide</c>) the bar takes no space, so it has no effect. It also has no effect if
+    ///   <c>Scroll.Bars</c> does not allow horizontal. Changing it re-measures the bars and layout at once.
+    ///   <para>Use it to make the text area heights of several editors equal: if only the overflowing side subtracts
+    ///   the bar space, their maximum vertical scroll positions differ.</para>
     /// </remarks>
     property ReserveHorizontalScrollBar: Boolean read FReserveHorizontalScrollBar write SetReserveHorizontalScrollBar;
     property HotFilename: string read FFile.HotName write FFile.HotName;
@@ -1985,7 +2118,7 @@ type
     property LeftMargin: TTextEditorLeftMargin read FLeftMargin write SetLeftMargin;
     property LineHeight: Integer read GetLineHeight;
     property LineNumbersCount: Integer read FLineNumbers.Count;
-    property LineSpacing: Integer read FLineSpacing write SetLineSpacing default TTextEditorDefaults.LineSpacing; // SC: 픽셀 스크롤 — 세터 경유
+    property LineSpacing: Integer read FLineSpacing write SetLineSpacing default TTextEditorDefaults.LineSpacing; // SC: pixel scrolling: through the setter
     property Lines: TTextEditorLines read FLines;
     property MacroRecorder: TTextEditorMacroRecorder read FMacroRecorder write FMacroRecorder;
     property Marks: TTextEditorMarkList read FMarkList;
@@ -2007,26 +2140,30 @@ type
     property OnBeforeMarkPlaced: TTextEditorMarkEvent read FEvents.OnBeforeMarkPlaced write FEvents.OnBeforeMarkPlaced;
     property OnBeforeSaveToFile: TTextEditorSaveToFileEvent read FEvents.OnBeforeSaveToFile write FEvents.OnBeforeSaveToFile;
     property OnCaretChanged: TTextEditorCaretChangedEvent read FEvents.OnCaretChanged write FEvents.OnCaretChanged;
-    /// <summary>미니맵의 [×]를 눌러 닫은 뒤에 알린다. 코드로 숨길 때는 나지 않는다.</summary>
+    /// <summary>Reports after the minimap is closed by pressing its [×]. Does not fire when hidden by code.</summary>
     property OnMinimapClose: TNotifyEvent read FEvents.OnMinimapClose write FEvents.OnMinimapClose;
     property OnChange: TNotifyEvent read FEvents.OnChange write FEvents.OnChange;
     property OnChangeScale: TTexteditorChangeScaleEvent read FEvents.OnChangeScale write FEvents.OnChangeScale;
     property OnCommandProcessed: TTextEditorProcessCommandEvent read FEvents.OnCommandProcessed write FEvents.OnCommandProcessed;
     property OnCompletionProposalCanceled: TNotifyEvent read FEvents.OnCompletionProposalCanceled write FEvents.OnCompletionProposalCanceled;
     property OnCompletionProposalExecute: TOnCompletionProposalExecute read FEvents.OnCompletionProposalExecute write FEvents.OnCompletionProposalExecute;
-    /// <summary>고른 후보를 넣은 뒤 — <see cref="TOnCompletionProposalInserted"/> 참조.</summary>
+    /// <summary>After a picked candidate is inserted: see <see cref="TOnCompletionProposalInserted"/>.</summary>
     property OnCompletionProposalInserted: TOnCompletionProposalInserted read FEvents.OnCompletionProposalInserted write FEvents.OnCompletionProposalInserted;
-    /// <summary>줄에서 감출 글자 범위를 물어 온다(Vim 의 conceal). 캐럿이 있는 줄에는 묻지 않는다.</summary>
+    /// <summary>Asks for the character ranges to hide in a line (Vim's conceal). Not asked for the line with the
+///   caret.</summary>
     property OnConceal: TTextEditorConcealEvent read FEvents.OnConceal write FEvents.OnConceal;
-    /// <summary>[SC] 감추기에 더해 대체 글자를 주는 conceal — <see cref="TTextEditorConcealExEvent"/> 참조.</summary>
+    /// <summary>[SC] conceal that gives replacement characters in addition to hiding: see
+///   <see cref="TTextEditorConcealExEvent"/>.</summary>
     property OnConcealEx: TTextEditorConcealExEvent read FEvents.OnConcealEx write FEvents.OnConcealEx;
     property OnCreateHighlighterStream: TTextEditorCreateHighlighterStreamEvent read FEvents.OnCreateHighlighterStream write FEvents.OnCreateHighlighterStream;
     property OnCustomLineColors: TTextEditorCustomLineColorsEvent read FEvents.OnCustomLineColors write FEvents.OnCustomLineColors;
     property OnCustomTokenAttribute: TTextEditorCustomTokenAttributeEvent read FEvents.OnCustomTokenAttribute write FEvents.OnCustomTokenAttribute;
     property OnDropFiles: TTextEditorDropFilesEvent read FEvents.OnDropFiles write FEvents.OnDropFiles;
-    // SC: 비교 화면 좌우 접기 동기
-    /// <summary>접기 구간이 접히거나 펴진 뒤 불립니다(거터 클릭·키·<c>CollapseAll</c>/<c>ExpandAll</c> 등).</summary>
-    /// <remarks>여러 구간을 한 번에 접는 조작 중 일부(<c>CollapseD2DFoldsByLevel</c>)는 구간마다 한 번씩 부릅니다.</remarks>
+    // SC: synchronized folding of the left and right sides of the compare view
+    /// <summary>Called after a fold section is folded or unfolded (gutter click, key, <c>CollapseAll</c>/
+    /// <c>ExpandAll</c> and so on).</summary>
+    /// <remarks>Among operations that fold several sections at once, some (<c>CollapseD2DFoldsByLevel</c>) call it
+    ///   once per section.</remarks>
     property OnFoldChanged: TNotifyEvent read FEvents.OnFoldChanged write FEvents.OnFoldChanged;
     property OnHideProgressDialog: TNotifyEvent read FEvents.OnHideProgressDialog write FEvents.OnHideProgressDialog;
     property OnKeyDown;
@@ -2035,38 +2172,42 @@ type
     property OnLinesDeleted: TStringListChangeEvent read FEvents.OnLinesDeleted write FEvents.OnLinesDeleted;
     property OnLinesInserted: TStringListChangeEvent read FEvents.OnLinesInserted write FEvents.OnLinesInserted;
     property OnLinesPutted: TStringListChangeEvent read FEvents.OnLinesPutted write FEvents.OnLinesPutted;
-    /// <summary>[SC] 줄별 글자 배율 — 그 줄의 행 높이·글자 크기·폭이 따른다(<see cref="TTextEditorLineScaleEvent"/> 참조).
-    ///   걸거나 떼면 곧바로 모든 줄을 다시 묻는다.</summary>
+    /// <summary>[SC] Per-line character scale: the row height, character size and width of the line follow it (see
+    ///   <see cref="TTextEditorLineScaleEvent"/>). Assigning or removing it asks all lines again at once.</summary>
     property OnLineScale: TTextEditorLineScaleEvent read FEvents.OnLineScale write SetOnLineScale;
-    /// <summary>[SC] 줄별 글자 들여 그리기 폭 — <see cref="TTextEditorLineInsetEvent"/> 참조.</summary>
+    /// <summary>[SC] Per-line character indent width: see <see cref="TTextEditorLineInsetEvent"/>.</summary>
     property OnLineInset: TTextEditorLineInsetEvent read FEvents.OnLineInset write FEvents.OnLineInset;
-    /// <summary>[SC] 하이라이터 토큰과 무관한 구간에 색·스타일·칩 바탕을 얹는다 — <see cref="TTextEditorLineSpansEvent"/> 참조.</summary>
+    /// <summary>[SC] Puts color, style and chip background on ranges unrelated to highlighter tokens: see
+///   <see cref="TTextEditorLineSpansEvent"/>.</summary>
     property OnLineSpans: TTextEditorLineSpansEvent read FEvents.OnLineSpans write FEvents.OnLineSpans;
     property OnLinkClick: TTextEditorLinkClickEvent read FEvents.OnLinkClick write FEvents.OnLinkClick;
     property OnLoadingProgress: TTextEditorLoadingProgressEvent read FEvents.OnLoadingProgress write FEvents.OnLoadingProgress;
     property OnModified: TNotifyEvent read FEvents.OnModified write FEvents.OnModified;
     property OnMultiCaretChanged: TNotifyEvent read FEvents.OnMultiCaretChanged write FEvents.OnMultiCaretChanged;
     property OnPaint: TTextEditorPaintEvent read FEvents.OnPaint write FEvents.OnPaint;
-    /// <summary>[SC] 본문 한 행에 글자 뒤·위 두 층으로 덧그린다 — <see cref="TTextEditorLineOverlayEvent"/> 참조.</summary>
+    /// <summary>[SC] Draws extra on one body row in two layers, behind and over the text: see
+///   <see cref="TTextEditorLineOverlayEvent"/>.</summary>
     property OnPaintLineOverlay: TTextEditorLineOverlayEvent read FEvents.OnPaintLineOverlay write FEvents.OnPaintLineOverlay;
     property OnProcessCommand: TTextEditorProcessCommandEvent read FEvents.OnProcessCommand write FEvents.OnProcessCommand;
     property OnProcessUserCommand: TTextEditorProcessCommandEvent read FEvents.OnProcessUserCommand write FEvents.OnProcessUserCommand;
     property OnReplaceSearchCount: TTextEditorReplaceSearchCountEvent read FEvents.OnReplaceSearchCount write FEvents.OnReplaceSearchCount;
     property OnReplaceText: TTextEditorReplaceTextEvent read FEvents.OnReplaceText write FEvents.OnReplaceText;
     property OnRightMarginMouseUp: TNotifyEvent read FEvents.OnRightMarginMouseUp write FEvents.OnRightMarginMouseUp;
-    /// <summary>Ctrl+S 등 저장 단축키. 호스트가 파일 저장으로 연결.</summary>
+    /// <summary>Save shortcut such as Ctrl+S. The host connects it to file saving.</summary>
     property OnSave: TNotifyEvent read FEvents.OnSave write FEvents.OnSave;
     property OnScroll: TTextEditorScrollEvent read FEvents.OnScroll write FEvents.OnScroll;
     property OnSearchEngineChanged: TNotifyEvent read FEvents.OnSearchEngineChanged write FEvents.OnSearchEngineChanged;
     property OnSelectionChanged: TNotifyEvent read FEvents.OnSelectionChanged write FEvents.OnSelectionChanged;
     property OnShowProgressDialog: TNotifyEvent read FEvents.OnShowProgressDialog write FEvents.OnShowProgressDialog;
     property OnSnippetExecute: TTextEditorSnippetExecuteEvent read FEvents.OnSnippetExecute write FEvents.OnSnippetExecute;
-    // SC: 줄 바꿈
-    /// <summary>줄 바꿈의 줄별 행 수(<c>LineRowCounts</c>)가 바뀌었을 때 한 번 불립니다 — 폭·글꼴 변경, 편집,
-    ///   접기·펴기로 다시 나눈 결과가 앞과 다를 때입니다. 같은 결과로 다시 나눴으면 부르지 않습니다.</summary>
-    /// <remarks>변경이 끝난 뒤 메시지 루프에서 한 번 부릅니다 — 받는 쪽이 이 편집기를 고쳐도 됩니다. 처리되기 전에
-    ///   여러 번 바뀌었으면 한 번으로 합칩니다. 줄 바꿈을 끌 때(행 수가 줄 하나 = 행 하나로 돌아갈 때) 한 번 부르고,
-    ///   꺼진 뒤에는 부르지 않습니다. 창이 없으면 창이 생긴 뒤에 부르고, 파괴된 편집기에서는 부르지 않습니다.</remarks>
+    // SC: word wrap
+    /// <summary>Called once when the per-line row counts of word wrap (<c>LineRowCounts</c>) have changed: when the
+    /// result of re-splitting after a width or font change, an edit, or folding and unfolding differs from before.
+    /// Not called if re-splitting gave the same result.</summary>
+    /// <remarks>Called once from the message loop after the change is done, so the receiver may modify this editor.
+    ///   Multiple changes before it is handled are merged into one. Called once when word wrap is turned off (when row
+    ///   counts return to one line = one row), and not after it is off. Without a window it is called after the window
+    ///   is created, and not on a destroyed editor.</remarks>
     property OnWrapChanged: TNotifyEvent read FOnWrapChanged write FOnWrapChanged;
     property Options: TTextEditorOptions read FOptions write SetOptions default TTextEditorDefaults.Options;
     property PaintLock: Integer read FPaintLock write FPaintLock;
@@ -2074,16 +2215,18 @@ type
     property ParentFont default TTextEditorDefaults.ParentFont;
     property PartialLoad: TTextEditorPartialLoad read FPartialLoad write FPartialLoad;
     property PreviousCharAtCursor: Char read GetPreviousCharAtCursor;
-    /// <summary>인쇄 본문의 글자 크기(pt). 0 이면 편집기 글꼴 크기(<c>Fonts.Text.Size</c>)를 쓴다.</summary>
-    /// <remarks>주의: 줄 높이도 이 크기에서 끌어낸다 — 한 쪽에 들어가는 줄 수가 함께 바뀐다.</remarks>
+    /// <summary>Character size (pt) of the printed body. 0 uses the editor font size (<c>Fonts.Text.Size</c>).</summary>
+    /// <remarks>Warning: the line height is derived from this size too: the number of lines per page changes with
+    ///   it.</remarks>
     property PrintFontSize: Integer read FPrintFontSize write FPrintFontSize default 0;
-    /// <summary>인쇄할 때 머리글(제목·밑줄)과 바닥글(쪽 번호)을 찍을지. 기본 True.</summary>
-    /// <remarks>끄면 그 자리를 본문이 쓴다 — 한 쪽에 더 많은 줄이 들어간다.</remarks>
+    /// <summary>Whether to print the header (title, underline) and footer (page number). Default True.</summary>
+    /// <remarks>When off, the body uses that space: more lines fit on a page.</remarks>
     property PrintHeaderFooter: Boolean read FPrintHeaderFooter write FPrintHeaderFooter default True;
     property ReadOnly: Boolean read GetReadOnly write SetReadOnly default TTextEditorDefaults.ReadOnly;
-    /// <summary>D2D 에서 리거처/셰이핑 렌더(줄 단위 DirectWrite 레이아웃). 기본 off(셀그리드).</summary>
+    /// <summary>Ligature/shaping rendering in D2D (per-line DirectWrite layout). Default off (cell grid).</summary>
     property D2DLigatures: Boolean read FD2DLigatures write FD2DLigatures default False;
-    /// <summary>코드렌즈 인라인 액션 버튼 스타일(색 커스터마이즈). 색 SysNone 이면 기본 테마색.</summary>
+    /// <summary>Style of code lens inline action buttons (color customization). A color of SysNone uses the default theme
+///   color.</summary>
     property D2DCodeLens: TTextEditorCodeLensStyle read FCodeLensStyle write FCodeLensStyle;
     property RedoList: TTextEditorUndoList read FRedoList;
     property Replace: TTextEditorReplace read FReplace write FReplace;
@@ -2095,15 +2238,15 @@ type
     property SearchString: string read FSearchString write FSearchString;
     property SelectedText: string read GetSelectedText write SetSelectedText;
     property Selection: TTextEditorSelection read FSelection write SetSelection;
-    /// <summary>지금 <b>IME 로 글자를 조합하는 중</b>인가(한글·일본어·중국어 입력).</summary>
+    /// <summary>Whether a character is being composed with an IME now (Korean, Japanese, Chinese input).</summary>
     /// <remarks>
-    ///   주의: <b>조합 중에는 <see cref="SelectionAvailable"/> 이 참이다</b> — 조합 글자가 어디까지
-    ///   인지 보이게 하려고 <c>UpdateImeComposition</c> 이 그 범위를 <b>선택 영역으로 표시</b>
-    ///   하기 때문이다. 그래서 「고른 글이 있는가」만 보고 무언가를 띄우는 쪽은 <b>사람이 고른
-    ///   것과 조합 중인 글자를 구별하지 못한다</b> — 한글을 치는 동안 떠오르는 툴바가 따라다닌다
-    ///   (사용자 신고 2026-09-16, LumiMD).
-    ///   <para>주의: 조합을 선택이 아닌 다른 방법으로 그리는 길도 있지만, 그러면 조합 범위가 보이지
-    ///   않는다. <b>선택으로 그리되 조합 중임을 알린다</b>가 값이 싸다.</para>
+    ///   Warning: <see cref="SelectionAvailable"/> is True during composition: to show how far the composed
+    ///   characters reach, <c>UpdateImeComposition</c> displays that range as a selection. So whoever pops
+    ///   something up looking only at "is there selected text" cannot tell what the person selected from what is
+    ///   being composed: a floating toolbar follows along while Korean is typed.
+    ///   <para>Warning: composition could be drawn some way other than a selection, but then the composition range
+    ///   would not show. Drawing it as a selection while reporting that composition is in progress is the
+    ///   cheaper price.</para>
     /// </remarks>
     property ImeComposing: Boolean read FImeComposing;
     property SelectionAvailable: Boolean read GetSelectionAvailable;
@@ -2207,7 +2350,7 @@ type
     property OnEndDrag;
     property OnEnter;
     property OnExit;
-    property OnFoldChanged; // SC: 비교 화면 좌우 접기 동기
+    property OnFoldChanged; // SC: synchronized folding of the left and right sides of the compare view
     property OnHideProgressDialog;
     property OnKeyDown;
     property OnKeyPress;
@@ -2239,7 +2382,7 @@ type
     property OnShowProgressDialog;
     property OnStartDock;
     property OnStartDrag;
-    property OnWrapChanged; // SC: 줄 바꿈
+    property OnWrapChanged; // SC: word wrap
     property Options;
     property OvertypeMode;
     property ParentColor;

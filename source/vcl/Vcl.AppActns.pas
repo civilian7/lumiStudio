@@ -1,4 +1,4 @@
-﻿/// <summary>도움말 액션과 파일 내려받기 액션.</summary>
+﻿/// <summary>Help actions and file download actions.</summary>
 unit Vcl.AppActns;
 
 interface
@@ -10,12 +10,13 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>도움말 명령. 폼 파일에 이름이 저장되므로 끝에만 더한다.</summary>
+  /// <summary>Help commands. The names are stored in form files, so only add at the end.</summary>
   THelpCommand = (hpNone, hpContents, hpTopicSearch, hpUsingHelp, hpContext);
 
   /// <summary>
-  ///   도움말 액션. <c>Application.OnHelp</c> 에 묻고, 거기서 받지 않으면 <c>Application.HelpFile</c> 을 연다. 상황별 도움말은
-  ///   커서를 물음표로 바꾸어 누른 컨트롤의 도움말을 보인다(<c>THelpMode</c>).
+  ///   Help action. Asks <c>Application.OnHelp</c>, and if not taken there, opens <c>Application.HelpFile</c>.
+  ///   Context help changes the cursor to a question mark and shows the help of the clicked control
+  ///   (<c>THelpMode</c>).
   /// </summary>
   THelpAction = class(TProgramAction)
   private
@@ -28,18 +29,19 @@ type
   public
     /// <summary>False.</summary>
     function FinishesEditFirst: Boolean; override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: THelpCommand): string; static;
-    /// <summary>명령의 기본 아이콘.</summary>
+    /// <summary>Default icon of the command.</summary>
     class function CommandIcon(ACommand: THelpCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
+    /// <summary>Creates the action and links it to a button or menu item.</summary>
     class function Bind(AClient: TObject; ACommand: THelpCommand): THelpAction; static;
   published
-    /// <summary>도움말 명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Help command. When chosen, the caption, hint and icon are filled if empty or default.</summary>
     property Command: THelpCommand read FCommand write SetCommand default hpNone;
   end;
 
-  /// <summary>웹의 파일을 진행 창을 보이며 내려받는 액션. 다 받으면 <c>OnAccept</c> 가 불린다.</summary>
+  /// <summary>Action that downloads a file from the web, showing a progress window. <c>OnAccept</c> is called when all
+///   is received.</summary>
   TDownloadAction = class(TProgramAction)
   private
     FFileName: string;
@@ -52,11 +54,11 @@ type
   public
     constructor Create(AOwner: TComponent); override;
   published
-    /// <summary>받을 주소. http·https 만 받는다.</summary>
+    /// <summary>Address to download. Only http and https are accepted.</summary>
     property URL: string read FURL write FURL;
-    /// <summary>저장할 파일. 비우면 저장할 곳을 묻고, 고른 파일이 여기 들어간다.</summary>
+    /// <summary>File to save. If empty, asks where to save and the chosen file goes here.</summary>
     property FileName: string read FFileName write FFileName;
-    /// <summary>받은 파일의 SHA-256(16진수). 주면 다를 때 실패한다.</summary>
+    /// <summary>SHA-256 (hexadecimal) of the received file. If given, fails when it differs.</summary>
     property Sha256: string read FSha256 write FSha256;
   end;
 

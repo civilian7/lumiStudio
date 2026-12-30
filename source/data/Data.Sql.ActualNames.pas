@@ -1,13 +1,16 @@
-﻿/// <summary>사용자가 적은 표·열 이름을 데이터베이스에 있는 실제 이름으로 바꿉니다. SQL 에는 언제나 실제 이름을 따옴표로 감싸
-///   넣으므로, 따옴표 없이 만든 표(Oracle 은 대문자, PostgreSQL 은 소문자로 저장)도 적은 대소문자와 상관없이 찾습니다.</summary>
-/// <remarks>모든 DBMS 에서 같은 규칙입니다.
-///   1. 따옴표로 감싸 적은 이름은 그 안의 글자 그대로입니다.
-///   2. 아니면 사전에서 대소문자를 가리지 않고 찾습니다. 하나면 그 이름입니다.
-///   3. 대소문자만 다른 것이 둘 이상이면 고르지 않고 오류입니다. 1 로 적어야 합니다.
-///   4. 사전에 없으면(임시 표, 다른 스키마, 동의어) 적은 그대로입니다. Oracle 만 서버가 하듯 대문자로 바꿉니다.
-///   점이 든 이름(schema.table)을 나누는 곳은 <see cref="TActualNames.Split"/> 하나입니다. 데이터셋의 TableName 은
-///   <see cref="TActualNames.Stored"/> 와 <see cref="TActualNames.Reference"/> 로 읽습니다.
-///   사전은 연결이 기억하는 것(스키마 캐시)이 아니라 새로 읽습니다 — 다른 연결이 그 사이 표를 만들거나 지웠을 수 있습니다.</remarks>
+﻿/// <summary>Turns a table or column name written by the user into the actual name in the database. SQL always gets
+///   the actual name quoted, so a table created without quotes (stored in upper case by Oracle, lower case by
+///   PostgreSQL) is also found regardless of the case written.</summary>
+/// <remarks>The same rules for every DBMS.
+///   1. A name written in quotes is exactly the characters inside them.
+///   2. Otherwise it is looked up in the dictionary ignoring case. If there is one, that is the name.
+///   3. If there are two or more that differ only in case, none is chosen and it is an error. Write it as in 1.
+///   4. If it is not in the dictionary (temporary table, another schema, synonym), it stays as written. Only for
+///   Oracle it is changed to upper case, as the server does.
+///   A dotted name (schema.table) is split in one place only, <see cref="TActualNames.Split"/>. A dataset's
+///   TableName is read with <see cref="TActualNames.Stored"/> and <see cref="TActualNames.Reference"/>.
+///   The dictionary is read anew, not what the connection remembers (schema cache) — another connection may have
+///   created or dropped a table in the meantime.</remarks>
 unit Data.Sql.ActualNames;
 
 interface
@@ -22,13 +25,13 @@ resourcestring
   SAmbiguousName = '"%s" 은(는) 대소문자만 다른 이름이 여럿이라 고를 수 없습니다: %s. 쓸 이름을 따옴표로 감싸 적으세요.';
 
 type
-  /// <summary>이름의 한 부분. <c>[my table]</c> 은 Text 가 my table 이고 IsQuoted 입니다.</summary>
+  /// <summary>One part of a name. For <c>[my table]</c>, Text is my table and IsQuoted is true.</summary>
   TNamePart = record
     Text: string;
     IsQuoted: Boolean;
   end;
 
-  /// <summary>표와 열의 실제 이름을 찾습니다.</summary>
+  /// <summary>Finds the actual names of tables and columns.</summary>
   TActualNames = class
   strict private
     { the text inside the quotes a name is written in }
@@ -49,57 +52,66 @@ type
     class function ColumnsOf(const AProvider: IDatabaseProvider; const AParts: TArray<string>; AIsKey: Boolean;
       out ANames: TArray<string>): Boolean; static;
   public
-    /// <summary>어느 DBMS 의 규칙으로 이름을 읽을지. ODBC 는 드라이버가 알려 준 DBMS 로 정하고, 모르면 방언의 이름 그대로입니다.</summary>
+    /// <summary>By which DBMS's rules to read names. For ODBC it is decided by the DBMS the driver reports; if unknown,
+/// the dialect's name as is.</summary>
     class function DbmsOf(const AConnection: IDatabaseConnection; const ADialect: ISQLDialect): string; static;
-    /// <summary>점으로 이은 이름을 부분으로 나눕니다. 큰따옴표, 대괄호, 역따옴표로 묶은 부분 안의 점은 나누지 않고, 그 안에 두 번 쓴
-    ///   닫는 따옴표는 하나로 읽습니다.</summary>
-    /// <returns>이름으로 읽을 수 없으면(닫지 않은 따옴표, 빈 부분, 너무 많은 부분) False. SQL Server 의 <c>db..table</c> 은 됩니다.</returns>
+    /// <summary>Splits a dotted name into parts. Dots inside a part wrapped in double quotes, brackets or backquotes are
+///   not split, and a closing quote written twice inside it is read as one.</summary>
+    /// <returns>False if it cannot be read as a name (unclosed quote, empty part, too many parts). SQL Server's
+    /// <c>db..table</c> works.</returns>
     class function Split(const AName, ADbms: string; out AParts: TArray<TNamePart>): Boolean; static;
-    /// <summary>따옴표 없이 쓴 이름을 그 DBMS 가 바꿔 읽는 이름: Oracle 은 대문자, PostgreSQL 은 소문자. 다른 DBMS 와 따옴표 없이는
-    ///   쓸 수 없는 이름은 그대로입니다.</summary>
+    /// <summary>The name the DBMS reads a name written without quotes as: upper case in Oracle, lower case in
+///   PostgreSQL. For other DBMSs, and names that cannot be written without quotes, it stays as is.</summary>
     class function Fold(const AName, ADbms: string): string; static;
-    /// <summary>적은 표 이름이 데이터베이스의 어느 표인지, 부분마다의 이름으로. 점까지 적은 그대로의 표가 있으면 그것이고, 아니면 나눈
-    ///   부분마다 적은 그대로, 그것도 없으면 SQL 에 따옴표 없이 쓴 것처럼 읽습니다. 고를 것이 없으면 묻지 않습니다.</summary>
-    /// <exception cref="EDatabaseError">사전을 읽지 못하면.</exception>
+    /// <summary>Which table of the database the written table name is, as names per part. If there is a table exactly as
+///   written, dots included, it is that one; otherwise each split part as written, and failing that it is read as
+///   if written in SQL without quotes. If there is nothing to choose, nothing is asked.</summary>
+    /// <exception cref="EDatabaseError">If the dictionary cannot be read.</exception>
     class function Stored(const AConnection: IDatabaseConnection; const ADialect: ISQLDialect; const AName: string): TArray<string>; static;
-    /// <summary>부분마다 따옴표로 묶어 점으로 이은 글. SQL 에 그대로 넣습니다.</summary>
+    /// <summary>Text with each part quoted and joined with dots. Put into SQL as is.</summary>
     class function Reference(const ADialect: ISQLDialect; const AParts: TArray<string>): string; static;
-    /// <summary>표의 기본 키를 이루는 열. 기본 키가 없거나 알아낼 수 없으면 비어 있습니다. 고유 색인은 보지 않습니다.</summary>
-    /// <param name="AParts"><see cref="Stored"/> 가 돌려준 것.</param>
-    /// <exception cref="EDatabaseError">사전을 읽지 못하면.</exception>
+    /// <summary>Columns that make up the table's primary key. Empty if there is no primary key or it cannot be found.
+/// Unique indexes are not considered.</summary>
+    /// <param name="AParts">What <see cref="Stored"/> returned.</param>
+    /// <exception cref="EDatabaseError">If the dictionary cannot be read.</exception>
     class function PrimaryKey(const AProvider: IDatabaseProvider; const AParts: TArray<string>): TArray<string>; static;
-    /// <summary>값을 주지 않으면 서버가 번호를 매기는 열(identity, serial, AUTO_INCREMENT, SQLite 의 INTEGER PRIMARY KEY).</summary>
-    /// <param name="AParts"><see cref="Stored"/> 가 돌려준 것.</param>
-    /// <returns>어떻게 묻는지 모르는 표면 False.</returns>
-    /// <exception cref="EDatabaseError">사전을 읽지 못하면. Oracle 12c 이전에는 그런 열도, 그 사전도 없습니다.</exception>
+    /// <summary>Columns the server numbers when no value is given (identity, serial, AUTO_INCREMENT, SQLite's INTEGER
+/// PRIMARY KEY).</summary>
+    /// <param name="AParts">What <see cref="Stored"/> returned.</param>
+    /// <returns>False for a table we do not know how to ask about.</returns>
+    /// <exception cref="EDatabaseError">If the dictionary cannot be read. Before Oracle 12c there are neither such
+    /// columns nor that dictionary.</exception>
     class function NumberedColumns(const AProvider: IDatabaseProvider; const AParts: TArray<string>;
       out ANames: TArray<string>): Boolean; static;
-    /// <summary>적은 이름에 맞는 것을 고릅니다.</summary>
-    /// <param name="AKnown">사전에 있는 이름. 같은 이름이 되풀이되어도 됩니다.</param>
-    /// <returns>찾은 이름, 없으면 빈 글자.</returns>
-    /// <exception cref="Exception">대소문자만 다른 이름이 여럿이면.</exception>
+    /// <summary>Picks the one that matches the written name.</summary>
+    /// <param name="AKnown">Names in the dictionary. The same name may be repeated.</param>
+    /// <returns>The name found, or an empty string.</returns>
+    /// <exception cref="Exception">If there are several names that differ only in case.</exception>
     class function Pick(const AName: string; const AKnown: TArray<string>): string; static;
-    /// <summary>표나 뷰의 실제 이름. 따옴표는 붙이지 않은 것입니다.</summary>
+    /// <summary>The actual name of a table or view. Without quotes.</summary>
     class function Table(const AProvider: IDatabaseProvider; const AName: string): string; static;
-    /// <summary>표에 그 이름이 있는지 사전에서 봅니다. 없으면 빈 글자.</summary>
+    /// <summary>Checks in the dictionary whether the table has that name. An empty string if not.</summary>
     class function FindTable(const AProvider: IDatabaseProvider; const AName: string): string; static;
-    /// <summary>프로그램이 스스로 지은 이름의 표를 찾습니다. 같은 이름이 있으면 그것이고, 없으면 대소문자만 다른 하나입니다.</summary>
-    /// <returns>찾은 이름. 없거나, 대소문자만 다른 것이 여럿이면 빈 글자.</returns>
+    /// <summary>Finds a table with a name the program made itself. If the same name exists it is that one, otherwise
+/// the single one differing only in case.</summary>
+    /// <returns>The name found. An empty string if there is none, or several differ only in case.</returns>
     class function FindOwnTable(const AProvider: IDatabaseProvider; const AName: string): string; static;
-    /// <summary>적은 표 이름을 부분마다의 실제 이름으로. 그 이름 그대로의 표가 없고 점이 들었으면 스키마와 표로 나눕니다.
-    ///   SQL 에는 <see cref="Reference"/> 로 넣습니다.</summary>
+    /// <summary>The written table name as actual names per part. If there is no table with exactly that name and it
+///   contains a dot, it is split into schema and table. Put it into SQL with <see cref="Reference"/>.</summary>
     class function Locate(const AProvider: IDatabaseProvider; const AName: string): TArray<string>; static;
-    /// <summary>사전에 있는 그 표의 열 이름 모두.</summary>
-    /// <param name="ATable"><see cref="Table"/> 이 돌려준 표 이름.</param>
+    /// <summary>All column names of that table in the dictionary.</summary>
+    /// <param name="ATable">The table name <see cref="Table"/> returned.</param>
     class function KnownColumns(const AProvider: IDatabaseProvider; const ATable: string): TArray<string>; overload; static;
-    /// <summary>표의 열 이름 모두. 스키마를 적은 표는 사전 대신 표에 묻습니다.</summary>
-    /// <param name="AParts"><see cref="Locate"/> 가 돌려준 것.</param>
-    /// <returns>읽을 수 없는 표면 비어 있습니다.</returns>
+    /// <summary>All column names of the table. A table written with a schema is asked of the table instead of the
+/// dictionary.</summary>
+    /// <param name="AParts">What <see cref="Locate"/> returned.</param>
+    /// <returns>Empty for a table that cannot be read.</returns>
     class function KnownColumns(const AProvider: IDatabaseProvider; const AParts: TArray<string>): TArray<string>; overload; static;
-    /// <summary>열들의 실제 이름, 받은 순서대로.</summary>
-    /// <param name="ATable"><see cref="Table"/> 이 돌려준 표 이름.</param>
+    /// <summary>Actual names of columns, in the order received.</summary>
+    /// <param name="ATable">The table name <see cref="Table"/> returned.</param>
     class function Columns(const AProvider: IDatabaseProvider; const ATable: string; const ANames: TArray<string>): TArray<string>; static;
-    /// <summary>열들의 실제 이름을 <see cref="KnownColumns"/> 가 돌려준 것에서 고릅니다. 사전을 다시 묻지 않습니다.</summary>
+    /// <summary>Picks the actual names of columns from what <see cref="KnownColumns"/> returned. Does not ask the
+/// dictionary again.</summary>
     class function ColumnsAmong(const AProvider: IDatabaseProvider; const AKnown, ANames: TArray<string>): TArray<string>; static;
   end;
 

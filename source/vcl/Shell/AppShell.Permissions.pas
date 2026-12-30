@@ -1,16 +1,15 @@
 ﻿unit AppShell.Permissions;
 
 /// <summary>
-///   화면 권한 모델. 서버가 내려준 권한을 담고, 화면·동작 단위로 묻는다.
+///   Screen permission model. Holds the permissions sent by the server and is asked per screen and action.
 /// </summary>
 /// <remarks>
-///   <para>주의: <b>이것은 보안이 아니라 UX다.</b> 메뉴를 숨기고 버튼을 잠그는 것은 실수로
-///   누르지 않게 하는 것이고, 실제 차단은 서버가 한다. 클라이언트 바이너리는 사용자
-///   손에 있다.</para>
-///   <para>주의: <b>공급자가 없으면 전부 허용한다.</b> 권한을 쓰지 않는 앱에게 이 유닛은
-///   없는 것과 같아야 한다.</para>
-///   <para>주의: <b>VCL 을 uses 하지 않는다</b> — 권한 판정을 폼 없이 검증할 수 있게 두기
-///   위해서다. 이 규율이 깨지면 테스트가 GUI 를 요구하게 된다.</para>
+///   <para>Warning: <b>this is UX, not security.</b> Hiding menus and locking buttons keeps people from pressing by
+///   mistake; actual blocking is done by the server. The client binary is in the user's hands.</para>
+///   <para>Warning: <b>without a provider everything is allowed.</b> For an app that does not use permissions, this unit
+///   must be as if absent.</para>
+///   <para>Warning: <b>does not use VCL</b>, so that permission judgments can be verified without forms. Breaking this
+///   discipline makes tests require a GUI.</para>
 /// </remarks>
 
 interface
@@ -22,7 +21,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>표준 화면 동작.</summary>
+  /// <summary>Standard screen actions.</summary>
   TPermissionAction = (
     paView,
     paCreate,
@@ -31,47 +30,49 @@ type
     paPrint,
     paExport
   );
-  /// <summary>TPermissionAction 의 집합.</summary>
+  /// <summary>Set of TPermissionAction.</summary>
   TPermissionActions = set of TPermissionAction;
 
-  /// <summary>TPermissionAction 의 문자열 변환 헬퍼.</summary>
+  /// <summary>String conversion helper of TPermissionAction.</summary>
   TPermissionActionHelper = record helper for TPermissionAction
-    /// <summary>표준 동작명(<c>'view'</c>·<c>'delete'</c> …). JSON 과 오가는 이름이다.</summary>
+    /// <summary>Standard action names (<c>'view'</c>, <c>'delete'</c> …). The names exchanged with JSON.</summary>
     function ToString: string;
   end;
 
-  /// <summary>권한 공급자. 앱이 서버 응답을 이 인터페이스로 옮긴다.</summary>
+  /// <summary>Permission provider. The app moves the server response into this interface.</summary>
   /// <remarks>
-  ///   주의: <b>판정은 O(1)이어야 한다.</b> 명령의 <c>EnabledPredicate</c> 가 유휴마다 명령
-  ///   수만큼 부른다 — 네트워크·정규식·선형 탐색을 하면 앱 전체가 느려진다.
+  ///   Warning: <b>judgment must be O(1).</b> A command's <c>EnabledPredicate</c> is called on every idle once per
+  ///   command: doing network, regex or linear search slows the whole app.
   /// </remarks>
   IPermissionProvider = interface
     ['{7B1E4C2A-9D53-4E6B-8F1A-2C7D5A9E4B30}']
-    /// <summary>화면·표준 동작이 허용되는가.</summary>
+    /// <summary>Whether a screen's standard action is allowed.</summary>
     function  IsAllowed(const AScreen: string; AAction: TPermissionAction): Boolean;
-    /// <summary>화면의 업무 고유(확장) 키가 허용되는가.</summary>
+    /// <summary>Whether a business-specific (extension) key of a screen is allowed.</summary>
     /// <remarks>
-    ///   주의: <c>AKey</c> 가 표준 동작명(<c>'view'</c>·<c>'delete'</c> 등)이면 확장 표를 보지
-    ///   않고 <see cref="IsAllowed"/> 판정으로 답한다 — 확장 키는 예약어를 덮어쓸 수 없다.
+    ///   Warning: if <c>AKey</c> is a standard action name (<c>'view'</c>, <c>'delete'</c> and so on), the extension
+    ///   table is not looked at and the <see cref="IsAllowed"/> judgment answers: extension keys cannot override
+    ///   reserved words.
     /// </remarks>
     function  IsAllowedEx(const AScreen, AKey: string): Boolean;
-    /// <summary>권한표가 이 화면을 알고 있는가(실제 허용 여부와는 별개).</summary>
+    /// <summary>Whether the permission table knows this screen (separate from whether it is actually allowed).</summary>
     function  KnowsScreen(const AScreen: string): Boolean;
-    /// <summary>이 공급자가 담은 권한 문서의 리비전. 갱신 여부 판단에 쓴다.</summary>
+    /// <summary>Revision of the permission document this provider holds. Used to decide whether to refresh.</summary>
     function  Revision: Int64;
   end;
 
   /// <summary>
-  ///   서버가 내려준 <b>컨트롤 잠금 목록</b>을 가진 공급자 — <b>선택</b> 확장점이다. 기본 스냅샷은 구현하지 않는다
-  ///   (잠금 목록이 없는 것으로 본다). 로그인 표준의 공급자가 구현한다.
+  ///   Provider with the <b>control lock list</b> sent by the server: an <b>optional</b> extension point. The default
+  ///   snapshot does not implement it (considered as having no lock list). The provider of the login standard does.
   /// </summary>
   IPermissionLocks = interface
     ['{3E8A6D21-5C4F-4B79-A0D2-9F1C7B3E6A58}']
-    /// <summary>그 화면에서 <b>이 사용자에게 없는 권한</b>에 딸린 이름(컨트롤·잠금 대상) 전부 — 겹침 없음.</summary>
+    /// <summary>All names (controls, lock targets) tied to permissions <b>this user lacks</b> on that screen: no
+/// duplicates.</summary>
     function  LockedNames(const AScreen: string): TArray<string>;
   end;
 
-  /// <summary>메모리 권한 스냅샷 — 표준 JSON 을 담는 기본 구현.</summary>
+  /// <summary>Memory permission snapshot: the default implementation that holds standard JSON.</summary>
   TPermissionSnapshot = class(TInterfacedObject, IPermissionProvider)
   private
     FActions: TDictionary<string, TPermissionActions>;
@@ -84,105 +85,111 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>화면에 표준 동작 집합을 부여한다. 같은 화면을 다시 부르면 덮어쓴다.</summary>
+    /// <summary>Grants a set of standard actions to a screen. Calling again for the same screen overwrites.</summary>
     procedure Grant(const AScreen: string; AActions: TPermissionActions);
-    /// <summary>화면의 확장 키에 허용 여부를 직접 지정한다.</summary>
+    /// <summary>Sets directly whether a screen's extension key is allowed.</summary>
     procedure GrantEx(const AScreen, AKey: string; AValue: Boolean);
 
-    /// <summary>화면·표준 동작이 부여됐는지 판정한다. 모르는 화면이면
-    ///   <see cref="UnknownScreenAllowed"/> 를 따른다.</summary>
+    /// <summary>Judges whether a screen's standard action is granted. For an unknown screen follows
+    ///   <see cref="UnknownScreenAllowed"/>.</summary>
     function  IsAllowed(const AScreen: string; AAction: TPermissionAction): Boolean;
-    /// <summary>화면의 확장 키가 부여됐는지 판정한다.</summary>
+    /// <summary>Judges whether a screen's extension key is granted.</summary>
     /// <remarks>
-    ///   주의: <c>AKey</c> 가 표준 동작명이면 확장 표를 보지 않고 표준 판정으로 답한다.
+    ///   Warning: if <c>AKey</c> is a standard action name, the extension table is not looked at and the standard
+    ///   judgment answers.
     /// </remarks>
     function  IsAllowedEx(const AScreen, AKey: string): Boolean;
-    /// <summary>권한표에 이 화면이 등록돼 있는가(실제 허용 여부와는 별개).</summary>
+    /// <summary>Whether this screen is registered in the permission table (separate from whether it is actually
+/// allowed).</summary>
     function  KnowsScreen(const AScreen: string): Boolean;
-    /// <summary>이 스냅샷의 리비전.</summary>
+    /// <summary>Revision of this snapshot.</summary>
     function  Revision: Int64;
 
-    /// <summary>표준 JSON 을 읽어 공급자를 만든다. 실패해도 예외를 내보내지 않는다.</summary>
-    /// <param name="AJson">권한 문서.</param>
-    /// <param name="AProvider">성공 시 만들어진 공급자. 실패하면 <c>nil</c>.</param>
-    /// <param name="AError">실패 사유.</param>
-    /// <returns>읽었으면 <c>True</c>.</returns>
+    /// <summary>Reads standard JSON and makes a provider. Does not let exceptions out on failure.</summary>
+    /// <param name="AJson">Permission document.</param>
+    /// <param name="AProvider">The provider made on success. <c>nil</c> on failure.</param>
+    /// <param name="AError">Reason for failure.</param>
+    /// <returns><c>True</c> if read.</returns>
     class function TryLoadFromJson(const AJson: string;
       out AProvider: IPermissionProvider; out AError: string): Boolean;
 
-    /// <summary>권한표에 없는 화면을 허용할지. 기본 <c>False</c>(거부).</summary>
+    /// <summary>Whether to allow screens not in the permission table. Default <c>False</c> (deny).</summary>
     /// <remarks>
-    ///   주의: <c>True</c> 를 남겨 둔 이유는 배포 순서다 — 클라이언트에 새 화면을 내보냈는데
-    ///   서버 권한표가 아직 갱신 전이면 거부에서는 아무도 그 화면을 못 쓴다.
+    ///   Warning: the reason <c>True</c> is kept is deployment order: if a new screen is shipped to clients while the
+    ///   server permission table is not yet updated, denial means nobody can use the screen.
     /// </remarks>
     property UnknownScreenAllowed: Boolean read FUnknownScreenAllowed
       write FUnknownScreenAllowed;
   end;
 
-/// <summary>표준 동작명을 열거형으로. 표준 6개가 아니면 <c>False</c>.</summary>
+/// <summary>Standard action name to enumeration. <c>False</c> if not one of the six standard ones.</summary>
 function  ParsePermissionAction(const AName: string;
   out AAction: TPermissionAction): Boolean;
 
-/// <summary>화면코드를 비교용으로 정규화한다.</summary>
+/// <summary>Normalizes a screen code for comparison.</summary>
 /// <remarks>
-///   주의: <b>권한표와 화면 레지스트리가 같은 규칙을 써야 한다.</b> 한쪽만 대소문자를 접으면
-///   서버가 <c>'sales.order'</c> 로 보내고 앱이 <c>'SALES.ORDER'</c> 로 등록했을 때
-///   <b>권한이 통째로 사라지고</b> 원인을 찾기 어렵다.
-///   <para>그래서 규칙을 각자 복사해 두지 않고 <b>이 함수 하나</b>를 부른다 —
-///   <c>AppShell.Screens</c> 도 이것을 쓴다.</para>
+///   Warning: <b>the permission table and screen registry must use the same rule.</b> If only one side folds case, when
+///   the server sends <c>'sales.order'</c> and the app registered <c>'SALES.ORDER'</c>, <b>the permissions disappear
+///   entirely</b> and the cause is hard to find.
+///   <para>So the rule is not copied in each place but <b>this one function</b> is called: <c>AppShell.Screens</c> uses
+///   it too.</para>
 /// </remarks>
 function  NormScreenCode(const ACode: string): string;
 
-/// <summary>지금 설정된 공급자. 설정하지 않았으면 <c>nil</c> 이며 그것이 정상이다.</summary>
+/// <summary>The currently set provider. <c>nil</c> if not set, and that is normal.</summary>
 function  Permissions: IPermissionProvider;
 
-/// <summary>공급자를 갈아 끼운다.</summary>
+/// <summary>Swaps the provider.</summary>
 /// <remarks>
-///   주의: <b>메인 스레드에서만 부른다.</b> 인터페이스 참조 교체는 원자적이지 않고
-///   predicate 는 메인 스레드 유휴에서 평가된다. 워커에서 응답을 받았다면
-///   <c>TThread.Queue</c> 로 넘긴다.
+///   Warning: <b>call only on the main thread.</b> Replacing an interface reference is not atomic and predicates are
+///   evaluated in main thread idle. If the response was received in a worker, hand it over with
+///   <c>TThread.Queue</c>.
 /// </remarks>
 procedure SetPermissions(const AProvider: IPermissionProvider);
 
-/// <summary>권한 공급자가 바뀔 때(<see cref="SetPermissions"/>) 부를 처리기를 더한다.</summary>
-/// <param name="AProc">바뀐 뒤 부를 것. 예외를 내도 다른 처리기는 계속 불린다(로그에 남는다).</param>
-/// <returns>뺄 때 쓰는 번호(0 부터, 다시 쓰지 않는다).</returns>
+/// <summary>Adds a handler to call when the permission provider changes (<see cref="SetPermissions"/>).</summary>
+/// <param name="AProc">What to call after the change. Even if it raises an exception, other handlers continue to be
+/// called (it is logged).</param>
+/// <returns>Number used to remove it (from 0, not reused).</returns>
 /// <remarks>
-///   주의: 메인 스레드 전용이다 — <see cref="SetPermissions"/> 와 같은 규칙. 처리기 안에서 더하거나 빼도 안전하다
-///   (그 회차는 부르기 전에 뜬 목록으로 돈다). 처리기를 쥔 객체는 사라지기 전에 반드시 뺀다.
+///   Warning: main thread only: the same rule as <see cref="SetPermissions"/>. Adding or removing inside a handler is
+///   safe (that round runs on the list taken before the calls). An object holding a handler must remove it before it
+///   goes away.
 /// </remarks>
 function  AddPermissionsListener(const AProc: TProc): Integer;
 
-/// <summary>그 번호의 처리기를 뺀다. 없는 번호면 아무 일도 하지 않는다.</summary>
+/// <summary>Removes the handler of that number. Does nothing for a number that does not exist.</summary>
 procedure RemovePermissionsListener(AId: Integer);
 
 /// <summary>
-///   그 화면에서 잠글 이름. 공급자가 없거나 <see cref="IPermissionLocks"/> 를 구현하지 않으면 빈 배열.
+///   Names to lock on that screen. An empty array if there is no provider or it does not implement
+///   <see cref="IPermissionLocks"/>.
 /// </summary>
 function  LockedNames(const AScreen: string): TArray<string>;
 
 var
   /// <summary>
-  ///   카탈로그 검사 훅 — <c>(화면, 권한 이름) → 그 화면이 받는 권한인가</c>. 기본 <c>nil</c>(검사하지 않는다).
-  ///   로그인 표준의 카탈로그가 채운다. 채워지면 <c>Requires</c>·<c>Bind</c> 가 카탈로그 밖 권한을 알린다.
+  ///   Catalog check hook: <c>(screen, permission name) → whether it is a permission the screen takes</c>. Default
+  ///   <c>nil</c> (not checked). The login standard's catalog fills it in. Once filled, <c>Requires</c> and <c>Bind</c>
+  ///   report permissions outside the catalog.
   /// </summary>
   DeclaredCheck: TFunc<string, string, Boolean>;
 
-/// <summary>화면·동작이 허용되는가. 공급자가 없으면 <c>True</c>.</summary>
+/// <summary>Whether a screen action is allowed. <c>True</c> if there is no provider.</summary>
 function  Allowed(const AScreen: string; AAction: TPermissionAction): Boolean;
 
-/// <summary>화면의 업무 고유 동작이 허용되는가. 공급자가 없으면 <c>True</c>.</summary>
+/// <summary>Whether a screen's business-specific action is allowed. <c>True</c> if there is no provider.</summary>
 function  AllowedEx(const AScreen, AKey: string): Boolean;
 
-/// <summary>권한 검사를 기존 조건과 <b>AND 로 엮은</b> 조건자를 만든다.</summary>
+/// <summary>Makes a predicate that <b>ANDs</b> the permission check with the existing condition.</summary>
 /// <remarks>
-///   주의: <b>기존 조건자를 삼키지 않는다.</b> 명령에 업무 조건(선택된 행이 있을 때만)이
-///   이미 걸려 있는 것이 정상이고, 덮어쓰면 그 조건이 조용히 사라진다.
+///   Warning: <b>does not swallow the existing predicate.</b> It is normal for a command to already have a business
+///   condition (only when a row is selected), and overwriting would silently lose that condition.
 /// </remarks>
 function  ComposeAllowed(const APrev: TFunc<Boolean>; const AScreen: string;
   AAction: TPermissionAction): TFunc<Boolean>;
 
-/// <summary><see cref="ComposeAllowed"/> 와 같되 확장 키(<c>AKey</c>) 판정을 쓴다.</summary>
+/// <summary>Like <see cref="ComposeAllowed"/> but uses the extension key (<c>AKey</c>) judgment.</summary>
 function  ComposeAllowedEx(const APrev: TFunc<Boolean>;
   const AScreen, AKey: string): TFunc<Boolean>;
 

@@ -14,105 +14,114 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>이름으로 조회한 값이 없을 때 발생하는 예외.</summary>
+  /// <summary>Exception raised when there is no value for a name looked up.</summary>
   EValueNotFound = class(Exception);
-  /// <summary>이름으로 조회한 그룹이 없을 때 발생하는 예외.</summary>
+  /// <summary>Exception raised when there is no group for a name looked up.</summary>
   EGroupNotFound = class(Exception);
 
-  /// <summary>대소문자를 구분하지 않는 이름으로 값을 저장하고 형식별로 읽는 인터페이스.</summary>
-  /// <remarks>주의: 형식별 설정 메서드와 속성으로 객체가 저장된 이름을 덮어쓰면 기존 객체를 해제하지 않는다.</remarks>
+  /// <summary>Interface that stores values under case-insensitive names and reads them by type.</summary>
+  /// <remarks>Warning: overwriting a name that holds an object through the type-specific setters and properties does
+  /// not free the existing object.</remarks>
   IValue = interface
     ['{BF5BB787-6517-4FD7-B11B-8C5E6FF8ED5D}']
     {$REGION 'Getter/Setter'}
-    /// <summary>지정한 이름의 논리값을 반환하며, 항목이 없으면 EValueNotFound를 발생시킨다.</summary>
+    /// <summary>Returns the Boolean value of the given name, raising EValueNotFound if there is no item.</summary>
     function  GetBoolean(const AName: string): Boolean;
-    /// <summary>저장된 이름별 항목 수를 반환한다.</summary>
+    /// <summary>Returns the number of items stored by name.</summary>
     function  GetCount: Integer;
-    /// <summary>지정한 이름의 고정 소수점 값을 반환하며, 항목이 없으면 EValueNotFound를 발생시킨다.</summary>
+    /// <summary>Returns the fixed-point value of the given name, raising EValueNotFound if there is no item.</summary>
     function  GetCurrency(const AName: string): Currency;
-    /// <summary>지정한 이름의 날짜와 시간을 반환하며, 항목이 없으면 EValueNotFound를 발생시킨다.</summary>
+    /// <summary>Returns the date and time of the given name, raising EValueNotFound if there is no item.</summary>
     function  GetDateTime(const AName: string): TDateTime;
-    /// <summary>지정한 이름의 부동 소수점 값을 반환하며, 항목이 없으면 EValueNotFound를 발생시킨다.</summary>
+    /// <summary>Returns the floating-point value of the given name, raising EValueNotFound if there is no item.</summary>
     function  GetExtended(const AName: string): Extended;
-    /// <summary>지정한 이름의 부호 있는 64비트 정수를 반환하며, 항목이 없으면 EValueNotFound를 발생시킨다.</summary>
+    /// <summary>Returns the signed 64-bit integer of the given name, raising EValueNotFound if there is no
+/// item.</summary>
     function  GetInt64(const AName: string): Int64;
-    /// <summary>지정한 이름의 32비트 정수를 반환하며, 항목이 없으면 EValueNotFound를 발생시킨다.</summary>
+    /// <summary>Returns the 32-bit integer of the given name, raising EValueNotFound if there is no item.</summary>
     function  GetInteger(const AName: string): Integer;
-    /// <summary>지정한 이름의 객체 참조를 반환하며, 항목이 없으면 EValueNotFound를 발생시킨다.</summary>
+    /// <summary>Returns the object reference of the given name, raising EValueNotFound if there is no item.</summary>
     function  GetObject(const AName: string): TObject;
-    /// <summary>지정한 이름의 문자열을 반환하며, 항목이 없으면 EValueNotFound를 발생시킨다.</summary>
+    /// <summary>Returns the string of the given name, raising EValueNotFound if there is no item.</summary>
     function  GetString(const AName: string): string;
-    /// <summary>지정한 이름의 부호 없는 64비트 정수를 반환하며, 항목이 없으면 EValueNotFound를 발생시킨다.</summary>
+    /// <summary>Returns the unsigned 64-bit integer of the given name, raising EValueNotFound if there is no
+/// item.</summary>
     function  GetUInt64(const AName: string): UInt64;
-    /// <summary>지정한 이름에 논리값을 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites a Boolean value under the given name.</summary>
     procedure SetBoolean(const AName: string; const Value: Boolean);
-    /// <summary>지정한 이름에 고정 소수점 값을 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites a fixed-point value under the given name.</summary>
     procedure SetCurrency(const AName: string; const Value: Currency);
-    /// <summary>지정한 이름에 날짜와 시간을 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites a date and time under the given name.</summary>
     procedure SetDateTime(const AName: string; const Value: TDateTime);
-    /// <summary>지정한 이름에 부동 소수점 값을 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites a floating-point value under the given name.</summary>
     procedure SetExtended(const AName: string; const Value: Extended);
-    /// <summary>지정한 이름에 부호 있는 64비트 정수를 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites a signed 64-bit integer under the given name.</summary>
     procedure SetInt64(const AName: string; const Value: Int64);
-    /// <summary>지정한 이름에 32비트 정수를 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites a 32-bit integer under the given name.</summary>
     procedure SetInteger(const AName: string; const Value: Integer);
-    /// <summary>지정한 이름에 객체 참조를 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites an object reference under the given name.</summary>
     procedure SetObject(const AName: string; const Value: TObject);
-    /// <summary>지정한 이름에 문자열을 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites a string under the given name.</summary>
     procedure SetString(const AName, Value: string);
-    /// <summary>지정한 이름에 부호 없는 64비트 정수를 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites an unsigned 64-bit integer under the given name.</summary>
     procedure SetUInt64(const AName: string; const Value: UInt64);
     {$ENDREGION}
 
-    /// <summary>지정한 이름에 TValue를 추가하거나 덮어쓰며, 교체되는 객체는 다른 항목에서 참조하지 않으면 해제한다.</summary>
-    /// <remarks>주의: 기존 항목과 대소문자만 다른 이름에 다른 값을 쓰면 기존 항목을 별도 참조로 판단해 교체되는 객체를 해제하지 않을 수 있다.</remarks>
+    /// <summary>Adds or overwrites a TValue under the given name, and frees the replaced object if no other item
+/// references it.</summary>
+    /// <remarks>Warning: writing a different value under a name that differs from an existing item only in case may
+    /// treat the existing item as a separate reference and not free the replaced object.</remarks>
     procedure Add(const AName: string; AValue: TValue);
-    /// <summary>모든 항목을 비우고, 지정된 콜백을 그 전후에 각각 호출한다.</summary>
-    /// <remarks>주의: 항목에 저장된 객체는 해제하지 않는다.</remarks>
+    /// <summary>Clears all items, calling the given callbacks before and after.</summary>
+    /// <remarks>Warning: objects stored in the items are not freed.</remarks>
     procedure Clear(ABefore: TProc = nil; AAfter: TProc = nil);
-    /// <summary>지정한 이름의 항목이 있는지 대소문자를 구분하지 않고 확인한다.</summary>
+    /// <summary>Checks, case-insensitively, whether an item of the given name exists.</summary>
     function  Exists(const AName: string): Boolean;
-    /// <summary>지정한 이름의 항목이 객체 형식이면 True를 반환하며, 항목이 없으면 False를 반환한다.</summary>
+    /// <summary>Returns True if the item of the given name is of object type, False if there is no item.</summary>
     function  IsObject(const AName: string): Boolean;
-    /// <summary>지정한 이름의 항목을 제거하며, 항목이 없으면 아무 작업도 하지 않는다.</summary>
-    /// <remarks>주의: 제거한 항목에 저장된 객체는 해제하지 않는다.</remarks>
+    /// <summary>Removes the item of the given name, and does nothing if there is no item.</summary>
+    /// <remarks>Warning: an object stored in the removed item is not freed.</remarks>
     procedure Remove(const AName: string);
-    /// <summary>마지막 저장에 사용한 이름의 대소문자를 유지해 값들을 새 JSON 객체로 변환한다.</summary>
-    /// <remarks>주의: 정수, 열거형, 부동 소수점, 문자열 이외의 형식은 생략한다. 반환된 JSON 객체는 호출자가 해제한다.</remarks>
+    /// <summary>Converts the values to a new JSON object, keeping the case of the name used in the last store.</summary>
+    /// <remarks>Warning: types other than integer, enumeration, floating point and string are omitted. The caller frees
+    /// the returned JSON object.</remarks>
     function  ToJSON: TJsonObject;
-    /// <summary>대문자 이름과 값의 문자열 표현을 이름=값 쌍으로 만들고, 각 쌍 뒤에 세미콜론을 붙여 반환한다.</summary>
+    /// <summary>Makes name=value pairs from the upper-case names and the string representation of the values, appends a
+/// semicolon after each pair and returns them.</summary>
     function  ToString: string;
 
-    /// <summary>저장된 이름별 항목 수.</summary>
+    /// <summary>Number of items stored by name.</summary>
     property Count: Integer read GetCount;
-    /// <summary>지정한 이름의 논리값을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the Boolean value of the given name.</summary>
     property B[const AName: string]: Boolean read GetBoolean write SetBoolean;
-    /// <summary>지정한 이름의 고정 소수점 값을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the fixed-point value of the given name.</summary>
     property C[const AName: string]: Currency read GetCurrency write SetCurrency;
-    /// <summary>지정한 이름의 날짜와 시간을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the date and time of the given name.</summary>
     property D[const AName: string]: TDateTime read GetDateTime write SetDateTime;
-    /// <summary>지정한 이름의 부동 소수점 값을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the floating-point value of the given name.</summary>
     property E[const AName: string]: Extended read GetExtended write SetExtended;
-    /// <summary>지정한 이름의 32비트 정수를 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the 32-bit integer of the given name.</summary>
     property I[const AName: string]: Integer read GetInteger write SetInteger;
-    /// <summary>지정한 이름의 부호 있는 64비트 정수를 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the signed 64-bit integer of the given name.</summary>
     property L[const AName: string]: Int64 read GetInt64 write SetInt64;
-    /// <summary>지정한 이름의 객체 참조를 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the object reference of the given name.</summary>
     property O[const AName: string]: TObject read GetObject write SetObject;
-    /// <summary>지정한 이름의 문자열을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the string of the given name.</summary>
     property S[const AName: string]: string read GetString write SetString;
-    /// <summary>지정한 이름의 부호 없는 64비트 정수를 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the unsigned 64-bit integer of the given name.</summary>
     property U[const AName: string]: UInt64 read GetUInt64 write SetUInt64;
   end;
 
-  /// <summary>대소문자를 구분하지 않는 이름으로 값을 저장하며, 소멸할 때 저장된 객체를 해제한다.</summary>
-  /// <remarks>주의: 형식별 설정 메서드와 속성으로 객체가 저장된 이름을 덮어쓰면 기존 객체를 해제하지 않는다.</remarks>
+  /// <summary>Stores values under case-insensitive names, and frees the stored objects when destroyed.</summary>
+  /// <remarks>Warning: overwriting a name that holds an object through the type-specific setters and properties does
+  /// not free the existing object.</remarks>
   TValueObject = class(TInterfacedObject, IValue)
   strict private
     FItems: IMap<string, TValue>;
     /// <summary>
-    ///   대문자 키 → 마지막으로 쓴 원래 이름. 조회는 대소문자를 무시하지만(FItems), JSON 으로 내보낼 때는 원래 이름을
-    ///   살린다 — 대문자로 내보내면({"ID":…}) JSON 쪽(대소문자 구분)에서 키를 못 찾는다.
+    ///   Upper-case key → the original name last written. Lookup ignores case (FItems), but when exporting to JSON the
+    ///   original name is preserved: exported in upper case ({"ID":…}), the JSON side (case-sensitive) does not find
+    ///   the key.
     /// </summary>
     FNames: TDictionary<string, string>;
     procedure Remember(const AName: string);
@@ -142,60 +151,64 @@ type
     constructor Create; virtual;
     destructor Destroy; override;
 
-    /// <summary>빈 TValue를 생성해 참조 카운트로 관리되는 IValue로 반환한다.</summary>
+    /// <summary>Creates an empty TValue and returns it as a reference-counted IValue.</summary>
     class function New: IValue; static;
 
-    /// <summary>지정한 이름에 TValue를 추가하거나 덮어쓰며, 교체되는 객체는 다른 항목에서 참조하지 않으면 해제한다.</summary>
-    /// <remarks>주의: 기존 항목과 대소문자만 다른 이름에 다른 값을 쓰면 기존 항목을 별도 참조로 판단해 교체되는 객체를 해제하지 않을 수 있다.</remarks>
+    /// <summary>Adds or overwrites a TValue under the given name, and frees the replaced object if no other item
+/// references it.</summary>
+    /// <remarks>Warning: writing a different value under a name that differs from an existing item only in case may
+    /// treat the existing item as a separate reference and not free the replaced object.</remarks>
     procedure Add(const AName: string; AValue: TValue);
-    /// <summary>모든 항목을 비우고, 지정된 콜백을 그 전후에 각각 호출한다.</summary>
-    /// <remarks>주의: 항목에 저장된 객체는 해제하지 않는다.</remarks>
+    /// <summary>Clears all items, calling the given callbacks before and after.</summary>
+    /// <remarks>Warning: objects stored in the items are not freed.</remarks>
     procedure Clear(ABefore: TProc = nil; AAfter: TProc = nil);
-    /// <summary>지정한 이름의 항목이 있는지 대소문자를 구분하지 않고 확인한다.</summary>
+    /// <summary>Checks, case-insensitively, whether an item of the given name exists.</summary>
     function  Exists(const AName: string): Boolean;
-    /// <summary>지정한 이름의 항목이 객체 형식이면 True를 반환하며, 항목이 없으면 False를 반환한다.</summary>
+    /// <summary>Returns True if the item of the given name is of object type, False if there is no item.</summary>
     function  IsObject(const AName: string): Boolean;
-    /// <summary>지정한 이름의 항목을 제거하며, 항목이 없으면 아무 작업도 하지 않는다.</summary>
-    /// <remarks>주의: 제거한 항목에 저장된 객체는 해제하지 않는다.</remarks>
+    /// <summary>Removes the item of the given name, and does nothing if there is no item.</summary>
+    /// <remarks>Warning: an object stored in the removed item is not freed.</remarks>
     procedure Remove(const AName: string);
-    /// <summary>마지막 저장에 사용한 이름의 대소문자를 유지해 값들을 새 JSON 객체로 변환한다.</summary>
-    /// <remarks>주의: 정수, 열거형, 부동 소수점, 문자열 이외의 형식은 생략한다. 반환된 JSON 객체는 호출자가 해제한다.</remarks>
+    /// <summary>Converts the values to a new JSON object, keeping the case of the name used in the last store.</summary>
+    /// <remarks>Warning: types other than integer, enumeration, floating point and string are omitted. The caller frees
+    /// the returned JSON object.</remarks>
     function  ToJSON: TJsonObject;
-    /// <summary>대문자 이름과 값의 문자열 표현을 이름=값 쌍으로 만들고, 각 쌍 뒤에 세미콜론을 붙여 반환한다.</summary>
+    /// <summary>Makes name=value pairs from the upper-case names and the string representation of the values, appends a
+/// semicolon after each pair and returns them.</summary>
     function  ToString: string; override;
 
-    /// <summary>저장된 이름별 항목 수.</summary>
+    /// <summary>Number of items stored by name.</summary>
     property Count: Integer read GetCount;
 
     // Data Access Properties
-    /// <summary>지정한 이름의 논리값을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the Boolean value of the given name.</summary>
     property B[const AName: string]: Boolean read GetBoolean write SetBoolean;
-    /// <summary>지정한 이름의 고정 소수점 값을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the fixed-point value of the given name.</summary>
     property C[const AName: string]: Currency read GetCurrency write SetCurrency;
-    /// <summary>지정한 이름의 날짜와 시간을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the date and time of the given name.</summary>
     property D[const AName: string]: TDateTime read GetDateTime write SetDateTime;
-    /// <summary>지정한 이름의 부동 소수점 값을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the floating-point value of the given name.</summary>
     property E[const AName: string]: Extended read GetExtended write SetExtended;
-    /// <summary>지정한 이름의 32비트 정수를 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the 32-bit integer of the given name.</summary>
     property I[const AName: string]: Integer read GetInteger write SetInteger;
-    /// <summary>지정한 이름의 부호 있는 64비트 정수를 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the signed 64-bit integer of the given name.</summary>
     property L[const AName: string]: Int64 read GetInt64 write SetInt64;
-    /// <summary>지정한 이름의 객체 참조를 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the object reference of the given name.</summary>
     property O[const AName: string]: TObject read GetObject write SetObject;
-    /// <summary>지정한 이름의 문자열을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the string of the given name.</summary>
     property S[const AName: string]: string read GetString write SetString;
-    /// <summary>지정한 이름의 부호 없는 64비트 정수를 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the unsigned 64-bit integer of the given name.</summary>
     property U[const AName: string]: UInt64 read GetUInt64 write SetUInt64;
   end;
 
   /// <summary>
-  ///   TValues 딕셔너리(doOwnsValues)가 소유하는 TValueObject 전용 서브클래스.
-  ///   TValueObject 는 TInterfacedObject(참조 카운트) 이므로, 소유 딕셔너리가 값을 Free 하는 동시에
-  ///   누군가 IValue 인터페이스로 참조하면 조기/이중 해제가 발생한다. 이 서브클래스는
-  ///   _AddRef/_Release 를 무력화(-1)하여 딕셔너리를 유일 소유자로 만든다.
-  ///   (독립적으로 인터페이스 수명관리가 필요한 곳은 여전히 TValueObject 를 그대로 사용한다.)
-  ///   IValue 를 다시 명시(re-list)해야 새 인터페이스 메서드 테이블이 이 클래스의
-  ///   _AddRef/_Release 에 바인딩된다.
+  ///   Subclass used only for the TValueObject owned by the TValues dictionary (doOwnsValues).
+  ///   TValueObject is a TInterfacedObject (reference counted), so if the owning dictionary frees a value while someone
+  ///   references it through the IValue interface, a premature or double free happens. This subclass neutralizes
+  ///   _AddRef/_Release (-1) to make the dictionary the sole owner.
+  ///   (Where independent interface lifetime management is needed, TValueObject is still used as it is.)
+  ///   IValue must be listed again (re-list) so that the new interface method table binds to this class's
+  ///   _AddRef/_Release.
   /// </summary>
   TOwnedValue = class(TValueObject, IValue)
   protected
@@ -203,82 +216,84 @@ type
     function _Release: Integer; stdcall;
   end;
 
-  /// <summary>대소문자를 구분하지 않는 그룹 이름으로 값 집합을 관리하는 인터페이스.</summary>
-  /// <remarks>주의: 그룹의 형식별 속성이나 설정 메서드로 객체가 저장된 항목을 덮어쓰면 기존 객체를 해제하지 않는다.</remarks>
+  /// <summary>Interface that manages sets of values under case-insensitive group names.</summary>
+  /// <remarks>Warning: overwriting an item that holds an object through the group's type-specific properties or
+  /// setters does not free the existing object.</remarks>
   IValues = interface
     ['{71F2456C-5B8F-43CF-B200-2D21D5883368}']
     {$REGION 'Getter/Setter'}
-    /// <summary>지정한 그룹에서 이름에 해당하는 논리값을 읽는다.</summary>
+    /// <summary>Reads the Boolean value of the name in the given group.</summary>
     function  GetBoolean(const AGroupName, AValueName: string): Boolean;
-    /// <summary>등록된 그룹 수를 반환한다.</summary>
+    /// <summary>Returns the number of registered groups.</summary>
     function  GetCount: Integer;
-    /// <summary>지정한 그룹에서 이름에 해당하는 날짜와 시간을 읽는다.</summary>
+    /// <summary>Reads the date and time of the name in the given group.</summary>
     function  GetDateTime(const AGroupName, AValueName: string): TDateTime;
-    /// <summary>지정한 그룹에서 이름에 해당하는 부동 소수점 값을 읽는다.</summary>
+    /// <summary>Reads the floating-point value of the name in the given group.</summary>
     function  GetExtended(const AGroupName, AValueName: string): Extended;
-    /// <summary>저장소가 소유한 그룹을 이름으로 반환하며, 그룹이 없으면 EGroupNotFound를 발생시킨다.</summary>
+    /// <summary>Returns by name the group owned by the store, raising EGroupNotFound if there is no group.</summary>
     function  GetGroup(const AName: string): TValueObject;
-    /// <summary>지정한 그룹에서 이름에 해당하는 부호 있는 64비트 정수를 읽는다.</summary>
+    /// <summary>Reads the signed 64-bit integer of the name in the given group.</summary>
     function  GetInt64(const AGroupName, AValueName: string): Int64;
-    /// <summary>지정한 그룹에서 이름에 해당하는 32비트 정수를 읽는다.</summary>
+    /// <summary>Reads the 32-bit integer of the name in the given group.</summary>
     function  GetInteger(const AGroupName, AValueName: string): Integer;
-    /// <summary>지정한 그룹에서 이름에 해당하는 객체 참조를 읽는다.</summary>
+    /// <summary>Reads the object reference of the name in the given group.</summary>
     function  GetObject(const AGroupName, AValueName: string): TObject;
-    /// <summary>대문자로 저장된 그룹 이름의 배열을 반환한다.</summary>
+    /// <summary>Returns an array of the group names stored in upper case.</summary>
     function  GetGroupNames: TArray<string>;
-    /// <summary>지정한 그룹에서 이름에 해당하는 문자열을 읽는다.</summary>
+    /// <summary>Reads the string of the name in the given group.</summary>
     function  GetString(const AGroupName, AValueName: string): string;
-    /// <summary>이미 등록된 그룹의 지정한 이름에 논리값을 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites a Boolean value under the given name of an already registered group.</summary>
     procedure SetBoolean(const AGroupName, AValueName: string; const Value: Boolean);
-    /// <summary>이미 등록된 그룹의 지정한 이름에 날짜와 시간을 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites a date and time under the given name of an already registered group.</summary>
     procedure SetDateTime(const AGroupName, AValueName: string; const Value: TDateTime);
-    /// <summary>이미 등록된 그룹의 지정한 이름에 부동 소수점 값을 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites a floating-point value under the given name of an already registered group.</summary>
     procedure SetExtended(const AGroupName, AValueName: string; const Value: Extended);
-    /// <summary>이미 등록된 그룹의 지정한 이름에 부호 있는 64비트 정수를 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites a signed 64-bit integer under the given name of an already registered group.</summary>
     procedure SetInt64(const AGroupName, AValueName: string; const Value: Int64);
-    /// <summary>이미 등록된 그룹의 지정한 이름에 32비트 정수를 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites a 32-bit integer under the given name of an already registered group.</summary>
     procedure SetInteger(const AGroupName, AValueName: string; const Value: Integer);
-    /// <summary>이미 등록된 그룹의 지정한 이름에 객체 참조를 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites an object reference under the given name of an already registered group.</summary>
     procedure SetObject(const AGroupName, AValueName: string; const Value: TObject);
-    /// <summary>이미 등록된 그룹의 지정한 이름에 문자열을 추가하거나 덮어쓴다.</summary>
+    /// <summary>Adds or overwrites a string under the given name of an already registered group.</summary>
     procedure SetString(const AGroupName, AValueName, Value: string);
     {$ENDREGION}
 
-    /// <summary>지정한 이름으로 새 빈 그룹을 등록하고 저장소 소유의 그룹을 반환한다.</summary>
-    /// <remarks>주의: 같은 이름의 그룹이 있으면 기존 그룹을 해제하고 새 그룹으로 교체한다.</remarks>
+    /// <summary>Registers a new empty group under the given name and returns the group owned by the store.</summary>
+    /// <remarks>Warning: if a group of the same name exists, it is freed and replaced with the new one.</remarks>
     function  Add(const AName: string): TValueObject;
-    /// <summary>등록된 모든 그룹을 제거하고 각 그룹을 해제한다.</summary>
+    /// <summary>Removes and frees all registered groups.</summary>
     procedure Clear;
-    /// <summary>지정한 이름의 그룹이 있는지 대소문자를 구분하지 않고 확인한다.</summary>
+    /// <summary>Checks, case-insensitively, whether a group of the given name exists.</summary>
     function  Exists(const AName: string): Boolean;
-    /// <summary>지정한 이름의 그룹을 제거하고 해제하며, 그룹이 없으면 아무 작업도 하지 않는다.</summary>
+    /// <summary>Removes and frees the group of the given name, and does nothing if there is no such group.</summary>
     procedure Remove(const AName: string);
 
-    /// <summary>등록된 그룹 수.</summary>
+    /// <summary>Number of registered groups.</summary>
     property Count: Integer read GetCount;
-    /// <summary>저장소가 소유한 그룹을 이름으로 반환하며, 그룹이 없으면 EGroupNotFound를 발생시킨다.</summary>
+    /// <summary>Returns by name the group owned by the store, raising EGroupNotFound if there is no group.</summary>
     property Group[const AGroupName: string]: TValueObject read GetGroup;
-    /// <summary>대문자로 저장된 그룹 이름의 배열.</summary>
+    /// <summary>Array of the group names stored in upper case.</summary>
     property GroupNames: TArray<string> read GetGroupNames;
 
-    /// <summary>지정한 그룹에서 이름에 해당하는 논리값을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the Boolean value of the name in the given group.</summary>
     property B[const AGroupName, AValueName: string]: Boolean read GetBoolean write SetBoolean;
-    /// <summary>지정한 그룹에서 이름에 해당하는 날짜와 시간을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the date and time of the name in the given group.</summary>
     property D[const AGroupName, AValueName: string]: TDateTime read GetDateTime write SetDateTime;
-    /// <summary>지정한 그룹에서 이름에 해당하는 부동 소수점 값을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the floating-point value of the name in the given group.</summary>
     property E[const AGroupName, AValueName: string]: Extended read GetExtended write SetExtended;
-    /// <summary>지정한 그룹에서 이름에 해당하는 32비트 정수를 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the 32-bit integer of the name in the given group.</summary>
     property I[const AGroupName, AValueName: string]: Integer read GetInteger write SetInteger;
-    /// <summary>지정한 그룹에서 이름에 해당하는 부호 있는 64비트 정수를 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the signed 64-bit integer of the name in the given group.</summary>
     property L[const AGroupName, AValueName: string]: Int64 read GetInt64 write SetInt64;
-    /// <summary>지정한 그룹에서 이름에 해당하는 객체 참조를 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the object reference of the name in the given group.</summary>
     property O[const AGroupName, AValueName: string]: TObject read GetObject write SetObject;
-    /// <summary>지정한 그룹에서 이름에 해당하는 문자열을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the string of the name in the given group.</summary>
     property S[const AGroupName, AValueName: string]: string read GetString write SetString;
   end;
 
-  /// <summary>이름별 값 집합을 소유하고 그룹과 항목 이름으로 값에 접근한다.</summary>
-  /// <remarks>주의: 그룹의 형식별 속성이나 설정 메서드로 객체가 저장된 항목을 덮어쓰면 기존 객체를 해제하지 않는다.</remarks>
+  /// <summary>Owns sets of values by name and accesses values by group and item name.</summary>
+  /// <remarks>Warning: overwriting an item that holds an object through the group's type-specific properties or
+  /// setters does not free the existing object.</remarks>
   TValues = class(TInterfacedObject, IValues)
   strict private
     FItems: IMap<string, TValueObject>;
@@ -306,36 +321,36 @@ type
     constructor Create; virtual;
     destructor Destroy; override;
 
-    /// <summary>지정한 이름으로 새 빈 그룹을 등록하고 저장소 소유의 그룹을 반환한다.</summary>
-    /// <remarks>주의: 같은 이름의 그룹이 있으면 기존 그룹을 해제하고 새 그룹으로 교체한다.</remarks>
+    /// <summary>Registers a new empty group under the given name and returns the group owned by the store.</summary>
+    /// <remarks>Warning: if a group of the same name exists, it is freed and replaced with the new one.</remarks>
     function  Add(const AName: string): TValueObject;
-    /// <summary>등록된 모든 그룹을 제거하고 각 그룹을 해제한다.</summary>
+    /// <summary>Removes and frees all registered groups.</summary>
     procedure Clear;
-    /// <summary>지정한 이름의 그룹이 있는지 대소문자를 구분하지 않고 확인한다.</summary>
+    /// <summary>Checks, case-insensitively, whether a group of the given name exists.</summary>
     function  Exists(const AName: string): Boolean;
-    /// <summary>지정한 이름의 그룹을 제거하고 해제하며, 그룹이 없으면 아무 작업도 하지 않는다.</summary>
+    /// <summary>Removes and frees the group of the given name, and does nothing if there is no such group.</summary>
     procedure Remove(const AName: string);
 
-    /// <summary>등록된 그룹 수.</summary>
+    /// <summary>Number of registered groups.</summary>
     property Count: Integer read GetCount;
-    /// <summary>저장소가 소유한 그룹을 이름으로 반환하며, 그룹이 없으면 EGroupNotFound를 발생시킨다.</summary>
+    /// <summary>Returns by name the group owned by the store, raising EGroupNotFound if there is no group.</summary>
     property Group[const AGroupName: string]: TValueObject read GetGroup;
-    /// <summary>대문자로 저장된 그룹 이름의 배열.</summary>
+    /// <summary>Array of the group names stored in upper case.</summary>
     property GroupNames: TArray<string> read GetGroupNames;
 
-    /// <summary>지정한 그룹에서 이름에 해당하는 논리값을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the Boolean value of the name in the given group.</summary>
     property B[const AGroupName, AValueName: string]: Boolean read GetBoolean write SetBoolean;
-    /// <summary>지정한 그룹에서 이름에 해당하는 날짜와 시간을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the date and time of the name in the given group.</summary>
     property D[const AGroupName, AValueName: string]: TDateTime read GetDateTime write SetDateTime;
-    /// <summary>지정한 그룹에서 이름에 해당하는 부동 소수점 값을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the floating-point value of the name in the given group.</summary>
     property E[const AGroupName, AValueName: string]: Extended read GetExtended write SetExtended;
-    /// <summary>지정한 그룹에서 이름에 해당하는 32비트 정수를 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the 32-bit integer of the name in the given group.</summary>
     property I[const AGroupName, AValueName: string]: Integer read GetInteger write SetInteger;
-    /// <summary>지정한 그룹에서 이름에 해당하는 부호 있는 64비트 정수를 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the signed 64-bit integer of the name in the given group.</summary>
     property L[const AGroupName, AValueName: string]: Int64 read GetInt64 write SetInt64;
-    /// <summary>지정한 그룹에서 이름에 해당하는 객체 참조를 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the object reference of the name in the given group.</summary>
     property O[const AGroupName, AValueName: string]: TObject read GetObject write SetObject;
-    /// <summary>지정한 그룹에서 이름에 해당하는 문자열을 읽거나 쓴다.</summary>
+    /// <summary>Reads or writes the string of the name in the given group.</summary>
     property S[const AGroupName, AValueName: string]: string read GetString write SetString;
   end;
 

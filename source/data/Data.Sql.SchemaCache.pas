@@ -1,16 +1,16 @@
 ﻿/// <summary>
-///   서버 DB(PostgreSQL/MySQL/ODBC/Oracle) Database 래퍼 공통 스키마 캐시.
-///   각 *.Database.pas 가 복사·붙여넣기로 들고 있던 캐시 스캐폴딩
-///   (5개 캐시 딕셔너리 + 테이블 목록 + 크리티컬 섹션 + 세대 카운터 +
-///    Invalidate* + 메서드별 lock-capture-store 댄스) 을 추출한 것.
-///   SQLite 는 단일 FMetaCS 로 메서드 본문 전체를 감싸는 다른 락 모델을
-///   쓰므로 의도적으로 제외 — SQLite 캐시는 Data.Sql.SQLite.Database 에 그대로 둔다.
-///   동작 불변식:
-///   - GetOrLoad 는 캐시 적중 시 캐시값 반환, 미적중 시 현재 세대(LGen)를
-///     캡처하고 락을 풀어 ALoader 를 호출 — ALoader 가 DLL 호출 + JSON 파싱.
-///   - 적재 시점에 세대가 달라졌으면(중간에 무효화 발생) 적재를 포기해
-///     stale 캐시를 막는다. 이 "세대 불변 시에만 저장" 규칙은 최근 버그 수정
-///     결과이므로 정확히 보존한다.
+///   Common schema cache of the server DB (PostgreSQL/MySQL/ODBC/Oracle) Database wrappers.
+///   It is the cache scaffolding each *.Database.pas held as copy-and-paste
+///   (5 cache dictionaries + table list + critical section + generation counter +
+///    Invalidate* + the per-method lock-capture-store dance), extracted.
+///   SQLite is intentionally excluded because it uses a different locking model that wraps the whole method body
+///   in a single FMetaCS — the SQLite cache stays as is in Data.Sql.SQLite.Database.
+///   Behavior invariants:
+///   - GetOrLoad returns the cached value on a cache hit; on a miss it captures the current generation (LGen),
+///     releases the lock and calls ALoader — ALoader does the DLL call + JSON parsing.
+///   - If the generation has changed at the time of loading (an invalidation happened meanwhile), loading is
+///     abandoned to prevent a stale cache. This 'store only when the generation is unchanged' rule is the result
+///     of a bug fix, so it is preserved exactly.
 /// </summary>
 unit Data.Sql.SchemaCache;
 
@@ -26,33 +26,35 @@ uses
 
 type
   /// <summary>
-  ///   스키마 캐시 로더 콜백. var AResult 에 결과를 채우고, 그 결과를
-  ///   캐시에 저장할지 여부를 Boolean 으로 반환한다 (False = 부분 결과 — 저장 안 함).
-  ///   익명 메서드(reference to)는 var 파라미터를 지원하므로 결과를 값 복사 없이
-  ///   전달할 수 있다.
+  ///   Schema cache loader callback. Fills the result into var AResult and returns as Boolean whether to store
+  ///   that result in the cache (False = partial result — not stored).
+  ///   Anonymous methods (reference to) support var parameters, so the result can be passed
+  ///   without copying the value.
   /// </summary>
   TSchemaLoader<T> = reference to function(var AResult: T): Boolean;
 
   /// <summary>
-  ///   테이블 이름을 캐시 키로 바꾸는 방식. 엔진이 테이블 이름의 대소문자를 가리는지에 맞춘다.
-  ///   <c>skcFold</c> 는 대소문자를 가리지 않는 엔진(MSSQL)용으로 대문자로 접어 한 테이블을
-  ///   한 키로 모으고, <c>skcExact</c> 는 가리는 엔진(PostgreSQL·Oracle, 리눅스의 MySQL)용으로 받은 이름을 그대로 키로 쓴다.
+  ///   How a table name is turned into a cache key. Matched to whether the engine distinguishes the case of table
+  ///   names. <c>skcFold</c>, for case-insensitive engines (MSSQL), folds to uppercase to gather one table into
+  ///   one key, and <c>skcExact</c>, for case-sensitive engines (PostgreSQL, Oracle, MySQL on Linux), uses the
+  ///   received name as is as the key.
   /// </summary>
   /// <remarks>
-  ///   주의: PostgreSQL 에서 받는 이름은 카탈로그에 적힌 이름이다(메타 조회가 <c>table_name = $1</c> 로
-  ///   그대로 비교한다). 따옴표 없는 식별자처럼 소문자로 다시 접으면 <c>"Users"</c> 의 결과가
-  ///   <c>users</c> 의 키에 담겨 두 테이블이 서로의 컬럼을 돌려준다.
+  ///   Warning: in PostgreSQL the received name is the name written in the catalog (metadata queries compare it as
+  ///   is with <c>table_name = $1</c>). Folding it again to lowercase like an unquoted identifier puts the result
+  ///   of <c>"Users"</c> into the key of
+  ///   <c>users</c>, so the two tables return each other's columns.
   /// </remarks>
   TSchemaKeyCase = (
-    skcFold,   // 대문자로 접는다
-    skcExact   // 그대로 쓴다
+    skcFold,   // folds to uppercase
+    skcExact   // used as is
   );
 
   /// <summary>
-  ///   서버 DB Database 래퍼용 스키마 메타데이터 캐시.
-  ///   5개 테이블별 캐시(컬럼/인덱스/FK/트리거/테이블상세)는 서버 4개 엔진이
-  ///   동일한 TSCNav* 타입을 쓰므로 구체 타입 딕셔너리로 직접 소유한다.
-  ///   테이블 목록은 단일 엔트리이므로 별도 필드로 관리.
+  ///   Schema metadata cache for server DB Database wrappers.
+  ///   The 5 per-table caches (column/index/FK/trigger/table detail) are owned directly as concrete-type
+  ///   dictionaries, since the 4 server engines use the same TSCNav* types.
+  ///   The table list is a single entry, so it is managed in a separate field.
   /// </summary>
   TSchemaCache = class
   private
@@ -67,89 +69,89 @@ type
     FTables: TArray<TNavTableInfo>;
     FTablesValid: Boolean;
   public
-    /// <summary>캐시를 만든다.</summary>
-    /// <param name="AKeyCase">테이블 이름을 키로 바꾸는 방식. 엔진의 대소문자 규칙에 맞춘다.</param>
+    /// <summary>Creates the cache.</summary>
+    /// <param name="AKeyCase">How table names are turned into keys. Matched to the engine's case rules.</param>
     constructor Create(AKeyCase: TSchemaKeyCase = skcFold);
     destructor Destroy; override;
 
-    /// <summary>테이블 이름을 주어진 방식의 캐시 키로 바꾼다.</summary>
-    /// <param name="ATable">테이블 이름</param>
-    /// <param name="AKeyCase">키를 만드는 방식</param>
-    /// <returns>캐시 키</returns>
+    /// <summary>Turns a table name into a cache key in the given way.</summary>
+    /// <param name="ATable">Table name</param>
+    /// <param name="AKeyCase">How the key is made</param>
+    /// <returns>Cache key</returns>
     class function MakeKey(const ATable: string; AKeyCase: TSchemaKeyCase): string; static;
-    /// <summary>테이블 이름을 이 캐시의 키로 바꾼다. <see cref="GetOrLoad"/> 의 키는 이것으로 만든다.</summary>
-    /// <param name="ATable">테이블 이름</param>
-    /// <returns>캐시 키</returns>
+    /// <summary>Turns a table name into this cache's key. Make the key of <see cref="GetOrLoad"/> with this.</summary>
+    /// <param name="ATable">Table name</param>
+    /// <returns>Cache key</returns>
     function KeyOf(const ATable: string): string;
 
     /// <summary>
-    ///   스키마 메타데이터 캐시를 전체 무효화합니다 (모든 테이블).
-    ///   DDL 실행 후 / 연결 종료 시 / 명시적 새로고침 시 호출.
+    ///   Invalidates the whole schema metadata cache (all tables).
+    ///   Called after DDL execution / at connection end / on explicit refresh.
     /// </summary>
     procedure InvalidateAll;
     /// <summary>
-    ///   특정 테이블의 스키마 메타데이터 캐시만 무효화합니다.
-    ///   테이블 목록 캐시도 함께 무효화 (테이블 추가/삭제 가능성).
+    ///   Invalidates only the schema metadata cache of a particular table.
+    ///   The table list cache is invalidated too (a table may have been added or deleted).
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     procedure InvalidateTable(const ATable: string);
 
     /// <summary>
-    ///   테이블별 메타데이터를 캐시에서 가져오거나, 미적중 시 ALoader 로
-    ///   적재합니다. 락 → 캐시 적중 시 캐시값 반환 → 미적중 시 현재 세대 캡처 →
-    ///   언락 → ALoader 호출(DLL 호출 + JSON 파싱) → 락 → 세대가 그대로면서
-    ///   ALoader 가 True 를 반환했을 때만 저장 → 언락.
-    ///   ALoader 는 var Result 에 결과를 채우고 "캐시에 저장할지" 를 Boolean 으로
-    ///   반환한다. 이로써 원본의 두 가지 비저장 경로(LArr=nil 조기 종료, 예외 후
-    ///   ODS 로깅)를 정확히 보존한다 — ALoader 가 False 를 반환하면 부분 결과를
-    ///   그대로 돌려주되 캐시에는 적재하지 않는다.
+    ///   Gets per-table metadata from the cache, or on a miss loads it with ALoader. Lock → on a cache hit return
+    ///   the cached value → on a miss capture the current generation →
+    ///   unlock → call ALoader (DLL call + JSON parsing) → lock → store only when the generation is unchanged and
+    ///   ALoader returned True → unlock.
+    ///   ALoader fills the result into var Result and returns as Boolean "whether to store it in the cache".
+    ///   This preserves exactly the two non-storing paths of the original (early exit on LArr=nil, ODS logging
+    ///   after an exception) — if ALoader returns False, the partial result is returned as is but not loaded into
+    ///   the cache.
     /// </summary>
     /// <param name="ADict">
-    ///   대상 캐시 딕셔너리 (이 인스턴스 소유 필드 중 하나)
+    ///   Target cache dictionary (one of the fields owned by this instance)
     /// </param>
     /// <param name="AKey">
-    ///   캐시 키 (<see cref="KeyOf"/> 로 만든 것)
+    ///   Cache key (made with <see cref="KeyOf"/>)
     /// </param>
     /// <param name="ALoader">
-    ///   미적중 시 var Result 를 채우고 저장 여부를 반환하는 콜백
+    ///   Callback that on a miss fills var Result and returns whether to store
     /// </param>
     /// <returns>
-    ///   캐시값 또는 새로 적재된 값
+    ///   Cached value or newly loaded value
     /// </returns>
     function GetOrLoad<T>(ADict: TDictionary<string, T>; const AKey: string; const ALoader: TSchemaLoader<T>): T;
 
     /// <summary>
-    ///   테이블 목록을 캐시에서 가져오거나, 미적중 시 ALoader 로 적재합니다.
-    ///   GetOrLoad 와 동일한 세대 불변 + 저장 여부 규칙을 따른다.
+    ///   Gets the table list from the cache, or on a miss loads it with ALoader.
+    ///   Follows the same generation-unchanged + whether-to-store rules as GetOrLoad.
     /// </summary>
     /// <param name="ALoader">
-    ///   var Result 를 채우고 저장 여부를 반환하는 콜백
+    ///   Callback that fills var Result and returns whether to store
     /// </param>
     /// <returns>
-    ///   캐시된 테이블 목록 또는 새로 적재된 목록
+    ///   Cached table list or newly loaded list
     /// </returns>
     function GetOrLoadTables(const ALoader: TSchemaLoader<TArray<TNavTableInfo>>): TArray<TNavTableInfo>;
 
     /// <summary>
-    ///   테이블 컬럼 캐시 딕셔너리.
+    ///   Table column cache dictionary.
     /// </summary>
     property Columns: TDictionary<string, TArray<TNavColumnInfo>> read FColumns;
     /// <summary>
-    ///   테이블 외래 키 캐시 딕셔너리.
+    ///   Table foreign key cache dictionary.
     /// </summary>
     property ForeignKeys: TDictionary<string, TArray<TNavForeignKeyInfo>> read FForeignKeys;
     /// <summary>
-    ///   테이블 인덱스 캐시 딕셔너리.
+    ///   Table index cache dictionary.
     /// </summary>
     property Indexes: TDictionary<string, TArray<TNavIndexInfo>> read FIndexes;
     /// <summary>
-    ///   테이블 통합 상세 캐시 딕셔너리.
+    ///   Unified table detail cache dictionary.
     /// </summary>
     property TableInfo: TDictionary<string, TNavTableDetail> read FTableInfo;
     /// <summary>
-    ///   테이블 트리거 캐시 딕셔너리.
+    ///   Table trigger cache dictionary.
     /// </summary>
     property Triggers: TDictionary<string, TArray<TNavTriggerInfo>> read FTriggers;
   end;

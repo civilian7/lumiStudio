@@ -1,4 +1,4 @@
-﻿/// <summary>코어 팔레트(16슬롯) → SC 49토큰 색맵 파생 유틸.</summary>
+﻿/// <summary>Utility deriving the SC 49-token color map from the core palette (16 slots).</summary>
 unit Vcl.Palette;
 
 interface
@@ -13,19 +13,19 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>내장 코어 팔레트 정의 (Key=코어 슬롯명, Value=#RRGGBB).</summary>
+  /// <summary>Built-in core palette definition (Key=core slot name, Value=#RRGGBB).</summary>
   TPaletteDef = record
     Name: string;
     IsDark: Boolean;
     Core: TArray<TPair<string, string>>;
   end;
 
-/// <summary>RGB 색의 HSL 명도(L)를 ADelta(-1..1) 만큼 가감한다. 클램프 0..1.</summary>
+/// <summary>Adjusts the HSL lightness (L) of an RGB color by ADelta (-1..1). Clamped to 0..1.</summary>
 function AdjustLightness(AColor: TColor; ADelta: Double): TColor;
 
 /// <summary>
-///   코어 색맵(16슬롯)에서 SC 49토큰(41 UI + 8 syntax) 색맵을 파생한다.
-///   결과 TDictionary 는 호출자가 소유·해제한다.
+///   Derives the SC 49-token (41 UI + 8 syntax) color map from the core color map (16 slots).
+///   The resulting TDictionary is owned and freed by the caller.
 /// </summary>
 function DeriveFromCore(const ACore: TDictionary<string, TColor>; AIsDark: Boolean): TDictionary<string, TColor>;
 

@@ -28,55 +28,58 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>연결 하나의 한도와 시한. 시간은 밀리초이고 0 은 꺼짐이다. 밀린 송신과 처리기를 기다리는 입력의 한도는 연결 층의 것이다
-  ///   (TLinkOptions).</summary>
+  /// <summary>Limits and time limits of one connection. Times are milliseconds and 0 is off. The limits of the send backlog
+  ///   and of input waiting for handlers belong to the connection layer (TLinkOptions).</summary>
   TWebSocketOptions = record
-    /// <summary>받는 메시지의 상한. 압축을 푼 크기에도 건다. 넘으면 1009 로 닫는다.</summary>
+    /// <summary>Limit of a received message. Applied to the decompressed size too. Beyond it closes with 1009.</summary>
     MaxMessageBytes: Int64;
-    /// <summary>permessage-deflate 를 쓴다(서버: 제안을 받아들인다, 클라이언트: 제안한다). 켜면 연결마다 메모리가 더 든다.</summary>
+    /// <summary>Uses permessage-deflate (server: accepts an offer, client: offers). Turning it on costs more memory per
+/// connection.</summary>
     Compress: Boolean;
-    /// <summary>조각난 메시지 하나를 받는 시한. 넘으면 1008 로 닫는다.</summary>
+    /// <summary>Time limit to receive one fragmented message. Beyond it closes with 1008.</summary>
     AssemblyMs: Integer;
-    /// <summary>닫기를 시작한 때부터 닫기를 주고받을 때까지. 넘으면 끊는다.</summary>
+    /// <summary>From when closing starts until close frames are exchanged. Beyond it disconnects.</summary>
     CloseMs: Integer;
-    /// <summary>닫기를 주고받은 뒤 상대가 TCP 연결을 끝내기를 기다리는 시간. 서버가 먼저 끝내고 클라이언트는 그것을
-    /// 기다린다(RFC 6455 7.1.1). 지나면 혼자 끝낸다. OnClosed 의 코드와 이유는 그대로다. 기본 1초, 1 이상.</summary>
+    /// <summary>Time to wait for the peer to end the TCP connection after the close frames are exchanged. The server ends
+    /// first and the client waits for that (RFC 6455 7.1.1). When it passes, it ends alone. The code and reason of
+    /// OnClosed stay. Default 1 second, 1 or more.</summary>
     EndMs: Integer;
-    /// <summary>이만큼 아무것도 오지 않으면 핑을 보낸다.</summary>
+    /// <summary>Sends a ping if nothing arrives for this long.</summary>
     PingAfterMs: Integer;
-    /// <summary>핑 뒤에 이만큼 더 조용하면 끊는다. 0 이면 핑만 보낸다.</summary>
+    /// <summary>Disconnects if quiet for this much longer after a ping. If 0, only pings are sent.</summary>
     AnswerMs: Integer;
     class function Default(ARole: TWebSocketRole): TWebSocketOptions; static;
     function ToSettings(ARole: TWebSocketRole; const ADeflate: TWebSocketDeflate;
       AGivePieces: Boolean): TWebSocketSettings;
   end;
 
-  /// <summary>받은 메시지 하나. 값이라 처리기 밖으로 꺼내 가도 된다.</summary>
+  /// <summary>One received message. It is a value, so it may be taken out of the handler.</summary>
   TWebSocketMessage = record
     Kind: TWebSocketMessageKind;
-    /// <summary>글이면 UTF-8(검사를 마친 것). 고치지 않는다.</summary>
+    /// <summary>For text, UTF-8 (already checked). Not modified.</summary>
     Data: TBytes;
     function IsText: Boolean;
-    /// <summary>Data 를 UTF-8 로 읽은 글.</summary>
+    /// <summary>Data read as UTF-8 text.</summary>
     function Text: string;
   end;
 
-  /// <summary>받는 메시지의 한 토막. 글의 토막은 문자의 가운데에서 끊길 수 있다.</summary>
+  /// <summary>One chunk of a received message. A text chunk may be cut in the middle of a character.</summary>
   TWebSocketPiece = record
     Kind: TWebSocketMessageKind;
     Data: TBytes;
     IsLast: Boolean;
   end;
 
-  /// <summary>연결이 끝난 모습.</summary>
+  /// <summary>How a connection ended.</summary>
   TWebSocketEnd = record
-    /// <summary>상대가 준 닫기 코드. 코드 없는 닫기는 1005, 위법한 닫기는 1002, 닫기 프레임 없이 끝났으면 1006.</summary>
+    /// <summary>Close code the peer gave. 1005 for a close without a code, 1002 for an illegal close, 1006 if it ended without
+/// a close frame.</summary>
     Code: Word;
-    /// <summary>상대가 준 사유.</summary>
+    /// <summary>Reason the peer gave.</summary>
     Reason: string;
-    /// <summary>닫기 프레임을 서로 주고받았는가.</summary>
+    /// <summary>Whether close frames were exchanged.</summary>
     Completed: Boolean;
-    /// <summary>그렇지 않으면 까닭. 우리가 규약 위반이나 한도 때문에 닫았으면 Error.Code 가 보낸 닫기 코드다.</summary>
+    /// <summary>If not, the reason. If we closed for a protocol violation or a limit, Error.Code is the close code sent.</summary>
     Error: TNetError;
   end;
 
@@ -114,26 +117,28 @@ type
     procedure Finish(const AEnd: TWebSocketEnd);
   end;
 
-  /// <summary>조각으로 보내는 메시지 하나. 끝낼 때까지 이 연결의 다른 메시지는 기다린다(핑과 퐁은 사이로 나간다). 값처럼 복사하고
-  ///   아무 스레드에서나 쓴다. 끝내지 않은 채 마지막 사본이 없어지면 연결을 끊는다: 반쯤 나간 메시지는 되돌릴 수 없다.</summary>
+  /// <summary>One message sent in pieces. Until it is finished, other messages of this connection wait (ping and pong go out
+  ///   in between). Copy it like a value and use it from any thread. If the last copy is gone without finishing, the
+  ///   connection is cut: a half-sent message cannot be undone.</summary>
   TWebSocketPieces = record
   strict private
     FHold: IInterface;
   private
     class function Make(AShared: TWebSocketShared; AKind: TWebSocketMessageKind): TWebSocketPieces; static;
   public
-    /// <summary>다음 토막. 글 메시지면 UTF-8 이고 문자의 가운데에서 끊어도 된다. srFull 이면 맡지 않았다: OnWritable 뒤에 같은 것을
-    ///   다시 준다. 끝낸 뒤에는 srClosed. 압축하지 않는다.</summary>
+    /// <summary>The next chunk. UTF-8 for a text message, and it may be cut in the middle of a character. srFull means it was
+    ///   not taken: give the same one again after OnWritable. srClosed after finishing. Not compressed.</summary>
     function Send(const AData: TBytes; AIsLast: Boolean = False): TSendResult;
-    /// <summary>메시지를 끝낸다.</summary>
+    /// <summary>Finishes the message.</summary>
     function Finish: TSendResult;
-    /// <summary>끝낼 수 있는가: 아직 끝내지 않았고 연결이 있다.</summary>
+    /// <summary>Whether it can be finished: not yet finished and there is a connection.</summary>
     function IsOpen: Boolean;
   end;
 
-  /// <summary>WebSocket 연결의 핸들. 값처럼 복사하고 아무 스레드에서나 쓴다. 연결을 붙잡지 않으며, 끝난 뒤에 불러도 된다.</summary>
-  /// <remarks>보내기의 답: srQueued 는 «맡았다»이지 «갔다»가 아니다. srFull 이면 맡지 않았고, 자리가 나면 OnWritable 이 온다. srClosed
-  /// 는 닫기를 시작했거나 끝난 연결이다.</remarks>
+  /// <summary>Handle of a WebSocket connection. Copy it like a value and use it from any thread. It does not hold the
+  /// connection, and may be called after it ended.</summary>
+  /// <remarks>Answer of a send: srQueued means "taken", not "gone". srFull means not taken, and OnWritable comes when
+  /// there is room. srClosed means a connection that has started closing or ended.</remarks>
   TWebSocketLink = record
   strict private
     FHold: IInterface;
@@ -146,40 +151,42 @@ type
   public
     { for the layer that makes the connection }
     class function Make(AShared: TWebSocketShared): TWebSocketLink; static;
-    /// <summary>글 메시지. 짝 없는 서로게이트는 U+FFFD 로 나간다.</summary>
+    /// <summary>A text message. An unpaired surrogate goes out as U+FFFD.</summary>
     function Send(const AText: string): TSendResult; overload;
-    /// <summary>바이너리 메시지. 배열은 붙잡을 뿐 복사하지 않으므로 넘긴 뒤 고치지 않는다.</summary>
+    /// <summary>A binary message. The array is only held, not copied, so do not modify it after passing.</summary>
     function Send(const AData: TBytes): TSendResult; overload;
-    /// <summary>받은 메시지를 같은 종류로 보낸다.</summary>
+    /// <summary>Sends a received message as the same kind.</summary>
     function Send(const AMessage: TWebSocketMessage): TSendResult; overload;
-    /// <summary>이미 UTF-8 인 글 메시지. UTF-8 이 아니면 ENetError.</summary>
+    /// <summary>A text message already in UTF-8. ENetError if it is not UTF-8.</summary>
     function SendUtf8(const AData: TBytes): TSendResult;
-    /// <summary>조각으로 보낼 메시지를 연다. 크기를 모르거나 메모리에 다 두지 않을 때.</summary>
+    /// <summary>Opens a message to be sent in pieces, when the size is unknown or it is not all kept in memory.</summary>
     function OpenMessage(AKind: TWebSocketMessageKind = wmBinary): TWebSocketPieces;
-    /// <summary>본문은 125바이트까지이고 넘으면 ENetError. 나가지 못한 핑이 32개면 버린다.</summary>
+    /// <summary>The body is up to 125 bytes; beyond it ENetError. With 32 pings not yet gone out, it is discarded.</summary>
     function Ping(const AData: TBytes): TSendResult; overload;
     function Ping: TSendResult; overload;
-    /// <summary>닫기를 시작한다: 맡긴 메시지가 다 나간 뒤 닫기 프레임이 나가고, 상대의 답을 기다린다. 코드 0 은 코드 없는 닫기다. 보낼 수
-    ///   없는 코드면 ENetError. 거짓이면 이미 닫는 중이거나 끝났다.</summary>
+    /// <summary>Starts closing: the close frame goes out after the messages handed over, then it waits for the peer's answer.
+    ///   Code 0 is a close without a code. ENetError for a code that cannot be sent. False if already closing or
+    ///   ended.</summary>
     function Close(ACode: Integer = WsCloseNormal; const AReason: string = ''): Boolean;
-    /// <summary>닫기 프레임 없이 바로 끊는다. 거짓이면 이미 끝났다.</summary>
+    /// <summary>Disconnects at once without a close frame. False if already ended.</summary>
     function Abort: Boolean;
-    /// <summary>보낼 수 있는가. 그 순간의 답이다.</summary>
+    /// <summary>Whether it can send. The answer at that moment.</summary>
     function IsOpen: Boolean;
-    /// <summary>끝났는가, 끝났으면 그 모습.</summary>
+    /// <summary>Whether it ended, and if so how.</summary>
     function Ended(out AEnd: TWebSocketEnd): Boolean;
     function Peer: TNetAddress;
-    /// <summary>TLS 위의 연결인가(wss).</summary>
+    /// <summary>Whether the connection is over TLS (wss).</summary>
     function Secure: Boolean;
-    /// <summary>TLS 가 맺은 것: 판, 암호, 접속한 이름, 상대의 인증서. 평문이면 모두 비어 있다. 끝난 뒤에도 읽는다.</summary>
+    /// <summary>What TLS established: version, cipher, name connected to, peer certificate. All empty if plain. Readable after
+/// the end too.</summary>
     function Security: TNetSecurity;
-    /// <summary>맡았고 아직 나가지 않은, 부른 쪽이 준 바이트.</summary>
+    /// <summary>Bytes the caller gave that were taken and have not yet gone out.</summary>
     function PendingBytes: Integer;
-    /// <summary>프로세스에서 겹치지 않고 다시 쓰이지 않는다. 0 은 빈 핸들이다.</summary>
+    /// <summary>Unique within the process and never reused. 0 is an empty handle.</summary>
     property Id: Int64 read GetId;
-    /// <summary>핸드셰이크 때의 경로(쿼리 없이). 끝난 뒤에도 읽는다.</summary>
+    /// <summary>Path at the handshake (without the query). Readable after the end too.</summary>
     property Path: string read GetPath;
-    /// <summary>정해진 하위 프로토콜. 없으면 빈 글.</summary>
+    /// <summary>The agreed subprotocol. Empty text if none.</summary>
     property Protocol: string read GetProtocol;
   end;
 
@@ -190,22 +197,23 @@ type
   TWebSocketEndEvent = reference to procedure(const ALink: TWebSocketLink; const AEnd: TWebSocketEnd);
   TWebSocketFaultEvent = reference to procedure(const ALink: TWebSocketLink; AFault: Exception);
 
-  /// <summary>처리기 묶음. 연결이 생길 때 복사된다. 한 연결의 것은 받은 순서대로 한 번에 하나씩, 묶음의 스레드에서 돈다. 다른 연결의 것은
-  ///   동시에 돈다. 처리기가 밀리면 읽기를 멈추므로 보내는 쪽이 느려진다. 처리기가 예외를 던지면 1011 로 닫고, 그 연결에서는 그 뒤로
-  ///   OnClosed 만 온다.</summary>
+  /// <summary>Set of handlers. Copied when a connection is made. Those of one connection run one at a time in the order
+  ///   received, on pool threads. Those of different connections run concurrently. If handlers fall behind, reading stops,
+  ///   so the sender slows down. If a handler raises, it closes with 1011, and after that only OnClosed comes on that
+  ///   connection.</summary>
   TWebSocketHandlers = record
     OnOpened: TWebSocketEvent;
     OnMessage: TWebSocketMessageEvent;
-    /// <summary>정하면 메시지를 모으지 않고 오는 대로 토막으로 준다. OnMessage 는 불리지 않는다.</summary>
+    /// <summary>If set, messages are not collected but given in chunks as they arrive. OnMessage is not called.</summary>
     OnPiece: TWebSocketPieceEvent;
-    /// <summary>핑이 왔다. 퐁은 스스로 나간다.</summary>
+    /// <summary>A ping arrived. The pong goes out by itself.</summary>
     OnPing: TWebSocketControlEvent;
     OnPong: TWebSocketControlEvent;
-    /// <summary>srFull 을 받은 뒤 자리가 났다.</summary>
+    /// <summary>Room became available after srFull was received.</summary>
     OnWritable: TWebSocketEvent;
-    /// <summary>연결마다 정확히 한 번, 마지막으로.</summary>
+    /// <summary>Exactly once per connection, last.</summary>
     OnClosed: TWebSocketEndEvent;
-    /// <summary>처리기가 예외를 던졌다. 기록하는 자리다.</summary>
+    /// <summary>A handler raised. The place to log it.</summary>
     OnFault: TWebSocketFaultEvent;
   end;
 
@@ -238,7 +246,7 @@ type
     property Opened: Boolean read FOpened;
   end;
 
-  /// <summary>핸드셰이크가 끝난 연결의 프로토콜. 101 뒤에 바꿔 끼운다(Become).</summary>
+  /// <summary>Protocol of a connection whose handshake is done. Swapped in after 101 (Become).</summary>
   TWebSocketProtocol = class(TNetProtocol)
   strict private
     const

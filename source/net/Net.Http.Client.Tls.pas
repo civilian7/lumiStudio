@@ -23,11 +23,11 @@ uses
   Net.Http.Client;
 {$ENDREGION}
 
-/// <summary>THttpClient.DefaultTlsFactory 나 TlsFactory 에 그대로 넣는 값.</summary>
-/// <exception cref="ETlsSettings">ExtraAuthorities 를 읽을 수 없다. OpenSSL 이 없으면 ETlsLibrary. 클라이언트가 불렀으면
-/// 요청이 nfTls 로 끝난다.</exception>
+/// <summary>A value to put as is into THttpClient.DefaultTlsFactory or TlsFactory.</summary>
+/// <exception cref="ETlsSettings">ExtraAuthorities cannot be read. ETlsLibrary if there is no OpenSSL. If the client
+/// called it, the request ends with nfTls.</exception>
 function OpenSslTls(const AHost: string; const ASettings: TClientTlsSettings): TNetProtocol;
-/// <summary>받아 둔 티켓을 모두 버린다: 다음 접속은 인증서부터 다시 확인한다.</summary>
+/// <summary>Discards all stored tickets: the next connection verifies the certificate again from the start.</summary>
 procedure ForgetTlsTickets;
 
 implementation

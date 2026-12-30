@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   버튼 그룹 컨트롤. 여러 버튼을 시각적으로 연결해 묶습니다.
-///   액션(독립) / 단일 토글 / 다중 토글 모드를 지원합니다.
+///   Button group control. Visually joins several buttons into a group.
+///   Supports action (independent), single toggle and multiple toggle modes.
 /// </summary>
 unit Vcl.ButtonGroup;
 
@@ -27,16 +27,16 @@ type
   TButtonGroup = class;
 
   /// <summary>
-  ///   버튼 그룹 동작 모드
+  ///   Button group behavior mode
   /// </summary>
   TButtonGroupMode = (
-    bgmActions,      // 독립 액션 — 선택 상태 없음, 각자 OnItemClick
-    bgmSingleToggle, // 단일 선택 토글
-    bgmMultiToggle   // 다중 선택 토글
+    bgmActions,      // Independent actions: no selected state, each raises OnItemClick
+    bgmSingleToggle, // Single-selection toggle
+    bgmMultiToggle   // Multiple-selection toggle
   );
 
   /// <summary>
-  ///   버튼 그룹 방향
+  ///   Button group orientation
   /// </summary>
   TButtonGroupOrientation = (
     bgoHorizontal,
@@ -44,7 +44,7 @@ type
   );
 
   /// <summary>
-  ///   버튼 그룹 항목
+  ///   Button group item
   /// </summary>
   TButtonGroupItem = class(TCollectionItem)
   private
@@ -66,31 +66,31 @@ type
     constructor Create(ACollection: TCollection); override;
   published
     /// <summary>
-    ///   버튼 텍스트
+    ///   Button text
     /// </summary>
     property Caption: string read FCaption write SetCaption;
     /// <summary>
-    ///   토글 모드에서의 눌림(선택) 상태
+    ///   Pressed (selected) state in toggle mode
     /// </summary>
     property Down: Boolean read FDown write SetDown default False;
     /// <summary>
-    ///   활성 여부
+    ///   Whether enabled
     /// </summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
     /// <summary>
-    ///   SVG 아이콘 이름. ImageIndex 가 유효하면 그쪽이 우선.
+    ///   SVG icon name. A valid ImageIndex takes priority.
     /// </summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>TButtonGroup.Images 의 아이콘 인덱스. -1(기본)이면 IconName 을 쓴다.</summary>
+    /// <summary>Icon index in TButtonGroup.Images. When -1 (default), IconName is used.</summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
     /// <summary>
-    ///   사용자 정의 태그
+    ///   User-defined tag
     /// </summary>
     property Tag: NativeInt read FTag write FTag default 0;
   end;
 
   /// <summary>
-  ///   버튼 그룹 항목 컬렉션
+  ///   Collection of button group items
   /// </summary>
   TButtonGroupItems = class(TControlOwnedCollection)
   private
@@ -99,28 +99,28 @@ type
     procedure Update(AItem: TCollectionItem); override;
   public
     /// <summary>
-    ///   항목을 추가합니다.
+    ///   Adds an item.
     /// </summary>
     function Add(const ACaption: string; const AIconName: string = ''): TButtonGroupItem;
 
-    /// <summary>인덱스로 버튼에 접근합니다.</summary>
+    /// <summary>Accesses a button by index.</summary>
     property Items[AIndex: Integer]: TButtonGroupItem read GetItem; default;
   end;
 
   /// <summary>
-  ///   항목 클릭 이벤트
+  ///   Item click event
   /// </summary>
   TButtonGroupClickEvent = procedure(ASender: TObject; AIndex: Integer;
     AItem: TButtonGroupItem) of object;
 
   /// <summary>
-  ///   테마 적용 버튼 그룹. 모드에 따라 독립 액션/단일 토글/다중 토글로 동작합니다.
+  ///   Themed button group. Works as independent actions, single toggle or multiple toggle depending on the mode.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TButtonGroup = class(TCustomControl, IAccessibleControl, IAccessibleMultiSelect)
   private
     FCornerRadius: Integer;
-    /// <summary>키보드 커서 항목(-1 = 없음). 마우스 호버(FHoverIndex)와 다른 개념이다.</summary>
+    /// <summary>Keyboard cursor item (-1 = none). A different concept from mouse hover (FHoverIndex).</summary>
     FFocusIndex: Integer;
     FHoverIndex: Integer;
     FImagesLink: TImageListLink;
@@ -150,23 +150,24 @@ type
     procedure ToggleItem(AIndex: Integer);
   protected
     /// <summary>
-    ///   생성자가 기본 항목을 만드는 파생에서 항목을 전부 지운 상태를 <c>.dfm</c> 에 표시(<c>NoItems</c>)한다.
+    ///   In a descendant whose constructor creates default items, marks in the <c>.dfm</c> (<c>NoItems</c>) that all
+    ///   items were removed.
     /// </summary>
     /// <remarks>
-    ///   주의: 빈 컬렉션은 읽을 때 아무것도 지우지 않는다(<c>TReader.ReadCollection</c>) — 지운 상태를
-    ///   따로 적지 않으면 다시 열 때 생성자의 기본 항목이 되살아난다.
+    ///   Warning: an empty collection erases nothing when read (<c>TReader.ReadCollection</c>): unless the removed
+    ///   state is written separately, the constructor's default items come back on reopening.
     /// </remarks>
     procedure DefineProperties(AFiler: TFiler); override;
-    /// <summary>생성자가 기본 항목을 만드는지. 기본 False.</summary>
-    /// <returns>만들면 True.</returns>
+    /// <summary>Whether the constructor creates default items. The default is False.</summary>
+    /// <returns>True if it creates them.</returns>
     function  HasDefaultItems: Boolean; virtual;
-    /// <summary><see cref="Items"/> 를 <c>.dfm</c> 에 쓸지. 기본은 항목이 있을 때.</summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <summary>Whether to write <see cref="Items"/> to the <c>.dfm</c>. By default, when there are items.</summary>
+    /// <returns>True if it is to be written.</returns>
     function  IsItemsStored: Boolean; virtual;
-    /// <summary>디자인 중 그 점의 단추.</summary>
+    /// <summary>The button at that point while designing.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>화살표로 항목을 옮기고 Space/Enter 로 실행·토글한다.</summary>
+    /// <summary>Arrows move between items, and Space/Enter runs or toggles.</summary>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     function  WantKeyDlgCode: Word; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -174,12 +175,12 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    /// <summary>False: not a value entry field, so skipped when moving between fields with Enter.</summary>
     function TakesEntry: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    // IAccessibleControl — UIA 그룹 컨테이너(항목은 각자 캡션을 갖지만 개별 UIA 요소로는 미노출).
+    // IAccessibleControl: UIA group container (items each have a caption but are not exposed as separate UIA elements).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -202,50 +203,49 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    // IAccessibleMultiSelect — SelectionPattern.CanSelectMultiple 실값 반영(다중 토글 모드).
+    // IAccessibleMultiSelect: reflects the real value of SelectionPattern.CanSelectMultiple (multiple toggle mode).
     function  UIACanSelectMultiple: Boolean;
   published
-    /// <summary>항목 ImageIndex 로 아이콘을 그릴 SVG 이미지 리스트. 비우면 항목의 IconName 을 쓴다.</summary>
+    /// <summary>SVG image list used to draw item icons by ImageIndex. If empty, the item's IconName is used.</summary>
     property Images: TImageList read GetImages write SetImages;
     /// <summary>
-    ///   켜면 그룹 양끝 버튼의 바깥 모서리를 둥글게 표시합니다(세그먼트 컨트롤 형태).
-    ///   가로 방향에서는 첫 항목 왼쪽·마지막 항목 오른쪽 모서리가 둥글게 처리되고,
-    ///   세로 방향에서는 첫 항목 위쪽·마지막 항목 아래쪽 모서리가 둥글게 처리됩니다.
-    ///   항목이 하나뿐이면 네 모서리 모두 둥글게 처리됩니다.
+    ///   When on, the outer corners of the buttons at both ends of the group are rounded (segmented control look).
+    ///   Horizontally, the left corners of the first item and the right corners of the last item are rounded;
+    ///   vertically, the top corners of the first item and the bottom corners of the last item are rounded.
+    ///   With a single item all four corners are rounded.
     /// </summary>
     property RoundedEnds: Boolean read FRoundedEnds write SetRoundedEnds default True;
     /// <summary>
-    ///   RoundedEnds 가 True 일 때 사용할 모서리 반경(픽셀).
-    ///   외곽 테두리 DrawRoundRectOutline 에도 동일하게 적용됩니다.
+    ///   Corner radius (pixels) used when RoundedEnds is True.
+    ///   It applies to the outer border DrawRoundRectOutline as well.
     /// </summary>
     property CornerRadius: Integer read FCornerRadius write SetCornerRadius default 5;
     /// <summary>
-    ///   버튼 항목 목록
+    ///   List of button items
     /// </summary>
     /// <remarks>
-    ///   setter 는 반드시 있어야 한다. setter 없는 published 프로퍼티는 값이
-    ///   csSubComponent 인 TComponent 가 아닌 한 DFM 스트리밍 시 EReadError
-    ///   (SReadOnlyProperty) 로 실패한다(System.Classes.TReader.ReadProperty).
-    ///   TCollection 은 TPersistent 라 이 예외에 걸린다.
+    ///   A setter is mandatory. A published property without a setter fails during DFM streaming with EReadError
+    ///   (SReadOnlyProperty) unless the value is a TComponent that is csSubComponent
+    ///   (System.Classes.TReader.ReadProperty). A TCollection is a TPersistent, so it is caught by this exception.
     /// </remarks>
     property Items: TButtonGroupItems read FItems write SetItems stored IsItemsStored;
     /// <summary>
-    ///   동작 모드
+    ///   Behavior mode
     /// </summary>
     property Mode: TButtonGroupMode read FMode write SetMode default bgmActions;
     /// <summary>
-    ///   배치 방향
+    ///   Layout orientation
     /// </summary>
     property Orientation: TButtonGroupOrientation read FOrientation write SetOrientation default bgoHorizontal;
-    /// <summary>탭으로 닿아야 하므로 기본으로 탭 정지점이다(생성자 참조).</summary>
+    /// <summary>It must be reachable with Tab, so it is a tab stop by default (see the constructor).</summary>
     property TabStop default True;
 
     /// <summary>
-    ///   토글 상태 변경 시 발생 (토글 모드)
+    ///   Occurs when the toggle state changes (toggle modes)
     /// </summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     /// <summary>
-    ///   항목 클릭 시 발생
+    ///   Occurs when an item is clicked
     /// </summary>
     property OnItemClick: TButtonGroupClickEvent read FOnItemClick write FOnItemClick;
   end;

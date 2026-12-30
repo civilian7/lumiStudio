@@ -1,12 +1,12 @@
 ﻿unit Vcl.Workbench;
 
-// 공용 앱 셸의 「판 자리」 — 왼쪽·오른쪽·아래 도크 호스트 셋과 가운데 문서 영역.
+// "Panel places" of the common app shell — three dock hosts (left, right, bottom) and the central document area.
 //
-// 판은 코드(AddPanel)로도 .dfm 으로도 더한다 — .dfm 에서 워크벤치의 자식으로 놓은 판은 Loaded 가
-// AdoptPanel 로 거둔다. 디자이너에서는 도크 매니저를 돌리지 않고, 영역마다 판을 탭으로 늘어놓은
-// 정적 미리보기만 보인다(IDE 안에서 도크 트리·명령·설정을 건드리지 않게).
-// 치수는 96dpi 논리값이다. 워크벤치 자신은 픽셀 필드를 들지 않는다 — 폭은 호스트의
-// ExpandedExtent(논리값)가 들고 있어 ChangeScale 재정의가 필요 없다.
+// Panels are added by code (AddPanel) or by .dfm — a panel placed as a child of the workbench in a .dfm is picked
+// up by Loaded with AdoptPanel. In the designer the dock manager is not run; only a static preview that lines the
+// panels up as tabs per area is shown (so as not to touch the dock tree, commands and settings inside the IDE).
+// Dimensions are 96 dpi logical values. The workbench itself holds no pixel fields — widths are held by the hosts'
+// ExpandedExtent (logical values), so no ChangeScale override is needed.
 
 interface
 
@@ -46,51 +46,54 @@ const
   WB_CMD_LAYOUT_RESET = 'view.layout.reset';
   WB_CMD_PANEL_PREFIX = 'view.panel.';
   WB_SETTINGS_KEY = 'workbench';
-  // 96dpi 논리값 — R7
+  // 96 dpi logical values — R7
   WB_DEFAULT_LEFT = 240;
   WB_DEFAULT_RIGHT = 280;
   WB_DEFAULT_BOTTOM = 200;
 
 type
-  /// <summary>워크벤치의 판 자리. 문서 영역을 둘러싼 세 가장자리다.</summary>
+  /// <summary>Panel place of the workbench: the three edges around the document area.</summary>
   TWorkbenchArea = (
     waLeft,
     waRight,
     waBottom
   );
 
-  /// <summary><see cref="TWorkbenchArea"/> 를 저장용 문자열로 바꾼다.</summary>
+  /// <summary>Converts a <see cref="TWorkbenchArea"/> to a string for saving.</summary>
   TWorkbenchAreaHelper = record helper for TWorkbenchArea
-    /// <summary>저장본과 도크 그룹 이름에 쓰는 문자열.</summary>
+    /// <summary>String used in saved layouts and dock group names.</summary>
     /// <returns><c>'left'</c> / <c>'right'</c> / <c>'bottom'</c>.</returns>
     function  ToString: string;
   end;
 
-  /// <summary>판 자리의 집합. 판이 붙을 수 있는 영역을 정할 때 쓴다.</summary>
+  /// <summary>Set of panel places. Used to decide the areas a panel may attach to.</summary>
   TWorkbenchAreas = set of TWorkbenchArea;
 
   TWorkbenchPanel = class;
   TWorkbench = class;
 
-  /// <summary>판이 실제로 화면에 보이기 시작하거나 가려질 때.</summary>
+  /// <summary>When a panel actually starts showing on screen or gets covered.</summary>
   TWorkbenchShownEvent = procedure(ASender: TWorkbenchPanel; AShown: Boolean) of object;
-  /// <summary>저장된 배치가 없을 때 옛 설정을 옮겨 올 기회.</summary>
+  /// <summary>Chance to carry over old settings when there is no saved layout.</summary>
   TWorkbenchLegacyEvent = procedure(ASender: TWorkbench) of object;
 
-  /// <summary>워크벤치 사용 오류(빈 ID·중복 ID 등).</summary>
+  /// <summary>Workbench usage error (empty ID, duplicate ID and so on).</summary>
   EWorkbenchError = class(Exception);
 
   /// <summary>
-  ///   워크벤치의 판 하나. 도크 패널 안에서 태어나며, 앱은 이 컨트롤에 자기 화면을 얹는다.
+  ///   One panel of the workbench. It is born inside a dock panel, and the app puts its own screen on this control.
   /// </summary>
   /// <remarks>
-  ///   <see cref="TWorkbench.AddPanel"/> 로 만들거나, <c>.dfm</c> 에 워크벤치의 자식으로 놓는다
-  ///   (<see cref="TWorkbench.Loaded"/> 가 <see cref="TWorkbench.AdoptPanel"/> 로 거둔다).
-  ///   판이 다른 영역으로 옮겨지거나 띄워져도 이 객체는 그대로다 — 앱이 쥔 참조는 끝까지 유효하다.
-  ///   주의: <see cref="PanelId"/>·<see cref="DefaultArea"/> 는 <b>등록 전에만</b> 바꿀 수 있다(.dfm 읽기·디자이너·
-  ///   코드로 만든 뒤 <c>AdoptPanel</c> 전). 등록된 판에서 바꾸면 <c>EWorkbenchError</c> 가 난다 — 저장본·명령
-  ///   이름이 ID 에 묶여 있어 조용히 무시하면 배치가 엉뚱한 판으로 간다.
-  ///   주의: 위치·크기(<c>Left</c>·<c>Top</c>·<c>Width</c>·<c>Height</c>)는 <c>.dfm</c> 에 싣지 않는다 — 도크가 정한다.
+  ///   Create it with <see cref="TWorkbench.AddPanel"/>, or place it in a <c>.dfm</c> as a child of the workbench
+  ///   (<see cref="TWorkbench.Loaded"/> picks it up with <see cref="TWorkbench.AdoptPanel"/>).
+  ///   This object stays the same even if the panel is moved to another area or floated — the reference the app
+  ///   holds stays valid to the end.
+  ///   Warning: <see cref="PanelId"/> and <see cref="DefaultArea"/> can be changed only before registration (.dfm
+  ///   reading, designer, after creating by code and before <c>AdoptPanel</c>). Changing them on a registered panel
+  ///   raises <c>EWorkbenchError</c> — saved layouts and command names are bound to the ID, so silently ignoring it
+  ///   would send the layout to the wrong panel.
+  ///   Warning: position and size (<c>Left</c>, <c>Top</c>, <c>Width</c>, <c>Height</c>) are not stored in the
+  ///   <c>.dfm</c> — the dock decides them.
   /// </remarks>
   TWorkbenchPanel = class(TCustomControl)
   private
@@ -105,11 +108,12 @@ type
     FWorkbench: TWorkbench;
 
     FOnShownChanged: TWorkbenchShownEvent;
-    /// <summary>허용 영역을 도크 패널의 허용 그룹으로 옮긴다.</summary>
+    /// <summary>Carries the allowed areas over to the allowed groups of the dock panel.</summary>
     procedure ApplyAllowedAreas;
-    /// <summary>등록된 판이면 막는다 — ID·기본 영역을 바꾸는 세터가 부른다.</summary>
+    /// <summary>Blocks if the panel is registered — called by the setters that change the ID and default
+/// area.</summary>
     procedure CheckNotRegistered;
-    /// <summary>디자이너 미리보기를 다시 그리게 한다.</summary>
+    /// <summary>Makes the designer preview repaint.</summary>
     procedure DesignChanged;
     function  GetClosable: Boolean;
     function  GetMovable: Boolean;
@@ -122,70 +126,79 @@ type
     procedure SetPanelId(const AValue: string);
   protected
     procedure CaptionChanged; override;
-    /// <summary>보임 변화 통지. <see cref="OnShownChanged"/> 를 부른다.</summary>
-    /// <param name="AShown">지금 실제로 보이면 True.</param>
+    /// <summary>Visibility change notification. Calls <see cref="OnShownChanged"/>.</summary>
+    /// <param name="AShown">True if actually visible now.</param>
     procedure DoShownChanged(AShown: Boolean); virtual;
-    /// <summary>바탕을 칠한다 — 내용이 판을 다 덮지 않을 때 빈 자리가 검게 비치지 않게.</summary>
+    /// <summary>Paints the ground — so that empty space does not show black when the content does not cover the whole
+/// panel.</summary>
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
-    /// <summary>판을 만든다. 허용 영역은 셋 다, 끌기·닫기는 켜져 있다.</summary>
-    /// <param name="AOwner">수명 소유자. <c>.dfm</c> 에서는 폼이다.</param>
+    /// <summary>Creates a panel. All three areas are allowed; dragging and closing are on.</summary>
+    /// <param name="AOwner">Lifetime owner. In a <c>.dfm</c> it is the form.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>스트리밍의 부모 — 등록됐으면 도크 패널이 아니라 워크벤치다.</summary>
-    /// <returns>워크벤치. 아직 등록 전이면 <c>Parent</c>.</returns>
+    /// <summary>Streaming parent — the workbench, not the dock panel, once registered.</summary>
+    /// <returns>Workbench. <c>Parent</c> if not registered yet.</returns>
     function  GetParentComponent: TComponent; override;
 
-    /// <summary>이 판을 담은 도크 패널. 캡션·닫기·끌기는 이쪽이 맡는다. 디자인 중에는 <c>nil</c> 이다.</summary>
+    /// <summary>Dock panel holding this panel. It takes care of caption, closing and dragging. <c>nil</c> during
+/// design.</summary>
     property DockPanel: TDockPanel read FDockPanel;
-    /// <summary>이 판을 등록한 워크벤치. 등록 전이면 <c>nil</c>.</summary>
+    /// <summary>Workbench that registered this panel. <c>nil</c> before registration.</summary>
     property Workbench: TWorkbench read FWorkbench;
   published
     /// <summary>
-    ///   이 판이 붙을 수 있는 영역. 기본은 셋 다다. 끌어 옮길 때 허용되지 않은 영역에는
-    ///   안내가 뜨지 않고, 저장본이 허용되지 않은 영역에 두었으면 불러올 때 기본 영역으로 되돌린다.
+    ///   Areas this panel may attach to. All three by default. When dragging, no guide appears on disallowed areas,
+    ///   and if a saved layout put it in a disallowed area it is returned to the default area on loading.
     /// </summary>
     /// <remarks>
-    ///   넓어야 제 모양이 나는 판(찾기 결과 등)은 <c>[waBottom]</c>, 좁고 긴 판은
-    ///   <c>[waLeft, waRight]</c> 로 둔다. <see cref="DefaultArea"/> 는 늘 포함된다 — 빼려 해도
-    ///   되돌려 넣는다(기본 배치가 갈 곳이 없어지므로). 띄우기는 이 값과 무관하다.
+    ///   A panel that looks right only when wide (find results and the like) gets <c>[waBottom]</c>, a narrow tall
+    ///   panel <c>[waLeft, waRight]</c>. <see cref="DefaultArea"/> is always included — even if you try to remove
+    ///   it, it is put back (the default layout would have nowhere to go). Floating is unrelated to this value.
     /// </remarks>
     property AllowedAreas: TWorkbenchAreas read FAllowedAreas write SetAllowedAreas
       default [waLeft, waRight, waBottom];
-    /// <summary>판 제목. 바꾸면 도크 패널의 캡션도 함께 바뀐다.</summary>
+    /// <summary>Panel title. Changing it changes the dock panel caption too.</summary>
     property Caption;
-    /// <summary>캡션의 닫기 단추를 보일지(기본 True). 메뉴·명령(<c>view.panel.&lt;ID&gt;</c>)으로는 False 여도 닫힌다.</summary>
+    /// <summary>Whether to show the close button of the caption (default True). Menus and commands
+/// (<c>view.panel.&lt;ID&gt;</c>) close it even if False.</summary>
     property Closable: Boolean read GetClosable write SetClosable default True;
-    /// <summary>처음(기본 배치) 놓이는 영역. 앱 갱신으로 새로 생긴 판도 이 영역에 붙는다.</summary>
-    /// <remarks>주의: 등록 뒤에는 바꿀 수 없다(클래스 설명 참조).</remarks>
+    /// <summary>Area where it is placed at first (default layout). A panel newly added by an app update also attaches
+/// to this area.</summary>
+    /// <remarks>Warning: cannot be changed after registration (see the class description).</remarks>
     property DefaultArea: TWorkbenchArea read FDefaultArea write SetDefaultArea default waLeft;
-    /// <summary>높이 — 도크가 정하므로 <c>.dfm</c> 에 싣지 않는다.</summary>
+    /// <summary>Height — decided by the dock, so not stored in the <c>.dfm</c>.</summary>
     property Height stored False;
-    /// <summary>판을 나타내는 아이콘의 SVG 레지스트리 이름. 메뉴의 체크 항목에는 쓰지 않는다.</summary>
+    /// <summary>SVG registry name of the icon representing the panel. Not used for menu check items.</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>왼쪽 — 도크가 정하므로 <c>.dfm</c> 에 싣지 않는다.</summary>
+    /// <summary>Left — decided by the dock, so not stored in the <c>.dfm</c>.</summary>
     property Left stored False;
     /// <summary>
-    ///   False 면 끌어 떼기·띄우기·핀·다른 영역으로 옮기기를 막는다. 닫기·크기 조절은 된다.
+    ///   If False, blocks tearing off by drag, floating, pinning and moving to another area. Closing and resizing
+    ///   work.
     /// </summary>
     property Movable: Boolean read GetMovable write SetMovable default True;
-    /// <summary>판 ID. 저장본·명령 이름(<c>view.panel.&lt;ID&gt;</c>)의 열쇠다.</summary>
-    /// <remarks>주의: 등록 뒤에는 바꿀 수 없다(클래스 설명 참조). 디자이너에서는 같은 워크벤치 안의 겹침을 그 자리에서 막는다.</remarks>
+    /// <summary>Panel ID. The key of saved layouts and command names (<c>view.panel.&lt;ID&gt;</c>).</summary>
+    /// <remarks>Warning: cannot be changed after registration (see the class description). In the designer,
+    ///   duplicates within the same workbench are blocked on the spot.</remarks>
     property PanelId: string read FPanelId write SetPanelId;
     /// <summary>
-    ///   True 면 기본 배치에서 같은 영역의 앞 판 <b>아래에 쌓는다</b> — 탭으로 합치지 않아 둘이 함께 보인다.
-    ///   기본은 False(탭).
+    ///   If True, in the default layout it is stacked below the preceding panel of the same area — not merged as a
+    ///   tab, so both are visible together. The default is False (tab).
     /// </summary>
     /// <remarks>
-    ///   예: 구조(위)·속성(아래). 기본 배치·저장본에 없던 판을 붙일 때만 쓴다 — 사람이 옮긴 배치는 저장본이 따른다.
+    ///   Example: structure (top) and properties (bottom). Used only when attaching panels missing from the default
+    ///   layout or a saved one — a layout a person moved follows the saved one.
     /// </remarks>
     property Stacked: Boolean read FStacked write FStacked default False;
-    /// <summary>탭 순서 — 판은 도크 패널마다 하나뿐이라 뜻이 없어 <c>.dfm</c> 에 싣지 않는다.</summary>
+    /// <summary>Tab order — there is only one panel per dock panel, so it has no meaning and is not stored in the
+/// <c>.dfm</c>.</summary>
     property TabOrder stored False;
-    /// <summary>위 — 도크가 정하므로 <c>.dfm</c> 에 싣지 않는다.</summary>
+    /// <summary>Top — decided by the dock, so not stored in the <c>.dfm</c>.</summary>
     property Top stored False;
-    /// <summary>폭 — 도크가 정하므로 <c>.dfm</c> 에 싣지 않는다.</summary>
+    /// <summary>Width — decided by the dock, so not stored in the <c>.dfm</c>.</summary>
     property Width stored False;
-    /// <summary>판이 실제로 화면에 보이기 시작하거나 가려질 때(탭 전환·영역 감춤·닫기 포함).</summary>
+    /// <summary>When the panel actually starts showing on screen or gets covered (including tab switching, hiding the
+/// area and closing).</summary>
     property OnShownChanged: TWorkbenchShownEvent read FOnShownChanged write FOnShownChanged;
 
   public
@@ -193,13 +206,14 @@ type
   end;
 
   /// <summary>
-  ///   공용 앱 셸의 판 자리 — 왼쪽·오른쪽·아래 도크 호스트와 가운데 문서 영역.
+  ///   Panel places of the common app shell — left, right and bottom dock hosts and the central document area.
   /// </summary>
   /// <remarks>
-  ///   판은 <see cref="AddPanel"/> 로 더하거나 <c>.dfm</c> 에 자식으로 놓고(<see cref="AdoptPanel"/>), 배치는
-  ///   <see cref="LoadLayout"/>(저장본 → 없으면 기본) 또는 <see cref="ResetLayout"/> 이 정한다. 판 토글·모두 숨기기·잠금·되돌리기는 명령
-  ///   (<c>view.panel.*</c>·<c>view.layout.*</c>)으로도 등록되며,
-  ///   폼이 <c>TCustomForm</c> 이면 그 폼의 <c>Commands</c>, 아니면 전역 스코프에 들어간다.
+  ///   Panels are added with <see cref="AddPanel"/> or placed as children in a <c>.dfm</c>
+  ///   (<see cref="AdoptPanel"/>), and the layout is decided by <see cref="LoadLayout"/> (saved one → default if
+  ///   none) or <see cref="ResetLayout"/>. Panel toggle, hide all, lock and restore are registered as commands too
+  ///   (<c>view.panel.*</c>, <c>view.layout.*</c>),
+  ///   and go into the form's <c>Commands</c> if the form is a <c>TCustomForm</c>, otherwise into the global scope.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TWorkbench = class(TCustomControl)
@@ -210,11 +224,13 @@ type
     FCenter: TPanel;
     FCommandNames: TList<string>;
     FCommands: TCommandManager;
-    /// <summary>디자이너 미리보기에서 영역마다 앞에 보이는 판. nil 이면 그 영역의 첫 판.</summary>
+    /// <summary>Panel shown in front in each area of the designer preview. If nil, the first panel of that
+/// area.</summary>
     FDesignActive: array[TWorkbenchArea] of TWorkbenchPanel;
     FDesignLayouting: Boolean;
     FDocumentArea: TPanel;
-    /// <summary>「모든 패널 숨기기」 중인가 — 숨기기 전 영역 보임은 <see cref="FHiddenAreas"/> 에 있다.</summary>
+    /// <summary>Whether "hide all panels" is in effect — the area visibility before hiding is in
+/// <see cref="FHiddenAreas"/>.</summary>
     FHiddenAll: Boolean;
     FHiddenAreas: array[TWorkbenchArea] of Boolean;
     FHosts: array[TWorkbenchArea] of TDockHost;
@@ -232,24 +248,28 @@ type
     procedure AddCommandItem(AParent: TMenuItem; const AName: string);
     procedure ApplyGroups(const AGroups: TWorkbenchAreaIds);
     function  AreaOf(const AId: string; out AArea: TWorkbenchArea): Boolean;
-    /// <summary>AddPanel·AdoptPanel 의 공통 뒷부분 — 도크 패널에 담아 매니저·명령에 등록한다.</summary>
+    /// <summary>Common back part of AddPanel and AdoptPanel — puts it in a dock panel and registers it with the manager
+/// and commands.</summary>
     procedure AttachPanel(APanel: TWorkbenchPanel; ADockPanel: TDockPanel);
-    /// <summary>배치 변경 통지를 모은다 — 짝인 EndLayoutUpdate 가 끝에 한 번만 낸다.</summary>
+    /// <summary>Gathers layout change notifications — the paired EndLayoutUpdate raises just once at the end.</summary>
     procedure BeginLayoutUpdate;
-    /// <summary>새 판 ID 를 검사한다 — 빈 ID·겹침·명령 이름 충돌. 무엇이든 만들기 전에 부른다.</summary>
+    /// <summary>Checks a new panel ID — empty ID, duplicate, command name collision. Call before creating
+/// anything.</summary>
     procedure CheckNewPanelId(const AId: string);
     procedure CMControlChange(var AMessage: TCMControlChange); message CM_CONTROLCHANGE;
-    /// <summary>디자이너 미리보기에서 그 영역의 앞 판.</summary>
+    /// <summary>Front panel of that area in the designer preview.</summary>
     function  DesignActivePanel(AArea: TWorkbenchArea): TWorkbenchPanel;
-    /// <summary>디자이너 미리보기의 영역 사각형과 가운데 문서 사각형. 판이 없는 영역은 폭 0 이다.</summary>
+    /// <summary>Area rectangles and central document rectangle of the designer preview. An area without panels has
+/// width 0.</summary>
     function  DesignAreaRects(out ADocument: TRect): TWorkbenchAreaRects;
-    /// <summary>판 하나가 디자이너에서 바뀌었다(ID·영역·제목) — 미리보기를 다시 짓는다.</summary>
+    /// <summary>One panel changed in the designer (ID, area, title) — the preview is rebuilt.</summary>
     procedure DesignPanelChanged;
-    /// <summary>영역 사각형 안의 탭 줄.</summary>
+    /// <summary>Tab row inside an area rectangle.</summary>
     function  DesignTabStrip(const AArea: TRect): TRect;
-    /// <summary>판의 탭 사각형. 미리보기에 없으면 빈 사각형.</summary>
+    /// <summary>Tab rectangle of a panel. An empty rectangle if it is not in the preview.</summary>
     function  DesignTabRect(APanel: TWorkbenchPanel): TRect;
-    /// <summary>판을 기준 판 곁에 기본 방식으로 붙인다 — 탭(가운데), <c>Stacked</c> 면 아래.</summary>
+    /// <summary>Attaches a panel beside a reference panel in the default way — as a tab (center), or below if
+/// <c>Stacked</c>.</summary>
     procedure DockByDefault(AManager: TDockManager; const AAnchor, AId: string);
     procedure DockUnknownPanels(const AKnown: TArray<string>);
     procedure EndLayoutUpdate;
@@ -262,17 +282,19 @@ type
     function  GetPanel(AIndex: Integer): TWorkbenchPanel;
     function  GetPanelCount: Integer;
     procedure HandleManagerLayoutChanged(ASender: TDockManager);
-    /// <summary>디자이너 미리보기 — 문서 영역과 판을 영역 사각형에 놓는다. 앞 판이 아닌 판은 화면 밖으로 뺀다.</summary>
+    /// <summary>Designer preview — places the document area and panels in the area rectangles. Panels that are not in
+/// front are moved off screen.</summary>
     procedure LayoutDesignPreview;
-    /// <summary>판 ID 를 위한 도크 패널을 그 영역 호스트에 만든다(아직 등록하지 않는다).</summary>
+    /// <summary>Creates the dock panel for a panel ID in that area's host (not registered yet).</summary>
     function  NewDockPanel(const AId, ACaption: string; AArea: TWorkbenchArea): TDockPanel;
     procedure NotifyLayoutChanged;
-    /// <summary>디자이너 미리보기의 탭 줄을 그린다.</summary>
+    /// <summary>Draws the tab row of the designer preview.</summary>
     procedure PaintDesignPreview;
-    /// <summary>디자이너에서 자식으로 들어온 판을 목록에 올린다 — 도크·명령은 건드리지 않는다.</summary>
+    /// <summary>Puts a panel that came in as a child in the designer on the list — dock and commands are not
+/// touched.</summary>
     procedure RegisterDesignPanel(APanel: TWorkbenchPanel);
     procedure RegisterPanelCommand(const AId, ACaption: string);
-    /// <summary>LoadLayout 의 본체 — 통지 모으기 안에서 돈다.</summary>
+    /// <summary>Body of LoadLayout — runs inside notification gathering.</summary>
     procedure RestoreLayout;
     procedure SetAreaExtent(AArea: TWorkbenchArea; AValue: Integer);
     procedure SetAreaVisible(AArea: TWorkbenchArea; AValue: Boolean);
@@ -282,211 +304,230 @@ type
     function  GetAutoHideStrips(AArea: TWorkbenchArea): Boolean;
     procedure SetAutoHideStrips(AArea: TWorkbenchArea; AValue: Boolean);
     procedure SetupHost(AHost: TDockHost; AEdge: TDockEdge; AArea: TWorkbenchArea);
-    /// <summary>판을 목록에서 뺀다 — 판이 풀리거나(통지) 디자이너에서 다른 부모로 옮겨질 때.</summary>
+    /// <summary>Removes a panel from the list — when the panel is released (notification) or moved to another parent in
+/// the designer.</summary>
     procedure UnregisterPanel(APanel: TWorkbenchPanel);
   protected
-    /// <summary>디자이너에서는 정렬 뒤 미리보기를 다시 놓는다.</summary>
+    /// <summary>In the designer, places the preview again after alignment.</summary>
     procedure AlignControls(AControl: TControl; var ARect: TRect); override;
-    /// <summary>디자이너에서 탭을 끌어 다른 탭 위에 놓으면 그 자리(그 영역)로 옮긴다.</summary>
+    /// <summary>In the designer, dragging a tab onto another tab moves it to that spot (that area).</summary>
     procedure DesignMoveItem(AItem, ATarget: TPersistent); override;
-    /// <summary>디자이너에서 탭을 누르면 그 판을 앞에 낸다.</summary>
+    /// <summary>In the designer, clicking a tab brings that panel to the front.</summary>
     procedure DesignItemClick(AItem: TPersistent); override;
-    /// <summary>디자이너에서 그 점의 탭이 가리키는 판.</summary>
+    /// <summary>Panel the tab at that point indicates in the designer.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
-    /// <summary>디자이너에서 판 탭의 사각형.</summary>
+    /// <summary>Rectangle of a panel tab in the designer.</summary>
     function  DesignItemRect(AItem: TPersistent): TRect; override;
-    /// <summary>배치가 바뀌었음을 알린다. <see cref="OnLayoutChanged"/> 를 부른다.</summary>
+    /// <summary>Reports that the layout changed. Calls <see cref="OnLayoutChanged"/>.</summary>
     procedure DoLayoutChanged; virtual;
-    /// <summary>저장본이 없을 때 한 번 불린다. <see cref="OnLegacyLayout"/> 를 부른다.</summary>
+    /// <summary>Called once when there is no saved layout. Calls <see cref="OnLegacyLayout"/>.</summary>
     procedure DoLegacyLayout; virtual;
     /// <summary>
-    ///   <c>.dfm</c> 에서 자식으로 읽힌 판을 거둔다 — 실행 중이면 <see cref="AdoptPanel"/> 뒤 기본 배치(통지 없이),
-    ///   디자이너면 목록에만 올리고 미리보기를 놓는다.
+    ///   Picks up the panels read as children from the <c>.dfm</c> — at run time, the default layout after
+    ///   <see cref="AdoptPanel"/> (without notification); in the designer, only puts them on the list and places
+    ///   the preview.
     /// </summary>
     procedure Loaded; override;
-    /// <summary>폼이 소유한 판이 먼저 풀리면 목록과 도크 패널의 <c>Content</c> 에서 뺀다.</summary>
+    /// <summary>If a panel owned by the form is released first, removes it from the list and from the <c>Content</c> of
+/// the dock panel.</summary>
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
-    /// <summary>디자이너에서는 미리보기의 탭 줄을 그린다. 실행 중에는 상속 그대로다.</summary>
+    /// <summary>In the designer draws the tab row of the preview. At run time it is as inherited.</summary>
     procedure Paint; override;
   public
-    /// <summary>호스트 셋과 가운데 문서 영역을 만든다. 판은 없다.</summary>
-    /// <param name="AOwner">수명 소유자.</param>
+    /// <summary>Creates the three hosts and the central document area. There are no panels.</summary>
+    /// <param name="AOwner">Lifetime owner.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>등록한 명령을 전부 지운 뒤 해제한다.</summary>
+    /// <summary>Removes all registered commands, then frees.</summary>
     destructor Destroy; override;
 
     /// <summary>
-    ///   판을 하나 더한다. 그 영역 호스트가 소유하는 도크 패널을 만들고, 그 안에 판을 넣어
-    ///   매니저에 등록하고, <c>view.panel.&lt;ID&gt;</c> 명령을 등록한다.
+    ///   Adds one panel. Creates a dock panel owned by that area's host, puts the panel in it, registers it with the
+    ///   manager, and registers the <c>view.panel.&lt;ID&gt;</c> command.
     /// </summary>
     /// <remarks>
-    ///   배치는 하지 않는다 — <see cref="LoadLayout"/> 이나 <see cref="ResetLayout"/> 이 정한다.
-    ///   처음 부를 때 영역·잠금·되돌리기 명령을 함께 등록하므로, 워크벤치에 <c>Parent</c> 가
-    ///   걸린 뒤에 불러야 폼 명령 스코프에 들어간다.
+    ///   Does no layout — <see cref="LoadLayout"/> or <see cref="ResetLayout"/> decides it.
+    ///   The first call registers the area, lock and restore commands too, so call it after <c>Parent</c> is set on
+    ///   the workbench for them to go into the form's command scope.
     /// </remarks>
-    /// <param name="AId">판 ID. 비어 있으면 안 되고 워크벤치 안에서 유일해야 한다.</param>
-    /// <param name="ACaption">판 제목(도크 캡션·메뉴 항목).</param>
-    /// <param name="AIcon">아이콘 이름. 비워도 된다.</param>
-    /// <param name="AArea">기본 영역.</param>
-    /// <returns>만든 판. 앱은 여기에 자기 화면을 얹는다.</returns>
-    /// <exception cref="EWorkbenchError">ID 가 비었거나 이미 있을 때.</exception>
+    /// <param name="AId">Panel ID. Must not be empty and must be unique within the workbench.</param>
+    /// <param name="ACaption">Panel title (dock caption, menu item).</param>
+    /// <param name="AIcon">Icon name. May be empty.</param>
+    /// <param name="AArea">Default area.</param>
+    /// <returns>The created panel. The app puts its own screen on it.</returns>
+    /// <exception cref="EWorkbenchError">If the ID is empty or already exists.</exception>
     function  AddPanel(const AId, ACaption, AIcon: string; AArea: TWorkbenchArea): TWorkbenchPanel;
     /// <summary>
-    ///   이미 만들어진 판을 등록한다 — <see cref="AddPanel"/> 과 같은 길(도크 패널·매니저·<c>view.panel.&lt;ID&gt;</c> 명령)을 탄다.
-    ///   <c>.dfm</c> 에서 읽힌 판은 <see cref="Loaded"/> 가 이것으로 거둔다.
+    ///   Registers an already created panel — takes the same path as <see cref="AddPanel"/> (dock panel, manager,
+    ///   <c>view.panel.&lt;ID&gt;</c> command). Panels read from a <c>.dfm</c> are picked up by <see cref="Loaded"/>
+    ///   with this.
     /// </summary>
     /// <remarks>
-    ///   판의 <c>PanelId</c>·<c>DefaultArea</c>·<c>Caption</c>·<c>IconName</c>·<c>AllowedAreas</c>·<c>Movable</c>·
-    ///   <c>Closable</c> 을 그대로 쓴다. 판의 <c>Parent</c> 는 도크 패널로 바뀌고 <c>Owner</c> 는 그대로다.
-    ///   배치는 하지 않는다(<see cref="AddPanel"/> 과 같다). 디자이너에서는 목록에만 올린다.
+    ///   Uses the panel's <c>PanelId</c>, <c>DefaultArea</c>, <c>Caption</c>, <c>IconName</c>,
+    ///   <c>AllowedAreas</c>, <c>Movable</c> and <c>Closable</c> as is. The panel's <c>Parent</c> changes to the
+    ///   dock panel and <c>Owner</c> stays.
+    ///   Does no layout (same as <see cref="AddPanel"/>). In the designer only puts it on the list.
     /// </remarks>
-    /// <param name="APanel">등록할 판. nil 이면 아무 일도 하지 않는다.</param>
-    /// <exception cref="EWorkbenchError">ID 가 비었거나 이미 있을 때, 판이 이미 등록됐을 때.</exception>
+    /// <param name="APanel">Panel to register. Does nothing if nil.</param>
+    /// <exception cref="EWorkbenchError">If the ID is empty or already exists, or the panel is already
+    ///   registered.</exception>
     procedure AdoptPanel(APanel: TWorkbenchPanel);
-    /// <summary>판을 등록 차례로 낸다 — 실행 중의 판은 도크 패널 안에 있어 <c>Controls</c> 로는 잡히지 않는다.</summary>
-    /// <param name="Proc">자식마다 부를 손.</param>
-    /// <param name="Root">스트리밍의 뿌리. 그것이 소유한 판·자식만 낸다.</param>
+    /// <summary>Gives the panels in registration order — panels at run time are inside dock panels and are not caught by
+/// <c>Controls</c>.</summary>
+    /// <param name="Proc">Callback to call for each child.</param>
+    /// <param name="Root">Streaming root. Only the panels and children it owns are given.</param>
     procedure GetChildren(Proc: TGetChildProc; Root: TComponent); override;
     /// <summary>
-    ///   [검증용] 판이 지금 들어 있는 영역.
+    ///   [for verification] Area the panel is in now.
     /// </summary>
-    /// <param name="AId">판 ID.</param>
-    /// <returns>판을 데리고 있는 호스트의 영역.</returns>
-    /// <exception cref="EWorkbenchError">그런 판이 없을 때.</exception>
+    /// <param name="AId">Panel ID.</param>
+    /// <returns>Area of the host that holds the panel.</returns>
+    /// <exception cref="EWorkbenchError">If there is no such panel.</exception>
     function  AreaOfForTest(const AId: string): TWorkbenchArea;
     /// <summary>
-    ///   메뉴에 「패널」 항목들을 채운다 — 판마다(등록 순서, 체크) · 구분선 · 모든 패널 숨기기(체크) ·
-    ///   구분선 · 잠금(체크) · 되돌리기.
+    ///   Fills the "panel" items into a menu — one per panel (registration order, check) · separator · hide all
+    ///   panels (check) · separator · lock (check) · restore.
     /// </summary>
     /// <remarks>
-    ///   각 항목은 명령에 묶인다(캡션·체크는 명령을 따른다). 판을 더한 뒤에 부른다 —
-    ///   나중에 더한 판은 메뉴를 다시 지어야 나타난다.
-    ///   주의: <b>영역(왼쪽·오른쪽·아래) 항목은 없다</b>. 판은 끌어서 영역 사이를 오가므로
-    ///   영역을 따로 켜고 끄면 「판은 켜져 있는데 영역이 꺼져 안 보임」 같은 두 축의 어긋남만 생긴다. 판만 고르고,
-    ///   빈 영역은 호스트가 스스로 접는다(<c>CollapseWhenEmpty</c>). 판의 체크는 <b>화면에 보이는가</b>다.
+    ///   Each item is bound to a command (caption and check follow the command). Call it after adding panels —
+    ///   panels added later appear only when the menu is rebuilt.
+    ///   Warning: there are no area (left, right, bottom) items. Panels are dragged between areas, so turning areas
+    ///   on and off separately would only create a mismatch of two axes, such as "the panel is on but the area is
+    ///   off so it is not visible". Only panels are chosen, and an empty area is collapsed by the host itself
+    ///   (<c>CollapseWhenEmpty</c>). The check of a panel is whether it is visible on screen.
     /// </remarks>
-    /// <param name="AParent">항목을 붙일 메뉴. nil 이면 아무 일도 하지 않는다.</param>
+    /// <param name="AParent">Menu to attach the items to. Does nothing if nil.</param>
     procedure BuildPanelMenu(AParent: TMenuItem);
-    /// <summary>판을 ID 로 찾는다(대소문자 무시).</summary>
-    /// <param name="AId">판 ID.</param>
-    /// <returns>판. 없으면 nil.</returns>
+    /// <summary>Finds a panel by ID (case ignored).</summary>
+    /// <param name="AId">Panel ID.</param>
+    /// <returns>Panel. nil if none.</returns>
     function  FindPanel(const AId: string): TWorkbenchPanel;
-    /// <summary>판을 닫는다(도크에서 뺀다). 다시 열면 마지막 자리로 돌아간다.</summary>
-    /// <param name="AId">판 ID. 없으면 아무 일도 하지 않는다.</param>
+    /// <summary>Closes a panel (removes it from the dock). Reopening returns it to its last place.</summary>
+    /// <param name="AId">Panel ID. Does nothing if there is none.</param>
     procedure HidePanel(const AId: string);
     /// <summary>
-    ///   판을 <b>뺀다</b> — 도크 매니저의 모든 자리·복귀 기억에서 걷고, <c>view.panel.&lt;ID&gt;</c> 명령을 지우고, 판과
-    ///   도크 패널을 푼다. 확장이 더한 판을 되돌릴 때 쓴다.
+    ///   Removes a panel — removes it from every place and return memory of the dock manager, deletes the
+    ///   <c>view.panel.&lt;ID&gt;</c> command, and releases the panel and dock panel. Used to undo a panel added by
+    ///   an extension.
     /// </summary>
     /// <remarks>
-    ///   저장해 둔 배치에 그 ID 가 남아 있어도 되읽기는 깨지지 않는다 — 없는 판은 건너뛴다. 같은 ID 로 다시
-    ///   <see cref="AddPanel"/> 할 수 있다.
+    ///   Rereading does not break even if the ID remains in the saved layout — missing panels are skipped. The same
+    ///   ID can be used with <see cref="AddPanel"/> again.
     /// </remarks>
-    /// <param name="AId">판 ID.</param>
-    /// <returns>판이 있었으면 True.</returns>
+    /// <param name="AId">Panel ID.</param>
+    /// <returns>True if the panel existed.</returns>
     function  RemovePanel(const AId: string): Boolean;
-    /// <summary>[검증용] 판을 담은 영역 호스트.</summary>
-    /// <param name="AArea">영역.</param>
-    /// <returns>그 영역의 도크 호스트.</returns>
+    /// <summary>[for verification] Area host holding the panels.</summary>
+    /// <param name="AArea">Area.</param>
+    /// <returns>Dock host of that area.</returns>
     function  HostForTest(AArea: TWorkbenchArea): TDockHost;
-    /// <summary>[검증용] 판이 닫혀 있지 않은지(도킹·띄움·자동 숨김 중 하나).</summary>
-    /// <param name="AId">판 ID.</param>
-    /// <returns>어딘가에 자리가 있으면 True.</returns>
+    /// <summary>[for verification] Whether the panel is not closed (one of docked, floating, auto-hidden).</summary>
+    /// <param name="AId">Panel ID.</param>
+    /// <returns>True if it has a place somewhere.</returns>
     function  IsPanelOpenForTest(const AId: string): Boolean;
-    /// <summary>판이 지금 실제로 화면에 보이는지(활성 탭이고 조상이 모두 보임).</summary>
-    /// <param name="AId">판 ID.</param>
-    /// <returns>보이면 True. 없는 ID 면 False.</returns>
+    /// <summary>Whether the panel is actually visible on screen now (active tab and all ancestors visible).</summary>
+    /// <param name="AId">Panel ID.</param>
+    /// <returns>True if visible. False for a missing ID.</returns>
     function  IsPanelShown(const AId: string): Boolean;
     /// <summary>
-    ///   저장된 배치를 되돌린다. 저장본이 없으면 기본 배치 후 <see cref="OnLegacyLayout"/> 을
-    ///   한 번 부르고 곧바로 저장한다.
+    ///   Restores the saved layout. If there is none, after the default layout calls
+    ///   <see cref="OnLegacyLayout"/> once and saves right away.
     /// </summary>
     /// <remarks>
-    ///   기본 배치를 바닥으로 깐 뒤 저장본을 얹는다. 저장본에 없는 판(앱 갱신으로 새로 생긴 판)은
-    ///   기본 영역의 첫 판 옆 탭으로 붙인다. 그 뒤 영역 보임·폭·잠금을 적용한다.
-    ///   저장 값이 깨졌으면 오류 창 없이 경고 로그를 남기고 기본 배치로 연다.
-    ///   <see cref="SettingsSection"/> 이 비어 있으면 저장본이 없는 것과 같다. 디자이너에서는 아무 일도 하지 않는다.
+    ///   Lays the default layout as the floor, then puts the saved one on it. A panel not in the saved one (newly
+    ///   added by an app update) is attached as a tab next to the first panel of its default area. Then area
+    ///   visibility, widths and lock are applied.
+    ///   If the saved value is broken, it leaves a warning log without an error window and opens with the default
+    ///   layout.
+    ///   An empty <see cref="SettingsSection"/> is the same as having no saved layout. Does nothing in the designer.
     /// </remarks>
     procedure LoadLayout;
     /// <summary>
-    ///   [검증용] 판을 다른 영역으로 옮긴다 — 영역마다 지금 판들을 탭 하나로 다시 묶는다.
+    ///   [for verification] Moves a panel to another area — regroups the current panels of each area into one tab.
     /// </summary>
-    /// <param name="AId">옮길 판 ID.</param>
-    /// <param name="AArea">옮겨 갈 영역. 그 영역 탭 줄의 끝에 붙는다.</param>
+    /// <param name="AId">ID of the panel to move.</param>
+    /// <param name="AArea">Area to move to. It attaches at the end of that area's tab row.</param>
     procedure MovePanelForTest(const AId: string; AArea: TWorkbenchArea);
     /// <summary>
-    ///   모든 판의 실제 보임을 다시 잰다. 바뀐 판에는 <see cref="TWorkbenchPanel.OnShownChanged"/> 가 간다.
+    ///   Measures the actual visibility of all panels again. Changed panels receive
+    ///   <see cref="TWorkbenchPanel.OnShownChanged"/>.
     /// </summary>
     /// <remarks>
-    ///   폼이 처음 보인 뒤·다시 보인 뒤 불러야 판의 실제 보임이 맞는다. VCL 은 보임을 자식부터
-    ///   알리고 폼 자신의 보임은 그 뒤에 서므로, 그 사이에 잰 판은 「안 보임」으로 남는다.
-    ///   <c>TMainForm</c> 은 스스로 부른다. 다른 폼에 워크벤치를 직접 놓았으면 그 폼의
-    ///   <c>CM_SHOWINGCHANGED</c>(<c>inherited</c> 뒤)나 <c>DoShow</c> 뒤에서 부른다.
+    ///   It must be called after the form is first shown and after it is shown again for the actual visibility of
+    ///   panels to be right. VCL announces visibility from the children and the form's own visibility is set after
+    ///   that, so a panel measured in between stays "not visible".
+    ///   <c>TMainForm</c> calls it itself. If the workbench is placed directly on another form, call it after that
+    ///   form's <c>CM_SHOWINGCHANGED</c> (after <c>inherited</c>) or after <c>DoShow</c>.
     /// </remarks>
     procedure RecheckShown;
     /// <summary>
-    ///   기본 배치로 되돌린다 — 모든 판을 기본 영역으로 거두고(띄움·자동 숨김 해제), 영역마다
-    ///   등록 순서대로 탭 하나에 묶어 첫 판을 활성으로 둔다. 왼쪽·오른쪽은 보이고 아래는 감추며,
-    ///   폭은 240·280·200(논리값)이다.
+    ///   Restores the default layout — takes all panels back to their default areas (ending floating and
+    ///   auto-hide), groups them per area into one tab in registration order and makes the first panel active. Left
+    ///   and right are shown and bottom hidden, and the widths are 240, 280, 200 (logical values).
     /// </summary>
-    /// <remarks>잠금은 건드리지 않는다. 디자이너에서는 아무 일도 하지 않는다.</remarks>
+    /// <remarks>Does not touch the lock. Does nothing in the designer.</remarks>
     procedure ResetLayout;
     /// <summary>
-    ///   지금 배치를 설정(<see cref="SettingsSection"/> · <c>workbench</c>)에 JSON 으로 넣는다.
+    ///   Puts the current layout as JSON into the settings (<see cref="SettingsSection"/> · <c>workbench</c>).
     /// </summary>
     /// <remarks>
-    ///   <see cref="SettingsSection"/> 이 비어 있으면 아무것도 하지 않는다. 설정 파일에 쓰는
-    ///   시점은 앱의 설정 저장을 따른다.
+    ///   Does nothing if <see cref="SettingsSection"/> is empty. When it is written to the settings file follows the
+    ///   app's settings saving.
     /// </remarks>
     procedure SaveLayout;
     /// <summary>
-    ///   영역의 자동숨김 판을 가장자리 세로 탭 띠로 보일지(기본 True). 셸의 아이콘 줄이 붙은 영역은 줄이 끈다 —
-    ///   같은 판이 아이콘과 탭으로 두 번 보이지 않게.
+    ///   Whether to show auto-hidden panels of an area as a vertical tab strip at the edge (default True). An area
+    ///   with the shell's icon strip has the strip turn it off — so that the same panel is not shown twice as icon
+    ///   and tab.
     /// </summary>
     property AutoHideStrips[AArea: TWorkbenchArea]: Boolean read GetAutoHideStrips write SetAutoHideStrips;
     /// <summary>
-    ///   판을 보인다 — 그 영역이 감춰져 있으면 영역을 보이고, 판의 상태(도킹·자동 숨김·띄움·닫힘)를
-    ///   지키며 앞으로 낸다.
+    ///   Shows a panel — if its area is hidden, shows the area, and brings it forward keeping the panel's state
+    ///   (docked, auto-hidden, floating, closed).
     /// </summary>
-    /// <param name="AId">판 ID. 없으면 아무 일도 하지 않는다.</param>
+    /// <param name="AId">Panel ID. Does nothing if there is none.</param>
     procedure ShowPanel(const AId: string);
-    /// <summary>판이 보이면 닫고, 아니면 보인다.</summary>
-    /// <param name="AId">판 ID.</param>
+    /// <summary>Closes the panel if visible, otherwise shows it.</summary>
+    /// <param name="AId">Panel ID.</param>
     procedure TogglePanel(const AId: string);
 
-    /// <summary>영역의 펼친 폭(좌·우) 또는 높이(아래), 96dpi 논리값.</summary>
-    /// <remarks>영역이 비어 접혀 있어도 다음에 펼칠 크기를 읽고 쓴다.</remarks>
+    /// <summary>Expanded width (left and right) or height (bottom) of an area, 96 dpi logical value.</summary>
+    /// <remarks>Reads and writes the size to expand to next even when the area is empty and collapsed.</remarks>
     property AreaExtent[AArea: TWorkbenchArea]: Integer read GetAreaExtent write SetAreaExtent;
-    /// <summary>영역(호스트)의 보임. 트리는 건드리지 않고, 띄운 판은 영향받지 않는다.</summary>
-    /// <remarks>메뉴에는 내지 않는다(<see cref="BuildPanelMenu"/>) — 앱이 「찾기 판 접기」처럼 영역째 다룰 때 쓴다.</remarks>
+    /// <summary>Visibility of an area (host). The tree is not touched, and floated panels are not affected.</summary>
+    /// <remarks>Not put in menus (<see cref="BuildPanelMenu"/>) — used when an app handles a whole area, such as
+    ///   "collapse the find panel".</remarks>
     property AreaVisible[AArea: TWorkbenchArea]: Boolean read GetAreaVisible write SetAreaVisible;
     /// <summary>
-    ///   「모든 패널 숨기기」 — True 면 세 영역을 감추고, False 면 감추기 전 보임으로 되돌린다. 띄운 판은 그대로다.
+    ///   "Hide all panels" — True hides the three areas, and False returns to the visibility before hiding.
+    ///   Floated panels stay as they are.
     /// </summary>
-    /// <remarks>숨긴 동안 판 하나를 보이면(<see cref="ShowPanel"/>) 먼저 배치를 되돌린다. 저장본에는 감추기 전 보임이 남는다.</remarks>
+    /// <remarks>Showing one panel while hidden (<see cref="ShowPanel"/>) restores the layout first. The saved layout
+    ///   keeps the visibility before hiding.</remarks>
     property HiddenAll: Boolean read FHiddenAll write SetHiddenAll;
-    /// <summary>가운데 문서 영역. 앱은 편집기·문서 탭을 여기에 얹는다.</summary>
+    /// <summary>Central document area. The app puts the editor and document tabs here.</summary>
     property DocumentArea: TPanel read FDocumentArea;
-    /// <summary>등록된 판 수.</summary>
+    /// <summary>Number of registered panels.</summary>
     property PanelCount: Integer read GetPanelCount;
-    /// <summary>등록된 판(등록 순서).</summary>
+    /// <summary>Registered panels (registration order).</summary>
     property Panels[AIndex: Integer]: TWorkbenchPanel read GetPanel;
   published
     /// <summary>
-    ///   레이아웃 잠금. 세 호스트 모두에 내려 끌어 떼기·핀·다른 영역 이동을 막는다.
-    ///   닫기·크기 조절·같은 탭 줄 안의 순서 바꾸기는 된다.
+    ///   Layout lock. Passed down to all three hosts to block tearing off by drag, pinning and moving to another
+    ///   area. Closing, resizing and reordering within the same tab row still work.
     /// </summary>
     property LayoutLocked: Boolean read FLayoutLocked write SetLayoutLocked default False;
-    /// <summary>배치를 저장할 설정 절 이름. 비우면 저장하지 않는다.</summary>
+    /// <summary>Name of the settings section where the layout is saved. If empty, it is not saved.</summary>
     property SettingsSection: string read FSettingsSection write FSettingsSection;
     /// <summary>
-    ///   탭으로 묶인 판들의 탭 줄 자리(세 호스트 공통). 기본 아래 — 위에는 활성 판의 머리줄(제목·핀·✕)이 선다
-    ///   (Visual Studio 도구 창 묶음과 같다).
+    ///   Position of the tab row of panels grouped as tabs (common to the three hosts). Default bottom — at the top
+    ///   stands the header of the active panel (title, pin, ✕) (the same as Visual Studio tool window groups).
     /// </summary>
     property TabPosition: TTabPosition read FTabPosition write SetTabPosition default tpBottom;
-    /// <summary>배치(판 자리·영역 보임·폭·잠금)가 바뀔 때. 앱은 여기서 저장 시점을 잡는다.</summary>
+    /// <summary>When the layout (panel places, area visibility, widths, lock) changes. The app takes the save timing
+/// here.</summary>
     property OnLayoutChanged: TNotifyEvent read FOnLayoutChanged write FOnLayoutChanged;
-    /// <summary>저장본이 없을 때 <see cref="LoadLayout"/> 이 한 번 부른다 — 옛 설정을 옮겨 올 자리.</summary>
+    /// <summary><see cref="LoadLayout"/> calls it once when there is no saved layout — the place to carry over old
+/// settings.</summary>
     property OnLegacyLayout: TWorkbenchLegacyEvent read FOnLegacyLayout write FOnLegacyLayout;
 
   public

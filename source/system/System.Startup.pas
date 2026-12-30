@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   로그인할 때 시작하는 프로그램의 목록을 읽습니다. 바꾸는 기능은 없습니다.
+///   Reads the list of programs that start at login. There is no function to change it.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -7,10 +7,12 @@
 ///     Memo1.Lines.Add(Item.Name + ' ' + Item.FileName);
 ///   </code>
 ///
-///   <para><b>여기에 나오는 것.</b> 레지스트리의 <c>Run</c> 키와 시작 폴더, 곧 작업 관리자의 "시작 앱"에서 볼 수 있는 것
-///   대부분이다. 예약 작업(<c>System.ScheduledTasks</c>), 서비스(<c>System.Services</c>), 스토어 앱, 한 번만 도는
-///   <c>RunOnce</c> 와 그룹 정책으로 시작하는 것은 나오지 않는다.</para>
-///   <para>지금 사용자의 것과 모든 사용자의 것을 읽는다. 다른 사용자의 것은 읽지 않는다. 관리자가 아니어도 된다.</para>
+///   <para>What appears here: the <c>Run</c> keys of the registry and the startup folders, that is, most of what
+///   Task Manager shows under "Startup apps". Scheduled tasks (<c>System.ScheduledTasks</c>), services
+///   (<c>System.Services</c>), Store apps, the run-once <c>RunOnce</c> and what Group Policy starts do not
+///   appear.</para>
+///   <para>Reads the current user's entries and those for all users. Does not read other users'. Administrator
+///   rights are not needed.</para>
 /// </remarks>
 unit System.Startup;
 
@@ -22,47 +24,51 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>등록된 곳.</summary>
+  /// <summary>Where it is registered.</summary>
   TStartupPlace = (
-    /// <summary>지금 사용자의 <c>Run</c> 키.</summary>
+    /// <summary>The current user's <c>Run</c> key.</summary>
     spUserRun,
-    /// <summary>모든 사용자의 <c>Run</c> 키.</summary>
+    /// <summary>The <c>Run</c> key for all users.</summary>
     spMachineRun,
-    /// <summary>모든 사용자의 32비트 <c>Run</c> 키(<c>WOW6432Node</c>).</summary>
+    /// <summary>The 32-bit <c>Run</c> key for all users (<c>WOW6432Node</c>).</summary>
     spMachineRun32,
-    /// <summary>지금 사용자의 시작 폴더.</summary>
+    /// <summary>The current user's startup folder.</summary>
     spUserFolder,
-    /// <summary>모든 사용자의 시작 폴더.</summary>
+    /// <summary>The startup folder for all users.</summary>
     spMachineFolder
   );
 
-  /// <summary>시작하는 프로그램 하나.</summary>
+  /// <summary>One program that starts.</summary>
   TStartupProgram = record
-    /// <summary>레지스트리 값이나 파일의 이름(확장자 없이).</summary>
+    /// <summary>Name of the registry value or file (without extension).</summary>
     Name: string;
     Place: TStartupPlace;
-    /// <summary>등록된 명령 그대로. 시작 폴더에서는 그 안의 파일 경로.</summary>
+    /// <summary>The registered command as it is. For a startup folder, the path of the file in it.</summary>
     Command: string;
-    /// <summary>실행 파일. 환경 변수를 풀고 인자를 뗀 것이고, 바로 가기는 가리키는 파일이다. 알 수 없으면 빈 글.</summary>
+    /// <summary>The executable: environment variables expanded and arguments removed; for a shortcut, the file it points
+/// to. Empty if unknown.</summary>
     FileName: string;
-    /// <summary>작업 관리자나 설정에서 꺼 두지 않았는지.</summary>
-    /// <remarks>Windows 가 적어 두는 곳(<c>StartupApproved</c>)을 읽는다. Microsoft 문서에 없는 형식이다.</remarks>
+    /// <summary>Whether it has not been turned off in Task Manager or Settings.</summary>
+    /// <remarks>Reads where Windows records it (<c>StartupApproved</c>). The format is not in Microsoft's
+    /// documentation.</remarks>
     Enabled: Boolean;
 
-    /// <summary>모든 사용자에게 시작하는지.</summary>
+    /// <summary>Whether it starts for all users.</summary>
     function ForAllUsers: Boolean;
-    /// <summary><c>FileName</c> 이 지금 있는지. 지운 프로그램이 남긴 등록을 찾을 때 쓴다.</summary>
+    /// <summary>Whether <c>FileName</c> exists now. Use it to find registrations left by removed programs.</summary>
     function FileExists: Boolean;
   end;
 
-  /// <summary>시작 프로그램 조회.</summary>
+  /// <summary>Startup program query.</summary>
   TStartupPrograms = class
   public
-    /// <summary>모두. 읽지 못한 곳이 있으면 예외(<c>EOSError</c>)가 난다.</summary>
+    /// <summary>All of them. Raises an exception (<c>EOSError</c>) if some place could not be read.</summary>
     class function List: TArray<TStartupProgram>; static;
 
-    /// <summary>명령에서 실행 파일만: 환경 변수를 풀고, 따옴표와 인자를 뗀다.</summary>
-    /// <remarks>따옴표 없이 빈칸이 든 경로는 Windows 처럼 짧은 것부터 그런 파일이 있는지 본다.</remarks>
+    /// <summary>Only the executable from a command: expands environment variables and removes quotes and
+/// arguments.</summary>
+    /// <remarks>For a path with spaces and no quotes, it checks, like Windows, whether such a file exists, starting
+    /// from the shortest.</remarks>
     class function FileOf(const ACommand: string): string; static;
   end;
 

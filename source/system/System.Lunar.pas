@@ -1,17 +1,17 @@
 ﻿/// <summary>
-///   System.Lunar — 한국 음력(태음태양력) ↔ 양력 변환.
+///   System.Lunar: conversion between the Korean lunar (lunisolar) calendar and the solar calendar.
 /// </summary>
 /// <remarks>
 ///   <para>
-///     변환표는 <b>손으로 적은 것이 아니라</b> 윈도우가 제공하는
-///     <c>System.Globalization.KoreanLunisolarCalendar</c> 에서 뽑아 생성했습니다
-///     (생성 스크립트는 <c>docs/reference/lunar-table.md</c> 참조). 음력 날짜는 규칙으로 계산되는 것이
-///     아니라 <b>천문 관측에 근거한 자료</b>라, 사람이 옮겨 적으면 조용히 틀린 날짜가 나옵니다.
+///     The conversion table was not typed by hand but extracted and generated from
+///     <c>System.Globalization.KoreanLunisolarCalendar</c> provided by Windows
+///     (for the generation script see <c>docs/reference/lunar-table.md</c>). Lunar dates are not computed by rules but
+///     are data based on astronomical observation, so copying them by hand silently gives wrong dates.
 ///   </para>
 ///   <para>
-///     주의: 지원 범위는 <b>음력 1881년 ~ 2050년</b>(양력 1881-01-30 ~ 2051-02-09)입니다. {lint:keep}
-///     범위를 벗어나면 <see cref="ELunarError"/> 가 발생합니다 — 조용히 0 을 돌려주면
-///     호출부가 틀린 날짜를 그대로 화면에 씁니다.
+///     Warning: the supported range is lunar 1881 to 2050 (solar 1881-01-30 to 2051-02-09). {lint:keep}
+///     Outside the range <see cref="ELunarError"/> is raised: silently returning 0 would make the caller put a wrong
+///     date on screen.
 ///   </para>
 /// </remarks>
 unit System.Lunar;
@@ -34,8 +34,9 @@ resourcestring
   SLunarDayOutOfRange = '음력 %d년 %s%d월은 %d일까지입니다 (요청: %d일)';
   SLunarToString = '%d년 %s%d월 %d일';
   SLunarLeapPrefix = '윤';
-  { 간지(干支) 표시용 — 천간(GAN) 10개·지지(JI) 12개·띠(ZODIAC) 12개. 순서가 곧 뜻이라
-    이름은 붙이지 않고 번호로 둔다(LunarYearGanji·LunarYearZodiac 참조). }
+  { For displaying the sexagenary cycle (干支): 10 heavenly stems (GAN), 12 earthly branches (JI), 12 zodiac animals
+    (ZODIAC). The order is the meaning, so they are numbered rather than named (see LunarYearGanji and
+    LunarYearZodiac). }
   SLunarGan1 = '갑';
   SLunarGan2 = '을';
   SLunarGan3 = '병';
@@ -72,12 +73,12 @@ resourcestring
   SLunarZodiac12 = '돼지';
 
 type
-  /// <summary>음력 변환에서 범위를 벗어났거나 값이 잘못된 경우 발생합니다.</summary>
+  /// <summary>Raised when a lunar conversion is out of range or a value is wrong.</summary>
   ELunarError = class(Exception);
 
   /// <summary>
-  ///   음력 날짜 한 벌. <c>IsLeapMonth</c> 는 그 달이 <b>윤달</b>인지를 나타냅니다
-  ///   (윤5월과 5월은 <c>Month</c> 가 둘 다 5 이고 이 값으로만 구분됩니다).
+  ///   One lunar date. <c>IsLeapMonth</c> says whether the month is a leap month
+  ///   (leap month 5 and month 5 both have <c>Month</c> 5 and are told apart only by this value).
   /// </summary>
   TLunarDate = record
     Year: Integer;
@@ -86,104 +87,104 @@ type
     IsLeapMonth: Boolean;
 
     /// <summary>
-    ///   <c>'2024년 8월 15일'</c> 형태로. 윤달이면 <c>'윤'</c> 이 붙습니다.
+    ///   In the form <c>'2024년 8월 15일'</c>. <c>'윤'</c> is added for a leap month.
     /// </summary>
     function ToString: string;
 
     /// <summary>
-    ///   <c>'8.15'</c> 처럼 짧게. 윤달이면 <c>'윤8.15'</c>. 달력 칸에 곁들여 쓰는 용도입니다.
+    ///   Short, like <c>'8.15'</c>. <c>'윤8.15'</c> for a leap month. For adding to calendar cells.
     /// </summary>
     function ToShortString: string;
   end;
 
-/// <summary>지원하는 가장 이른 음력 연도.</summary>
+/// <summary>Earliest supported lunar year.</summary>
 function LunarMinYear: Integer;
 
-/// <summary>지원하는 가장 늦은 음력 연도.</summary>
+/// <summary>Latest supported lunar year.</summary>
 function LunarMaxYear: Integer;
 
 /// <summary>
-///   양력 날짜가 변환 가능한 범위 안인지 확인합니다. 표시용 코드가 매 칸마다 예외를
-///   받지 않고 넘어갈 수 있도록 제공합니다.
+///   Checks whether a solar date is within the convertible range. Provided so display code can pass without catching an
+///   exception for each cell.
 /// </summary>
 function IsLunarConvertible(ADate: TDate): Boolean;
 
 /// <summary>
-///   양력 → 음력.
+///   Solar → lunar.
 /// </summary>
-/// <param name="ADate">변환할 양력 날짜.</param>
-/// <returns>대응하는 음력 날짜.</returns>
-/// <exception cref="ELunarError">지원 범위를 벗어난 경우</exception>
+/// <param name="ADate">Solar date to convert.</param>
+/// <returns>Corresponding lunar date.</returns>
+/// <exception cref="ELunarError">Outside the supported range</exception>
 function SolarToLunar(ADate: TDate): TLunarDate;
 
 /// <summary>
-///   음력 → 양력.
+///   Lunar → solar.
 /// </summary>
-/// <param name="AYear">음력 연도.</param>
-/// <param name="AMonth">음력 월(1~12).</param>
-/// <param name="ADay">음력 일(1~30).</param>
-/// <param name="AIsLeapMonth">윤달이면 True.</param>
-/// <returns>대응하는 양력 날짜.</returns>
+/// <param name="AYear">Lunar year.</param>
+/// <param name="AMonth">Lunar month (1~12).</param>
+/// <param name="ADay">Lunar day (1~30).</param>
+/// <param name="AIsLeapMonth">True for a leap month.</param>
+/// <returns>Corresponding solar date.</returns>
 /// <exception cref="ELunarError">
-///   지원 범위를 벗어났거나, 그 해에 없는 윤달을 지정했거나, 그 달에 없는 일자인 경우
+///   Outside the supported range, a leap month that the year does not have was given, or a day the month does not have
 /// </exception>
 function LunarToSolar(AYear, AMonth, ADay: Integer; AIsLeapMonth: Boolean = False): TDate;
 
 /// <summary>
-///   그 음력 해의 윤달이 몇 월인지 돌려줍니다. 윤달이 없으면 0.
+///   Returns which month is the leap month of that lunar year. 0 if there is none.
 /// </summary>
-/// <exception cref="ELunarError">지원 범위를 벗어난 경우</exception>
+/// <exception cref="ELunarError">Outside the supported range</exception>
 function LunarLeapMonth(AYear: Integer): Integer;
 
 /// <summary>
-///   음력 한 달의 날 수(29 또는 30).
+///   Number of days of a lunar month (29 or 30).
 /// </summary>
-/// <exception cref="ELunarError">지원 범위를 벗어났거나 없는 달인 경우</exception>
+/// <exception cref="ELunarError">Outside the supported range or a month that does not exist</exception>
 function LunarDaysInMonth(AYear, AMonth: Integer; AIsLeapMonth: Boolean = False): Integer;
 
 /// <summary>
-///   그 음력 해의 간지(예: <c>'갑진'</c>).
+///   Sexagenary name of that lunar year (e.g. <c>'갑진'</c>).
 /// </summary>
-/// <exception cref="ELunarError">지원 범위를 벗어난 경우</exception>
+/// <exception cref="ELunarError">Outside the supported range</exception>
 function LunarYearGanji(AYear: Integer): string;
 
 /// <summary>
-///   그 음력 해의 띠(예: <c>'용'</c>).
+///   Zodiac animal of that lunar year (e.g. <c>'용'</c>).
 /// </summary>
-/// <exception cref="ELunarError">지원 범위를 벗어난 경우</exception>
+/// <exception cref="ELunarError">Outside the supported range</exception>
 function LunarYearZodiac(AYear: Integer): string;
 
 type
   /// <summary>
-  ///   음력 조회 묶음. 자유 함수(<c>LunarLeapMonth</c> 등)를 이름 충돌 없이 모아 둔 것입니다.
+  ///   Set of lunar queries. Gathers free functions (<c>LunarLeapMonth</c> etc.) without name clashes.
   /// </summary>
   /// <remarks>
-  ///   주의: 같은 이름의 자유 함수를 여기서 다시 선언하지 않습니다. 그러면 두 유닛을 함께
-  ///   <c>uses</c> 한 코드에서 <b>uses 순서가 어느 구현을 부를지 결정</b>합니다.
-  ///   대신 <c>TLunar.LeapMonth(2025)</c> 처럼 <b>타입을 통해</b> 부릅니다.
+  ///   Warning: free functions of the same names are not redeclared here. In code that <c>uses</c> both units, the
+  ///   uses order would decide which implementation is called.
+  ///   Instead call them through the type, like <c>TLunar.LeapMonth(2025)</c>.
   /// </remarks>
   TLunar = record
   public
-    /// <summary>지원하는 가장 이른 음력 연도.</summary>
+    /// <summary>Earliest supported lunar year.</summary>
     class function MinYear: Integer; static; inline;
 
-    /// <summary>지원하는 가장 늦은 음력 연도.</summary>
+    /// <summary>Latest supported lunar year.</summary>
     class function MaxYear: Integer; static; inline;
 
-    /// <summary>그 양력 날짜가 변환 가능한 범위 안인지.</summary>
+    /// <summary>Whether that solar date is within the convertible range.</summary>
     class function IsConvertible(const ADate: TDate): Boolean; static; inline;
 
-    /// <summary>그 음력 해의 윤달(없으면 0).</summary>
+    /// <summary>Leap month of that lunar year (0 if none).</summary>
     class function LeapMonth(AYear: Integer): Integer; static; inline;
 
-    /// <summary>음력 한 달의 날 수(29 또는 30).</summary>
+    /// <summary>Number of days of a lunar month (29 or 30).</summary>
     class function DaysInMonth(AYear, AMonth: Integer;
       AIsLeapMonth: Boolean = False): Integer; static; inline;
 
-    /// <summary>그 음력 해의 간지(예: <c>'갑진'</c>).</summary>
+    /// <summary>Sexagenary name of that lunar year (e.g. <c>'갑진'</c>).</summary>
     class function Ganji(AYear: Integer): string; static; inline;
 
-    /// <summary>그 음력 해의 띠(예: <c>'용'</c>).</summary>
+    /// <summary>Zodiac animal of that lunar year (e.g. <c>'용'</c>).</summary>
     class function Zodiac(AYear: Integer): string; static; inline;
   end;
 

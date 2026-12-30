@@ -27,7 +27,7 @@ uses
   System.Classes,
   System.Generics.Collections,
   Winapi.ActiveX,
-  // IStream — CreateBitmapFromWicStream 의 파라미터 타입(private 선언이 interface 절에 있어 필요)
+  // IStream — parameter type of CreateBitmapFromWicStream (needed because a private declaration is in the interface section)
   Winapi.Windows,
   Vcl.Graphics,
   Vcl.PixelBuffer,
@@ -38,33 +38,33 @@ uses
 
 
 { ---- SCDirect2D ---- }
-   // ID2D1DeviceContext 등 — DeviceContext 메서드가 interface 절에서 반환 타입으로 사용
+   // ID2D1DeviceContext and so on — used as a return type of the DeviceContext method in the interface section
 {$ENDREGION}
 
 type
   PDrawnTarget = ^ID2D1RenderTarget;
 
-  /// <summary>글꼴 이름과 굵기를 DirectWrite 의 말로 옮긴 것(<c>ChooseFace</c>).</summary>
+  /// <summary>Font name and weight translated into DirectWrite's terms (<c>ChooseFace</c>).</summary>
   TFaceChoice = record
     Family: string;
     Weight: DWRITE_FONT_WEIGHT;
     Stretch: DWRITE_FONT_STRETCH;
     Style: DWRITE_FONT_STYLE;
-    /// <summary>설치된 글꼴인가. 아니면 <c>Family</c> 는 준 이름 그대로고, DirectWrite 가 다른 글꼴로 그린다.</summary>
+    /// <summary>Whether it is an installed font. If not, <c>Family</c> is the given name as is, and DirectWrite draws with another font.</summary>
     Installed: Boolean;
   end;
 
   /// <summary>
-  ///   화살표 방향. <c>DrawArrow</c> 의 방향 인수.
+  ///   Arrow direction. The direction argument of <c>DrawArrow</c>.
   /// </summary>
   TArrowDir = (adRight, adDown, adLeft, adUp);
 
   /// <summary>
-  ///   브러시 캐시 키 (색상 + 알파를 하나의 Int64로)
+  ///   Brush cache key (color + alpha as one Int64)
   /// </summary>
   TBrushKey = Int64;
 
-  /// <summary>구워 둔 흐림(그림자·글자의 빛) 비트맵들. 오래 안 쓴 것부터 버려 개수와 메모리를 붙잡아 둔다.</summary>
+  /// <summary>Baked blur (shadow, text glow) bitmaps. The least recently used are dropped first to hold count and memory down.</summary>
   TBlurCache = class
   private type
     TEntry = class
@@ -84,9 +84,9 @@ type
       MAX_BYTES = 64 * 1024 * 1024;
     constructor Create;
     destructor Destroy; override;
-    /// <summary>기억해 둔 비트맵. 없으면 <c>nil</c>.</summary>
+    /// <summary>Remembered bitmap. <c>nil</c> if none.</summary>
     function  Find(const AKey: string): ID2D1Bitmap;
-    /// <remarks>방금 넣은 것은 혼자서 상한을 넘어도 남긴다 — 버리면 그것을 프레임마다 다시 굽는다.</remarks>
+    /// <remarks>The one just put in is kept even if it alone exceeds the limit — dropping it would rebake it every frame.</remarks>
     procedure Add(const AKey: string; const ABitmap: ID2D1Bitmap; AByteCount: Int64);
     procedure Clear;
     property ByteCount: Int64 read FByteCount;
@@ -98,41 +98,42 @@ const
   INK_LEVEL_MIN = 50;
   INK_LEVEL_MAX = 150;
 
-  /// <summary>단일 줄 텍스트를 히트테스트/측정할 때 <b>줄바꿈이 일어나지 않도록</b> 넘기는
-  ///   레이아웃 최대 폭(px). HitTestPoint/HitTestTextPosition 의 AMaxWidth 표준값이다.
-  ///   컨트롤마다 다른 값을 쓰면 레이아웃 캐시가 갈리고 좌표계가 서로 어긋나므로 이 상수를 쓸 것.</summary>
+  /// <summary>Layout max width (px) passed when hit-testing or measuring single-line text so that no line wrapping
+  ///   happens. The standard value of AMaxWidth of HitTestPoint/HitTestTextPosition.
+  ///   If controls use different values the layout cache splits and coordinate systems disagree, so use this
+  ///   constant.</summary>
   NOWRAP_WIDTH = 1000000;
 
-  // 선 두께 3단계. 두께로 강약을 만들지 않는다 — 강약은 알파의 역할이다.
-  // 주의: Vcl.Controls 가 아니라 여기 둔다 — Vcl.Controls 가 Vcl.Direct2D 를 uses 하므로 Vcl.Controls 에 두면
-  //   두께를 넘기는 자리(Vcl.Direct2D 자신 포함)에서 닿을 수 없다.
-  //   두께를 넘기는 모든 자리는 이미 Vcl.Direct2D 를 uses 한다(D2D 로 그리므로).
+  // Three line widths. Strength is not made with width — strength is the role of alpha.
+  // Warning: kept here, not in Vcl.Controls — Vcl.Controls uses Vcl.Direct2D, so if put in Vcl.Controls, places that
+  //   pass a width (including Vcl.Direct2D itself) could not reach it.
+  //   Every place that passes a width already uses Vcl.Direct2D (since it draws with D2D).
   STROKE_THIN: Single = 1.0;
   STROKE_THICK: Single = 1.5;
   STROKE_THICKER: Single = 2.0;
 
 type
 
-  /// <summary>도형 안티에일리어싱 모드.</summary>
+  /// <summary>Shape antialiasing mode.</summary>
   TAntialias = (
     aaDefault,
     aaAliased
   );
 
-  /// <summary>둥글게 처리할 모서리.</summary>
+  /// <summary>Corner to round.</summary>
   TCornerFlag = (
     cfTopLeft,
     cfTopRight,
     cfBottomLeft,
     cfBottomRight
   );
-  /// <summary>둥글게 처리할 모서리 집합. 빈 집합이면 네 모서리 모두 각진 사각형.</summary>
+  /// <summary>Set of corners to round. An empty set is a rectangle with all four corners square.</summary>
   TCornerFlags = set of TCornerFlag;
 
   /// <summary>
-  ///   텍스트 안티에일리어싱 모드.
-  ///   주의: ClearType(서브픽셀 AA)은 배경색을 전제로 하므로 <b>투명 배경에서 깨진다</b>(글자에
-  ///   색 테두리가 남는다). 알파를 가진 오프스크린에 텍스트를 그릴 때는 taGrayscale 을 쓴다.
+  ///   Text antialiasing mode.
+  ///   Warning: ClearType (subpixel AA) assumes a background color, so it breaks on a transparent background (color
+  ///   fringes remain on letters). Use taGrayscale when drawing text offscreen with alpha.
   /// </summary>
   TTextAntialias = (
     taDefault,
@@ -141,15 +142,13 @@ type
   );
 
   /// <summary>
-  ///   클립 스택에 쌓인 항목의 종류.
-  ///   주의: D2D 는 PushAxisAlignedClip 과 PushLayer 가 <b>하나의 스택</b>을 공유하며 LIFO 로
-  ///   정확히 짝지어야 한다. 종류를 기록하지 않으면 방어적 정리가 틀린 방식으로 pop 해서
-  ///   정의되지 않은 동작이 된다.
-  ///   주의: ckNone — 실제로는 아무것도 push 하지 않은 항목(리소스 생성 실패·nil 인자 등으로
-  ///   Push 계열이 조기 반환한 경우). 이것도 반드시 스택에 넣어야 호출측의
-  ///   PushXxx/PopClip 짝이 깨지지 않는다(그렇지 않으면 PopClip 이 바깥 스택 항목을
-  ///   대신 pop 해버려 감싸고 있던 클립이 한 문장 일찍 풀린다). PopClip 은 ckNone 이면
-  ///   아무 D2D 호출도 하지 않는다.
+  ///   Kind of an item pushed on the clip stack.
+  ///   Warning: in D2D, PushAxisAlignedClip and PushLayer share one stack and must be paired exactly in LIFO order.
+  ///   Without recording the kind, defensive cleanup pops the wrong way, which is undefined behavior.
+  ///   Warning: ckNone — an item where nothing was actually pushed (a Push method returned early because resource
+  ///   creation failed, a nil argument and so on). It must also go on the stack so that the caller's PushXxx/PopClip
+  ///   pairing does not break (otherwise PopClip pops an outer stack item instead and the enclosing clip is released
+  ///   one statement early). PopClip makes no D2D call for ckNone.
   /// </summary>
   TClipKind = (
     ckNone,
@@ -157,66 +156,65 @@ type
     ckLayer
   );
 
-  /// <summary>비트맵을 확대·축소해 그릴 때의 보간 품질.</summary>
+  /// <summary>Interpolation quality when drawing a bitmap scaled up or down.</summary>
   /// <remarks>
-  ///   주의: <b>기본값은 <c>bqLinear</c> — 현행 동작</b>이다. 나머지는 <b>선택</b>이며,
-  ///   그리기 인터페이스를 <c>ID2D1RenderTarget</c> 에서 <c>ID2D1DeviceContext</c>(D2D 1.1)로
-  ///   승격해야 쓸 수 있다. 승격에 실패하는 환경에서는 <b>조용히 <c>bqLinear</c> 로 폴백</b>한다.
+  ///   Warning: the default is <c>bqLinear</c> — the current behavior. The others are a choice and need the drawing
+  ///   interface to be promoted from <c>ID2D1RenderTarget</c> to <c>ID2D1DeviceContext</c> (D2D 1.1). In environments
+  ///   where the promotion fails it silently falls back to <c>bqLinear</c>.
   ///
-  ///   주의: <b>축소(minification)에서만 차이가 크다.</b> <c>bqLinear</c> 는 2×2 탭이라 6:1 처럼
-  ///   크게 줄이면 가는 획이 샘플링에서 빠져 <b>거칠어진다</b>. 확대는 어느 모드든 뭉개질 뿐
-  ///   거칠어지지 않으므로 이득이 작다.
+  ///   Warning: the difference is large only in minification. <c>bqLinear</c> is a 2×2 tap, so shrinking a lot, like
+  ///   6:1, drops thin strokes from sampling and looks rough. Enlarging only blurs in any mode, not roughens, so the
+  ///   gain is small.
   ///
-  ///   주의: <b>공짜가 아니다.</b> <c>bqHighCubic</c> 은 밉맵을 만들므로 첫 호출이 비싸다 —
-  ///   매 프레임 그리는 자리에 그냥 켜지 말고, 결과를 캐시하는 자리에만 쓴다.
+  ///   Warning: it is not free. <c>bqHighCubic</c> makes mipmaps, so the first call is expensive — do not just turn
+  ///   it on where drawing happens every frame; use it only where the result is cached.
   /// </remarks>
   TBitmapQuality = (
-    /// <summary>최근접 — 도트를 또렷하게. 확대에서 픽셀이 각지게 보인다.</summary>
+    /// <summary>Nearest neighbor — keeps dots crisp. Pixels look blocky when enlarged.</summary>
     bqNearest,
-    /// <summary>선형(2×2 탭). <b>기본값이자 현행 동작</b>.</summary>
+    /// <summary>Linear (2×2 tap). The default and current behavior.</summary>
     bqLinear,
-    /// <summary>3차 보간. 확대에서 선형보다 부드럽다.</summary>
+    /// <summary>Cubic interpolation. Smoother than linear when enlarging.</summary>
     bqCubic,
-    /// <summary>이방성 — <b>축소에 유리</b>하다. 화질/비용의 균형점.</summary>
+    /// <summary>Anisotropic — good for shrinking. A balance of quality and cost.</summary>
     bqAnisotropic,
-    /// <summary>고품질 3차(밉맵) — <b>큰 축소에서 가장 좋고 가장 비싸다</b>.</summary>
+    /// <summary>High quality cubic (mipmap) — best and most expensive for large shrinking.</summary>
     bqHighCubic
   );
 
-  /// <summary>오프스크린 전환 시 저장/복구되는 렌더 상태 1프레임분.</summary>
+  /// <summary>One frame of render state saved and restored when switching to offscreen.</summary>
   TD2DTargetState = record
     Target: ID2D1RenderTarget;
     BrushCache: TDictionary<TBrushKey, ID2D1SolidColorBrush>;
-    { 주의: 그라디언트 브러시(ID2D1LinearGradientBrush/ID2D1RadialGradientBrush)도 솔리드 브러시와
-      마찬가지로 그것을 만든 렌더타깃에 묶인다 — 화면/오프스크린 전환 시 반드시 함께 교체해야
-      WRONG_RESOURCE_DOMAIN 을 피한다. }
+    { Warning: gradient brushes (ID2D1LinearGradientBrush/ID2D1RadialGradientBrush), like solid brushes, are bound to the
+      render target that made them — they must be swapped together on screen/offscreen switching to avoid
+      WRONG_RESOURCE_DOMAIN. }
     LinearGradCache: TDictionary<UInt64, ID2D1LinearGradientBrush>;
     RadialGradCache: TDictionary<UInt64, ID2D1RadialGradientBrush>;
-    { 주의: ID2D1BitmapBrush 도 그것을 만든 렌더타깃(FTarget.CreateBitmapBrush) 소속 리소스다 —
-      솔리드/그라디언트 브러시와 동일하게 화면/오프스크린 전환 시 함께 교체해야
-      WRONG_RESOURCE_DOMAIN 을 피한다. }
+    { Warning: ID2D1BitmapBrush is also a resource belonging to the render target that made it
+      (FTarget.CreateBitmapBrush) — like solid/gradient brushes it must be swapped together on screen/offscreen
+      switching to avoid WRONG_RESOURCE_DOMAIN. }
     BitmapBrushCache: TDictionary<string, ID2D1BitmapBrush>;
     Antialias: TAntialias;
     TextAntialias: TTextAntialias;
-    { 주의: 클립/레이어 스택도 렌더타깃별로 독립적이어야 한다 — 화면과 오프스크린이
-      하나의 스택을 공유하면 오프스크린에서 push 한 항목이 화면 타깃의 스택에
-      섞여 EndDraw 균형이 깨진다(Important I-1). }
+    { Warning: the clip/layer stack must also be independent per render target — if screen and offscreen share one stack,
+      items pushed offscreen mix into the screen target's stack and EndDraw balance breaks. }
     ClipStack: TStack<TClipKind>;
-    { 주의: 변환 스택(FTransformStack)도 클립 스택과 동일한 이유로 렌더타깃별로 독립적이어야
-      한다 — 화면에서 PushTransform 한 것이 오프스크린 스택에 섞이면 EndDraw 균형이
-      깨지거나(팝 개수 불일치) 오프스크린이 화면의 변환을 이어받아 그림이 어긋난다. }
+    { Warning: the transform stack (FTransformStack) must also be independent per render target for the same reason as the
+      clip stack — if a PushTransform on screen mixes into the offscreen stack, EndDraw balance breaks (pop count
+      mismatch) or the offscreen inherits the screen's transform and the drawing is off. }
     TransformStack: TStack<TD2D1Matrix3x2F>;
-    { 주의: 레이어 풀도 렌더타깃 소속 리소스(ID2D1Layer)를 담으므로 브러시 캐시와 동일하게
-      타깃별로 독립시켜야 한다. 섞으면 WRONG_RESOURCE_DOMAIN. }
+    { Warning: the layer pool also holds resources belonging to a render target (ID2D1Layer), so it must be separated per
+      target like the brush cache. Mixing them gives WRONG_RESOURCE_DOMAIN. }
     LayerPool: TList<ID2D1Layer>;
     LayerDepth: Integer;
   end;
 
 
 
-  { ---- TD2DTextLayout 지원 타입 ---- }
+  { ---- TD2DTextLayout support types ---- }
 
-  /// <summary>TD2DTextLayout 의 가로 정렬(양끝 정렬 포함).</summary>
+  /// <summary>Horizontal alignment of TD2DTextLayout (including justified).</summary>
   TLayoutAlign = (
     tlaLeading,
     tlaCenter,
@@ -224,64 +222,64 @@ type
     tlaJustify
   );
 
-  /// <summary>TD2DTextLayout 의 세로(문단) 정렬.</summary>
+  /// <summary>Vertical (paragraph) alignment of TD2DTextLayout.</summary>
   TParaAlign = (
     tpaNear,
     tpaCenter,
     tpaFar
   );
 
-  /// <summary>레이아웃의 줄 하나 메트릭 — 리포트 페이지 분할 등 줄 단위 배치용.</summary>
+  /// <summary>Metrics of one line of a layout — for line-based placement such as report page breaking.</summary>
   TTextLineMetrics = record
-    /// <summary>줄 시작 문자 위치(0-based, UTF-16 코드유닛).</summary>
+    /// <summary>Position of the first character of the line (0-based, UTF-16 code units).</summary>
     TextStart: Integer;
-    /// <summary>줄 길이(줄바꿈 문자 포함).</summary>
+    /// <summary>Line length (including the line break characters).</summary>
     TextLength: Integer;
-    /// <summary>줄 끝의 줄바꿈 문자 수(마지막 줄은 0).</summary>
+    /// <summary>Number of line break characters at the end of the line (0 for the last line).</summary>
     NewlineLength: Integer;
-    /// <summary>레이아웃 원점 기준 줄 상단 y(px).</summary>
+    /// <summary>Top y of the line relative to the layout origin (px).</summary>
     Top: Single;
-    /// <summary>줄 높이(px).</summary>
+    /// <summary>Line height (px).</summary>
     Height: Single;
-    /// <summary>줄 상단부터 베이스라인까지(px).</summary>
+    /// <summary>From the top of the line to the baseline (px).</summary>
     Baseline: Single;
   end;
 
-  /// <summary>DWrite 1.1 레이아웃 인터페이스 — 자간(SetCharacterSpacing)용.
-  /// Winapi.D2D1 은 1.0 헤더라 없어서 여기서 선언한다(Win8+ 상시 지원).</summary>
+  /// <summary>DWrite 1.1 layout interface — for letter spacing (SetCharacterSpacing).
+  /// Winapi.D2D1 is the 1.0 header and lacks it, so it is declared here (always supported on Win8+).</summary>
   IDWriteTextLayout1 = interface(IDWriteTextLayout)
     ['{9064D822-80A7-465C-A986-DF65F78B8FEB}']
-    /// <summary>지정한 문자 범위에서 글자 쌍의 간격을 커닝으로 보정할지 설정한다.</summary>
+    /// <summary>Sets whether the spacing of character pairs in the given range is adjusted by kerning.</summary>
     function SetPairKerning(isPairKerningEnabled: BOOL; textRange: TDwriteTextRange): HResult; stdcall;
-    /// <summary>지정한 문자 위치의 쌍 커닝 설정과 그 설정이 적용되는 범위를 얻는다.</summary>
+    /// <summary>Gets the pair kerning setting at the given character position and the range it applies to.</summary>
     function GetPairKerning(currentPosition: Cardinal; out isPairKerningEnabled: BOOL; out textRange: TDwriteTextRange): HResult; stdcall;
-    /// <summary>지정한 범위의 각 문자에 읽기 방향 기준 앞뒤 여백과 최소 전진 폭을 설정한다.</summary>
+    /// <summary>Sets the leading and trailing spacing in reading direction and the minimum advance width for each character in the given range.</summary>
     function SetCharacterSpacing(leadingSpacing, trailingSpacing, minimumAdvanceWidth: Single; textRange: TDwriteTextRange): HResult; stdcall;
-    /// <summary>지정한 문자 위치의 앞뒤 여백과 최소 전진 폭을 얻는다.</summary>
-    /// <param name="textRange">같은 설정이 적용되는 범위를 받을 포인터. 필요 없으면 nil.</param>
+    /// <summary>Gets the leading and trailing spacing and minimum advance width at the given character position.</summary>
+    /// <param name="textRange">Pointer to receive the range the same setting applies to. nil if not needed.</param>
     function GetCharacterSpacing(currentPosition: Cardinal; out leadingSpacing, trailingSpacing, minimumAdvanceWidth: Single; textRange: PDwriteTextRange): HResult; stdcall;
   end;
 
-  { 등록한 그림 하나 — 원본 화소와, 그것으로 만든 타깃별 비트맵. }
-  /// <summary>등록한 이미지의 알파가 미리 곱해진 BGRA32 화소와 현재 렌더 타깃용 비트맵을 보관한다.</summary>
+  { One registered picture — the source pixels and the per-target bitmaps made from them. }
+  /// <summary>Keeps the premultiplied-alpha BGRA32 pixels of a registered image and the bitmap for the current render target.</summary>
   TD2DImageSlot = record
     Width: Integer;
     Height: Integer;
-    { BGRA32 · <b>미리 곱한 알파</b>로 정규화해 둔다 — D2D 가 그 형식을 원한다. }
+    { Normalized to BGRA32 with premultiplied alpha — D2D wants that format. }
     Pixels: TBytes;
     Bitmap: ID2D1Bitmap;
-    { 절반 미만으로 그릴 때 쓰는, 반씩 줄인 단계 하나와 그 크기(ReducedSize). 원본이 필요 없으면 Bitmap 은 비어 있다. }
+    { One halved step used when drawing at less than half size, and its size (ReducedSize). Bitmap is empty if the original is not needed. }
     Reduced: ID2D1Bitmap;
     ReducedWidth: Integer;
     ReducedHeight: Integer;
-    { 이 비트맵들을 만든 타깃. 지금 타깃과 다르면 다시 만든다. }
+    { Target that made these bitmaps. Remade if it differs from the current target. }
     Target: ID2D1RenderTarget;
   end;
 
-  /// <summary>Direct2D 렌더 타깃에 도형과 이미지를 그리고, DirectWrite로 텍스트를 배치하고 그린다.</summary>
+  /// <summary>Draws shapes and images on a Direct2D render target and lays out and draws text with DirectWrite.</summary>
   TD2DCanvas = class(TCanvasBase)
   private type
-    /// <summary>버퍼링된 경로 명령의 종류.</summary>
+    /// <summary>Kind of buffered path command.</summary>
     TPathCmdKind = (
       pckMove,
       pckLine,
@@ -290,7 +288,7 @@ type
       pckClose
     );
 
-    /// <summary>경로 명령 1개. 종류에 따라 쓰이는 필드가 다르다(합집합 형태).</summary>
+    /// <summary>One path command. Which fields are used depends on the kind (union style).</summary>
     TPathCmd = record
       Kind: TPathCmdKind;
       X: Single;
@@ -299,39 +297,40 @@ type
       CY1: Single;
       CX2: Single;
       CY2: Single;
-      { pckArc 전용 — 중심은 X/Y, 여기는 반지름/시작각/스윕(라디안, 화면좌표 기준 시계방향 양수) }
+      { pckArc only — the center is X/Y, these are radius/start angle/sweep (radians, clockwise positive in screen coordinates) }
       ArcR: Single;
       ArcStart: Single;
       ArcSweep: Single;
     end;
 
-    { 흐릴 모양을 그리는 코드(BakeBlurred). 모양의 색은 뜻이 없고 알파만 쓰인다. }
+    { Code that draws the shape to blur (BakeBlurred). The shape's color has no meaning; only alpha is used. }
     TBlurShapeProc = reference to procedure(AContext: ID2D1DeviceContext; ABrush: ID2D1SolidColorBrush);
 
-    /// <summary>레이아웃 캐시(FLayoutCache) 키. 글꼴·크기·정렬·문자열 등 레이아웃을 가르는 요소를 담는다.</summary>
+    /// <summary>Key of the layout cache (FLayoutCache). Holds the elements that distinguish layouts, such as font, size, alignment and string.</summary>
     /// <remarks>
-    ///   주의: 문자열로 결합하지 않는 까닭 — 캐시 히트여도 호출마다 IntToStr·결합으로 힙 할당이
-    ///   7~14번 난다(그리드 셀·차트 라벨 핫패스). 레코드는 문자열을 참조 카운트로만 붙잡는다.
+    ///   Warning: why it is not concatenated into a string — even on a cache hit, IntToStr and concatenation make
+    ///   7~14 heap allocations per call (grid cell and chart label hot path). A record holds strings only by reference
+    ///   count.
     /// </remarks>
     TLayoutKey = record
-      Kind: Char;           // 'T' DrawText · 'R' DrawTextRect · 'H' 히트테스트
+      Kind: Char;           // 'T' DrawText · 'R' DrawTextRect · 'H' hit test
       FontKey: string;
-      FontHash: Integer;    // FontKey 의 해시 — 폰트키가 바뀔 때 한 번만 계산해 둔다
+      FontHash: Integer;    // Hash of FontKey — computed once when the font key changes
       Width: Integer;
       Height: Integer;
-      Flags: Integer;       // 정렬·말줄임·밑줄·취소선을 비트로
+      Flags: Integer;       // Alignment, ellipsis, underline and strikeout as bits
       UnderlinePos: Integer;
       Text: string;
     end;
   private
-    { 주의: 팩토리는 <b>프로세스가 끝날 때까지</b> 들고 있다(finalization 에서 놓는다).
-      마지막 캔버스가 소멸할 때 놓으면 <b>살아 있는 캔버스가 없는 동안의 생성마다</b>
-      팩토리와 DWrite 공용 팩토리를 새로 지어 <b>한 번에 70~100ms</b> 가 든다. 살아 있는
-      캔버스가 하나라도 있으면 같은 생성이 0.05ms 다.
-      그 70ms 가 화면을 짓는 동안(컨트롤 캔버스가 아직 없을 때) 폭·높이를 재는 곳마다
-      쌓인다 — <c>TButton.PreferredWidth</c>·<c>TLabel.AdjustBounds</c> 류가 그렇다.
-      주의: 팩토리 둘은 합쳐 몇 KB 이고 DWrite 쪽은 원래 프로세스 공용이다. 들고 있어서 잃는
-      것은 없다. }
+    { Warning: the factories are held until the process ends (released in finalization).
+      If released when the last canvas is destroyed, every creation while no canvas is alive builds the factory and the
+      shared DWrite factory anew, costing a lot each time. With at least one canvas alive the same creation is nearly
+      free.
+      That cost accumulates, while a screen is being built (no control canvas yet), at every place that measures width
+      or height — such as <c>TButton.PreferredWidth</c> and <c>TLabel.AdjustBounds</c>.
+      Warning: the two factories together are a few KB, and the DWrite one is shared by the process anyway. Holding
+      them loses nothing. }
     class var GD2DFactory: ID2D1Factory;
     class var GDWriteFactory: IDWriteFactory;
     class procedure EnsureFactories;
@@ -339,23 +338,23 @@ type
     { the process's one Direct2D factory (multi-threaded): window render targets are made on it too }
     class function SharedFactory: ID2D1Factory; static;
   private
-    { 주의: 렌더타깃 이중화.
-      FDCTarget 은 BindDC 로 화면 DC 에 묶이는 렌더타깃(기존 FRenderTarget 의 역할).
-      FTarget 은 '지금 그리는 대상' — 평소에는 FDCTarget 과 같지만, BeginOffscreen 중에는
-      오프스크린 렌더타깃을 가리킨다. 모든 그리기 메서드는 FTarget 을 써야 한다.
-      FDCTarget 을 직접 쓰는 곳이 하나라도 남으면 오프스크린에 그려야 할 것이 화면에 그려진다. }
+    { Warning: dual render targets.
+      FDCTarget is the render target bound to the screen DC by BindDC (the role of the old FRenderTarget).
+      FTarget is "what is being drawn to now" — normally the same as FDCTarget, but during BeginOffscreen it points at
+      the offscreen render target. All drawing methods must use FTarget.
+      If even one place uses FDCTarget directly, what should be drawn offscreen is drawn on screen. }
     FDCTarget: ID2D1DCRenderTarget;
-    { 이번 프레임을 닫기 <b>직전</b>에 한 번 부를 덧그리기(<see cref="BeforeEndDraw"/>). }
+    { Overlay to be called once right before closing this frame (<see cref="BeforeEndDraw"/>). }
     FBeforeEndDraw: TProc;
-    FPendingHookError: TObject;   // 덧그리기가 낸 예외 — 프레임을 닫은 뒤에 다시 올린다
-    { 장치를 잃어 프레임이 버려졌을 때 주인에게 알리는 길과, 잇달아 버려진 횟수. }
+    FPendingHookError: TObject;   // Exception raised by the overlay — raised again after the frame is closed
+    { Path to notify the owner when a frame was discarded because the device was lost, and the number of consecutive discards. }
     FOnFrameLost: TThreadMethod;
     FAfterEndDraw: TThreadMethod;
     FLostFrames: Integer;
-    { 이 캔버스의 주 표면 — DC·HWND·WIC·인쇄 어느 것이든 AttachTarget 이 세운다(오프스크린은 아님). }
+    { Primary surface of this canvas — set by AttachTarget, whether DC, HWND, WIC or print (not offscreen). }
     FPrimaryTarget: ID2D1RenderTarget;
-    { 등록한 그림. 주의: <b>원본 바이트를 들고 있는다</b> — D2D 비트맵은 만든 타깃에 매여
-      있어서, 오프스크린으로 갈아타거나 장치를 잃으면 다시 만들어야 한다. }
+    { Registered pictures. Warning: the original bytes are kept — a D2D bitmap is bound to the target that made it, so it
+      must be remade when switching to offscreen or losing the device. }
     FImages: TList<TD2DImageSlot>;
     FTarget: ID2D1RenderTarget;
     FOffscreenTarget: ID2D1BitmapRenderTarget;
@@ -366,7 +365,7 @@ type
     FFontSize: Single;
     FFontBold: Boolean;
     FFontItalic: Boolean;
-    { 스타일시트가 정한 글꼴(font-family/size/weight/style) — 있으면 SetFont 가 컨트롤이 준 값을 이것으로 덮는다 }
+    { Font set by the stylesheet (font-family/size/weight/style) — if present, SetFont overrides the control's values with these }
     FStyleFamily: string;
     FStyleSize: Single;
     FStyleBaseSize: Single;
@@ -374,183 +373,186 @@ type
     FStyleItalic: Integer;
     FStyleFontDepth: Integer;
     FStyleFontSaved: array[0..3] of record Family: string; Size: Single; Bold, Italic: Integer; end;
-    { FontKey 캐시 — 글자 호출마다 IntToStr·결합으로 키를 새로 짓지 않도록 SetFont 가 실제로
-      바뀔 때만 비운다(''). PPI 는 PPI 프로퍼티가 필드 직접 쓰기라 SetFont 를 거치지 않으므로
-      FontKey 가 매번 FFontKeyPPI 와 대조한다. }
+    { FontKey cache — so that the key is not built anew by IntToStr and concatenation on each text call, it is cleared ('')
+      only when SetFont actually changes something. PPI does not pass through SetFont since the PPI property writes the
+      field directly, so FontKey compares with FFontKeyPPI each time. }
     FFontKey: string;
     FFontKeyHash: Integer;
     FFontKeyPPI: Integer;
-    FPPI: Integer;    { 글꼴 pt→px 환산 배율. 96 이면 1배 }
-    FZoom: Single;    { 앱 줌(ScaledPx 에만 반영 — 글꼴은 Font.Size 가 이미 커져 있다) }
+    FPPI: Integer;    { Font pt→px conversion scale. 96 means 1x }
+    FZoom: Single;    { App zoom (applies only to ScaledPx — the font is already enlarged in Font.Size) }
 
-    { 캐시 }
+    { Cache }
     FBrushCache: TDictionary<TBrushKey, ID2D1SolidColorBrush>;
     FLiteralText: Boolean;
     { InkLevel, and what each value of a channel becomes with it }
     FInkLevel: Integer;
     FInkCurve: array[Byte] of Byte;
-    FGlobalAlpha: Single;   { 전역 불투명도(1.0=불투명). GetBrush 가 모든 알파에 곱한다 }
-    FFadeBaseColor: TColor; { GlobalAlpha<1 일 때 Clear 가 섞을 "뒤에 있을 색". clNone=미지정 }
-    { 그라디언트 브러시 캐시.
-      주의: 비싼 것은 ID2D1GradientStopCollection 이고, 브러시 자체는 싸며 시작/끝점을 바꿀 수 있다.
-      따라서 스톱 배열의 해시로 브러시를 캐시하고 호출마다 SetStartPoint/SetEndPoint 만 갱신한다.
-      사각형이 바뀔 때마다 브러시를 새로 만드는 구현은 프레임마다 GPU 리소스를 만든다. }
+    FGlobalAlpha: Single;   { Global opacity (1.0 = opaque). GetBrush multiplies it into all alpha }
+    FFadeBaseColor: TColor; { "Color behind" that Clear blends with when GlobalAlpha<1. clNone = not set }
+    { Gradient brush cache.
+      Warning: what is expensive is ID2D1GradientStopCollection; the brush itself is cheap and its start/end points can
+      be changed. So brushes are cached by a hash of the stop array and only SetStartPoint/SetEndPoint are updated per
+      call. An implementation that makes a new brush whenever the rectangle changes creates GPU resources every
+      frame. }
     FLinearGradCache: TDictionary<UInt64, ID2D1LinearGradientBrush>;
     FRadialGradCache: TDictionary<UInt64, ID2D1RadialGradientBrush>;
-    { 비트맵 브러시(FillRectBitmap 의 타일링) 캐시. 키 = '포인터|ExtendX|ExtendY'.
-      주의: ID2D1BitmapBrush 는 FTarget.CreateBitmapBrush(렌더타깃 메서드)로 만들어지므로
-      솔리드/그라디언트 브러시와 마찬가지로 렌더타깃 소속이다 — TD2DTargetState 에 넣어
-      화면/오프스크린 전환 시 함께 스왑한다(그림자 비트맵 캐시(FShadowCache)와는 다른 규칙 —
-      그쪽은 디바이스 소속이라 스왑 대상이 아니다. FShadowCache 필드 주석 참조).
-      주의: 키에 Pointer(ABitmap) 을 쓰지만, 캐시에 든 ID2D1BitmapBrush 가 내부적으로 원본
-      ID2D1Bitmap 을 참조(AddRef)해 붙잡고 있으므로, 캐시 엔트리가 살아있는 한 그 비트맵은
-      해제될 수 없고 따라서 같은 주소가 다른 비트맵에 재사용될 수 없다 — 포인터 재사용에 의한
-      혼동은 구조적으로 발생하지 않는다(캐시가 통째로 Clear 될 때만 주소가 풀리며, 그 순간
-      키도 함께 사라진다). }
+    { Bitmap brush (tiling of FillRectBitmap) cache. Key = 'pointer|ExtendX|ExtendY'.
+      Warning: ID2D1BitmapBrush is made by FTarget.CreateBitmapBrush (a render target method), so like solid and
+      gradient brushes it belongs to the render target — it is put in TD2DTargetState and swapped on screen/offscreen
+      switching (a different rule from the shadow bitmap cache (FShadowCache) — that one belongs to the device and is
+      not swapped. See the comment of the FShadowCache field).
+      Warning: Pointer(ABitmap) is used in the key, but the cached ID2D1BitmapBrush internally references (AddRef) the
+      source ID2D1Bitmap and holds it, so while the cache entry lives that bitmap cannot be freed and hence the same
+      address cannot be reused by another bitmap — confusion by pointer reuse cannot happen structurally (addresses are
+      released only when the whole cache is Cleared, and the keys disappear at that moment too). }
     FBitmapBrushCache: TDictionary<string, ID2D1BitmapBrush>;
-    { FillGradientRect/FillGradientRoundRect 전용 스크래치 — 두 색 그라디언트는 항상 스톱
-      2개뿐이므로, 호출마다 SetLength 로 새 동적배열을 할당하는 대신 생성자에서 길이 2로
-      한 번만 만들어두고 매 호출마다 원소만 덮어써 핫패스(그리드 paint 등) 할당을 없앤다(M-2). }
+    { Scratch only for FillGradientRect/FillGradientRoundRect — a two-color gradient always has exactly 2 stops, so
+      instead of allocating a new dynamic array with SetLength per call it is made once with length 2 in the
+      constructor and only its elements are overwritten, removing allocations on hot paths (grid paint and so on). }
     FGradient2Stops: TArray<TGradientStop>;
     FFormatCache: array[0..1] of IDWriteTextFormat;
     FFormatKeys: array[0..1] of string;
     FFormatSlot: Integer;
     FCachedTextHeight: Integer;
     FCachedTextHeightKey: string;
-    { TextWidth 캐시 — 폰트키(외부) → (텍스트 → 너비)(내부) 2단 구조.
-      과거엔 호출마다 폰트키 + '|' + 텍스트 문자열 결합으로 키를 만들었으나,
-      그리드 paint 핫패스에서 캐시 히트 시에도 매번 문자열 할당이 발생했다.
-      외부 키를 폰트키 문자열로 두어 내부 키를 텍스트 그대로 사용 — 결합 제거. }
+    { TextWidth cache — two levels: font key (outer) → (text → width) (inner).
+      Building the key by concatenating font key + '|' + text allocated a string on every call, even on a cache hit, in
+      the grid paint hot path. With the font key string as the outer key, the inner key is the text as is — no
+      concatenation. }
     FTextWidthCache: TObjectDictionary<string, TDictionary<string, Integer>>;
-    { DrawSvg 가 구운 비트맵(크기·원문 → 비트맵)과, 그것을 만든 렌더타깃의 세대. 세대가 바뀌면 버린다. }
+    { Bitmaps DrawSvg baked (size + source → bitmap) and the generation of the render target that made them. Discarded when the generation changes. }
     FSvgBitmaps: TDictionary<string, ID2D1Bitmap>;
     FSvgBitmapsGen: Cardinal;
-    { IDWriteTextLayout 캐시 — DrawText/DrawTextRect 가 호출마다 CreateTextLayout 으로
-      레이아웃을 새로 만들던 것을 제거. 키는 (메서드 R/T + 폰트키 + 크기 + 정렬 + 말줄임
-      + 밑줄위치 + 텍스트). 모든 구성 입력이 키에 포함되므로 hit 시 동일하게 구성된
-      레이아웃을 안전하게 재사용한다(DrawTextLayout/GetMetrics 는 레이아웃을 변경하지 않음).
-      그리드 수백 셀·차트 반복 라벨에서 CreateTextLayout 셰이핑 비용을 제거. }
+    { IDWriteTextLayout cache — removes DrawText/DrawTextRect creating a layout anew with CreateTextLayout on each call.
+      The key is (method R/T + font key + size + alignment + ellipsis + underline position + text). All inputs of the
+      configuration are in the key, so on a hit an identically configured layout is safely reused
+      (DrawTextLayout/GetMetrics do not change the layout).
+      Removes the CreateTextLayout shaping cost for hundreds of grid cells and repeated chart labels. }
     FLayoutCache: TDictionary<TLayoutKey, IDWriteTextLayout>;
-    { 폰트 메트릭 캐시 — 폰트키 → TFontMetrics. IDWriteFontFace 에서 얻는 값이라
-      FLayoutCache/FTextWidthCache 와 마찬가지로 DirectWrite(디바이스 비종속) 소속이다.
-      주의: 렌더타깃(D2D 디바이스) 소속이 아니므로 TD2DTargetState 에 넣지 않고,
-      RecreateRenderTarget(디바이스 로스 복구)에서도 비우지 않는다. }
+    { Font metrics cache — font key → TFontMetrics. These values come from IDWriteFontFace, so like
+      FLayoutCache/FTextWidthCache they belong to DirectWrite (device independent).
+      Warning: they do not belong to a render target (D2D device), so they are not put in TD2DTargetState and are not
+      cleared in RecreateRenderTarget (device loss recovery). }
     FMetricsCache: TDictionary<string, TFontMetrics>;
-    { 스트로크 스타일(ID2D1StrokeStyle) 캐시 — 키는 캡/조인/오프셋/미터리밋/대시패턴을 직렬화한 문자열.
-      주의: ID2D1StrokeStyle 은 GD2DFactory.CreateStrokeStyle(팩토리 메서드)로 만들어지며 특정
-      렌더타깃/디바이스에 묶이지 않는다 — FMetricsCache 와 같은 부류(디바이스 로스에도 살아있음).
-      따라서 TD2DTargetState 에 넣지 않고, RecreateRenderTarget 에서도 비우지 않는다.
-      Destroy 에서만 해제한다. }
+    { Stroke style (ID2D1StrokeStyle) cache — the key is a string serializing cap/join/offset/miter limit/dash pattern.
+      Warning: ID2D1StrokeStyle is made by GD2DFactory.CreateStrokeStyle (a factory method) and is not bound to a
+      particular render target or device — the same class as FMetricsCache (survives device loss).
+      So it is not put in TD2DTargetState and not cleared in RecreateRenderTarget. Released only in Destroy. }
     FStrokeCache: TDictionary<string, ID2D1StrokeStyle>;
-    { DrawTextRect 핫패스용 — 말줄임 InlineObject 를 Format 별로 한 번만 생성.
-      과거엔 셀마다 CreateEllipsisTrimmingSign 호출 → DWrite shaping 매번 재수행. }
+    { For the DrawTextRect hot path — the ellipsis InlineObject is created only once per Format.
+      Calling CreateEllipsisTrimmingSign per cell redid DWrite shaping every time. }
     FCachedTrimSign: IDWriteInlineObject;
     FCachedTrimSignKey: string;
-    { BindDC 가 성공한 상태인지 — 무인자 BeginDraw 는 표면이 바인딩돼 있어야만 프레임을 연다.
-      바인딩 없이 그리면 D2D 는 오류를 내지 않고 아무 데도 그리지 않으므로 여기서 걸러야
-      호출자가 False 를 보고 프레임을 건너뛸 수 있다. }
+    { Whether BindDC succeeded — the argument-less BeginDraw opens a frame only when a surface is bound.
+      Drawing without a binding, D2D raises no error and draws nowhere, so it must be filtered here for the caller to
+      see False and skip the frame. }
     FBound: Boolean;
-    { 남의 프레임에 얹혀 그린다(AttachSharedFrame): BeginDraw/EndDraw 가 타깃의 프레임을 열고 닫지 않고,
-      SetTransform·ResetTransform 은 FBaseTransform(컨트롤 원점) 위에 얹는다. }
+    { Draws on someone else's frame (AttachSharedFrame): BeginDraw/EndDraw do not open and close the target's frame, and
+      SetTransform/ResetTransform are put on top of FBaseTransform (control origin). }
     FSharedFrame: Boolean;
     FBaseTransform: TD2D1Matrix3x2F;
-    { 클립/레이어 스택 — Push/Pop 사이 예외로 누수되면 다음 프레임의 D2D 클립 스택이
-      불균형해져 정의되지 않은 동작/크래시 발생. EndDraw 와 RecreateRenderTarget 에서
-      미해제 항목을 방어적으로 모두 pop 한다. 종류(TClipKind)를 기록해야 PopClip 이
-      PopAxisAlignedClip/PopLayer 중 올바른 것을 부를 수 있다. }
+    { Clip/layer stack — if it leaks through an exception between Push/Pop, the next frame's D2D clip stack is unbalanced,
+      causing undefined behavior or a crash. EndDraw and RecreateRenderTarget defensively pop all unreleased items.
+      The kind (TClipKind) must be recorded so that PopClip can call the correct one of
+      PopAxisAlignedClip/PopLayer. }
     FClipStack: TStack<TClipKind>;
-    { 변환 스택 — PushTransform/PopTransform 짝을 추적한다. 클립 스택과 마찬가지로 Push/Pop
-      사이 예외로 누수되면 다음 프레임이 어긋난 변환(회전/이동)으로 시작한다. EndDraw 가
-      방어적으로 모두 되감고 경고를 남긴다. BeginOffscreen/EndOffscreen 이 클립 스택과
-      동일하게 화면/오프스크린 몫을 통째로 스왑한다(TD2DTargetState.TransformStack). }
+    { Transform stack — tracks PushTransform/PopTransform pairs. Like the clip stack, if it leaks through an exception
+      between Push/Pop, the next frame starts with a wrong transform (rotation/translation). EndDraw defensively
+      unwinds all and leaves a warning. BeginOffscreen/EndOffscreen swap the screen/offscreen portions as a whole, like
+      the clip stack (TD2DTargetState.TransformStack). }
     FTransformStack: TStack<TD2D1Matrix3x2F>;
-    FLayerPool: TList<ID2D1Layer>;   { 중첩 깊이별 ID2D1Layer 재사용 — push 마다 생성하지 않는다 }
-    FLayerDepth: Integer;            { 현재 사용 중인 레이어 개수 = FLayerPool 의 사용 인덱스 }
-    { 디바이스(렌더타깃) 세대 — RenderTarget 이 재생성될 때마다 바뀐다(전역 카운터라 캔버스끼리도 겹치지 않는다).
-      소비처는 이 값 변화로 디바이스 로스를 감지해 캐시된 ID2D1Bitmap 을 무효화한다.
-      (RenderTarget 은 in-place 재생성되어 TD2DCanvas 객체 포인터는 불변이므로
-       Pointer(D2D) 비교로는 디바이스 로스를 감지할 수 없다.) }
+    FLayerPool: TList<ID2D1Layer>;   { ID2D1Layer reused per nesting depth — not created on each push }
+    FLayerDepth: Integer;            { Number of layers in use now = used index of FLayerPool }
+    { Device (render target) generation — changes each time RenderTarget is recreated (a global counter, so it does not
+      overlap between canvases either).
+      Consumers detect device loss by a change of this value and invalidate cached ID2D1Bitmap.
+      (RenderTarget is recreated in place, so the TD2DCanvas object pointer does not change and comparing Pointer(D2D)
+       cannot detect device loss.) }
     FDeviceGeneration: Cardinal;
-    { 흐림 비트맵 캐시 — 그림자(DrawShadow)의 키 = (폭, 높이, 반경, 블러, 색, 알파), 글자의 빛(DrawGlowText)의
-      키 = (글꼴, 레이아웃, 글자, 블러, 화소 밀도). 매 프레임 블러를 다시 굽지 않게 한다.
-      주의: 렌더타깃(FTarget/FOffscreenTarget) 소속이 아니라 BuildShadowBitmap 이 화면 ID2D1Device 에서
-      직접 뽑아낸 독립 ID2D1DeviceContext 소속이다 — 즉 브러시·그라디언트·레이어 캐시와 달리
-      "디바이스 소유"이지 "렌더타깃 소유"가 아니다. 그래서 화면 타깃에서도, 그 디바이스로 만든
-      어떤 오프스크린에서도 그대로 유효하며, BeginOffscreen/EndOffscreen 이 다른 캐시들처럼
-      통째로 스왑할 필요가 없다(스왑하면 오프스크린 안에서 그린 그림자가 매번 캐시 미스가 되어
-      가우시안 블러를 매 프레임 다시 굽는다). 디바이스 로스 시에만(RecreateRenderTarget) 무효화하고,
-      Destroy 에서 해제한다 — TD2DTargetState 에 넣지 않는다(Important I-2). }
+    { Blur bitmap cache — key of shadows (DrawShadow) = (width, height, radius, blur, color, alpha), key of text glow
+      (DrawGlowText) = (font, layout, text, blur, pixel density). Keeps the blur from being rebaked every frame.
+      Warning: they do not belong to a render target (FTarget/FOffscreenTarget) but to an independent
+      ID2D1DeviceContext that BuildShadowBitmap extracts directly from the screen ID2D1Device — so unlike the brush,
+      gradient and layer caches they are "device owned", not "render target owned". So they remain valid on the screen
+      target and on any offscreen made with that device, and BeginOffscreen/EndOffscreen need not swap them as a whole
+      like other caches (swapping would make shadows drawn inside offscreen miss the cache every time and rebake the
+      Gaussian blur every frame). Invalidated only on device loss (RecreateRenderTarget), released in Destroy — not put
+      in TD2DTargetState. }
     FShadowCache: TBlurCache;
     FBlurBakes: Cardinal;
-    { ID2D1DeviceContext 를 못 얻는 환경에서 폴백 경로를 탔다는 경고를 한 번만 남기기 위한 플래그. }
+    { Flag to leave only once the warning that the fallback path was taken where ID2D1DeviceContext cannot be obtained. }
     FShadowFallbackLogged: Boolean;
 
-    { 경로 명령 버퍼(TCanvasBase 의 BeginPath/MoveTo/… 용).
-      주의: ID2D1PathGeometry 를 필드로 들고 있지 않고 명령만 쌓아두는 이유 — 지오메트리는
-      Fill/Stroke 시점에 지역 변수로 만들었다 버린다. 필드에 캐시하면 렌더타깃 재생성
-      (디바이스 로스)을 건너뛴 COM 참조가 남아 dangling AV 가 된다. 같은 경로를 채우고
-      또 스트로크하는 흔한 패턴에서 지오메트리를 두 번 만드는 비용은 감수한다. }
+    { Path command buffer (for BeginPath/MoveTo/… of TCanvasBase).
+      Warning: why no ID2D1PathGeometry is held in a field and only commands are stored — the geometry is made in a
+      local variable at Fill/Stroke time and discarded. Caching it in a field would leave a COM reference that skips
+      render target recreation (device loss) and becomes a dangling AV. The cost of making the geometry twice in the
+      common pattern of filling and then stroking the same path is accepted. }
     FPathCmds: TArray<TPathCmd>;
     FPathCount: Integer;
 
-    { 키 캡 한 벌의 실제 치수 — <c>AHeight</c>(0=기본)에 맞춰 글자·패딩·간격·모서리를 비례로 뽑고
-      쓸 높이를 돌려준다.
-      주의: 재는 쪽(<c>MeasureKbdCap</c>)과 그리는 쪽(<c>DrawKbdCap</c>)이 <b>같은 식</b>을 써야
-      잰 너비와 그린 너비가 어긋나지 않는다 — 그래서 식을 여기 한 곳에 둔다. }
+    { Actual dimensions of one set of key caps — text, padding, spacing and corners are derived proportionally to
+      <c>AHeight</c> (0 = default) and the height to use is returned.
+      Warning: the measuring side (<c>MeasureKbdCap</c>) and the drawing side (<c>DrawKbdCap</c>) must use the same
+      formula so that measured and drawn widths agree — so the formula is kept in this one place. }
     { FTarget, to draw on: what the controls' Canvas drew with GDI until now is on it first. By address: no counting of
       references for each figure }
     function Drawn: PDrawnTarget; inline;
     function GetRenderTarget: ID2D1RenderTarget;
     function GetCurrentTarget: ID2D1RenderTarget;
     procedure SetLayerDepth(AValue: Integer);
-    /// <summary>VCL 비트맵을 그 자리에서 D2D 로 옮겨 그린다(등록하지 않는다).</summary>
+    /// <summary>Moves a VCL bitmap to D2D on the spot and draws it (not registered).</summary>
     /// <remarks>
-    ///   주의: <b>슬롯(<see cref="FImages"/>)을 쓰지 않는다.</b> <c>ReleaseImage</c> 는 칸을
-    ///   비울 뿐 <b>지우지 않으므로</b>(손잡이가 밀리면 안 된다), 호출마다 등록·해제하면
-    ///   빈 칸이 <b>끝없이 쌓인다</b>.
+    ///   Warning: does not use a slot (<see cref="FImages"/>). <c>ReleaseImage</c> only empties the slot and does not
+    ///   delete it (handles must not shift), so registering and releasing per call would pile up empty slots without
+    ///   end.
     /// </remarks>
     procedure BlitVclBitmap(ABitmap: Vcl.Graphics.TBitmap; const ADest: TRect;
       AHasAlpha, ASmooth: Boolean);
     /// <summary>
-    ///   <c>NewBitmap</c> 과 같되, 매끄럽게 그리면서 절반 미만으로 줄어드는 그림은 그릴 크기로 줄여서 올린다.
+    ///   Like <c>NewBitmap</c>, but a picture drawn smoothly and shrunk to less than half is reduced to the drawing
+    ///   size before uploading.
     /// </summary>
     function NewBitmapFor(const ADest: TRectF; ASmooth: Boolean; AWidth, AHeight: Integer; ABits: Pointer;
       AStride: Integer; const AProps: TD2D1BitmapProperties; out ABitmap: ID2D1Bitmap): HRESULT;
-    /// <summary>VCL <c>pf32bit</c> 비트맵의 줄 간격. <b>bottom-up 이라 음수다.</b></summary>
+    /// <summary>Row stride of a VCL <c>pf32bit</c> bitmap. Negative because it is bottom-up.</summary>
     function  VclBitmapStride(ABitmap: Vcl.Graphics.TBitmap): Integer;
     function KbdCapMetrics(AHeight: Integer; out AFontPt: Single;
       out APadH, AGap, ARadius: Integer): Integer;
     function GetBrush(AColor: TColor; AAlpha: Single = 1.0): ID2D1SolidColorBrush;
-    { ARGB 색으로 브러시를 얻는다 — 내부적으로 (TColor, 알파)로 풀어 GetBrush 에 위임하므로
-      기존 브러시 캐시를 그대로 공유한다(ARGB 경로 전용 캐시를 따로 두지 않는다). }
+    { Gets a brush from an ARGB color — internally splits it into (TColor, alpha) and delegates to GetBrush, so it shares
+      the existing brush cache as is (no separate cache for the ARGB path). }
     function GetBrushArgb(const AColor: TColorArgb): ID2D1SolidColorBrush;
-    { 현재 명령 버퍼로 지오메트리 1개를 생성·완결해 반환(실패 시 nil).
-      주의: 반환값은 호출자 지역에서만 보유할 것 — 필드로 캐시 금지(위 FPathCmds 주석 참조). }
+    { Creates and completes one geometry from the current command buffer and returns it (nil on failure).
+      Warning: keep the return value only in the caller's local — do not cache it in a field (see the FPathCmds comment
+      above). }
     function BuildPathGeometry: ID2D1PathGeometry;
     procedure PushPathCmd(const ACmd: TPathCmd);
-    { 2색 그라디언트 스크래치(FGradient2Stops)를 ARGB 두 색으로 채운다 — FillRectGradient/
-      FillPathGradient/StrokePathGradient 가 공유하는 준비 단계. }
+    { Fills the two-color gradient scratch (FGradient2Stops) with two ARGB colors — the preparation step shared by
+      FillRectGradient/FillPathGradient/StrokePathGradient. }
     procedure SetGradient2Stops(const AColor1, AColor2: TColorArgb);
-    { AStroke 에 대응하는 ID2D1StrokeStyle 을 캐시에서 찾거나 생성한다. 실패 시 nil
-      (호출부는 nil 을 그대로 D2D DrawXxx 의 strokeStyle 인자로 넘기면 기본 실선으로 그려진다). }
+    { Finds in the cache or creates the ID2D1StrokeStyle for AStroke. nil on failure
+      (if the caller passes nil as is to the strokeStyle argument of a D2D DrawXxx, it draws with the default solid
+      line). }
     function GetStrokeStyle(const AStroke: TStrokeStyle): ID2D1StrokeStyle;
-    { DrawLineEx 의 좌표 그대로(0.5px 픽셀 중심 오프셋 없이) 그리는 비공개 헬퍼.
-      DrawDashedHLine 전용 — 기존 호출처(SCTreeContainer 등)가 기대하는 정수좌표 발자국을
-      유지하기 위해 공개 API인 DrawLineEx 의 오프셋 적용과 분리했다(I-3). }
+    { Private helper drawing with DrawLineEx's coordinates as is (without the 0.5px pixel center offset).
+      Only for DrawDashedHLine — separated from the offset applied by the public DrawLineEx API to keep the integer
+      coordinate footprint existing callers (SCTreeContainer and others) expect. }
     procedure DrawLineExRaw(AX1, AY1, AX2, AY2: Integer; AColor: TColor; const AStroke: TStrokeStyle; AAlpha, AWidth: Single);
     function GetTextFormat: IDWriteTextFormat;
-    { GetTextFormat(:549 부근)이 만드는 폰트키와 같은 식 — 폰트 메트릭 캐시와 히트테스트
-      레이아웃 캐시가 이 키를 공유하므로 여기로 뽑아 중복을 없앤다. }
-    function FontPx: Single;          { 현재 배율이 반영된 글꼴 픽셀 크기 }
-    function EffectivePPI: Integer;    { FPPI 가 0 이면 96 으로 본다 }
-    { 지금 글꼴 — 그리는 쪽(GetTextFormat)과 재는 쪽(GetFontMetrics)이 같은 답을 쓴다 }
+    { Same expression as the font key made by GetTextFormat — the font metrics cache and the hit test layout cache share
+      this key, so it is extracted here to remove duplication. }
+    function FontPx: Single;          { Font pixel size with the current scale applied }
+    function EffectivePPI: Integer;    { FPPI 0 is treated as 96 }
+    { Current font — the drawing side (GetTextFormat) and the measuring side (GetFontMetrics) use the same answer }
     function ChosenFace: TFaceChoice;
     function FontKey: string;
-    { 히트테스트 전용 IDWriteTextLayout — FLayoutCache 를 공유하되 키 앞에 'H' 를 붙여
-      DrawText/DrawTextRect 가 만드는 레이아웃과 분리한다. }
+    { IDWriteTextLayout only for hit testing — shares FLayoutCache but with 'H' put before the key to separate it from
+      layouts made by DrawText/DrawTextRect. }
     function GetLayout(const AText: string; AMaxWidth: Integer): IDWriteTextLayout;
-    { 현재 폰트키(FFontKey)로 레이아웃 캐시 키를 만든다 — GetTextFormat 이 성공한 뒤에만 부른다
-      (그때 FFontKey 가 FFormatKeys[FFormatSlot] 와 같다). }
+    { Makes the layout cache key with the current font key (FFontKey) — call only after GetTextFormat succeeded
+      (then FFontKey equals FFormatKeys[FFormatSlot]). }
     function MakeLayoutKey(AKind: Char; AWidth, AHeight, AFlags, AUnderlinePos: Integer;
       const AText: string): TLayoutKey;
     procedure StoreLayout(const AKey: TLayoutKey; const ALayout: IDWriteTextLayout);
@@ -577,1235 +579,1227 @@ type
     function  DeviceContext: ID2D1DeviceContext;
     procedure SetFontCore(const AFamily: string; ASize: Single; ABold: Boolean; AItalic: Boolean);
     procedure PushLayerInternal(AGeometry: ID2D1Geometry; AOpacity: Single);
-    { 현재 FTarget 의 변환 행렬을 얻는다. FTarget 이 nil 이면 항등 행렬을 돌려준다. }
+    { Gets the transform matrix of the current FTarget. Returns the identity matrix if FTarget is nil. }
     function CurrentTransform: TD2D1Matrix3x2F;
-    { 모양을 오프스크린에 그린 뒤 D2D 그림자 이펙트(가우시안 블러)를 먹여 AColor 로 물들인 비트맵을 굽는다.
-      그림자와 글자의 빛이 함께 쓴다. ID2D1DeviceContext 를 못 얻으면(D2D 1.1 미지원) nil. }
+    { Draws the shape offscreen, applies the D2D shadow effect (Gaussian blur) and bakes a bitmap tinted with AColor.
+      Shared by shadows and text glow. nil if ID2D1DeviceContext cannot be obtained (D2D 1.1 not supported). }
     function  BakeBlurred(const ASize: TD2D1SizeU; ABlur: Single; const AColor: TD2D1ColorF; const ADrawShape: TBlurShapeProc): ID2D1Bitmap;
-    { DrawTextRect 가 그리는 레이아웃과 그 자리. 글자의 빛도 같은 것을 써야 어긋나지 않는다. 그릴 것이 없으면 nil. }
+    { Layout DrawTextRect draws and its place. Text glow must use the same one so as not to be off. nil if nothing to draw. }
     function  RectTextLayout(const ARect: TRect; const AText: string; AAlignment: TAlignment; APadding: Integer; ATrimming, AUnderline, AStrikeOut: Boolean; out AOrigin: TD2D1Point2F; out AKey: TLayoutKey): IDWriteTextLayout;
-    { DrawShadow 가 캐시할 그림자 비트맵을 굽는다. 실패하면 nil. }
+    { Bakes the shadow bitmap DrawShadow caches. nil on failure. }
     function  BuildShadowBitmap(AWidth, AHeight, ARadius: Integer; ABlur: Single; AColor: TColor; AAlpha: Single): ID2D1Bitmap;
-    { ID2D1DeviceContext 를 못 얻는 환경 또는 오프스크린 중첩 상황에서의 폴백 —
-      반경을 넓혀가며 알파를 낮춘 둥근 사각형을 여러 겹 그려 그라데이션을 흉내 낸다. }
+    { Fallback where ID2D1DeviceContext cannot be obtained or in offscreen nesting — draws several layers of rounded
+      rectangles with widening radius and lowering alpha to imitate a gradation. }
     procedure DrawShadowFallback(const ARect: TRect; ARadius: Integer; ABlur: Single; AOffsetX, AOffsetY: Integer; AColor: TColor; AAlpha: Single);
-    { WIC 디코딩 공통부 — CreateBitmapFromFile/Bytes/Stream/Resource 가 모두 이 함수로
-      귀결된다(파일도 TFileStream 으로 열어 스트림 경로를 태운다). 실패 시 nil. }
+    { Common part of WIC decoding — CreateBitmapFromFile/Bytes/Stream/Resource all end up in this function (files are also
+      opened with TFileStream and go through the stream path). nil on failure. }
     function  CreateBitmapFromWicStream(AStream: IStream): ID2D1Bitmap;
     function  GetBlurCacheBytes: Int64;
     function  GetBlurCacheCount: Integer;
   protected
     procedure DrawTextGlow(const ARect: TRect; const AText: string; AAlignment: TAlignment; AGlowColor: TColor; ABlur, AIntensity, AAlpha: Single; APadding: Integer; ATrimming: Boolean; AUnderline, AStrikeOut: Boolean); override;
     /// <summary>
-    ///   렌더타깃 실물을 만든다. 기본 구현은 DC 렌더타깃(<c>BindDC</c> 로 화면 DC 에 붙이는 것)이다.
-    ///   파생 클래스가 다른 표면(WIC 비트맵 등)을 공급하려면 이것만 재정의하면 되고,
-    ///   <b>그리기 메서드 90여 개는 전부 그대로 상속된다</b> — 모두 <c>FTarget</c> 만 보기 때문이다.
-    ///   <para>생성자에서는 호출되지 않는다(타깃은 첫 사용 시점에 지연 생성된다) — 따라서
-    ///   파생 클래스는 자기 생성자에서 크기 등 필드를 먼저 채워도 안전하다.</para>
+    ///   Creates the actual render target. The default implementation is a DC render target (attached to the screen
+    ///   DC with <c>BindDC</c>).
+    ///   A derived class supplying another surface (WIC bitmap and so on) only needs to override this, and the more
+    ///   than 90 drawing methods are all inherited as is — because they all look only at <c>FTarget</c>.
+    ///   <para>It is not called from the constructor (the target is created lazily on first use) — so a derived class
+    ///   may safely fill fields such as size in its own constructor first.</para>
     /// </summary>
     procedure CreateTargetResources; virtual;
-    /// <summary>렌더타깃을 (재)생성한다. 디바이스 종속 캐시를 모두 비운 뒤
-    ///   <see cref="CreateTargetResources"/> 를 호출한다. 디바이스 손실 복구 경로이자,
-    ///   타깃이 아직 없을 때의 지연 생성 경로다.</summary>
+    /// <summary>(Re)creates the render target. Clears all device dependent caches and then calls
+    ///   <see cref="CreateTargetResources"/>. It is the device loss recovery path and also the lazy creation path when
+    ///   there is no target yet.</summary>
     procedure RecreateRenderTarget;
-    /// <summary>만들어진 렌더타깃을 '지금 그리는 대상'으로 연결하고 디바이스 세대를 올린다.
-    ///   <c>CreateTargetResources</c> 재정의에서 마지막에 호출한다.</summary>
-    /// <param name="ATarget">연결할 렌더타깃.</param>
+    /// <summary>Connects the created render target as "what is being drawn to now" and raises the device generation.
+    ///   Call last in a <c>CreateTargetResources</c> override.</summary>
+    /// <param name="ATarget">Render target to connect.</param>
     procedure AttachTarget(const ATarget: ID2D1RenderTarget);
-    ///   자기 표면을 직접 소유하는 파생(비트맵 캔버스)은 스스로 True 로 둬야 한다.</summary>
+    ///   Derived classes that own their surface (bitmap canvas) must set it to True themselves.</summary>
     property Bound: Boolean read FBound write FBound;
   public
-    /// <summary>창 없는 플랫폼 폼처럼 <b>남이 연 프레임</b>에 얹혀 그린다 — 타깃의 BeginDraw/EndDraw 는 그쪽이 한다.
-    ///   <c>ABase</c> 는 이 캔버스의 원점(컨트롤 왼쪽 위)으로 가는 변환. 같은 타깃이면 세대를 올리지 않는다(캐시 유지).</summary>
+    /// <summary>Draws on a frame someone else opened, as with a windowless platform form — BeginDraw/EndDraw of the target are done by them.
+    ///   <c>ABase</c> is the transform to this canvas's origin (top left of the control). For the same target the generation is not raised (cache kept).</summary>
     procedure AttachSharedFrame(const ATarget: ID2D1RenderTarget; const ABase: TD2D1Matrix3x2F);
     procedure DetachSharedFrame;
-    /// <summary>표면이 그릴 준비가 됐는지. DC 캔버스는 <c>BindDC</c> 성공 시 True 가 되지만,
+    /// <summary>Whether the surface is ready to draw. A DC canvas becomes True on a successful <c>BindDC</c>,
     /// <summary>
-    ///   이 캔버스로 그리는 <b>모든 것</b>에 곱해지는 전역 불투명도(0.0~1.0, 기본 1.0).
+    ///   Global opacity multiplied into everything drawn with this canvas (0.0~1.0, default 1.0).
     /// </summary>
     /// <remarks>
-    ///   컨트롤 단위 투명도를 <b>레이어 없이</b> 구현하기 위한 것이다(리뷰 24).
-    ///   주의: <c>PushLayer</c> 로 알파를 주면 중간 표면이 생겨 그 안의 ClearType 텍스트가
-    ///   깨진다 — 그래서 레이어 대신 브러시 알파에 곱한다. 브러시 생성이 이 한 곳
-    ///   (<c>GetBrush</c>)을 지나므로 모든 채우기·선·텍스트에 일괄 적용된다.
+    ///   For implementing per-control transparency without layers.
+    ///   Warning: giving alpha with <c>PushLayer</c> creates an intermediate surface that breaks ClearType text inside
+    ///   it — so it is multiplied into brush alpha instead of using a layer. Brush creation passes through this one
+    ///   place (<c>GetBrush</c>), so it applies to all fills, lines and text.
     /// </remarks>
     property GlobalAlpha: Single read FGlobalAlpha write FGlobalAlpha;
-    /// <summary>인쇄 농도(%). 100 이면 그대로, 작으면 연하게, 크면 진하게 그린다(<c>INK_LEVEL_MIN</c>~<c>INK_LEVEL_MAX</c>).</summary>
+    /// <summary>Print density (%). 100 draws as is, smaller draws lighter, larger darker (<c>INK_LEVEL_MIN</c>~<c>INK_LEVEL_MAX</c>).</summary>
     /// <remarks>
-    ///   색과 그림에 함께 먹고 글자·선은 벡터로 남는다. 흰색은 언제나 흰색이고, 중간 회색의 잉크가 이 비율이 된다.
-    ///   주의: 그리기 전에 정한다. 이미 만든 그림(<c>CreateImage</c>)에는 먹지 않는다.
+    ///   It applies to both colors and pictures, and text and lines remain vectors. White is always white, and the ink
+    ///   of middle gray becomes this ratio.
+    ///   Warning: set it before drawing. It does not apply to pictures already made (<c>CreateImage</c>).
     /// </remarks>
     property InkLevel: Integer read FInkLevel write SetInkLevel;
-    /// <summary>True 면 글자의 <c>&amp;</c> 를 가속키 표시로 보지 않고 그대로 그리고 잰다(목록·트리·그리드의 데이터).</summary>
+    /// <summary>True draws and measures <c>&amp;</c> in text as is, not as an accelerator mark (data of lists, trees and grids).</summary>
     property LiteralText: Boolean read FLiteralText write FLiteralText;
     /// <summary>
-    ///   <see cref="GlobalAlpha"/> 가 1 보다 작을 때 <c>Clear</c> 가 배경색과 섞을 "뒤에 있을 색".
-    ///   <c>clNone</c>(기본)이면 섞지 않고 그대로 칠합니다.
+    ///   The "color behind" that <c>Clear</c> blends with the background color when <see cref="GlobalAlpha"/> is less
+    ///   than 1. <c>clNone</c> (default) paints as is without blending.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>Clear</c> 는 브러시를 거치지 않아 <see cref="GlobalAlpha"/> 가 먹지 않는다 —
-    ///   그대로 두면 컨트롤을 반투명하게 만들어도 배경만 또렷이 남는다. 대상이 불투명
-    ///   표면이라 알파를 그냥 실으면 검게 나오므로, 뒤에 있을 색과 미리 섞어야 한다.
-    ///   윈도우 컨트롤은 부모가 비치지 않으므로 보통 부모 배경색을 넣는다.
+    ///   Warning: <c>Clear</c> does not go through a brush, so <see cref="GlobalAlpha"/> does not apply — left as is,
+    ///   even with the control translucent only the background would remain crisp. The target is an opaque surface, so
+    ///   just putting alpha would come out black; it must be blended with the color behind beforehand.
+    ///   A windowed control's parent does not show through, so usually the parent background color is put.
     /// </remarks>
     property FadeBaseColor: TColor read FFadeBaseColor write FFadeBaseColor;
     constructor Create;
     destructor Destroy; override;
 
     /// <summary>
-    ///   디바이스(렌더타깃) 세대 값. RenderTarget 재생성(디바이스 로스/최초 생성) 시마다
-    ///   증가합니다. 소비처는 이 값이 마지막 관측값과 다르면 캐시한 ID2D1Bitmap 을
-    ///   무효화하고 다음 렌더에서 재생성해야 합니다.
+    ///   Device (render target) generation value. Increases each time the RenderTarget is recreated (device loss /
+    ///   first creation). If this value differs from the last observed one, consumers must invalidate the cached
+    ///   ID2D1Bitmap and recreate it at the next render.
     /// </summary>
     property DeviceGeneration: Cardinal read FDeviceGeneration;
 
     /// <summary>
-    ///   렌더타깃을 DC 와 영역에 바인딩합니다. 그리기는 시작하지 않습니다 —
-    ///   <see cref="BeginDraw"/> 로 프레임을 여십시오.
-    ///   <para>대개는 둘을 합친 <c>BeginDraw(ADC, ARect)</c> 를 쓰면 됩니다. 이 메서드가
-    ///   따로 공개된 것은 백엔드 중립 렌더러가 <c>TCanvasBase.BeginDraw</c>(무인자)만
-    ///   알기 때문입니다 — 표면 결정(DC 바인딩)은 소유 컨트롤이, 프레임 시작은 렌더러가
-    ///   맡는 분리입니다.</para>
+    ///   Binds the render target to a DC and area. Does not start drawing — open the frame with
+    ///   <see cref="BeginDraw"/>.
+    ///   <para>Usually use <c>BeginDraw(ADC, ARect)</c>, which combines both. This method is public separately because
+    ///   backend-neutral renderers know only <c>TCanvasBase.BeginDraw</c> (no arguments) — the separation is that the
+    ///   owning control decides the surface (DC binding) and the renderer starts the frame.</para>
     /// </summary>
-    /// <param name="ADC">렌더 대상 DC. 0 이면 실패.</param>
-    /// <param name="ARect">DC 안에서 렌더할 영역(픽셀).</param>
-    /// <returns>바인딩 성공 여부. False 면 BeginDraw 도 실패합니다.</returns>
+    /// <param name="ADC">DC to render into. 0 fails.</param>
+    /// <param name="ARect">Area in the DC to render (pixels).</param>
+    /// <returns>Whether binding succeeded. If False, BeginDraw fails too.</returns>
     function BindDC(ADC: HDC; const ARect: TRect): Boolean;
     /// <summary>
-    ///   DC 기반 렌더링을 시작합니다. VCL Canvas.Handle을 전달합니다.
-    ///   <c>BindDC</c> + <c>BeginDraw</c> 를 합친 편의 오버로드입니다.
+    ///   Starts DC based rendering. Pass the VCL Canvas.Handle.
+    ///   Convenience overload combining <c>BindDC</c> + <c>BeginDraw</c>.
     /// </summary>
     function BeginDraw(ADC: HDC; const ARect: TRect): Boolean; overload; virtual;
-    /// <summary>같은 일을 캔버스로. 컨트롤의 <c>Paint</c> 에서 <c>BeginDraw(Canvas, ClientRect)</c> 로 부릅니다.</summary>
-    /// <remarks>주의: <c>Canvas.Handle</c> 을 읽으면 GDI 로 그릴 준비(프레임을 읽어 오는 것)를 한다. D2D 로만 그릴
-    ///   때는 이쪽이 싸다.</remarks>
+    /// <summary>The same with a canvas. Call as <c>BeginDraw(Canvas, ClientRect)</c> in the control's <c>Paint</c>.</summary>
+    /// <remarks>Warning: reading <c>Canvas.Handle</c> prepares for drawing with GDI (reading the frame back). This one
+    ///   is cheaper when drawing only with D2D.</remarks>
     function BeginDraw(ACanvas: Vcl.Graphics.TCanvas; const ARect: TRect): Boolean; overload;
     /// <summary>
-    ///   이미 바인딩된 표면에서 프레임을 시작합니다(<c>TCanvasBase</c> 구현).
-    ///   <b>먼저 <see cref="BindDC"/> 가 성공해 있어야 합니다</b> — 바인딩 없이 호출하면
-    ///   False 를 반환하고 아무것도 그리지 않습니다.
+    ///   Starts a frame on an already bound surface (<c>TCanvasBase</c> implementation).
+    ///   <see cref="BindDC"/> must have succeeded first — called without a binding it returns False and draws nothing.
     /// </summary>
     function BeginDraw: Boolean; overload; override;
     /// <summary>
-    ///   프레임 렌더링을 종료합니다.
+    ///   Ends frame rendering.
     /// </summary>
-    /// <remarks><see cref="BeforeEndDraw"/> 가 걸려 있으면 커밋 직전에 한 번 부르고 비웁니다.</remarks>
+    /// <remarks>If <see cref="BeforeEndDraw"/> is set, it is called once right before commit and cleared.</remarks>
     procedure EndDraw; override;
     /// <summary>
-    ///   이번 프레임을 <b>닫기 직전</b>에 한 번 부를 덧그리기. 부른 뒤 스스로 비워집니다.
+    ///   Overlay to call once right before closing this frame. Clears itself after being called.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>덧그리기를 같은 프레임에 싣는 길</b>이다. 컨트롤이 <c>Paint</c> 끝에서
-    ///   <c>EndDraw</c> 를 부른 <b>뒤에</b> 새 프레임을 열어 덧그리면, 창 렌더타깃은 두 번
-    ///   내보내므로 <b>덧그림 없는 화면이 한 번 비친다</b>(깜빡임). <c>TCustomControl</c> 이 <c>OnAfterPaint</c> 를 이리로 건다.
-    ///   <para>그리기 전 클립·변환 스택은 이미 비운 상태로 불린다 — 덧그리기는 클라이언트
-    ///   전체를 대상으로 한다.</para>
+    ///   Warning: it is the way to put an overlay into the same frame. If a control opens a new frame and overlays
+    ///   after calling <c>EndDraw</c> at the end of <c>Paint</c>, a window render target presents twice, so the screen
+    ///   without the overlay flashes once (flicker). <c>TCustomControl</c> hooks <c>OnAfterPaint</c> here.
+    ///   <para>It is called with the clip and transform stacks from before drawing already emptied — the overlay
+    ///   targets the whole client.</para>
     /// </remarks>
     property BeforeEndDraw: TProc read FBeforeEndDraw write FBeforeEndDraw;
-    /// <summary>장치를 잃어(드라이버 리셋·원격 접속·절전 복귀) 이번 프레임이 화면에 나가지 못했을 때 부른다.</summary>
+    /// <summary>Called when the device was lost (driver reset, remote connection, resume from sleep) and this frame did not reach the screen.</summary>
     /// <remarks>
-    ///   주의: 버려진 프레임은 누가 다시 그리라고 하지 않으면 그대로다 — 갱신 영역은 이미 유효해졌기 때문이다.
-    ///   주인 컨트롤이 여기서 <c>Invalidate</c> 한다. 장치가 계속 실패하는 동안 끝없이 다시 그리지 않도록
-    ///   잇달아 세 번까지만 부른다(한 번 성공하면 다시 센다).
+    ///   Warning: a discarded frame stays as is unless someone asks to redraw — the update region is already
+    ///   validated. The owning control calls <c>Invalidate</c> here. So that it does not redraw endlessly while the
+    ///   device keeps failing, it is called at most three times in a row (counted anew after one success).
     /// </remarks>
     property OnFrameLost: TThreadMethod read FOnFrameLost write FOnFrameLost;
-    /// <summary>프레임을 닫은 <b>뒤에</b> 한 번 부른다(부르고 비운다). 한 프레임 동안만 빌려 쓴 캔버스를 되돌리는 데 쓴다.</summary>
+    /// <summary>Called once after the frame is closed (then cleared). Used to give back a canvas borrowed for just one frame.</summary>
     property AfterEndDraw: TThreadMethod read FAfterEndDraw write FAfterEndDraw;
 
-    { ---- 영역 채우기 ---- }
-    { 주의: 아래 정수/TColor 시그니처들은 기존 44개 컨트롤의 호출부를 그대로 유지하기 위한
-      편의 오버로드이며, 구현은 모두 실수/ARGB 쪽에 위임한다(손실 방향 변환이 캔버스
-      경계를 통과하지 않게 하는 것이 요점). }
-    /// <summary>정수 좌표 사각형의 내부를 지정한 색과 불투명도로 채운다.</summary>
+    { ---- Area fill ---- }
+    { Warning: the integer/TColor signatures below are convenience overloads that keep the call sites of the existing 44
+      controls as they are, and all implementations delegate to the float/ARGB side (the point is that lossy
+      conversions do not cross the canvas boundary). }
+    /// <summary>Fills the inside of an integer coordinate rectangle with the given color and opacity.</summary>
     procedure FillRect(const ARect: TRect; AColor: TColor; AAlpha: Single = 1.0); overload; override;
-    /// <summary>네 모서리에 같은 반경을 적용한 사각형을 지정한 색과 불투명도로 채운다.</summary>
+    /// <summary>Fills a rectangle with the same radius at all four corners with the given color and opacity.</summary>
     procedure FillRoundRect(const ARect: TRect; ARadius: Integer; AColor: TColor; AAlpha: Single = 1.0); overload; override;
     /// <summary>
-    ///   <paramref name="ACorners"/> 에 지정한 모서리만 둥근 사각형을 채웁니다.
+    ///   Fills a rectangle rounded only at the corners in <paramref name="ACorners"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: 한 변을 다른 요소와 맞대는 영역에 쓴다 — 인라인 버튼(스핀·드롭다운·Clear)은
-    ///   컨트롤 가장자리에 접한 쪽만 둥글고 안쪽은 각져야 텍스트 영역과 이어져 보인다.
-    ///   스핀처럼 한 칸이 위/아래로 갈리면 "위 칸은 오른쪽 위만" 처럼 모서리 단위로 달라진다.
+    ///   Warning: used for areas that share a side with another element — inline buttons (spin, drop-down, Clear) must
+    ///   be round only on the side touching the control edge and square inside to look connected to the text area.
+    ///   When one cell is split into up/down like a spin, it differs per corner, as in "upper cell only top right".
     ///
-    ///   구현은 라운드로 한 번 채운 뒤 각져야 할 모서리를 같은 색 사각으로 되메운다 —
-    ///   네 모서리를 따로 path 로 그리는 것보다 단순하고 이음매가 생기지 않는다.
+    ///   The implementation fills once rounded and then refills the corners that must be square with a square of the
+    ///   same color — simpler than drawing the four corners as separate paths, and no seams.
     /// </remarks>
-    /// <param name="ARect">채울 영역.</param>
-    /// <param name="ARadius">모서리 반경(px). 0 이하이면 각진 사각형으로 채웁니다.</param>
-    /// <param name="ACorners">둥글게 처리할 모서리. 빈 집합이면 각진 사각형.</param>
-    /// <param name="AColor">채움색.</param>
-    /// <param name="AAlpha">불투명도.</param>
+    /// <param name="ARect">Area to fill.</param>
+    /// <param name="ARadius">Corner radius (px). 0 or less fills a square-cornered rectangle.</param>
+    /// <param name="ACorners">Corners to round. An empty set is a square-cornered rectangle.</param>
+    /// <param name="AColor">Fill color.</param>
+    /// <param name="AAlpha">Opacity.</param>
     procedure FillRoundRectCorners(const ARect: TRect; ARadius: Integer;
       ACorners: TCornerFlags; AColor: TColor; AAlpha: Single = 1.0);
-    /// <summary>정수 좌표의 중심점과 반지름으로 정한 원의 내부를 지정한 색과 불투명도로 채운다.</summary>
+    /// <summary>Fills the inside of a circle defined by an integer coordinate center and radius with the given color and opacity.</summary>
     procedure FillCircle(ACX, ACY, AR: Integer; AColor: TColor; AAlpha: Single = 1.0); overload; override;
-    /// <summary>정수 좌표 사각형에 내접하는 타원의 내부를 지정한 색과 불투명도로 채운다.</summary>
+    /// <summary>Fills the inside of the ellipse inscribed in an integer coordinate rectangle with the given color and opacity.</summary>
     procedure FillEllipse(const ARect: TRect; AColor: TColor; AAlpha: Single = 1.0); overload; override;
 
-    { ---- 그라디언트 ---- }
-    /// <summary>두 색 선형 그라디언트로 사각형을 채웁니다.</summary>
-    /// <param name="AVertical">True 면 위→아래, False 면 왼쪽→오른쪽.</param>
+    { ---- Gradient ---- }
+    /// <summary>Fills a rectangle with a two-color linear gradient.</summary>
+    /// <param name="AVertical">True is top→bottom, False left→right.</param>
     procedure FillGradientRect(const ARect: TRect; AFrom, ATo: TColor; AVertical: Boolean = True; AAlpha: Single = 1.0); override;
-    /// <summary>두 색 선형 그라디언트로 둥근 사각형을 채웁니다.</summary>
-    /// <param name="ARect">채울 사각형 영역.</param>
-    /// <param name="ARadius">모서리 반경.</param>
-    /// <param name="AFrom">시작(0.0) 색상.</param>
-    /// <param name="ATo">끝(1.0) 색상.</param>
-    /// <param name="AVertical">True 면 위→아래, False 면 왼쪽→오른쪽.</param>
-    /// <param name="AAlpha">두 색 모두에 적용되는 알파(0.0~1.0).</param>
+    /// <summary>Fills a rounded rectangle with a two-color linear gradient.</summary>
+    /// <param name="ARect">Rectangle to fill.</param>
+    /// <param name="ARadius">Corner radius.</param>
+    /// <param name="AFrom">Start (0.0) color.</param>
+    /// <param name="ATo">End (1.0) color.</param>
+    /// <param name="AVertical">True is top→bottom, False left→right.</param>
+    /// <param name="AAlpha">Alpha applied to both colors (0.0~1.0).</param>
     procedure FillGradientRoundRect(const ARect: TRect; ARadius: Integer; AFrom, ATo: TColor; AVertical: Boolean = True; AAlpha: Single = 1.0);
-    /// <summary>임의 스톱 + 각도의 선형 그라디언트로 사각형을 채웁니다.</summary>
-    /// <param name="ARect">채울 사각형 영역.</param>
-    /// <param name="AStops">색 정지점 배열(최소 2개, Offset 오름차순 권장).</param>
-    /// <param name="AAngleDeg">0=왼→오른쪽, 90=위→아래(기본).</param>
+    /// <summary>Fills a rectangle with a linear gradient of arbitrary stops and angle.</summary>
+    /// <param name="ARect">Rectangle to fill.</param>
+    /// <param name="AStops">Array of color stops (at least 2, ascending Offset recommended).</param>
+    /// <param name="AAngleDeg">0 = left→right, 90 = top→bottom (default).</param>
     procedure FillGradientRectEx(const ARect: TRect; const AStops: TArray<TGradientStop>; AAngleDeg: Single = 90);
-    /// <summary>litehtml 등 축의 두 끝점을 직접 아는 호출자용 — 각도로 되돌리지 않고 그대로 쓴다.</summary>
-    /// <param name="ARect">채울 사각형 영역.</param>
-    /// <param name="AStops">색 정지점 배열(최소 2개, Offset 오름차순 권장).</param>
-    /// <param name="AStart">그라디언트 축의 시작점(캔버스 좌표).</param>
-    /// <param name="AEnd">그라디언트 축의 끝점(캔버스 좌표).</param>
+    /// <summary>For callers such as litehtml that know the two end points of the axis directly — used as is without converting back to an angle.</summary>
+    /// <param name="ARect">Rectangle to fill.</param>
+    /// <param name="AStops">Array of color stops (at least 2, ascending Offset recommended).</param>
+    /// <param name="AStart">Start point of the gradient axis (canvas coordinates).</param>
+    /// <param name="AEnd">End point of the gradient axis (canvas coordinates).</param>
     procedure FillGradientRectPoints(const ARect: TRect; const AStops: TArray<TGradientStop>; const AStart, AEnd: TPoint); override;
-    /// <summary>방사형 그라디언트로 사각형을 채웁니다(중심=사각형 중심, 반경=절반).</summary>
-    /// <param name="ARect">채울 사각형 영역. 중심과 X/Y 반경을 여기서 계산한다.</param>
-    /// <param name="AStops">색 정지점 배열(최소 2개). 첫 스톱이 중심, 마지막이 가장자리.</param>
+    /// <summary>Fills a rectangle with a radial gradient (center = rectangle center, radius = half).</summary>
+    /// <param name="ARect">Rectangle to fill. The center and X/Y radii are computed from it.</param>
+    /// <param name="AStops">Array of color stops (at least 2). The first stop is the center, the last the edge.</param>
     procedure FillRadialGradient(const ARect: TRect; const AStops: TArray<TGradientStop>);
-    /// <summary>방사형 그라디언트를 ARect 전체에 칠한다. 타원(중심·반지름)은 별도로 지정한다 —
-    ///   마지막 스톱이 타원 바깥으로 확장된다(CSS 의 기본 동작).</summary>
-    /// <param name="ARect">칠할 사각형 영역(타원보다 클 수 있다 — 그 경우 바깥은 마지막 스톱색으로 채워진다).</param>
-    /// <param name="AStops">색 정지점 배열(최소 2개). 첫 스톱이 중심, 마지막이 타원 가장자리.</param>
-    /// <param name="ACenter">타원 중심(캔버스 좌표).</param>
-    /// <param name="ARadiusX">타원의 수평 반경.</param>
-    /// <param name="ARadiusY">타원의 수직 반경.</param>
+    /// <summary>Paints a radial gradient over the whole of ARect. The ellipse (center, radius) is given separately —
+    ///   the last stop extends outside the ellipse (the CSS default behavior).</summary>
+    /// <param name="ARect">Rectangle to paint (may be larger than the ellipse — then the outside is filled with the last stop color).</param>
+    /// <param name="AStops">Array of color stops (at least 2). The first stop is the center, the last the ellipse edge.</param>
+    /// <param name="ACenter">Ellipse center (canvas coordinates).</param>
+    /// <param name="ARadiusX">Horizontal radius of the ellipse.</param>
+    /// <param name="ARadiusY">Vertical radius of the ellipse.</param>
     procedure FillRadialGradientEx(const ARect: TRect; const AStops: TArray<TGradientStop>; const ACenter: TPoint; ARadiusX, ARadiusY: Single); override;
 
     /// <summary>
-    ///   <b>가산 합성</b>을 켭니다. 이 사이에 그린 것은 배경을 덮는 대신 <b>더해져</b>
-    ///   겹칠수록 밝아집니다(HTML canvas 의 <c>globalCompositeOperation = 'lighter'</c>).
+    ///   Turns on additive blending. What is drawn meanwhile is added to the background instead of covering it, so it
+    ///   gets brighter where it overlaps (HTML canvas <c>globalCompositeOperation = 'lighter'</c>).
     /// </summary>
     /// <remarks>
-    ///   빛나는 느낌(글로우·샤인)은 이 합성 없이는 나오지 않는다 — 알파 블렌딩만으로는
-    ///   겹친 자리가 밝아지지 않고 그냥 진해질 뿐이다.
-    ///   주의: <see cref="EndAdditive"/> 와 반드시 짝을 맞춘다(try..finally).
-    ///   D2D 1.1(<c>ID2D1DeviceContext</c>)을 못 얻는 환경에서는 False 를 돌려주며,
-    ///   그때는 그냥 일반 합성으로 그려도 형태는 유지된다(밝기만 덜하다).
+    ///   A shining feel (glow, shine) does not come out without this blending — with alpha blending alone overlaps do
+    ///   not get brighter, only denser.
+    ///   Warning: always pair it with <see cref="EndAdditive"/> (try..finally).
+    ///   Where D2D 1.1 (<c>ID2D1DeviceContext</c>) cannot be obtained it returns False, and then drawing with normal
+    ///   blending still keeps the shape (only less bright).
     /// </remarks>
-    /// <returns>가산 합성이 켜졌으면 True.</returns>
+    /// <returns>True if additive blending was turned on.</returns>
     function  BeginAdditive: Boolean;
-    /// <summary>가산 합성을 끄고 기본 합성으로 되돌립니다.</summary>
+    /// <summary>Turns additive blending off and returns to the default blending.</summary>
     procedure EndAdditive;
     /// <summary>
-    ///   방사형 글로우 한 점을 그립니다. 중심이 가장 밝고 가장자리로 갈수록 투명해집니다.
+    ///   Draws one radial glow point. Brightest at the center and more transparent toward the edge.
     /// </summary>
-    /// <param name="ACX">중심 X.</param>
-    /// <param name="ACY">중심 Y.</param>
-    /// <param name="ARadius">반지름(px).</param>
-    /// <param name="AColor">글로우 색.</param>
-    /// <param name="AIntensity">중심 알파(0..1). 기본 1.0.</param>
+    /// <param name="ACX">Center X.</param>
+    /// <param name="ACY">Center Y.</param>
+    /// <param name="ARadius">Radius (px).</param>
+    /// <param name="AColor">Glow color.</param>
+    /// <param name="AIntensity">Center alpha (0..1). Default 1.0.</param>
     /// <remarks>
-    ///   <see cref="BeginAdditive"/> 안에서 여러 번 부르면 겹친 자리가 자연스럽게 밝아진다.
+    ///   Calling it several times inside <see cref="BeginAdditive"/> brightens overlaps naturally.
     /// </remarks>
     procedure FillGlow(ACX, ACY, ARadius: Integer; AColor: TColor; AIntensity: Single = 1.0);
-    /// <summary>선형 그라디언트로 지오메트리를 채웁니다(축은 지오메트리 경계 기준).</summary>
-    /// <param name="AGeometry">채울 대상 지오메트리. 경계 사각형으로 그라디언트 축을 계산한다.</param>
-    /// <param name="AStops">색 정지점 배열(최소 2개).</param>
-    /// <param name="AAngleDeg">0=왼→오른쪽, 90=위→아래(기본).</param>
+    /// <summary>Fills a geometry with a linear gradient (the axis is based on the geometry bounds).</summary>
+    /// <param name="AGeometry">Geometry to fill. The gradient axis is computed from its bounding rectangle.</param>
+    /// <param name="AStops">Array of color stops (at least 2).</param>
+    /// <param name="AAngleDeg">0 = left→right, 90 = top→bottom (default).</param>
     procedure FillGradientGeometry(AGeometry: ID2D1PathGeometry; const AStops: TArray<TGradientStop>; AAngleDeg: Single = 90);
 
-    { ---- 선 그리기 ---- }
-    /// <summary>지정한 Y에서 두 X 좌표를 잇는 가로선을 그린다. 홀수 픽셀 두께에는 0.5px 보정을 적용한다.</summary>
+    { ---- Line drawing ---- }
+    /// <summary>Draws a horizontal line joining two X coordinates at the given Y. Applies 0.5px correction for odd pixel widths.</summary>
     procedure DrawHLine(AX1, AX2, AY: Integer; AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0); override;
-    /// <summary>지정한 X에서 두 Y 좌표를 잇는 세로선을 그린다. 홀수 픽셀 두께에는 0.5px 보정을 적용한다.</summary>
+    /// <summary>Draws a vertical line joining two Y coordinates at the given X. Applies 0.5px correction for odd pixel widths.</summary>
     procedure DrawVLine(AX, AY1, AY2: Integer; AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0); override;
-    /// <summary>두 정수 좌표를 잇는다. 두께를 정수로 반올림해 최소 1로 제한한 값이 홀수면 양 끝의 X와 Y에 0.5px를 더한다.</summary>
+    /// <summary>Joins two integer coordinates. If the width rounded to an integer and limited to at least 1 is odd, 0.5px is added to X and Y at both ends.</summary>
     procedure DrawLine(AX1, AY1, AX2, AY2: Integer; AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0); overload; override;
-    /// <summary>대시/캡/조인을 지정해 선을 그립니다.</summary>
-    /// <param name="AStroke">대시 패턴·캡·조인 등을 담은 스트로크 스타일(<c>SolidStroke</c>/<c>DashStroke</c> 로 생성).</param>
-    /// <remarks>DrawLine 과 동일하게 0.5px 픽셀 중심 오프셋을 적용합니다 — 두 메서드는
-    /// 같은 좌표 규약을 공유합니다.</remarks>
+    /// <summary>Draws a line with dash/cap/join specified.</summary>
+    /// <param name="AStroke">Stroke style holding dash pattern, cap, join and so on (created with <c>SolidStroke</c>/<c>DashStroke</c>).</param>
+    /// <remarks>Applies the same 0.5px pixel center offset as DrawLine — the two methods share the same coordinate
+    /// convention.</remarks>
     procedure DrawLineEx(AX1, AY1, AX2, AY2: Integer; AColor: TColor; const AStroke: TStrokeStyle; AAlpha: Single = 1.0; AWidth: Single = 1.0); override;
 
-    { ---- 도형 외곽선 ---- }
-    /// <summary>획의 중심을 두께의 절반만큼 안으로 들여 사각형 테두리를 그린다.</summary>
+    { ---- Shape outlines ---- }
+    /// <summary>Draws a rectangle border with the stroke center inset by half the width.</summary>
     procedure DrawRect(const ARect: TRect; AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0); overload; override;
-    /// <summary>대시/캡/조인을 지정해 사각형 외곽선을 그립니다.</summary>
-    /// <param name="AStroke">대시 패턴·캡·조인 등을 담은 스트로크 스타일(<c>SolidStroke</c>/<c>DashStroke</c> 로 생성).</param>
+    /// <summary>Draws a rectangle outline with dash/cap/join specified.</summary>
+    /// <param name="AStroke">Stroke style holding dash pattern, cap, join and so on (created with <c>SolidStroke</c>/<c>DashStroke</c>).</param>
     procedure DrawRectEx(const ARect: TRect; AColor: TColor; const AStroke: TStrokeStyle; AAlpha: Single = 1.0; AWidth: Single = 1.0); override;
     /// <summary>
-    ///   점선 사각형 outline. ADashLen 픽셀 on/off 반복.
+    ///   Dotted rectangle outline. Repeats ADashLen pixels on/off.
     /// </summary>
     procedure DrawDashedRect(const ARect: TRect; AColor: TColor; ADashLen: Integer = 4; AAlpha: Single = 1.0; AWidth: Single = 1.0);
     /// <summary>
-    ///   점선 가로선. ADashLen 픽셀 on, AGap 픽셀 off 반복.
+    ///   Dotted horizontal line. Repeats ADashLen pixels on, AGap pixels off.
     /// </summary>
     procedure DrawDashedHLine(AX1, AX2, AY: Integer; AColor: TColor; ADashLen, AGap: Integer; AAlpha: Single = 1.0; AWidth: Single = 1.0);
     /// <summary>
-    ///   점선 세로선. <c>ADashLen</c> 픽셀 on, <c>AGap</c> 픽셀 off 반복.
+    ///   Dotted vertical line. Repeats <c>ADashLen</c> pixels on, <c>AGap</c> pixels off.
     /// </summary>
-    /// <param name="AX">선의 x 좌표.</param>
-    /// <param name="AY1">시작 y.</param>
-    /// <param name="AY2">끝 y.</param>
-    /// <remarks>가로판(<see cref="DrawDashedHLine"/>)과 같은 규칙으로 그립니다.</remarks>
+    /// <param name="AX">x coordinate of the line.</param>
+    /// <param name="AY1">Start y.</param>
+    /// <param name="AY2">End y.</param>
+    /// <remarks>Drawn by the same rule as the horizontal version (<see cref="DrawDashedHLine"/>).</remarks>
     procedure DrawDashedVLine(AX, AY1, AY2: Integer; AColor: TColor; ADashLen, AGap: Integer; AAlpha: Single = 1.0; AWidth: Single = 1.0);
-    /// <summary>획의 중심을 두께의 절반만큼 안으로 들이고 모서리 반경도 그만큼 줄여 둥근 테두리를 그린다.</summary>
+    /// <summary>Draws a rounded border with the stroke center inset by half the width and the corner radius reduced by the same.</summary>
     procedure DrawRoundRectOutline(const ARect: TRect; ARadius: Integer; AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0); overload; override;
-    /// <summary>대시/캡/조인을 지정해 둥근 사각형 외곽선을 그립니다(라운드 dash/dot 지원).</summary>
-    /// <param name="AStroke">대시 패턴·캡·조인 등을 담은 스트로크 스타일(<c>SolidStroke</c>/<c>DashStroke</c> 로 생성).</param>
+    /// <summary>Draws a rounded rectangle outline with dash/cap/join specified (supports round dash/dot).</summary>
+    /// <param name="AStroke">Stroke style holding dash pattern, cap, join and so on (created with <c>SolidStroke</c>/<c>DashStroke</c>).</param>
     procedure DrawRoundRectOutlineEx(const ARect: TRect; ARadius: Integer; AColor: TColor; const AStroke: TStrokeStyle; AAlpha: Single = 1.0; AWidth: Single = 1.0); override;
-    /// <summary>가로·세로 반지름을 획 두께의 절반만큼 줄여 사각형 안쪽에 타원 테두리를 그린다.</summary>
+    /// <summary>Draws an ellipse border inside a rectangle with the horizontal and vertical radii reduced by half the stroke width.</summary>
     procedure DrawEllipse(const ARect: TRect; AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0); overload; override;
     /// <summary>
-    ///   중심 (ACX, ACY), 반지름 AR 의 원호를 그립니다. 각도는 <b>도(degree)</b> 이고
-    ///   <b>0 도가 3시 방향</b>, 시계 방향이 양수입니다(12 시에서 시작하려면 -90 을 줍니다).
+    ///   Draws a circular arc with center (ACX, ACY) and radius AR. Angles are in degrees, 0 degrees is at 3 o'clock
+    ///   and clockwise is positive (give -90 to start at 12 o'clock).
     /// </summary>
-    /// <param name="ASweepDeg">그릴 각도. 360 이상이면 완전한 원을 그립니다.</param>
-    /// <param name="AWidth">선 두께(픽셀).</param>
+    /// <param name="ASweepDeg">Angle to draw. 360 or more draws a full circle.</param>
+    /// <param name="AWidth">Line width (pixels).</param>
     procedure DrawArc(ACX, ACY: Single; AR: Single; AStartDeg, ASweepDeg: Single;
       AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0); override;
 
-    { ---- 삼각형 ---- }
-    /// <summary>세 점을 직선으로 이어 닫은 영역을 지정한 색과 불투명도로 채운다.</summary>
+    { ---- Triangle ---- }
+    /// <summary>Fills the closed area joining three points with straight lines with the given color and opacity.</summary>
     procedure FillTriangle(const AP1, AP2, AP3: TPoint; AColor: TColor; AAlpha: Single = 1.0);
     /// <summary>
-    ///   세 꼭짓점이 <b>둥글게 처리된</b> 삼각형을 채웁니다.
+    ///   Fills a triangle whose three vertices are rounded.
     /// </summary>
     /// <remarks>
-    ///   <see cref="FillTriangle"/> 은 꼭짓점이 수학적으로 뾰족해 작은 글리프(스크롤바 화살표,
-    ///   정렬 표시 등)에서 날카로워 보입니다. Windows 기본 위젯의 삼각형 글리프는 꼭짓점이
-    ///   약간 뭉툭합니다 — 채운 뒤 같은 색으로 <b>둥근 캡·조인</b> 외곽선을 덧그려 그 느낌을 냅니다.
+    ///   <see cref="FillTriangle"/> has mathematically sharp vertices that look pointed in small glyphs (scroll bar
+    ///   arrows, sort indicators and so on). The triangle glyphs of default Windows widgets have slightly blunt
+    ///   vertices — after filling, an outline with round caps and joins in the same color gives that feel.
     ///   <para>
-    ///   <b>ARadius 는 96DPI 기준 논리 px 입니다.</b> 캔버스는 자체 DPI 를 모르므로 호출자가
-    ///   현재 배율로 스케일한 값을 넘겨야 합니다(<c>MulDiv(1, CurrentPPI, 96)</c> 등).
-    ///   0 이면 <see cref="FillTriangle"/> 과 동일합니다.
+    ///   ARadius is in 96 DPI logical px. The canvas does not know its own DPI, so the caller must pass a value scaled
+    ///   to the current scale (<c>MulDiv(1, CurrentPPI, 96)</c> and so on).
+    ///   0 is the same as <see cref="FillTriangle"/>.
     ///   </para>
     /// </remarks>
-    /// <param name="ARadius">꼭짓점을 뭉툭하게 만들 반경(px, 이미 DPI 스케일된 값).</param>
+    /// <param name="ARadius">Radius that blunts the vertices (px, already DPI-scaled).</param>
     procedure FillTriangleSoft(const AP1, AP2, AP3: TPoint; AColor: TColor;
       ARadius: Single; AAlpha: Single = 1.0);
-    /// <summary>임의의 닫힌 다각형을 채웁니다(점 3개 이상).</summary>
+    /// <summary>Fills an arbitrary closed polygon (3 or more points).</summary>
     /// <remarks>
-    ///   작은 글리프(스크롤바 화살표 등)를 <b>좌우 대칭</b>으로 그릴 때 유용합니다.
-    ///   꼭짓점이 한 점인 삼각형은 픽셀 경계에서 한쪽에만 AA 가 걸려 기울어 보이는데,
-    ///   Windows 기본 위젯처럼 <b>꼭짓점을 평평하게</b>(사다리꼴) 만들면 양쪽 AA 가 대칭이 됩니다.
+    ///   Useful for drawing small glyphs (scroll bar arrows and so on) left-right symmetrically.
+    ///   A triangle with a single-point vertex gets AA on only one side at a pixel boundary and looks tilted; making
+    ///   the vertex flat (a trapezoid) like default Windows widgets makes the AA symmetric on both sides.
     /// </remarks>
     procedure FillPolygon(const APoints: array of TPoint; AColor: TColor; AAlpha: Single = 1.0); override;
     /// <summary>
-    ///   닫힌 다각형의 <b>외곽선</b>을 그립니다.
+    ///   Draws the outline of a closed polygon.
     /// </summary>
     /// <remarks>
-    ///   주의: 선분을 <c>DrawLine</c> 으로 이어 그리면 꺾이는 지점에서 이음매가 벌어져 굵기가
-    ///   튄다(체크마크에서 겪은 것과 같은 문제). 하나의 path geometry 로 그려 마이터 조인이
-    ///   적용되게 한다.
+    ///   Warning: drawing segments joined with <c>DrawLine</c> opens seams at the bends and makes the thickness jump
+    ///   (the same problem as with check marks). It is drawn as one path geometry so that miter joins apply.
     /// </remarks>
-    /// <param name="APoints">꼭짓점(3개 이상). 마지막 점에서 첫 점으로 자동으로 닫힙니다.</param>
-    /// <param name="AColor">선 색.</param>
-    /// <param name="AAlpha">불투명도.</param>
-    /// <param name="AWidth">선 굵기.</param>
+    /// <param name="APoints">Vertices (3 or more). Closed automatically from the last point to the first.</param>
+    /// <param name="AColor">Line color.</param>
+    /// <param name="AAlpha">Opacity.</param>
+    /// <param name="AWidth">Line width.</param>
     procedure DrawPolygon(const APoints: array of TPoint; AColor: TColor;
       AAlpha: Single = 1.0; AWidth: Single = 1.0); override;
 
-    { ---- 탭 모양 (크롬 스타일) ---- }
+    { ---- Tab shape (Chrome style) ---- }
     /// <summary>
-    ///   크롬 브라우저 스타일 탭 외곽을 채웁니다. 둥근 상단 모서리 + 하단 양옆이
-    ///   바깥으로 벌어지는 오목 어깨곡선(콘텐츠로 자연스럽게 이어지는 모양).
+    ///   Fills the outline of a Chrome browser style tab. Rounded top corners + concave shoulder curves flaring
+    ///   outward on both sides at the bottom (a shape that continues naturally into the content).
     /// </summary>
-    /// <param name="ARect">탭 본체 사각형. 좌우 어깨는 이 영역 바깥으로 확장됩니다.</param>
-    /// <param name="ARadius">상단 모서리 반경.</param>
-    /// <param name="AFlare">하단 어깨가 좌우로 벌어지는 폭.</param>
+    /// <param name="ARect">Tab body rectangle. The left and right shoulders extend outside this area.</param>
+    /// <param name="ARadius">Top corner radius.</param>
+    /// <param name="AFlare">Width by which the bottom shoulders flare to the sides.</param>
     /// <param name="AFlipY">
-    ///   True 면 상하 반전된 모양(둥근 하단 모서리 + 상단 오목 어깨)을 그린다 — 콘텐츠가 탭 위에
-    ///   놓이는 하단 배치 탭바(TabPosition=tpBottom)용.
+    ///   True draws the upside-down shape (rounded bottom corners + concave top shoulders) — for bottom-placed tab
+    ///   bars (TabPosition=tpBottom) where content sits above the tabs.
     /// </param>
     procedure FillTabShape(const ARect: TRect; ARadius, AFlare: Integer; AColor: TColor; AAlpha: Single = 1.0; AFlipY: Boolean = False);
     /// <summary>
-    ///   <see cref="FillTabShape"/> 와 동일한 크롬 탭 외곽선만 그립니다.
+    ///   Draws only the outline of the same Chrome tab as <see cref="FillTabShape"/>.
     /// </summary>
     /// <param name="AClosed">
-    ///   True(기본)면 하단을 닫은 완전한 외곽선. False 면 하단을 열어(바닥 직선 생략) 상단+양옆만
-    ///   그린다 — 크롬 탭이 콘텐츠와 이어지는(하단 경계선 없는) 테두리에 사용.
+    ///   True (default) is a complete outline with the bottom closed. False leaves the bottom open (no bottom line)
+    ///   and draws only top + sides — for borders where the Chrome tab joins the content (no bottom boundary).
     /// </param>
-    /// <param name="AFlipY"><see cref="FillTabShape"/> 의 AFlipY 와 동일.</param>
+    /// <param name="AFlipY">Same as AFlipY of <see cref="FillTabShape"/>.</param>
     procedure DrawTabShapeOutline(const ARect: TRect; ARadius, AFlare: Integer; AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0; AClosed: Boolean = True; AFlipY: Boolean = False);
     /// <summary>
-    ///   사다리꼴(대각선 베벨) 탭 외곽을 채웁니다 — 곡선 없이 직선 대각선으로 좁아지는 모양
-    ///   (열린 변이 넓고, 반대 변은 사각形). <c>ABevel</c> 폭만큼 좌우가 바깥으로 벌어진다.
+    ///   Fills the outline of a trapezoid (diagonal bevel) tab — a shape narrowing with straight diagonals and no
+    ///   curves (the open side wide, the opposite side square). The sides flare outward by <c>ABevel</c>.
     /// </summary>
-    /// <param name="AOpenTop">True 면 상단이 넓은 변(콘텐츠와 맞닿음), False 면 하단이 넓은 변.</param>
+    /// <param name="AOpenTop">True means the top is the wide side (touching content), False the bottom.</param>
     procedure FillTrapezoidTab(const ARect: TRect; ABevel: Integer; AOpenTop: Boolean; AColor: TColor; AAlpha: Single = 1.0);
     /// <summary>
-    ///   <see cref="FillTrapezoidTab"/> 와 동일한 외곽선만 그립니다.
+    ///   Draws only the outline of the same shape as <see cref="FillTrapezoidTab"/>.
     /// </summary>
     /// <param name="AClosed">
-    ///   True(기본)면 완전히 닫은 외곽선. False 면 넓은 변(콘텐츠와 맞닿는 쪽)을 열어(직선 생략)
-    ///   나머지 변만 그린다.
+    ///   True (default) is a fully closed outline. False leaves the wide side (touching content) open (no line) and
+    ///   draws only the other sides.
     /// </param>
     procedure DrawTrapezoidTabOutline(const ARect: TRect; ABevel: Integer; AOpenTop: Boolean; AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0; AClosed: Boolean = True);
 
-    { ---- 아이콘 ---- }
+    { ---- Icons ---- }
     /// <summary>
-    ///   핀 아이콘을 그립니다. 중심 좌표 기준.
+    ///   Draws a pin icon. Based on the center coordinates.
     /// </summary>
     procedure DrawCheckmark(ACX, ACY, ASize: Integer; AColor: TColor; AAlpha: Single = 1.0; AStrokeWidth: Single = 1.5); override;
     /// <summary>
-    ///   닫기(✕) 표시를 그립니다. 중심 좌표 기준, <paramref name="ASize"/> 는 <b>전체 폭</b>입니다.
+    ///   Draws a close (✕) mark. Based on the center coordinates; <paramref name="ASize"/> is the total width.
     /// </summary>
     /// <remarks>
-    ///   주의: 탭 닫기·칩 삭제·Clear 버튼이 각자 두 개의 <c>DrawLine</c> 으로 그리던 것을 모았다.
-    ///   크기·두께·알파가 제각각이었고 절반은 DPI 스케일도 하지 않았다.
+    ///   Warning: gathers what tab close, chip delete and Clear buttons each drew with two <c>DrawLine</c>. Sizes,
+    ///   widths and alphas varied and half of them did not even scale for DPI.
     /// </remarks>
-    /// <param name="ACX">중심 X.</param>
-    /// <param name="ACY">중심 Y.</param>
-    /// <param name="ASize">전체 폭(px). 대각선 두 획이 이 사각형에 내접합니다.</param>
-    /// <param name="AColor">획 색.</param>
-    /// <param name="AAlpha">불투명도.</param>
-    /// <param name="AStrokeWidth">획 두께.</param>
+    /// <param name="ACX">Center X.</param>
+    /// <param name="ACY">Center Y.</param>
+    /// <param name="ASize">Total width (px). The two diagonal strokes are inscribed in this square.</param>
+    /// <param name="AColor">Stroke color.</param>
+    /// <param name="AAlpha">Opacity.</param>
+    /// <param name="AStrokeWidth">Stroke width.</param>
     procedure DrawClose(ACX, ACY, ASize: Integer; AColor: TColor; AAlpha: Single = 1.0; AStrokeWidth: Single = 1.4);
     /// <summary>
-    ///   닫기 <b>단추</b>를 그립니다 — 평소에는 옅은 ✕, 마우스를 올리면 빨간 원 위의 흰 ✕.
+    ///   Draws a close button — normally a faint ✕, on hover a white ✕ on a red circle.
     /// </summary>
     /// <remarks>
-    ///   주의: 앱 안의 모든 닫기 단추(문서 탭·도크 판…)가 이 한 모양을 쓴다 — 컨트롤마다
-    ///   그리면 한쪽만 다른 모양으로 남는다.
+    ///   Warning: every close button in the app (document tabs, dock panels…) uses this one shape — if each control
+    ///   draws its own, one remains in a different shape.
     /// </remarks>
-    /// <param name="ACX">중심 X.</param>
-    /// <param name="ACY">중심 Y.</param>
-    /// <param name="ADiameter">마우스를 올렸을 때의 원 지름(px).</param>
-    /// <param name="AGlyphSize">✕ 의 폭(px).</param>
-    /// <param name="AHot">마우스가 단추 위에 있는가(누르는 중도 포함).</param>
-    /// <param name="ANormalColor">평소 ✕ 의 색(보통 Theme('text.secondary')).</param>
+    /// <param name="ACX">Center X.</param>
+    /// <param name="ACY">Center Y.</param>
+    /// <param name="ADiameter">Diameter of the circle on hover (px).</param>
+    /// <param name="AGlyphSize">Width of the ✕ (px).</param>
+    /// <param name="AHot">Whether the mouse is over the button (including while pressing).</param>
+    /// <param name="ANormalColor">Color of the normal ✕ (usually Theme('text.secondary')).</param>
     procedure DrawCloseButton(ACX, ACY, ADiameter, AGlyphSize: Integer; AHot: Boolean; ANormalColor: TColor);
     /// <summary>
-    ///   더하기(＋) 표시를 그립니다. 중심 좌표 기준, <paramref name="ASize"/> 는 전체 폭입니다.
+    ///   Draws a plus (＋) mark. Based on the center coordinates; <paramref name="ASize"/> is the total width.
     /// </summary>
-    /// <param name="ACX">중심 X.</param>
-    /// <param name="ACY">중심 Y.</param>
-    /// <param name="ASize">전체 폭(px).</param>
-    /// <param name="AColor">획 색.</param>
-    /// <param name="AAlpha">불투명도.</param>
-    /// <param name="AStrokeWidth">획 두께.</param>
+    /// <param name="ACX">Center X.</param>
+    /// <param name="ACY">Center Y.</param>
+    /// <param name="ASize">Total width (px).</param>
+    /// <param name="AColor">Stroke color.</param>
+    /// <param name="AAlpha">Opacity.</param>
+    /// <param name="AStrokeWidth">Stroke width.</param>
     procedure DrawPlus(ACX, ACY, ASize: Integer; AColor: TColor; AAlpha: Single = 1.0; AStrokeWidth: Single = 1.5);
 
     /// <summary>
-    ///   대화상자 런처 글리프 — ㄱ자 모서리와 오른쪽 아래로 향하는 화살표.
+    ///   Dialog launcher glyph — an L-shaped corner and an arrow pointing to the bottom right.
     /// </summary>
-    /// <param name="ARect">글리프를 담을 사각형. 그 안에 맞춰 그린다.</param>
-    /// <param name="AColor">획 색.</param>
-    /// <param name="AAlpha">불투명도.</param>
-    /// <param name="AStrokeWidth">획 두께.</param>
+    /// <param name="ARect">Rectangle to hold the glyph. Drawn to fit inside it.</param>
+    /// <param name="AColor">Stroke color.</param>
+    /// <param name="AAlpha">Opacity.</param>
+    /// <param name="AStrokeWidth">Stroke width.</param>
     /// <remarks>
-    ///   리본 그룹 구석에서 "이 그룹의 전체 설정 대화상자를 연다"를 뜻하는 관용 기호다.
-    ///   주의: 컨트롤 안에서 손으로 긋지 말고 이 헬퍼를 쓴다 — 손그림은 DPI 스케일을
-    ///   빠뜨리기 쉽다(docs/guides/ui-design-language.md R3).
+    ///   The customary symbol in the corner of a ribbon group meaning "open the full settings dialog of this group".
+    ///   Warning: use this helper instead of drawing by hand in a control — hand drawing easily misses DPI scaling
+    ///   (docs/guides/ui-design-language.md R3).
     /// </remarks>
     procedure DrawDialogLauncher(const ARect: TRect; AColor: TColor;
       AAlpha: Single = 1.0; AStrokeWidth: Single = 1.0);
-    /// <summary>− 글리프. <see cref="DrawPlus"/> 의 가로획만 그린 것으로 두 글리프의 폭·두께가 항상 같다.</summary>
+    /// <summary>− glyph. Only the horizontal stroke of <see cref="DrawPlus"/>, so the two glyphs always have the same width and thickness.</summary>
     procedure DrawMinus(ACX, ACY, ASize: Integer; AColor: TColor; AAlpha: Single = 1.0; AStrokeWidth: Single = 1.5);
     /// <summary>
-    ///   스핀 버튼 내부(가로 구분선 + 위/아래 화살표)를 그립니다.
+    ///   Draws the inside of a spin button (horizontal divider + up/down arrows).
     /// </summary>
     /// <remarks>
-    ///   주의: 인라인 스핀을 가진 컨트롤(<c>TSpinEdit</c> · <c>TDateTimePicker</c>)이 모두 이
-    ///   한 곳을 거치므로 모양이 갈라질 수 없다. 각자 <c>FillTriangle</c> 로 찍으면
-    ///   한쪽만 손댈 때 바로 어긋난다.
+    ///   Warning: all controls with an inline spin (<c>TSpinEdit</c>, <c>TDateTimePicker</c>) go through this one place,
+    ///   so their shapes cannot diverge. If each stamped <c>FillTriangle</c> itself, they would differ as soon as only
+    ///   one side was touched.
     ///
-    ///   화살표는 <b>각자 칸의 한가운데</b>에 둔다 — 구분선에서 일정 거리만 띄우면 둘이
-    ///   가운데로 몰려 붙어 보인다.
+    ///   Arrows are placed at the center of their own cell — just keeping a fixed distance from the divider would
+    ///   crowd both toward the middle.
     /// </remarks>
-    /// <param name="ARect">버튼의 <b>실제</b> 영역. 테두리 인셋을 이미 뺀 사각형을 넘깁니다.</param>
-    /// <param name="AColor">화살표 색.</param>
-    /// <param name="ADividerColor">위/아래를 가르는 가로 구분선 색.</param>
-    /// <param name="APPI">현재 DPI.</param>
+    /// <param name="ARect">The actual area of the button. Pass a rectangle with the border inset already subtracted.</param>
+    /// <param name="AColor">Arrow color.</param>
+    /// <param name="ADividerColor">Color of the horizontal divider between up and down.</param>
+    /// <param name="APPI">Current DPI.</param>
     procedure DrawSpinButtons(const ARect: TRect; AColor, ADividerColor: TColor; APPI: Integer);
     /// <summary>
-    ///   포커스 표시 사각형을 <b>점선</b>으로 그립니다(Windows 관례).
+    ///   Draws a focus indicator rectangle as a dotted line (Windows convention).
     /// </summary>
     /// <remarks>
-    ///   주의: 실선이면 둥근 버튼 안에 각진 실선이 들어가 별개의 상자처럼 보인다.
-    ///   Windows 는 포커스를 점선 사각형으로 표시하고 색도 강조색이 아니라 글자색 계열을 쓴다 —
-    ///   테두리·강조선과 헷갈리지 않게 하기 위해서다. 호출측은 글자색을 넘기면 된다.
+    ///   Warning: with a solid line, a square solid line inside a rounded button looks like a separate box.
+    ///   Windows marks focus with a dotted rectangle and uses the text color family, not the accent color — so as not
+    ///   to confuse it with borders and accent lines. The caller just passes the text color.
     /// </remarks>
-    /// <param name="ARect">점선을 그릴 사각형(호출측이 인셋을 이미 적용).</param>
-    /// <param name="AColor">점선 색. 보통 그 컨트롤의 글자색.</param>
-    /// <param name="AAlpha">투명도(기본 0.5 — 은은하게).</param>
+    /// <param name="ARect">Rectangle to draw the dotted line in (the caller has already applied the inset).</param>
+    /// <param name="AColor">Dotted line color. Usually the control's text color.</param>
+    /// <param name="AAlpha">Transparency (default 0.5 — subtle).</param>
     procedure DrawFocusRect(const ARect: TRect; AColor: TColor; AAlpha: Single = 0.5); override;
-    /// <summary>고정 표시를 <b>압정(押釘)</b> 모양으로 그립니다(중심 좌표 기준).</summary>
+    /// <summary>Draws the pinned mark in the shape of a push pin (based on the center coordinates).</summary>
     /// <remarks>
-    ///   머리·목·챙·바늘을 갖춘 한 붓 그리기다 — 원 하나에 선 하나면 압정이 아니라
-    ///   <b>막대사탕</b>으로 보인다. 치수는 배율을 따른다(96DPI 고정이면 고배율에서 점처럼 작아진다).
-    ///   <para>주의: <b>색은 호출측이 정한다</b> — 여기서 빨강 같은 것을 박으면 테마를 벗어난다.</para>
+    ///   A one-stroke drawing with head, neck, brim and needle — with one circle and one line it looks like a lollipop,
+    ///   not a pin. Dimensions follow the scale (fixed at 96 DPI it shrinks to a dot at high scale).
+    ///   <para>Warning: the caller decides the color — hard-coding something like red here would leave the theme.</para>
     /// </remarks>
-    /// <param name="ACX">가로 중심.</param>
-    /// <param name="ACY">세로 중심.</param>
-    /// <param name="AColor">칠할 색. 보통 <c>Theme('text.secondary')</c> 계열.</param>
-    /// <param name="AAlpha">투명도.</param>
-    /// <param name="ASize">한 변(px). 0 이면 96DPI 기준 12 — 호출측이 DPI 로 올려 넘긴다.</param>
+    /// <param name="ACX">Horizontal center.</param>
+    /// <param name="ACY">Vertical center.</param>
+    /// <param name="AColor">Fill color. Usually of the <c>Theme('text.secondary')</c> family.</param>
+    /// <param name="AAlpha">Transparency.</param>
+    /// <param name="ASize">Side length (px). 0 means 12 at 96 DPI — the caller scales it up by DPI and passes it.</param>
     procedure DrawPin(ACX, ACY: Integer; AColor: TColor; AAlpha: Single = 1.0;
       ASize: Integer = 0; AHorizontal: Boolean = False);
     /// <summary>
-    ///   별표(*) 표시를 도형으로 그립니다(중심 좌표 기준, 3선 교차 = 6방향).
-    ///   필수 입력 표시 등에 공용으로 사용합니다.
+    ///   Draws an asterisk (*) mark as shapes (based on the center coordinates, 3 crossing lines = 6 directions).
+    ///   Shared for required-input marks and the like.
     /// </summary>
     procedure DrawAsterisk(ACX, ACY, ARadius: Integer; AColor: TColor; AAlpha: Single = 1.0; AThickness: Single = 1.2);
 
-    { ---- 앱 공통 그리기 패턴 (구 SCGraphics 헬퍼) ---- }
+    { ---- App common drawing patterns (former SCGraphics helpers) ---- }
     /// <summary>
-    ///   삼각형 화살표를 그립니다.
+    ///   Draws a triangle arrow.
     /// </summary>
     procedure DrawArrow(ACX, ACY: Integer; ADir: TArrowDir; AColor: TColor; ASize: Integer = 4);
     /// <summary>
-    ///   뱃지(작은 둥근 사각형 + 중앙 글자)를 그립니다.
+    ///   Draws a badge (small rounded rectangle + centered text).
     /// </summary>
     procedure DrawBadge(AX, AY: Integer; const AText: string; ABgColor: TColor; const AFont: string; ASize: Integer = 14; AFontSize: Integer = 6; AOutline: Boolean = False);
     /// <summary>
-    ///   색상 표시 원을 그립니다.
+    ///   Draws a color indicator circle.
     /// </summary>
     procedure DrawColorDot(ACX, ACY, ARadius: Integer; AColor: TColor; ABorderColor: TColor = clNone);
     /// <summary>
-    ///   선택/호버 배경을 둥근 사각형으로 그립니다.
+    ///   Draws a selection/hover background as a rounded rectangle.
     /// </summary>
     procedure DrawSelectionBg(const ARect: TRect; ASelected, AHover: Boolean; AAccentColor, ABorderColor: TColor; ARadius: Integer = 3; ASelAlpha: Single = 0.35); overload;
     /// <summary>
-    ///   선택/호버 배경을 그립니다 — 호버를 <b>세기</b>(0~1)로 받는 오버로드.
+    ///   Draws a selection/hover background — overload that takes hover as a strength (0~1).
     /// </summary>
-    /// <param name="ARect">그릴 사각.</param>
-    /// <param name="ASelected">선택 상태. True 면 호버 세기와 무관하게 선택 배경만 그립니다.</param>
-    /// <param name="AHoverAlpha">호버 세기(0=없음, 1=완전). 상태 전환 진행률을 그대로 넘기면 됩니다.</param>
-    /// <param name="AAccentColor">선택 배경색.</param>
-    /// <param name="ABorderColor">호버 배경색.</param>
-    /// <param name="ARadius">모서리 반지름.</param>
+    /// <param name="ARect">Rectangle to draw.</param>
+    /// <param name="ASelected">Selection state. If True, only the selection background is drawn regardless of hover strength.</param>
+    /// <param name="AHoverAlpha">Hover strength (0 = none, 1 = full). Pass the state transition progress as is.</param>
+    /// <param name="AAccentColor">Selection background color.</param>
+    /// <param name="ABorderColor">Hover background color.</param>
+    /// <param name="ARadius">Corner radius.</param>
     /// <param name="ASelAlpha">
-    ///   선택 배경의 불투명도. 기본 0.35 는 <b>accent(브랜드 색)를 옅게 깔던</b> 시절의 값이다.
-    ///   <c>selection</c> 토큰처럼 이미 옅은 색을 넘길 때는 1.0 을 준다 — 아니면 두 번 옅어져
-    ///   선택이 보이지 않는다.
+    ///   Opacity of the selection background. The default 0.35 is the value from when the accent (brand color) was laid
+    ///   lightly. When passing an already light color such as the <c>selection</c> token, give 1.0 — otherwise it is
+    ///   lightened twice and the selection is invisible.
     /// </param>
     procedure DrawSelectionBg(const ARect: TRect; ASelected: Boolean; AHoverAlpha: Single; AAccentColor, ABorderColor: TColor; ARadius: Integer = 3; ASelAlpha: Single = 0.35); overload;
     /// <summary>
-    ///   필터 매칭 부분을 강조색으로 그리는 텍스트(매칭부 AHighlightColor, 나머지 ANormalColor).
+    ///   Text drawing the filter-matching part in an emphasis color (matched part AHighlightColor, rest ANormalColor).
     /// </summary>
     procedure DrawHighlightedText(const AText, AFilter: string; AX, AY: Integer; ANormalColor, AHighlightColor: TColor);
     /// <summary>
-    ///   키 캡(kbd) 그룹 너비를 측정합니다. 예: "Ctrl+S" → 2개 박스 총 너비.
+    ///   Measures the width of a key cap (kbd) group. E.g. "Ctrl+S" → total width of 2 boxes.
     /// </summary>
-    /// <param name="AHeight">캡 높이(px). <b>0 이면 기본 높이</b>(<see cref="KbdCapHeight"/>).
-    ///   주의: <see cref="DrawKbdCap"/> 에 넘길 값과 <b>같은 값</b>을 넘겨야 잰 너비와 그린 너비가 맞는다.</param>
+    /// <param name="AHeight">Cap height (px). 0 means the default height (<see cref="KbdCapHeight"/>).
+    ///   Warning: pass the same value as will be passed to <see cref="DrawKbdCap"/> so that measured and drawn widths
+    ///   match.</param>
     function MeasureKbdCap(const AShortcut: string; AHeight: Integer = 0): Integer;
     /// <summary>
-    ///   지정 위치에 mkdocs Material 스타일 키 캡 그룹을 그립니다. 그린 너비 반환.
+    ///   Draws a mkdocs Material style key cap group at the given position. Returns the drawn width.
     /// </summary>
     /// <param name="AHeight">
-    ///   캡 높이(px). <b>0 이면 기본 높이</b>(<see cref="KbdCapHeight"/>) — 메뉴·힌트는 이 자리를 비운다.
-    ///   <para>주의: <b>줄 높이에 맞춰야 하는 자리가 있다</b>: 편집기 거터의 북마크 표식은 글꼴·줌에
-    ///   따라 줄 높이가 변하는데 캡이 고정 크기면 확대할수록 <b>줄 한가운데 작은 점</b>이 된다.
-    ///   그런 자리는 줄 높이를 넘긴다.</para>
-    ///   <para>주의: 높이를 주면 <b>글자 크기·좌우 패딩·모서리·간격이 함께 비례</b>한다 — 높이만
-    ///   늘리면 글자가 캡 안에서 헤엄친다.</para>
+    ///   Cap height (px). 0 means the default height (<see cref="KbdCapHeight"/>) — menus and hints leave it empty.
+    ///   <para>Warning: some places must fit the line height: the bookmark mark in the editor gutter has a line height
+    ///   varying with font and zoom, and with a fixed cap size it becomes a small dot in the middle of the line the
+    ///   more you zoom. Pass the line height in such places.</para>
+    ///   <para>Warning: when a height is given, font size, side padding, corners and spacing scale with it — growing
+    ///   only the height would leave the text swimming in the cap.</para>
     /// </param>
     function DrawKbdCap(AX, AY: Integer; const AShortcut: string; ATextColor, ABgColor, ABorderColor: TColor;
       AHeight: Integer = 0): Integer;
 
-    { ---- 텍스트 ---- }
-    /// <summary>이후 텍스트 그리기와 측정에 쓸 글꼴 이름, 크기(pt), 굵게·기울임 여부를 설정한다.</summary>
+    { ---- Text ---- }
+    /// <summary>Sets the font name, size (pt), bold and italic used for subsequent text drawing and measuring.</summary>
     procedure SetFont(const AFamily: string; ASize: Single; ABold: Boolean = False; AItalic: Boolean = False); override;
     /// <summary>
-    ///   스타일시트가 정한 글꼴을 건다. 이후 SetFont 는 여기 정해진 것(빈 글꼴·음수 크기·-1 는 미설정)을
-    ///   컨트롤이 준 값보다 앞세운다 — 컨트롤마다 스타일 글꼴을 읽는 코드를 따로 두지 않아도 CSS 의
-    ///   font-* 가 모든 컨트롤에 닿는다.
+    ///   Applies the font set by the stylesheet. Later SetFont puts what is set here (empty font, negative size and -1
+    ///   mean unset) ahead of the values the control gives — CSS font-* reaches every control without each having its
+    ///   own code to read style fonts.
     /// </summary>
     procedure SetStyleFont(const AFamily: string; ASize: Single; ABold, AItalic: Integer; ABaseSize: Single = -1);
     /// <summary>
-    ///   스타일 글꼴을 한 부분(머리글·셀 등)만 바꾼다: 비어 있지 않은 값만 지금 값을 덮고, PopStyleFont 가
-    ///   되돌린다(네 겹까지). 바꾼 뒤 컨트롤은 SetFont 를 다시 불러야 새 글꼴이 걸린다.
+    ///   Changes the style font for just one part (header, cell and so on): only non-empty values override the current
+    ///   ones, and PopStyleFont restores (up to four levels). After changing, the control must call SetFont again for
+    ///   the new font to apply.
     /// </summary>
     procedure PushStyleFont(const AFamily: string; ASize: Single; ABold, AItalic: Integer);
     procedure PopStyleFont;
-    /// <summary>현재 캔버스에 설정된 글꼴 이름을 반환한다.</summary>
+    /// <summary>Returns the font name set on the current canvas.</summary>
     function  FontFamily: string; override;
-    /// <summary>현재 캔버스에 설정된 글꼴 크기를 포인트 단위로 반환한다.</summary>
+    /// <summary>Returns the font size set on the current canvas in points.</summary>
     function  FontSize: Single; override;
-    /// <summary>현재 글꼴 설정에서 굵게가 켜져 있으면 True를 반환한다.</summary>
+    /// <summary>Returns True if bold is on in the current font settings.</summary>
     function  FontBold: Boolean; override;
-    /// <summary>현재 글꼴 설정에서 기울임이 켜져 있으면 True를 반환한다.</summary>
+    /// <summary>Returns True if italic is on in the current font settings.</summary>
     function  FontItalic: Boolean; override;
-    /// <summary>글꼴 pt 를 픽셀로 환산할 때 쓰는 배율(기본 96 = 96DPI).</summary>
+    /// <summary>Scale used to convert font pt to pixels (default 96 = 96 DPI).</summary>
     /// <remarks>
-    ///   주의: <b>이것이 없으면 글자만 DPI 를 따라가지 않는다.</b> 캔버스 좌표는 디바이스
-    ///   픽셀이라 컨트롤이 <c>Sc()</c> 로 올려 주지만, 글꼴은 <c>SetFont</c> 에 넘긴
-    ///   <b>pt</b> 를 여기서 픽셀로 바꾸므로 배율을 모르면 96DPI 크기 그대로 그려진다 —
-    ///   상자는 커지고 글자는 안 커지는 모양이 된다.
-    ///   <para>컨트롤은 <c>BeginD2DPaint</c> 에서 자기 <c>CurrentPPI</c> 를 넣는다.
-    ///   96 이면 1배라 100% 에서는 pt 가 그대로 px 환산된다.</para>
-    ///   <para>주의: <b>글꼴 크기를 손으로 DPI 보정하지 않는다</b> — 여기서
-    ///   한 번 더 곱해져 두 배로 커진다.</para>
+    ///   Warning: without this only text does not follow DPI. Canvas coordinates are device pixels, so controls scale
+    ///   them up with <c>Sc()</c>, but fonts convert the pt passed to <c>SetFont</c> into pixels here, so without
+    ///   knowing the scale they are drawn at 96 DPI size — the box grows and the text does not.
+    ///   <para>A control puts its <c>CurrentPPI</c> in <c>BeginD2DPaint</c>.
+    ///   96 is 1x, so at 100% pt converts to px as is.</para>
+    ///   <para>Warning: do not correct the font size for DPI by hand — it is multiplied once more here and becomes
+    ///   twice as large.</para>
     /// </remarks>
     property PPI: Integer read FPPI write FPPI;
-    /// <summary>96DPI 기준 논리값을 이 캔버스의 배율로 올린다.</summary>
+    /// <summary>Scales a 96 DPI logical value up to this canvas's scale.</summary>
     /// <remarks>
-    ///   주의: <b>렌더러(class function)에는 배율 원천이 없다</b> — 컨트롤이 아니라
-    ///   <c>CurrentPPI</c> 를 볼 수 없어서, 여백·반경·선 두께가 96DPI 값 그대로
-    ///   박혀 있기 쉽다. 캔버스는 배율을 아니 여기서 꺼내 쓴다.
+    ///   Warning: renderers (class functions) have no source of scale — they are not controls and cannot see
+    ///   <c>CurrentPPI</c>, so margins, radii and line widths easily stay at 96 DPI values. The canvas knows the scale,
+    ///   so take it from here.
     /// </remarks>
-    /// <param name="AValue">96DPI 기준 값.</param>
-    /// <returns>이 캔버스 배율의 픽셀 값.</returns>
+    /// <param name="AValue">Value at 96 DPI.</param>
+    /// <returns>Pixel value at this canvas's scale.</returns>
     function ScaledPx(AValue: Integer): Integer;
-    /// <summary>키 캡 글꼴 크기(pt) — 앱 줌이 반영된 값.</summary>
+    /// <summary>Key cap font size (pt) — with the app zoom applied.</summary>
     function KbdFontPt: Single;
-    /// <summary>키 캡 한 칸의 높이(픽셀) — 이 캔버스의 배율이 반영된 값.</summary>
+    /// <summary>Height of one key cap (pixels) — with this canvas's scale applied.</summary>
     /// <remarks>
-    ///   주의: <b>세로 가운데를 맞추려면 이 값을 물어야 한다.</b> 캡은 <c>DrawKbdCap</c> 안에서
-    ///   96DPI 상수를 <c>ScaledPx</c> 로 올려 그리는데, 부르는 쪽이 그 상수를 자기 파일에
-    ///   다시 적어 두면 <b>배율을 안 올린 값</b>과 견주게 되어 고DPI 에서 캡이 위로
-    ///   치우친다(<c>Vcl.Bar</c> 의 메뉴 단축키가 그 상태였다).
+    ///   Warning: to center vertically you must ask for this value. A cap is drawn in <c>DrawKbdCap</c> by scaling a
+    ///   96 DPI constant with <c>ScaledPx</c>, and a caller that rewrites the constant in its own file compares with
+    ///   an unscaled value, so at high DPI the cap sits too high.
     /// </remarks>
     function KbdCapHeight: Integer;
-    /// <summary>앱 줌 배율(1.0=없음). <see cref="ScaledPx"/> 에만 곱해진다.</summary>
+    /// <summary>App zoom factor (1.0 = none). Multiplied only into <see cref="ScaledPx"/>.</summary>
     /// <remarks>
-    ///   주의: <b>글꼴에는 곱하지 않는다</b> — 줌은 VCL 이 <c>Font.Height</c> 를 이미 키워
-    ///   두므로 <c>SetFont</c> 에 오는 pt 자체가 커져 있다. 여기서 또 곱하면 두 배가 된다.
-    ///   치수만 따로 올려 주면 된다.
+    ///   Warning: it is not multiplied into fonts — for zoom, VCL has already enlarged <c>Font.Height</c>, so the pt
+    ///   arriving at <c>SetFont</c> is larger. Multiplying here again would double it. Only dimensions need scaling.
     /// </remarks>
     property Zoom: Single read FZoom write FZoom;
-    /// <summary>텍스트를 그립니다. <c>&amp;</c> 는 가속키 표시로 해석되어 제거되고 다음 글자에
-    ///   밑줄이 붙습니다 — 이 가속키 규약 때문에 백엔드 중립 <c>DrawText</c>(실수/ARGB,
-    ///   정렬·회전 지원) 오버로드와 별개 구현으로 남습니다.</summary>
+    /// <summary>Draws text. <c>&amp;</c> is interpreted as an accelerator mark, removed, and the next character is
+    ///   underlined — because of this accelerator convention it remains a separate implementation from the
+    ///   backend-neutral <c>DrawText</c> (float/ARGB, with alignment and rotation) overload.</summary>
     procedure DrawText(const AText: string; AX, AY: Integer; AColor: TColor; AAlpha: Single = 1.0); overload; override;
-    /// <summary>사각형 안에 글자를 그립니다.</summary>
-    /// <param name="AUnderline">글자 전체에 밑줄. 액셀러레이터 밑줄과는 별개입니다.</param>
-    /// <param name="AStrikeOut">글자 전체에 취소선.</param>
+    /// <summary>Draws text inside a rectangle.</summary>
+    /// <param name="AUnderline">Underline the whole text. Separate from the accelerator underline.</param>
+    /// <param name="AStrikeOut">Strikeout the whole text.</param>
     procedure DrawTextRect(const ARect: TRect; const AText: string; AAlignment: TAlignment; AColor: TColor; AAlpha: Single = 1.0; APadding: Integer = 4; ATrimming: Boolean = True; AUnderline: Boolean = False; AStrikeOut: Boolean = False); override;
     /// <summary>
-    ///   <see cref="DrawTextRect"/> 와 같되, <paramref name="AHighlight"/> 와 일치하는
-    ///   <b>부분 문자열만</b> 다른 색·배경으로 강조합니다(검색 결과 표시).
+    ///   Like <see cref="DrawTextRect"/>, but highlights only the substrings matching <paramref name="AHighlight"/> in
+    ///   another color and background (search result marking).
     /// </summary>
-    /// <param name="ARect">그릴 사각형.</param>
-    /// <param name="AText">전체 텍스트.</param>
-    /// <param name="AAlignment">가로 정렬.</param>
-    /// <param name="AColor">기본 글자색.</param>
-    /// <param name="AHighlight">강조할 부분 문자열(대소문자 무시). 빈 문자열이면 일반 렌더.</param>
-    /// <param name="AHighlightColor">일치 부분의 글자색.</param>
-    /// <param name="AHighlightBg">일치 부분의 배경색. <c>clNone</c> 이면 배경을 칠하지 않습니다.</param>
-    /// <param name="AAlpha">불투명도.</param>
-    /// <param name="APadding">좌우 안쪽 여백.</param>
-    /// <param name="ATrimming">넘치면 말줄임(…) 처리.</param>
+    /// <param name="ARect">Rectangle to draw in.</param>
+    /// <param name="AText">Whole text.</param>
+    /// <param name="AAlignment">Horizontal alignment.</param>
+    /// <param name="AColor">Default text color.</param>
+    /// <param name="AHighlight">Substring to highlight (case ignored). Normal rendering if empty.</param>
+    /// <param name="AHighlightColor">Text color of matching parts.</param>
+    /// <param name="AHighlightBg">Background color of matching parts. <c>clNone</c> paints no background.</param>
+    /// <param name="AAlpha">Opacity.</param>
+    /// <param name="APadding">Left and right inner padding.</param>
+    /// <param name="ATrimming">Ellipsis (…) on overflow.</param>
     /// <remarks>
-    ///   주의: 텍스트를 조각내 여러 번 그리지 않는다 — DirectWrite 레이아웃 하나에 <b>범위별
-    ///   서식</b>(<c>SetDrawingEffect</c>)을 얹고, 배경은 <c>HitTestTextRange</c> 가 돌려준
-    ///   사각형에 칠한다. 조각내면 커닝·정렬·말줄임이 다 어긋난다.
-    ///   <para>강조가 있는 호출은 <b>레이아웃 캐시를 쓰지 않는다</b> — 캐시된 레이아웃에
-    ///   범위 서식을 남기면 같은 문자열의 다른 셀까지 물든다.</para>
+    ///   Warning: the text is not drawn in pieces several times — per-range formatting (<c>SetDrawingEffect</c>) is put
+    ///   on one DirectWrite layout, and the background is painted on the rectangles <c>HitTestTextRange</c> returns.
+    ///   Splitting would break kerning, alignment and ellipsis.
+    ///   <para>Calls with highlighting do not use the layout cache — leaving range formatting on a cached layout would
+    ///   color other cells with the same string too.</para>
     /// </remarks>
     procedure DrawTextRectHighlight(const ARect: TRect; const AText: string;
       AAlignment: TAlignment; AColor: TColor; const AHighlight: string;
       AHighlightColor: TColor; AHighlightBg: TColor = clNone; AAlpha: Single = 1.0;
       APadding: Integer = 4; ATrimming: Boolean = True);
-    /// <summary>현재 글꼴로 액셀러레이터 표시를 처리한 텍스트의 폭을 잰다. 끝 공백을 포함해 정수 픽셀로 올림한다.</summary>
+    /// <summary>Measures the width of text with accelerator marks processed, in the current font. Includes trailing spaces and rounds up to whole pixels.</summary>
     function TextWidth(const AText: string): Integer; override;
-    /// <summary>현재 글꼴의 텍스트 레이아웃 높이를 정수 픽셀로 올림해 반환한다. 빈 문자열은 <c>Wg</c>로 측정한다.</summary>
-    /// <remarks>주의: 같은 글꼴의 캐시가 유효하면 이전 측정값을 재사용한다. 줄 수에 따른 높이는 <see cref="TextHeightForWidth"/>로 잰다.</remarks>
+    /// <summary>Returns the text layout height of the current font rounded up to whole pixels. An empty string is measured with <c>Wg</c>.</summary>
+    /// <remarks>Warning: reuses the previous measurement while the cache for the same font is valid. Measure height by line count with <see cref="TextHeightForWidth"/>.</remarks>
     function TextHeight(const AText: string): Integer; override;
     /// <summary>
-    ///   지정한 최대 폭 안에서 워드랩이 적용된 실제 텍스트 높이를 반환합니다.
-    ///   캐시 없음 — 헤더 레이아웃 계산 등 호출 빈도가 낮은 용도에 사용합니다.
+    ///   Returns the actual text height with word wrap applied within the given maximum width.
+    ///   No cache — used for infrequent purposes such as header layout computation.
     /// </summary>
-    /// <param name="AText">측정할 텍스트</param>
-    /// <param name="AMaxWidth">텍스트 레이아웃 최대 폭(픽셀)</param>
-    /// <returns>워드랩을 고려한 텍스트 높이(픽셀). 실패 시 0</returns>
+    /// <param name="AText">Text to measure</param>
+    /// <param name="AMaxWidth">Maximum width of the text layout (pixels)</param>
+    /// <returns>Text height with word wrap considered (pixels). 0 on failure</returns>
     function  TextHeightForWidth(const AText: string; AMaxWidth: Integer): Integer; override;
 
-    { ---- 폰트 메트릭 · 히트테스트 ---- }
+    { ---- Font metrics · hit testing ---- }
     /// <summary>
-    ///   현재 폰트의 수직 메트릭(px)을 반환합니다. IDWriteFontFace.GetMetrics 의 디자인
-    ///   단위 값을 스케일한 것이라 글리프 내용에 좌우되지 않습니다('Ag' 를 레이아웃해
-    ///   재는 방식과 달리 안정적입니다). 폰트 키로 캐시됩니다.
+    ///   Returns the vertical metrics (px) of the current font. Scaled from the design unit values of
+    ///   IDWriteFontFace.GetMetrics, so they do not depend on glyph content (stable, unlike measuring by laying out
+    ///   'Ag'). Cached by font key.
     /// </summary>
-    /// <returns>현재 폰트(FontFamily/FontSize/FontBold/FontItalic)의 수직 메트릭. 실패 시 전 필드 0.</returns>
+    /// <returns>Vertical metrics of the current font (FontFamily/FontSize/FontBold/FontItalic). All fields 0 on failure.</returns>
     function GetFontMetrics: TFontMetrics; override;
     function  LeadingAbove(const AText: string): Single; override;
     procedure SetBoldWeight(AWeight: Integer); override;
     /// <summary>
-    ///   현재 폰트로 한 줄을 DirectWrite 가 놓는 대로 잰다: 줄 높이와 줄 위에서 기준선까지(px).
-    ///   DrawText·DrawTextRect 가 쓰는 레이아웃과 같아 그려지는 자리와 맞는다(디자이너가 글자
-    ///   기준선을 맞출 때 쓴다). AText 를 주면 그 글로 잰다 — 다른 글꼴로 그려지는 글자가 있으면
-    ///   기준선이 달라진다. 재지 못하면 둘 다 0.
+    ///   Measures one line as DirectWrite places it with the current font: line height and from the top of the line to
+    ///   the baseline (px). Same layout as DrawText and DrawTextRect use, so it matches where they draw (the designer
+    ///   uses it to align text baselines). If AText is given, it is measured with that text — if some characters are
+    ///   drawn with another font the baseline differs. Both 0 if it cannot be measured.
     /// </summary>
     procedure MeasureTextLine(out AHeight, ABaseline: Single; const AText: string = '');
     /// <summary>
-    ///   레이아웃된 텍스트에서 (AX, AY) 위치에 대응하는 캐럿/삽입 위치를 반환합니다.
-    ///   주의: 반환값은 "찍힌 글자의 인덱스"가 아니라 "캐럿을 놓을 삽입 위치"입니다주의: —
-    ///   찍은 지점이 글자의 뒤쪽 절반이면(ATrailing=True) 내부에서 이미 다음 글자 앞으로
-    ///   +길이 보정을 마친 값을 돌려줍니다. DirectWrite 의 흔한 관용구
-    ///   `pos := HitTestPoint(...); if trailing then Inc(pos, len);` 를 이 API 결과에
-    ///   그대로 적용하면 글자 하나를 두 번 건너뛰는 버그가 됩니다 — ATrailing 은 참고용
-    ///   정보일 뿐이며 반환값에 다시 반영해서는 안 됩니다.
-    ///   주의: 인덱스는 0-based UTF-16 코드 단위입니다(델파이 string 의 1-based 인덱스가 아닙니다).
-    ///   주의: 이 좌표는 LEADING/NEAR 정렬·자동 줄바꿈으로 구성된 히트테스트 전용 레이아웃
-    ///   기준입니다. DrawTextRect 는 단락 정렬(CENTER)·정렬(taLeftJustify 등)·말줄임
-    ///   트리밍을 적용하므로, DrawTextRect 로 그린 화면과 이 좌표계가 다를 수 있습니다.
+    ///   Returns the caret/insert position corresponding to (AX, AY) in laid out text.
+    ///   Warning: the return value is not "the index of the character hit" but "the insert position to put the caret" —
+    ///   if the hit point is in the back half of a character (ATrailing=True), it returns a value already corrected
+    ///   internally by +length to before the next character. Applying the common DirectWrite idiom
+    ///   `pos := HitTestPoint(...); if trailing then Inc(pos, len);` to this API's result is a bug that skips a
+    ///   character twice — ATrailing is for reference only and must not be applied to the return value again.
+    ///   Warning: the index is a 0-based UTF-16 code unit (not the 1-based index of a Delphi string).
+    ///   Warning: these coordinates are based on a hit-test-only layout built with LEADING/NEAR alignment and word
+    ///   wrap. DrawTextRect applies paragraph alignment (CENTER), alignment (taLeftJustify etc.) and ellipsis trimming,
+    ///   so what DrawTextRect drew may differ from this coordinate system.
     /// </summary>
-    /// <param name="AText">히트테스트할 텍스트.</param>
-    /// <param name="AMaxWidth">레이아웃 최대 폭(px) — 그리기에 쓴 폭과 같아야 좌표가 일치한다.</param>
-    /// <param name="AX">레이아웃 원점 기준 X 좌표(px).</param>
-    /// <param name="AY">레이아웃 원점 기준 Y 좌표(px).</param>
-    /// <param name="ATrailing">찍은 지점이 해당 글자의 뒤쪽 절반이면 True. 주의: 정보 제공용 —
-    ///   이미 반환값에 반영되어 있으므로 호출자가 다시 더하면 안 된다.</param>
+    /// <param name="AText">Text to hit test.</param>
+    /// <param name="AMaxWidth">Maximum layout width (px) — must equal the width used for drawing for coordinates to match.</param>
+    /// <param name="AX">X coordinate relative to the layout origin (px).</param>
+    /// <param name="AY">Y coordinate relative to the layout origin (px).</param>
+    /// <param name="ATrailing">True if the hit point is in the back half of that character. Warning: informational —
+    ///   already reflected in the return value, so the caller must not add it again.</param>
     /// <returns>
-    ///   캐럿/삽입 위치(0-based, 뒤쪽 절반이면 이미 +길이 보정된 값). 실패 시 -1.
+    ///   Caret/insert position (0-based, already +length corrected if the back half). -1 on failure.
     /// </returns>
     function HitTestPoint(const AText: string; AMaxWidth, AX, AY: Integer; out ATrailing: Boolean): Integer;
     /// <summary>
-    ///   문자 인덱스의 화면 좌표를 반환합니다. 캐럿 배치에 씁니다.
-    ///   주의: AIndex 는 0-based UTF-16 코드 단위입니다(델파이 string 의 1-based 인덱스가 아닙니다).
-    ///   주의: 이 좌표는 LEADING/NEAR 정렬·자동 줄바꿈으로 구성된 히트테스트 전용 레이아웃
-    ///   기준입니다(HitTestPoint 참조) — DrawTextRect 가 그린 화면과 정렬/트리밍이 다르면
-    ///   좌표도 어긋납니다.
+    ///   Returns the screen coordinates of a character index. Used for caret placement.
+    ///   Warning: AIndex is a 0-based UTF-16 code unit (not the 1-based index of a Delphi string).
+    ///   Warning: these coordinates are based on a hit-test-only layout built with LEADING/NEAR alignment and word
+    ///   wrap (see HitTestPoint) — if alignment/trimming differs from what DrawTextRect drew, the coordinates are off
+    ///   too.
     /// </summary>
-    /// <param name="AText">레이아웃할 텍스트.</param>
-    /// <param name="AMaxWidth">레이아웃 최대 폭(px).</param>
-    /// <param name="AIndex">0-based 문자 인덱스.</param>
-    /// <param name="ATrailing">True 면 해당 문자의 뒤쪽 경계, False 면 앞쪽 경계.</param>
-    /// <param name="APoint">해당 위치의 좌표(레이아웃 원점 기준, px)를 돌려받는다.</param>
-    /// <returns>해당 줄의 높이(px). 실패 시 0.</returns>
+    /// <param name="AText">Text to lay out.</param>
+    /// <param name="AMaxWidth">Maximum layout width (px).</param>
+    /// <param name="AIndex">0-based character index.</param>
+    /// <param name="ATrailing">True for the trailing boundary of that character, False for the leading one.</param>
+    /// <param name="APoint">Receives the coordinates of that position (relative to the layout origin, px).</param>
+    /// <returns>Height of that line (px). 0 on failure.</returns>
     function HitTestTextPosition(const AText: string; AMaxWidth, AIndex: Integer; ATrailing: Boolean; out APoint: TPoint): Integer;
     /// <summary>
-    ///   텍스트 범위를 덮는 사각형들을 반환합니다(줄바꿈되면 여러 개). 드래그 선택
-    ///   영역을 그릴 때 씁니다.
-    ///   주의: AStart 는 1-based 입니다(델파이 string 인덱스와 동일) — HitTestPoint/
-    ///   HitTestTextPosition 의 0-based 인덱스와 다르니 주의. 내부에서 0-based 로
-    ///   변환해 DirectWrite 에 전달한다.
-    ///   주의: 이 좌표는 LEADING/NEAR 정렬·자동 줄바꿈으로 구성된 히트테스트 전용 레이아웃
-    ///   기준입니다(HitTestPoint 참조) — DrawTextRect 가 그린 화면과 정렬/트리밍이 다르면
-    ///   좌표도 어긋납니다.
+    ///   Returns the rectangles covering a text range (several if wrapped). Used to draw drag selection areas.
+    ///   Warning: AStart is 1-based (same as a Delphi string index) — note it differs from the 0-based index of
+    ///   HitTestPoint/HitTestTextPosition. Converted to 0-based internally before passing to DirectWrite.
+    ///   Warning: these coordinates are based on a hit-test-only layout built with LEADING/NEAR alignment and word
+    ///   wrap (see HitTestPoint) — if alignment/trimming differs from what DrawTextRect drew, the coordinates are off
+    ///   too.
     /// </summary>
-    /// <param name="AText">레이아웃할 텍스트.</param>
-    /// <param name="AMaxWidth">레이아웃 최대 폭(px).</param>
-    /// <param name="AStart">시작 위치(1-based).</param>
-    /// <param name="ALength">문자 수.</param>
-    /// <returns>범위를 덮는 사각형 배열(레이아웃 원점 기준, px). 실패 시 빈 배열.</returns>
+    /// <param name="AText">Text to lay out.</param>
+    /// <param name="AMaxWidth">Maximum layout width (px).</param>
+    /// <param name="AStart">Start position (1-based).</param>
+    /// <param name="ALength">Number of characters.</param>
+    /// <returns>Array of rectangles covering the range (relative to the layout origin, px). Empty array on failure.</returns>
     function GetTextRangeRects(const AText: string; AMaxWidth, AStart, ALength: Integer): TArray<TRect>;
     /// <summary>
-    ///   문자열 앞에서 <c>ACount</c> 개 코드 단위까지의 폭(px)을 돌려줍니다. 캐럿 X 를
-    ///   구하거나 선택 배경의 좌우 끝을 잡을 때 씁니다. 현재 폰트(<c>SetFont</c>)로 잽니다.
+    ///   Returns the width (px) of the first <c>ACount</c> code units of a string. Used to find the caret X or the left
+    ///   and right ends of a selection background. Measured with the current font (<c>SetFont</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>문자열을 잘라 재지 않는다</b>(<c>TextWidth(Copy(AText, 1, ACount))</c>).
-    ///   잘라 재면 셋이 틀린다 — ①커닝이 경계에서 끊겨 부분의 합이 전체와 달라지고
-    ///   ②이모지(서로게이트 페어)·결합 문자·합자의 <b>중간을 가르며</b> ③호출마다
-    ///   레이아웃을 새로 만든다. 여기서는 <b>온전한 문자열 하나</b>의 레이아웃에 묻는다.
-    ///   <para>주의: <see cref="ColumnFromX"/> 와 <b>같은 레이아웃</b>을 쓰므로 X→위치→X
-    ///   왕복이 서로 맞는다. 한쪽만 히트테스트를 쓰면 왕복이 어긋난다.</para>
-    ///   <para>주의: <c>ACount</c> 는 0-based UTF-16 코드 단위 <b>개수</b>다(델파이 문자열의
-    ///   1-based 인덱스가 아니다). 줄바꿈 없는 한 줄 기준이다.</para>
+    ///   Warning: the string is not cut and measured (<c>TextWidth(Copy(AText, 1, ACount))</c>).
+    ///   Cutting gets three things wrong — (1) kerning breaks at the boundary so the sum of parts differs from the
+    ///   whole, (2) it splits emoji (surrogate pairs), combining characters and ligatures in the middle, and (3) it
+    ///   builds a new layout on every call. Here the layout of the one whole string is asked.
+    ///   <para>Warning: it uses the same layout as <see cref="ColumnFromX"/>, so X→position→X round trips agree. If only
+    ///   one side used hit testing, round trips would drift.</para>
+    ///   <para>Warning: <c>ACount</c> is a 0-based count of UTF-16 code units (not a 1-based Delphi string index). Based
+    ///   on a single line without line breaks.</para>
     /// </remarks>
-    /// <param name="AText">잴 문자열 전체. 잘라 넘기지 않는다.</param>
-    /// <param name="ACount">앞에서부터 셀 코드 단위 개수(0 이면 0 을 돌려준다).</param>
-    /// <returns>그 위치의 X(px). 히트테스트가 실패하면 접두 측정으로 물러선다.</returns>
+    /// <param name="AText">The whole string to measure. Do not pass a cut one.</param>
+    /// <param name="ACount">Number of code units from the start to count (0 returns 0).</param>
+    /// <returns>X at that position (px). Falls back to prefix measurement if hit testing fails.</returns>
     function TextPrefixWidth(const AText: string; ACount: Integer): Single;
     /// <summary>
-    ///   한 줄 문자열에서 X(px)에 해당하는 <b>삽입 위치</b>를 돌려줍니다. 마우스로 캐럿을
-    ///   놓을 때 씁니다. 현재 폰트(<c>SetFont</c>)로 잽니다.
+    ///   Returns the insert position corresponding to X (px) in a single-line string. Used to place the caret with the
+    ///   mouse. Measured with the current font (<c>SetFont</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: 반환값은 "찍힌 글자의 인덱스"가 아니라 <b>캐럿을 놓을 삽입 위치</b>다 —
-    ///   글자의 뒤쪽 절반을 찍으면 다음 글자 앞을 가리킨다(보정이 이미 되어 있다).
-    ///   <para>주의: 글자마다 접두 폭을 두 번씩 재면 한 번의 클릭에 레이아웃을
-    ///   <b>2N 개</b> 만들고 문자열을 O(n²) 만큼 복사한다. 여기서는 히트테스트 한 번이다.</para>
-    ///   <para>주의: <see cref="TextPrefixWidth"/> 와 짝이다 — 둘을 섞어 쓰면 왕복이 맞는다.</para>
+    ///   Warning: the return value is not "the index of the character hit" but the insert position for the caret —
+    ///   hitting the back half of a character points before the next one (already corrected).
+    ///   <para>Warning: measuring the prefix width twice per character builds 2N layouts for one click and copies the
+    ///   string O(n²). Here it is one hit test.</para>
+    ///   <para>Warning: pairs with <see cref="TextPrefixWidth"/> — used together, round trips agree.</para>
     /// </remarks>
-    /// <param name="AText">한 줄 문자열 전체.</param>
-    /// <param name="AX">문자열 시작을 0 으로 한 X 좌표(px).</param>
-    /// <returns>0-based 삽입 위치(0 ~ Length(AText)).</returns>
+    /// <param name="AText">The whole single-line string.</param>
+    /// <param name="AX">X coordinate with the string start as 0 (px).</param>
+    /// <returns>0-based insert position (0 ~ Length(AText)).</returns>
     function ColumnFromX(const AText: string; AX: Single): Integer;
 
-    { ---- 클리핑 ---- }
+    { ---- Clipping ---- }
     /// <summary>
-    ///   축정렬 사각형 클립을 push 합니다. PopClip 으로 닫습니다.
-    ///   FTarget 이 없으면(디바이스 로스 등) 아무것도 하지 않되, PopClip 과의 짝을
-    ///   맞추기 위해 스택에는 ckNone 항목을 남깁니다.
+    ///   Pushes an axis-aligned rectangle clip. Closed with PopClip.
+    ///   If there is no FTarget (device loss and so on) it does nothing but leaves a ckNone item on the stack to keep
+    ///   the pairing with PopClip.
     /// </summary>
-    /// <param name="ARect">클립할 사각형 영역(픽셀).</param>
+    /// <param name="ARect">Rectangle to clip to (pixels).</param>
     procedure PushClip(const ARect: TRect); overload;
     /// <summary>
-    ///   둥근 사각형 마스크 + 그룹 투명도를 갖는 레이어를 push 합니다. PopClip 으로 닫습니다.
-    ///   ARadius=0 이고 AOpacity>=1.0 이면 자동으로 축정렬 클립으로 강등됩니다(레이어는 비쌉니다).
+    ///   Pushes a layer with a rounded rectangle mask + group opacity. Closed with PopClip.
+    ///   With ARadius=0 and AOpacity>=1.0 it is automatically demoted to an axis-aligned clip (layers are expensive).
     /// </summary>
-    /// <param name="ARect">레이어의 마스크가 될 둥근 사각형 영역(픽셀).</param>
-    /// <param name="ARadius">모서리 반경(px). 0 이면 직각.</param>
-    /// <param name="AOpacity">이 레이어에 그려진 모든 것에 곱해지는 투명도(0.0 ~ 1.0).</param>
+    /// <param name="ARect">Rounded rectangle area (pixels) that becomes the layer's mask.</param>
+    /// <param name="ARadius">Corner radius (px). 0 is a right angle.</param>
+    /// <param name="AOpacity">Opacity multiplied into everything drawn on this layer (0.0 ~ 1.0).</param>
     procedure PushLayer(const ARect: TRect; ARadius: Integer; AOpacity: Single = 1.0);
-    /// <summary>임의 지오메트리를 마스크로 하는 레이어를 push 합니다. PopClip 으로 닫습니다.</summary>
-    /// <param name="AGeometry">마스크로 쓸 지오메트리. nil 이면 아무것도 하지 않습니다.</param>
-    /// <param name="AOpacity">이 레이어에 그려진 모든 것에 곱해지는 투명도(0.0 ~ 1.0).</param>
+    /// <summary>Pushes a layer with an arbitrary geometry as mask. Closed with PopClip.</summary>
+    /// <param name="AGeometry">Geometry to use as mask. Does nothing if nil.</param>
+    /// <param name="AOpacity">Opacity multiplied into everything drawn on this layer (0.0 ~ 1.0).</param>
     procedure PushLayerGeometry(AGeometry: ID2D1PathGeometry; AOpacity: Single = 1.0);
-    /// <summary>현재 경로 버퍼를 마스크로 하는 레이어를 push 합니다. <c>PopClip</c> 으로 닫습니다.</summary>
-    /// <remarks>주의: <c>PushLayerGeometry(PathGeometry)</c> 와 같은 일을 하는
-    ///   <b>백엔드 중립</b> 이름입니다. 리포트처럼 PDF·SVG 로도 나가는 그리기 코드는
-    ///   이쪽을 부릅니다 — <c>ID2D1PathGeometry</c> 를 손에 쥐면 그 코드가 D2D 에 묶입니다.</remarks>
+    /// <summary>Pushes a layer with the current path buffer as mask. Closed with <c>PopClip</c>.</summary>
+    /// <remarks>Warning: the backend-neutral name doing the same as <c>PushLayerGeometry(PathGeometry)</c>. Drawing
+    ///   code that also goes to PDF and SVG, such as reports, calls this one — holding an <c>ID2D1PathGeometry</c>
+    ///   would tie that code to D2D.</remarks>
     procedure PushClipPath; override;
-    /// <summary>둥근 사각형 클립. <c>PushLayer</c> 로 곧장 간다(경로 버퍼를 건드리지 않는다).</summary>
+    /// <summary>Rounded rectangle clip. Goes straight to <c>PushLayer</c> (does not touch the path buffer).</summary>
     procedure PushClipRoundRect(const ARect: TRectF; ARadius: Single); override;
     /// <summary>
-    ///   마스크 없이 그룹 투명도만 적용하는 레이어를 push 합니다. PopClip 으로 닫습니다.
-    ///   자식 전체를 한 번에 페이드할 때 씁니다(개별 알파를 곱하는 것과 결과가 다릅니다 —
-    ///   겹친 도형의 경계가 비쳐 보이지 않습니다).
+    ///   Pushes a layer applying only group opacity without a mask. Closed with PopClip.
+    ///   Used to fade all children at once (the result differs from multiplying individual alphas — overlapping shape
+    ///   boundaries do not show through).
     /// </summary>
-    /// <param name="AOpacity">이 레이어에 그려진 모든 것에 곱해지는 투명도(0.0 ~ 1.0).</param>
+    /// <param name="AOpacity">Opacity multiplied into everything drawn on this layer (0.0 ~ 1.0).</param>
     procedure PushOpacity(AOpacity: Single); override;
     /// <summary>
-    ///   PushClip/PushLayer/PushLayerGeometry/PushOpacity 로 push 한 가장 안쪽 항목을 닫습니다.
-    ///   종류(ckAxisAligned/ckLayer)에 맞는 D2D Pop 을 호출하며, push 가 실제로는 아무것도
-    ///   하지 않았던 항목(ckNone)이면 아무 D2D 호출도 하지 않습니다.
+    ///   Closes the innermost item pushed with PushClip/PushLayer/PushLayerGeometry/PushOpacity.
+    ///   Calls the D2D Pop matching the kind (ckAxisAligned/ckLayer), and makes no D2D call for an item where the push
+    ///   actually did nothing (ckNone).
     /// </summary>
     procedure PopClip; override;
 
-    /// <summary>렌더 타깃을 지정한 <c>TColor</c>로 지운다.</summary>
+    /// <summary>Clears the render target with the given <c>TColor</c>.</summary>
     procedure Clear(AColor: TColor); overload;
 
-    { ---- 백엔드 중립 API (TCanvasBase 구현) ----
-      좌표 Single · 색 ARGB 패킹. 위의 정수/TColor 오버로드들이 최종적으로 여기에 위임한다.
-      주의: DrawLine 만은 위임 방향에 주의 — 정수판은 1px 선이 두 행에 번지지 않도록 0.5px
-      픽셀 중심 오프셋을 더한 뒤 넘긴다. 실수판은 좌표를 그대로 쓴다(차트처럼 이미
-      소수 좌표를 계산해 오는 호출자가 반 픽셀 밀리면 안 되므로). }
-    /// <summary>렌더 타깃을 지정한 ARGB 색으로 지운다.</summary>
-    /// <remarks>주의: <c>GlobalAlpha</c>가 1보다 작아도 <c>FadeBaseColor</c>를 지정해야 배경색을 섞어 페이드를 반영한다.</remarks>
+    { ---- Backend-neutral API (TCanvasBase implementation) ----
+      Single coordinates, ARGB packed colors. The integer/TColor overloads above finally delegate here.
+      Warning: note the delegation direction for DrawLine only — the integer version adds a 0.5px pixel center offset
+      so that a 1px line does not spread over two rows before passing on. The float version uses coordinates as is
+      (callers that already computed fractional coordinates, like charts, must not be shifted by half a pixel). }
+    /// <summary>Clears the render target with the given ARGB color.</summary>
+    /// <remarks>Warning: even if <c>GlobalAlpha</c> is less than 1, <c>FadeBaseColor</c> must be set to blend the background color and reflect the fade.</remarks>
     procedure Clear(const AColor: TColorArgb); overload; override;
-    /// <summary>실수 좌표로 지정한 사각형의 내부를 ARGB 색으로 채운다.</summary>
+    /// <summary>Fills the inside of a rectangle given in float coordinates with an ARGB color.</summary>
     procedure FillRect(const ARect: TRectF; const AColor: TColorArgb); overload; override;
-    /// <summary>실수 좌표 사각형의 경계를 획의 중심으로 삼아 지정한 두께로 테두리를 그린다.</summary>
+    /// <summary>Draws a border of the given width with the float coordinate rectangle boundary as the stroke center.</summary>
     procedure StrokeRect(const ARect: TRectF; const AColor: TColorArgb; AWidth: Single); override;
-    /// <summary>반 픽셀 보정 없이 지정한 두 실수 좌표를 잇는 선을 그린다.</summary>
+    /// <summary>Draws a line joining two given float coordinates without half-pixel correction.</summary>
     procedure DrawLine(AX1, AY1, AX2, AY2: Single; const AColor: TColorArgb; AWidth: Single); overload; override;
-    /// <summary>실수 좌표의 중심점과 반지름으로 정한 원의 내부를 ARGB 색으로 채운다.</summary>
+    /// <summary>Fills the inside of a circle defined by a float center and radius with an ARGB color.</summary>
     procedure FillCircle(ACX, ACY, AR: Single; const AColor: TColorArgb); overload; override;
-    /// <summary><see cref="StrokeRect"/>와 같이 실수 좌표 사각형의 경계를 획의 중심으로 삼아 테두리를 그린다.</summary>
+    /// <summary>Draws a border with the float coordinate rectangle boundary as the stroke center, like <see cref="StrokeRect"/>.</summary>
     procedure DrawRect(const ARect: TRectF; const AColor: TColorArgb; AWidth: Single = 1.0); overload; override;
-    /// <summary>실수 좌표 사각형의 네 모서리에 같은 반경을 적용하고 내부를 ARGB 색으로 채운다.</summary>
+    /// <summary>Applies the same radius at all four corners of a float coordinate rectangle and fills the inside with an ARGB color.</summary>
     procedure FillRoundRect(const ARect: TRectF; ARadius: Single; const AColor: TColorArgb); overload; override;
-    /// <summary>지정한 실수 좌표와 모서리 반경으로 둥근 경로를 만들고 그 경로에 획을 가운데 맞춰 그린다.</summary>
+    /// <summary>Makes a rounded path from the given float coordinates and corner radius and draws a stroke centered on it.</summary>
     procedure DrawRoundRectOutline(const ARect: TRectF; ARadius: Single; const AColor: TColorArgb;
       AWidth: Single = 1.0); overload; override;
-    /// <summary>실수 좌표 사각형에 내접하는 타원의 내부를 ARGB 색으로 채운다.</summary>
+    /// <summary>Fills the inside of the ellipse inscribed in a float coordinate rectangle with an ARGB color.</summary>
     procedure FillEllipse(const ARect: TRectF; const AColor: TColorArgb); overload; override;
-    /// <summary>실수 좌표 사각형에 내접하는 타원의 경계를 획의 중심으로 삼아 그린다.</summary>
+    /// <summary>Draws with the boundary of the ellipse inscribed in a float coordinate rectangle as the stroke center.</summary>
     procedure DrawEllipse(const ARect: TRectF; const AColor: TColorArgb; AWidth: Single = 1.0); overload; override;
-    /// <summary>사각형을 두 ARGB 색의 선형 그라디언트로 채운다. 세로는 위에서 아래로, 가로는 왼쪽에서 오른쪽으로 진행한다.</summary>
+    /// <summary>Fills a rectangle with a linear gradient of two ARGB colors. Vertical goes top to bottom, horizontal left to right.</summary>
     procedure FillRectGradient(const ARect: TRectF; const AColor1, AColor2: TColorArgb; AVertical: Boolean = True); override;
-    /// <summary>현재 경로를 <c>ABounds</c>에서 계산한 가로 또는 세로 축을 따라 두 색의 선형 그라디언트로 채운다.</summary>
+    /// <summary>Fills the current path with a two-color linear gradient along the vertical or horizontal axis computed from <c>ABounds</c>.</summary>
     procedure FillPathGradient(const AColor1, AColor2: TColorArgb; const ABounds: TRectF; AVertical: Boolean = True); override;
-    /// <summary>쌓인 경로 명령을 비워 새 경로를 기록할 준비를 한다.</summary>
+    /// <summary>Empties the accumulated path commands, ready to record a new path.</summary>
     procedure BeginPath; override;
-    /// <summary>지정한 좌표에서 새 하위 경로를 시작한다. 진행 중인 하위 경로는 열린 채로 끝난다.</summary>
+    /// <summary>Starts a new subpath at the given coordinates. The subpath in progress ends open.</summary>
     procedure MoveTo(AX, AY: Single); override;
-    /// <summary>진행 중인 하위 경로의 끝에서 지정한 좌표까지 직선을 추가한다.</summary>
+    /// <summary>Adds a straight line from the end of the subpath in progress to the given coordinates.</summary>
     procedure LineTo(AX, AY: Single); override;
-    /// <summary>진행 중인 하위 경로의 끝에서 지정한 좌표까지 두 제어점을 사용하는 3차 베지어 곡선을 추가한다.</summary>
+    /// <summary>Adds a cubic Bezier curve with two control points from the end of the subpath in progress to the given coordinates.</summary>
     procedure BezierTo(ACX1, ACY1, ACX2, ACY2, AX, AY: Single); override;
-    /// <summary>중심과 반지름으로 정한 원호를 추가한다. 각도는 라디안이며 0은 오른쪽, 양의 스윕은 시계 방향이다.</summary>
-    /// <remarks>주의: 하위 경로가 열려 있으면 현재 끝점에서 원호 시작점까지 직선도 추가된다.</remarks>
+    /// <summary>Adds an arc defined by center and radius. Angles are radians, 0 is to the right, a positive sweep is clockwise.</summary>
+    /// <remarks>Warning: if a subpath is open, a line from the current end point to the arc start is added too.</remarks>
     procedure PathArc(ACx, ACy, AR: Single; AStartRad, ASweepRad: Single); override;
-    /// <summary>진행 중인 하위 경로의 끝점을 시작점에 이어 닫는다.</summary>
+    /// <summary>Closes the subpath in progress by joining its end point to its start point.</summary>
     procedure ClosePath; override;
-    /// <summary>기록된 경로의 내부를 지정한 ARGB 색으로 채운다. 경로 명령은 버퍼에 남는다.</summary>
+    /// <summary>Fills the inside of the recorded path with the given ARGB color. The path commands stay in the buffer.</summary>
     procedure FillPath(const AColor: TColorArgb); override;
-    /// <summary>기록된 경로를 따라 지정한 ARGB 색과 두께로 실선을 그린다.</summary>
+    /// <summary>Draws a solid line along the recorded path with the given ARGB color and width.</summary>
     procedure StrokePath(const AColor: TColorArgb; AWidth: Single); override;
-    /// <summary>현재 경로에 지정한 두께로 획을 그리고 <c>ABounds</c>에서 계산한 가로 또는 세로 축을 따라 두 색을 보간한다.</summary>
+    /// <summary>Strokes the current path with the given width, interpolating two colors along the vertical or horizontal axis computed from <c>ABounds</c>.</summary>
     procedure StrokePathGradient(const AColor1, AColor2: TColorArgb; const ABounds: TRectF; AVertical: Boolean; AWidth: Single); override;
-    /// <summary>현재 경로를 고정 패턴으로 그린다. <c>ADotted</c>가 True면 점선, False면 파선이다.</summary>
+    /// <summary>Draws the current path with a fixed pattern. <c>ADotted</c> True is dotted, False dashed.</summary>
     procedure StrokePathDashed(const AColor: TColorArgb; AWidth: Single; ADotted: Boolean); override;
-    /// <summary>버퍼된 패스를 임의 스트로크 스타일(대시 배열·캡·조인)로 그립니다.
-    /// StrokePathDashed 의 2종 고정 패턴으로 부족한 자리(리포트 프레임 등)용.</summary>
+    /// <summary>Draws the buffered path with an arbitrary stroke style (dash array, caps, joins).
+    /// For places where the two fixed patterns of StrokePathDashed are not enough (report frames and so on).</summary>
     procedure StrokePathEx(const AColor: TColorArgb; AWidth: Single; const AStroke: TStrokeStyle); override;
-    /// <summary>버퍼된 패스(BeginPath..ClosePath)를 그리지 않고 지오메트리로 돌려줍니다 —
-    /// PushLayerGeometry(임의 도형 클립)·FillGeometry 등에 쓴다. 패스 버퍼는 소모되지 않는다.</summary>
+    /// <summary>Returns the buffered path (BeginPath..ClosePath) as geometry without drawing —
+    /// used for PushLayerGeometry (arbitrary shape clip), FillGeometry and so on. The path buffer is not consumed.</summary>
     function  PathGeometry: ID2D1PathGeometry;
-    /// <summary>현재 글꼴로 텍스트의 폭과 높이를 실수 픽셀 값으로 잰다. 폭에는 끝 공백을 포함하지 않는다.</summary>
+    /// <summary>Measures the width and height of text in float pixels with the current font. The width does not include trailing spaces.</summary>
     function  MeasureText(const AText: string): TSizeF; override;
-    /// <summary>글자별 누적 폭을 DirectWrite 레이아웃 <b>하나</b>로 한 번에 잰다.</summary>
-    /// <remarks>기반 구현(앞에서부터 잘라 가며 재기)은 글자 수의 제곱이다. 여기서는 레이아웃을
-    ///   한 번만 만들고 글자마다 뒤쪽 모서리 좌표를 물어 <c>O(n)</c> 으로 채운다.</remarks>
+    /// <summary>Measures the cumulative width per character at once with a single DirectWrite layout.</summary>
+    /// <remarks>The base implementation (measuring while cutting from the front) is quadratic in the number of
+    ///   characters. Here the layout is built only once and the trailing edge coordinate is asked per character,
+    ///   filling it in <c>O(n)</c>.</remarks>
     function  MeasureCharWidths(const AText: string): TArray<Single>; override;
-    /// <summary>지정한 좌표를 기준으로 텍스트를 가로 정렬해 그리고, 회전 각도(도)가 있으면 그 좌표를 반올림한 점을 중심으로 회전한다.</summary>
-    /// <remarks><c>&amp;</c>는 액셀러레이터 표시로 해석하지 않고 문자로 그린다.</remarks>
+    /// <summary>Draws text horizontally aligned relative to the given coordinates, and if there is a rotation angle (degrees), rotates around that point rounded.</summary>
+    /// <remarks><c>&amp;</c> is drawn as a character, not interpreted as an accelerator mark.</remarks>
     procedure DrawText(const AText: string; AX, AY: Single; const AColor: TColorArgb; AAlign: TAlignment = taLeftJustify; AAngle: Single = 0); overload; override;
-    /// <summary>실수 좌표의 축정렬 사각형으로 그리기 영역을 제한한다. <see cref="PopClip"/>으로 해제한다.</summary>
+    /// <summary>Restricts the drawing area to an axis-aligned rectangle in float coordinates. Released with <see cref="PopClip"/>.</summary>
     procedure PushClip(const ARect: TRectF); overload; override;
-    /// <summary>입력 화소를 알파가 미리 곱해진 BGRA32로 복사해 등록하고 이미지 핸들을 반환한다.</summary>
-    /// <param name="AStride">원본에서 한 행의 시작부터 다음 행의 시작까지의 바이트 거리.</param>
-    /// <remarks>주의: 이미 알파를 곱한 BGRA32는 <c>scpfPBgra32</c>로 지정한다. <c>scpfBgra32</c>로 넘기면 알파가 다시 곱해져 반투명 부분이 어두워진다.</remarks>
-    /// <returns>등록된 이미지의 핸들. 크기가 0 이하이거나 화소 포인터가 nil이면 0.</returns>
+    /// <summary>Copies the input pixels to premultiplied-alpha BGRA32, registers them and returns an image handle.</summary>
+    /// <param name="AStride">Byte distance from the start of one row to the start of the next in the source.</param>
+    /// <remarks>Warning: give already premultiplied BGRA32 as <c>scpfPBgra32</c>. Passing it as <c>scpfBgra32</c> multiplies alpha again and darkens translucent parts.</remarks>
+    /// <returns>Handle of the registered image. 0 if the size is 0 or less or the pixel pointer is nil.</returns>
     function  CreateImage(AWidth, AHeight: Integer; APixels: PByte; AStride: Integer;
       AFormat: TCanvasPixelFormat): TCanvasImage; override;
-    /// <summary>등록한 이미지를 지정한 사각형 크기로 그리고 불투명도를 적용한다. 렌더 타깃이 바뀌면 비트맵을 다시 만든다.</summary>
-    /// <param name="ASmooth">True면 선형 보간, False면 최근접 화소를 사용한다.</param>
+    /// <summary>Draws a registered image at the size of the given rectangle with opacity applied. The bitmap is remade when the render target changes.</summary>
+    /// <param name="ASmooth">True uses linear interpolation, False nearest neighbor.</param>
     procedure DrawImage(AImage: TCanvasImage; const ARect: TRectF;
       AOpacity: Single = 1.0; ASmooth: Boolean = True); override;
-    /// <summary>이미지 핸들에 해당하는 화소와 비트맵을 해제한다. 다른 이미지 핸들은 그대로 유지된다.</summary>
+    /// <summary>Releases the pixels and bitmap of the image handle. Other image handles remain.</summary>
     procedure ReleaseImage(AImage: TCanvasImage); override;
-    /// <summary>화소 배열을 가로·세로 격자 크기로 읽어 지정한 사각형에 맞춰 그린다.</summary>
-    /// <remarks>주의: 반투명 화소는 RGB에 알파를 미리 곱한 값이어야 한다.</remarks>
+    /// <summary>Reads a pixel array as a horizontal by vertical grid and draws it fitted to the given rectangle.</summary>
+    /// <remarks>Warning: translucent pixels must have RGB already premultiplied by alpha.</remarks>
     procedure DrawPixels(const ARect: TRectF; const ARgba: TArray<TColorArgb>; AGridW, AGridH: Integer; ASmooth: Boolean); override;
 
     /// <summary>
-    ///   ID2D1PathGeometry를 채우기 색상으로 그립니다.
+    ///   Draws an ID2D1PathGeometry with a fill color.
     /// </summary>
     procedure FillGeometry(AGeometry: ID2D1PathGeometry; AColor: TColor; AAlpha: Single = 1.0);
     /// <summary>
-    ///   ID2D1PathGeometry를 스트로크로 그립니다.
+    ///   Draws an ID2D1PathGeometry as a stroke.
     /// </summary>
     procedure DrawGeometry(AGeometry: ID2D1PathGeometry; AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0);
-    /// <summary>SVG 경로 글자(<c>d</c> 속성)를 지오메트리로 만든다. 외부 DLL 없이 이 유닛이 직접 읽는다.</summary>
-    /// <param name="APathData">경로 명령(M L H V C S Q T A Z, 대소문자 모두).</param>
-    /// <returns>지오메트리. 읽지 못하면 nil.</returns>
+    /// <summary>Makes a geometry from SVG path text (the <c>d</c> attribute). This unit reads it itself without an external DLL.</summary>
+    /// <param name="APathData">Path commands (M L H V C S Q T A Z, both cases).</param>
+    /// <returns>Geometry. nil if it could not be read.</returns>
     /// <remarks>
-    ///   채움 규칙은 nonzero(아이콘의 구멍은 반대 방향 하위 경로로 뚫는다).
-    ///   지오메트리는 장치에 묶이지 않는다 — 한 번 만들어 어느 캔버스에나, 장치가 바뀐 뒤에도 쓴다.
+    ///   Fill rule is nonzero (holes in icons are punched with subpaths in the opposite direction).
+    ///   The geometry is not bound to a device — make it once and use it on any canvas, even after the device changes.
     /// </remarks>
     class function CreateSvgPathGeometry(const APathData: string): ID2D1PathGeometry; static;
-    /// <summary>뷰박스 좌표의 SVG 경로 지오메트리를 대상 사각형에 맞춰 그린다(벡터 그대로 — 굽지 않는다).</summary>
-    /// <param name="AGeometry"><see cref="CreateSvgPathGeometry"/> 가 만든 지오메트리.</param>
-    /// <param name="ARect">그릴 자리.</param>
-    /// <param name="AViewBoxW">뷰박스 너비.</param>
-    /// <param name="AViewBoxH">뷰박스 높이.</param>
-    /// <param name="AStrokeWidth">0 이면 채우고, 크면 그 굵기(뷰박스 단위)로 선을 긋는다.</param>
-    /// <param name="AColor">색.</param>
-    /// <param name="AAlpha">불투명도.</param>
+    /// <summary>Draws an SVG path geometry in view box coordinates fitted to the target rectangle (as vectors — not baked).</summary>
+    /// <param name="AGeometry">Geometry made by <see cref="CreateSvgPathGeometry"/>.</param>
+    /// <param name="ARect">Where to draw.</param>
+    /// <param name="AViewBoxW">View box width.</param>
+    /// <param name="AViewBoxH">View box height.</param>
+    /// <param name="AStrokeWidth">0 fills; greater strokes lines of that width (view box units).</param>
+    /// <param name="AColor">Color.</param>
+    /// <param name="AAlpha">Opacity.</param>
     procedure DrawSvgPathGeometry(AGeometry: ID2D1PathGeometry; const ARect: TRectF;
       AViewBoxW, AViewBoxH, AStrokeWidth: Single; AColor: TColor; AAlpha: Single = 1.0);
-    /// <summary>대시/캡/조인을 지정해 지오메트리를 스트로크합니다.</summary>
-    /// <param name="AStroke">대시 패턴·캡·조인 등을 담은 스트로크 스타일(<c>SolidStroke</c>/<c>DashStroke</c> 로 생성).</param>
+    /// <summary>Strokes a geometry with dash/cap/join specified.</summary>
+    /// <param name="AStroke">Stroke style holding dash pattern, cap, join and so on (created with <c>SolidStroke</c>/<c>DashStroke</c>).</param>
     procedure DrawGeometryEx(AGeometry: ID2D1PathGeometry; AColor: TColor;
       const AStroke: TStrokeStyle; AAlpha: Single = 1.0; AWidth: Single = 1.0);
     /// <summary>
-    ///   큐빅 베지어 곡선을 그립니다.
+    ///   Draws a cubic Bezier curve.
     /// </summary>
     /// <param name="AX1">
-    ///   시작점 X
+    ///   Start point X
     /// </param>
     /// <param name="AY1">
-    ///   시작점 Y
+    ///   Start point Y
     /// </param>
     /// <param name="ACX1">
-    ///   컨트롤포인트1 X
+    ///   Control point 1 X
     /// </param>
     /// <param name="ACY1">
-    ///   컨트롤포인트1 Y
+    ///   Control point 1 Y
     /// </param>
     /// <param name="ACX2">
-    ///   컨트롤포인트2 X
+    ///   Control point 2 X
     /// </param>
     /// <param name="ACY2">
-    ///   컨트롤포인트2 Y
+    ///   Control point 2 Y
     /// </param>
     /// <param name="AX2">
-    ///   끝점 X
+    ///   End point X
     /// </param>
     /// <param name="AY2">
-    ///   끝점 Y
+    ///   End point Y
     /// </param>
     procedure DrawBezier(AX1, AY1, ACX1, ACY1, ACX2, ACY2, AX2, AY2: Single; AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0);
 
     /// <summary>
-    ///   변환 행렬을 설정합니다.
+    ///   Sets the transform matrix.
     /// </summary>
     /// <remarks>
-    ///   이 메서드는 현재 변환을 <b>덮어씁니다</b> — 이미 push 된 변환이 있어도 사라집니다.
-    ///   회전된 텍스트나 차트 축 라벨처럼 변환을 중첩해야 한다면 <see cref="PushTransform"/> /
-    ///   <see cref="TranslateBy"/> / <see cref="ScaleBy"/> / <see cref="RotateAround"/> 와
-    ///   <see cref="PopTransform"/> 짝을 쓰십시오. SetTransform 을 중첩 호출하면(예: 이동 안에서
-    ///   또 SetTransform) 바깥 변환이 그대로 사라져 의도한 것과 다르게 그려집니다.
+    ///   This method overwrites the current transform — even pushed transforms are gone.
+    ///   If transforms must be nested, as with rotated text or chart axis labels, use pairs of
+    ///   <see cref="PushTransform"/> / <see cref="TranslateBy"/> / <see cref="ScaleBy"/> /
+    ///   <see cref="RotateAround"/> and <see cref="PopTransform"/>. Nesting SetTransform calls (e.g. SetTransform
+    ///   again inside a translation) discards the outer transform and draws other than intended.
     /// </remarks>
     procedure SetTransform(const AMatrix: TD2D1Matrix3x2F);
     /// <summary>
-    ///   변환 행렬을 항등 행렬로 초기화합니다.
+    ///   Resets the transform matrix to identity.
     /// </summary>
     /// <remarks>
-    ///   SetTransform 과 마찬가지로 현재 변환을 <b>덮어씁니다</b> — PushTransform 으로 쌓아온
-    ///   변환이 있어도 모두 사라집니다. 중첩된 변환 중 하나만 되돌리려면 <see cref="PopTransform"/>
-    ///   을 쓰십시오. <b>변환 스택도 함께 비웁니다</b> — 비우지 않으면 이후 PopTransform 이
-    ///   방금 항등으로 되돌린 화면 위에 리셋 이전의 바깥 행렬을 다시 얹어버리기 때문입니다.
+    ///   Like SetTransform it overwrites the current transform — all transforms accumulated with PushTransform are
+    ///   gone. To undo just one of nested transforms use <see cref="PopTransform"/>. It also empties the transform
+    ///   stack — otherwise a later PopTransform would put the pre-reset outer matrix back on the screen just returned
+    ///   to identity.
     /// </remarks>
     procedure ResetTransform;
-    /// <summary>현재 변환에 AMatrix 를 곱해 push 합니다(덮어쓰지 않고 중첩). PopTransform 으로 되돌립니다.</summary>
-    /// <param name="AMatrix">현재 변환 안쪽(로컬 좌표계)에 적용할 행렬. 이후 그리기는
-    ///   이 행렬이 적용된 뒤 기존 변환이 적용된 좌표계에서 그려집니다.</param>
+    /// <summary>Multiplies AMatrix into the current transform and pushes (nesting, not overwriting). Undone with PopTransform.</summary>
+    /// <param name="AMatrix">Matrix applied inside the current transform (local coordinate system). Later drawing
+    ///   is in a coordinate system where this matrix is applied and then the existing transform.</param>
     procedure PushTransform(const AMatrix: TD2D1Matrix3x2F); overload;
-    /// <summary>백엔드 중립 행렬로 push 합니다(<c>TCanvasBase</c> 계약).</summary>
+    /// <summary>Pushes a backend-neutral matrix (<c>TCanvasBase</c> contract).</summary>
     procedure PushTransform(const AMatrix: TMatrix); overload; override;
-    /// <summary>가장 최근 PushTransform(또는 TranslateBy/ScaleBy/RotateAround)이 push 한 변환을 되돌립니다.</summary>
+    /// <summary>Undoes the transform pushed by the most recent PushTransform (or TranslateBy/ScaleBy/RotateAround).</summary>
     procedure PopTransform; override;
 
-    { 주의: RotateAround·TranslateBy·ScaleBy 는 여기 두지 않는다 — 전부 PushTransform 한 줄이라
-      TCanvasBase 의 것을 그대로 쓴다. 두 벌을 두면 한쪽만 고쳐지는 날이 온다. }
+    { Warning: RotateAround, TranslateBy and ScaleBy are not placed here — all are one line of PushTransform, so
+      TCanvasBase's are used as is. With two copies, a day comes when only one is fixed. }
 
     /// <summary>
-    ///   이미지 파일(PNG/JPG/BMP/GIF 등)을 WIC 로 디코드해 D2D 비트맵 생성.
-    ///   실패 시 nil. 반환값은 caller 가 캐시하여 재사용 권장(프레임마다 생성 금지).
+    ///   Decodes an image file (PNG/JPG/BMP/GIF etc.) with WIC and creates a D2D bitmap.
+    ///   nil on failure. The caller is advised to cache and reuse the result (do not create every frame).
     /// </summary>
     /// <remarks>
-    ///   주의: CreateBitmapFrom{File,Bytes,Stream} 이 만든 비트맵은 WIC 소스 연쇄
-    ///   (디코더→IStream/파일)를 <b>지연 참조</b>한다 — 화면·오프스크린 그리기는 생성
-    ///   시점의 GPU 복사만 쓰지만, <b>XPS 벡터 인쇄(ID2D1PrintControl.AddPage)는
-    ///   인쇄 충실도를 위해 원본 WIC 소스에서 재인코딩</b>한다. 원본 스트림/바이트를
-    ///   해제한 뒤 인쇄 커맨드리스트에 이 비트맵이 실려 있으면 AddPage 가
-    ///   0x80030009(STG_E_INVALIDPOINTER)로 죽는다.
-    ///   인쇄에 실릴 비트맵은 DecodeImageToBuffer + CreateBitmapFromBuffer
-    ///   (CPU 픽셀로 연쇄 절단) 경로를 쓸 것.
+    ///   Warning: bitmaps made by CreateBitmapFrom{File,Bytes,Stream} reference the WIC source chain
+    ///   (decoder→IStream/file) lazily — screen and offscreen drawing use only the GPU copy made at creation, but XPS
+    ///   vector printing (ID2D1PrintControl.AddPage) re-encodes from the original WIC source for print fidelity. If the
+    ///   original stream/bytes are freed and this bitmap is on a print command list, AddPage dies with
+    ///   0x80030009 (STG_E_INVALIDPOINTER).
+    ///   For bitmaps that go into print, use the DecodeImageToBuffer + CreateBitmapFromBuffer path (cuts the chain
+    ///   with CPU pixels).
     /// </remarks>
     function CreateBitmapFromFile(const APath: string): ID2D1Bitmap;
-    /// <summary>메모리의 이미지 바이트(PNG/JPG/…)를 WIC 로 디코드해 D2D 비트맵을 만듭니다. 실패 시 nil.</summary>
-    /// <param name="ABytes">디코드할 이미지 파일 바이트(PNG/JPG/BMP/GIF 등 WIC 지원 포맷).</param>
-    /// <returns>생성된 ID2D1Bitmap. 실패 시 nil.</returns>
+    /// <summary>Decodes image bytes in memory (PNG/JPG/…) with WIC into a D2D bitmap. nil on failure.</summary>
+    /// <param name="ABytes">Image file bytes to decode (a WIC supported format such as PNG/JPG/BMP/GIF).</param>
+    /// <returns>The created ID2D1Bitmap. nil on failure.</returns>
     function  CreateBitmapFromBytes(const ABytes: TBytes): ID2D1Bitmap;
-    /// <summary>스트림의 이미지를 WIC 로 디코드해 D2D 비트맵을 만듭니다. 실패 시 nil.</summary>
-    /// <param name="AStream">디코드할 이미지 스트림. 내부에서 Position 을 0으로 되감는다.</param>
-    /// <returns>생성된 ID2D1Bitmap. 실패 시 nil.</returns>
+    /// <summary>Decodes a stream's image with WIC into a D2D bitmap. nil on failure.</summary>
+    /// <param name="AStream">Image stream to decode. Its Position is rewound to 0 internally.</param>
+    /// <returns>The created ID2D1Bitmap. nil on failure.</returns>
     function  CreateBitmapFromStream(AStream: TStream): ID2D1Bitmap;
-    /// <summary>RCDATA 리소스의 이미지를 디코드해 D2D 비트맵을 만듭니다. 실패 시 nil.</summary>
-    /// <param name="AResName">RT_RCDATA 로 등록된 리소스 이름.</param>
-    /// <returns>생성된 ID2D1Bitmap. 실패 시 nil.</returns>
+    /// <summary>Decodes an image of an RCDATA resource into a D2D bitmap. nil on failure.</summary>
+    /// <param name="AResName">Resource name registered as RT_RCDATA.</param>
+    /// <returns>The created ID2D1Bitmap. nil on failure.</returns>
     function  CreateBitmapFromResource(const AResName: string): ID2D1Bitmap;
     /// <summary>
-    ///   비트맵을 타일링해 사각형을 채웁니다(패턴 배경, background-repeat).
-    ///   타일 원점은 사각형의 좌상단입니다.
+    ///   Fills a rectangle by tiling a bitmap (pattern background, background-repeat).
+    ///   The tile origin is the top left of the rectangle.
     /// </summary>
-    /// <param name="ARect">채울 사각형 영역. 타일 원점이 됩니다.</param>
-    /// <param name="ABitmap">타일로 반복할 비트맵.</param>
-    /// <param name="AExtendX">X 축 경계 밖 처리 방식(기본 beWrap).</param>
-    /// <param name="AExtendY">Y 축 경계 밖 처리 방식(기본 beWrap).</param>
-    /// <param name="AAlpha">브러시 전체에 적용되는 알파(0.0~1.0).</param>
+    /// <param name="ARect">Rectangle to fill. Its origin is the tile origin.</param>
+    /// <param name="ABitmap">Bitmap to repeat as tiles.</param>
+    /// <param name="AExtendX">Handling outside the X boundary (default beWrap).</param>
+    /// <param name="AExtendY">Handling outside the Y boundary (default beWrap).</param>
+    /// <param name="AAlpha">Alpha applied to the whole brush (0.0~1.0).</param>
     procedure FillRectBitmap(const ARect: TRect; ABitmap: ID2D1Bitmap; AExtendX: TBitmapExtend = beWrap; AExtendY: TBitmapExtend = beWrap; AAlpha: Single = 1.0);
     /// <summary>
-    ///   비트맵을 ATile 크기로 스케일해 ATile 의 좌상단에 위상을 맞춰 ARect 를 타일링합니다
-    ///   (background-size 가 지정된 background-repeat 용). FillRectBitmap 은 비트맵의
-    ///   자연 크기를 타일 주기로 쓰지만, 이 메서드는 ATile.Width/Height 를 실제 타일 크기로
-    ///   삼아 브러시 변환에 Scale(ATile.Width/원본폭, ATile.Height/원본높이) 를 먼저 적용하고
-    ///   Translation(ATile.Left, ATile.Top) 을 이어 붙인다 — WRAP 확장은 브러시 좌표계(=
-    ///   비트맵의 스케일 전 픽셀 공간)에서 주기적이므로, 스케일 후 주기가 정확히
-    ///   ATile.Width/Height 가 된다. ATile 의 좌표는 실제 위상 기준점(예: origin_box) 이면
-    ///   되고, ARect(채우는 사각형) 는 굳이 그 위상에 맞춰 미리 밀 필요가 없다 — WRAP 은
-    ///   어떤 배수만큼 떨어져 있어도 같은 결과를 낸다.
+    ///   Scales a bitmap to ATile's size and tiles ARect with the phase aligned to ATile's top left (for
+    ///   background-repeat with background-size). FillRectBitmap uses the bitmap's natural size as the tile period,
+    ///   while this method takes ATile.Width/Height as the actual tile size, first applying
+    ///   Scale(ATile.Width/source width, ATile.Height/source height) to the brush transform and then
+    ///   Translation(ATile.Left, ATile.Top) — WRAP extension is periodic in brush coordinates (= the bitmap's
+    ///   pre-scale pixel space), so after scaling the period is exactly ATile.Width/Height. ATile's coordinates just
+    ///   need to be the real phase reference (e.g. origin_box), and ARect (the fill rectangle) need not be shifted to
+    ///   that phase beforehand — WRAP gives the same result at any multiple away.
     /// </summary>
-    /// <param name="ARect">채울 사각형 영역.</param>
-    /// <param name="ABitmap">타일로 반복할 원본 비트맵(자연 크기 그대로 스케일 전 소스).</param>
-    /// <param name="ATile">타일의 위상 기준점(Left/Top)과 실제로 그려야 할 크기(Width/Height).</param>
-    /// <param name="AExtendX">X 축 경계 밖 처리 방식(기본 beWrap).</param>
-    /// <param name="AExtendY">Y 축 경계 밖 처리 방식(기본 beWrap).</param>
-    /// <param name="AAlpha">브러시 전체에 적용되는 알파(0.0~1.0).</param>
+    /// <param name="ARect">Rectangle to fill.</param>
+    /// <param name="ABitmap">Source bitmap to repeat (natural size, before scaling).</param>
+    /// <param name="ATile">Tile phase reference (Left/Top) and size to actually draw (Width/Height).</param>
+    /// <param name="AExtendX">Handling outside the X boundary (default beWrap).</param>
+    /// <param name="AExtendY">Handling outside the Y boundary (default beWrap).</param>
+    /// <param name="AAlpha">Alpha applied to the whole brush (0.0~1.0).</param>
     procedure FillRectBitmapTiled(const ARect: TRect; ABitmap: ID2D1Bitmap; const ATile: TRect; AExtendX: TBitmapExtend = beWrap; AExtendY: TBitmapExtend = beWrap; AAlpha: Single = 1.0);
     /// <summary>
-    ///   HICON 을 WIC 로 D2D 비트맵으로 변환합니다.
-    ///   AIcon=0 또는 RenderTarget 미초기화 시 nil 반환.
-    ///   실패 시 nil. 반환값은 caller 가 캐시하여 재사용 권장.
+    ///   Converts an HICON to a D2D bitmap with WIC.
+    ///   Returns nil if AIcon=0 or the RenderTarget is not initialized.
+    ///   nil on failure. The caller is advised to cache and reuse the result.
     /// </summary>
-    /// <param name="AIcon">변환할 HICON 핸들. 0이면 nil 반환.</param>
-    /// <returns>생성된 ID2D1Bitmap. 실패 시 nil.</returns>
+    /// <param name="AIcon">HICON handle to convert. 0 returns nil.</param>
+    /// <returns>The created ID2D1Bitmap. nil on failure.</returns>
     function CreateBitmapFromHIcon(AIcon: HICON): ID2D1Bitmap;
     /// <summary>
-    ///   ARGB8888 premultiplied 버퍼에서 D2D 비트맵을 생성합니다.
-    ///   stride = AWidth * 4. 픽셀 포맷은 DXGI_FORMAT_B8G8R8A8_UNORM premultiplied.
-    ///   실패 시 nil (RenderTarget 미초기화, nil 버퍼, 크기 0 포함).
+    ///   Creates a D2D bitmap from an ARGB8888 premultiplied buffer.
+    ///   stride = AWidth * 4. Pixel format is DXGI_FORMAT_B8G8R8A8_UNORM premultiplied.
+    ///   nil on failure (including uninitialized RenderTarget, nil buffer, size 0).
     /// </summary>
-    /// <param name="ABuffer">ARGB8888 premultiplied 픽셀 배열 포인터</param>
-    /// <param name="AWidth">비트맵 폭(픽셀)</param>
-    /// <param name="AHeight">비트맵 높이(픽셀)</param>
-    /// <returns>생성된 ID2D1Bitmap. 실패 시 nil.</returns>
+    /// <param name="ABuffer">Pointer to the ARGB8888 premultiplied pixel array</param>
+    /// <param name="AWidth">Bitmap width (pixels)</param>
+    /// <param name="AHeight">Bitmap height (pixels)</param>
+    /// <returns>The created ID2D1Bitmap. nil on failure.</returns>
     function  CreateBitmapFromBuffer(ABuffer: PCardinal; AWidth, AHeight: Integer): ID2D1Bitmap;
     /// <summary>
-    ///   D2D 비트맵을 대상 사각형에 스케일하여 그립니다.
+    ///   Draws a D2D bitmap scaled into the target rectangle.
     /// </summary>
-    /// <param name="ABitmap">그릴 비트맵. <c>nil</c> 이면 아무 일도 하지 않습니다.</param>
-    /// <param name="ADest">그릴 위치·크기.</param>
-    /// <param name="AAlpha">불투명도. 0.0(투명) ~ 1.0(불투명).</param>
-    /// <param name="AQuality">보간 품질. 생략하면 <c>bqLinear</c> — <b>현행과 같은 동작</b>입니다.</param>
+    /// <param name="ABitmap">Bitmap to draw. Does nothing if <c>nil</c>.</param>
+    /// <param name="ADest">Position and size to draw.</param>
+    /// <param name="AAlpha">Opacity. 0.0 (transparent) ~ 1.0 (opaque).</param>
+    /// <param name="AQuality">Interpolation quality. Omitted is <c>bqLinear</c> — the same behavior as now.</param>
     /// <remarks>
-    ///   주의: <c>bqLinear</c> 를 넘을 때만 <c>ID2D1DeviceContext</c> 로 승격합니다. 승격할 수 없는
-    ///   환경(D2D 1.1 미지원)에서는 <b>조용히 선형으로 그립니다</b> — 그림이 사라지는 것보다
-    ///   낫고, 품질은 어차피 보이는 것이라 호출측이 판단할 수 있습니다.
+    ///   Warning: it is promoted to <c>ID2D1DeviceContext</c> only when above <c>bqLinear</c>. Where promotion is not
+    ///   possible (D2D 1.1 not supported) it silently draws linearly — better than the picture disappearing, and
+    ///   quality is visible anyway, so the caller can judge.
     /// </remarks>
     procedure DrawBitmap(ABitmap: ID2D1Bitmap; const ADest: TRect; AAlpha: Single = 1.0;
       AQuality: TBitmapQuality = bqLinear); overload;
     /// <summary>
-    ///   VCL <c>TBitmap</c> 을 대상 사각형에 스케일하여 그립니다 — GDI 로 만든 그림을
-    ///   D2D 면에 얹는 다리입니다.
+    ///   Draws a VCL <c>TBitmap</c> scaled into the target rectangle — the bridge for putting GDI-made pictures on a
+    ///   D2D surface.
     /// </summary>
-    /// <param name="ABitmap">그릴 비트맵. <c>nil</c> 이거나 크기가 0 이면 아무 일도 하지 않습니다.</param>
-    /// <param name="ADest">그릴 위치·크기(클라이언트 좌표).</param>
-    /// <param name="ASmooth">확대·축소 시 보간할지. <c>False</c> 면 도트가 또렷합니다.</param>
+    /// <param name="ABitmap">Bitmap to draw. Does nothing if <c>nil</c> or size 0.</param>
+    /// <param name="ADest">Position and size to draw (client coordinates).</param>
+    /// <param name="ASmooth">Whether to interpolate when scaling. <c>False</c> keeps dots crisp.</param>
     /// <remarks>
-    ///   <para>주의: <b>매 프레임 부르지 마십시오.</b> 픽셀을 한 줄씩 복사하므로 큰 그림에서는
-    ///   비쌉니다. 원본이 바뀔 때만 부르고, 결과가 필요하면 호출측이 캐시하십시오.</para>
-    ///   <para>주의: <b>알파를 강제로 채웁니다.</b> <c>pf32bit</c> 비트맵의 네 번째 바이트는 VCL 이
-    ///   그리는 경로에서 <c>0</c> 으로 남는 일이 흔한데, 그대로 두면 "완전 투명"으로 읽혀
-    ///   그림이 통째로 사라집니다. 그래서 이 함수는 <b>불투명하게</b> 그립니다.</para>
-    ///   <para>원본이 <c>pf32bit</c> 가 아니면 내부에서 32비트 사본을 만들어 씁니다 —
-    ///   넘긴 비트맵의 <c>PixelFormat</c> 은 바뀌지 않습니다.</para>
-    ///   <para>주의: <b>기반의 같은 이름 메서드를 <c>override</c> 한다</b> — 이쪽은 <c>DrawPixels</c>
-    ///   (비트맵 업로드)로 푼다. 기반은 문서 백엔드까지 함께 보므로 손잡이 경로를 쓴다.</para>
+    ///   <para>Warning: do not call every frame. Pixels are copied line by line, so it is expensive for large
+    ///   pictures. Call only when the source changes, and have the caller cache if the result is needed.</para>
+    ///   <para>Warning: alpha is forced to filled. The fourth byte of a <c>pf32bit</c> bitmap often stays <c>0</c> in
+    ///   VCL drawing paths, and left as is it reads as fully transparent and the whole picture disappears. So this
+    ///   function draws opaque.</para>
+    ///   <para>If the source is not <c>pf32bit</c> a 32-bit copy is made internally — the <c>PixelFormat</c> of the
+    ///   passed bitmap does not change.</para>
+    ///   <para>Warning: it overrides the base method of the same name — this side uses <c>DrawPixels</c> (bitmap
+    ///   upload). The base also considers document backends, so it uses the handle path.</para>
     /// </remarks>
     procedure DrawBitmap(ABitmap: Vcl.Graphics.TBitmap; const ADest: TRect;
       ASmooth: Boolean = True); overload; override;
     /// <summary>
-    ///   VCL 비트맵을 <b>알파 채널을 보존해</b> 그립니다. pf32bit 의 네 번째 바이트를
-    ///   straight 알파로 읽어 premultiply 후 합성합니다 — PNG 에서 옮겨 담은 도장·서명
-    ///   이미지처럼 알파가 실린 비트맵용.
+    ///   Draws a VCL bitmap preserving the alpha channel. Reads the fourth byte of pf32bit as straight alpha,
+    ///   premultiplies and composites — for bitmaps carrying alpha, such as stamp and signature images moved from PNG.
     /// </summary>
     /// <remarks>
-    ///   주의: VCL 이 GDI 로 그린 픽셀은 알파가 0 인 채 남는 일이 흔하다 — 그런 비트맵을
-    ///   여기로 보내면 <b>전부 투명해져 아무것도 안 나온다</b>. 알파를 실제로 채운
-    ///   비트맵에만 쓰고, 불확실하면 DrawBitmap(알파 강제 불투명)을 쓸 것.
+    ///   Warning: pixels VCL drew with GDI often stay with alpha 0 — sending such a bitmap here makes it all
+    ///   transparent and nothing appears. Use only on bitmaps whose alpha was actually filled; if unsure, use
+    ///   DrawBitmap (alpha forced opaque).
     /// </remarks>
     procedure DrawBitmapAlpha(ABitmap: Vcl.Graphics.TBitmap; const ADest: TRect;
       ASmooth: Boolean = True); override;
     /// <summary>
-    ///   VCL 비트맵을 <b>한 번 등록</b>해 두고 <see cref="DrawImage"/> 로 되풀이해 그립니다.
+    ///   Registers a VCL bitmap once and draws it repeatedly with <see cref="DrawImage"/>.
     /// </summary>
-    /// <param name="ABitmap">등록할 비트맵. 내용은 <b>등록 시점에 복사</b>된다.</param>
-    /// <param name="AHasAlpha">넷째 바이트가 <b>진짜 알파</b>면 <c>True</c>.</param>
-    /// <returns>그림 손잡이. 실패하면 <c>0</c>. 다 쓰면 <see cref="ReleaseImage"/>.</returns>
+    /// <param name="ABitmap">Bitmap to register. Its content is copied at registration time.</param>
+    /// <param name="AHasAlpha"><c>True</c> if the fourth byte is real alpha.</param>
+    /// <returns>Picture handle. <c>0</c> on failure. When done, <see cref="ReleaseImage"/>.</returns>
     /// <remarks>
-    ///   <para>주의: <b>같은 그림을 반복해 그릴 때 쓴다.</b> <see cref="DrawBitmap"/> 은
-    ///   <b>호출마다</b> 화소를 정규화하고 D2D 비트맵을 새로 만든다 — 아이콘·배경·로고처럼
-    ///   내용이 안 바뀌는 그림에는 그 값을 매 프레임 치르는 셈이다. 여기로 등록해 두면
-    ///   두 번째부터 비용이 <b>0</b> 이고, 타깃이 바뀌면(디바이스 로스·오프스크린)
-    ///   슬롯이 알아서 다시 만든다.</para>
-    ///   <para>주의: <b>자동으로 캐시하지 않는 까닭</b> — <c>TBitmap</c> 은 <b>내용이 바뀌었는지
-    ///   알려 주지 않는다</b>. 포인터로 캐시하면 남이 <c>Canvas</c> 로 고쳐 그린 그림이
-    ///   <b>옛 모습으로 남고</b>, 그 결함은 「가끔 화면이 안 바뀐다」로 보고된다.
-    ///   내용이 바뀌면 <b>부르는 쪽이</b> 풀고 다시 등록한다.</para>
+    ///   <para>Warning: use it when the same picture is drawn repeatedly. <see cref="DrawBitmap"/> normalizes pixels
+    ///   and builds a new D2D bitmap on every call — for pictures whose content does not change, such as icons,
+    ///   backgrounds and logos, that cost is paid every frame. Registered here, the cost is 0 from the second time,
+    ///   and when the target changes (device loss, offscreen) the slot remakes it by itself.</para>
+    ///   <para>Warning: why it does not cache automatically — <c>TBitmap</c> does not tell whether its content changed.
+    ///   Caching by pointer would leave a picture someone redrew through <c>Canvas</c> in its old look, and that
+    ///   defect is reported as "sometimes the screen does not change". When content changes, the caller releases and
+    ///   registers again.</para>
     /// </remarks>
     function  CreateImageFromBitmap(ABitmap: Vcl.Graphics.TBitmap;
       AHasAlpha: Boolean = False): TCanvasImage;
     /// <summary>
-    ///   <c>TPixelBuffer</c> 를 <b>복사 없이</b> 그립니다.
+    ///   Draws a <c>TPixelBuffer</c> without copying.
     /// </summary>
-    /// <param name="ABuffer">그릴 버퍼(BGRA8 · top-down).</param>
-    /// <param name="ADest">놓을 자리.</param>
-    /// <param name="AHasAlpha">알파가 <b>미리 곱해져</b> 있으면 <c>True</c>. 아니면 알파를 무시한다.</param>
-    /// <param name="ASmooth">확대·축소 시 부드럽게.</param>
+    /// <param name="ABuffer">Buffer to draw (BGRA8, top-down).</param>
+    /// <param name="ADest">Where to place it.</param>
+    /// <param name="AHasAlpha"><c>True</c> if alpha is premultiplied. Otherwise alpha is ignored.</param>
+    /// <param name="ASmooth">Smooth when scaling.</param>
     /// <remarks>
-    ///   주의: <c>TBitmap</c> 판이 치르던 중간 배열 할당과 줄 옮기기가 없다 — 버퍼가 이미 D2D 가
-    ///   원하는 모양이기 때문이다. 다만 <b>GPU 업로드는 그대로 남는다</b>. 같은 그림을
-    ///   되풀이해 그린다면 이것보다 <see cref="CreateImage"/> + <see cref="DrawImage"/> 가
-    ///   훨씬 낫다.
+    ///   Warning: there is no intermediate array allocation and row moving that the <c>TBitmap</c> version paid for —
+    ///   the buffer is already in the shape D2D wants. But the GPU upload remains. If the same picture is drawn
+    ///   repeatedly, <see cref="CreateImage"/> + <see cref="DrawImage"/> is much better than this.
     /// </remarks>
     procedure DrawBuffer(ABuffer: TPixelBuffer; const ADest: TRect;
       AHasAlpha: Boolean = False; ASmooth: Boolean = True);
     /// <summary>
-    ///   D2D 비트맵의 픽셀 크기(가로,세로). 비트맵이 nil 이면 (0,0).
+    ///   Pixel size (width, height) of a D2D bitmap. (0,0) if the bitmap is nil.
     /// </summary>
     function BitmapSize(ABitmap: ID2D1Bitmap): TSize;
 
     /// <summary>
-    ///   둥근 사각형의 블러 드롭섀도를 그립니다. 결과 비트맵은 (크기·반경·블러·색·알파)로
-    ///   캐시되므로 매 프레임 다시 굽지 않습니다. ID2D1DeviceContext 를 못 얻는 환경(D2D 1.1
-    ///   미지원)에서는 다중 패스 근사로 자동 폴백합니다(한 번만 로그).
+    ///   Draws a blurred drop shadow of a rounded rectangle. The result bitmap is cached by
+    ///   (size, radius, blur, color, alpha), so it is not rebaked every frame. Where ID2D1DeviceContext cannot be
+    ///   obtained (D2D 1.1 not supported) it falls back automatically to a multi-pass approximation (logged once).
     /// </summary>
-    /// <param name="ARect">그림자를 드리울 원본 도형(카드 본체)의 사각형.</param>
-    /// <param name="ARadius">모서리 반경(px).</param>
-    /// <param name="ABlur">가우시안 표준편차(px). 0 이하면 블러 없이 단색 사각형.</param>
-    /// <param name="AOffsetX">그림자 X 오프셋(px).</param>
-    /// <param name="AOffsetY">그림자 Y 오프셋(px).</param>
-    /// <param name="AColor">그림자 색상.</param>
-    /// <param name="AAlpha">그림자 알파(0.0~1.0).</param>
+    /// <param name="ARect">Rectangle of the source shape casting the shadow (the card body).</param>
+    /// <param name="ARadius">Corner radius (px).</param>
+    /// <param name="ABlur">Gaussian standard deviation (px). 0 or less is a solid rectangle without blur.</param>
+    /// <param name="AOffsetX">Shadow X offset (px).</param>
+    /// <param name="AOffsetY">Shadow Y offset (px).</param>
+    /// <param name="AColor">Shadow color.</param>
+    /// <param name="AAlpha">Shadow alpha (0.0~1.0).</param>
     procedure DrawShadow(const ARect: TRect; ARadius: Integer; ABlur: Single; AOffsetX, AOffsetY: Integer; AColor: TColor; AAlpha: Single = 0.35);
 
     /// <summary>
-    ///   SVG XML 문자열을 ASize×ASize 로 래스터화하여 (AX,AY)에 그립니다(RenderSvgToBuffer, 크기·문서별 캐시).
+    ///   Rasterizes an SVG XML string at ASize×ASize and draws it at (AX,AY) (RenderSvgToBuffer, cached per size and
+    ///   document).
     /// </summary>
     procedure DrawSvg(const ASvgXml: string; AX, AY, ASize: Integer; AAlpha: Single = 1.0); overload;
-    /// <summary>SVG XML 문자열을 대상 사각형에 맞춰 그립니다(정사각 기준 크기 = 짧은 변).</summary>
+    /// <summary>Draws an SVG XML string fitted to the target rectangle (square reference size = the shorter side).</summary>
     procedure DrawSvg(const ASvgXml: string; const ADest: TRect; AAlpha: Single = 1.0); overload;
-    /// <summary>.svg 파일을 읽어 그립니다. (XML 문자열과 시그니처가 겹쳐 오버로드 불가라 별도 이름.)</summary>
+    /// <summary>Reads and draws an .svg file. (A separate name, since the signature clashes with the XML string one and cannot overload.)</summary>
     procedure DrawSvgFile(const AFileName: string; AX, AY, ASize: Integer; AAlpha: Single = 1.0);
-    /// <summary>RCDATA 리소스(SVG)를 읽어 그립니다. AResName = 리소스 이름.</summary>
+    /// <summary>Reads and draws an RCDATA resource (SVG). AResName = resource name.</summary>
     procedure DrawSvgResource(const AResName: string; AX, AY, ASize: Integer; AAlpha: Single = 1.0);
 
     /// <summary>
-    ///   [Direct2D 네이티브] SVG XML 에서 ID2D1SvgDocument 를 생성한다(GPU 벡터).
-    ///   반환 문서를 caller 가 캐시해 DrawSvgImage 로 반복 그리면 GPU 에서 효율적.
-    ///   D2D 가 모르는 것은 System.Svg 가 아는 꼴로 바꿔 넘긴다(RenderSvgToBuffer 참고).
+    ///   [Direct2D native] Creates an ID2D1SvgDocument from SVG XML (GPU vectors).
+    ///   If the caller caches the returned document and draws it repeatedly with DrawSvgImage, it is efficient on the
+    ///   GPU. What D2D does not know is converted into forms System.Svg knows before passing (see RenderSvgToBuffer).
     /// </summary>
-    /// <returns>ID2D1SvgDocument (IUnknown). 실패 시 nil.</returns>
+    /// <returns>ID2D1SvgDocument (IUnknown). nil on failure.</returns>
     function CreateSvgDocumentFromXml(const ASvgXml: string; AWidth, AHeight: Single): IUnknown;
-    /// <summary>[Direct2D 네이티브] CreateSvgDocumentFromXml 로 만든 문서를 (AX,AY)에 ASize 로 그린다.</summary>
+    /// <summary>[Direct2D native] Draws a document made by CreateSvgDocumentFromXml at (AX,AY) with size ASize.</summary>
     procedure DrawSvgImage(ASvgDoc: IUnknown; AX, AY, ASize: Integer);
 
-    /// <summary>필요할 때 초기화하는 공용 단일 스레드 Direct2D 팩토리를 돌려준다.</summary>
-    /// <returns>공용 <c>ID2D1Factory</c>. 만들지 못했으면 nil.</returns>
+    /// <summary>Returns the shared single-threaded Direct2D factory, initialized when needed.</summary>
+    /// <returns>Shared <c>ID2D1Factory</c>. nil if it could not be created.</returns>
     class function D2DFactory: ID2D1Factory;
 
-    /// <summary>프로세스 공용 DirectWrite 팩토리를 돌려줍니다.</summary>
-    /// <returns>공용 <c>IDWriteFactory</c>. 만들지 못했으면 nil.</returns>
+    /// <summary>Returns the process-shared DirectWrite factory.</summary>
+    /// <returns>Shared <c>IDWriteFactory</c>. nil if it could not be created.</returns>
     /// <remarks>
-    ///   캔버스를 거치지 않고 텍스트 서식·레이아웃을 직접 만들어야 하는 곳이 씁니다.
-    ///   주의: <b>팩토리를 따로 만들지 마십시오</b> — 이 캔버스가 그리는 글자와 같은 팩토리를 써야
-    ///   글꼴 컬렉션을 한 번만 적재하고, 잰 값과 그린 값이 갈리지 않습니다.
-    ///   주의: <b>해제하지 마십시오</b> — 프로세스가 끝날 때 이 유닛이 놓습니다.
+    ///   Used by places that must create text formats and layouts directly without going through a canvas.
+    ///   Warning: do not create a separate factory — the same factory as the text this canvas draws must be used, so
+    ///   that font collections are loaded only once and measured and drawn values do not diverge.
+    ///   Warning: do not release it — this unit releases it when the process ends.
     /// </remarks>
     class function DWriteFactory: IDWriteFactory;
 
     /// <summary>
-    ///   오프스크린 렌더타깃으로 전환합니다. 이후의 모든 그리기는 화면이 아니라 크기
-    ///   AWidth×AHeight 의 투명 비트맵으로 갑니다. EndOffscreen 으로 반드시 닫아야 합니다.
-    ///   중첩 호출은 허용하지 않습니다(False 반환).
+    ///   Switches to an offscreen render target. All later drawing goes not to the screen but to a transparent bitmap
+    ///   of size AWidth×AHeight. Must be closed with EndOffscreen. Nested calls are not allowed (returns False).
     /// </summary>
-    /// <returns>전환 성공 여부. False 면 EndOffscreen 을 호출하면 안 됩니다.</returns>
+    /// <returns>Whether switching succeeded. If False, EndOffscreen must not be called.</returns>
     function  BeginOffscreen(AWidth, AHeight: Integer): Boolean;
-    /// <summary>오프스크린을 닫고 그려진 비트맵을 반환합니다. 실패 시 nil.</summary>
+    /// <summary>Closes offscreen and returns the drawn bitmap. nil on failure.</summary>
     function  EndOffscreen: ID2D1Bitmap;
     /// <summary>
-    ///   BeginOffscreen/EndOffscreen 을 감싸는 편의 래퍼. ADrawProc 이 예외를 던져도
-    ///   렌더타깃 스택은 복구되지만, 그 예외 자체는 삼키지 않고 그대로 이 메서드
-    ///   호출자에게 다시 전파됩니다(finally 로 스택만 복구, except 로 감추지 않음).
+    ///   Convenience wrapper around BeginOffscreen/EndOffscreen. Even if ADrawProc raises, the render target stack is
+    ///   restored, but the exception itself is not swallowed and propagates to the caller of this method (only the
+    ///   stack is restored with finally; nothing is hidden with except).
     /// </summary>
-    /// <param name="ADrawProc">오프스크린에 그릴 코드. 인자로 이 캔버스가 전달됩니다.</param>
-    /// <returns>그려진 비트맵. 실패 시 nil.</returns>
-    /// <exception cref="Exception">ADrawProc 이 던진 예외가 그대로 전파됩니다.</exception>
+    /// <param name="ADrawProc">Code to draw offscreen. This canvas is passed as argument.</param>
+    /// <returns>The drawn bitmap. nil on failure.</returns>
+    /// <exception cref="Exception">The exception ADrawProc raised propagates as is.</exception>
     function  SnapshotToBitmap(AWidth, AHeight: Integer; const ADrawProc: TProc<TD2DCanvas>): ID2D1Bitmap;
     /// <summary>
-    ///   D2D 비트맵의 픽셀을 CPU 메모리로 읽어옵니다(BGRA premultiplied, stride = AWidth*4).
-    ///   ID2D1DeviceContext 를 얻지 못하면 False.
-    ///   주의: <c>ID2D1Bitmap1.Map</c> 은 BeginDraw/EndDraw 사이(그리기 도중)에는 유효하지
-    ///   않습니다 — 호출자는 EndDraw(또는 EndOffscreen) 이후에만 읽어와야 합니다.
+    ///   Reads the pixels of a D2D bitmap into CPU memory (BGRA premultiplied, stride = AWidth*4).
+    ///   False if ID2D1DeviceContext cannot be obtained.
+    ///   Warning: <c>ID2D1Bitmap1.Map</c> is not valid between BeginDraw/EndDraw (while drawing) — the caller must
+    ///   read only after EndDraw (or EndOffscreen).
     /// </summary>
     function  BitmapToBuffer(ABitmap: ID2D1Bitmap; out ABuffer: TArray<Cardinal>; out AWidth, AHeight: Integer): Boolean;
 
-    /// <summary>도형 안티에일리어싱 모드. aaAliased 는 1px 격자선·축선을 선명하게 만든다.</summary>
+    /// <summary>Shape antialiasing mode. aaAliased makes 1px grid lines and axis lines sharp.</summary>
     property AntialiasMode: TAntialias read FAntialiasMode write SetAntialiasMode;
     /// <summary>
-    ///   텍스트 안티에일리어싱 모드. 투명 배경(오프스크린)에 텍스트를 그릴 때는 taGrayscale 을
-    ///   써야 한다 — ClearType 은 투명 배경에서 색 테두리를 남긴다.
-    ///   BeginOffscreen 은 이 값을 자동으로 taGrayscale 로 바꾸고 EndOffscreen 에서 복구한다.
+    ///   Text antialiasing mode. When drawing text on a transparent background (offscreen), use taGrayscale —
+    ///   ClearType leaves color fringes on transparent backgrounds.
+    ///   BeginOffscreen changes this to taGrayscale automatically and EndOffscreen restores it.
     /// </summary>
     property TextAntialiasMode: TTextAntialias read FTextAntialiasMode write SetTextAntialiasMode;
-    /// <summary>흐림 비트맵(그림자·글자의 빛)을 지금까지 구운 횟수. 그대로면 캐시에서 나온 것이다.</summary>
+    /// <summary>Number of times blur bitmaps (shadow, text glow) have been baked so far. If unchanged, it came from the cache.</summary>
     property BlurBakes: Cardinal read FBlurBakes;
-    /// <summary>기억해 둔 흐림 비트맵의 수(최대 <c>TBlurCache.MAX_COUNT</c>).</summary>
+    /// <summary>Number of remembered blur bitmaps (at most <c>TBlurCache.MAX_COUNT</c>).</summary>
     property BlurCacheCount: Integer read GetBlurCacheCount;
-    /// <summary>기억해 둔 흐림 비트맵의 크기(최대 <c>TBlurCache.MAX_BYTES</c>, 한 장이 넘으면 그 한 장).</summary>
+    /// <summary>Size of remembered blur bitmaps (at most <c>TBlurCache.MAX_BYTES</c>; if one exceeds it, that one).</summary>
     property BlurCacheBytes: Int64 read GetBlurCacheBytes;
-    /// <summary>지금 그리기가 향하는 렌더타깃(화면 또는 오프스크린).</summary>
+    /// <summary>Render target drawing goes to now (screen or offscreen).</summary>
     property CurrentTarget: ID2D1RenderTarget read GetCurrentTarget;
-    /// <summary>이 캔버스의 주 렌더타깃(화면·창·비트맵·인쇄 표면). 아직 없으면 <c>nil</c>.</summary>
+    /// <summary>Primary render target of this canvas (screen, window, bitmap or print surface). <c>nil</c> if none yet.</summary>
     /// <remarks>
-    ///   주의: <c>ID2D1DCRenderTarget</c>(DC 캔버스 전용)이 아니다 — 창 렌더타깃(<c>TD2DHwndCanvas</c>)·
-    ///   비트맵 캔버스에서도 <c>nil</c> 이 아니다.
-    ///   오프스크린이 열려 있어도 이 값은 주 표면이다(지금 그리는 곳은 <see cref="CurrentTarget"/>).
+    ///   Warning: it is not <c>ID2D1DCRenderTarget</c> (DC canvas only) — on a window render target
+    ///   (<c>TD2DHwndCanvas</c>) and a bitmap canvas it is not <c>nil</c> either.
+    ///   Even with offscreen open, this is the primary surface (where drawing goes now is
+    ///   <see cref="CurrentTarget"/>).
     /// </remarks>
     property RenderTarget: ID2D1RenderTarget read GetRenderTarget;
   end;
 
   /// <summary>
-  ///   DirectWrite 리치 텍스트 레이아웃 래퍼 — 런(문자 범위)별 폰트·크기·굵기·밑줄·색,
-  ///   자간·행간·정렬(양끝 포함)·RTL, 줄 단위 메트릭과 히트테스트를 제공합니다.
-  ///   TD2DCanvas.DrawText 계열보다 세밀한 제어가 필요한 자리(리포트 엔진 텍스트 등)용.
+  ///   DirectWrite rich text layout wrapper — per-run (character range) font, size, weight, underline, color, letter
+  ///   spacing, line spacing, alignment (including justify), RTL, line metrics and hit testing.
+  ///   For places that need finer control than the TD2DCanvas.DrawText family (report engine text and so on).
   /// </summary>
   /// <remarks>
-  ///   <para>측정(Size/LineMetrics/HitTest…)은 캔버스 없이 가능합니다(전역 DWrite 팩토리).
-  ///   그리기는 DrawTo 로 — 런 색은 그 시점에 대상 캔버스의 브러시로 적용됩니다.</para>
-  ///   <para>주의: TD2DCanvas.SetFont 의 볼드는 UI 타입 램프에 맞춰 SemiBold(600)지만,
-  ///   이 클래스의 AWeight 는 <b>그대로</b> 쓴다(보통 700) — 문서 렌더링은 진짜 Bold 가 맞다.</para>
-  ///   <para>좌표·크기는 96DPI 논리 px, 폰트 크기는 pt(내부에서 ×96/72).</para>
+  ///   <para>Measuring (Size/LineMetrics/HitTest…) is possible without a canvas (global DWrite factory).
+  ///   Drawing is with DrawTo — run colors are applied then with the brushes of the target canvas.</para>
+  ///   <para>Warning: bold in TD2DCanvas.SetFont is SemiBold(600) to fit the UI type ramp, but this class uses AWeight
+  ///   as is (usually 700) — real Bold is right for document rendering.</para>
+  ///   <para>Coordinates and sizes are 96 DPI logical px, font sizes pt (×96/72 internally).</para>
   /// </remarks>
   TD2DTextLayout = class
   private type
@@ -1818,7 +1812,7 @@ type
     FColorRuns: TArray<TColorRun>;
     FLayout: IDWriteTextLayout;
     FText: string;
-    { 비 D2D 캔버스 폴백이 SetFont 에 다시 넘길 값 — 레이아웃은 IDWrite 안에만 있다. }
+    { Value the non-D2D canvas fallback passes to SetFont again — the layout exists only inside IDWrite. }
     FFamily: string;
     FSizePt: Single;
     FBold: Boolean;
@@ -1826,212 +1820,210 @@ type
     function  GetIsValid: Boolean;
     function  Range(AStart, ALength: Integer): TDwriteTextRange;
   public
-    /// <summary>텍스트와 기본 서식으로 레이아웃을 만듭니다. 폭·높이는 무제한으로
-    /// 시작하므로 줄바꿈이 필요하면 SetMaxSize + SetWordWrap 을 이어서 호출합니다.</summary>
-    /// <param name="AWeight">DWrite 폰트 굵기(100~950). 400=Normal, 700=Bold.</param>
+    /// <summary>Makes a layout from text and default formatting. Width and height start unlimited, so if wrapping is
+    /// needed call SetMaxSize + SetWordWrap afterwards.</summary>
+    /// <param name="AWeight">DWrite font weight (100~950). 400=Normal, 700=Bold.</param>
     constructor Create(const AText, AFamily: string; ASizePt: Single;
       AWeight: Integer = 400; AItalic: Boolean = False; const ALocale: string = 'ko-KR');
-    /// <summary>레이아웃을 캔버스에 그립니다. 런 색(SetRunColor)은 이 시점에 적용됩니다.</summary>
+    /// <summary>Draws the layout on a canvas. Run colors (SetRunColor) are applied at this point.</summary>
     procedure DrawTo(ACanvas: TD2DCanvas; AX, AY: Single; const AColor: TColorArgb); overload;
     /// <summary>
-    ///   백엔드 중립 판 — <b>어느 캔버스에나</b> 그립니다(PDF·SVG 포함).
+    ///   Backend-neutral version — draws on any canvas (including PDF and SVG).
     /// </summary>
     /// <remarks>
-    ///   <para>D2D 캔버스면 위 오버로드로 곧장 넘어가 <b>손실이 없습니다</b>.</para>
+    ///   <para>On a D2D canvas it passes straight to the overload above with no loss.</para>
     ///
-    ///   <para>주의: 그 밖의 캔버스에는 <b>줄 단위로 풀어</b> 그립니다 — 줄의 시작 좌표는
-    ///   <see cref="HitTestPosition"/> 에서 받으므로 <b>줄바꿈·가로 정렬은 그대로</b>
-    ///   유지됩니다. 다만 <b>런 서식은 잃습니다</b>(범위 색·굵기·밑줄·취소선) — 그것은
-    ///   IDWrite 레이아웃 안에만 있고 계약에는 「글자를 그린다」밖에 없습니다.
-    ///   HTML 태그가 섞인 메모를 이 경로로 내보내면 서식 없이 글자만 나옵니다.</para>
+    ///   <para>Warning: on other canvases it is drawn line by line — line start coordinates come from
+    ///   <see cref="HitTestPosition"/>, so wrapping and horizontal alignment are preserved. But run formatting is lost
+    ///   (range color, weight, underline, strikeout) — it exists only inside the IDWrite layout and the contract has
+    ///   only "draw text". Exporting a memo with HTML tags through this path yields text without formatting.</para>
     /// </remarks>
     procedure DrawTo(ACanvas: TCanvasBase; AX, AY: Single; const AColor: TColorArgb); overload;
-    /// <summary>점 → 문자 위치(0-based). AInside=글자 위 여부, ATrailing=뒤쪽 절반 여부.</summary>
+    /// <summary>Point → character position (0-based). AInside = whether over a character, ATrailing = whether the back half.</summary>
     function  HitTestPoint(AX, AY: Single; out AInside, ATrailing: Boolean): Integer;
-    /// <summary>문자 위치 → 좌표. 반환값은 그 줄의 높이(px).</summary>
+    /// <summary>Character position → coordinates. The return value is that line's height (px).</summary>
     function  HitTestPosition(AIndex: Integer; ATrailing: Boolean; out APos: TPointF): Single;
-    /// <summary>줄 단위 메트릭 — 리포트 페이지 분할이 이것으로 "몇 줄까지 들어가는지"를 계산한다.</summary>
+    /// <summary>Line metrics — report page breaking uses this to compute "how many lines fit".</summary>
     function  LineMetrics: TArray<TTextLineMetrics>;
-    /// <summary>문자 범위가 차지하는 사각형들(줄바꿈되면 줄마다 하나).</summary>
+    /// <summary>Rectangles occupied by a character range (one per line when wrapped).</summary>
     function  RangeRects(AStart, ALength: Integer): TArray<TRectF>;
-    /// <summary>가로 정렬. tlaJustify 는 양끝 정렬.</summary>
+    /// <summary>Horizontal alignment. tlaJustify is justified.</summary>
     procedure SetAlignment(AAlign: TLayoutAlign);
-    /// <summary>자간(px). 전체 텍스트에 적용. 앞/뒤 여백을 각각 지정.</summary>
+    /// <summary>Letter spacing (px). Applies to the whole text. Specifies leading and trailing spacing separately.</summary>
     procedure SetCharacterSpacing(ALeading, ATrailing: Single);
-    /// <summary>행간을 고정값으로. (0,0)이면 폰트 기본 행간으로 되돌린다.</summary>
+    /// <summary>Line spacing as a fixed value. (0,0) reverts to the font default line spacing.</summary>
     procedure SetLineSpacing(AHeight, ABaseline: Single);
-    /// <summary>레이아웃 박스 크기(px). 줄바꿈·정렬·말줄임의 기준.</summary>
+    /// <summary>Layout box size (px). The basis for wrapping, alignment and ellipsis.</summary>
     procedure SetMaxSize(AWidth, AHeight: Single);
-    /// <summary>세로(문단) 정렬.</summary>
+    /// <summary>Vertical (paragraph) alignment.</summary>
     procedure SetParaAlignment(AAlign: TParaAlign);
-    /// <summary>RTL(오른쪽→왼쪽) 읽기 방향.</summary>
+    /// <summary>RTL (right to left) reading direction.</summary>
     procedure SetRTL(AValue: Boolean);
-    /// <summary>범위 색 지정. 실제 적용은 DrawTo 시점(브러시가 캔버스 소유라서).</summary>
+    /// <summary>Sets a range color. Actually applied at DrawTo time (because brushes belong to the canvas).</summary>
     procedure SetRunColor(AStart, ALength: Integer; const AColor: TColorArgb);
-    /// <summary>범위 폰트 교체(HTML 태그의 굵게/기울임/크기 런).</summary>
+    /// <summary>Replaces the font of a range (bold/italic/size runs of HTML tags).</summary>
     procedure SetRunFont(AStart, ALength: Integer; const AFamily: string;
       ASizePt: Single; AWeight: Integer; AItalic: Boolean);
-    /// <summary>범위 취소선.</summary>
+    /// <summary>Range strikeout.</summary>
     procedure SetRunStrikeout(AStart, ALength: Integer; AValue: Boolean);
-    /// <summary>범위 밑줄.</summary>
+    /// <summary>Range underline.</summary>
     procedure SetRunUnderline(AStart, ALength: Integer; AValue: Boolean);
-    /// <summary>워드랩 켜기/끄기(기본 꺼짐 — 무제한 폭으로 시작하므로).</summary>
+    /// <summary>Word wrap on/off (off by default — it starts with unlimited width).</summary>
     procedure SetWordWrap(AWrap: Boolean);
-    /// <summary>배치 결과 크기(px). 폭은 실제 잉크 폭, 높이는 전체 줄 높이 합.</summary>
+    /// <summary>Size of the laid out result (px). Width is the actual ink width, height the sum of all line heights.</summary>
     function  Size: TSizeF;
-    /// <summary>레이아웃 생성 성공 여부. False 면 모든 호출이 무해한 no-op.</summary>
+    /// <summary>Whether layout creation succeeded. If False all calls are harmless no-ops.</summary>
     property IsValid: Boolean read GetIsValid;
-    /// <summary>이 객체가 사용하는 DirectWrite 레이아웃 인터페이스. 레이아웃 생성에 실패하면 nil.</summary>
+    /// <summary>DirectWrite layout interface this object uses. nil if layout creation failed.</summary>
     property Native: IDWriteTextLayout read FLayout;
-    /// <summary>레이아웃 생성자에 전달한 원본 문자열.</summary>
+    /// <summary>Original string passed to the layout constructor.</summary>
     property Text: string read FText;
   end;
 
 /// <summary>
-///   TFont 폰트로 텍스트의 D2D 픽셀 너비를 측정합니다.
-///   BeginDraw 없이 호출 가능 — TCustomControl 상속 외 (TCustomWinForm 등) 에서도
-///   layout 측정 용도로 사용. 내부적으로 thread-local TD2DCanvas 사용.
+///   Measures the D2D pixel width of text with a TFont.
+///   Callable without BeginDraw — also used for layout measurement outside TCustomControl descendants
+///   (TCustomWinForm and so on). Uses a thread-local TD2DCanvas internally.
 /// </summary>
-/// <param name="AFont">잴 폰트.</param>
-/// <param name="AText">잴 문자열.</param>
+/// <param name="AFont">Font to measure with.</param>
+/// <param name="AText">String to measure.</param>
 /// <param name="AForceBold">
-///   True 면 <paramref name="AFont"/> 에 굵게가 없어도 <b>굵은 폭</b>으로 잽니다.
-///   주의: 한 폰트로 그리되 <b>일부 항목만</b> 굵게 그리는 목록(메뉴의 기본 항목 등)이
-///   자리를 미리 잡아 두는 용도다 — 안 재면 굵어진 만큼 오른쪽이 잘린다.
+///   True measures the bold width even if <paramref name="AFont"/> has no bold.
+///   Warning: for lists that draw in one font but only some items bold (default menu item and so on) to reserve room
+///   beforehand — without measuring it, the right side is cut by the added boldness.
 /// </param>
 /// <remarks>
-///   <b>글꼴의 배율</b>(<c>AFont.PixelsPerInch</c> — 컨트롤의 Font 면 그 컨트롤의 배율)로 잽니다. 배율을 따로 알면
-///   <c>APPI</c> 를 받는 오버로드로 <b>그리는 쪽과 같은 배율</b>을 주십시오.
+///   Measured at the font's scale (<c>AFont.PixelsPerInch</c> — for a control's Font, that control's scale). If you
+///   know the scale separately, give the same scale as the drawing side with the overload taking <c>APPI</c>.
 /// </remarks>
 function D2DMeasureTextWidth(AFont: TFont; const AText: string; AForceBold: Boolean = False): Integer; overload;
 
-/// <summary>가속키 표시(<c>&amp;</c>)를 뺀, 그려지는 글자. <c>&amp;&amp;</c> 는 <c>&amp;</c> 하나가 됩니다.</summary>
-/// <param name="AUnderlinePos">밑줄 칠 글자의 자리(0부터). 없으면 -1.</param>
+/// <summary>The text drawn, with accelerator marks (<c>&amp;</c>) removed. <c>&amp;&amp;</c> becomes a single <c>&amp;</c>.</summary>
+/// <param name="AUnderlinePos">Position of the character to underline (from 0). -1 if none.</param>
 function StripAccelerator(const AText: string; out AUnderlinePos: Integer): string;
 
-/// <summary>TFont 폰트로 텍스트의 D2D 픽셀 너비를 지정한 배율에서 측정합니다.</summary>
-/// <param name="AFont">잴 폰트.</param>
-/// <param name="AText">잴 문자열.</param>
-/// <param name="APPI">잴 배율. 그리는 캔버스의 PPI(보통 <c>CurrentPPI</c>)와 같아야 합니다.</param>
-/// <param name="AForceBold">True 면 굵은 폭으로 잽니다.</param>
-/// <returns>디바이스 픽셀 너비. 글자나 폰트가 없으면 0.</returns>
+/// <summary>Measures the D2D pixel width of text with a TFont at the given scale.</summary>
+/// <param name="AFont">Font to measure with.</param>
+/// <param name="AText">String to measure.</param>
+/// <param name="APPI">Scale to measure at. Must equal the PPI of the drawing canvas (usually <c>CurrentPPI</c>).</param>
+/// <param name="AForceBold">True measures the bold width.</param>
+/// <returns>Width in device pixels. 0 if there is no text or font.</returns>
 /// <remarks>
-///   주의: 배율이 다른 모니터가 섞이면 주 모니터 배율로 잰 폭은 그린 글자보다 좁다 — 메뉴 캡션이
-///   단축키 캡을 덮는다.
+///   Warning: with monitors of different scales, a width measured at the primary monitor's scale is narrower than the
+///   drawn text — a menu caption covers the shortcut caps.
 /// </remarks>
 function D2DMeasureTextWidth(AFont: TFont; const AText: string; APPI: Integer;
   AForceBold: Boolean = False): Integer; overload;
 
 
-/// <summary>글자를 <b>재기만</b> 하는 공용 캔버스를 잠그고 돌려줍니다.</summary>
-/// <param name="APPI">잴 배율. 그리는 쪽과 <b>같은 값</b>을 주십시오 — 갈리면 상자가
-///   글자보다 작게 잡혀 글자가 잘립니다.</param>
-/// <returns>공용 캔버스. <b>해제하지 마십시오.</b></returns>
+/// <summary>Locks and returns a shared canvas used only for measuring text.</summary>
+/// <param name="APPI">Scale to measure at. Give the same value as the drawing side — if they differ, the box is made
+///   smaller than the text and the text is cut.</param>
+/// <returns>Shared canvas. Do not release it.</returns>
 /// <remarks>
-///   주의: <b>재기만 할 거면 캔버스를 새로 만들지 말고 이것을 빌리십시오.</b> 공용 캔버스는 글꼴
-///   서식과 글자 폭 캐시를 들고 있어 같은 글꼴로 거듭 잴 때 빠르고, 할당도 없습니다.
-///   <para>주의: 팩토리는 프로세스 끝까지 들고 있으므로 캔버스를 새로 만들어도 0.05ms 이고,
-///   프로세스의 첫 생성만 약 100ms 듭니다.</para>
-///   주의: <b>반드시 <c>try..finally</c> 로 <see cref="MeasureEnd"/> 와 짝지으십시오.</b>
-///   주의: 잠금 안에서 <b>남의 측정 API</b>(<c>RichTextSize</c> 등)를 부르면 글꼴 상태가
-///   바뀔 수 있습니다 — 잰 값을 먼저 지역변수에 담으십시오.
+///   Warning: if you only measure, borrow this instead of creating a canvas. The shared canvas holds font formats and
+///   text width caches, so repeated measurement with the same font is fast and allocation-free.
+///   <para>Warning: the factory is held to the end of the process, so creating a new canvas is nearly free; only the
+///   first creation in the process is expensive.</para>
+///   Warning: always pair it with <see cref="MeasureEnd"/> using <c>try..finally</c>.
+///   Warning: calling someone else's measuring API (<c>RichTextSize</c> and so on) inside the lock may change the font
+///   state — put the measured value in a local variable first.
 /// </remarks>
 function MeasureBegin(APPI: Integer): TD2DCanvas;
 
-/// <summary><see cref="MeasureBegin"/> 의 잠금을 놓습니다.</summary>
+/// <summary>Releases the lock of <see cref="MeasureBegin"/>.</summary>
 procedure MeasureEnd;
 
 var
   /// <summary>
-  ///   캡션의 액셀러레이터(<c>&amp;</c> 다음 글자) 밑줄을 그릴지 여부.
+  ///   Whether to draw the accelerator underline (the character after <c>&amp;</c>) of captions.
   /// </summary>
   /// <remarks>
-  ///   <para>주의: Windows 관례 — <b>Alt 를 누르기 전에는 밑줄을 숨긴다</b>(keyboard cues).
-  ///   시작값은 <c>SPI_GETKEYBOARDCUES</c> 로 시스템 설정을 따르고, 그 뒤에는 폼이
-  ///   <c>WM_UPDATEUISTATE</c> 를 받아 갱신한다(<c>Vcl.Forms</c>).</para>
+  ///   <para>Warning: Windows convention — the underline is hidden until Alt is pressed (keyboard cues).
+  ///   The initial value follows the system setting via <c>SPI_GETKEYBOARDCUES</c>, and afterwards forms update it on
+  ///   <c>WM_UPDATEUISTATE</c> (<c>Vcl.Forms</c>).</para>
   ///
-  ///   <para>이 값이 바뀌면 텍스트 레이아웃 캐시 키도 함께 바뀌도록
-  ///   <c>DrawText</c>/<c>DrawTextRect</c> 가 밑줄 위치를 -1 로 낮춘다.</para>
+  ///   <para>So that text layout cache keys change with this value, <c>DrawText</c>/<c>DrawTextRect</c> lower the
+  ///   underline position to -1.</para>
   /// </remarks>
   ShowAccelerators: Boolean = False;
 
 /// <summary>
-///   시스템 설정(<c>SPI_GETKEYBOARDCUES</c>)에서 액셀러레이터 표시 여부의 시작값을 읽는다.
+///   Reads the initial value of whether to show accelerators from the system setting (<c>SPI_GETKEYBOARDCUES</c>).
 /// </summary>
-/// <remarks>'항상 밑줄 표시' 를 켜 둔 환경에서는 처음부터 True 가 된다.</remarks>
+/// <remarks>Where "always underline" is on, it is True from the start.</remarks>
 procedure InitAcceleratorCues;
 
 /// <summary>
-///   PNG·JPG·BMP·GIF·TIFF 바이트를 <b>디바이스 독립</b> ARGB 픽셀 버퍼로 디코드합니다(WIC).
+///   Decodes PNG, JPG, BMP, GIF or TIFF bytes into a device-independent ARGB pixel buffer (WIC).
 /// </summary>
 /// <remarks>
-///   <para>주의: <c>CreateBitmapFromBytes</c> 와 나누는 지점 — 그쪽은 <c>ID2D1Bitmap</c> 을 돌려주는데
-///   그 비트맵은 <b>렌더타깃 소유</b>라 디바이스 로스나 오프스크린 전환에서 무효가 된다. 반면
-///   이 함수가 주는 픽셀 버퍼는 아무에게도 묶이지 않아 <b>그대로 캐시해 둘 수 있다</b> — 매 프레임
-///   <see cref="TD2DCanvas.CreateBitmapFromBuffer"/> 로 올려 그리면 된다(SVG 아이콘이 쓰는
-///   방식과 같다). 디코드는 비싸고 비트맵 생성은 싸다.</para>
-///   <para>버퍼는 32bpp PBGRA(프리멀티플라이드), 행 패딩 없이 <c>AWidth * AHeight</c> 개다.</para>
+///   <para>Warning: where it differs from <c>CreateBitmapFromBytes</c> — that returns an <c>ID2D1Bitmap</c>, but that
+///   bitmap is owned by the render target and becomes invalid on device loss or offscreen switching. The pixel buffer
+///   this function gives is bound to no one, so it can be cached as is — upload and draw it every frame with
+///   <see cref="TD2DCanvas.CreateBitmapFromBuffer"/> (the same way SVG icons do). Decoding is expensive and bitmap
+///   creation cheap.</para>
+///   <para>The buffer is 32bpp PBGRA (premultiplied), <c>AWidth * AHeight</c> entries without row padding.</para>
 /// </remarks>
-/// <param name="ABytes">이미지 파일 바이트.</param>
-/// <param name="AWidth">디코드된 폭(px).</param>
-/// <param name="AHeight">디코드된 높이(px).</param>
-/// <param name="ABuffer">ARGB 픽셀. 실패하면 비어 있습니다.</param>
-/// <returns>디코드에 성공하면 True.</returns>
+/// <param name="ABytes">Image file bytes.</param>
+/// <param name="AWidth">Decoded width (px).</param>
+/// <param name="AHeight">Decoded height (px).</param>
+/// <param name="ABuffer">ARGB pixels. Empty on failure.</param>
+/// <returns>True if decoding succeeded.</returns>
 function DecodeImageToBuffer(const ABytes: TBytes; out AWidth, AHeight: Integer;
   out ABuffer: TArray<Cardinal>): Boolean;
 
 /// <summary>
-///   윈도 아이콘 핸들을 32bpp PBGRA 픽셀 버퍼로 풉니다.
+///   Unpacks a Windows icon handle into a 32bpp PBGRA pixel buffer.
 /// </summary>
 /// <remarks>
-///   <para><see cref="DecodeImageToBuffer"/> 의 아이콘 판입니다 — 결과 버퍼는 아무에게도
-///   묶이지 않으므로 <c>TCanvasBase.CreateImage(..., scpfPBgra32)</c> 로 어느 캔버스에나
-///   올릴 수 있습니다. <c>ID2D1Bitmap</c> 을 돌려주는
-///   <see cref="TD2DCanvas.CreateBitmapFromHIcon"/> 은 <b>D2D 면에만</b> 쓸 수 있어
-///   PDF·SVG 로 내보낼 때 그 그림이 통째로 빠집니다.</para>
-///   <para>주의: WIC 가 아이콘의 AND 마스크를 알파로 풀어 줍니다. 키 색(자홍 등)을 가정해
-///   픽셀을 훑는 옛 방식은 아이콘에 그 색이 실제로 쓰이면 그 자리를 뚫었습니다.</para>
+///   <para>The icon version of <see cref="DecodeImageToBuffer"/> — the resulting buffer is bound to no one, so it can
+///   be uploaded to any canvas with <c>TCanvasBase.CreateImage(..., scpfPBgra32)</c>. The <c>ID2D1Bitmap</c> returned
+///   by <see cref="TD2DCanvas.CreateBitmapFromHIcon"/> can be used only on D2D surfaces, so that picture goes missing
+///   entirely when exporting to PDF or SVG.</para>
+///   <para>Warning: WIC turns the icon's AND mask into alpha. The old method of scanning pixels assuming a key color
+///   (magenta etc.) punched holes where the icon actually used that color.</para>
 /// </remarks>
-/// <param name="AIcon">아이콘 핸들. 0 이면 False.</param>
-/// <param name="AWidth">아이콘 폭(px).</param>
-/// <param name="AHeight">아이콘 높이(px).</param>
-/// <param name="ABuffer">PBGRA 픽셀. 실패하면 비어 있습니다.</param>
-/// <returns>디코드에 성공하면 True.</returns>
+/// <param name="AIcon">Icon handle. False if 0.</param>
+/// <param name="AWidth">Icon width (px).</param>
+/// <param name="AHeight">Icon height (px).</param>
+/// <param name="ABuffer">PBGRA pixels. Empty on failure.</param>
+/// <returns>True if decoding succeeded.</returns>
 function DecodeIconToBuffer(AIcon: HICON; out AWidth, AHeight: Integer;
   out ABuffer: TArray<Cardinal>): Boolean;
 
 /// <summary>
-///   32bpp 픽셀 버퍼를 <b>PNG 바이트</b>로 굽습니다 — <see cref="DecodeImageToBuffer"/> 의 반대편.
+///   Bakes a 32bpp pixel buffer into PNG bytes — the reverse of <see cref="DecodeImageToBuffer"/>.
 /// </summary>
 /// <remarks>
-///   <para>주의: <b><c>Vcl.Imaging.pngimage</c> 대신 쓴다</b>. <c>TPngImage</c> 는
-///   순수 파스칼 zlib 로 굽는 옛 코드라 느리고, <c>TBitmap</c> 을 거치므로 <b>알파가 사라진다</b>
-///   (<c>TBitmap.Assign</c> 이 32bpp 를 24bpp 로 떨어뜨리는 경로가 있다). WIC 는 OS 가 들고 있는
-///   코덱이라 더 빠르고 알파를 그대로 싣는다.</para>
-///   <para>버퍼는 <c>AWidth * AHeight</c> 개의 32bpp 픽셀이어야 합니다. 행 패딩은 없습니다.</para>
-///   <para>주의: <c>APremultiplied</c> — 알파가 <b>색에 이미 곱해져</b> 있으면 True(D2D·WIC 의
-///   <c>PBGRA</c> 가 그렇습니다). GDI 의 <c>TBitmap</c> 픽셀처럼 곱해지지 않은 값이면 False 로
-///   주십시오. 틀리면 반투명한 자리가 <b>어둡거나 허옇게</b> 나옵니다.</para>
+///   <para>Warning: use it instead of <c>Vcl.Imaging.pngimage</c>. <c>TPngImage</c> is old code baking with pure Pascal
+///   zlib, so it is slow, and it goes through <c>TBitmap</c>, so alpha disappears (there is a path where
+///   <c>TBitmap.Assign</c> drops 32bpp to 24bpp). WIC is a codec the OS holds, so it is faster and carries alpha as
+///   is.</para>
+///   <para>The buffer must be <c>AWidth * AHeight</c> 32bpp pixels. No row padding.</para>
+///   <para>Warning: <c>APremultiplied</c> — True if alpha is already multiplied into the colors (D2D and WIC
+///   <c>PBGRA</c> are). Give False for values that are not multiplied, like GDI <c>TBitmap</c> pixels. If wrong,
+///   translucent places come out dark or whitish.</para>
 /// </remarks>
-/// <param name="ABuffer">BGRA 픽셀. 비어 있으면 빈 결과.</param>
-/// <param name="AWidth">폭(px).</param>
-/// <param name="AHeight">높이(px).</param>
-/// <param name="APremultiplied">알파가 색에 이미 곱해져 있는가.</param>
-/// <returns>PNG 파일 바이트. 실패하면 빈 배열.</returns>
+/// <param name="ABuffer">BGRA pixels. Empty result if empty.</param>
+/// <param name="AWidth">Width (px).</param>
+/// <param name="AHeight">Height (px).</param>
+/// <param name="APremultiplied">Whether alpha is already multiplied into the colors.</param>
+/// <returns>PNG file bytes. Empty array on failure.</returns>
 function EncodeBufferToPng(const ABuffer: TArray<Cardinal>; AWidth, AHeight: Integer;
   APremultiplied: Boolean = False): TBytes;
 
 /// <summary>
-///   이미지 소스 문자열을 바이트로 풉니다. <c>data:</c> URI(RFC 2397)와 로컬 파일 경로를 받습니다.
+///   Unpacks an image source string into bytes. Accepts <c>data:</c> URIs (RFC 2397) and local file paths.
 /// </summary>
 /// <remarks>
-///   <para>받는 형태 — <c>data:image/png;base64,iVBORw0...</c> · <c>data:,&lt;원문&gt;</c> ·
-///   <c>C:\path\logo.png</c>. 그 밖(http 등)은 <b>False</b> 를 돌려준다. 컴포넌트가 네트워크를
-///   직접 타지 않는다는 규칙 때문이다 — 원격 이미지는 앱이 받아서 <c>data:</c> 로 넘긴다.</para>
+///   <para>Accepted forms — <c>data:image/png;base64,iVBORw0...</c>, <c>data:,&lt;raw text&gt;</c>,
+///   <c>C:\path\logo.png</c>. Others (http and so on) return False. This is because of the rule that components do not
+///   go to the network themselves — the app fetches remote images and passes them as <c>data:</c>.</para>
 /// </remarks>
-/// <param name="ASource">이미지 소스 문자열.</param>
-/// <param name="ABytes">풀어낸 바이트. 실패하면 비어 있습니다.</param>
-/// <returns>바이트를 얻었으면 True.</returns>
+/// <param name="ASource">Image source string.</param>
+/// <param name="ABytes">Unpacked bytes. Empty on failure.</param>
+/// <returns>True if bytes were obtained.</returns>
 function LoadImageSource(const ASource: string; out ABytes: TBytes): Boolean;
 
 resourcestring
@@ -2078,14 +2070,15 @@ resourcestring
   SDirect2DTextLayoutCreateLayoutFailed = 'TD2DTextLayout: 레이아웃 생성 실패';
 
 var
-  /// <summary>각진 모서리(flat). True 면 둥근 사각형을 그냥 사각형으로 그린다 — 반경이 짧은 변의 절반에 이르는
-  ///   원·알약 모양(라디오, 스위치, 배지)은 그대로. 앱의 스타일(--sc-radius-md: 0)이 켠다.</summary>
+  /// <summary>Square corners (flat). True draws rounded rectangles as plain rectangles — circle and pill shapes whose
+  ///   radius reaches half the shorter side (radio, switch, badge) stay. Turned on by the app's style
+  ///   (--sc-radius-md: 0).</summary>
   GD2DSquareCorners: Boolean = False;
 
 /// <summary>
-///   한 줄 글자를 높이 <paramref name="AHeight"/> 의 세로 가운데에 놓았을 때(DrawTextRect 처럼) 그 기준선의
-///   위치(위에서 px). 플랫폼 디자이너가 글자 줄을 맞출 때 쓴다(TControl.TextBaseline). 재기 전용 캔버스로 재므로
-///   핸들이 없어도 된다. 재지 못하면 -1.
+///   Position of the baseline (px from the top) when one line of text is placed at the vertical center of height
+///   <paramref name="AHeight"/> (as DrawTextRect does). The platform designer uses it to align text rows
+///   (TControl.TextBaseline). Measured with a measure-only canvas, so no handle is needed. -1 if it cannot be measured.
 /// </summary>
 function CenteredTextBaseline(const AFontName: string; AFontSize: Integer; ABold, AItalic: Boolean;
   APPI, AHeight: Integer): Single;
@@ -2109,19 +2102,19 @@ resourcestring
   SD2DBitmapCreateWicRenderTargetFailed = 'WIC 렌더타깃 생성 실패 — 이후 그리기는 무시된다';
 
 type
-  /// <summary>비트맵 캔버스 생성·저장 실패.</summary>
+  /// <summary>Failure to create or save a bitmap canvas.</summary>
   ED2DBitmapError = class(Exception);
 
   /// <summary>
-  ///   WIC 비트맵 렌더타깃 위의 <c>TD2DCanvas</c>. <b>그리기 API 는 하나도 재정의하지 않는다</b> —
-  ///   부모의 90여 개 메서드가 모두 <c>FTarget</c> 만 보므로, 표면을 바꾸는 것만으로 전부
-  ///   그대로 동작한다(<c>CreateTargetResources</c> 재정의가 전부).
+  ///   <c>TD2DCanvas</c> on a WIC bitmap render target. It overrides not one drawing API — the parent's 90-odd methods
+  ///   all look only at <c>FTarget</c>, so just changing the surface makes all work as is (overriding
+  ///   <c>CreateTargetResources</c> is all).
   ///
-  ///   <para>사용: <c>BeginDraw</c> → 그리기 → <c>EndDraw</c> → <c>SaveToPng</c>/<c>SnapshotPixel</c>.
-  ///   DC 바인딩이 필요 없다.</para>
+  ///   <para>Use: <c>BeginDraw</c> → draw → <c>EndDraw</c> → <c>SaveToPng</c>/<c>SnapshotPixel</c>.
+  ///   No DC binding needed.</para>
   ///
-  ///   <para>워커 스레드에서도 만들고 그릴 수 있다: Direct2D 팩토리는 다중 스레드용이고, COM 은 부르는 쪽이
-  ///   초기화하지 않아도 된다(<see cref="TWic.Factory"/>). 캔버스 하나는 한 번에 한 스레드만 쓴다.</para>
+  ///   <para>It can be created and drawn on worker threads too: the Direct2D factory is multithreaded, and the caller
+  ///   need not initialize COM (<see cref="TWic.Factory"/>). One canvas is used by one thread at a time.</para>
   /// </summary>
   TD2DBitmapCanvas = class(TD2DCanvas)
   strict private
@@ -2133,81 +2126,81 @@ type
     FWicBitmap: IWICBitmap;
   private
     /// <summary>
-    ///   PNG 인코딩 공통부 — <c>SaveToPng</c>(파일)·<c>SaveToPngStream</c>·<c>ToPngBytes</c> 가
-    ///   모두 이 경로를 쓴다. 두 벌로 나뉘면 한쪽만 고쳐져 "파일과 메모리 결과가 다르다"가 된다.
+    ///   Common part of PNG encoding — <c>SaveToPng</c> (file), <c>SaveToPngStream</c> and <c>ToPngBytes</c> all use
+    ///   this path. If split into two, only one gets fixed and "file and memory results differ" happens.
     /// </summary>
-    /// <param name="AStream">인코딩 결과를 받을 COM 스트림.</param>
-    /// <exception cref="ED2DBitmapError">인코더·프레임 생성이나 쓰기에 실패한 경우.</exception>
+    /// <param name="AStream">COM stream to receive the encoding result.</param>
+    /// <exception cref="ED2DBitmapError">When creating the encoder or frame, or writing, fails.</exception>
     procedure EncodePngTo(const AStream: IStream);
   protected
-    /// <summary>DC 렌더타깃 대신 WIC 비트맵 렌더타깃을 만들어 연결한다.</summary>
+    /// <summary>Creates and connects a WIC bitmap render target instead of a DC render target.</summary>
     procedure CreateTargetResources; override;
   public
-    /// <summary>고정 크기 오프스크린 표면을 만든다.</summary>
-    /// <param name="AWidth">표면 폭(디바이스 픽셀). 1 미만이면 예외.</param>
-    /// <param name="AHeight">표면 높이(디바이스 픽셀). 1 미만이면 예외.</param>
-    /// <param name="ADpi">렌더타깃 DPI(기본 96). 96 보다 크면 그리기 좌표가 DIP(96 기준 논리)로
-    ///   해석되어 전체가 <c>ADpi/96</c> 배로 확대 렌더된다 — 파이프라인은 논리 좌표 그대로 두고
-    ///   타깃만 키우는 High-DPI 방식이라 텍스트도 선명하다.</param>
-    /// <exception cref="ED2DBitmapError">크기가 잘못됐거나 WIC 비트맵을 만들지 못한 경우.</exception>
+    /// <summary>Creates a fixed-size offscreen surface.</summary>
+    /// <param name="AWidth">Surface width (device pixels). Exception if less than 1.</param>
+    /// <param name="AHeight">Surface height (device pixels). Exception if less than 1.</param>
+    /// <param name="ADpi">Render target DPI (default 96). Above 96, drawing coordinates are read as DIP (logical at
+    ///   96) and everything is rendered enlarged <c>ADpi/96</c> times — High-DPI by keeping the pipeline in logical
+    ///   coordinates and enlarging only the target, so text is sharp too.</param>
+    /// <exception cref="ED2DBitmapError">When the size is wrong or the WIC bitmap could not be created.</exception>
     constructor Create(AWidth, AHeight: Integer; ADpi: Single = 96); reintroduce;
 
-    /// <summary>표면이 이미 바인딩된 상태이므로 곧바로 프레임을 연다(DC 바인딩 불필요).</summary>
+    /// <summary>The surface is already bound, so the frame opens directly (no DC binding needed).</summary>
     function  BeginDraw: Boolean; override;
 
-    /// <summary><c>EndDraw</c> 이후 호출 — (AX, AY) 픽셀의 ARGB 색. 범위를 벗어나면 투명(0).</summary>
-    /// <param name="AX">픽셀 X(0-based).</param>
-    /// <param name="AY">픽셀 Y(0-based).</param>
-    /// <returns>해당 픽셀의 <c>$AARRGGBB</c> 색.</returns>
+    /// <summary>Call after <c>EndDraw</c> — ARGB color of pixel (AX, AY). Transparent (0) if out of range.</summary>
+    /// <param name="AX">Pixel X (0-based).</param>
+    /// <param name="AY">Pixel Y (0-based).</param>
+    /// <returns><c>$AARRGGBB</c> color of that pixel.</returns>
     function  SnapshotPixel(AX, AY: Integer): Cardinal;
-    /// <summary><c>EndDraw</c> 이후 호출 — 현재 표면을 PNG 파일로 저장한다.
-    ///   임시 파일에 인코딩한 뒤 교체하는 원자적 저장이라, 도중에 실패해도 기존 파일이
-    ///   잘린 채 남지 않는다.</summary>
-    /// <param name="APath">저장할 PNG 경로.</param>
-    /// <exception cref="ED2DBitmapError">인코더 생성·쓰기·교체 중 실패한 경우.</exception>
+    /// <summary>Call after <c>EndDraw</c> — saves the current surface as a PNG file.
+    ///   It encodes into a temporary file and then replaces (atomic save), so even if it fails midway the existing file
+    ///   is not left truncated.</summary>
+    /// <param name="APath">PNG path to save.</param>
+    /// <exception cref="ED2DBitmapError">On failure in encoder creation, writing or replacing.</exception>
     procedure SaveToPng(const APath: string);
     /// <summary>
-    ///   <c>EndDraw</c> 이후 호출 — 현재 표면을 PNG 으로 인코딩해 스트림에 씁니다.
-    ///   파일을 거치지 않는 경로(HTTP 응답·base64 직렬화·메모리 캐시)용입니다.
+    ///   Call after <c>EndDraw</c> — encodes the current surface as PNG and writes it to a stream.
+    ///   For paths that do not go through a file (HTTP responses, base64 serialization, memory caches).
     /// </summary>
-    /// <param name="AStream">결과를 받을 스트림. 현재 위치부터 씁니다.</param>
-    /// <exception cref="ED2DBitmapError">스트림이 nil 이거나 인코딩에 실패한 경우.</exception>
+    /// <param name="AStream">Stream to receive the result. Written from the current position.</param>
+    /// <exception cref="ED2DBitmapError">When the stream is nil or encoding fails.</exception>
     procedure SaveToPngStream(AStream: TStream);
     /// <summary>
-    ///   <c>EndDraw</c> 이후 호출 — 현재 표면을 PNG 바이트로 인코딩해 돌려줍니다.
-    ///   <b>알파 채널이 보존</b>됩니다(32bpp BGRA) — GDI <c>TBitmap</c> 을 경유하면
-    ///   <c>pf24bit</c> 로 내려 투명이 사라집니다.
+    ///   Call after <c>EndDraw</c> — encodes the current surface into PNG bytes and returns them.
+    ///   The alpha channel is preserved (32bpp BGRA) — going through a GDI <c>TBitmap</c> would drop to
+    ///   <c>pf24bit</c> and lose transparency.
     /// </summary>
-    /// <returns>PNG 파일 바이트열.</returns>
-    /// <exception cref="ED2DBitmapError">인코딩에 실패한 경우.</exception>
+    /// <returns>PNG file bytes.</returns>
+    /// <exception cref="ED2DBitmapError">When encoding fails.</exception>
     function  ToPngBytes: TBytes;
-    /// <summary><c>EndDraw</c> 이후 호출 — 현재 표면 픽셀을 GDI DC 의 (0,0) 으로 blit 한다.</summary>
-    /// <param name="ADC">대상 DC. 0 이면 아무 것도 하지 않는다.</param>
+    /// <summary>Call after <c>EndDraw</c> — blits the current surface pixels to (0,0) of a GDI DC.</summary>
+    /// <param name="ADC">Target DC. Does nothing if 0.</param>
     procedure BlitToDC(ADC: HDC); overload;
-    /// <summary>지정 위치(AX,AY)에 블릿합니다 — 여러 페이지를 한 DC 에 배치할 때
-    /// SetViewportOrgEx 우회 없이 쓴다.</summary>
+    /// <summary>Blits at the given position (AX,AY) — used to place several pages on one DC without going around with
+    /// SetViewportOrgEx.</summary>
     procedure BlitToDC(ADC: HDC; AX, AY: Integer); overload;
     /// <summary>
-    ///   <c>EndDraw</c> 이후 호출 — 표면 픽셀을 호출자가 준 메모리로 그대로 복사한다.
+    ///   Call after <c>EndDraw</c> — copies the surface pixels as is into memory the caller gave.
     /// </summary>
-    /// <param name="ADest">받을 메모리. <c>AStride * BitmapHeight</c> 바이트 이상이어야 한다.</param>
-    /// <param name="AStride">대상의 한 행 바이트 수. <c>BitmapWidth * 4</c> 이상.</param>
-    /// <returns>복사했으면 <c>True</c>.</returns>
+    /// <param name="ADest">Memory to receive. Must be at least <c>AStride * BitmapHeight</c> bytes.</param>
+    /// <param name="AStride">Bytes per row of the destination. At least <c>BitmapWidth * 4</c>.</param>
+    /// <returns><c>True</c> if copied.</returns>
     /// <remarks>
-    ///   <para>주의: <b>32bpp premultiplied BGRA</b>(<c>GUID_WICPixelFormat32bppPBGRA</c>) 그대로다 —
-    ///   <c>UpdateLayeredWindow</c> 의 <c>AC_SRC_ALPHA</c> 가 요구하는 바로 그 형식이라
-    ///   중간 변환 없이 DIB 에 바로 받을 수 있다(<c>TGhostWindow</c> 가 그렇게 쓴다).</para>
+    ///   <para>Warning: it is 32bpp premultiplied BGRA (<c>GUID_WICPixelFormat32bppPBGRA</c>) as is — exactly the
+    ///   format required by <c>AC_SRC_ALPHA</c> of <c>UpdateLayeredWindow</c>, so it can be received straight into a
+    ///   DIB without intermediate conversion (<c>TGhostWindow</c> uses it so).</para>
     ///
-    ///   <para>주의: <see cref="BlitToDC"/> 와 달리 <b>알파를 버리지 않는다</b>. GDI DC 로 blit 하면
-    ///   알파가 무시되므로, 반투명이 필요한 경로는 이쪽으로 받아 직접 다뤄야 한다.</para>
+    ///   <para>Warning: unlike <see cref="BlitToDC"/> it does not discard alpha. Blitting to a GDI DC ignores alpha, so
+    ///   paths needing translucency must receive it this way and handle it themselves.</para>
     /// </remarks>
     function  CopyPixelsTo(ADest: PByte; AStride: Integer): Boolean;
 
-    /// <summary>렌더타깃 DPI(생성 시 지정, 기본 96). 논리(DIP)→픽셀 배율 = <c>Dpi/96</c>.</summary>
+    /// <summary>Render target DPI (given at creation, default 96). Logical (DIP)→pixel scale = <c>Dpi/96</c>.</summary>
     property Dpi: Single read FDpi;
-    /// <summary>표면 높이(디바이스 픽셀).</summary>
+    /// <summary>Surface height (device pixels).</summary>
     property BitmapHeight: Integer read FBitmapHeight;
-    /// <summary>표면 폭(디바이스 픽셀).</summary>
+    /// <summary>Surface width (device pixels).</summary>
     property BitmapWidth: Integer read FBitmapWidth;
   end;
 
@@ -2217,42 +2210,43 @@ type
 
 type
   /// <summary>
-  ///   HWND 렌더타깃 위의 <c>TD2DCanvas</c>. 그리기 API 는 하나도 재정의하지 않는다 —
-  ///   <c>TD2DBitmapCanvas</c> 와 같이 표면(<c>CreateTargetResources</c>)만 바꾼다.
+  ///   <c>TD2DCanvas</c> on an HWND render target. It overrides no drawing API — like <c>TD2DBitmapCanvas</c> it only
+  ///   changes the surface (<c>CreateTargetResources</c>).
   /// </summary>
   /// <remarks>
-  ///   사용: <c>BeginDraw</c>(무인자) → 그리기 → <c>EndDraw</c>. 크기는 <c>BeginDraw</c> 가
-  ///   창의 클라이언트 크기에 맞춘다. 주의: 창 핸들이 바뀌면(<c>RecreateWnd</c>) 이 캔버스를 버려야
-  ///   한다 — 옛 핸들에 묶여 있다.
+  ///   Use: <c>BeginDraw</c> (no arguments) → draw → <c>EndDraw</c>. <c>BeginDraw</c> fits the size to the window's
+  ///   client size. Warning: if the window handle changes (<c>RecreateWnd</c>) this canvas must be discarded — it is
+  ///   bound to the old handle.
   /// </remarks>
   TD2DHwndCanvas = class(TD2DCanvas)
   private
     FHwndTarget: ID2D1HwndRenderTarget;
-    { 표면의 지금 크기 — 주의: COM 의 GetPixelSize 는 구조체 반환이라 Win64 호출 규약이 어긋날 수 있어 직접 들고 있다. }
+    { Current size of the surface — warning: COM's GetPixelSize returns a structure and may mismatch the Win64 calling convention, so we keep it ourselves. }
     FPixelSize: TD2D1SizeU;
     FWnd: HWND;
-    /// <summary>창의 클라이언트 크기(디바이스 픽셀). 최소 1×1.</summary>
+    /// <summary>Client size of the window (device pixels). At least 1×1.</summary>
     function  ClientPixelSize: TD2D1SizeU;
   protected
-    /// <summary>DC 렌더타깃 대신 이 창의 HWND 렌더타깃을 만들어 연결한다.</summary>
+    /// <summary>Creates and connects this window's HWND render target instead of a DC render target.</summary>
     procedure CreateTargetResources; override;
   public
-    /// <summary>창 하나에 묶인 캔버스를 만듭니다.</summary>
-    /// <param name="AWnd">그릴 창. 유효해야 합니다.</param>
+    /// <summary>Creates a canvas bound to one window.</summary>
+    /// <param name="AWnd">Window to draw. Must be valid.</param>
     constructor Create(AWnd: HWND); reintroduce;
 
-    /// <summary>프레임을 엽니다 — 표면이 창의 현재 크기와 다르면 먼저 맞춥니다(DC 바인딩 없음).</summary>
+    /// <summary>Opens a frame — first matches the surface if it differs from the window's current size (no DC binding).</summary>
     function  BeginDraw: Boolean; overload; override;
-    /// <summary>DC 를 받는 판 — 그 DC 가 이 창의 것이면 창 렌더타깃으로 그린다.</summary>
+    /// <summary>Version taking a DC — if that DC belongs to this window, draws with the window render target.</summary>
     /// <remarks>
-    ///   주의: <c>BeginD2DPaint</c> 를 거치지 않고 <c>D2D.BeginDraw(Canvas.Handle, ClientRect)</c> 를 직접
-    ///   부르는 컨트롤(그리드·내비·트리)이 있다 — 그 DC 는 자기 창의 것이므로 그대로 창에 그리면 된다.
-    ///   다른 표면(비트맵 DC 등)에는 그릴 수 없어 False 를 돌려준다 — 그런 경로는
-    ///   <c>TD2DBitmapCanvas</c> 로 그려야 한다.
+    ///   Warning: some controls (grid, nav, tree) call <c>D2D.BeginDraw(Canvas.Handle, ClientRect)</c> directly without
+    ///   going through <c>BeginD2DPaint</c> — that DC belongs to their own window, so just drawing on the window is
+    ///   fine.
+    ///   It cannot draw on other surfaces (bitmap DCs etc.) and returns False — such paths must draw with
+    ///   <c>TD2DBitmapCanvas</c>.
     /// </remarks>
     function  BeginDraw(ADC: HDC; const ARect: TRect): Boolean; overload; override;
 
-    /// <summary>이 캔버스가 묶인 창.</summary>
+    /// <summary>Window this canvas is bound to.</summary>
     property Wnd: HWND read FWnd;
   end;
 
@@ -2261,53 +2255,59 @@ resourcestring
   SD2DHwndForeignDcIgnored = '창 렌더타깃 캔버스에 다른 표면의 DC 가 왔다 — 그리지 않는다(TD2DBitmapCanvas 를 쓸 것)';
 
 /// <summary>
-///   SVG 문서를 AWidth×AHeight 픽셀로 그려 32bpp premultiplied BGRA 버퍼로 돌려준다(행 = AWidth 픽셀, 위에서 아래).
-///   문서는 그 크기에 맞춘다(viewBox 를 preserveAspectRatio 대로; viewBox 가 없으면 width·height 를 viewBox 로).
+///   Draws an SVG document at AWidth×AHeight pixels and returns a 32bpp premultiplied BGRA buffer (row = AWidth
+///   pixels, top to bottom). The document is fitted to that size (viewBox per preserveAspectRatio; without a viewBox,
+///   width and height become the viewBox).
 /// </summary>
 /// <remarks>
-///   Windows 의 Direct2D SVG(ID2D1SvgDocument, Windows 10 1703+)로 그린다 — 외부 DLL 없이 실행 파일만으로 돈다.
-///   D2D 가 읽지 않는 것(style 요소의 CSS, symbol, text, xlink: 없는 href 등)은 System.Svg 가 아는 꼴로 바꿔 넘긴다.
-///   그래도 그려지지 않는 것(filter 등)의 이름은 <c>SvgNotDrawn</c>(System.Svg)이 알려 준다.
-///   메인 스레드 전용(TD2DBitmapCanvas 와 같다).
+///   Drawn with Windows Direct2D SVG (ID2D1SvgDocument, Windows 10 1703+) — runs with the executable alone without an
+///   external DLL. What D2D does not read (CSS in style elements, symbol, text, href without xlink: and so on) is
+///   converted into forms System.Svg knows before passing.
+///   Names of what still does not draw (filter and so on) are reported by <c>SvgNotDrawn</c> (System.Svg).
+///   Main thread only (same as TD2DBitmapCanvas).
 /// </remarks>
-/// <returns>그렸으면 True. 문서를 읽지 못했거나 표면을 만들지 못하면 False.</returns>
+/// <returns>True if drawn. False if the document could not be read or the surface not created.</returns>
 function RenderSvgToBuffer(const ASvgUtf8: AnsiString; AWidth, AHeight: Integer; var ABuffer: TArray<Cardinal>): Boolean;
 
-/// <summary>SVG 문서의 고유 크기: 뿌리 요소의 width·height, 없으면 viewBox, 그것도 없으면 24 x 24.</summary>
+/// <summary>Intrinsic size of an SVG document: width and height of the root element, or the viewBox, or 24 x 24 failing that.</summary>
 procedure SvgNaturalSize(const ASvg: string; out AWidth, AHeight: Integer);
 
 /// <summary>
-///   단축키 글("Ctrl+S")을 키 캡 하나하나의 이름으로 나눈다 — <see cref="TD2DCanvas.MeasureKbdCap"/> 과
-///   <see cref="TD2DCanvas.DrawKbdCap"/> 이 그리는 캡이 이것이다.
+///   Splits shortcut text ("Ctrl+S") into the name of each key cap — these are the caps that
+///   <see cref="TD2DCanvas.MeasureKbdCap"/> and <see cref="TD2DCanvas.DrawKbdCap"/> draw.
 /// </summary>
 /// <remarks>
-///   주의: <b><c>+</c> 는 키 이름이기도 하다</b>(<c>Ctrl++</c>, <c>Num +</c>). 앞에 키가 있고 뒤에 글이 남은 <c>+</c> 만
-///   키를 잇는 것으로 본다 — 무조건 <c>+</c> 에서 자르면 <c>Ctrl++</c> 가 [Ctrl][ ][ ] 로 그려진다.
+///   Warning: <c>+</c> is also a key name (<c>Ctrl++</c>, <c>Num +</c>). Only a <c>+</c> with a key before it and text
+///   left after it is treated as joining keys — cutting at <c>+</c> unconditionally would draw <c>Ctrl++</c> as
+///   [Ctrl][ ][ ].
 /// </remarks>
 function KbdCapKeys(const AShortcut: string): TArray<string>;
 
-/// <summary>GDI·델파이의 글꼴 이름으로 그릴 글꼴을 고른다. 재는 쪽과 그리는 쪽이 함께 쓴다.</summary>
-/// <param name="AFamily">글꼴 이름. 한글 이름과 영문 이름 모두.</param>
-/// <param name="AWeight">바라는 굵기(400 보통, 700 굵게 …).</param>
+/// <summary>Chooses the font to draw from a GDI/Delphi font name. Used by both the measuring and drawing sides.</summary>
+/// <param name="AFamily">Font name. Both Korean and English names.</param>
+/// <param name="AWeight">Wanted weight (400 normal, 700 bold …).</param>
 /// <remarks>
-///   GDI 는 한 이름에 네 벌만 담아 「Arial Black」「나눔고딕 ExtraBold」 같은 이름을 따로 두지만, DirectWrite 에는 「Arial」
-///   「NanumGothic」 의 한 굵기로 들어 있어 그 이름으로는 찾지 못한다. 보통 굵기로 달라고 하면 이름에 든 굵기 그대로다. 굵게를 더
-///   켜면 둘 가운데 굵은 것이다: ExtraBold(800)는 가늘어지지 않고, Light(300)는 굵어진다.
+///   GDI holds only four faces per name, so it has separate names such as "Arial Black" and "나눔고딕 ExtraBold", but in
+///   DirectWrite they are one weight of "Arial" or "NanumGothic", and are not found by those names. Asking for normal
+///   weight gives the weight in the name as is. Turning bold on too gives the bolder of the two: ExtraBold (800) does
+///   not get thinner, Light (300) gets bolder.
 /// </remarks>
 function ChooseFace(const AFamily: string; AWeight: Integer; AItalic: Boolean): TFaceChoice;
 
-/// <summary>그림을 절반 미만으로 줄여 그리는가, 그렇다면 먼저 얼마로 줄일 것인가.</summary>
-/// <param name="ADrawnWidth">놓이는 너비(타깃의 단위 — 변환과 DPI 는 여기서 곱한다).</param>
+/// <summary>Whether a picture is drawn shrunk to less than half, and if so to what size to reduce it first.</summary>
+/// <param name="ADrawnWidth">Width it is placed at (in the target's units — transform and DPI are multiplied here).</param>
 /// <param name="AByHalves">
-///   저장해 둘 그림이면 True: 반씩 줄인 단계 가운데 그릴 크기보다 작지 않은 것을 고른다. 그릴 크기가 조금씩 바뀌어도(확대·축소,
-///   애니메이션) 같은 단계라 다시 줄이지 않는다. 한 번 그리고 버릴 그림이면 False: 그릴 크기 그대로.
+///   True for a picture to be stored: picks the smallest halved step not smaller than the drawn size. Even if the drawn
+///   size changes a little (zoom, animation) it is the same step, so it is not reduced again. False for a picture drawn
+///   once and discarded: the drawn size as is.
 /// </param>
 /// <returns>
-///   줄일 것이 없으면 False. 주의: <b>명령 목록에 기록하는 중(인쇄·PDF)이면 언제나 False</b> — 종이의 화소는 여기서 알 수 없고,
-///   화면 크기로 줄이면 인쇄가 흐려진다.
+///   False if there is nothing to reduce. Warning: always False while recording into a command list (print, PDF) — the
+///   paper pixels cannot be known here, and reducing to screen size would blur the print.
 /// </returns>
 /// <remarks>
-///   Direct2D 의 선형 보간은 원본의 네 점만 섞는다. 절반 미만으로 줄이면 나머지 점은 버려져 가는 획이 끊긴다.
+///   Direct2D linear interpolation mixes only four source points. Shrinking to less than half discards the other points
+///   and breaks thin strokes.
 /// </remarks>
 function ReducedSize(const ATarget: ID2D1RenderTarget; AWidth, AHeight: Integer; ADrawnWidth, ADrawnHeight: Single;
   AByHalves: Boolean; out ANewWidth, ANewHeight: Integer): Boolean;

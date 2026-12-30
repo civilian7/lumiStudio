@@ -1,10 +1,12 @@
 ﻿/// <summary>
-///   SHA-1(FIPS 180-4, RFC 3174) — 스트리밍 계산기와 한 번에 계산하는 함수.
+///   SHA-1 (FIPS 180-4, RFC 3174): a streaming calculator and one-shot functions.
 /// </summary>
 /// <remarks>
-///   <b>새 설계에 쓰지 않는다.</b> 충돌을 만들 수 있다(SHAttered) — 옛 프로토콜(WebSocket 핸드셰이크·TOTP·Git 객체 등)
-///   호환과 HMAC-SHA1 에만 쓴다. SHA-NI 가 있으면 그 명령으로, 없고 AVX2 가 있으면 AVX2 커널로, 둘 다 없으면 언롤한 Pascal 로 돈다.
-///   HashLib4Pascal(MIT, source/system/LICENSE-HashLib4Pascal.txt)의 HlpSHA1·HlpSHA1X86Backend 와 SHA-NI·AVX2 커널을 다듬은 것이다.
+///   Not for new designs. Collisions can be made (SHAttered). Use it only for compatibility with old protocols
+///   (WebSocket handshake, TOTP, Git objects etc.) and for HMAC-SHA1. Runs SHA-NI instructions if present, otherwise
+///   the AVX2 kernel if AVX2 is present, otherwise unrolled Pascal.
+///   Adapted from HlpSHA1, HlpSHA1X86Backend and the SHA-NI and AVX2 kernels of HashLib4Pascal (MIT,
+///   source/system/LICENSE-HashLib4Pascal.txt).
 /// </remarks>
 unit System.Hash.Crypto.SHA1;
 
@@ -20,11 +22,11 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>20바이트 SHA-1 다이제스트.</summary>
+  /// <summary>20-byte SHA-1 digest.</summary>
   TSHA1Digest = TDigest20;
 
   /// <summary>
-  ///   스트리밍 SHA-1 계산기(값 타입). Init → Update(여러 번) → Final. 대입으로 중간 상태를 복제할 수 있다.
+  ///   Streaming SHA-1 calculator (value type). Init → Update (many) → Final. Assignment duplicates intermediate state.
   /// </summary>
   TSHA1 = record
   strict private
@@ -33,17 +35,17 @@ type
     FBufLen: Integer;
     FTotalLen: UInt64;
   public
-    /// <summary>초기 상태로 되돌린다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Resets to the initial state. Must be called before use.</summary>
     procedure Init;
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>패딩을 붙여 다이제스트를 내고 상태를 지운다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Appends padding, produces the digest and clears the state. Init is needed before reuse.</summary>
     function Final: TSHA1Digest;
-    /// <summary>메모리 블록의 SHA-1.</summary>
+    /// <summary>SHA-1 of a memory block.</summary>
     class function Hash(const AData; ALen: NativeInt): TSHA1Digest; static;
-    /// <summary>바이트 배열의 SHA-1.</summary>
+    /// <summary>SHA-1 of a byte array.</summary>
     class function HashBytes(const AData: TArray<Byte>): TSHA1Digest; static;
   end;
 

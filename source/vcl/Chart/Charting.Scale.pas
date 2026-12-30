@@ -1,5 +1,5 @@
-﻿/// <summary>스케일 엔진 — 데이터 도메인 ↔ 픽셀 범위 변환과 자동 틱 산출.
-/// linear / log / category 스케일 (date 는 Charting.TimeScale 에서 별도).</summary>
+﻿/// <summary>Scale engine: transforms between data domain ↔ pixel range and computes ticks automatically.
+/// linear / log / category scales (date is separate, in Charting.TimeScale).</summary>
 unit Charting.Scale;
 
 interface
@@ -12,16 +12,17 @@ uses
 {$ENDREGION}
 
 /// <summary>
-///   축 틱 값을 포맷한다. AMask 는 FormatFloat 마스크('#,##0', '#,##0.00' 등; 빈 문자열이면
-///   기본 '#,##0.######'). AUnit 으로 K/M/B 축약(값을 나누고 접미사 부착; cptuAuto 는 크기 자동).
-///   천 단위 구분자 ',' · 소수점 '.' 고정.
+///   Formats an axis tick value. AMask is a FormatFloat mask ('#,##0', '#,##0.00' and so on; an empty string means
+///   the default '#,##0.######'). K/M/B abbreviation with AUnit (divides the value and appends the suffix;
+///   cptuAuto chooses by size). Thousands separator ',' and decimal point '.' are fixed.
 /// </summary>
 function FormatAxisValue(AValue: Double; const AMask: string; AUnit: TChartTickUnit): string;
 
 type
   /// <summary>
-  ///   도메인↔픽셀 변환기 베이스. 축당 1개, 파이프라인 Scale 단계에서 구성한다.
-  ///   SetDomain/SetRange 후 변환 계수를 1회 캐시 — Map/Invert 핫경로는 곱·덧셈만.
+  ///   Base of the domain↔pixel transforms. One per axis, built in the pipeline's Scale step.
+  ///   The transform coefficients are cached once after SetDomain/SetRange: the Map/Invert hot path only multiplies
+  ///   and adds.
   /// </summary>
   TChartScale = class abstract
   private
@@ -31,35 +32,35 @@ type
     FRangeMax: Single;
     FRangeMin: Single;
   protected
-    /// <summary>도메인/범위 변경 후 캐시 재계산 지점.</summary>
+    /// <summary>Where the cache is recomputed after a domain or range change.</summary>
     procedure CacheChanged; virtual;
   public
-    /// <summary>도메인(데이터 좌표) 설정. AMin=AMax 인 퇴화 도메인도 허용된다.</summary>
+    /// <summary>Sets the domain (data coordinates). A degenerate domain with AMin=AMax is allowed too.</summary>
     procedure SetDomain(AMin, AMax: Double);
-    /// <summary>픽셀 범위 설정. Y축은 SetRange(아래Px, 위Px) 순서로 반전을 표현한다.</summary>
+    /// <summary>Sets the pixel range. The Y axis expresses inversion by the order SetRange(bottomPx, topPx).</summary>
     procedure SetRange(APxMin, APxMax: Single);
-    /// <summary>도메인 값 → 픽셀 좌표.</summary>
+    /// <summary>Domain value → pixel coordinate.</summary>
     function  Map(AValue: Double): Single; virtual; abstract;
-    /// <summary>픽셀 좌표 → 도메인 값.</summary>
+    /// <summary>Pixel coordinate → domain value.</summary>
     function  Invert(APixel: Single): Double; virtual; abstract;
-    /// <summary>자동 틱 산출. ATargetCount 는 희망 개수(결과는 ±수개 변동).</summary>
+    /// <summary>Computes ticks automatically. ATargetCount is the desired number (the result varies by a few).</summary>
     function  Ticks(ATargetCount: Integer): TArray<TChartTick>; virtual; abstract;
-    /// <summary>도메인을 틱 경계로 확장(autorange 보정). 기본은 무동작.</summary>
+    /// <summary>Extends the domain to tick boundaries (autorange adjustment). Does nothing by default.</summary>
     procedure Nice(ATargetCount: Integer); virtual;
 
-    /// <summary>True 면 틱 간격을 정수(≥1)로 제한(linear 전용 의미).</summary>
+    /// <summary>If True, limits the tick interval to integers (≥1) (meaningful for linear only).</summary>
     property IntegerTicks: Boolean read FIntegerTicks write FIntegerTicks;
-    /// <summary>도메인 최댓값.</summary>
+    /// <summary>Domain maximum.</summary>
     property DomainMax: Double read FDomainMax;
-    /// <summary>도메인 최솟값.</summary>
+    /// <summary>Domain minimum.</summary>
     property DomainMin: Double read FDomainMin;
-    /// <summary>픽셀 범위 최댓값.</summary>
+    /// <summary>Pixel range maximum.</summary>
     property RangeMax: Single read FRangeMax;
-    /// <summary>픽셀 범위 최솟값.</summary>
+    /// <summary>Pixel range minimum.</summary>
     property RangeMin: Single read FRangeMin;
   end;
 
-  /// <summary>연속 선형 스케일 — 1-2-5 nice 틱 (d3 호환 임계값 √2/√10/√50).</summary>
+  /// <summary>Continuous linear scale: 1-2-5 nice ticks (d3-compatible thresholds √2/√10/√50).</summary>
   TChartLinearScale = class(TChartScale)
   private
     FDegenerate: Boolean;
@@ -68,21 +69,22 @@ type
     procedure CacheChanged; override;
   public
     /// <summary>
-    ///   d3.tickIncrement 호환 틱 간격 — 1/2/5/10 × 10^n 중 선택.
-    ///   임계값은 d3 와 동일한 √2, √10, √50.
+    ///   Tick interval compatible with d3.tickIncrement: chooses 1/2/5/10 × 10^n.
+    ///   The thresholds are the same as d3: √2, √10, √50.
     /// </summary>
     class function TickStep(AStart, AStop: Double; ACount: Integer): Double;
-    /// <summary>픽셀 좌표 → 도메인 값 (Map 의 역변환).</summary>
+    /// <summary>Pixel coordinate → domain value (inverse of Map).</summary>
     function  Invert(APixel: Single): Double; override;
-    /// <summary>도메인 값 → 픽셀 좌표 (선형 보간).</summary>
+    /// <summary>Domain value → pixel coordinate (linear interpolation).</summary>
     function  Map(AValue: Double): Single; override;
-    /// <summary>도메인을 틱 경계로 확장 — d3.nice 와 동일한 2-pass.</summary>
+    /// <summary>Extends the domain to tick boundaries: the same 2-pass as d3.nice.</summary>
     procedure Nice(ATargetCount: Integer); override;
-    /// <summary>1-2-5 nice 틱 산출.</summary>
+    /// <summary>Computes 1-2-5 nice ticks.</summary>
     function  Ticks(ATargetCount: Integer): TArray<TChartTick>; override;
   end;
 
-  /// <summary>로그(상용로그) 스케일 — decade 주틱 + 2..9 보조틱. 0 이하 값은 NaN.</summary>
+  /// <summary>Logarithmic (common log) scale: decade major ticks + 2..9 minor ticks. Values of 0 or less are
+/// NaN.</summary>
   TChartLogScale = class(TChartScale)
   private
     FDegenerate: Boolean;
@@ -92,34 +94,36 @@ type
   protected
     procedure CacheChanged; override;
   public
-    /// <summary>픽셀 좌표 → 도메인 값(로그 역변환).</summary>
+    /// <summary>Pixel coordinate → domain value (inverse log transform).</summary>
     function  Invert(APixel: Single): Double; override;
-    /// <summary>도메인 값 → 픽셀 좌표(로그 변환). 0 이하는 NaN.</summary>
+    /// <summary>Domain value → pixel coordinate (log transform). NaN for 0 or less.</summary>
     function  Map(AValue: Double): Single; override;
-    /// <summary>주틱 = 도메인 내 decade(10^n). decade 가 2개 미만이면 linear 틱으로 폴백.
-    /// 보조틱 = 각 decade 의 2..9 배수 (라벨 없음).</summary>
+    /// <summary>Major ticks = decades (10^n) within the domain. Falls back to linear ticks if there are fewer than 2
+    /// decades. Minor ticks = the 2..9 multiples of each decade (no labels).</summary>
     function  Ticks(ATargetCount: Integer): TArray<TChartTick>; override;
   end;
 
-  /// <summary>카테고리(밴드) 스케일 — 도메인 [-0.5, N-0.5], 틱은 밴드 중앙.</summary>
+  /// <summary>Category (band) scale: domain [-0.5, N-0.5], ticks at the band centers.</summary>
   TChartCategoryScale = class(TChartLinearScale)
   private
     FCategories: TArray<string>;
     FStride: Integer;
   public
-    /// <summary>밴드 1개의 픽셀 폭.</summary>
+    /// <summary>Pixel width of one band.</summary>
     function  BandWidth: Single;
-    /// <summary>픽셀 → 최근접 카테고리 인덱스(0-base, [0, N-1] 로 클램프).</summary>
+    /// <summary>Pixel → nearest category index (0-based, clamped to [0, N-1]).</summary>
     function  Invert(APixel: Single): Double; override;
-    /// <summary>카테고리 라벨 설정 — 도메인을 [-0.5, N-0.5] 로 자동 설정.</summary>
+    /// <summary>Sets category labels: the domain is set to [-0.5, N-0.5] automatically.</summary>
     procedure SetCategories(const ALabels: TArray<string>);
-    /// <summary>밴드 중앙에 카테고리 틱 산출.</summary>
+    /// <summary>Computes category ticks at the band centers.</summary>
     function  Ticks(ATargetCount: Integer): TArray<TChartTick>; override;
-    /// <summary>몇 범주마다 틱을 둘지. 0(기본)이면 Ticks 의 목표 개수에 맞춰 솎는다.</summary>
+    /// <summary>Every how many categories to put a tick. If 0 (default), thinned to match the target count of
+/// Ticks.</summary>
     property Stride: Integer read FStride write FStride;
   end;
 
-/// <summary>틱 값의 invariant('.') 라벨 — 자릿수는 간격에서 유도, 뒤따르는 0 은 제거.</summary>
+/// <summary>Invariant ('.') label of a tick value: the number of digits is derived from the interval, and trailing
+/// zeros are removed.</summary>
 function FormatTickValue(AValue, AStep: Double): string;
 
 implementation

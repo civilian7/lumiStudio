@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   테마 연동 입력 다이얼로그. VCL InputQuery를 대체합니다.
+///   Theme-aware input dialog. Replaces VCL InputQuery.
 /// </summary>
 unit Vcl.InputDialog;
 
@@ -25,7 +25,7 @@ uses
 
 type
   /// <summary>
-  ///   테마 연동 입력 다이얼로그
+  ///   Theme-aware input dialog
   /// </summary>
   TInputDialog = class(TReadyDialog)
   private
@@ -48,85 +48,85 @@ type
     procedure DoStartUp; override;
     procedure InitializeNewForm; override;
   public
-    /// <summary>제목, 프롬프트, 초기값을 지정하고 한 줄 또는 여러 줄 입력용 다이얼로그를 생성한다.</summary>
+    /// <summary>Creates a dialog for single-line or multi-line input with the given title, prompt and initial value.</summary>
     constructor CreateFor(const ATitle, APrompt, ADefault: string;
       AMultiline: Boolean); reintroduce;
 
     /// <summary>
-    ///   입력 다이얼로그를 표시합니다.
+    ///   Shows the input dialog.
     /// </summary>
     /// <param name="ATitle">
-    ///   다이얼로그 타이틀
+    ///   Dialog title
     /// </param>
     /// <param name="APrompt">
-    ///   입력 필드 라벨
+    ///   Input field label
     /// </param>
     /// <param name="AValue">
-    ///   초기값 (입력/출력)
+    ///   Initial value (in/out)
     /// </param>
     /// <returns>
     ///   True=OK, False=Cancel
     /// </returns>
     class function Execute(const ATitle, APrompt: string; var AValue: string): Boolean;
 
-    /// <summary>여러 줄 입력 다이얼로그를 표시합니다.</summary>
-    /// <param name="ATitle">다이얼로그 타이틀.</param>
-    /// <param name="APrompt">입력 필드 라벨.</param>
-    /// <param name="AValue">초기값 (입력/출력). OK 일 때만 갱신됩니다.</param>
+    /// <summary>Shows a multi-line input dialog.</summary>
+    /// <param name="ATitle">Dialog title.</param>
+    /// <param name="APrompt">Input field label.</param>
+    /// <param name="AValue">Initial value (in/out). Updated only on OK.</param>
     /// <returns>True=OK, False=Cancel.</returns>
     /// <remarks>
-    ///   주의: 한 줄판과 달리 <c>Enter</c> 는 <b>줄바꿈</b>이다 — 확인은 <c>Ctrl+Enter</c> 이거나
-    ///   확인 버튼이다. 여러 줄을 받겠다면서 Enter 로 창을 닫으면 두 번째 줄을 칠 수 없다.
+    ///   Warning: unlike the single-line version, <c>Enter</c> is a line break — confirm with <c>Ctrl+Enter</c>
+    ///   or the OK button. A window that claims to take several lines but closes on Enter cannot take a second line.
     /// </remarks>
     class function ExecuteMulti(const ATitle, APrompt: string; var AValue: string): Boolean;
   end;
 
 /// <summary>
-///   VCL InputQuery와 동일한 사용성의 테마 적용 한 줄 입력 함수입니다.
-///   OK를 누르면 입력값을 AValue에 기록하고 True를, Cancel/ESC면 AValue를 변경하지 않고 False를 반환합니다.
+///   Themed single-line input function used like VCL InputQuery.
+///   On OK writes the input into AValue and returns True; on Cancel/ESC returns False without changing AValue.
 /// </summary>
 /// <param name="ACaption">
-///   다이얼로그 캡션 (호출자가 이미 번역한 문자열)
+///   Dialog caption (a string already translated by the caller)
 /// </param>
 /// <param name="APrompt">
-///   입력 필드 위에 표시할 프롬프트 라벨
+///   Prompt label shown above the input field
 /// </param>
 /// <param name="AValue">
-///   초기값 겸 결과값 (입력/출력). OK일 때만 갱신됩니다.
+///   Initial value and result (in/out). Updated only on OK.
 /// </param>
 /// <returns>
-///   사용자가 OK를 누르면 True, Cancel/ESC면 False
+///   True if the user presses OK, False on Cancel/ESC
 /// </returns>
 function InputQuery(const ACaption, APrompt: string; var AValue: string): Boolean;
 
 /// <summary>
-///   VCL InputBox와 동일한 사용성의 테마 적용 한 줄 입력 함수입니다.
-///   OK를 누르면 입력된 문자열을, Cancel/ESC면 ADefault를 그대로 반환합니다.
+///   Themed single-line input function used like VCL InputBox.
+///   On OK returns the entered string; on Cancel/ESC returns ADefault as is.
 /// </summary>
 /// <param name="ACaption">
-///   다이얼로그 캡션 (호출자가 이미 번역한 문자열)
+///   Dialog caption (a string already translated by the caller)
 /// </param>
 /// <param name="APrompt">
-///   입력 필드 위에 표시할 프롬프트 라벨
+///   Prompt label shown above the input field
 /// </param>
 /// <param name="ADefault">
-///   초기값이자 Cancel 시 반환할 기본값
+///   Initial value, and the default returned on Cancel
 /// </param>
 /// <returns>
-///   OK면 입력 문자열, Cancel/ESC면 ADefault
+///   The entered string on OK, ADefault on Cancel/ESC
 /// </returns>
 function InputBox(const ACaption, APrompt, ADefault: string): string;
 
 /// <summary>
-///   테마 적용 <b>여러 줄</b> 입력 함수입니다. 메모·주석처럼 문장이 여러 줄일 수 있는
-///   값에 씁니다.
+///   Themed multi-line input function. Used for values that can be several lines of text, like notes and
+///   comments.
 /// </summary>
-/// <param name="ACaption">다이얼로그 캡션 (호출자가 이미 번역한 문자열).</param>
-/// <param name="APrompt">입력 필드 위에 표시할 프롬프트 라벨.</param>
-/// <param name="AValue">초기값 겸 결과값 (입력/출력). OK 일 때만 갱신됩니다.</param>
-/// <returns>사용자가 OK 를 누르면 True, Cancel/ESC 면 False.</returns>
+/// <param name="ACaption">Dialog caption (a string already translated by the caller).</param>
+/// <param name="APrompt">Prompt label shown above the input field.</param>
+/// <param name="AValue">Initial value and result (in/out). Updated only on OK.</param>
+/// <returns>True if the user presses OK, False on Cancel/ESC.</returns>
 /// <remarks>
-///   주의: 확인은 <c>Ctrl+Enter</c> 다 — <c>Enter</c> 는 줄바꿈에 쓰인다.
+///   Warning: confirm is <c>Ctrl+Enter</c> — <c>Enter</c> is used for line breaks.
 /// </remarks>
 function InputQueryMulti(const ACaption, APrompt: string; var AValue: string): Boolean;
 

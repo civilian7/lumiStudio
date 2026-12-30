@@ -1,26 +1,36 @@
 ﻿/// <summary>
-///   xlsx 서식 리포트 엔진 — 사용자가 만든 서식(.xlsx)의 자리표시자에 데이터를 채우고, 밴드 행을 데이터 수만큼 늘린다.
+///   xlsx form report engine — fills data into the placeholders of a user-made form (.xlsx), and grows band rows
+///   by the number of data items.
 /// </summary>
 /// <remarks>
-///   <para>문법: <c>{{이름}}</c>·<c>{{a.b}}</c> 는 값이다. <c>{{#목록}}</c> 이 든 행과 <c>{{/목록}}</c> 이 든 행 사이는
-///   밴드로, 목록 항목마다 되풀이한다(밴드 안에 밴드를 둘 수 있다). 두 표시 행은 결과에서 빠진다.
-///   <c>{{_no}}</c> 는 가장 안쪽 밴드의 순번(1부터), <c>{{.}}</c> 는 글자·숫자 목록의 항목 자체다.</para>
-///   <para>조건 구간: <c>{{#이름}}</c> 의 값이 목록이 아니면 객체는 한 번(그 안의 이름으로), 참인 홑값은 한 번,
-///   거짓(false·0·빈 글자·없음)은 0번 펼친다. <c>{{^이름}}</c> … <c>{{/이름}}</c> 는 거꾸로, 값이 거짓이거나 빈 목록일 때만
-///   한 번 펼친다.</para>
-///   <para>그림: 셀 전체가 <c>{{img:이름}}</c> 이면 셀을 비우고(서식은 남긴다) 그 값의 그림을 셀(병합이면 병합 영역) 안에
-///   비율을 지켜 가운데 맞춰 얹는다. 값은 이진(BLOB 필드), data: URI, 파일 경로를 받고 PNG·JPEG·GIF·BMP 를 안다.
-///   읽지 못한 그림은 빈 셀로 둔다. 같은 그림은 부품 하나를 함께 쓴다.</para>
-///   <para>값은 가장 안쪽 밴드의 항목부터 바깥쪽, 맨 끝에 루트 순으로 찾는다. 셀 전체가 자리표시자 하나면 값의 형
-///   (숫자·참거짓·날짜)대로 넣고, 글과 섞이면 글로 넣는다. 날짜 서식 셀에 ISO 날짜 글자(yyyy-mm-dd, yyyy-mm-ddThh:nn:ss)가
-///   오면 날짜로 넣는다.</para>
-///   <para>모든 워크시트를 탭 순서로 처리한다. 수식·병합·조건부 서식·데이터 유효성·인쇄 영역과 이름 정의·자동 필터·
-///   표·차트 범위·그림 위치·피벗 원본이 늘어난 행을 따라간다. 수식은 엑셀이 열 때 다시 계산한다.</para>
-///   <para>수식의 행 참조: 같은 밴드 항목 안을 가리키면 그 항목의 행으로, 밴드 바깥에서 밴드 안을 가리키는 범위는
-///   첫 항목부터 마지막 항목까지로 늘린다. 밴드 안에서 밴드 위 행을 가리키는 상대 참조는 엑셀의 채우기처럼
-///   항목마다 따라 내려가고(누계 =E2+D3), 밴드 안의 첫 행을 가리키는 절대 참조($C$3)는 첫 항목에 고정된다.</para>
-///   <para>메모와 그 상자는 셀을 따라 옮기고, 밴드 안 셀의 메모는 항목마다 복제한다. 스레드 메모는 첫 항목에만 둔다.</para>
-///   주의: 데이터가 없는 밴드는 숨긴 빈 행 하나로 남는다 — 밴드를 가리키던 SUM 같은 수식이 #REF! 가 되지 않게.
+///   <para>Syntax: <c>{{name}}</c> and <c>{{a.b}}</c> are values. The rows between the row containing
+///   <c>{{#list}}</c> and the row containing <c>{{/list}}</c> form a band, repeated for each list item (a band may
+///   contain bands). The two marker rows are removed from the result.
+///   <c>{{_no}}</c> is the sequence number of the innermost band (from 1), and <c>{{.}}</c> is the item itself of a
+///   list of strings or numbers.</para>
+///   <para>Conditional section: if the value of <c>{{#name}}</c> is not a list, an object is expanded once (with
+///   the names inside it), a true scalar once, and false (false, 0, empty string, absent) zero times.
+///   <c>{{^name}}</c> … <c>{{/name}}</c> is the reverse: expanded once only when the value is false or an empty
+///   list.</para>
+///   <para>Pictures: if a whole cell is <c>{{img:name}}</c>, the cell is emptied (formatting kept) and the picture
+///   of that value is placed inside the cell (the merged area if merged), centered with the aspect ratio kept.
+///   The value may be binary (BLOB field), a data: URI or a file path; PNG, JPEG, GIF and BMP are recognized.
+///   A picture that cannot be read leaves an empty cell. The same picture shares one part.</para>
+///   <para>A value is looked up in the items of the innermost band first, then outward, and finally in the root.
+///   If the whole cell is one placeholder, it is put in with the value's type (number, boolean, date); mixed with
+///   text, it is put in as text. When an ISO date string (yyyy-mm-dd, yyyy-mm-ddThh:nn:ss) comes to a
+///   date-formatted cell, it is put in as a date.</para>
+///   <para>All worksheets are processed in tab order. Formulas, merges, conditional formatting, data validation,
+///   print areas and defined names, auto filters, tables, chart ranges, picture positions and pivot sources
+///   follow the grown rows. Formulas are recalculated when Excel opens the file.</para>
+///   <para>Row references in formulas: one pointing within the same band item points to that item's row; a range
+///   pointing into a band from outside it is extended from the first item to the last. A relative reference inside
+///   a band pointing to a row above the band moves down with each item as in Excel fill (running total =E2+D3),
+///   and an absolute reference to the first row inside the band ($C$3) stays fixed on the first item.</para>
+///   <para>Comments and their boxes move with their cells, and comments of cells inside a band are copied per
+///   item. Threaded comments are placed only on the first item.</para>
+///   Warning: a band with no data remains as one hidden empty row — so that formulas such as SUM that pointed to
+///   the band do not become #REF!.
 /// </remarks>
 unit Data.Excel.XLReport.Engine;
 
@@ -47,23 +57,24 @@ resourcestring
 type
   TXLValueKind = (xvNull, xvBool, xvInt, xvFloat, xvStr, xvDate, xvBytes, xvDecimal);
 
-  /// <summary>자리표시자에 들어갈 값 하나.</summary>
+  /// <summary>One value to go into a placeholder.</summary>
   TXLValue = record
     Kind: TXLValueKind;
-    /// <summary>xvInt 값, xvBool 의 0·1.</summary>
+    /// <summary>The xvInt value, or 0/1 of xvBool.</summary>
     Int: Int64;
-    /// <summary>xvFloat 값, xvDate 의 TDateTime.</summary>
+    /// <summary>The xvFloat value, or the TDateTime of xvDate.</summary>
     Num: Double;
-    /// <summary>xvStr 값, xvDecimal 의 숫자(소수점은 점).</summary>
+    /// <summary>The xvStr value, or the number of xvDecimal (the decimal point is a dot).</summary>
     Str: string;
-    /// <summary>xvBytes 값 — 그림 자리표시자({{img:이름}})에 넣을 그림 파일 내용.</summary>
+    /// <summary>The xvBytes value — the picture file content to put into a picture placeholder ({{img:name}}).</summary>
     Bytes: TBytes;
     class function Null: TXLValue; static;
     class function FromStr(const AValue: string): TXLValue; static;
     class function FromInt(AValue: Int64): TXLValue; static;
     class function FromFloat(AValue: Double): TXLValue; static;
-    /// <summary>십진수. 유효 숫자가 15자리 이하면 xvFloat, 넘으면 xvDecimal 이다.</summary>
-    /// <remarks>엑셀의 숫자 셀은 Double 이고 15자리까지만 보여 준다. 더 긴 수는 글자 셀에 적어 자릿수를 지킨다.</remarks>
+    /// <summary>A decimal number. xvFloat if it has 15 or fewer significant digits, otherwise xvDecimal.</summary>
+    /// <remarks>An Excel numeric cell is a Double and shows only up to 15 digits. A longer number is written into
+    /// a text cell to keep its digits.</remarks>
     class function FromDecimal(const AValue: TDecimal): TXLValue; static;
     class function FromBool(AValue: Boolean): TXLValue; static;
     class function FromDate(AValue: TDateTime): TXLValue; static;
@@ -72,51 +83,59 @@ type
 
   IXLList = interface;
 
-  /// <summary>값을 찾는 자리 — 루트 데이터, 또는 밴드 항목 하나.</summary>
+  /// <summary>A place to look values up — the root data, or one band item.</summary>
   IXLScope = interface
     ['{0C6E3F0A-5B1D-4C6B-9A57-2E1C8F4B7D21}']
-    /// <summary>값. 이 자리에 그 이름이 없으면 False(바깥 자리에서 이어 찾는다).</summary>
+    /// <summary>The value. False if this place has no such name (the search continues in the outer place).</summary>
     function TryGetValue(const APath: string; out AValue: TXLValue): Boolean;
-    /// <summary>밴드 목록(객체 하나면 항목 하나짜리 목록). 이 자리에 그 이름이 없거나 홑값이면 False.</summary>
+    /// <summary>The band list (a single object is a list of one item). False if this place has no such name or it is
+/// a scalar.</summary>
     function TryGetList(const APath: string; out AList: IXLList): Boolean;
   end;
 
-  /// <summary>밴드 목록 — 앞에서부터 한 번 훑는다.</summary>
+  /// <summary>The band list — traversed once from the front.</summary>
   IXLList = interface
     ['{9A4D2B6E-1F3C-4E8A-B7D5-6C0E2A9F1B34}']
-    /// <summary>다음 항목으로 간다(처음 부르면 첫 항목). 없으면 False.</summary>
+    /// <summary>Moves to the next item (the first item on the first call). False if there is none.</summary>
     function MoveNext: Boolean;
-    /// <summary>지금 항목.</summary>
+    /// <summary>The current item.</summary>
     function Current: IXLScope;
-    /// <summary>다 훑은 뒤(예외가 나도) 한 번 부른다 — 데이터셋 위치를 되돌린다.</summary>
+    /// <summary>Called once after the traversal (even if an exception occurs) — restores the dataset
+/// position.</summary>
     procedure Finish;
   end;
 
   TXLBandFields = TPair<string, TArray<string>>;
 
-  /// <summary>서식 리포트 엔진.</summary>
+  /// <summary>Form report engine.</summary>
   TXLReportEngine = class
   public
-    /// <summary>서식에 ARoot 의 데이터를 채워 AOutputPath 에 쓴다. 출력은 서식과 같은 경로여도 된다.</summary>
-    /// <exception cref="EXLReportException">서식을 못 열거나(xreTemplateOpenFailed), 밴드 짝이 틀리거나
-    ///   (xreTemplateSyntax), 결과를 못 쓸 때(xreOutputSaveFailed).</exception>
-    /// <remarks>주의: 임시 파일에 다 쓴 뒤 바꿔 끼운다 — 실패해도 옛 출력 파일이 반쯤 쓰인 채 남지 않는다.</remarks>
+    /// <summary>Fills the form with the data of ARoot and writes to AOutputPath. The output may be the same path as
+/// the form.</summary>
+    /// <exception cref="EXLReportException">When the form cannot be opened (xreTemplateOpenFailed), band pairs are
+    ///   wrong (xreTemplateSyntax), or the result cannot be written (xreOutputSaveFailed).</exception>
+    /// <remarks>Warning: everything is written to a temporary file and then swapped in — even on failure the old
+    /// output file does not remain half written.</remarks>
     class procedure Generate(const ATemplatePath, AOutputPath: string; const ARoot: IXLScope); static;
-    /// <summary>서식의 자리표시자 — 밴드 밖 이름(AFields)과 최상위 밴드별 이름(ABands). 나온 순서대로, 겹치지 않게.</summary>
-    /// <remarks>밴드 안에 든 안쪽 밴드의 이름은 ABands 에 따로 싣지 않는다. <c>_no</c>·<c>.</c> 는 뺀다.</remarks>
+    /// <summary>The placeholders of the form — names outside bands (AFields) and names per top-level band (ABands). In
+/// order of appearance, without duplicates.</summary>
+    /// <remarks>Names of inner bands inside a band are not listed separately in ABands. <c>_no</c> and <c>.</c> are
+    /// excluded.</remarks>
     class procedure Scan(const ATemplatePath: string; out AFields: TArray<string>;
       out ABands: TArray<TXLBandFields>); static;
   end;
 
-/// <summary>JSON 객체를 값 자리로. 객체는 부르는 쪽이 들고 있고, 생성이 끝날 때까지 살아 있어야 한다.</summary>
+/// <summary>A JSON object as a value place. The caller holds the object, and it must stay alive until generation
+/// is finished.</summary>
 function XLJsonScope(AObj: TJsonObject): IXLScope;
-/// <summary>데이터셋을 밴드 목록으로. 처음부터 끝까지 훑고, 끝나면 원래 위치로 돌아간다.</summary>
+/// <summary>A dataset as a band list. Traverses from the start to the end and returns to the original position
+/// afterwards.</summary>
 /// <remarks>
-///   주의: 상세 데이터셋이 딸린 마스터는 DisableControls 를 부르지 않는다 — 부르면 마스터-상세 연결이 멈춰
-///   안쪽 밴드가 늘 첫 마스터의 상세만 받는다.
+///   Warning: a master that has detail datasets does not get DisableControls called — calling it would stop the
+///   master-detail link, so the inner band would always receive only the first master's details.
 /// </remarks>
 function XLDataSetList(ADataSet: TDataSet): IXLList;
-/// <summary>필드 값을 형대로(정수·실수·참거짓·날짜·이진·글자, 널은 xvNull).</summary>
+/// <summary>The field value by its type (integer, real, boolean, date, binary, string; null is xvNull).</summary>
 function XLFieldValue(AField: TField): TXLValue;
 
 implementation

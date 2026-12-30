@@ -1,11 +1,11 @@
 ﻿/// <summary>
-///   SC 프레임 베이스 클래스. VCL TWinFrame 기반 — IDE 디자이너로 시각 설계 가능하며,
-///   테마/언어에 자동 연동됩니다.
+///   SC frame base class. Based on VCL TWinFrame - can be designed visually in the IDE designer and follows the theme
+///   and language automatically.
 /// </summary>
 /// <remarks>
-///   File > New > Other 의 "SC Frame" 위저드가 이 클래스를 상속하는 프레임을 생성합니다.
-///   프레임에 올린 SC 컨트롤은 전역 테마를 자동 추종하고, 프레임 자체 배경/폰트도
-///   테마 변경 시 갱신됩니다.
+///   The "SC Frame" wizard in File > New > Other creates frames that inherit this class.
+///   SC controls placed on the frame follow the global theme automatically, and the frame's own background and font are
+///   updated on theme changes too.
 /// </remarks>
 unit Vcl.Frame;
 
@@ -27,7 +27,7 @@ uses
 
 type
   /// <summary>
-  ///   모든 SC 프레임의 베이스 클래스. TWinFrame 기반(.dfm 쌍을 가지는 디자인 가능 모듈).
+  ///   Base class of all SC frames. Based on TWinFrame (a designable module with a .dfm pair).
   /// </summary>
   TFrame = class(TWinFrame, ILanguage, IThemeObserver)
   private
@@ -50,9 +50,9 @@ type
     function  PaintsColor: Boolean; override;
     procedure CreateParams(var AParams: TCreateParams); override;
     procedure InitializeNewFrame; override;
-    /// <summary>언어 변경 시 호출. 서브클래스에서 텍스트 갱신.</summary>
+    /// <summary>Called on language change. Subclasses refresh their texts.</summary>
     procedure ApplyLanguage; virtual;
-    /// <summary>IThemeObserver — 테마 변경 시 호출.</summary>
+    /// <summary>IThemeObserver - called on theme change.</summary>
     procedure ThemeChanged; virtual;
   public
     destructor Destroy; override;
@@ -64,23 +64,24 @@ type
     procedure RunInBackground(const AWork: TProc<ICancellationToken>; const ADone: TProc = nil;
       const AError: TProc<Exception> = nil);
 
-    /// <summary>현재 테마를 프레임에 적용합니다.</summary>
+    /// <summary>Applies the current theme to the frame.</summary>
     procedure ApplyTheme; virtual;
     procedure ParentColorChanged; override;
   published
     /// <summary>
-    ///   프레임의 바탕. 정하지 않은 프레임은 비쳐 보인다 — 읽으면 그 자리에 보이는 색이다. 정하면 그 색으로 칠하고 테마가
-    ///   바뀌어도 그대로다(<c>clBtnFace</c>·<c>clWindow</c> 같은 시스템 색은 테마의 것). <c>clDefault</c> 는 되돌린다.
+    ///   Background of the frame. A frame that has not set it shows through - reading gives the color seen there. If
+    ///   set, it paints in that color and stays when the theme changes (system colors such as <c>clBtnFace</c> and
+    ///   <c>clWindow</c> are the theme's). <c>clDefault</c> reverts.
     /// </summary>
     property Color: TColor read GetFrameColor write SetFrameColor stored IsColorStored;
     /// <summary>
-    ///   프레임의 글꼴. 정하면 글꼴을 정하지 않은 자식이 모두 이 글꼴이 된다. 정하지 않은 프레임은 놓인 폼의 글꼴을 따르고 폼 파일에
-    ///   적히지 않는다.
+    ///   Font of the frame. If set, all children that have not set a font take this one. A frame that has not set it
+    ///   follows the font of the form it is on and is not written to the form file.
     /// </summary>
     property Font stored IsFrameFontStored;
   end;
 
-  /// <summary>TFrame 또는 그 하위 클래스를 참조하는 클래스 참조 타입입니다.</summary>
+  /// <summary>Class reference type that refers to TFrame or its subclasses.</summary>
   TFrameClass = class of TFrame;
 
 implementation

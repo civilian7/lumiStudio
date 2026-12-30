@@ -1,12 +1,11 @@
 ﻿/// <summary>
-///   라디오 버튼 그룹 컨트롤. VCL TRadioGroup 대응 SC D2D 버전.
-///   자식 컨트롤 없이 D2D로 직접 렌더링합니다.
+///   Radio button group control. The SC D2D version corresponding to VCL TRadioGroup.
+///   Renders directly with D2D without child controls.
 /// </summary>
 /// <remarks>
-///   주의: 캡션 띠·항목 배치·히트테스트·호버·키보드 탐색·UIA 노출은
-///   <see cref="TCustomItemGroup"/> 이 갖는다. 여기 남은 것은 <b>라디오다움</b>뿐이다 —
-///   동그란 글리프, 한 번에 하나만 켜짐, 화살표로 옮기면 곧 선택.
-///   같은 베이스를 <c>TCheckGroup</c> 이 쓴다.
+///   Warning: the caption band, item layout, hit testing, hover, keyboard navigation and UIA exposure belong to
+///   <see cref="TCustomItemGroup"/>. What remains here is only radio-ness: round glyphs, only one on at a
+///   time, and moving with the arrows selects at once. <c>TCheckGroup</c> uses the same base.
 /// </remarks>
 unit Vcl.RadioGroup;
 
@@ -24,29 +23,30 @@ uses
 
 type
   /// <summary>
-  ///   테마 지원 라디오 버튼 그룹. VCL TRadioGroup 대응.
-  ///   TRadioButton 자식 없이 D2D로 직접 렌더링합니다.
+  ///   Theme-aware radio button group. Corresponds to VCL TRadioGroup.
+  ///   Renders directly with D2D without TRadioButton children.
   /// </summary>
   TCustomRadioGroup = class(TCustomItemGroup)
   private
     function  GetButton(AIndex: Integer): TItem;
   protected
-    /// <summary>동그란 라디오 글리프. 공용 렌더러(TGlyphs)에 위임한다.</summary>
+    /// <summary>Round radio glyph. Delegated to the shared renderer (TGlyphs).</summary>
     procedure DrawItemGlyph(const AGlyphRect: TRect; AIndex: Integer); override;
-    /// <summary>선택된 항목 하나만 켜져 있다.</summary>
+    /// <summary>Only the selected item is on.</summary>
     function  IsItemOn(AIndex: Integer): Boolean; override;
-    /// <summary>누르면 선택된다. 주의: 이미 선택된 항목을 다시 눌러도 해제되지 않는다.</summary>
+    /// <summary>Pressing selects. Warning: pressing an already selected item again does not deselect it.</summary>
     procedure ActivateItem(AIndex: Integer); override;
-    /// <summary>화살표로 옮기는 것이 곧 선택이다(윈도우 라디오 그룹의 관용).</summary>
+    /// <summary>Moving with the arrows is selecting (the Windows radio group convention).</summary>
     procedure FocusItemChanged; override;
     function  ItemUIARole: TUIARole; override;
     function  ItemUIAPatterns: TUIAPatterns; override;
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>단추 하나 — <c>Buttons[0].Enabled := False</c>. 범위를 벗어나면 예외다.</summary>
+    /// <summary>One button, as in <c>Buttons[0].Enabled := False</c>. Raises an exception if out of range.</summary>
     /// <remarks>
-    ///   주의: 델파이에서는 <c>TRadioButton</c> 이지만 이 그룹은 자식 컨트롤 없이 그리므로 <c>Items</c> 의 항목이다
-    ///   (<c>Caption</c>·<c>Enabled</c>·<c>Color</c>·<c>IconName</c>·<c>Tag</c>). <c>TRadioButton</c> 으로 바꿔 부르지 말 것.
+    ///   Warning: in Delphi it is a <c>TRadioButton</c>, but this group draws without child controls, so it is an
+    ///   item of <c>Items</c> (<c>Caption</c>, <c>Enabled</c>, <c>Color</c>, <c>IconName</c>, <c>Tag</c>).
+    ///   Do not cast it to <c>TRadioButton</c>.
     /// </remarks>
     property Buttons[AIndex: Integer]: TItem read GetButton;
   end;
@@ -54,8 +54,9 @@ type
   [ComponentPlatforms(pfidWindows)]
   TRadioGroup = class(TCustomRadioGroup)
   published
-    /// <summary>바탕색. 정하지 않으면 비쳐 보이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
-    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    /// <summary>Background color. If not set, it is transparent and is not written to the form file.
+/// <c>clDefault</c> reverts it.</summary>
+    /// <remarks>The order with <c>Style</c> and CSS is at <see cref="TCustomControl.ChosenBackground"/>.</remarks>
     property Color;
   end;
 

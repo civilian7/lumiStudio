@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   lumimysql.dll import 선언. MySQL/MariaDB 래퍼 DLL.
+///   lumimysql.dll import declarations. MySQL/MariaDB wrapper DLL.
 /// </summary>
 unit Data.Sql.MySQL.Api;
 
@@ -31,12 +31,12 @@ const
   { Flags }
   LumiMysql_FLAG_SSL = $0001;
 
-  { TLS modes (LumiMysql_TlsMode): 주소의 sslmode, 또는 옛 ssl·sslverify·sslca 가 고른 방식 }
-  LumiMysql_TLS_DEFAULT     = 0;  { 적지 않음: verify-full 과 같다 }
+  { TLS modes (LumiMysql_TlsMode): the mode chosen by sslmode of the address, or by the old ssl, sslverify, sslca }
+  LumiMysql_TLS_DEFAULT     = 0;  { not written: same as verify-full }
   LumiMysql_TLS_DISABLE     = 1;
   LumiMysql_TLS_PREFER      = 2;
-  LumiMysql_TLS_REQUIRE     = 3;  { TLS 필수, 인증서 확인 없음 (sslverify=0) }
-  LumiMysql_TLS_VERIFY_FULL = 4;  { TLS 필수, 인증서·호스트 이름 확인 (ssl=1, sslca) }
+  LumiMysql_TLS_REQUIRE     = 3;  { TLS required, no certificate check (sslverify=0) }
+  LumiMysql_TLS_VERIFY_FULL = 4;  { TLS required, certificate and host name check (ssl=1, sslca) }
 
 type
   HMySQLDB   = type Pointer;
@@ -44,165 +44,217 @@ type
 
 { ---- Lifecycle ---- }
 
-/// <summary>URI로 메타데이터 조회용 연결과 SQL 실행용 연결을 열고 AOutDB에 핸들을 저장한다.</summary>
-/// <remarks>연결에 실패해도 오류 정보가 담긴 핸들이 반환될 수 있다. 오류를 읽은 뒤 LumiMysql_Close로 해제한다.</remarks>
+/// <summary>Opens, from the URI, a connection for metadata queries and one for SQL execution, and stores the
+/// handle in AOutDB.</summary>
+/// <remarks>Even if the connection fails, a handle carrying error information may be returned. Read the error and
+/// release it with LumiMysql_Close.</remarks>
 function LumiMysql_Open(AURI: PWideChar; out AOutDB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
-/// <summary>열려 있는 메타데이터 연결과 작업 연결을 닫고 데이터베이스 핸들을 해제한다.</summary>
+/// <summary>Closes the open metadata and work connections and releases the database handle.</summary>
 function LumiMysql_Close(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
-/// <summary>데이터베이스 핸들에 저장된 오류 메시지를 UTF-16 문자열 포인터로 반환한다.</summary>
+/// <summary>Returns the error message stored in the database handle as a UTF-16 string pointer.</summary>
 function LumiMysql_GetErrorMessage(ADB: HMySQLDB): PWideChar; stdcall; external MySQLDll delayed;
-/// <summary>데이터베이스 핸들에 저장된 MySQL 오류 번호 또는 래퍼 오류 코드를 반환한다.</summary>
+/// <summary>Returns the MySQL error number or wrapper error code stored in the database handle.</summary>
 function LumiMysql_GetErrorCode(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
-/// <summary>연결 또는 준비된 문장의 오류에서 저장한 5자리 SQLSTATE를 반환한다.</summary>
-/// <remarks>주의: LumiMysql_Execute가 성공해 오류 코드와 메시지가 지워져도 SQLSTATE는 남을 수 있다.</remarks>
+/// <summary>Returns the 5-character SQLSTATE stored from a connection or prepared statement error.</summary>
+/// <remarks>Warning: the SQLSTATE may remain even after LumiMysql_Execute succeeds and clears the error code and
+/// message.</remarks>
 function LumiMysql_GetSqlState(ADB: HMySQLDB): PWideChar; stdcall; external MySQLDll delayed;
-/// <summary>메타데이터 연결에 응답을 요청하고, 실패하면 연결 오류를 저장한다.</summary>
+/// <summary>Requests a response on the metadata connection, and stores the connection error on failure.</summary>
 function LumiMysql_Ping(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
-/// <summary>세션을 접속 직후로 되돌리고 문자 집합을 다시 정한다. ADatabaseChanged 가 0 이 아니면 접속한 데이터베이스로 돌아간다.</summary>
-/// <remarks>실패하면 세션이 어떤 상태인지 알 수 없다 — 닫아야 한다.</remarks>
+/// <summary>Returns the session to the state right after connecting and sets the character set again. If
+/// ADatabaseChanged is not 0, goes back to the database connected to.</summary>
+/// <remarks>On failure the state of the session is unknown — it must be closed.</remarks>
 function LumiMysql_ResetSession(ADB: HMySQLDB; ADatabaseChanged: Integer): Integer; stdcall; external MySQLDll delayed;
-/// <summary>명령 하나의 답을 기다리는 최대 시간(ms)을 정한다. 0 은 제한 없음.</summary>
-/// <remarks>그 시간 동안 서버가 답하지 않으면 그 호출은 오류로 끝나고 연결은 망가진 것으로 표시된다(<c>LumiMysql_IsBroken</c>).</remarks>
+/// <summary>Sets the maximum time to wait for the answer of one command (ms). 0 is no limit.</summary>
+/// <remarks>If the server does not answer for that time, the call ends with an error and the connection is marked
+/// broken (<c>LumiMysql_IsBroken</c>).</remarks>
 function LumiMysql_SetCommandTimeout(ADB: HMySQLDB; ATimeoutMs: Integer): Integer; stdcall; external MySQLDll delayed;
-/// <summary>답이 없어 버린 연결이면 1 을 돌려준다. 그런 연결은 닫는 것 말고는 쓸 수 없다.</summary>
+/// <summary>Returns 1 if the connection was discarded for no answer. Such a connection cannot be used except to
+/// close it.</summary>
 function LumiMysql_IsBroken(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
-/// <summary>메타데이터 연결을 열 때 저장한 서버 버전 문자열을 반환한다.</summary>
+/// <summary>Returns the server version string stored when the metadata connection was opened.</summary>
 function LumiMysql_ServerVersion(ADB: HMySQLDB): PWideChar; stdcall; external MySQLDll delayed;
-/// <summary>연결의 TLS 암호 이름(예: TLS_AES_256_GCM_SHA384)을 반환한다. 암호화되지 않은 연결이면 빈 문자열.</summary>
-/// <remarks>연결을 열 때 한 번 읽어 둔 값이다.</remarks>
+/// <summary>Returns the TLS cipher name of the connection (e.g. TLS_AES_256_GCM_SHA384). An empty string for an
+/// unencrypted connection.</summary>
+/// <remarks>A value read once when the connection was opened.</remarks>
 function LumiMysql_SslCipher(ADB: HMySQLDB): PWideChar; stdcall; external MySQLDll delayed;
-/// <summary>주소가 고른 TLS 방식(<c>LumiMysql_TLS_*</c>)을 반환한다.</summary>
-/// <remarks>PREFER 인데 암호 이름이 비어 있으면, 서버가 TLS 를 못 해 평문으로 내려간 연결이다.</remarks>
+/// <summary>Returns the TLS mode the address chose (<c>LumiMysql_TLS_*</c>).</summary>
+/// <remarks>If it is PREFER but the cipher name is empty, the server could not do TLS and the connection fell back
+/// to plain text.</remarks>
 function LumiMysql_TlsMode(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 
 { ---- Query Execution ---- }
 
-/// <summary>작업 연결에서 SQL을 실행하고 첫 문장의 영향 행 수를 저장한 뒤 모든 결과 집합을 폐기한다.</summary>
+/// <summary>Executes SQL on the work connection, stores the affected row count of the first statement and then
+/// discards all result sets.</summary>
 function LumiMysql_Execute(ADB: HMySQLDB; ASQL: PWideChar): Integer; stdcall; external MySQLDll delayed;
-/// <summary>직접 실행의 첫 문장 또는 매개변수 있는 준비된 문장이 실행될 때 저장한 영향 행 수를 반환한다.</summary>
-/// <remarks>주의: 매개변수 없는 준비된 문장의 실행은 이 값을 갱신하지 않는다.</remarks>
+/// <summary>Returns the affected row count stored when the first statement of direct execution, or a prepared
+/// statement with parameters, was executed.</summary>
+/// <remarks>Warning: execution of a prepared statement without parameters does not update this value.</remarks>
 function LumiMysql_AffectedRows(ADB: HMySQLDB): Int64; stdcall; external MySQLDll delayed;
-/// <summary>작업 연결에서 mysql_insert_id로 자동 생성 ID를 조회한다.</summary>
+/// <summary>Queries the auto-generated ID on the work connection with mysql_insert_id.</summary>
 function LumiMysql_LastInsertId(ADB: HMySQLDB): Int64; stdcall; external MySQLDll delayed;
 
 { ---- Prepared Statement ---- }
 
-/// <summary>작업 연결에서 SQL을 준비하고 AOutStmt에 문장 핸들을 저장한다.</summary>
-/// <remarks>주의: 매개변수가 없으면 즉시 실행한다. 매개변수가 있으면 첫 LumiMysql_Step에서 실행하며, 바인딩하지 않은 매개변수는 SQL NULL로 전달한다.</remarks>
+/// <summary>Prepares SQL on the work connection and stores the statement handle in AOutStmt.</summary>
+/// <remarks>Warning: without parameters it executes immediately. With parameters it executes at the first
+/// LumiMysql_Step, and unbound parameters are passed as SQL NULL.</remarks>
 function LumiMysql_Prepare(ADB: HMySQLDB; ASQL: PWideChar; out AOutStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
-/// <summary>실행이 보류된 문장을 먼저 실행하고 다음 결과 행을 읽어 현재 행으로 설정한다.</summary>
-/// <returns>행을 읽으면 LumiMysql_ROW, 결과가 없거나 끝났으면 LumiMysql_DONE, 실행이나 읽기에 실패하면 LumiMysql_ERROR를 반환한다.</returns>
+/// <summary>Executes a pending statement first, then reads the next result row and makes it the current
+/// row.</summary>
+/// <returns>LumiMysql_ROW if a row was read, LumiMysql_DONE if there is no result or it has ended,
+/// LumiMysql_ERROR if execution or reading failed.</returns>
 function LumiMysql_Step(AStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
-/// <summary>준비된 문장을 닫고 결과 메타데이터와 버퍼, 문장 핸들을 해제한다.</summary>
+/// <summary>Closes the prepared statement and releases the result metadata, buffers and statement
+/// handle.</summary>
 function LumiMysql_Finalize(AStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
-/// <summary>문장을 초기화하고 현재 행을 무효화한다. 매개변수가 있는 문장은 다음 LumiMysql_Step에서 다시 실행한다.</summary>
-/// <remarks>주의: 매개변수가 없는 문장은 즉시 재실행하므로 데이터 변경도 반복될 수 있다.</remarks>
+/// <summary>Resets the statement and invalidates the current row. A statement with parameters is executed again at
+/// the next LumiMysql_Step.</summary>
+/// <remarks>Warning: a statement without parameters is re-executed immediately, so data changes may be
+/// repeated.</remarks>
 function LumiMysql_Reset(AStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
 
 { ---- Column Info ---- }
 
-/// <summary>준비된 문장에 저장된 결과 열의 수를 반환한다.</summary>
-/// <remarks>매개변수가 있는 문장의 결과 열 정보는 첫 LumiMysql_Step에서 실행할 때 구성한다.</remarks>
+/// <summary>Returns the number of result columns stored in the prepared statement.</summary>
+/// <remarks>The result column information of a statement with parameters is built when it is executed at the first
+/// LumiMysql_Step.</remarks>
 function LumiMysql_ColumnCount(AStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
-/// <summary>0부터 시작하는 ACol 위치의 결과 열 이름을 반환한다.</summary>
+/// <summary>Returns the name of the result column at 0-based position ACol.</summary>
 function LumiMysql_ColumnName(AStmt: HMySQLStmt; ACol: Integer): PWideChar; stdcall; external MySQLDll delayed;
-/// <summary>현재 행에서 0부터 시작하는 ACol의 열 메타데이터를 SCMY 유형 코드로 변환한다.</summary>
-/// <returns>현재 행이나 열이 유효하지 않거나 값이 SQL NULL이면 LumiMysql_NULL을 반환한다.</returns>
+/// <summary>Converts the column metadata of 0-based ACol in the current row to an SCMY type code.</summary>
+/// <returns>LumiMysql_NULL if the current row or column is invalid or the value is SQL NULL.</returns>
 function LumiMysql_ColumnType(AStmt: HMySQLStmt; ACol: Integer): Integer; stdcall; external MySQLDll delayed;
-/// <summary>0부터 시작하는 ACol 위치의 결과 열 유형을 래퍼가 매핑한 SQL 유형 이름으로 반환한다.</summary>
+/// <summary>Returns the type of the result column at 0-based position ACol as the SQL type name the wrapper
+/// mapped.</summary>
 function LumiMysql_ColumnDeclType(AStmt: HMySQLStmt; ACol: Integer): PWideChar; stdcall; external MySQLDll delayed;
-/// <summary>현재 행에서 0부터 시작하는 ACol의 텍스트 값을 64비트 정수로 변환한다.</summary>
-/// <returns>현재 행이나 열이 유효하지 않거나 값이 SQL NULL이면 0을 반환한다.</returns>
+/// <summary>Converts the text value of 0-based ACol in the current row to a 64-bit integer.</summary>
+/// <returns>0 if the current row or column is invalid or the value is SQL NULL.</returns>
 function LumiMysql_ColumnInt64(AStmt: HMySQLStmt; ACol: Integer): Int64; stdcall; external MySQLDll delayed;
-/// <summary>현재 행에서 0부터 시작하는 ACol의 텍스트 값을 배정밀도 실수로 변환한다.</summary>
-/// <returns>현재 행이나 열이 유효하지 않거나 값이 SQL NULL이면 0을 반환한다.</returns>
+/// <summary>Converts the text value of 0-based ACol in the current row to a double-precision real.</summary>
+/// <returns>0 if the current row or column is invalid or the value is SQL NULL.</returns>
 function LumiMysql_ColumnDouble(AStmt: HMySQLStmt; ACol: Integer): Double; stdcall; external MySQLDll delayed;
-/// <summary>현재 행에서 0부터 시작하는 ACol의 값을 UTF-16 내부 버퍼 포인터로 반환한다.</summary>
-/// <returns>현재 행이나 열이 유효하지 않거나 값이 SQL NULL이면 nil을 반환한다.</returns>
-/// <remarks>문장을 진행, 초기화 또는 해제하기 전에 문자열을 복사한다.</remarks>
+/// <summary>Returns the value of 0-based ACol in the current row as a UTF-16 internal buffer pointer.</summary>
+/// <returns>nil if the current row or column is invalid or the value is SQL NULL.</returns>
+/// <remarks>Copy the string before stepping, resetting or releasing the statement.</remarks>
 function LumiMysql_ColumnText(AStmt: HMySQLStmt; ACol: Integer): PWideChar; stdcall; external MySQLDll delayed;
-/// <summary>현재 행에서 0부터 시작하는 ACol의 원시 결과 버퍼 포인터를 반환한다.</summary>
-/// <returns>현재 행이나 열이 유효하지 않거나 값이 SQL NULL이면 nil을 반환한다.</returns>
-/// <remarks>길이는 LumiMysql_ColumnBytes로 확인하고, 문장을 진행, 초기화 또는 해제하기 전에 데이터를 복사한다.</remarks>
+/// <summary>Returns the raw result buffer pointer of 0-based ACol in the current row.</summary>
+/// <returns>nil if the current row or column is invalid or the value is SQL NULL.</returns>
+/// <remarks>Check the length with LumiMysql_ColumnBytes, and copy the data before stepping, resetting or
+/// releasing the statement.</remarks>
 function LumiMysql_ColumnBlob(AStmt: HMySQLStmt; ACol: Integer): Pointer; stdcall; external MySQLDll delayed;
-/// <summary>현재 행에서 0부터 시작하는 ACol의 원시 결과 값 길이를 바이트 단위로 반환한다.</summary>
-/// <returns>현재 행이나 열이 유효하지 않거나 값이 SQL NULL이면 0을 반환한다.</returns>
+/// <summary>Returns the length in bytes of the raw result value of 0-based ACol in the current row.</summary>
+/// <returns>0 if the current row or column is invalid or the value is SQL NULL.</returns>
 function LumiMysql_ColumnBytes(AStmt: HMySQLStmt; ACol: Integer): Integer; stdcall; external MySQLDll delayed;
-/// <summary>현재 행에서 0부터 시작하는 ACol의 값이 SQL NULL이면 1, 값이 있으면 0을 반환한다.</summary>
-/// <returns>현재 행이나 열이 유효하지 않아도 1을 반환한다.</returns>
+/// <summary>Returns 1 if the value of 0-based ACol in the current row is SQL NULL, 0 if there is a
+/// value.</summary>
+/// <returns>Also 1 if the current row or column is invalid.</returns>
 function LumiMysql_ColumnIsNull(AStmt: HMySQLStmt; ACol: Integer): Integer; stdcall; external MySQLDll delayed;
 
 { ---- Parameter Binding ---- }
 
-/// <summary>준비된 SQL에서 서버가 인식한 물음표 매개변수의 수를 반환한다.</summary>
+/// <summary>Returns the number of question mark parameters the server recognized in the prepared SQL.</summary>
 function LumiMysql_BindParamCount(AStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
-/// <summary>64비트 정수를 십진 문자열로 변환해 1부터 시작하는 AIdx 매개변수에 저장한다.</summary>
-/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 LumiMysql_OK를 반환한다.</remarks>
+/// <summary>Converts a 64-bit integer to a decimal string and stores it in the 1-based AIdx parameter.</summary>
+/// <remarks>Warning: if AIdx is greater than the number of parameters, the value is not stored and LumiMysql_OK
+/// is returned.</remarks>
 function LumiMysql_BindInt64(AStmt: HMySQLStmt; AIdx: Integer; AValue: Int64): Integer; stdcall; external MySQLDll delayed;
-/// <summary>배정밀도 실수를 1부터 시작하는 AIdx 매개변수에 DOUBLE 로 저장한다. NaN·무한대는 문자열로 저장한다.</summary>
-/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 LumiMysql_OK를 반환한다.</remarks>
+/// <summary>Stores a double-precision real as DOUBLE in the 1-based AIdx parameter. NaN and infinity are stored
+/// as strings.</summary>
+/// <remarks>Warning: if AIdx is greater than the number of parameters, the value is not stored and LumiMysql_OK
+/// is returned.</remarks>
 function LumiMysql_BindDouble(AStmt: HMySQLStmt; AIdx: Integer; AValue: Double): Integer; stdcall; external MySQLDll delayed;
-/// <summary>지수 없는 십진 글자(소수점은 마침표)를 1부터 시작하는 AIdx 매개변수에 DECIMAL 로 저장한다.</summary>
-/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 LumiMysql_OK를 반환한다.</remarks>
+/// <summary>Stores decimal text without an exponent (the decimal point is a period) as DECIMAL in the 1-based
+/// AIdx parameter.</summary>
+/// <remarks>Warning: if AIdx is greater than the number of parameters, the value is not stored and LumiMysql_OK
+/// is returned.</remarks>
 function LumiMysql_BindDecimal(AStmt: HMySQLStmt; AIdx: Integer; AText: PWideChar): Integer; stdcall; external MySQLDll delayed;
-/// <summary>UTF-16 입력을 UTF-8로 변환해 1부터 시작하는 AIdx 매개변수에 저장한다. nil은 빈 문자열로 저장한다.</summary>
-/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 LumiMysql_OK를 반환한다.</remarks>
+/// <summary>Converts UTF-16 input to UTF-8 and stores it in the 1-based AIdx parameter. nil is stored as an empty
+/// string.</summary>
+/// <remarks>Warning: if AIdx is greater than the number of parameters, the value is not stored and LumiMysql_OK
+/// is returned.</remarks>
 function LumiMysql_BindText(AStmt: HMySQLStmt; AIdx: Integer; AValue: PWideChar): Integer; stdcall; external MySQLDll delayed;
-/// <summary>AData에서 ASize 바이트를 복사해 1부터 시작하는 AIdx 매개변수에 저장한다. AData가 nil이거나 ASize가 0 이하면 빈 바이너리 값을 저장한다.</summary>
-/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 LumiMysql_OK를 반환한다.</remarks>
+/// <summary>Copies ASize bytes from AData and stores them in the 1-based AIdx parameter. If AData is nil or ASize
+/// is 0 or less, stores an empty binary value.</summary>
+/// <remarks>Warning: if AIdx is greater than the number of parameters, the value is not stored and LumiMysql_OK
+/// is returned.</remarks>
 function LumiMysql_BindBlob(AStmt: HMySQLStmt; AIdx: Integer; AData: Pointer; ASize: Integer): Integer; stdcall; external MySQLDll delayed;
-/// <summary>1부터 시작하는 AIdx 매개변수에 SQL NULL을 지정한다.</summary>
-/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 LumiMysql_OK를 반환한다.</remarks>
+/// <summary>Assigns SQL NULL to the 1-based AIdx parameter.</summary>
+/// <remarks>Warning: if AIdx is greater than the number of parameters, the value is not stored and LumiMysql_OK
+/// is returned.</remarks>
 function LumiMysql_BindNull(AStmt: HMySQLStmt; AIdx: Integer): Integer; stdcall; external MySQLDll delayed;
 
 { ---- Transaction ---- }
 
-/// <summary>작업 연결에서 START TRANSACTION을 실행하고 성공하면 트랜잭션 진행 상태를 기록한다.</summary>
+/// <summary>Executes START TRANSACTION on the work connection and records the in-transaction state on
+/// success.</summary>
 function LumiMysql_Begin(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
-/// <summary>작업 연결에서 COMMIT을 실행하고 래퍼의 트랜잭션 진행 상태를 해제한다.</summary>
-/// <remarks>주의: SQL 실행에 실패해도 래퍼의 트랜잭션 진행 상태는 해제된다.</remarks>
+/// <summary>Executes COMMIT on the work connection and clears the wrapper's in-transaction state.</summary>
+/// <remarks>Warning: the wrapper's in-transaction state is cleared even if the SQL execution fails.</remarks>
 function LumiMysql_Commit(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
-/// <summary>작업 연결에서 ROLLBACK을 실행하고 래퍼의 트랜잭션 진행 상태를 해제한다.</summary>
-/// <remarks>주의: SQL 실행에 실패해도 래퍼의 트랜잭션 진행 상태는 해제된다.</remarks>
+/// <summary>Executes ROLLBACK on the work connection and clears the wrapper's in-transaction state.</summary>
+/// <remarks>Warning: the wrapper's in-transaction state is cleared even if the SQL execution fails.</remarks>
 function LumiMysql_Rollback(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
-/// <summary>래퍼에 기록된 트랜잭션이 진행 중이면 0을 반환하고, 그 외에는 메타데이터 연결에서 @@autocommit을 조회한다.</summary>
-/// <returns>트랜잭션 진행 중이거나 조회한 자동 커밋 설정이 꺼져 있으면 0을 반환한다. 설정이 켜져 있거나 조회에 실패하면 1을 반환한다.</returns>
-/// <remarks>주의: 작업 연결에서 SQL로 직접 바꾼 트랜잭션이나 자동 커밋 상태는 반영되지 않을 수 있다.</remarks>
+/// <summary>Returns 0 if a transaction recorded in the wrapper is in progress; otherwise queries @@autocommit on
+/// the metadata connection.</summary>
+/// <returns>0 if a transaction is in progress or the queried autocommit setting is off. 1 if the setting is on or
+/// the query fails.</returns>
+/// <remarks>Warning: a transaction or autocommit state changed directly by SQL on the work connection may not be
+/// reflected.</remarks>
 function LumiMysql_IsAutoCommit(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
-/// <summary>서버가 마지막 답에서 트랜잭션 안이라고 했으면 1. 서버에 다녀오지 않으며, 직접 보낸 START TRANSACTION 도 안다.</summary>
-/// <remarks>주의: 오류 답에는 상태가 없다 — 실패한 문장 뒤에는 그 앞의 상태다.</remarks>
+/// <summary>1 if the server said in its last answer that it is in a transaction. Does not go to the server, and
+/// also knows a START TRANSACTION sent directly.</summary>
+/// <remarks>Warning: an error answer has no status — after a failed statement it is the state before it.</remarks>
 function LumiMysql_InTransaction(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 
 { ---- Interrupt ---- }
 
-/// <summary>메타데이터 연결에서 KILL QUERY를 실행해 작업 연결의 현재 쿼리 취소를 요청한다.</summary>
+/// <summary>Executes KILL QUERY on the metadata connection to request cancellation of the current query of the
+/// work connection.</summary>
 function LumiMysql_Kill(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 
 { ---- Metadata (JSON) ---- }
 
-/// <summary>현재 스키마의 테이블과 뷰 이름 및 유형을 JSON 배열로 ABuf에 쓴다.</summary>
-/// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
+/// <summary>Writes the names and types of the tables and views of the current schema to ABuf as a JSON
+/// array.</summary>
+/// <returns>The total number of UTF-16 code units excluding the null. If ABufLen is too small, only the output is
+/// truncated.</returns>
 function LumiMysql_GetTables(ADB: HMySQLDB; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
-/// <summary>현재 스키마의 ATable 열 이름, 타입, 기본값과 제약 정보를 선언 순서대로 JSON 배열에 담아 ABuf에 쓴다.</summary>
-/// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
+/// <summary>Writes to ABuf a JSON array of the column names, types, defaults and constraint information of ATable
+/// of the current schema, in declaration order.</summary>
+/// <returns>The total number of UTF-16 code units excluding the null. If ABufLen is too small, only the output is
+/// truncated.</returns>
 function LumiMysql_GetColumns(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
-/// <summary>ATable의 기본 키를 제외한 인덱스 이름, 고유 여부와 구성 열을 JSON 배열로 ABuf에 쓴다.</summary>
-/// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
+/// <summary>Writes to ABuf as a JSON array the index names, uniqueness and member columns of ATable, excluding
+/// the primary key.</summary>
+/// <returns>The total number of UTF-16 code units excluding the null. If ABufLen is too small, only the output is
+/// truncated.</returns>
 function LumiMysql_GetIndexes(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
-/// <summary>ATable의 외래 키별 참조 테이블과 열, 갱신 및 삭제 규칙을 JSON 배열로 ABuf에 쓴다.</summary>
-/// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
+/// <summary>Writes to ABuf as a JSON array, per foreign key of ATable, the referenced table and columns and the
+/// update and delete rules.</summary>
+/// <returns>The total number of UTF-16 code units excluding the null. If ABufLen is too small, only the output is
+/// truncated.</returns>
 function LumiMysql_GetForeignKeys(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
-/// <summary>ATable의 트리거 이름을 JSON 배열로 ABuf에 쓴다. ATable이 nil이거나 비어 있으면 현재 스키마 전체를 조회한다.</summary>
-/// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
+/// <summary>Writes the trigger names of ATable to ABuf as a JSON array. If ATable is nil or empty, queries the
+/// whole current schema.</summary>
+/// <returns>The total number of UTF-16 code units excluding the null. If ABufLen is too small, only the output is
+/// truncated.</returns>
 function LumiMysql_GetTriggers(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
-/// <summary>현재 스키마의 데이터와 인덱스 크기 합계, 테이블 수, 문자셋 및 서버 버전을 JSON 객체로 ABuf에 쓴다.</summary>
-/// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
+/// <summary>Writes to ABuf as a JSON object the total size of data and indexes, the table count, the character
+/// set and server version of the current schema.</summary>
+/// <returns>The total number of UTF-16 code units excluding the null. If ABufLen is too small, only the output is
+/// truncated.</returns>
 function LumiMysql_GetDBInfo(ADB: HMySQLDB; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
-/// <summary>SHOW CREATE TABLE로 ATable의 테이블 또는 뷰 생성 SQL을 조회해 ABuf에 쓴다.</summary>
-/// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
+/// <summary>Queries with SHOW CREATE TABLE the table or view creation SQL of ATable and writes it to
+/// ABuf.</summary>
+/// <returns>The total number of UTF-16 code units excluding the null. If ABufLen is too small, only the output is
+/// truncated.</returns>
 function LumiMysql_GetTableSQL(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
-/// <summary>ATable의 열 정의와 기본값, 키, 생성 열 및 정렬 규칙 정보를 JSON 객체로 ABuf에 쓴다.</summary>
-/// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
+/// <summary>Writes to ABuf as a JSON object the column definitions, defaults, keys, generated columns and
+/// collation information of ATable.</summary>
+/// <returns>The total number of UTF-16 code units excluding the null. If ABufLen is too small, only the output is
+/// truncated.</returns>
 function LumiMysql_GetTableInfo(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
 
 implementation

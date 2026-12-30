@@ -1,23 +1,24 @@
-﻿{ TextEditor.SCKeymaps — 편집기 글쇠 배치(키맵)의 사전과 적용.
+﻿{ TextEditor.SCKeymaps: the dictionary of editor keyboard layouts (keymaps) and their application.
 
-  주의: <b>배치는 <c>Keymaps\*.json</c> 에 있다.</b> 코드에 박아 두면 글쇠 하나를 옮길 때마다
-  <b>패키지를 다시 빌드</b>해야 하고, 「이 IDE 는 무엇이 다른가」를 사람이 훑어볼 수도 없다.
-  강조 정의(<c>Highlighters\*.json</c>)·기호 사전(<c>Symbols\Symbols.json</c>)과 같은 까닭이다.
+  Warning: the keymaps are in <c>Keymaps\*.json</c>. Hard-coding them would mean rebuilding the
+  package to move a single key, and a person could not look over "what is different in this IDE". The reason
+  is the same as for the highlighting definitions (<c>Highlighters\*.json</c>) and the symbol dictionary
+  (<c>Symbols\Symbols.json</c>).
 
-  주의: <b>손이 기억하는 것을 바꾸지 않는다.</b> 편집기의 글쇠는 사용자가 십 년을 눌러 온 것이라,
-  「우리가 고른 배치」를 강요하면 그것만으로 이 편집기를 쓰지 않을 이유가 된다. 그래서 이름난
-  셋을 그대로 옮겨 담는다 — 볼랜드(WordStar) · 비주얼 스튜디오 · 젯브레인.
+  Warning: what the hands remember is not changed. The editor keys are what users have been pressing for
+  ten years, so forcing "the layout we chose" would alone be a reason not to use this editor. So three well-known
+  ones are carried over as they are: Borland (WordStar), Visual Studio and JetBrains.
 
-  주의: <b>프리셋 파일은 <u>차이만</u> 적는다</b>(<c>inherit</c>). 아흔 몇 줄을 네 벌로 두면 사람이
-  비교할 수 없고, 기본을 고칠 때 세 벌이 조용히 뒤처진다. 「이 IDE 에서 다른 것」만 적으면
-  파일 자체가 그 IDE 의 설명이 된다.
+  Warning: a preset file writes <u>only the differences</u> (<c>inherit</c>). Four copies of ninety-odd
+  lines could not be compared by a person, and three copies would quietly fall behind when the default is fixed.
+  Writing only "what is different in this IDE" makes the file itself the description of that IDE.
 
-  주의: <b>이 유닛은 화면을 모른다.</b> 목록과 적용만 준다 — 고치는 창(TextEditor.SCKeymapDialog)도
-  앱의 설정 화면도 여기서 같은 목록을 읽는다.
+  Warning: this unit knows no screen. It gives only the list and the application. The editing window
+  (TextEditor.SCKeymapDialog) and the app's settings screen read the same list from here.
 
-  주의: <b>사용자가 고친 것을 스스로 저장하지 않는다.</b> 컴포넌트가 특정 앱의 설정 저장소를 알면
-  그 앱 바깥에서는 쓸 수 없다(TextEditor.SCSymbols 와 같은 원칙). 앱이 <see cref="EditorKeymapOverrideText"/>
-  를 읽어다 제 설정에 넣고, 다음에 띄울 때 돌려준다. }
+  Warning: it does not save the user's changes by itself. A component that knew a particular app's settings
+  store could not be used outside that app (the same principle as TextEditor.SCSymbols). The app reads
+  <see cref="EditorKeymapOverrideText"/>, puts it into its own settings, and gives it back on the next launch. }
 unit Vcl.TextEditor.Keymaps;
 
 {$I Vcl.TextEditor.Defines.inc}
@@ -32,220 +33,225 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>고를 수 있는 키맵 하나.</summary>
+  /// <summary>One selectable keymap.</summary>
   TEditorKeymapInfo = record
-    /// <summary>식별자 — 설정에 남는 값이다(예: <c>visualstudio</c>).</summary>
+    /// <summary>Identifier: the value kept in settings (e.g. <c>visualstudio</c>).</summary>
     Name: string;
-    /// <summary>설정 화면에 보일 이름.</summary>
+    /// <summary>Name shown on the settings screen.</summary>
     DisplayName: string;
-    /// <summary>한 줄 설명. 없으면 빈 문자열.</summary>
+    /// <summary>One-line description. An empty string if there is none.</summary>
     Description: string;
-    /// <summary>읽어 온 파일의 전체 경로.</summary>
+    /// <summary>Full path of the file that was read.</summary>
     FileName: string;
   end;
 
   TEditorKeymapInfos = TArray<TEditorKeymapInfo>;
 
-  /// <summary>글쇠를 매길 수 있는 명령 하나.</summary>
+  /// <summary>One command that a key can be assigned to.</summary>
   TEditorCommandInfo = record
-    /// <summary><c>TKeyCommands</c> 의 값.</summary>
+    /// <summary>The <c>TKeyCommands</c> value.</summary>
     Id: Integer;
-    /// <summary>JSON 과 설정에 쓰는 짧은 이름(예: <c>DeleteLine</c>).</summary>
+    /// <summary>Short name used in JSON and settings (e.g. <c>DeleteLine</c>).</summary>
     Name: string;
-    /// <summary>사람에게 보일 이름.</summary>
+    /// <summary>Name shown to a person.</summary>
     Caption: string;
-    /// <summary>묶음 이름(이동·선택·편집 …).</summary>
+    /// <summary>Group name (movement, selection, editing …).</summary>
     Category: string;
   end;
 
   TEditorCommandInfos = TArray<TEditorCommandInfo>;
 
-  /// <summary>앱(셸)이 들고 있는 글쇠 하나 — 충돌 검사에 넘긴다.</summary>
+  /// <summary>One key held by the app (shell), passed to the clash check.</summary>
   /// <remarks>
-  ///   주의: <b>편집기 바깥의 글쇠는 편집기가 모른다.</b> 메뉴의 「저장 Ctrl+S」는 폼이 잡는
-  ///   것이라 글쇠 표에 없고, 그래서 사용자가 배치를 바꿔도 <b>그 자리만 옛 약속</b>으로
-  ///   남는다. 앱이 자기 목록을 넘겨 주어야 두 층을 견줄 수 있다.
+  ///   Warning: the editor does not know keys outside the editor. The menu's "Save Ctrl+S" is caught by
+  ///   the form, so it is not in the key table, and when the user changes the keymap only that spot keeps the
+  ///   old promise. The app has to hand over its own list for the two layers to be compared.
   /// </remarks>
   TEditorHostKey = record
-    /// <summary>가상 글쇠 코드.</summary>
+    /// <summary>Virtual key code.</summary>
     Key: Word;
-    /// <summary>보조키.</summary>
+    /// <summary>Modifier keys.</summary>
     Shift: TShiftState;
-    /// <summary>사람에게 보일 앱 명령 이름(「저장」·「찾기」).</summary>
+    /// <summary>App command name shown to a person ("저장", "찾기").</summary>
     Caption: string;
-    /// <summary>앱이 <b>가로채는가</b> — 편집기로 넘기지 않는가.</summary>
-    /// <remarks>주의: 이 값이 곧 <b>사고의 종류</b>를 가른다: 가로채면 편집기 명령이 <b>죽고</b>,
-    ///   넘기면 메뉴에 적힌 글자가 <b>거짓말</b>이 된다(<see cref="TEditorClashKind"/>).</remarks>
+    /// <summary>Whether the app intercepts it, that is, does not pass it to the editor.</summary>
+    /// <remarks>Warning: this value decides the kind of accident: if intercepted, the editor command
+    ///   dies; if passed on, the text written in the menu becomes a lie
+    ///   (<see cref="TEditorClashKind"/>).</remarks>
     Grabs: Boolean;
-    /// <summary>이 앱 명령이 <b>편집기의 그 명령을 그대로 비추는</b> 것이면 그 값. 아니면 0.</summary>
+    /// <summary>If this app command simply mirrors that editor command, its value. Otherwise 0.</summary>
     /// <remarks>
-    ///   주의: <b>이 칸이 없으면 검사가 거짓 경보로 뒤덮인다.</b> 「실행 취소 Ctrl+Z」는 메뉴에도
-    ///   있고 편집기 표에도 있는데, 그 둘이 <b>같은 일</b>이라 겹치는 것이 정상이다. 앱이
-    ///   그렇다고 말해 주지 않으면 기본 배치에서만도 예닐곱 건이 경보로 뜨고, 그러면
-    ///   아무도 이 목록을 보지 않는다.
+    ///   Warning: without this field the check is buried in false alarms. "Undo Ctrl+Z" is both in the menu
+    ///   and in the editor table, and since the two are the same thing the overlap is normal. If the app
+    ///   does not say so, even the default keymap raises half a dozen or more alarms, and then no one looks at
+    ///   this list.
     /// </remarks>
     Mirrors: TTextEditorCommand;
   end;
 
   TEditorHostKeys = TArray<TEditorHostKey>;
 
-  /// <summary>겹쳤을 때 <b>무슨 일이 일어나는가</b>.</summary>
+  /// <summary>What happens on a clash.</summary>
   TEditorClashKind = (
-    /// <summary>앱이 가로채 <b>편집기 명령이 죽는다</b>.</summary>
-    /// <remarks>주의: 가장 나쁜 쪽이다. 볼랜드 배치의 <c>Ctrl+S</c>(커서 왼쪽)를 「저장」이
-    ///   가져가면 그 배치의 핵심인 다이아몬드가 통째로 무너진다.</remarks>
+    /// <summary>The app intercepts it and the editor command dies.</summary>
+    /// <remarks>Warning: the worst case. If "Save" takes <c>Ctrl+S</c> (cursor left) of the Borland keymap, the
+    ///   diamond at the core of that keymap collapses entirely.</remarks>
     eckShadowed,
-    /// <summary>앱은 넘기는데 <b>메뉴에 적은 글자가 거짓말</b>이 된다.</summary>
-    /// <remarks>주의: 메뉴는 「다시 실행 Ctrl+Y」라고 적는데 편집기는 줄을 지운다 — 눌러 보기
-    ///   전에는 알 수 없고, 눌러 보면 글이 사라진다.</remarks>
+    /// <summary>The app passes it on, but the text written in the menu becomes a lie.</summary>
+    /// <remarks>Warning: the menu says "Redo Ctrl+Y" but the editor deletes a line. It cannot be known before
+    ///   pressing, and pressing makes text disappear.</remarks>
     eckMislabeled
   );
 
-  /// <summary>앱 글쇠와 편집기 배치가 겹친 한 건.</summary>
+  /// <summary>One clash between an app key and the editor keymap.</summary>
   TEditorKeyClash = record
-    /// <summary>무슨 일이 일어나는가.</summary>
+    /// <summary>What happens.</summary>
     Kind: TEditorClashKind;
-    /// <summary>겹친 글쇠(<c>Ctrl+S</c>).</summary>
+    /// <summary>The clashing key (<c>Ctrl+S</c>).</summary>
     Text: string;
-    /// <summary>앱 쪽 이름.</summary>
+    /// <summary>Name on the app side.</summary>
     HostCaption: string;
-    /// <summary>편집기 쪽 이름. 사전에 없으면 빈 문자열.</summary>
+    /// <summary>Name on the editor side. An empty string if it is not in the dictionary.</summary>
     EditorCaption: string;
-    /// <summary>편집기 쪽 명령 값. 두 벌 조합의 <b>첫 벌</b>이면 <c>-1</c>.</summary>
-    /// <remarks>주의: <c>Ctrl+K, Ctrl+C</c> 의 <c>Ctrl+K</c> 는 그 자체로 명령이 아니지만,
-    ///   앱이 가로채면 <b>두 벌 조합 전부</b>가 죽는다 — 그래서 빼놓지 않고 낸다.</remarks>
+    /// <summary>Command value on the editor side. <c>-1</c> for the first stroke of a two-stroke chord.</summary>
+    /// <remarks>Warning: the <c>Ctrl+K</c> of <c>Ctrl+K, Ctrl+C</c> is not a command by itself, but if the app
+    ///   intercepts it all the two-stroke chords die, so it is reported as well.</remarks>
     EditorCommand: Integer;
   end;
 
   TEditorKeyClashes = TArray<TEditorKeyClash>;
 
 {$REGION '키맵 파일'}
-/// <summary>키맵 파일을 찾을 폴더. 비우면 다음에 읽을 때 <b>기본 자리에서 다시 찾는다</b>.</summary>
-/// <remarks>기본은 ①<c>&lt;exe&gt;\Keymaps</c> ②<c>&lt;exe&gt;\..\..\Keymaps</c> 순이다.</remarks>
+/// <summary>Folder to look for keymap files in. If empty, the next read searches the default places
+///   again.</summary>
+/// <remarks>The default order is (1) <c>&lt;exe&gt;\Keymaps</c>, (2) <c>&lt;exe&gt;\..\..\Keymaps</c>.</remarks>
 function  EditorKeymapDir: string;
 
 procedure EditorKeymapSetDir(const AValue: string);
 
-/// <summary>읽어 낸 키맵 전부. 파일이 없으면 <b>내장 기본 하나</b>만 나온다.</summary>
+/// <summary>All keymaps read. If there are no files, only one built-in default comes out.</summary>
 /// <remarks>
-///   주의: <b>목록이 비지 않게 한다</b> — 설정 화면의 고르는 칸이 통째로 비면 사용자는 기능이
-///   고장 났다고 읽는다. 파일을 못 찾으면 코드가 가진 기본 배치를 <c>default</c> 로 낸다.
+///   Warning: the list is never left empty. If the selection box of the settings screen were completely
+///   empty, the user would read it as a broken feature. If no file is found, the default keymap held in code is
+///   given as <c>default</c>.
 /// </remarks>
 function  EditorKeymapList: TEditorKeymapInfos;
 
-/// <summary>그 이름의 키맵이 있는가.</summary>
+/// <summary>Whether there is a keymap with that name.</summary>
 function  EditorKeymapExists(const AName: string): Boolean;
 
-/// <summary>키맵을 글쇠 표에 <b>통째로</b> 얹는다(기존 항목은 지워진다).</summary>
-/// <param name="AKeyCommands">얹을 대상. <c>nil</c> 이면 아무 일도 하지 않는다.</param>
-/// <param name="AName">키맵 이름. 없는 이름이거나 비면 <c>default</c>.</param>
-/// <param name="AApplyOverrides">사용자가 고친 것(<see cref="EditorKeymapSetOverride"/>)을 마지막에 덮을지.</param>
-/// <returns>이름을 찾아 그대로 얹었으면 True. 내장 기본으로 떨어졌으면 False.</returns>
+/// <summary>Applies a keymap to a key table as a whole (existing entries are removed).</summary>
+/// <param name="AKeyCommands">The target. If <c>nil</c>, nothing happens.</param>
+/// <param name="AName">Keymap name. If unknown or empty, <c>default</c>.</param>
+/// <param name="AApplyOverrides">Whether to put the user's changes (<see cref="EditorKeymapSetOverride"/>) on top
+///   at the end.</param>
+/// <returns>True if the name was found and applied as is. False if it fell back to the built-in default.</returns>
 function  EditorKeymapApply(AKeyCommands: TTextEditorKeyCommands; const AName: string;
   AApplyOverrides: Boolean = True): Boolean;
 
-/// <summary>앱이 든 글쇠가 <b>지금 얹힌 배치</b>와 겹치는지 본다.</summary>
-/// <param name="AKeyCommands">지금 얹힌 글쇠 표. <c>nil</c> 이면 빈 배열.</param>
-/// <param name="AHostKeys">앱이 잡거나 메뉴에 적어 둔 글쇠들.</param>
-/// <returns>겹친 것들. 없으면 빈 배열.</returns>
+/// <summary>Checks whether the app's keys clash with the currently applied keymap.</summary>
+/// <param name="AKeyCommands">The currently applied key table. If <c>nil</c>, an empty array.</param>
+/// <param name="AHostKeys">The keys the app catches or has written in menus.</param>
+/// <returns>The clashes. An empty array if there are none.</returns>
 /// <remarks>
-///   주의: <b>배치를 바꾼 <u>직후</u>에 물어야 한다.</b> 앱의 단축키 표는 대개 <b>기본 배치를
-///   한 번 훑어</b> 손으로 매긴 것이라, 그때는 겹치지 않았다 — 사용자가 다른 배치를 고르는
-///   순간 그 조사 결과가 낡는데 <b>아무 신호도 없다</b>. 실측(2026-09-15, LumiMD 64개):
-///   기본 0건 · 비주얼 스튜디오 2건 · 젯브레인 2건 · <b>볼랜드 17건</b>.
-///   <para>주의: <b>막지 않고 <u>알린다</u>.</b> 겹치는 것 자체는 사용자가 감수할 수 있는 일이고
-///   (그 글쇠를 안 쓰면 그만이다), 무엇을 포기할지는 앱이 정할 일이 아니다. 라이브러리는
-///   「이 배치를 고르면 이 열일곱이 안 듣습니다」까지만 말한다.</para>
-///   <para>주의: 두 벌 조합의 <b>첫 벌</b>도 센다 — 앱이 <c>Ctrl+K</c> 를 가로채면
-///   <c>Ctrl+K, Ctrl+C</c> 가 통째로 죽는다(<see cref="TTextEditorKeyCommands.IsBound"/>).</para>
+///   Warning: ask <u>right after</u> changing the keymap. An app's shortcut table is usually assigned by
+///   hand after looking over the default keymap once, and there was no clash then. The moment the user
+///   picks another keymap that survey goes stale, and there is no signal at all.
+///   <para>Warning: it does not block, it <u>reports</u>. A clash is something the user can live with
+///   (just do not use that key), and what to give up is not for the app to decide. The library says only
+///   "if you pick this keymap, these seventeen will not work".</para>
+///   <para>Warning: the first stroke of a two-stroke chord counts too: if the app intercepts <c>Ctrl+K</c>,
+///   <c>Ctrl+K, Ctrl+C</c> dies entirely (<see cref="TTextEditorKeyCommands.IsBound"/>).</para>
 /// </remarks>
 function  EditorKeymapClashes(AKeyCommands: TTextEditorKeyCommands;
   const AHostKeys: TEditorHostKeys): TEditorKeyClashes;
 
-/// <summary>이 배치를 <b>고르면</b> 앱 글쇠와 몇 개가 겹치는지.</summary>
-/// <param name="AKeymapName">재 볼 배치 이름.</param>
-/// <param name="AHostKeys">앱이 든 글쇠들.</param>
-/// <returns>겹칠 개수. 0 이면 안심해도 된다.</returns>
+/// <summary>How many app keys would clash if this keymap were picked.</summary>
+/// <param name="AKeymapName">Name of the keymap to measure.</param>
+/// <param name="AHostKeys">The keys held by the app.</param>
+/// <returns>The number of clashes. 0 means it is safe.</returns>
 /// <remarks>
-///   주의: <b>고르기 <u>전에</u> 물을 수 있어야 한다.</b> 설정 화면이 「볼랜드 — 17개와 겹침」을
-///   보여 주려면 그 배치를 <b>실제로 얹어 보지 않고</b> 재야 한다 — 얹으면 고르지도 않은
-///   배치가 열려 있는 편집기에 걸린다. 그래서 임시 표를 안에서 만들어 쓰고 버린다.
-///   <para>주의: 부르는 쪽이 <c>TTextEditorKeyCommands</c> 를 알 필요가 없다 — 설정 화면이
-///   편집기의 글쇠 표를 <c>uses</c> 하는 것은 그 화면이 알아야 할 것보다 많다.</para>
+///   Warning: it must be possible to ask <u>before</u> picking. For a settings screen to show
+///   "Borland: clashes with 17", that keymap has to be measured without actually applying it; applying it
+///   would put an unpicked keymap on the open editors. So a temporary table is created inside, used and discarded.
+///   <para>Warning: the caller need not know <c>TTextEditorKeyCommands</c>. A settings screen that <c>uses</c>
+///   the editor's key table would take on more than it needs to know.</para>
 /// </remarks>
 function  EditorKeymapClashCount(const AKeymapName: string;
   const AHostKeys: TEditorHostKeys): Integer;
 {$ENDREGION}
 
 {$REGION '명령 사전'}
-/// <summary>글쇠를 매길 수 있는 명령 전부(묶음 → 이름 차례).</summary>
+/// <summary>All commands that keys can be assigned to (ordered by group, then name).</summary>
 function  EditorCommandCatalog: TEditorCommandInfos;
 
-/// <summary>짧은 이름으로 명령 값을 찾는다. 없으면 <c>-1</c>.</summary>
+/// <summary>Finds a command value by short name. <c>-1</c> if there is none.</summary>
 function  EditorCommandId(const AName: string): Integer;
 
-/// <summary>명령 값의 짧은 이름. 사전에 없으면 빈 문자열.</summary>
+/// <summary>Short name of a command value. An empty string if it is not in the dictionary.</summary>
 function  EditorCommandName(AId: Integer): string;
 
-/// <summary>명령 값의 사람이 읽을 이름. 사전에 없으면 빈 문자열.</summary>
+/// <summary>Human-readable name of a command value. An empty string if it is not in the dictionary.</summary>
 function  EditorCommandCaption(AId: Integer): string;
 {$ENDREGION}
 
 {$REGION '단축키 글자'}
-/// <summary>단축키 글자를 글쇠와 보조키로 푼다.</summary>
+/// <summary>Parses shortcut text into a key and modifiers.</summary>
 /// <remarks>
-///   주의: <b>RTL 의 <c>TextToShortCut</c> 을 쓰지 않는다.</b> 그것은 <c>Ctrl</c>·<c>Shift</c> 를
-///   <b>로케일 자원 문자열</b>로 읽어, 독일어 윈도우에서는 <c>Strg+</c> 라야 통한다 — 자료
-///   파일이 읽는 사람의 윈도우 언어에 따라 달리 해석되면 그것은 자료 파일이 아니다.
-///   <para>주의: 두 벌 조합은 <c>'Ctrl+K, Ctrl+C'</c> 처럼 <b>쉼표+빈칸</b>으로 가른다. 첫 벌만
-///   필요하면 <paramref name="ASecondKey"/> 가 0 으로 온다.</para>
+///   Warning: the RTL's <c>TextToShortCut</c> is not used. It reads <c>Ctrl</c> and <c>Shift</c> from
+///   locale resource strings, so on German Windows only <c>Strg+</c> works. A data file that is
+///   interpreted differently depending on the Windows language of the reader is not a data file.
+///   <para>Warning: two-stroke chords are separated by comma and space, as in <c>'Ctrl+K, Ctrl+C'</c>. If
+///   only the first stroke is present, <paramref name="ASecondKey"/> comes back as 0.</para>
 /// </remarks>
-/// <param name="AText">예: <c>Ctrl+Shift+L</c> · <c>Alt+Up</c> · <c>Ctrl+K, Ctrl+C</c>.</param>
-/// <returns>풀었으면 True. 모르는 글쇠 이름이면 False 이고 출력값은 뜻이 없다.</returns>
+/// <param name="AText">E.g. <c>Ctrl+Shift+L</c>, <c>Alt+Up</c>, <c>Ctrl+K, Ctrl+C</c>.</param>
+/// <returns>True if parsed. False for an unknown key name, and the output values are then meaningless.</returns>
 function  EditorParseShortcut(const AText: string; out AKey: Word; out AShift: TShiftState;
   out ASecondKey: Word; out ASecondShift: TShiftState): Boolean;
 
-/// <summary>글쇠와 보조키를 <see cref="EditorParseShortcut"/> 이 다시 읽을 수 있는 글자로.</summary>
-/// <remarks>글쇠가 0 이면 빈 문자열이다.</remarks>
+/// <summary>Turns a key and modifiers into text that <see cref="EditorParseShortcut"/> can read back.</summary>
+/// <remarks>An empty string if the key is 0.</remarks>
 function  EditorShortcutText(AKey: Word; AShift: TShiftState;
   ASecondKey: Word = 0; ASecondShift: TShiftState = []): string;
 {$ENDREGION}
 
 {$REGION '사용자 재정의'}
 const
-  /// <summary>「단축키를 떼어 낸다」는 뜻의 재정의 값. 재정의를 <b>지우는 것</b>(빈 글자)과 다르다.</summary>
+  /// <summary>Override value meaning "detach the shortcut". Different from removing the override
+  ///   (empty text).</summary>
   /// <remarks>
-  ///   주의: <b>지우기와 떼어 내기는 다른 일이다.</b> 지우면 배치가 준 글쇠가 <b>되살아나고</b>,
-  ///   이 값은 그 글쇠를 <b>없는 채로</b> 둔다. 둘을 한 값으로 다루면 「단축키 없음」을 고를
-  ///   방법이 사라진다.
-  ///   주의: <c>TCommandManager.SetUserShortcut</c> 이 쓰는 말과 같게 맞춘다.
+  ///   Warning: removing and detaching are different things. Removing brings back the key the keymap gave;
+  ///   this value leaves that key absent. Treating both as one value would leave no way to choose
+  ///   "no shortcut".
+  ///   Warning: it is kept the same as the wording used by <c>TCommandManager.SetUserShortcut</c>.
   /// </remarks>
   KEYMAP_NONE = 'none';
 
-/// <summary>한 명령의 글쇠를 사용자가 정한 것으로 바꾼다.</summary>
+/// <summary>Changes the key of one command to what the user chose.</summary>
 /// <remarks>
-///   주의: <b>파일은 <u>기본값</u>이고 이것은 <u>덮개</u>다.</b> 파일을 고쳐 두면 기본이 무엇이었는지
-///   잃어 「기본으로 되돌리기」를 할 수 없다.
-///   <para>주의: <b>겹치는 것을 막지 않는다</b> — 막으면 「A 를 B 로, B 를 A 로」 맞바꾸기가 중간
-///   단계에서 걸린다. 겹치면 먼저 찾은 것이 돌고, 그 사실은 고치는 창이 붉은 글씨로 알린다.</para>
+///   Warning: the file is the <u>default</u> and this is a <u>cover</u> over it. Editing the file would lose
+///   what the default was, making "reset to default" impossible.
+///   <para>Warning: clashes are not blocked. Blocking them would stop a swap "A to B, B to A" at the
+///   intermediate step. On a clash the one found first runs, and the editing window reports it in red.</para>
 /// </remarks>
-/// <param name="AId">명령 값.</param>
+/// <param name="AId">Command value.</param>
 /// <param name="AText">
-///   새 단축키 글자. <b>비면 재정의를 지운다</b>(배치의 기본으로 돌아간다).
-///   주의: <b>「단축키 없음」은 <c>'none'</c> 이다</b> — 지우는 것과 다르다. 지우면 배치가 준 글쇠가
-///   되살아나고, <c>'none'</c> 은 그 글쇠를 <b>떼어 낸 채로</b> 둔다.
+///   New shortcut text. If empty, the override is removed (back to the keymap's default).
+///   Warning: "no shortcut" is <c>'none'</c>, which differs from removing. Removing brings back the key the
+///   keymap gave; <c>'none'</c> leaves that key detached.
 /// </param>
-/// <returns>글자를 풀었으면 True. 못 풀면 아무것도 바꾸지 않고 False.</returns>
+/// <returns>True if the text was parsed. If not, nothing is changed and False is returned.</returns>
 function  EditorKeymapSetOverride(AId: Integer; const AText: string): Boolean;
 
-/// <summary>그 명령에 사용자가 정한 글쇠가 있으면 그 글자. 없으면 빈 문자열.</summary>
+/// <summary>The key text the user set for that command, if any. Otherwise an empty string.</summary>
 function  EditorKeymapOverride(AId: Integer): string;
 
-/// <summary>사용자가 고친 것을 <b>전부</b> 지운다.</summary>
+/// <summary>Removes all of the user's changes.</summary>
 procedure EditorKeymapClearOverrides;
 
-/// <summary>사용자가 고친 것을 <b>한 문자열로</b> 꺼내고 되돌린다 — 앱이 제 설정에 저장하는 통로.</summary>
-/// <remarks>모양은 <c>이름=단축키</c> 를 줄바꿈으로 이은 것이다.</remarks>
+/// <summary>Takes out and puts back the user's changes as one string: the path by which the app saves them
+///   in its own settings.</summary>
+/// <remarks>The form is <c>name=shortcut</c> entries joined by line breaks.</remarks>
 function  EditorKeymapOverrideText: string;
 
 procedure EditorKeymapSetOverrideText(const AValue: string);
@@ -254,7 +260,7 @@ procedure EditorKeymapSetOverrideText(const AValue: string);
 resourcestring
   STextEditorKeymapsDisplayName = '기본';
   STextEditorKeymapsInfoDescription = '이 편집기의 기본 단축키 배치입니다.';
-  { TCommandDef.Category — 명령 묶음 이름(이동·선택·…). }
+  { TCommandDef.Category: command group name (movement, selection, …). }
   STextEditorKeymapsCatMove = '이동';
   STextEditorKeymapsCatSelect = '선택';
   STextEditorKeymapsCatScroll = '스크롤';
@@ -267,7 +273,7 @@ resourcestring
   STextEditorKeymapsCatFind = '찾기';
   STextEditorKeymapsCatFold = '접기';
   STextEditorKeymapsCatMode = '모드';
-  { TCommandDef.Caption — 사람에게 보일 명령 이름. Name(설정 키) 은 그대로 둔다. }
+  { TCommandDef.Caption: command name shown to a person. Name (the settings key) is left as is. }
   STextEditorKeymapsCmdLeft = '왼쪽으로';
   STextEditorKeymapsCmdRight = '오른쪽으로';
   STextEditorKeymapsCmdUp = '위로';

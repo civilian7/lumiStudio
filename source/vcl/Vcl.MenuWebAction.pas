@@ -1,21 +1,24 @@
 ﻿(******************************************************************************
-  Vcl.MenuWebAction — 메뉴 항목이 눌렸을 때 <b>내장 브라우저(WebView2)</b>로 주소를 여는 동작.
+  Vcl.MenuWebAction: an action that opens an address in the <c>built-in browser (WebView2)</c> when a menu item is
+  clicked.
 
-  <c>uses Vcl.MenuWebAction</c> 만으로 <c>"action": "url"</c> 이 켜진다.
+  Just <c>uses Vcl.MenuWebAction</c> turns on <c>"action": "url"</c>.
 
     { "id": "groupware", "caption": "그룹웨어", "action": "url", "url": "https://gw.example.com/home",
       "auth": "sso", "title": "그룹웨어", "mode": "modeless" }
 
-  키: <c>url</c>(필수, http/https 만) · <c>target</c>: <c>window</c>(기본, 내장 브라우저 창) / <c>external</c>(기본 브라우저) ·
-  <c>title</c> · <c>mode</c>: <c>modeless</c>(기본) / <c>modal</c> · <c>multiple</c> · <c>width</c>/<c>height</c>(기본 1100×760) ·
-  <c>auth</c>: 로그인 처리기 이름(아래) · <c>script</c>: 페이지가 열릴 때마다 실행할 JS(로그인 화면 채우기 등).
+  Keys: <c>url</c> (required, http/https only) · <c>target</c>: <c>window</c> (default, built-in browser window) /
+  <c>external</c> (default browser) · <c>title</c> · <c>mode</c>: <c>modeless</c> (default) / <c>modal</c> ·
+  <c>multiple</c> · <c>width</c>/<c>height</c> (default 1100×760) · <c>auth</c>: login handler name (below) ·
+  <c>script</c>: JS to run every time a page opens (filling a login screen etc.).
 
-  <b>로그인</b>: <c>auth</c> 의 이름으로 <see cref="TMenuWebAction.RegisterAuthenticator"/> 한 처리기가 첫 이동 <b>전에</b> 불린다.
-  처리기는 <see cref="IMenuWebRequest"/> 로 쿠키를 넣고(<c>Web.AddCookie</c>), 요청 머리말·주소를 바꾸고, 필요하면 비동기로
-  토큰을 받은 뒤 <c>Proceed</c> 를 불러 이동을 시작한다(<c>Fail</c> 이면 창을 닫는다). 자격 증명은 메뉴 JSON 에 두지 않는다 —
-  처리기가 앱의 로그인 정보에서 가져온다. <c>auth</c> 가 없으면 곧바로 이동한다.
+  <c>Login</c>: the handler registered with <see cref="TMenuWebAction.RegisterAuthenticator"/> under the <c>auth</c>
+  name is called <c>before</c> the first navigation. The handler puts cookies (<c>Web.AddCookie</c>) and changes
+  request headers and the address through <see cref="IMenuWebRequest"/>, gets a token asynchronously if needed, and
+  then calls <c>Proceed</c> to start navigating (<c>Fail</c> closes the window). Credentials are not kept in the menu
+  JSON: the handler gets them from the app's login information. Without <c>auth</c> it navigates at once.
 
-  WebView2 런타임이 없으면 <c>external</c> 이 아닌 한 오류다(<see cref="TWebView.IsRuntimeInstalled"/>).
+  Without the WebView2 runtime it is an error unless <c>external</c> (<see cref="TWebView.IsRuntimeInstalled"/>).
 *****************************************************************************)
 unit Vcl.MenuWebAction;
 
@@ -40,8 +43,9 @@ resourcestring
 
 type
   /// <summary>
-  ///   로그인 처리기가 받는 요청 — 첫 이동 전에 쿠키·머리말·주소를 정하고 <see cref="Proceed"/> 로 이동을 시작한다.
-  ///   비동기로 쥐고 있어도 된다(창이 먼저 닫히면 <c>Proceed</c>/<c>Fail</c> 은 아무 일도 하지 않는다).
+  ///   Request a login handler receives: set cookies, headers and the address before the first navigation and start it
+  ///   with <see cref="Proceed"/>. It may be held asynchronously (if the window closes first, <c>Proceed</c>/<c>Fail</c>
+  ///   do nothing).
   /// </summary>
   IMenuWebRequest = interface
     ['{4C9E7B20-5D13-4A86-B0F2-7E3A91C6D548}']
@@ -51,24 +55,27 @@ type
     function  GetWeb: TWebView;
     procedure SetHeaders(const AValue: string);
     procedure SetUrl(const AValue: string);
-    /// <summary>로그인이 끝났다 — 정한 주소(와 머리말)로 이동을 시작한다.</summary>
+    /// <summary>Login is done: starts navigating to the set address (and headers).</summary>
     procedure Proceed;
-    /// <summary>로그인에 실패했다 — 창을 닫는다. <paramref name="AReason"/> 은 모달이면 예외로 올라간다(모델리스는 버린다).</summary>
+    /// <summary>Login failed: closes the window. <paramref name="AReason"/> is raised as an exception if modal (discarded
+/// if modeless).</summary>
     procedure Fail;
-    /// <summary>"이름: 값" 줄을 CRLF 로 이은 첫 요청 머리말(예: <c>Authorization: Bearer …</c>). 비면 일반 이동.</summary>
+    /// <summary>First request headers as "name: value" lines joined with CRLF (e.g. <c>Authorization: Bearer …</c>). If
+/// empty, ordinary navigation.</summary>
     property Headers: string read GetHeaders write SetHeaders;
-    /// <summary>눌린 메뉴 항목의 정보(자유 키 포함). 창이 열려 있는 동안만 유효하다고 보고 값을 복사해 쓴다.</summary>
+    /// <summary>Information of the clicked menu item (including free keys). Treat it as valid only while the window is
+/// open and copy values to use.</summary>
     property Info: TMenuInfo read GetInfo;
-    /// <summary>이동할 주소. 처리기가 바꿀 수 있다(http/https 만).</summary>
+    /// <summary>Address to navigate to. The handler may change it (http/https only).</summary>
     property Url: string read GetUrl write SetUrl;
-    /// <summary>창의 웹뷰 — 준비된 뒤에 불리므로 <c>AddCookie</c> 가 바로 된다.</summary>
+    /// <summary>The window's web view: called after it is ready, so <c>AddCookie</c> works at once.</summary>
     property Web: TWebView read GetWeb;
   end;
 
-  /// <summary>메뉴의 <c>auth</c> 이름으로 등록하는 로그인 처리기.</summary>
+  /// <summary>Login handler registered under the menu's <c>auth</c> name.</summary>
   TMenuWebAuthenticator = reference to procedure(const ARequest: IMenuWebRequest);
 
-  /// <summary>내장 브라우저 동작. 정적 클래스 — 직접 만들지 않는다.</summary>
+  /// <summary>Built-in browser action. A static class: do not create it.</summary>
   TMenuWebAction = class sealed
   strict private
     class var FAuthenticators: TDictionary<string, TMenuWebAuthenticator>;
@@ -76,13 +83,14 @@ type
     class destructor Destroy;
     class procedure OpenUrl(const AInfo: TMenuInfo; ASource: TObject); static;
   public
-    /// <summary>로그인 처리기를 이름으로 등록한다(같은 이름은 바꿔 쥔다).</summary>
+    /// <summary>Registers a login handler by name (the same name replaces).</summary>
     class procedure RegisterAuthenticator(const AName: string; const AHandler: TMenuWebAuthenticator); static;
-    /// <summary>등록한 로그인 처리기를 뺀다.</summary>
+    /// <summary>Removes a registered login handler.</summary>
     class procedure UnregisterAuthenticator(const AName: string); static;
-    /// <summary>주소가 열 수 있는 것인지(http/https). 다른 방식(<c>javascript:</c>·<c>file:</c> …)은 거른다.</summary>
+    /// <summary>Whether the address can be opened (http/https). Other schemes (<c>javascript:</c>, <c>file:</c> …) are
+/// filtered out.</summary>
     class function  IsAllowedUrl(const AUrl: string): Boolean; static;
-    /// <summary><c>url</c> 동작을 <c>TMenuManager</c> 에 등록한다(initialization 이 이미 부른다).</summary>
+    /// <summary>Registers the <c>url</c> action with <c>TMenuManager</c> (the initialization already calls it).</summary>
     class procedure Install; static;
   end;
 

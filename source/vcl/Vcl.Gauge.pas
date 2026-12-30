@@ -1,14 +1,14 @@
-﻿{ 아날로그 게이지(계기판) — 눈금판 + 바늘 + 수치.
+﻿{ Analog gauge (instrument) - dial + needle + value.
 
-  주의: 핵심은 '정면(face)은 한 번, 바늘만 매번' 이다. 눈금판은 값이 바뀌어도 그대로인데
-  매 프레임 다시 그리면 눈금·라벨·구간색을 통째로 다시 계산하게 된다. 정면을
-  오프스크린 비트맵 한 장에 구워 두고, 값이 바뀌면 그 비트맵을 얹은 뒤 바늘만 그린다.
+  Warning: the key is 'the face once, only the needle each time'. The dial stays the same when the value changes, and
+  redrawing it every frame would recompute all ticks, labels and band colors. The face is baked into one offscreen
+  bitmap, and when the value changes that bitmap is placed and only the needle is drawn.
 
-  정면은 두 가지로 만들 수 있다.
-    gfBuiltin — 눈금·라벨·구간색을 직접 그린다. Min/Max 와 테마를 그대로 따른다.
-    gfSvg     — FaceSvg 아트워크를 그린다. 장식적인 계기판(베젤·분절 링 등)에 쓴다.
+  The face can be made two ways.
+    gfBuiltin - draws ticks, labels and band colors itself. Follows Min/Max and the theme.
+    gfSvg     - draws the FaceSvg artwork. For decorative instruments (bezel, segmented rings and so on).
 
-  둘 다 같은 캐시를 쓰므로, 값이 바뀔 때 드는 비용은 어느 쪽이든 '비트맵 한 장 + 바늘' 이다. }
+  Both use the same cache, so the cost when the value changes is 'one bitmap + needle' either way. }
 unit Vcl.Gauge;
 
 interface
@@ -16,67 +16,67 @@ interface
 {$REGION 'uses'}
 uses
   System.Classes,
-  System.Types,        { TRect — DialRect 의 반환 타입 }
+  System.Types,        { TRect - return type of DialRect }
   System.UITypes,
   Winapi.D2D1,
-  Winapi.Messages,  { TMessage · CM_TEXTCHANGED — 캡션 갱신 훅 }
+  Winapi.Messages,  { TMessage · CM_TEXTCHANGED — caption update hook }
   Vcl.WinControls,
   Vcl.Controls,
   Vcl.Direct2D,
   Vcl.UIAProvider,
-  Vcl.Color;   { IAccessibleControl — 화면 리더·UI 자동화 }
+  Vcl.Color;   { IAccessibleControl: screen readers and UI automation }
 {$ENDREGION}
 
 type
-  /// <summary>눈금판을 무엇으로 그릴지.</summary>
+  /// <summary>What to draw the dial with.</summary>
   TGaugeFace = (
     /// <summary>
-    ///   내장 렌더 — 베젤·눈금·눈금 라벨·구간색을 직접 그린다.
-    ///   <c>Minimum</c>/<c>Maximum</c> 과 테마를 그대로 따른다.
+    ///   Built in rendering - draws bezel, ticks, tick labels and band colors itself.
+    ///   Follows <c>Minimum</c>/<c>Maximum</c> and the theme.
     /// </summary>
     gfBuiltin,
     /// <summary>
-    ///   <see cref="TGauge.FaceSvg"/> 의 아트워크를 그린다. 장식적인 계기판용.
+    ///   Draws the artwork of <see cref="TGauge.FaceSvg"/>. For decorative instruments.
     /// </summary>
     /// <remarks>
-    ///   주의: 그림이 고정이라 <c>Minimum</c>/<c>Maximum</c> 을 바꿔도 그림 속 숫자는 그대로다.
-    ///   눈금 숫자가 데이터를 따라가야 하면 <c>gfBuiltin</c> 을 쓴다.
+    ///   Warning: the picture is fixed, so changing <c>Minimum</c>/<c>Maximum</c> leaves the numbers in the picture.
+    ///   If the tick numbers must follow the data, use <c>gfBuiltin</c>.
     /// </remarks>
     gfSvg
   );
 
-  /// <summary>바늘 모양.</summary>
+  /// <summary>Needle shape.</summary>
   TGaugeNeedle = (
-    /// <summary>뿌리가 넓고 끝이 뾰족한 바늘(기본).</summary>
+    /// <summary>Needle wide at the root and pointed at the tip (default).</summary>
     gnTaper,
-    /// <summary>굵기가 일정한 직선.</summary>
+    /// <summary>Straight line of constant width.</summary>
     gnLine,
-    /// <summary>끝에 화살촉이 달린 바늘.</summary>
+    /// <summary>Needle with an arrowhead at the tip.</summary>
     gnArrow,
-    /// <summary>바늘 없음 — 구간색·수치만 보여 줄 때.</summary>
+    /// <summary>No needle - to show only band colors and the value.</summary>
     gnNone
   );
 
-  /// <summary>눈금판 안에서 글자를 세로 어디에 둘지.</summary>
+  /// <summary>Where vertically to put text inside the dial.</summary>
   TGaugeTextPos = (
     /// <summary>
-    ///   상황에 맞게 자동으로 정한다. <b>바늘도 중심 캡도 없으면 정중앙</b>,
-    ///   있으면 중심을 피해 아래쪽(수치)·위쪽(캡션) 빈자리에 둔다.
+    ///   Decides automatically by situation. Dead center if there is neither needle nor center cap; otherwise it
+    ///   avoids the center and uses free space below (value) or above (caption).
     /// </summary>
     gtpAuto,
-    /// <summary>다이얼 정중앙.</summary>
+    /// <summary>Center of the dial.</summary>
     gtpCenter,
-    /// <summary>중심에서 위쪽.</summary>
+    /// <summary>Above the center.</summary>
     gtpAbove,
-    /// <summary>중심에서 아래쪽.</summary>
+    /// <summary>Below the center.</summary>
     gtpBelow,
-    /// <summary>눈금판 아래쪽 끝에 붙인다.</summary>
+    /// <summary>Attached to the bottom edge of the dial.</summary>
     gtpBottom
   );
 
   TGauge = class;
 
-  /// <summary>눈금판 위에 색으로 표시할 값 구간(예: 경고 영역).</summary>
+  /// <summary>Value band to mark with color on the dial (for example a warning area).</summary>
   TGaugeRange = class(TCollectionItem)
   private
     FColor: TColor;
@@ -93,15 +93,15 @@ type
 
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>구간 색. <c>clNone</c> 이면 그리지 않는다.</summary>
+    /// <summary>Band color. Not drawn if <c>clNone</c>.</summary>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>구간의 끝 값.</summary>
+    /// <summary>End value of the band.</summary>
     property EndValue: Double read FEndValue write SetEndValue;
-    /// <summary>구간의 시작 값.</summary>
+    /// <summary>Start value of the band.</summary>
     property StartValue: Double read FStartValue write SetStartValue;
   end;
 
-  /// <summary>값 구간 목록.</summary>
+  /// <summary>List of value bands.</summary>
   TGaugeRanges = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TGaugeRange;
@@ -111,30 +111,30 @@ type
   public
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>구간을 하나 추가한다.</summary>
-    /// <param name="AStart">시작 값.</param>
-    /// <param name="AEnd">끝 값.</param>
-    /// <param name="AColor">구간 색.</param>
-    /// <returns>추가된 구간.</returns>
+    /// <summary>Adds one band.</summary>
+    /// <param name="AStart">Start value.</param>
+    /// <param name="AEnd">End value.</param>
+    /// <param name="AColor">Band color.</param>
+    /// <returns>The added band.</returns>
     function Add(AStart, AEnd: Double; AColor: TColor): TGaugeRange; overload;
 
-    /// <summary>인덱스로 구간에 접근합니다.</summary>
+    /// <summary>Accesses a band by index.</summary>
     property Items[AIndex: Integer]: TGaugeRange read GetItem write SetItem; default;
   end;
 
   /// <summary>
-  ///   아날로그 게이지. 눈금판 위에서 바늘이 값을 가리키고, 가운데에 수치를 적는다.
+  ///   Analog gauge. A needle points at the value on the dial, with the value written in the middle.
   /// </summary>
   /// <remarks>
-  ///   <para>각도는 <b>도(°) 단위, 3시 방향이 0, 시계 방향이 양수</b>다. 자동차 계기판처럼
-  ///   좌하단에서 시작해 우하단에서 끝내려면 <c>StartAngle=135, SweepAngle=270</c>(기본).
-  ///   반원은 <c>StartAngle=180, SweepAngle=180</c>, 온전한 원은 <c>SweepAngle=360</c>.</para>
+  ///   <para>Angles are in degrees, 3 o'clock is 0 and clockwise is positive. To start at bottom left and end at
+  ///   bottom right like a car dashboard use <c>StartAngle=135, SweepAngle=270</c> (default).
+  ///   A half circle is <c>StartAngle=180, SweepAngle=180</c>, a full circle <c>SweepAngle=360</c>.</para>
   ///   <code>
   ///   Gauge.Minimum := 0;
   ///   Gauge.Maximum := 200;
   ///   Gauge.MajorTicks := 8;
   ///   Gauge.Ranges.Add(160, 200, clRed);
-  ///   Gauge.Value := 137;          // AnimateValue 면 바늘이 흘러간다
+  ///   Gauge.Value := 137;          // the needle glides if AnimateValue
   ///   </code>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
@@ -177,13 +177,13 @@ type
     FValueOffset: Integer;
     FValuePosition: TGaugeTextPos;
 
-    { --- 정면 캐시 --- }
+    { --- Face cache --- }
     FFaceBitmap: ID2D1Bitmap;
     FFaceDirty: Boolean;
     FFaceKey: string;
     FLastDeviceGen: Cardinal;
 
-    { --- 바늘 애니메이션 --- }
+    { --- Needle animation --- }
     FDisplayValue: Double;
 
     FOnValueChanged: TNotifyEvent;
@@ -228,30 +228,30 @@ type
     procedure SetValueText(const AValue: string);
 
     /// <summary>
-    ///   <c>gtpAuto</c> 를 실제 자리로 푼다.
+    ///   Resolves <c>gtpAuto</c> into an actual position.
     /// </summary>
-    /// <param name="APos">지정된 위치.</param>
-    /// <param name="AIsValue">수치면 True, 캡션이면 False.</param>
-    /// <returns><c>gtpAuto</c> 가 아닌 구체적인 위치.</returns>
+    /// <param name="APos">Specified position.</param>
+    /// <param name="AIsValue">True for the value, False for the caption.</param>
+    /// <returns>A concrete position that is not <c>gtpAuto</c>.</returns>
     function  ResolveTextPos(APos: TGaugeTextPos; AIsValue: Boolean): TGaugeTextPos;
     /// <summary>
-    ///   글자 블록을 그릴 위쪽 좌표. 다이얼을 벗어나지 않게 가둔다.
+    ///   Top coordinate at which to draw a text block. Confined so it does not leave the dial.
     /// </summary>
-    /// <param name="ADial">다이얼 사각형.</param>
-    /// <param name="APos">풀린 위치(<c>gtpAuto</c> 아님).</param>
-    /// <param name="AOffsetPct">반지름 대비 추가 이동(%). 음수면 위로.</param>
-    /// <param name="AHeight">글자 높이.</param>
-    /// <returns>그리기 Y 좌표.</returns>
+    /// <param name="ADial">Dial rectangle.</param>
+    /// <param name="APos">Resolved position (not <c>gtpAuto</c>).</param>
+    /// <param name="AOffsetPct">Extra shift relative to the radius (%). Negative moves up.</param>
+    /// <param name="AHeight">Text height.</param>
+    /// <returns>Y coordinate to draw at.</returns>
     function  TextBlockTop(const ADial: TRect; APos: TGaugeTextPos;
       AOffsetPct: Integer; AHeight: Single): Integer;
 
-    /// <summary>정면 비트맵이 최신인지 확인하고, 아니면 다시 굽는다.</summary>
+    /// <summary>Checks that the face bitmap is current and bakes it again if not.</summary>
     procedure EnsureFaceBitmap;
-    /// <summary>정면(베젤·구간·눈금·라벨 또는 SVG)을 현재 렌더 대상에 그린다.</summary>
+    /// <summary>Draws the face (bezel, bands, ticks, labels or SVG) on the current render target.</summary>
     procedure PaintFace;
-    /// <summary>바늘과 중심 캡을 그린다.</summary>
+    /// <summary>Draws the needle and center cap.</summary>
     procedure PaintNeedle;
-    /// <summary>수치·단위·캡션을 그린다.</summary>
+    /// <summary>Draws the value, unit and caption.</summary>
     procedure PaintTexts;
     procedure ReadMaximumIsZero(AReader: TReader);
     procedure WriteMaximumIsZero(AWriter: TWriter);
@@ -264,43 +264,44 @@ type
     procedure Resize; override;
     function  UsesStyleFont: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>최대값 0 을 따로 싣는다 — 실수 속성의 0 은 .dfm 에 쓰이지 않아 생성자의 100 으로 돌아온다.</summary>
+    /// <summary>Stores a maximum of 0 separately - 0 in a floating property is not written to .dfm and returns to the
+/// constructor's 100.</summary>
     procedure DefineProperties(AFiler: TFiler); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>현재 테마 색을 다시 적용합니다.</summary>
+    /// <summary>Applies the current theme colors again.</summary>
     procedure ApplyTheme; override;
 
     /// <summary>
-    ///   눈금판을 다시 굽게 한다. 눈금·구간·크기에 영향을 주는 것을 바꾼 뒤 호출한다.
+    ///   Makes the dial be baked again. Call after changing something that affects ticks, bands or size.
     /// </summary>
-    /// <remarks>속성 setter 들이 알아서 부르므로 보통은 직접 부를 일이 없다.</remarks>
+    /// <remarks>Property setters call it themselves, so usually there is no need to call it.</remarks>
     procedure InvalidateFace;
 
-    /// <summary><c>AddControl&lt;T&gt;</c> 가 넘긴 글자를 <b>자체 캡션</b>에 넣습니다.</summary>
-    /// <param name="AValue">표시할 글자(게이지 제목).</param>
-    /// <returns>항상 True.</returns>
+    /// <summary>Puts the text passed by <c>AddControl&lt;T&gt;</c> into its own caption.</summary>
+    /// <param name="AValue">Text to show (gauge title).</param>
+    /// <returns>Always True.</returns>
     /// <remarks>
-    ///   주의: 조상 <c>TCustomControl</c> 은 글자를 받지 않는다고 답한다 — 재정의하지 않으면
-    ///   <c>AddControl</c> 이 「글자를 받지 않는다」며 <c>EControlError</c> 를 낸다.
+    ///   Warning: the ancestor <c>TCustomControl</c> answers that it takes no text - without overriding,
+    ///   <c>AddControl</c> raises <c>EControlError</c> saying "takes no text".
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
-    /// <summary>값을 즉시(애니메이션 없이) 옮긴다.</summary>
-    /// <param name="AValue">새 값.</param>
+    /// <summary>Moves the value immediately (without animation).</summary>
+    /// <param name="AValue">New value.</param>
     procedure SetValueNow(AValue: Double);
 
-    /// <summary>값을 각도로 바꾼다.</summary>
-    /// <param name="AValue">값.</param>
-    /// <returns>도(°) 단위 각도. 3시 방향이 0, 시계 방향이 양수.</returns>
+    /// <summary>Converts a value to an angle.</summary>
+    /// <param name="AValue">Value.</param>
+    /// <returns>Angle in degrees. 3 o'clock is 0 and clockwise is positive.</returns>
     function ValueToAngle(AValue: Double): Double;
 
-    /// <summary>눈금판이 놓이는 정사각 영역.</summary>
-    /// <returns>다이얼 사각형(클라이언트 좌표).</returns>
+    /// <summary>Square area where the dial is placed.</summary>
+    /// <returns>Dial rectangle (client coordinates).</returns>
     function DialRect: TRect;
 
-    { IAccessibleControl — 눈금판은 RangeValue 그 자체다(값·최소·최대). }
+    { IAccessibleControl - the dial is RangeValue itself (value, minimum, maximum). }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -324,132 +325,132 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
     function  UIACanSelectMultiple: Boolean;
 
-    /// <summary>바늘이 실제로 가리키는 값 — 애니메이션 중에는 목표값과 다르다.</summary>
+    /// <summary>The value the needle actually points at - differs from the target during animation.</summary>
     property DisplayValue: Double read FDisplayValue;
   published
-    /// <summary>True(기본)면 값이 바뀔 때 바늘이 흘러간다.</summary>
+    /// <summary>If True (default), the needle glides when the value changes.</summary>
     property AnimateValue: Boolean read FAnimateValue write FAnimateValue default True;
-    /// <summary>바늘 애니메이션 시간(밀리초). 기본 450.</summary>
+    /// <summary>Needle animation time (milliseconds). Default 450.</summary>
     property AnimationMs: Integer read FAnimationMs write SetAnimationMs default 450;
-    /// <summary>중심 캡 색. <c>clNone</c> 이면 바늘 색을 쓴다.</summary>
+    /// <summary>Center cap color. <c>clNone</c> uses the needle color.</summary>
     property CapColor: TColor read FCapColor write SetCapColor default clNone;
-    /// <summary>중심 캡 반지름(96DPI 논리값). 0 이면 그리지 않는다. 기본 7.</summary>
+    /// <summary>Center cap radius (96 DPI logical value). 0 does not draw it. Default 7.</summary>
     property CapRadius: Integer read FCapRadius write SetCapRadius default 7;
-    /// <summary>가운데 수치 위에 적는 설명.</summary>
+    /// <summary>Description written above the middle value.</summary>
     property Caption;
-    /// <summary>캡션 위치를 반지름 대비 %만큼 더 옮긴다. 음수면 위로. 기본 0.</summary>
+    /// <summary>Moves the caption position further by this % of the radius. Negative moves up. Default 0.</summary>
     property CaptionOffset: Integer read FCaptionOffset write SetCaptionOffset default 0;
-    /// <summary>캡션의 세로 위치. 기본 자동.</summary>
+    /// <summary>Vertical position of the caption. Default automatic.</summary>
     property CaptionPosition: TGaugeTextPos read FCaptionPosition write SetCaptionPosition default gtpAuto;
-    /// <summary>눈금판을 무엇으로 그릴지.</summary>
+    /// <summary>What to draw the dial with.</summary>
     property Face: TGaugeFace read FFace write SetFace default gfBuiltin;
     /// <summary>
-    ///   <c>Face = gfSvg</c> 일 때 그릴 SVG 문서. 다이얼 사각형에 맞춰 늘려 그린다.
+    ///   SVG document to draw when <c>Face = gfSvg</c>. Stretched to fit the dial rectangle.
     /// </summary>
     property FaceSvg: TStrings read FFaceSvg write SetFaceSvg;
-    /// <summary>큰 눈금 개수(구간 수). 눈금선은 이보다 하나 많다. 기본 8.</summary>
+    /// <summary>Number of major ticks (number of intervals). There is one more tick line than this. Default 8.</summary>
     property MajorTicks: Integer read FMajorTicks write SetMajorTicks default 8;
-    /// <summary>눈금 최대값. 기본 100.</summary>
+    /// <summary>Scale maximum. Default 100.</summary>
     property Maximum: Double read FMaximum write SetMaximum stored IsMaximumStored;
-    /// <summary>눈금 최소값. 기본 0.</summary>
+    /// <summary>Scale minimum. Default 0.</summary>
     property Minimum: Double read FMinimum write SetMinimum;
-    /// <summary>큰 눈금 사이에 넣을 작은 눈금 개수. 0 이면 그리지 않는다. 기본 4.</summary>
+    /// <summary>Number of minor ticks between major ticks. 0 draws none. Default 4.</summary>
     property MinorTicks: Integer read FMinorTicks write SetMinorTicks default 4;
-    /// <summary>바늘 모양.</summary>
+    /// <summary>Needle shape.</summary>
     property Needle: TGaugeNeedle read FNeedle write SetNeedle default gnTaper;
-    /// <summary>바늘 색. <c>clNone</c> 이면 테마의 강조색.</summary>
+    /// <summary>Needle color. <c>clNone</c> is the theme's accent color.</summary>
     property NeedleColor: TColor read FNeedleColor write SetNeedleColor default clNone;
-    /// <summary>바늘 길이(다이얼 반지름 대비 %). 기본 78.</summary>
+    /// <summary>Needle length (% of the dial radius). Default 78.</summary>
     property NeedleLength: Integer read FNeedleLength write SetNeedleLength default 78;
-    /// <summary>바늘 뿌리 두께(96DPI 논리값). 기본 6.</summary>
+    /// <summary>Needle root thickness (96 DPI logical value). Default 6.</summary>
     property NeedleWidth: Integer read FNeedleWidth write SetNeedleWidth default 6;
-    /// <summary>색으로 표시할 값 구간들.</summary>
+    /// <summary>Value bands to mark with color.</summary>
     property Ranges: TGaugeRanges read FRanges write SetRanges stored IsRangesStored;
-    /// <summary>구간 띠의 두께(96DPI 논리값). 기본 8.</summary>
+    /// <summary>Thickness of the band strip (96 DPI logical value). Default 8.</summary>
     property RangeThickness: Integer read FRangeThickness write SetRangeThickness default 8;
 
     /// <summary>
-    ///   구간이 놓이는 자리에 <b>전체 눈금폭(Min~Max)만큼 흐린 띠</b>를 먼저 깝니다.
+    ///   First lays down a faint strip over the whole scale width (Min to Max) where the bands are placed.
     /// </summary>
     /// <remarks>
-    ///   주의: 진행 표시로 쓸 때 켠다. 구간을 <c>0~현재값</c> 하나로 두면, 켜지 않았을 때는
-    ///   <b>차오른 만큼만</b> 보여 「어디까지 찰 수 있는지」가 화면에 없다. 트랙을 깔면
-    ///   빈 부분이 남아 <b>비율이 한눈에</b> 들어온다.
+    ///   Warning: turn it on when used as a progress display. With a single band from <c>0 to the current value</c>,
+    ///   without it only the filled part shows and "how far it can fill" is not on screen. With the track, the empty
+    ///   part remains and the ratio is seen at a glance.
     /// </remarks>
     property ShowTrack: Boolean read FShowTrack write SetShowTrack default False;
 
-    /// <summary>트랙 색. <c>clNone</c>(기본)이면 테마의 <c>chart.border</c> 를 씁니다.</summary>
+    /// <summary>Track color. <c>clNone</c> (default) uses the theme's <c>chart.border</c>.</summary>
     property TrackColor: TColor read FTrackColor write SetTrackColor default clNone;
 
-    /// <summary>구간·트랙을 <b>끝이 둥근 선</b>으로 그립니다.</summary>
+    /// <summary>Draws bands and track as lines with round ends.</summary>
     /// <remarks>
-    ///   주의: 끄면(기본) <b>채운 띠</b>로 그려 끝이 각진다. 켜면 같은 두께의
-    ///   <b>스트로크</b>로 그리므로 끝이 둥글어진다 — 진행 표시에 어울린다.
-    ///   주의: 구간이 여럿이면 서로 맞닿은 자리도 둥글어져 사이가 벌어져 보인다.
-    ///   눈금판처럼 <b>구간을 이어 붙여</b> 쓸 때는 켜지 않는다.
+    ///   Warning: when off (default) they are drawn as filled strips with square ends. When on they are drawn as
+    ///   strokes of the same thickness, so the ends are round - suits progress display.
+    ///   Warning: with several bands, the places where they touch are rounded too and look separated. When bands are
+    ///   joined end to end, as on a dial, do not turn it on.
     /// </remarks>
     property RoundCaps: Boolean read FRoundCaps write SetRoundCaps default False;
 
-    /// <summary>구간 둘레에 번지는 빛의 세기(0=없음 ~ 1). 기본 0.</summary>
+    /// <summary>Strength of the light bleeding around the bands (0=none to 1). Default 0.</summary>
     /// <remarks>
-    ///   주의: <c>FillGlow</c> 를 쓰지 않는다 — 그것은 <b>한 점</b>을 중심으로 번지므로 호를
-    ///   따라 빛나지 않는다. 여기서는 같은 호를 <b>굵기를 키워 옅게 두 번</b> 덧그린 뒤
-    ///   본선을 얹어 형광 느낌을 낸다.
+    ///   Warning: <c>FillGlow</c> is not used - it spreads around a single point, so it does not glow along the arc.
+    ///   Here the same arc is drawn twice, wider and faint, and then the main line is laid over it to give a
+    ///   fluorescent feel.
     /// </remarks>
     property GlowIntensity: Single read FGlowIntensity write SetGlowIntensity;
-    /// <summary>True(기본)면 바깥 테두리(베젤)를 그린다.</summary>
+    /// <summary>If True (default), draws the outer border (bezel).</summary>
     property ShowBezel: Boolean read FShowBezel write SetShowBezel default True;
-    /// <summary>True(기본)면 큰 눈금마다 숫자를 적는다.</summary>
+    /// <summary>If True (default), writes a number at each major tick.</summary>
     property ShowTickLabels: Boolean read FShowTickLabels write SetShowTickLabels default True;
-    /// <summary>True(기본)면 가운데에 현재 값을 적는다.</summary>
+    /// <summary>If True (default), writes the current value in the middle.</summary>
     property ShowValue: Boolean read FShowValue write SetShowValue default True;
-    /// <summary>눈금이 시작하는 각도(도). 3시가 0, 시계 방향이 양수. 기본 135.</summary>
+    /// <summary>Angle where the scale starts (degrees). 3 o'clock is 0 and clockwise is positive. Default 135.</summary>
     property StartAngle: Integer read FStartAngle write SetStartAngle default 135;
-    /// <summary>눈금이 도는 각도(도). 기본 270. 반원은 180, 온전한 원은 360.</summary>
+    /// <summary>Angle the scale sweeps (degrees). Default 270. A half circle is 180, a full circle 360.</summary>
     property SweepAngle: Integer read FSweepAngle write SetSweepAngle default 270;
-    /// <summary>눈금 숫자의 서식(<c>Format</c> 문자열). 기본 <c>'%g'</c>.</summary>
+    /// <summary>Format of tick numbers (<c>Format</c> string). Default <c>'%g'</c>.</summary>
     property TickLabelFormat: string read FTickLabelFormat write SetTickLabelFormat stored IsTickLabelFormatStored;
-    /// <summary>수치 뒤에 붙일 단위(예: <c>'km/h'</c>).</summary>
+    /// <summary>Unit appended after the value (for example <c>'km/h'</c>).</summary>
     property Units: string read FUnits write SetUnits;
-    /// <summary>현재 값. 범위를 벗어나면 잘린다.</summary>
+    /// <summary>Current value. Clamped when out of range.</summary>
     property Value: Double read FValue write SetValue;
-    /// <summary>가운데 수치의 글자색. <c>clNone</c>(기본)이면 테마의 본문색을 쓴다.</summary>
+    /// <summary>Text color of the middle value. <c>clNone</c> (default) uses the theme's body color.</summary>
     /// <remarks>
-    ///   주의: <c>Font.Color</c> 는 이 글자에 쓰이지 <b>않는다</b> — 눈금 숫자·캡션과 함께
-    ///   테마 토큰을 따르기 때문이다. 바탕을 직접 칠하는 화면(어두운 HUD 등)에서
-    ///   대비를 맞추려면 이 프로퍼티를 쓴다.
+    ///   Warning: <c>Font.Color</c> is not used for this text - together with tick numbers and caption it follows
+    ///   theme tokens. Use this property to match contrast on screens that paint the background themselves (dark HUD
+    ///   and so on).
     /// </remarks>
     property ValueColor: TColor read FValueColor write SetValueColor default clNone;
     /// <summary>
-    ///   가운데 수치의 글자 크기(pt). <b>0(기본)이면 다이얼 크기에 맞춰 자동</b>으로 정한다.
+    ///   Font size (pt) of the middle value. 0 (default) decides automatically by the dial size.
     /// </summary>
     /// <remarks>
-    ///   자동일 때도 다이얼 폭을 넘으면 넘지 않을 때까지 줄인다 — 단위까지 붙은 문구가
-    ///   눈금판 밖으로 삐져나가지 않게 하려는 것이다.
+    ///   Even when automatic, if it exceeds the dial width it shrinks until it does not - so a text with a unit does
+    ///   not stick out of the dial.
     /// </remarks>
     property ValueFontSize: Integer read FValueFontSize write SetValueFontSize default 0;
-    /// <summary>가운데 수치의 서식(<c>Format</c> 문자열). 기본 <c>'%.0f'</c>.</summary>
+    /// <summary>Format of the middle value (<c>Format</c> string). Default <c>'%.0f'</c>.</summary>
     property ValueFormat: string read FValueFormat write SetValueFormat stored IsValueFormatStored;
-    /// <summary>수치 위치를 반지름 대비 %만큼 더 옮긴다. 음수면 위로. 기본 0.</summary>
+    /// <summary>Moves the value position further by this % of the radius. Negative moves up. Default 0.</summary>
     property ValueOffset: Integer read FValueOffset write SetValueOffset default 0;
     /// <summary>
-    ///   가운데에 <c>Value</c> 대신 <b>이 글자를 그대로</b> 쓴다. 비어 있으면(기본)
-    ///   <c>ValueFormat</c> 으로 서식한 수치를 쓴다.
+    ///   Writes this text as it is in the middle instead of <c>Value</c>. If empty (default), writes the value
+    ///   formatted with <c>ValueFormat</c>.
     /// </summary>
     /// <remarks>
-    ///   호가 채워지는 비율과 <b>보여 줄 수치의 단위가 다른</b> 계기에 쓴다 — 예컨대
-    ///   네트워크 사용량은 호를 「링크 속도 대비 %」로 채우면서 글자는 <c>'31 KB/s'</c>
-    ///   라고 적어야 뜻이 통한다. <c>ValueFormat</c> 은 <c>Double</c> 하나만 받으므로
-    ///   그런 문구를 만들 수 없다.
-    ///   주의: 설정하면 <c>Units</c> 는 붙지 않는다 — 단위까지 포함한 완성된 문구로 본다.
+    ///   For gauges where the fill ratio of the arc and the unit of the number to show differ - for example network
+    ///   usage makes sense when the arc fills as "% of link speed" while the text says <c>'31 KB/s'</c>.
+    ///   <c>ValueFormat</c> takes just one <c>Double</c>, so it cannot make such a text.
+    ///   Warning: when set, <c>Units</c> is not appended - it is taken as a finished text including the unit.
     /// </remarks>
     property ValueText: string read FValueText write SetValueText;
     /// <summary>
-    ///   수치의 세로 위치. 기본 자동 — <b>바늘도 캡도 없으면 정중앙</b>, 있으면 아래쪽.
+    ///   Vertical position of the value. Default automatic - dead center with neither needle nor cap, otherwise
+    ///   below.
     /// </summary>
     property ValuePosition: TGaugeTextPos read FValuePosition write SetValuePosition default gtpAuto;
 
-    /// <summary><see cref="Value"/> 가 바뀐 뒤 발생한다(애니메이션 시작 시점).</summary>
+    /// <summary>Raised after <see cref="Value"/> changes (when the animation starts).</summary>
     property OnValueChanged: TNotifyEvent read FOnValueChanged write FOnValueChanged;
 
     property Align;

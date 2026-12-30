@@ -1,24 +1,24 @@
 ﻿{******************************************************************************}
 {                                                                              }
-{       입력 검증기 — RTTI 어트리뷰트로 record/class 필드 규칙 선언             }
+{       Input validator: declare record/class field rules with RTTI attributes             }
 {                                                                              }
 {******************************************************************************}
 unit Net.Validator;
 
 (*
-  record/class 필드에 어트리뷰트로 검증 규칙을 선언하고 한 번에 검증.
+  Declares validation rules on record/class fields with attributes and validates them at once.
 
-  지원 어트리뷰트:
-    [VRequired]              필수(공백/빈 문자열 금지)
-    [VMin(n)]                정수/실수 최솟값
-    [VMax(n)]                정수/실수 최댓값
-    [VMinLength(n)]          문자열 최소 길이
-    [VMaxLength(n)]          문자열 최대 길이
-    [VPattern('regex')]      문자열 정규식 매칭
-    [VEmail]                 이메일 형식
-    [VOneOf('a,b,c')]        허용값 목록
+  Supported attributes:
+    [VRequired]              required (blank/empty strings forbidden)
+    [VMin(n)]                integer/real minimum
+    [VMax(n)]                integer/real maximum
+    [VMinLength(n)]          minimum string length
+    [VMaxLength(n)]          maximum string length
+    [VPattern('regex')]      string regex match
+    [VEmail]                 email format
+    [VOneOf('a,b,c')]        list of allowed values
 
-  사용:
+  Usage:
     type
       TLoginReq = record
         [VRequired] [VMinLength(3)] [VMaxLength(50)] [VPattern('^[a-zA-Z0-9_]+$')]
@@ -36,9 +36,9 @@ unit Net.Validator;
     if not Res.Valid then
       for var E in Res.Errors do Writeln(E.Field, ': ', E.Message);
 
-  HTTP 통합:
+  HTTP integration:
     var R := TJsonBind.Body<TLoginReq>(AContext.Request);
-    TValidator.ValidateOrRaise<TLoginReq>(R);   // 실패 시 EHttpStatus(422) raise
+    TValidator.ValidateOrRaise<TLoginReq>(R);   // raises EHttpStatus(422) on failure
 *)
 
 interface
@@ -54,79 +54,79 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>검증 관련 예외 클래스.</summary>
+  /// <summary>Exception class related to validation.</summary>
   EValidation = class(Exception);
 
-  /// <summary>필수.</summary>
+  /// <summary>Required.</summary>
   VRequiredAttribute = class(TCustomAttribute);
 
-  /// <summary>수치 필드의 최솟값 제약.</summary>
+  /// <summary>Minimum value constraint of a numeric field.</summary>
   VMinAttribute = class(TCustomAttribute)
   private FValue: Double;
   public constructor Create(const AValue: Double);
-    /// <summary>최솟값.</summary>
+    /// <summary>Minimum value.</summary>
     property Value: Double read FValue;
   end;
 
-  /// <summary>수치 필드의 최댓값 제약.</summary>
+  /// <summary>Maximum value constraint of a numeric field.</summary>
   VMaxAttribute = class(TCustomAttribute)
   private FValue: Double;
   public constructor Create(const AValue: Double);
-    /// <summary>최댓값.</summary>
+    /// <summary>Maximum value.</summary>
     property Value: Double read FValue;
   end;
 
-  /// <summary>문자열 필드의 최소 길이 제약.</summary>
+  /// <summary>Minimum length constraint of a string field.</summary>
   VMinLengthAttribute = class(TCustomAttribute)
   private FValue: Integer;
   public constructor Create(const AValue: Integer);
-    /// <summary>최소 길이.</summary>
+    /// <summary>Minimum length.</summary>
     property Value: Integer read FValue;
   end;
 
-  /// <summary>문자열 필드의 최대 길이 제약.</summary>
+  /// <summary>Maximum length constraint of a string field.</summary>
   VMaxLengthAttribute = class(TCustomAttribute)
   private FValue: Integer;
   public constructor Create(const AValue: Integer);
-    /// <summary>최대 길이.</summary>
+    /// <summary>Maximum length.</summary>
     property Value: Integer read FValue;
   end;
 
-  /// <summary>문자열 필드가 정규식 패턴과 맞아야 한다는 제약.</summary>
+  /// <summary>Constraint that a string field must match a regex pattern.</summary>
   VPatternAttribute = class(TCustomAttribute)
   private FPattern: string;
   public constructor Create(const APattern: string);
-    /// <summary>정규식 패턴.</summary>
+    /// <summary>Regex pattern.</summary>
     property Pattern: string read FPattern;
   end;
 
-  /// <summary>이메일 형식 제약.</summary>
+  /// <summary>Email format constraint.</summary>
   VEmailAttribute = class(TCustomAttribute);
 
-  /// <summary>값이 허용 목록 중 하나여야 한다는 제약.</summary>
+  /// <summary>Constraint that the value must be one of an allowed list.</summary>
   VOneOfAttribute = class(TCustomAttribute)
   private FValuesCsv: string;
   public constructor Create(const AValuesCsv: string);
-    /// <summary>허용 값 목록(쉼표로 구분).</summary>
+    /// <summary>List of allowed values (comma separated).</summary>
     property ValuesCsv: string read FValuesCsv;
   end;
 
-  /// <summary>검증 오류 하나. 필드 이름, 규칙 이름, 메시지.</summary>
+  /// <summary>One validation error: field name, rule name, message.</summary>
   TValidationError = record
     Field: string;
     Rule: string;
     Message: string;
   end;
 
-  /// <summary>검증 결과. 오류가 없으면 Valid 가 참이다.</summary>
+  /// <summary>Validation result. Valid is True if there are no errors.</summary>
   TValidationResult = record
     Valid: Boolean;
     Errors: TArray<TValidationError>;
-    /// <summary>Valid 와 Errors 를 담은 JSON 문자열로 바꾼다.</summary>
+    /// <summary>Converts to a JSON string containing Valid and Errors.</summary>
     function ToJson: string;
   end;
 
-  /// <summary>RTTI 특성(VMin 등)으로 record·class 필드를 검사하는 검증기.</summary>
+  /// <summary>Validator that checks record and class fields by RTTI attributes (VMin etc.).</summary>
   TValidator = class
   strict private
     class procedure CheckField(const AField: TRttiField; const AValue: TValue;
@@ -134,9 +134,9 @@ type
     class procedure AddError(var AResult: TValidationResult;
       const AField, ARule, AMsg: string); static;
   public
-    /// <summary>record/class 인스턴스 검증.</summary>
+    /// <summary>Validates a record/class instance.</summary>
     class function Validate<T>(const AInstance: T): TValidationResult; static;
-    /// <summary>검증 실패 시 422 EHttpStatus raise.</summary>
+    /// <summary>Raises a 422 EHttpStatus if validation fails.</summary>
     class procedure ValidateOrRaise<T>(const AInstance: T); static;
   end;
 

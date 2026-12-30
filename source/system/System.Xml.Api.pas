@@ -1,9 +1,11 @@
 ﻿/// <summary>
-///   XML 핸들 API — 불투명 핸들 + PWideChar 버퍼로 DOM 을 다룬다.
+///   XML handle API: works with the DOM through opaque handles + PWideChar buffers.
 /// </summary>
 /// <remarks>
-///   엔진은 순수 델파이 <c>[[System.Xml.Dom]]</c> 이다(외부 DLL 없음). 새 코드는 객체 API 인 <c>[[System.Xml]]</c> 을 쓴다.
-///   주의: XPath 는 단순 경로만 받는 축소판이고(<c>XmlXPathSelect</c> 참조), XSD 검증은 늘 실패를 돌려준다.
+///   The engine is pure Delphi <c>[[System.Xml.Dom]]</c> (no external DLL). New code uses the object API
+///   <c>[[System.Xml]]</c>.
+///   Warning: XPath is a reduced version that accepts only simple paths (see <c>XmlXPathSelect</c>), and XSD
+///   validation always returns failure.
 /// </remarks>
 unit System.Xml.Api;
 
@@ -11,17 +13,17 @@ interface
 
 type
   /// <summary>
-  ///   불투명 XML 문서 핸들
+  ///   Opaque XML document handle
   /// </summary>
   HXmlDoc = type Pointer;
   /// <summary>
-  ///   불투명 XML 노드 핸들 (경량, 소유권 없음)
+  ///   Opaque XML node handle (lightweight, no ownership)
   /// </summary>
   HXmlNode = type Pointer;
 
 const
 
-  { 결과 코드 }
+  { result codes }
   XML_OK               =  0;
   XML_ERROR             = -1;
   XML_PARSE_ERROR       = -2;
@@ -30,7 +32,7 @@ const
   XML_INVALID_HANDLE    = -5;
   XML_BUFFER_TOO_SMALL  = -6;
 
-  { 노드 타입 }
+  { node type }
   XML_NODE_NULL         = 0;
   XML_NODE_DOCUMENT     = 1;
   XML_NODE_ELEMENT      = 2;
@@ -40,12 +42,12 @@ const
   XML_NODE_PI           = 6;
   XML_NODE_DECLARATION  = 7;
 
-  { 인코딩 }
+  { encoding }
   XML_ENCODING_AUTO  = 0;
   XML_ENCODING_UTF8  = 1;
   XML_ENCODING_UTF16 = 2;
 
-  { 포맷 플래그 }
+  { format flags }
   XML_FORMAT_INDENT  = 1;
   XML_FORMAT_RAW     = 2;
   XML_FORMAT_NO_DECL = 4;
@@ -55,12 +57,12 @@ const
 // ================================================================
 
 /// <summary>
-///   빈 XML 문서를 생성합니다.
+///   Creates an empty XML document.
 /// </summary>
 function XML_Create: HXmlDoc;
 
 /// <summary>
-///   XML 문서를 해제합니다.
+///   Frees an XML document.
 /// </summary>
 procedure XML_Destroy(ADoc: HXmlDoc);
 
@@ -69,17 +71,17 @@ procedure XML_Destroy(ADoc: HXmlDoc);
 // ================================================================
 
 /// <summary>
-///   문자열에서 XML을 파싱합니다.
+///   Parses XML from a string.
 /// </summary>
 function XML_ParseString(ADoc: HXmlDoc; AXml: PWideChar): Integer;
 
 /// <summary>
-///   파일에서 XML을 로드합니다.
+///   Loads XML from a file.
 /// </summary>
 function XML_LoadFile(ADoc: HXmlDoc; AFilePath: PWideChar): Integer;
 
 /// <summary>
-///   마지막 파싱 에러 메시지를 가져옵니다.
+///   Gets the last parsing error message.
 /// </summary>
 procedure XML_GetLastError(ADoc: HXmlDoc; ABuf: PWideChar; ABufLen: Integer);
 
@@ -88,12 +90,12 @@ procedure XML_GetLastError(ADoc: HXmlDoc; ABuf: PWideChar; ABufLen: Integer);
 // ================================================================
 
 /// <summary>
-///   문서를 파일로 저장합니다.
+///   Saves the document to a file.
 /// </summary>
 function XML_SaveFile(ADoc: HXmlDoc; AFilePath: PWideChar; AEncoding, AFlags: Integer): Integer;
 
 /// <summary>
-///   문서를 문자열 버퍼로 직렬화합니다. 필요한 버퍼 크기를 반환합니다.
+///   Serializes the document into a string buffer. Returns the required buffer size.
 /// </summary>
 function XML_SaveString(ADoc: HXmlDoc; ABuf: PWideChar; ABufLen: Integer; AFlags: Integer): Integer;
 
@@ -102,52 +104,52 @@ function XML_SaveString(ADoc: HXmlDoc; ABuf: PWideChar; ABufLen: Integer; AFlags
 // ================================================================
 
 /// <summary>
-///   루트 엘리먼트 노드를 반환합니다.
+///   Returns the root element node.
 /// </summary>
 function XML_Root(ADoc: HXmlDoc): HXmlNode;
 
 /// <summary>
-///   문서 노드를 반환합니다.
+///   Returns the document node.
 /// </summary>
 function XML_DocumentNode(ADoc: HXmlDoc): HXmlNode;
 
 /// <summary>
-///   첫 번째 자식 노드.
+///   First child node.
 /// </summary>
 function XML_FirstChild(ANode: HXmlNode): HXmlNode;
 
 /// <summary>
-///   마지막 자식 노드.
+///   Last child node.
 /// </summary>
 function XML_LastChild(ANode: HXmlNode): HXmlNode;
 
 /// <summary>
-///   다음 형제 노드.
+///   Next sibling node.
 /// </summary>
 function XML_NextSibling(ANode: HXmlNode): HXmlNode;
 
 /// <summary>
-///   이전 형제 노드.
+///   Previous sibling node.
 /// </summary>
 function XML_PrevSibling(ANode: HXmlNode): HXmlNode;
 
 /// <summary>
-///   부모 노드.
+///   Parent node.
 /// </summary>
 function XML_Parent(ANode: HXmlNode): HXmlNode;
 
 /// <summary>
-///   이름으로 자식 노드를 찾습니다.
+///   Finds a child node by name.
 /// </summary>
 function XML_Child(ANode: HXmlNode; AName: PWideChar): HXmlNode;
 
 /// <summary>
-///   노드 타입 (XML_NODE_*).
+///   Node type (XML_NODE_*).
 /// </summary>
 function XML_NodeType(ANode: HXmlNode): Integer;
 
 /// <summary>
-///   노드 핸들이 유효한지 확인합니다.
+///   Checks whether the node handle is valid.
 /// </summary>
 function XML_NodeValid(ANode: HXmlNode): Integer;
 
@@ -156,45 +158,45 @@ function XML_NodeValid(ANode: HXmlNode): Integer;
 // ================================================================
 
 /// <summary>
-///   노드 태그 이름.
+///   Node tag name.
 /// </summary>
 procedure XML_NodeName(ANode: HXmlNode; ABuf: PWideChar; ABufLen: Integer);
 
 /// <summary>
-///   노드 텍스트 내용.
+///   Node text content.
 /// </summary>
 procedure XML_NodeText(ANode: HXmlNode; ABuf: PWideChar; ABufLen: Integer);
 
 /// <summary>
-///   내부 XML (자식 직렬화).
+///   Inner XML (serialization of the children).
 /// </summary>
 function XML_InnerXml(ANode: HXmlNode; ABuf: PWideChar; ABufLen: Integer): Integer;
 
 /// <summary>
-///   속성 값 (이름으로).
+///   Attribute value (by name).
 /// </summary>
 procedure XML_GetAttr(ANode: HXmlNode; AName: PWideChar; ABuf: PWideChar; ABufLen: Integer);
 
 /// <summary>
-///   속성 값 (정수).
+///   Attribute value (integer).
 /// </summary>
 function XML_GetAttrInt(ANode: HXmlNode; AName: PWideChar): Int64;
 
 /// <summary>
-///   속성 값 (실수).
+///   Attribute value (floating point).
 /// </summary>
 function XML_GetAttrDouble(ANode: HXmlNode; AName: PWideChar): Double;
 
 /// <summary>
-///   자식 엘리먼트 수.
+///   Number of child elements.
 /// </summary>
 function XML_ChildCount(ANode: HXmlNode): Integer;
 
 /// <summary>
-///   속성 수.
+///   Number of attributes.
 /// </summary>
 function XML_AttrCount(ANode: HXmlNode): Integer;
-/// <summary>AIndex 번째 속성의 이름(0 기반, 문서 순서). 범위를 벗어나면 빈 문자열.</summary>
+/// <summary>Name of the AIndex-th attribute (0-based, document order). An empty string if out of range.</summary>
 procedure XML_AttrNameAt(ANode: HXmlNode; AIndex: Integer; ABuf: PWideChar;
   ABufLen: Integer);
 
@@ -203,32 +205,32 @@ procedure XML_AttrNameAt(ANode: HXmlNode; AIndex: Integer; ABuf: PWideChar;
 // ================================================================
 
 /// <summary>
-///   노드 텍스트를 설정합니다.
+///   Sets the node text.
 /// </summary>
 function XML_SetNodeText(ANode: HXmlNode; AText: PWideChar): Integer;
 
 /// <summary>
-///   노드 이름을 변경합니다.
+///   Changes the node name.
 /// </summary>
 function XML_SetNodeName(ANode: HXmlNode; AName: PWideChar): Integer;
 
 /// <summary>
-///   속성 설정 (없으면 생성).
+///   Sets an attribute (creates it if missing).
 /// </summary>
 function XML_SetAttr(ANode: HXmlNode; AName, AValue: PWideChar): Integer;
 
 /// <summary>
-///   정수 속성 설정.
+///   Sets an integer attribute.
 /// </summary>
 function XML_SetAttrInt(ANode: HXmlNode; AName: PWideChar; AValue: Int64): Integer;
 
 /// <summary>
-///   실수 속성 설정.
+///   Sets a floating-point attribute.
 /// </summary>
 function XML_SetAttrDouble(ANode: HXmlNode; AName: PWideChar; AValue: Double): Integer;
 
 /// <summary>
-///   속성 제거.
+///   Removes an attribute.
 /// </summary>
 function XML_RemoveAttr(ANode: HXmlNode; AName: PWideChar): Integer;
 
@@ -237,53 +239,53 @@ function XML_RemoveAttr(ANode: HXmlNode; AName: PWideChar): Integer;
 // ================================================================
 
 /// <summary>
-///   자식 엘리먼트 추가 (맨 뒤).
+///   Adds a child element (at the end).
 /// </summary>
 function XML_AppendChild(AParent: HXmlNode; AName: PWideChar): HXmlNode;
 
 /// <summary>
-///   자식 엘리먼트 추가 (맨 앞).
+///   Adds a child element (at the front).
 /// </summary>
 function XML_PrependChild(AParent: HXmlNode; AName: PWideChar): HXmlNode;
 
 /// <summary>
-///   형제 뒤에 자식 엘리먼트 삽입.
+///   Inserts a child element after a sibling.
 /// </summary>
 function XML_InsertAfter(AParent: HXmlNode; AName: PWideChar; AAfter: HXmlNode): HXmlNode;
 
 /// <summary>
-///   형제 앞에 자식 엘리먼트 삽입.
+///   Inserts a child element before a sibling.
 /// </summary>
 function XML_InsertBefore(AParent: HXmlNode; AName: PWideChar; ABefore: HXmlNode): HXmlNode;
 
 /// <summary>
-///   자식 노드 제거.
+///   Removes a child node.
 /// </summary>
 function XML_RemoveChild(AParent, AChild: HXmlNode): Integer;
 
 /// <summary>
-///   지정한 종류(XML_NODE_*)의 자식 노드를 맨 뒤에 추가.
-///   element 외 종류는 본문을 XML_SetValue 로 설정.
+///   Adds a child node of the given kind (XML_NODE_*) at the end.
+///   For kinds other than element, set the content with XML_SetValue.
 /// </summary>
 function XML_AppendChildKind(AParent: HXmlNode; AKind: Integer): HXmlNode;
 
 /// <summary>
-///   지정한 종류의 자식 노드를 형제 뒤에 삽입.
+///   Inserts a child node of the given kind after a sibling.
 /// </summary>
 function XML_InsertChildKindAfter(AParent: HXmlNode; AKind: Integer; AAfter: HXmlNode): HXmlNode;
 
 /// <summary>
-///   지정한 종류의 자식 노드를 형제 앞에 삽입.
+///   Inserts a child node of the given kind before a sibling.
 /// </summary>
 function XML_InsertChildKindBefore(AParent: HXmlNode; AKind: Integer; ABefore: HXmlNode): HXmlNode;
 
 /// <summary>
-///   노드의 raw 값(cdata/pcdata/comment/pi 본문)을 설정. element text 와 구분.
+///   Sets the raw value of a node (cdata/pcdata/comment/pi content). Distinct from element text.
 /// </summary>
 function XML_SetValue(ANode: HXmlNode; AValue: PWideChar): Integer;
 
 /// <summary>
-///   노드의 raw 값(node.value(): cdata/pcdata/comment/pi 본문)을 읽음.
+///   Reads the raw value of a node (node.value(): cdata/pcdata/comment/pi content).
 /// </summary>
 procedure XML_NodeValueRaw(ANode: HXmlNode; ABuf: PWideChar; ABufLen: Integer);
 
@@ -292,27 +294,27 @@ procedure XML_NodeValueRaw(ANode: HXmlNode; ABuf: PWideChar; ABufLen: Integer);
 // ================================================================
 
 /// <summary>
-///   XPath 평가 → 첫 번째 매칭 노드.
+///   Evaluates XPath → first matching node.
 /// </summary>
 function XML_XPathNode(AContext: HXmlNode; AExpr: PWideChar): HXmlNode;
 
 /// <summary>
-///   XPath 평가 → 매칭 노드 핸들 JSON 배열. 매칭 수 반환.
+///   Evaluates XPath → JSON array of matching node handles. Returns the number of matches.
 /// </summary>
 function XML_XPathNodes(AContext: HXmlNode; AExpr: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer;
 
 /// <summary>
-///   XPath 평가 → 문자열 결과.
+///   Evaluates XPath → string result.
 /// </summary>
 procedure XML_XPathString(AContext: HXmlNode; AExpr: PWideChar; ABuf: PWideChar; ABufLen: Integer);
 
 /// <summary>
-///   XPath 평가 → 수치 결과.
+///   Evaluates XPath → numeric result.
 /// </summary>
 function XML_XPathNumber(AContext: HXmlNode; AExpr: PWideChar): Double;
 
 /// <summary>
-///   XPath 평가 → 불리언 결과.
+///   Evaluates XPath → Boolean result.
 /// </summary>
 function XML_XPathBool(AContext: HXmlNode; AExpr: PWideChar): Integer;
 
@@ -321,7 +323,7 @@ function XML_XPathBool(AContext: HXmlNode; AExpr: PWideChar): Integer;
 // ================================================================
 
 /// <summary>
-///   엔진 버전 (major * 1000000 + minor * 1000 + patch).
+///   Engine version (major * 1000000 + minor * 1000 + patch).
 /// </summary>
 function XML_Version: Integer;
 
@@ -330,12 +332,12 @@ function XML_Version: Integer;
 // ================================================================
 
 /// <summary>
-///   문서를 XSD 스키마 파일로 검증. 0=valid, 음수=오류. 오류 상세는 XML_GetLastError.
+///   Validates the document with an XSD schema file. 0=valid, negative=error. Error details via XML_GetLastError.
 /// </summary>
 function XML_ValidateSchema(ADoc: HXmlDoc; AXsdPath: PWideChar): Integer;
 
 /// <summary>
-///   문서를 XSD 스키마 문자열로 검증. 0=valid, 음수=오류.
+///   Validates the document with an XSD schema string. 0=valid, negative=error.
 /// </summary>
 function XML_ValidateSchemaString(ADoc: HXmlDoc; AXsdText: PWideChar): Integer;
 

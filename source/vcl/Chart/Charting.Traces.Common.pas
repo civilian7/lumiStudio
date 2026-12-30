@@ -1,6 +1,6 @@
-﻿/// <summary>트레이스 렌더러들이 함께 쓰는 입력 정리·계층 구성 도우미.
-/// 렌더러마다 같은 방어 코드(NaN·무한 걸러내기, 번호 값의 정수 변환, 부모 번호로 트리 만들기)를
-/// 따로 베끼면 어느 날 한쪽만 고쳐지므로 여기 한 곳에 둔다.</summary>
+﻿/// <summary>Input cleanup and hierarchy building helpers shared by trace renderers.
+/// If each renderer copied the same defensive code (filtering NaN and infinity, converting number values to integers,
+/// building a tree from parent numbers), one day only one copy would be fixed, so it is kept here in one place.</summary>
 unit Charting.Traces.Common;
 
 interface
@@ -13,57 +13,73 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>번호 값(노드·범주 번호)으로 개수를 추론할 때의 상한.
-  /// 주의: 입력은 JSON 에서 오므로 엉뚱하게 큰 번호 하나가 거대한 배열 할당을 부르지 않게 이보다 큰 번호는 버린다.</summary>
+  /// <summary>Upper limit when inferring a count from number values (node and category numbers).
+  /// Warning: input comes from JSON, so numbers larger than this are discarded so that one absurdly large number does
+  /// not cause a huge array allocation.</summary>
   MAX_INDEX_COUNT = 10000;
 
-/// <summary>NaN 도 무한도 아니면 True.</summary>
+/// <summary>True if neither NaN nor infinity.</summary>
 function IsFinite(AValue: Double): Boolean; inline;
 
-/// <summary>번호로 쓰는 실수 값을 정수로 바꾼다. NaN·무한·Integer 범위 밖이면 -1.</summary>
-/// <remarks>주의: Round 는 NaN·무한·범위 밖 값에 EInvalidOp 를 낸다 — 번호 값은 반드시 이것으로 바꾼다.</remarks>
+/// <summary>Converts a floating-point value used as a number into an integer. -1 if NaN, infinity or outside the
+/// Integer range.</summary>
+/// <remarks>Warning: Round raises EInvalidOp for NaN, infinity and out-of-range values: number values must be
+/// converted with this.</remarks>
 function IndexFromValue(AValue: Double): Integer;
 
-/// <summary>NaN·무한을 뺀 값만 순서대로 돌려준다.</summary>
-/// <remarks>정렬·분위수·KDE 처럼 NaN 하나가 결과 전체를 흐리는 계산 앞에 쓴다.</remarks>
+/// <summary>Returns only the values excluding NaN and infinity, in order.</summary>
+/// <remarks>Use before computations where one NaN spoils the whole result, such as sorting, quantiles and
+/// KDE.</remarks>
 function FiniteValues(const AValues: TArray<Double>): TArray<Double>;
 
-/// <summary>앞 ACount 개(음수면 전체) 중 유한한 값의 최소·최대. 유한한 값이 하나도 없으면 False.</summary>
+/// <summary>Minimum and maximum of the finite values among the first ACount (all if negative). False if there is no
+/// finite value at all.</summary>
 function FiniteRange(const AValues: TArray<Double>; ACount: Integer; out AMin, AMax: Double): Boolean;
 
-/// <summary>부모 번호 배열(X)을 정수 부모 배열로 바꾼다. 자기 자신·[0, N) 밖·NaN 이면 -1(루트).</summary>
+/// <summary>Turns a parent number array (X) into an integer parent array. -1 (root) if itself, outside [0, N) or
+/// NaN.</summary>
 function ParentIndices(const AParents: TArray<Double>): TArray<Integer>;
 
-/// <summary>부모 배열에서 노드별 자식 목록을 만든다. 자식은 번호 오름차순이다.</summary>
-/// <remarks>개수를 먼저 세고 한 번에 할당한다 — 자식을 하나씩 덧붙이면 자식이 많은 부모에서 제곱 복사가 된다.</remarks>
+/// <summary>Makes per-node child lists from a parent array. Children are in ascending number order.</summary>
+/// <remarks>The counts are counted first and allocated at once: appending children one by one gives quadratic copying
+/// for a parent with many children.</remarks>
 function ChildLists(const AParents: TArray<Integer>): TArray<TArray<Integer>>;
 
-/// <summary>루트(부모 -1)들에서 너비 우선으로 닿는 노드를 위→아래 순서로 돌려준다.</summary>
-/// <remarks>고리에 든 노드는 어느 루트에서도 닿지 않으므로 빠진다. 뒤에서부터 돌면 자식이 부모보다 먼저 온다.</remarks>
+/// <summary>Returns the nodes reached breadth-first from the roots (parent -1) in top→bottom order.</summary>
+/// <remarks>Nodes in a cycle are not reached from any root, so they drop out. Going from the back, children come
+/// before parents.</remarks>
 function TreeOrder(const AParents: TArray<Integer>; const AChildren: TArray<TArray<Integer>>): TArray<Integer>;
 
-/// <summary>Z 격자의 열 수 — 모든 행에 있는 열만 센다(들쭉날쭉한 행이면 가장 짧은 행의 길이).</summary>
+/// <summary>Number of columns of a Z grid: counts only columns present in all rows (the length of the shortest row
+/// for ragged rows).</summary>
 function GridColumns(const AZ: TArray<TArray<Double>>): Integer;
 
-/// <summary>격자 한 축(열이면 X, 행이면 Y)이 데이터 좌표에서 차지하는 범위. ALo 는 첫 칸(인덱스 0) 쪽 끝이다 —
-/// 좌표가 내림차순이면 ALo 가 AHi 보다 크다.</summary>
-/// <param name="ACoords">축 좌표(X 또는 Y). 쓰는 좌표에 NaN·무한이 있으면 좌표가 없는 것으로 본다.</param>
-/// <param name="ACount">그 축의 칸(또는 격자점) 수.</param>
-/// <param name="ACells">True 면 heatmap 처럼 칸을 칠한다 — Plotly 규칙대로 좌표가 ACount 개면 칸 중심,
-/// ACount+1 개면 칸 경계. 중심이면 바깥 칸을 이웃 간격의 반만큼 넓히고, 좌표가 없으면 인덱스가 중심이다([-0.5, N-0.5]).
-/// False 면 contour 처럼 좌표가 격자점 자체다([C0, C(N-1)], 좌표가 없으면 [0, N-1]).</param>
-/// <remarks>주의: 렌더러와 파이프라인의 자동 범위가 반드시 이것 하나를 쓴다 — 둘이 따로 재면 칸이 반 칸 어긋나거나 잘린다.</remarks>
+/// <summary>The range one grid axis (X for columns, Y for rows) occupies in data coordinates. ALo is the end on the
+/// side of the first cell (index 0): if the coordinates are descending, ALo is greater than AHi.</summary>
+/// <param name="ACoords">Axis coordinates (X or Y). If a used coordinate has NaN or infinity, it is treated as having
+/// no coordinates.</param>
+/// <param name="ACount">Number of cells (or grid points) of that axis.</param>
+/// <param name="ACells">If True, cells are painted as in a heatmap: by the Plotly rule, ACount coordinates are cell
+/// centers and ACount+1 are cell boundaries. With centers, the outer cells are widened by half the neighbor spacing,
+/// and without coordinates the index is the center ([-0.5, N-0.5]).
+/// If False, the coordinates are the grid points themselves as in a contour ([C0, C(N-1)], [0, N-1] without
+/// coordinates).</param>
+/// <remarks>Warning: the renderer and the pipeline's autorange must use this one only: if the two measure separately,
+/// cells are off by half a cell or cut off.</remarks>
 procedure GridAxisExtent(const ACoords: TArray<Double>; ACount: Integer; ACells: Boolean; out ALo, AHi: Double);
 
-/// <summary>위치 배열의 인접 최소 간격이 화면에서 몇 px 인지 — 막대·봉 폭의 기준. 잴 수 없으면 0.</summary>
-/// <remarks>주의: 로그 축에서는 Map(0) 이 NaN 이라 「Map(간격) - Map(0)」으로 잴 수 없다.
-/// 그때는 이웃한 위치의 화면 간격 중 가장 작은 것을 쓴다.</remarks>
+/// <summary>How many px on screen the minimum adjacent spacing of a position array is: the basis of bar and candle
+/// width. 0 if it cannot be measured.</summary>
+/// <remarks>Warning: on a log axis Map(0) is NaN, so it cannot be measured as "Map(interval) - Map(0)".
+/// Then the smallest screen spacing of neighboring positions is used.</remarks>
 function BandPx(const AScale: TChartScale; const APositions: TArray<Double>; ACount: Integer): Single;
 
-/// <summary>기준값 ABase 의 화면 좌표. 로그 축처럼 ABase 를 그릴 수 없으면(0·음수) 축 시작 위치.</summary>
+/// <summary>Screen coordinate of the reference value ABase. If ABase cannot be drawn (0 or negative, as on a log
+/// axis), the axis start position.</summary>
 function BaselinePx(const AScale: TChartScale; ABase: Double): Single;
 
-/// <summary>반지름 AR 의 원 둘레를 선으로 그린다(호 경로라 다각형 근사가 아니다).</summary>
+/// <summary>Draws the circumference of a circle of radius AR with a line (an arc path, not a polygon
+/// approximation).</summary>
 procedure StrokeCircle(const ACanvas: TCanvasBase; ACx, ACy, AR: Single; AColor: TChartColor; AWidth: Single);
 
 implementation

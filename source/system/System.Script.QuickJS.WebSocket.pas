@@ -1,35 +1,33 @@
 ﻿unit System.Script.QuickJS.WebSocket;
 
 /// <summary>
-///   네이티브 WebSocket 클라이언트(<c>Net.WebSocket.Client</c>)를 JS 의 표준 <c>WebSocket</c> 으로 노출한다.
+///   Exposes the native WebSocket client (<c>Net.WebSocket.Client</c>) as the standard JS <c>WebSocket</c>.
 /// </summary>
 /// <remarks>
-///   두 겹이다. 아래는 네이티브 WebSocket 을 Bridge(RTTI 클래스 노출) + Events(JS
-///   함수 ↔ Delphi 이벤트)로 감싼 <c>TJSWebSocket</c>(JS 전역 이름도 같다). 그 위에
-///   JS 폴리필이 표준 <c>WebSocket</c> 클래스를 얹는다 — readyState 상수,
-///   addEventListener/onopen/onmessage/onclose/onerror, 이벤트 객체(<c>{data}</c>·
+///   Two layers. Below, <c>TJSWebSocket</c> (same JS global name) wraps the native WebSocket with Bridge (RTTI class
+///   exposure) plus Events (JS function ↔ Delphi event). On top, a JS polyfill lays the standard <c>WebSocket</c>
+///   class: readyState constants, addEventListener/onopen/onmessage/onclose/onerror, event objects (<c>{data}</c>,
 ///   CloseEvent.code/reason), <c>close(code, reason)</c>, binaryType, protocol.
-///   lumiquickjs.dll(C)은 변경하지 않는다.
+///   Does not change lumiquickjs.dll (C).
 ///
-///   주의: <b>open 은 진짜 핸드셰이크 완료다</b>. 클라이언트가 101 응답과
-///   <c>Sec-WebSocket-Accept</c> 를 확인하고 연결을 붙인 뒤에 OnOpen 을 내므로 <c>onopen</c> 안에서
-///   곧바로 <c>send</c> 해도 첫 메시지가 사라지지 않는다.
-///   보내기 큐는 <b>안전망으로 남겨 둔다</b> — 순서 보장과, 전송이 일시적으로 거부될 때의
-///   재시도용이다(정상 경로에서는 첫 시도에 나가므로 타이머가 돌지 않는다).
+///   Warning: open means the handshake is truly complete. The client raises OnOpen only after checking the 101
+///   response and <c>Sec-WebSocket-Accept</c> and attaching the connection, so <c>send</c> right inside <c>onopen</c>
+///   does not lose the first message.
+///   The send queue is kept as a safety net: for ordering and for retrying when a send is temporarily refused
+///   (on the normal path it goes out on the first try, so the timer does not run).
 ///
-///   주의: <b>이진 프레임은 바이트가 보존된다</b>. 브리지가 문자열만 나르므로
-///   델파이↔JS 경계는 여전히 base64 지만, 그 앞뒤로 바이트가 손상되지 않는다.
-///   <c>binaryType</c> 은 <c>'arraybuffer'</c>(기본)·<c>'blob'</c>·<c>'nodebuffer'</c> 를 받는다.
-///   주의: 이 런타임에는 <c>Blob</c> 이 없다 — <c>'blob'</c> 은 <c>Uint8Array</c> 를 준다(<c>'nodebuffer'</c> 와 같다).
+///   Warning: bytes of binary frames are preserved. The bridge carries only strings, so the Delphi↔JS boundary
+///   is still base64, but bytes are not damaged before or after it.
+///   <c>binaryType</c> accepts <c>'arraybuffer'</c> (default), <c>'blob'</c>, <c>'nodebuffer'</c>.
+///   Warning: this runtime has no <c>Blob</c>: <c>'blob'</c> gives a <c>Uint8Array</c> (same as <c>'nodebuffer'</c>).
 ///
-///   주의: <b>InstallStandardRuntime 보다 먼저 부르면 표준 WebSocket 이 서지 않는다</b> —
-///   EventTarget/URL/MessageEvent 가 폴리필에서 오기 때문이다. 그때는 조용히 넘어가지
-///   않고 console.error 를 남긴다.
+///   Warning: called before InstallStandardRuntime, the standard WebSocket does not come up, because
+///   EventTarget/URL/MessageEvent come from the polyfill. It then does not pass silently but logs console.error.
 ///
-///   주의: 네이티브 클라이언트의 콜백은 IO 스레드에서 온다. 그래서 이 유닛이 모든 이벤트를
-///   <c>TThread.Queue</c> 로 메인 VCL 스레드에 넘긴 뒤 JS 콜백을 부른다 — QuickJS 컨텍스트는
-///   메인 스레드 전용이다. 콘솔·서비스 호스트는 <c>CheckSynchronize</c> 를 돌려야 이벤트가 온다.
-///   JS 사용 예:
+///   Warning: callbacks of the native client come on an IO thread. So this unit passes all events to the main VCL thread
+///   with <c>TThread.Queue</c> before calling JS callbacks: a QuickJS context is for the main thread only. Console and
+///   service hosts must run <c>CheckSynchronize</c> for events to arrive.
+///   JS usage example:
 ///   <code>
 ///     const ws = new WebSocket('wss://host/path', ['chat']);
 ///     ws.addEventListener('open', () =&gt; ws.send('hello'));
@@ -50,47 +48,47 @@ uses
 
 type
   /// <summary>
-  ///   WebSocket open 이벤트. 인자는 협상된 서브프로토콜(없으면 빈 문자열).
+  ///   WebSocket open event. The argument is the negotiated subprotocol (empty string if none).
   /// </summary>
   TWSOpenEvent = procedure(const AProtocol: string) of object;
 
   /// <summary>
-  ///   WebSocket 메시지 수신 이벤트.
+  ///   WebSocket message received event.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>AIsBinary</c> 가 True 면 <c>AData</c> 는 <b>base64 문자열</b>이다.
-  ///   브리지가 문자열만 나르는데 이진 프레임을 UTF-8/UTF-16 으로 풀어 넘기면
-  ///   임의 바이트가 복원되지 않는다. 표준 WebSocket 계층이 이 값을 ArrayBuffer 로 되돌린다.
+  ///   Warning: if <c>AIsBinary</c> is True, <c>AData</c> is a base64 string. The bridge carries only strings,
+  ///   and decoding a binary frame as UTF-8/UTF-16 would not restore arbitrary bytes. The standard WebSocket layer
+  ///   turns this value back into an ArrayBuffer.
   /// </remarks>
   TWSMessageEvent = procedure(const AData: string; AIsBinary: Boolean) of object;
 
   /// <summary>
-  ///   WebSocket close 이벤트. RFC 6455 코드와 사유를 함께 받는다
-  ///   (1005=상태 없이 닫힘, 1006=닫기 프레임을 주고받지 못한 비정상 종료).
+  ///   WebSocket close event. Receives the RFC 6455 code and reason together (1005 = closed without status, 1006 =
+  ///   abnormal end without exchanging close frames).
   /// </summary>
   TWSCloseEvent = procedure(ACode: Integer; const AReason: string) of object;
 
   /// <summary>
-  ///   WebSocket error 이벤트. 핸드셰이크가 HTTP 상태로 거절됐으면 메시지 끝에
-  ///   <c>(HTTP 401)</c> 처럼 그 상태가 붙는다.
+  ///   WebSocket error event. If the handshake was rejected with an HTTP status, that status is appended to the message
+  ///   like <c>(HTTP 401)</c>.
   /// </summary>
   TWSErrorEvent = procedure(const AError: string) of object;
 
   /// <summary>
-  ///   JS 에 노출되는 저수준 WebSocket 클래스. 네이티브 WebSocket 을 래핑한다.
-  ///   스크립트는 보통 이것을 직접 쓰지 않고 표준 <c>WebSocket</c> 을 쓴다.
+  ///   Low-level WebSocket class exposed to JS. Wraps the native WebSocket. Scripts usually use the standard
+  ///   <c>WebSocket</c> rather than this directly.
   /// </summary>
   {$RTTI EXPLICIT METHODS([vcPublic]) PROPERTIES([vcPublished])}
-  {$M+} // published 프로퍼티 RTTI 를 명시적으로 활성화 — QuickJS 브리지가 GetProperties 로 열거
+  {$M+} // Explicitly enables published property RTTI: the QuickJS bridge enumerates with GetProperties
   TJSWebSocket = class
   private
-    { 핸드셰이크 응답의 HTTP 상태. 응답을 못 받았으면 0. }
+    { HTTP status of the handshake response. 0 if no response was received. }
     FHandshakeStatus: Integer;
     FProtocol: string;
     FSerial: Int64;
     FReadyState: Integer;
     FUrl: string;
-    { 받은 것을 넘기는 동안의 연결. 해제해도 닫기를 마칠 때까지는 남는다(FreeAfterClose). }
+    { Connection while passing on what was received. Even if released it remains until closing finishes (FreeAfterClose). }
     FClient: TWebSocketClient;
 
     FOnClose: TWSCloseEvent;
@@ -102,55 +100,54 @@ type
     procedure HandleMessage(const AMessage: TWebSocketMessage);
     procedure HandleOpen(const AProtocol: string);
   public
-    /// <summary>지정 URL(ws:// 또는 wss://)로 WebSocket 연결을 시작합니다.</summary>
-    /// <param name="AUrl">접속 URL</param>
-    /// <param name="AProtocols">쉼표로 이은 서브프로토콜 제안 목록. 빈 문자열이면 제안하지 않습니다.</param>
+    /// <summary>Starts a WebSocket connection to the given URL (ws:// or wss://).</summary>
+    /// <param name="AUrl">URL to connect to</param>
+    /// <param name="AProtocols">Comma-joined list of offered subprotocols. Nothing offered if empty.</param>
     constructor Create(const AUrl: string; const AProtocols: string);
     destructor Destroy; override;
 
-    /// <summary>닫기 코드 1005(상태 없음)로 연결을 닫습니다.</summary>
+    /// <summary>Closes the connection with close code 1005 (no status).</summary>
     procedure Close;
-    /// <summary>닫기 코드·사유를 실어 연결을 닫습니다.</summary>
-    /// <param name="ACode">RFC 6455 코드. 1005 는 「상태 없이」 닫습니다.</param>
-    /// <param name="AReason">사유. UTF-8 123바이트를 넘으면 글자 경계에서 잘립니다.</param>
+    /// <summary>Closes the connection with a close code and reason.</summary>
+    /// <param name="ACode">RFC 6455 code. 1005 closes "without status".</param>
+    /// <param name="AReason">Reason. Over 123 UTF-8 bytes it is cut at a character boundary.</param>
     procedure CloseWith(ACode: Integer; const AReason: string);
-    /// <summary>텍스트 메시지를 전송합니다. 연결이 열려있고 성공하면 True.</summary>
-    /// <param name="AData">전송 텍스트</param>
-    /// <returns>전송 성공 여부</returns>
+    /// <summary>Sends a text message. True if the connection is open and it succeeded.</summary>
+    /// <param name="AData">Text to send</param>
+    /// <returns>Whether sending succeeded</returns>
     function Send(const AData: string): Boolean;
-    /// <summary>이진 메시지를 전송합니다.</summary>
-    /// <param name="ABase64">전송할 바이트를 base64 로 인코딩한 문자열</param>
-    /// <returns>전송 성공 여부. base64 가 아니면 False</returns>
+    /// <summary>Sends a binary message.</summary>
+    /// <param name="ABase64">The bytes to send, base64 encoded</param>
+    /// <returns>Whether sending succeeded. False if not base64</returns>
     function SendBinary(const ABase64: string): Boolean;
   published
-    /// <summary>접속 URL.</summary>
+    /// <summary>Connection URL.</summary>
     property Url: string read FUrl;
 
-    /// <summary>협상된 서브프로토콜. 열리기 전이거나 협상되지 않았으면 빈 문자열.</summary>
+    /// <summary>Negotiated subprotocol. Empty string before opening or if not negotiated.</summary>
     property Protocol: string read FProtocol;
 
-    /// <summary>연결 상태: 0=CONNECTING, 1=OPEN, 2=CLOSING, 3=CLOSED.</summary>
+    /// <summary>Connection state: 0=CONNECTING, 1=OPEN, 2=CLOSING, 3=CLOSED.</summary>
     property ReadyState: Integer read FReadyState;
 
-    /// <summary>연결이 닫혔을 때 호출되는 JS 콜백. 인자는 (코드, 사유).</summary>
+    /// <summary>JS callback called when the connection closed. Arguments are (code, reason).</summary>
     property OnClose: TWSCloseEvent read FOnClose write FOnClose;
-    /// <summary>오류 발생 시 호출되는 JS 콜백. 인자로 오류 메시지(string).</summary>
+    /// <summary>JS callback called on error. The argument is the error message (string).</summary>
     property OnError: TWSErrorEvent read FOnError write FOnError;
-    /// <summary>핸드셰이크가 끝났을 때 호출되는 JS 콜백. 인자는 협상된 서브프로토콜.</summary>
+    /// <summary>JS callback called when the handshake ends. The argument is the negotiated subprotocol.</summary>
     property OnOpen: TWSOpenEvent read FOnOpen write FOnOpen;
-    /// <summary>메시지 수신 시 호출되는 JS 콜백. 인자는 (데이터, 이진여부).</summary>
+    /// <summary>JS callback called on message receipt. Arguments are (data, isBinary).</summary>
     property OnMessage: TWSMessageEvent read FOnMessage write FOnMessage;
   end;
   {$M-}
 
 /// <summary>
-///   런타임에 TJSWebSocket 클래스를 등록하고, 그 위에 표준 <c>WebSocket</c> 폴리필을
-///   설치합니다.
+///   Registers the TJSWebSocket class in the runtime and installs the standard <c>WebSocket</c> polyfill on top of it.
 /// </summary>
 /// <remarks>
-///   주의: 호출 순서는 <c>InstallStandardRuntime</c> → <c>InstallWebSocket</c> 이다.
+///   Warning: the call order is <c>InstallStandardRuntime</c> → <c>InstallWebSocket</c>.
 /// </remarks>
-/// <param name="ACtx">대상 QuickJS 컨텍스트</param>
+/// <param name="ACtx">Target QuickJS context</param>
 procedure InstallWebSocket(ACtx: PJSContext);
 
 implementation

@@ -1,12 +1,13 @@
 ﻿/// <summary>
-///   값 하나에 묶이는 DB 연동 컨트롤 — 단추·노브·증감·볼륨·인증코드·단축키·태그·구간·진행 표시.
+///   DB-bound controls tied to one value — buttons, knob, up-down, volume, verification code, shortcut, tags, range,
+///   progress indicators.
 /// </summary>
 /// <remarks>
-///   <c>Vcl.DataControls</c> 의 컨트롤들과 같은 계약이다: <c>DataSource</c>·<c>DataField</c> 로 데이터셋에 잇거나
-///   <c>BindTo</c> 로 다른 소스(JSON·XML)에 잇는다. 사용자가 값을 바꾸면 레코드를 편집 상태로 올리고,
-///   레코드가 저장될 때 필드에 쓴다.
-///   주의: 편집 상태로 올리지 못하면(읽기 전용 데이터셋·필드) 화면 값을 필드 값으로 <b>되돌린다</b> —
-///   화면만 바뀌고 저장되지 않는 값을 남기지 않는다.
+///   Same contract as the controls of <c>Vcl.DataControls</c>: link to a dataset with <c>DataSource</c> and
+///   <c>DataField</c>, or to another source (JSON, XML) with <c>BindTo</c>. When the user changes the value the record
+///   is put into edit state, and it is written to the field when the record is saved.
+///   Warning: if it cannot be put into edit state (read-only dataset or field), the screen value is reverted to the
+///   field value — no value is left that changed only on screen and is not saved.
 /// </remarks>
 unit Vcl.DbValueCtrls;
 
@@ -32,7 +33,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>토글 단추. <c>Checked</c> 를 불리언 필드와 양방향으로 잇는다.</summary>
+  /// <summary>Toggle button. Links <c>Checked</c> with a boolean field both ways.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBToggleButton = class(TToggleButton)
   strict private
@@ -51,26 +52,26 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>값이 바뀌면 발생한다(사용자 조작과 필드 변화 모두).</summary>
+    /// <summary>Fired when the value changes (both user action and field change).</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
-  /// <summary>세그먼트 단추. 고른 칸의 번호(<c>SelectedIndex</c>)를 정수 필드와 양방향으로 잇는다. 필드가 NULL 이면 첫 칸을 보인다(이 단추는 고르지 않은 상태가 없다).</summary>
+  /// <summary>Segmented button. Links the number of the picked cell (<c>SelectedIndex</c>) with an integer field both ways. If the field is NULL the first cell shows (this button has no unselected state).</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBSegmentedButton = class(TSegmentedButton)
   strict private
@@ -89,26 +90,26 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>값이 바뀌면 발생한다(사용자 조작과 필드 변화 모두).</summary>
+    /// <summary>Fired when the value changes (both user action and field change).</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
-  /// <summary>노브. <c>Position</c> 을 숫자 필드와 양방향으로 잇는다. 값은 <c>Min</c>~<c>Max</c> 로 가둔다.</summary>
+  /// <summary>Knob. Links <c>Position</c> with a numeric field both ways. The value is clamped to <c>Min</c>~<c>Max</c>.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBKnob = class(TKnob)
   strict private
@@ -127,26 +128,26 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>값이 바뀌면 발생한다(사용자 조작과 필드 변화 모두).</summary>
+    /// <summary>Fired when the value changes (both user action and field change).</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
-  /// <summary>증감 단추. <c>Value</c> 를 숫자 필드와 양방향으로 잇는다.</summary>
+  /// <summary>Up-down button. Links <c>Value</c> with a numeric field both ways.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBStepper = class(TStepper)
   strict private
@@ -165,26 +166,26 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>값이 바뀌면 발생한다(사용자 조작과 필드 변화 모두).</summary>
+    /// <summary>Fired when the value changes (both user action and field change).</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
-  /// <summary>볼륨 조절. <c>Volume</c>(0~100)을 숫자 필드와 양방향으로 잇는다. 음소거 여부는 잇지 않는다.</summary>
+  /// <summary>Volume control. Links <c>Volume</c> (0~100) with a numeric field both ways. Mute is not linked.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBVolumeControl = class(TVolumeControl)
   strict private
@@ -203,26 +204,26 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>값이 바뀌면 발생한다(사용자 조작과 필드 변화 모두).</summary>
+    /// <summary>Fired when the value changes (both user action and field change).</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
-  /// <summary>인증코드 입력. <c>Text</c> 를 문자열 필드와 양방향으로 잇는다.</summary>
+  /// <summary>Verification code input. Links <c>Text</c> with a string field both ways.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBOtpInput = class(TOtpInput)
   strict private
@@ -241,26 +242,26 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>값이 바뀌면 발생한다(사용자 조작과 필드 변화 모두).</summary>
+    /// <summary>Fired when the value changes (both user action and field change).</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
-  /// <summary>단축키 입력. <c>Shortcut</c> 글자(예: 'Ctrl+Shift+K')를 문자열 필드와 양방향으로 잇는다.</summary>
+  /// <summary>Shortcut input. Links the <c>Shortcut</c> text (e.g. 'Ctrl+Shift+K') with a string field both ways.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBKeyCaptureEdit = class(TKeyCaptureEdit)
   strict private
@@ -279,26 +280,26 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>값이 바뀌면 발생한다(사용자 조작과 필드 변화 모두).</summary>
+    /// <summary>Fired when the value changes (both user action and field change).</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
-  /// <summary>진행 막대. 숫자 필드의 값을 <c>Position</c> 으로 <b>보여 주기만</b> 한다.</summary>
+  /// <summary>Progress bar. Only shows the value of a numeric field as <c>Position</c>.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBProgressBar = class(TProgressBar)
   strict private
@@ -312,24 +313,24 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>보여 줄 필드 이름.</summary>
+    /// <summary>Name of the field to show.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
   end;
 
-  /// <summary>물결 진행 표시. 숫자 필드의 값을 <c>Position</c> 으로 <b>보여 주기만</b> 한다.</summary>
+  /// <summary>Wave progress indicator. Only shows the value of a numeric field as <c>Position</c>.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBWaveProgressBar = class(TWaveProgressBar)
   strict private
@@ -343,27 +344,27 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>보여 줄 필드 이름.</summary>
+    /// <summary>Name of the field to show.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
   end;
 
   /// <summary>
-  ///   태그 입력. 태그 목록을 구분자로 이어 붙여 문자열 필드 하나와 양방향으로 잇는다.
+  ///   Tag input. Links the tag list, joined by a delimiter, with one string field both ways.
   /// </summary>
-  /// <remarks>주의: 태그 글자에 구분자가 들어 있으면 읽을 때 둘로 갈린다 — 태그에 쓰지 않는 글자를 구분자로 고른다.</remarks>
+  /// <remarks>Warning: a delimiter in a tag's text splits it in two when read — choose a delimiter not used in tags.</remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBTagEdit = class(TTagEdit)
   strict private
@@ -386,31 +387,32 @@ type
     procedure TextTyped; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>필드에 쓸 때 태그 사이에 넣는 글자. 기본 쉼표.</summary>
+    /// <summary>Character put between tags when writing to the field. Default comma.</summary>
     property Delimiter: Char read FDelimiter write SetDelimiter default ',';
-    /// <summary>태그가 바뀌면 발생한다(사용자 조작과 필드 변화 모두).</summary>
+    /// <summary>Fired when the tags change (both user action and field change).</summary>
     property OnTagsChanged: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
   /// <summary>
-  ///   구간 슬라이더. 하한(<c>LowValue</c>)과 상한(<c>HighValue</c>)을 숫자 필드 둘과 양방향으로 잇는다.
+  ///   Range slider. Links the lower (<c>LowValue</c>) and upper (<c>HighValue</c>) bounds with two numeric fields
+  ///   both ways.
   /// </summary>
-  /// <remarks>두 필드는 같은 데이터 소스에 있어야 한다. 한쪽 필드만 정해도 된다 — 그쪽만 잇는다.</remarks>
+  /// <remarks>Both fields must be in the same data source. Setting only one field is fine — only that side is linked.</remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBRangeSlider = class(TRangeSlider)
   strict private
@@ -432,17 +434,17 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
   published
-    /// <summary>이을 데이터 소스(두 필드 공통).</summary>
+    /// <summary>Data source to link (shared by both fields).</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>하한을 담는 필드 이름.</summary>
+    /// <summary>Field name holding the lower bound.</summary>
     property LowDataField: string read GetLowDataField write SetLowDataField;
-    /// <summary>상한을 담는 필드 이름.</summary>
+    /// <summary>Field name holding the upper bound.</summary>
     property HighDataField: string read GetHighDataField write SetHighDataField;
-    /// <summary>구간이 바뀌면 발생한다(사용자 조작과 필드 변화 모두).</summary>
+    /// <summary>Fired when the range changes (both user action and field change).</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 

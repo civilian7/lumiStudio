@@ -1,8 +1,7 @@
 ﻿/// <summary>
-///   서명패드. 마우스나 펜으로 서명을 받아 <b>획(stroke) 단위 벡터</b>로 보관합니다.
-///   저장·복원(<see cref="TSignaturePad.SaveToStream"/>)과 이미지 내보내기
-///   (<see cref="TSignaturePad.SaveToSvg"/> · <see cref="TSignaturePad.SaveToBitmap"/>)를
-///   제공합니다.
+///   Signature pad. Takes a signature by mouse or pen and keeps it as stroke-based vectors.
+///   Provides save and restore (<see cref="TSignaturePad.SaveToStream"/>) and image export
+///   (<see cref="TSignaturePad.SaveToSvg"/>, <see cref="TSignaturePad.SaveToBitmap"/>).
 /// </summary>
 unit Vcl.SignaturePad;
 
@@ -28,38 +27,38 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>획을 이루는 점 하나. 좌표는 96DPI 논리 픽셀이다.</summary>
+  /// <summary>One point of a stroke. Coordinates are 96DPI logical pixels.</summary>
   /// <remarks>
-  ///   주의: 물리 픽셀이 아니라 <b>논리 좌표</b>로 담는다 — 그래야 DPI 가 다른 화면에서
-  ///   되살리거나 다른 크기로 내보낼 때 서명이 그대로 재현된다.
+  ///   Warning: stored in logical coordinates, not physical pixels, so the signature reproduces exactly when
+  ///   restored on a screen of different DPI or exported at another size.
   /// </remarks>
   TInkPoint = record
     X: Single;
     Y: Single;
-    /// <summary>이 점에서의 선 굵기(논리 px). 속도가 빠를수록 얇다.</summary>
+    /// <summary>Line thickness at this point (logical px). Thinner when faster.</summary>
     Width: Single;
   end;
 
-  /// <summary>획 하나 — 펜을 누른 채 이어 그린 점들.</summary>
+  /// <summary>One stroke: points drawn continuously with the pen down.</summary>
   TInkStroke = TArray<TInkPoint>;
 
   /// <summary>
-  ///   마우스·펜으로 서명을 받는 패드.
+  ///   Pad taking a signature by mouse or pen.
   /// </summary>
   /// <remarks>
-  ///   획을 벡터로 들고 있으므로 크기를 바꿔 다시 그려도 계단이 생기지 않고, 저장본도
-  ///   작습니다(점 하나가 12바이트). 펜은 윈도우가 마우스 입력으로 전달하므로 별도
-  ///   설정 없이 그대로 쓸 수 있습니다 — 다만 <b>필압</b>은 반영하지 않고, 대신 그리는
-  ///   <b>속도</b>로 굵기를 바꿔 잉크에 가까운 모양을 냅니다(<see cref="VariableWidth"/>).
+  ///   Strokes are held as vectors, so redrawing at another size produces no jaggies and saved data is small (12
+  ///   bytes per point). Windows delivers the pen as mouse input, so it works without setup; pen pressure is
+  ///   not applied, however, and the thickness changes with drawing speed instead for an ink-like look
+  ///   (<see cref="VariableWidth"/>).
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TSignaturePad = class(TCustomControl, IAccessibleControl, IUndoTarget, IContentTarget)
   private
-    { 96DPI 논리 기준값 — 쓸 때 CurrentPPI 로 스케일한다. }
+    { 96DPI logical reference values: scaled by CurrentPPI when used. }
     const CGuideMarginLogical = 16;
     const CGuideBottomLogical = 28;
     const CMinSegmentLogical  = 1.2;
-    { 이보다 좁으면 손으로 쓰기 어렵다 — 그 아래에서는 직접 그리기를 막고 확대 단추만 남긴다. }
+    { Narrower than this is hard to write by hand: below it, direct drawing is blocked and only the zoom button remains. }
     const CMinSignWLogical    = 240;
     const CMinSignHLogical    = 90;
     function  IsPenWidthStored: Boolean;
@@ -70,7 +69,7 @@ type
     FLastX: Single;
     FLastY: Single;
     FLastWidth: Single;
-    { 획이 그려진 <b>원본 칸</b>의 논리 크기. 0 이면 '지금 칸과 같다'. }
+    { Logical size of the original cell in which the strokes were drawn. 0 means 'same as the current cell'. }
     FSourceW: Single;
     FSourceH: Single;
 
@@ -89,18 +88,18 @@ type
     FOnStrokeEnd: TNotifyEvent;
 
     function  GuideLineY: Integer;
-    /// <summary>획이 그려진 원본 칸의 논리 크기(지정 없으면 지금 칸).</summary>
+    /// <summary>Logical size of the original cell where strokes were drawn (the current cell if unspecified).</summary>
     procedure SourceSize(out AW, AH: Single);
-    /// <summary>원본 칸을 지금 칸에 맞춰 넣는 배율과 여백(가로세로 비율 유지).</summary>
+    /// <summary>Scale and margin fitting the original cell into the current one (keeping aspect ratio).</summary>
     procedure InkTransform(out AScale, AOffsetX, AOffsetY: Single);
-    /// <summary>보이는 대로 획을 지금 칸 좌표로 굳힌다(이어 그리기 전에 한 번).</summary>
+    /// <summary>Fixes the strokes into current cell coordinates as seen (once, before drawing more).</summary>
     procedure RebakeToCurrent;
-    /// <summary>확대 단추 사각형. 꺼져 있으면 빈 사각형.</summary>
+    /// <summary>Zoom button rectangle. Empty rectangle if off.</summary>
     function  ExpandButtonRect: TRect;
     procedure SetShowExpandButton(AValue: Boolean);
-    /// <summary>두 점 사이 거리로 굵기를 정한다(빠를수록 얇게).</summary>
+    /// <summary>Sets thickness from the distance between two points (thinner when faster).</summary>
     function  WidthForSpeed(ADistance: Single): Single;
-    /// <summary>획 하나를 지금 캔버스에 그린다.</summary>
+    /// <summary>Draws one stroke on the current canvas.</summary>
     procedure DrawStroke(const AStroke: TInkStroke; AColor: TColor; AScale, AOffsetX, AOffsetY: Single);
     procedure SetGuideText(const AValue: string);
     procedure SetPenColor(AValue: TColor);
@@ -116,7 +115,7 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
 
-    // IAccessibleControl — 그림 입력이라 값 대신 "서명 있음/없음"을 이름으로 알린다.
+    // IAccessibleControl: it is picture input, so instead of a value the name tells "signed / not signed".
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -141,126 +140,127 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>서명을 모두 지웁니다.</summary>
+    /// <summary>Erases all of the signature.</summary>
     procedure Clear;
-    /// <summary>내용 명령을 할 수 있는가(IContentTarget).</summary>
+    /// <summary>Whether a content command can be done (IContentTarget).</summary>
     function  CanContent(ACommand: TContentCommand): Boolean;
-    /// <summary>내용 명령을 수행한다(IContentTarget).</summary>
+    /// <summary>Performs a content command (IContentTarget).</summary>
     procedure ExecuteContent(ACommand: TContentCommand);
-    /// <summary>마지막 획 하나를 취소합니다(Ctrl+Z 와 같은 동작).</summary>
+    /// <summary>Undoes the last stroke (same as Ctrl+Z).</summary>
     procedure Undo;
-    /// <summary>True — 획 기록을 밖에 드러내지 않으므로 늘 살려 둔다. 지울 획이 없으면 되돌리기는 아무것도 하지 않는다(IUndoTarget).</summary>
+    /// <summary>True: the stroke history is not exposed, so it is always kept alive. With no stroke to erase, undo does
+/// nothing (IUndoTarget).</summary>
     function  CanUndo: Boolean;
-    /// <summary>False — 다시 실행은 없다(IUndoTarget).</summary>
+    /// <summary>False: there is no redo (IUndoTarget).</summary>
     function  CanRedo: Boolean;
-    /// <summary>마지막 획을 지운다(IUndoTarget).</summary>
+    /// <summary>Erases the last stroke (IUndoTarget).</summary>
     procedure EditUndo;
-    /// <summary>아무것도 하지 않는다(IUndoTarget).</summary>
+    /// <summary>Does nothing (IUndoTarget).</summary>
     procedure EditRedo;
     /// <summary>
-    ///   큰 창을 띄워 서명을 받고, 확인하면 그 결과를 이 패드로 가져옵니다.
+    ///   Shows a large window to take the signature, and on OK brings the result into this pad.
     /// </summary>
-    /// <returns>확인을 눌렀으면 True. 취소면 이 패드는 그대로입니다.</returns>
+    /// <returns>True if OK was pressed. On cancel this pad is unchanged.</returns>
     function  EditInPopup: Boolean;
 
     /// <summary>
-    ///   지금 칸이 손으로 서명하기엔 좁은지(<c>AutoReadOnlyWhenSmall</c> 판정에 쓰는 값).
+    ///   Whether the current cell is too narrow to sign by hand (the value used for <c>AutoReadOnlyWhenSmall</c>).
     /// </summary>
     function  IsTooSmallToSign: Boolean;
 
-    /// <summary>획이 하나도 없으면 True.</summary>
+    /// <summary>True if there is no stroke.</summary>
     function  IsEmpty: Boolean;
-    /// <summary>지금까지 그린 획의 수.</summary>
+    /// <summary>Number of strokes drawn so far.</summary>
     function  StrokeCount: Integer;
 
     /// <summary>
-    ///   획을 벡터로 저장합니다. 화면 크기·DPI 와 무관하게 그대로 복원됩니다.
+    ///   Saves the strokes as vectors. Restored as is regardless of screen size or DPI.
     /// </summary>
-    /// <param name="AStream">쓸 스트림. 현재 위치부터 이어서 씁니다.</param>
+    /// <param name="AStream">Stream to write to. Writing continues from the current position.</param>
     procedure SaveToStream(AStream: TStream);
     /// <summary>
-    ///   <see cref="SaveToStream"/> 로 저장한 서명을 되살립니다. 기존 획은 지워집니다.
+    ///   Restores a signature saved with <see cref="SaveToStream"/>. Existing strokes are erased.
     /// </summary>
-    /// <param name="AStream">읽을 스트림.</param>
-    /// <exception cref="EReadError">형식이 맞지 않거나 판이 다른 경우 발생합니다.</exception>
+    /// <param name="AStream">Stream to read.</param>
+    /// <exception cref="EReadError">Raised if the format does not match or the version differs.</exception>
     procedure LoadFromStream(AStream: TStream);
 
     /// <summary>
-    ///   SVG 로 내보냅니다. 벡터라 어떤 크기로 인쇄해도 매끄럽습니다.
+    ///   Exports as SVG. Being vectors, it prints smoothly at any size.
     /// </summary>
-    /// <param name="AFileName">쓸 파일 경로.</param>
+    /// <param name="AFileName">File path to write.</param>
     procedure SaveToSvg(const AFileName: string);
 
     /// <summary>
-    ///   비트맵으로 그려 넣습니다(배경 흰색, 서명은 <see cref="PenColor"/>).
+    ///   Draws into a bitmap (white background, signature in <see cref="PenColor"/>).
     /// </summary>
-    /// <param name="ABitmap">그려 넣을 비트맵. 이 메서드가 크기를 정합니다.</param>
-    /// <param name="AWidth">내보낼 가로 픽셀. 0 이면 컨트롤의 논리 폭.</param>
-    /// <param name="AHeight">내보낼 세로 픽셀. 0 이면 컨트롤의 논리 높이.</param>
+    /// <param name="ABitmap">Bitmap to draw into. This method sets its size.</param>
+    /// <param name="AWidth">Horizontal pixels to export. The control's logical width if 0.</param>
+    /// <param name="AHeight">Vertical pixels to export. The control's logical height if 0.</param>
     /// <remarks>
-    ///   주의: 4배로 크게 그린 뒤 줄여 담는다(supersampling) — GDI 는 선을 부드럽게 그려
-    ///   주지 않아 그냥 그리면 계단이 도드라진다. 벡터 그대로가 필요하면
-    ///   <see cref="SaveToSvg"/> 를 쓰십시오.
+    ///   Warning: drawn 4 times larger then shrunk (supersampling): GDI does not smooth lines, so drawing directly
+    ///   makes jaggies stand out. For true vectors use <see cref="SaveToSvg"/>.
     /// </remarks>
     procedure SaveToBitmap(ABitmap: TBitmap; AWidth: Integer = 0; AHeight: Integer = 0);
 
-    /// <summary>획 목록(읽기 전용 스냅샷). 호스트가 직접 저장할 때 씁니다.</summary>
+    /// <summary>Stroke list (read-only snapshot). Used when the host saves it itself.</summary>
     function  Strokes: TArray<TInkStroke>;
   published
     /// <summary>
-    ///   안내 문구. 서명이 <b>비어 있을 때만</b> 가운데에 흐리게 나옵니다.
+    ///   Guide text. Shown dimmed in the middle only when the signature is empty.
     /// </summary>
     property GuideText: string read FGuideText write SetGuideText;
 
     /// <summary>
-    ///   오른쪽 위에 <b>확대</b> 단추를 표시할지. 기본 True.
+    ///   Whether to show a zoom button at the top right. Default True.
     /// </summary>
     /// <remarks>
-    ///   패드가 작을 때 큰 창에서 서명을 받기 위한 길입니다(<see cref="EditInPopup"/>).
-    ///   주의: 단추를 <b>오른쪽 위 구석</b>에 두는 것은 의도입니다 — 서명은 가운데와 아래쪽을
-    ///   쓰므로 그 자리를 비켜야 그리다가 잘못 눌리지 않습니다. 더블클릭으로 열지 않는
-    ///   것도 같은 이유입니다(획을 긋는 동작과 겹칩니다).
+    ///   It is the way to take a signature in a large window when the pad is small (<see cref="EditInPopup"/>).
+    ///   Warning: putting the button in the top right corner is intentional: a signature uses the middle and
+    ///   bottom, so avoiding those spots prevents mis-presses while drawing. Not opening by double-click is for the
+    ///   same reason (it overlaps with drawing a stroke).
     /// </remarks>
     property ShowExpandButton: Boolean read FShowExpandButton write SetShowExpandButton default True;
 
-    /// <summary>서명선(아래쪽 가로선)을 표시할지. 기본 True.</summary>
+    /// <summary>Whether to show the signature line (a horizontal line at the bottom). Default True.</summary>
     property ShowGuideLine: Boolean read FShowGuideLine write SetShowGuideLine default True;
 
-    /// <summary>잉크 색. <c>clNone</c>(기본)이면 테마의 <c>text</c>.</summary>
+    /// <summary>Ink color. With <c>clNone</c> (default), the theme's <c>text</c>.</summary>
     property PenColor: TColor read FPenColor write SetPenColor default clNone;
 
-    /// <summary>기본 선 굵기(96DPI 논리 px). 기본 2.</summary>
+    /// <summary>Base line thickness (96DPI logical px). Default 2.</summary>
     property PenWidth: Single read FPenWidth write SetPenWidth stored IsPenWidthStored;
 
     /// <summary>
-    ///   속도에 따라 굵기를 바꿀지. 기본 True — 빠르게 그은 곳이 얇아져 잉크처럼 보입니다.
+    ///   Whether thickness varies with speed. Default True: fast strokes get thinner and look like ink.
     /// </summary>
     /// <remarks>
-    ///   끄면 <see cref="PenWidth"/> 굵기로 고르게 그립니다. 필압을 주는 펜이라도 이
-    ///   컨트롤은 필압 대신 속도를 씁니다 — 마우스와 펜이 같은 모양을 내게 하려는 선택입니다.
+    ///   If off, drawn evenly at <see cref="PenWidth"/>. Even with a pressure pen, this control uses speed instead of
+    ///   pressure: a choice so that mouse and pen give the same look.
     /// </remarks>
     property VariableWidth: Boolean read FVariableWidth write FVariableWidth default True;
 
-    /// <summary>True 면 새로 그릴 수 없습니다(보기 전용). 기본 False.</summary>
+    /// <summary>If True, nothing new can be drawn (view only). Default False.</summary>
     property ReadOnly: Boolean read FReadOnly write FReadOnly default False;
 
     /// <summary>
-    ///   칸이 좁으면 <b>직접 그리기를 막고</b> 확대 단추만 남길지. 기본 True.
+    ///   Whether, when the cell is narrow, to block direct drawing and leave only the zoom button. Default
+    ///   True.
     /// </summary>
     /// <remarks>
-    ///   주의: 좁은 칸에서 받은 서명은 본인 글씨와 닮지 않는다 — 손이 움직일 자리가 없어
-    ///   글자가 뭉개진다. 그럴 바에는 처음부터 큰 창으로 보내는 편이 낫다.
-    ///   기준은 240×90(96DPI 논리)이며, 그보다 좁으면 안내 문구도 '확대해서 서명하세요'로
-    ///   바뀐다. 좁은 칸에서도 굳이 직접 받으려면 이 값을 False 로 두십시오.
+    ///   Warning: a signature taken in a narrow cell does not look like one's own writing: the hand has no room to
+    ///   move and letters get mangled. Better to send it to a large window from the start.
+    ///   The threshold is 240×90 (96DPI logical), and narrower than that the guide text also changes to '확대해서 서명하세요'
+    ///   (enlarge to sign). To take it directly even in a narrow cell, set this to False.
     /// </remarks>
     property AutoReadOnlyWhenSmall: Boolean read FAutoReadOnlyWhenSmall
       write FAutoReadOnlyWhenSmall default True;
 
-    /// <summary>획이 더해지거나 지워질 때 발생합니다.</summary>
+    /// <summary>Occurs when a stroke is added or erased.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
-    /// <summary>한 획을 시작할 때(펜을 댈 때) 발생합니다.</summary>
+    /// <summary>Occurs when a stroke starts (pen down).</summary>
     property OnStrokeBegin: TNotifyEvent read FOnStrokeBegin write FOnStrokeBegin;
-    /// <summary>한 획을 마칠 때(펜을 뗄 때) 발생합니다.</summary>
+    /// <summary>Occurs when a stroke ends (pen up).</summary>
     property OnStrokeEnd: TNotifyEvent read FOnStrokeEnd write FOnStrokeEnd;
 
     property Align;

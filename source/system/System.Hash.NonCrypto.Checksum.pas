@@ -1,10 +1,11 @@
 ﻿/// <summary>
-///   Adler-32(RFC 1950, zlib) — <b>비암호용</b> 체크섬.
+///   Adler-32 (RFC 1950, zlib): a non-cryptographic checksum.
 /// </summary>
 /// <remarks>
-///   <para>zlib 스트림의 끝에 붙는 값이다. CRC-32 보다 빠르지만 짧은 입력에서 검출력이 약하다 — 새 형식에는
-///   System.Hash.NonCrypto.CRC 의 CRC-32C 를 권한다. 위변조 검출에는 쓰지 않는다.</para>
-///   <para>HashLib4Pascal(MIT, source/system/LICENSE-HashLib4Pascal.txt)의 HlpAdler32 와 그 AVX2 블록 커널을 다듬은 것이다.</para>
+///   <para>The value appended at the end of a zlib stream. Faster than CRC-32 but weaker at detecting errors in short
+///   input; for new formats CRC-32C of System.Hash.NonCrypto.CRC is recommended. Not for tamper detection.</para>
+///   <para>Adapted from HlpAdler32 of HashLib4Pascal (MIT, source/system/LICENSE-HashLib4Pascal.txt) and its AVX2
+///   block kernel.</para>
 /// </remarks>
 unit System.Hash.NonCrypto.Checksum;
 
@@ -20,7 +21,7 @@ uses
 {$ENDREGION}
 
 /// <summary>
-///   Adler-32. AInit 에 직전 결과를 주면 이어서 계산한다(처음은 1 — zlib adler32 와 같다).
+///   Adler-32. Pass the previous result in AInit to continue (1 at first, same as zlib adler32).
 /// </summary>
 function HashAdler32(const AData; ALen: NativeInt; AInit: UInt32 = 1): UInt32;
 

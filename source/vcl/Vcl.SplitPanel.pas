@@ -1,13 +1,13 @@
 ﻿/// <summary>
-///   분할 패널 컨트롤. 선택적 헤더/푸터 스트립 사이 영역을 루트 방향으로 2분할하고,
-///   내장 TSplitter(HotZone 얇은 바)로 Percent 기반 분할 위치를 조정합니다.
+///   Split panel control. Splits the area between optional header and footer strips in two in the root direction, and
+///   adjusts the Percent-based split position with a built-in TSplitter (thin HotZone bar).
 /// </summary>
 /// <remarks>
-/// 헤더/푸터는 windowed 자식 없이 부모 Paint 로 직접 렌더한다(WS_CLIPCHILDREN 자식 클리핑 회피,
-/// Vcl.ContentPanel 패턴). 분할 영역은 pane0(TPanel) | 바(TSplitter) | pane1(TPanel) 로 구성되며,
-/// 바 드래그로 pane0 크기가 바뀌면 RootPercent 를 재계산하고 OnSplitChanged 를 발생시킨다.
-/// Task B 범위 — 루트 2분할 + 각 side 를 반대 방향으로 재분할(최대 2×2 = 4 pane). subdivide 시
-/// FPane0/FPane1 은 leaf 가 아니라 sub-splitter + 2 sub-pane 의 region 컨테이너가 된다.
+/// The header and footer are drawn directly by the parent Paint without windowed children (avoiding WS_CLIPCHILDREN
+/// child clipping, the Vcl.ContentPanel pattern). The split area consists of pane0 (TPanel) | bar (TSplitter) | pane1
+/// (TPanel), and when dragging the bar changes pane0's size, RootPercent is recomputed and OnSplitChanged fires.
+/// Scope: root two-way split plus re-splitting each side in the opposite direction (at most 2×2 = 4 panes).
+/// When subdivided, FPane0/FPane1 become region containers of a sub-splitter + 2 sub-panes rather than leaves.
 /// </remarks>
 unit Vcl.SplitPanel;
 
@@ -32,27 +32,29 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>루트 분할 방향.</summary>
+  /// <summary>Root split direction.</summary>
   TSplitOrientation = (
-    spoHorizontal,  // 좌 | 우 (세로 바)
-    spoVertical     // 상 / 하 (가로 바)
+    spoHorizontal,  // left | right (vertical bar)
+    spoVertical     // top / bottom (horizontal bar)
   );
 
-  /// <summary>TSplitOrientation 과 문자열 간 변환 헬퍼.</summary>
+  /// <summary>Conversion helper between TSplitOrientation and strings.</summary>
   TSplitOrientationHelper = record helper for TSplitOrientation
-    /// <summary>열거값을 소문자 식별자 문자열로 변환합니다('horizontal'/'vertical').</summary>
-    /// <returns>방향 문자열.</returns>
+    /// <summary>Converts the enum value to a lower case identifier string ('horizontal'/'vertical').</summary>
+    /// <returns>Direction string.</returns>
     function ToString: string;
-    /// <summary>문자열을 열거값으로 파싱합니다(대소문자 무시). 미인식 값은 spoHorizontal.</summary>
-    /// <param name="AValue">파싱할 문자열('horizontal'/'vertical').</param>
-    /// <returns>대응하는 TSplitOrientation(기본 spoHorizontal).</returns>
+    /// <summary>Parses a string into the enum value (case-insensitive). Unrecognized values are
+/// spoHorizontal.</summary>
+    /// <param name="AValue">String to parse ('horizontal'/'vertical').</param>
+    /// <returns>Corresponding TSplitOrientation (default spoHorizontal).</returns>
     class function FromString(const AValue: string): TSplitOrientation; static;
   end;
 
-  // 서브객체가 소유 패널을 역참조하기 위한 전방 선언
+  // forward declaration so that sub-objects can reference the owning panel
   TSplitPanel = class;
 
-  /// <summary>헤더 스트립 그룹 프로퍼티. 값은 소유 패널의 F필드/사설 세터에 위임한다.</summary>
+  /// <summary>Header strip group property. Values are delegated to the owning panel's F fields and private
+/// setters.</summary>
   TSplitHeader = class(TProperty)
   private
     FPanel: TSplitPanel;
@@ -65,21 +67,24 @@ type
     procedure SetHeight(const AValue: Integer);
     procedure SetShow(const AValue: Boolean);
   public
-    /// <summary>소유 패널을 받아 생성한다.</summary>
-    /// <param name="APanel">이 헤더 그룹을 소유한 분할 패널.</param>
+    /// <summary>Creates with the owning panel.</summary>
+    /// <param name="APanel">Split panel owning this header group.</param>
     constructor Create(APanel: TSplitPanel); reintroduce;
   published
-    /// <summary>헤더 스트립 표시 여부(기본 False).</summary>
+    /// <summary>Whether the header strip is shown (default False).</summary>
     property Show: Boolean read GetShow write SetShow default False;
-    /// <summary>헤더 스트립 높이(96DPI 논리 px). 기본값은 패널 제목 헤더 공용 표준(Vcl.Controls).</summary>
+    /// <summary>Header strip height (96DPI logical px). The default is the common standard of panel title headers
+/// (Vcl.Controls).</summary>
     property Height: Integer read GetHeight write SetHeight default PANEL_HEADER_HEIGHT;
-    /// <summary>헤더 캡션 텍스트. CaptionKey 가 지정되면 언어 전환 시 덮어써집니다.</summary>
+    /// <summary>Header caption text. Overwritten on language change if CaptionKey is set.</summary>
     property Caption: string read GetCaption write SetCaption;
-    /// <summary>헤더 캡션 다국어 키(SLangDef). 지정 시 캡션이 지역화 문자열로 대체됩니다.</summary>
+    /// <summary>Multilingual key of the header caption (SLangDef). If set, the caption is replaced by the localized
+/// string.</summary>
     property CaptionKey: string read GetCaptionKey write SetCaptionKey;
   end;
 
-  /// <summary>푸터 스트립 그룹 프로퍼티. 값은 소유 패널의 F필드/사설 세터에 위임한다.</summary>
+  /// <summary>Footer strip group property. Values are delegated to the owning panel's F fields and private
+/// setters.</summary>
   TSplitFooter = class(TProperty)
   private
     FPanel: TSplitPanel;
@@ -92,27 +97,29 @@ type
     procedure SetHeight(const AValue: Integer);
     procedure SetShow(const AValue: Boolean);
   public
-    /// <summary>소유 패널을 받아 생성한다.</summary>
-    /// <param name="APanel">이 푸터 그룹을 소유한 분할 패널.</param>
+    /// <summary>Creates with the owning panel.</summary>
+    /// <param name="APanel">Split panel owning this footer group.</param>
     constructor Create(APanel: TSplitPanel); reintroduce;
   published
-    /// <summary>푸터 스트립 표시 여부(기본 False).</summary>
+    /// <summary>Whether the footer strip is shown (default False).</summary>
     property Show: Boolean read GetShow write SetShow default False;
-    /// <summary>푸터 스트립 높이(96DPI 논리 px, 기본 24).</summary>
+    /// <summary>Footer strip height (96DPI logical px, default 24).</summary>
     property Height: Integer read GetHeight write SetHeight default 24;
-    /// <summary>푸터 캡션 텍스트. CaptionKey 가 지정되면 언어 전환 시 덮어써집니다.</summary>
+    /// <summary>Footer caption text. Overwritten on language change if CaptionKey is set.</summary>
     property Caption: string read GetCaption write SetCaption;
-    /// <summary>푸터 캡션 다국어 키(SLangDef). 지정 시 캡션이 지역화 문자열로 대체됩니다.</summary>
+    /// <summary>Multilingual key of the footer caption (SLangDef). If set, the caption is replaced by the localized
+/// string.</summary>
     property CaptionKey: string read GetCaptionKey write SetCaptionKey;
   end;
 
   /// <summary>
-  ///   선택적 헤더/푸터 + 루트 2분할(내장 TSplitter) 컨테이너. 테마/언어/UIA 를 지원합니다.
+  ///   Container with optional header/footer and a root two-way split (built-in TSplitter). Supports theme,
+  ///   language and UIA.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TSplitPanel = class(TCustomContainer)
   private
-    { 마지막으로 본 첫 판의 분할 방향 크기 — 그것이 바뀌었을 때만 사용자의 끌기로 본다(Pane0Resized). }
+    { Size in the split direction of the first pane as last seen: only a change in it counts as a user drag (Pane0Resized). }
     FLastPane0Size: Integer;
     FBar: TSplitter;
     FBarHotZone: Integer;
@@ -145,45 +152,51 @@ type
 
     FOnSplitChanged: TNotifyEvent;
 
-    /// <summary>현재 DPI 로 스케일된 푸터 스트립 높이(px). ShowFooter=False 면 0.</summary>
+    /// <summary>Footer strip height (px) scaled to the current DPI. 0 if ShowFooter=False.</summary>
     function  EffectiveFooterHeight: Integer;
-    /// <summary>현재 DPI 로 스케일된 헤더 스트립 높이(px). ShowHeader=False 면 0.</summary>
+    /// <summary>Header strip height (px) scaled to the current DPI. 0 if ShowHeader=False.</summary>
     function  EffectiveHeaderHeight: Integer;
-    /// <summary>지정한 side region 안에 sub-splitter + 2 sub-pane 을 아직 없으면 동적 생성합니다(Parent 먼저).</summary>
-    /// <param name="ARegion">sub 컨트롤을 담을 side region 컨테이너(FPane0/FPane1).</param>
-    /// <param name="ABar">생성된 sub-splitter 를 받을 필드(nil 이면 새로 생성).</param>
-    /// <param name="APaneA">생성된 첫 sub-pane 을 받을 필드(sub-bar 의 LinkedControl).</param>
-    /// <param name="APaneB">생성된 둘째 sub-pane 을 받을 필드(alClient).</param>
-    /// <param name="AResize">첫 sub-pane 의 OnResize 핸들러(드래그→Percent 재계산).</param>
+    /// <summary>Creates dynamically the sub-splitter + 2 sub-panes in the given side region if not there yet (Parent
+/// first).</summary>
+    /// <param name="ARegion">Side region container holding the sub controls (FPane0/FPane1).</param>
+    /// <param name="ABar">Field receiving the created sub-splitter (created anew if nil).</param>
+    /// <param name="APaneA">Field receiving the created first sub-pane (LinkedControl of the sub-bar).</param>
+    /// <param name="APaneB">Field receiving the created second sub-pane (alClient).</param>
+    /// <param name="AResize">OnResize handler of the first sub-pane (drag → recompute Percent).</param>
     procedure EnsureSub(ARegion: TPanel; var ABar: TSplitter; var APaneA: TPanel; var APaneB: TPanel; AResize: TNotifyEvent);
-    /// <summary>side region 의 sub-splitter + 2 sub-pane 을 FreeAndNil 로 해제합니다(bar 먼저).</summary>
+    /// <summary>Frees the side region's sub-splitter + 2 sub-panes with FreeAndNil (bar first).</summary>
     procedure FreeSub(var ABar: TSplitter; var APaneA: TPanel; var APaneB: TPanel);
     function  GetPane(AIndex: Integer): TPanel;
     function  GetPaneCount: Integer;
-    /// <summary>분할 축(수평=ClientWidth, 수직=헤더/푸터 제외 높이) 길이(px).</summary>
+    /// <summary>Length (px) of the split axis (horizontal = ClientWidth, vertical = height without
+/// header/footer).</summary>
     function  GetSplitAreaSize: Integer;
     /// <summary>
-    ///   컨테이너 하나를 방향(AKind)·비율(APercent)로 2분할하는 공용 배치 헬퍼. 루트(Self)·sub(FPane0/FPane1)
-    ///   양쪽에서 재사용합니다. APaneA(선두) | ABar | APaneB(alClient) 로 Align/Kind/MinSize/MaxSize/크기를 설정.
+    ///   Common layout helper splitting one container in two by direction (AKind) and ratio (APercent). Reused by
+    ///   both the root (Self) and sub (FPane0/FPane1). Sets Align/Kind/MinSize/MaxSize/size as APaneA (leading) |
+    ///   ABar | APaneB (alClient).
     /// </summary>
-    /// <param name="AContainer">배치 대상 컨테이너(Self=루트, side region=sub).</param>
-    /// <param name="ABar">두 pane 사이의 splitter.</param>
-    /// <param name="APaneA">선두 pane(alLeft/alTop, APercent 로 크기 결정).</param>
-    /// <param name="APaneB">잔여 pane(alClient).</param>
-    /// <param name="AKind">분할 방향(spoHorizontal=좌|우, spoVertical=상/하).</param>
-    /// <param name="APercent">APaneA 가 컨테이너에서 차지하는 비율(%).</param>
+    /// <param name="AContainer">Container to lay out (Self = root, side region = sub).</param>
+    /// <param name="ABar">Splitter between the two panes.</param>
+    /// <param name="APaneA">Leading pane (alLeft/alTop, sized by APercent).</param>
+    /// <param name="APaneB">Remaining pane (alClient).</param>
+    /// <param name="AKind">Split direction (spoHorizontal = left|right, spoVertical = top/bottom).</param>
+    /// <param name="APercent">Share of the container taken by APaneA (%).</param>
     procedure LaySplit(AContainer: TWinControl; ABar: TSplitter; APaneA: TControl; APaneB: TControl; AKind: TSplitOrientation; APercent: Integer);
-    /// <summary>Orientation·RootPercent·MinPaneSize·BarHotZone 을 반영해 pane/바를 재배치합니다(subdivide 시 sub 도).</summary>
+    /// <summary>Rearranges panes and bars according to Orientation, RootPercent, MinPaneSize and BarHotZone (sub too
+/// when subdivided).</summary>
     procedure LayoutPanes;
-    /// <summary>pane0 크기 변화(바 드래그)를 감지해 RootPercent 를 재계산하고 OnSplitChanged 를 발생시킵니다.</summary>
+    /// <summary>Detects a pane0 size change (bar drag), recomputes RootPercent and fires OnSplitChanged.</summary>
     procedure Pane0Resized(ASender: TObject);
-    /// <summary>첫 side sub-pane 크기 변화(sub-바 드래그)를 감지해 FirstPercent 를 재계산합니다.</summary>
+    /// <summary>Detects a size change of the first side sub-pane (sub-bar drag) and recomputes FirstPercent.</summary>
     procedure Pane0aResized(ASender: TObject);
-    /// <summary>둘째 side sub-pane 크기 변화(sub-바 드래그)를 감지해 SecondPercent 를 재계산합니다.</summary>
+    /// <summary>Detects a size change of the second side sub-pane (sub-bar drag) and recomputes
+/// SecondPercent.</summary>
     procedure Pane1aResized(ASender: TObject);
     procedure PaintFooter(AD2D: TD2DCanvas);
     procedure PaintHeader(AD2D: TD2DCanvas);
-    /// <summary>sub-pane 크기 → 지정 side 의 sub 분할 비율(APercent, 5~95)로 재계산합니다(FSyncingLayout/파괴 가드).</summary>
+    /// <summary>Sub-pane size → recomputes the sub split ratio (APercent, 5~95) of the given side (guards
+/// FSyncingLayout and destroying).</summary>
     procedure RecalcSubPercent(AContainer: TPanel; APaneA: TPanel; var APercent: Integer);
     procedure SetBarHotZone(AValue: Integer);
     procedure SetFirstPercent(AValue: Integer);
@@ -201,25 +214,25 @@ type
     procedure SetShowHeader(AValue: Boolean);
     procedure SetSubdivideFirst(AValue: Boolean);
     procedure SetSubdivideSecond(AValue: Boolean);
-    /// <summary>루트 방향의 반대 방향(sub 분할 방향)을 반환합니다.</summary>
+    /// <summary>Returns the direction opposite the root (the sub split direction).</summary>
     function  SubKind: TSplitOrientation;
-    /// <summary>*CaptionKey 가 지정된 경우 SLangDef 로 캡션을 다시 적용합니다.</summary>
+    /// <summary>Reapplies captions with SLangDef where *CaptionKey is set.</summary>
     procedure UpdateCaptionsFromKeys;
   protected
     procedure AdjustClientRect(var Rect: TRect); override;
     procedure ApplyLanguage; override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
-    /// <summary>바 드래그로 RootPercent 가 바뀌면 호출되는 가상 디스패처. OnSplitChanged 를 발생시킵니다.</summary>
+    /// <summary>Virtual dispatcher called when a bar drag changes RootPercent. Fires OnSplitChanged.</summary>
     procedure DoSplitChanged; virtual;
-    /// <summary>컨테이너 배경·테두리를 그린 뒤 헤더/푸터 스트립을 얹습니다.</summary>
+    /// <summary>Draws the container background and border, then puts the header/footer strips on top.</summary>
     procedure DrawContainerFrame(AD2D: TD2DCanvas); override;
     procedure CreateWnd; override;
     procedure Loaded; override;
     procedure Resize; override;
     procedure ThemeChanged; override;
 
-    { IAccessibleControl — 헤더/푸터 스트립만 자식 요소로 내보낸다. 역할(urGroup)·읽기전용 등 나머지는
-      TCustomContainer 기본 구현 그대로 쓴다. }
+    { IAccessibleControl: only the header/footer strips are exposed as child elements. The rest (role (urGroup),
+      read-only etc.) uses the TCustomContainer default implementation. }
     function  UIAName: string; override;
     function  UIAElements: TUIAElements; override;
   public
@@ -227,47 +240,52 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   leaf pane 을 첫 side 먼저, 그다음 둘째 side 순으로 0 기반 인덱싱합니다. side 가 subdivide 되면
-    ///   그 side 는 2 개의 leaf(a/b)로 확장됩니다. 둘 다 미분할=2, 한쪽 분할=3, 양쪽 분할=4 개.
-    ///   인덱스가 범위를 벗어나면 nil 을 반환합니다.
+    ///   Indexes leaf panes 0-based, first side first then second side. A subdivided side expands into 2 leaves
+    ///   (a/b). Neither split = 2, one split = 3, both split = 4.
+    ///   Returns nil if the index is out of range.
     /// </summary>
-    /// <param name="AIndex">leaf pane 인덱스(0 기반, PaneCount 미만).</param>
-    /// <returns>해당 leaf pane 컨테이너(TPanel). 사용자 컨트롤을 이 pane 에 배치합니다.</returns>
+    /// <param name="AIndex">Leaf pane index (0-based, less than PaneCount).</param>
+    /// <returns>The leaf pane container (TPanel). Place user controls on this pane.</returns>
     property Panes[AIndex: Integer]: TPanel read GetPane;
-    /// <summary>leaf pane 개수. 미분할 side 는 1, 분할 side 는 2 로 계산해 합산합니다(2~4).</summary>
+    /// <summary>Number of leaf panes. An unsplit side counts 1, a split side 2, summed (2~4).</summary>
     property PaneCount: Integer read GetPaneCount;
   published
-    /// <summary>루트 분할 방향(기본 spoHorizontal). 변경 시 pane/바를 재배치합니다.</summary>
+    /// <summary>Root split direction (default spoHorizontal). Changing it rearranges panes and bars.</summary>
     property Orientation: TSplitOrientation read FOrientation write SetOrientation default spoHorizontal;
     /// <summary>
-    ///   루트 분할 비율(%). 첫 pane 이 분할 영역에서 차지하는 비율입니다. 5~95 로 클램프되며
-    ///   기본 50. 컨테이너 리사이즈 시 px 가 아니라 이 비율을 유지해 비례 배치됩니다.
+    ///   Root split ratio (%): the share of the split area taken by the first pane. Clamped to 5~95, default 50. On
+    ///   container resize this ratio, not px, is kept for proportional layout.
     /// </summary>
     property RootPercent: Integer read FRootPercent write SetRootPercent default 50;
-    /// <summary>각 pane 의 최소 크기(96DPI 논리 px, 기본 40). 바 드래그 한계로 반영됩니다.</summary>
+    /// <summary>Minimum size of each pane (96DPI logical px, default 40). Applied as the bar drag limit.</summary>
     property MinPaneSize: Integer read FMinPaneSize write SetMinPaneSize default 40;
     /// <summary>
-    ///   첫 side(FPane0)를 루트의 반대 방향으로 2분할할지 여부(기본 False). True 로 바꾸면 FPane0 안에
-    ///   sub-splitter + 2 sub-pane 을 동적 생성하고, False 로 바꾸면 이들을 해제합니다(그 안의 사용자
-    ///   컨트롤도 함께 해제 — 예상 동작). 분할 시 FPane0 자체는 leaf 가 아니라 컨테이너가 됩니다.
+    ///   Whether the first side (FPane0) is split in two in the direction opposite the root (default False). Setting
+    ///   True creates the sub-splitter + 2 sub-panes inside FPane0, False frees them (user controls inside are freed
+    ///   too; expected behavior). When split, FPane0 itself is a container, not a leaf.
     /// </summary>
     property SubdivideFirst: Boolean read FSubdivideFirst write SetSubdivideFirst default False;
     /// <summary>
-    ///   둘째 side(FPane1)를 루트의 반대 방향으로 2분할할지 여부(기본 False). 동작은 SubdivideFirst 와 대칭.
+    ///   Whether the second side (FPane1) is split in two in the direction opposite the root (default False). The
+    ///   behavior mirrors SubdivideFirst.
     /// </summary>
     property SubdivideSecond: Boolean read FSubdivideSecond write SetSubdivideSecond default False;
-    /// <summary>첫 side sub 분할 비율(%). 첫 sub-pane 이 차지하는 비율. 5~95 로 클램프되며 기본 50.</summary>
+    /// <summary>First side sub split ratio (%): share of the first sub-pane. Clamped to 5~95, default 50.</summary>
     property FirstPercent: Integer read FFirstPercent write SetFirstPercent default 50;
-    /// <summary>둘째 side sub 분할 비율(%). 둘째 side 의 첫 sub-pane 이 차지하는 비율. 5~95 로 클램프되며 기본 50.</summary>
+    /// <summary>Second side sub split ratio (%): share of the first sub-pane of the second side. Clamped to 5~95,
+/// default 50.</summary>
     property SecondPercent: Integer read FSecondPercent write SetSecondPercent default 50;
-    /// <summary>분할 바의 HotZone(96DPI 논리 px, 기본 8). 얇은 시각 바 + 넓은 히트 영역을 만듭니다.</summary>
+    /// <summary>HotZone of the split bar (96DPI logical px, default 8). Makes a thin visual bar with a wide hit
+/// area.</summary>
     property BarHotZone: Integer read FBarHotZone write SetBarHotZone default 8;
-    /// <summary>헤더 스트립 그룹(표시 여부·높이·캡션·다국어 키). 값은 내부 필드/세터에 위임합니다.</summary>
+    /// <summary>Header strip group (visibility, height, caption, multilingual key). Values are delegated to internal
+/// fields and setters.</summary>
     property Header: TSplitHeader read FHeader;
-    /// <summary>푸터 스트립 그룹(표시 여부·높이·캡션·다국어 키). 값은 내부 필드/세터에 위임합니다.</summary>
+    /// <summary>Footer strip group (visibility, height, caption, multilingual key). Values are delegated to internal
+/// fields and setters.</summary>
     property Footer: TSplitFooter read FFooter;
 
-    /// <summary>바 드래그로 RootPercent 가 변경될 때 발생합니다.</summary>
+    /// <summary>Occurs when a bar drag changes RootPercent.</summary>
     property OnSplitChanged: TNotifyEvent read FOnSplitChanged write FOnSplitChanged;
   end;
 

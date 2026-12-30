@@ -1,22 +1,23 @@
 ﻿unit Vcl.Dock.Splitter;
 
 {
-  SC 도킹 컴포넌트 — 도크 존 사이 분할 손잡이.
+  SC docking component — split handle between dock zones.
 
-  [왜 TSplitter 를 쓰지 않는가]
-  `TSplitter` 의 드래그는 **Align 기반**이다 — `Align in [alLeft, alRight]` 로 드래그 축을
-  정하고 `LinkedControl.Width/Height` 를 직접 바꾼다. 즉 VCL 정렬로 배치되는 레이아웃 전용이다.
-  반면 도크 매니저는 **레이아웃 트리(Vcl.Dock.Layout)를 단일 권위**로 삼아 모든 존을 절대 좌표로
-  배치한다(그래야 T1 에서 단위테스트한 배분·히트테스트 계산이 화면과 어긋나지 않는다).
-  둘을 섞으면 트리와 VCL 정렬이라는 두 권위가 생겨 동기화 버그가 난다.
+  [Why TSplitter is not used]
+  Dragging `TSplitter` is Align-based — `Align in [alLeft, alRight]` decides the drag axis and it changes
+  `LinkedControl.Width/Height` directly. That is, only for layouts placed by VCL alignment.
+  The dock manager instead places all zones by absolute coordinates with the layout tree (Vcl.Dock.Layout) as the
+  single authority (so the distribution and hit testing computations unit-tested in T1 do not diverge from the screen).
+  Mixing the two creates two authorities, tree and VCL alignment, and synchronization bugs.
 
-  그래서 이 컨트롤은 스스로 크기를 바꾸지 않고 **드래그 변위(px)만 매니저에 통지**한다.
-  매니저가 그 변위를 트리의 크기 지정에 반영하고 재배치한다. 축은 Align 이 아니라
-  <see cref="Orientation"/> 로 명시한다.
+  So this control does not resize itself and only reports the drag displacement (px) to the manager.
+  The manager reflects it into the tree's size specification and relayouts. The axis is given by
+  <see cref="Orientation"/> rather than Align.
 
-  표준 VCL 이 아닌 SC* 계열 컨트롤이라는 점은 그대로다(TCustomControl 파생, D2D 렌더·테마 토큰).
+  It is still an SC* family control rather than standard VCL (derived from TCustomControl, D2D rendering and theme
+  tokens).
 
-  설계: LumiReport/docs/design/25-sc-docking-component.md §3
+  Design: LumiReport/docs/design/25-sc-docking-component.md §3
 }
 
 interface
@@ -41,20 +42,20 @@ uses
 type
   TDockSplitter = class;
 
-  /// <summary>드래그 변위 통지. ADelta 는 분할 축 방향의 픽셀 변위(누적 아님, 이전 통지 이후 증분).</summary>
+  /// <summary>Drag displacement notification. ADelta is the pixel displacement along the split axis (not cumulative, the increment since the previous one).</summary>
   TDockSplitDragEvent = procedure(ASender: TDockSplitter; ADelta: Integer) of object;
 
-  /// <summary>스플리터 드래그 중 재배치 방식.</summary>
+  /// <summary>Relayout method during splitter drag.</summary>
   TDockResizeStyle = (
-    /// <summary>드래그하는 동안 즉시 재배치한다(기존 동작). 반응은 즉각적이지만
-    ///   패널이 많으면 매 픽셀마다 전체 레이아웃이 다시 그려져 깜빡인다.</summary>
+    /// <summary>Relayouts immediately while dragging (existing behavior). Responds instantly, but with many panels the whole
+    ///   layout redraws every pixel and flickers.</summary>
     drsLive,
-    /// <summary>드래그 중에는 위치 표시 바만 움직이고, 버튼을 뗄 때 <b>한 번만</b> 재배치한다.</summary>
+    /// <summary>While dragging only a position bar moves, and relayout happens once on button release.</summary>
     drsDeferred
   );
 
   /// <summary>
-  ///   도크 존 사이의 분할 손잡이. 스스로 리사이즈하지 않고 드래그 변위만 통지한다.
+  ///   Split handle between dock zones. Does not resize itself, only reports the drag displacement.
   /// </summary>
   TDockSplitter = class(TCustomControl)
   strict private
@@ -71,13 +72,13 @@ type
     FResizeStyle: TDockResizeStyle;
     FOnSplitDrag: TDockSplitDragEvent;
     procedure SetOrientation(AValue: TDockOrientation);
-    /// <summary>잡을 수 있는 동안(호버·끌기) 경계 자리에 회색 선을 띄우고, 아니면 거둔다.</summary>
+    /// <summary>While it can be grabbed (hover, drag) shows a gray line at the boundary, and removes it otherwise.</summary>
     procedure UpdateEdgeLine;
-    /// <summary>끌기를 시작한다 — 몸통을 눌렀을 때와 넓힌 범위(<c>TEdgeHit</c>)를 눌렀을 때 공통.</summary>
+    /// <summary>Starts dragging — common to pressing the body and pressing the widened range (<c>TEdgeHit</c>).</summary>
     procedure StartDrag;
     class function  GetDefaultResizeStyle: TDockResizeStyle; static;
     class procedure SetDefaultResizeStyle(AValue: TDockResizeStyle); static;
-    /// <summary>현재 축의 마우스 스크린 좌표.</summary>
+    /// <summary>Mouse screen coordinate on the current axis.</summary>
     function  AxisPos: Integer;
   protected
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
@@ -86,36 +87,36 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure CMMouseEnter(var AMessage: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
-    /// <summary>끄는 중 캡처를 빼앗기면(다른 창이 잡음·판이 감춰짐) 끌기를 접고 위치 표시 바를 거둔다.</summary>
+    /// <summary>If capture is taken while dragging (another window grabs, panel hidden), folds the drag and removes the position bar.</summary>
     procedure CancelPointerTracking; override;
-    /// <summary>감춰지면 호버 강조를 푼다 — 감춰진 채로는 마우스 이탈 통지가 오지 않는다.</summary>
+    /// <summary>When hidden, releases the hover highlight — no mouse leave notification comes while hidden.</summary>
     procedure CMVisibleChanged(var AMessage: TMessage); message CM_VISIBLECHANGED;
-    /// <summary>드래그 변위 통지.</summary>
+    /// <summary>Drag displacement notification.</summary>
     procedure DoSplitDrag(ADelta: Integer); virtual;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>분할 축. doHorizontal = 좌우 이웃을 나누는 세로 손잡이(가로 드래그).</summary>
+    /// <summary>Split axis. doHorizontal = a vertical handle dividing left and right neighbors (horizontal drag).</summary>
     property Orientation: TDockOrientation read FOrientation write SetOrientation;
 
     /// <summary>
-    ///   드래그 중 재배치 방식. 기본값은 <see cref="DefaultResizeStyle"/> 를 따른다.
+    ///   Relayout method during drag. The default follows <see cref="DefaultResizeStyle"/>.
     /// </summary>
     property ResizeStyle: TDockResizeStyle read FResizeStyle write FResizeStyle;
 
     /// <summary>
-    ///   새로 만들어지는 스플리터의 기본 재배치 방식. 매니저가 자동 생성하는 스플리터까지
-    ///   한 번에 바꾸려면 이 값을 쓴다. 기본 <c>drsLive</c>(기존 동작 유지).
+    ///   Default relayout method of newly created splitters. Use this to change at once even the splitters the manager
+    ///   creates automatically. Default <c>drsLive</c> (keeps existing behavior).
     /// </summary>
     class property DefaultResizeStyle: TDockResizeStyle
       read GetDefaultResizeStyle write SetDefaultResizeStyle;
 
-    /// <summary>드래그 중 축 방향 변위를 통지한다(증분 px).</summary>
+    /// <summary>Reports the axis displacement while dragging (incremental px).</summary>
     property OnSplitDrag: TDockSplitDragEvent read FOnSplitDrag write FOnSplitDrag;
-    /// <summary>창 없는 바닥에서 선 양옆으로 더 잡히는 폭 — 커서·누름·끌기가 모두 이 범위에서(1px 선을 정확히
-    ///   겨누지 않아도 된다).</summary>
+    /// <summary>Extra grab width on both sides of the line on a windowless floor — cursor, press and drag all work within
+    ///   this range (no need to aim exactly at the 1px line).</summary>
     function HitMargin: Single; override;
 
   public
@@ -124,14 +125,15 @@ type
 
 const
   /// <summary>
-  ///   분할 손잡이의 <b>보이는</b> 두께(96DPI 논리값) — 선 하나다. 잡는 범위는
-  ///   <see cref="DOCK_SPLITTER_HIT"/> 가 양옆으로 넓힌다.
+  ///   Visible thickness of the split handle (96 DPI logical) — one line. The grab range is widened on both sides by
+  ///   <see cref="DOCK_SPLITTER_HIT"/>.
   /// </summary>
   /// <remarks>
-  ///   주의: 바탕색 띠 가운데 1px 선(예: 5px)으로 두면 판 사이가 비어 <b>넓어 보인다</b>.
+  ///   Warning: if it is a 1px line in the middle of a background-colored band (e.g. 5px), the space between panels is
+  ///   empty and looks wide.
   /// </remarks>
   DOCK_SPLITTER_SIZE = 1;
-  /// <summary>보이는 선 밖으로 더 잡히는 폭(양쪽 각각, 96DPI 논리값).</summary>
+  /// <summary>Extra grab width outside the visible line (each side, 96 DPI logical).</summary>
   DOCK_SPLITTER_HIT = 3;
 
 implementation

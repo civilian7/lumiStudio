@@ -1,13 +1,13 @@
 ﻿unit Vcl.BalloonTip;
 
-// TBalloonTip — D2D + per-pixel 투명(레이어드 윈도우) 말풍선 팝업.
-// 컨트롤 아래에 둥근 본문 + 위쪽 변 중앙에 컨트롤을 가리키는 삼각형 꼭지점을
-// 그린다. 순수 D2D 렌더(GDI 그리기 없음).
+// TBalloonTip: balloon popup with D2D + per-pixel transparency (layered window).
+// Draws a rounded body below the control plus a triangular tip at the middle of the top edge pointing at the control.
+// Pure D2D rendering (no GDI drawing).
 //
-// 주의: 창은 <이 유닛이> 만든다 — WM_TIMER 로 스스로 닫히므로 자기 WndProc 이 필요하다.
-//   표면과 합성(DIBSection · 메모리 DC · UpdateLayeredWindow)은 TGhostWindow.CreateFor 가 맡는다.
+// Warning: this unit <creates> the window: it closes itself by WM_TIMER, so it needs its own WndProc.
+//   Surface and composition (DIBSection, memory DC, UpdateLayeredWindow) are taken by TGhostWindow.CreateFor.
 //
-// 필수 입력 경고 등 비침습 안내용 공용 유닛.
+// Common unit for non-intrusive notices such as required input warnings.
 
 interface
 
@@ -25,7 +25,8 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>말풍선 배치 방향. bpAuto 는 화면 하단 여백을 보고 bpBelow/bpAbove 중 선택합니다.</summary>
+  /// <summary>Balloon placement direction. bpAuto looks at the bottom screen margin and picks bpBelow or
+///   bpAbove.</summary>
   TBalloonPlacement = (
     bpBelow,
     bpAbove,
@@ -33,54 +34,54 @@ type
   );
 
   /// <summary>
-  ///   TBalloonTip 의 외형 스타일 구조체. 색·반경·꼭지점 크기·폰트 등을 한 곳에서 관리합니다.
-  ///   clNone 필드는 런타임에 테마 토큰으로 폴백됩니다.
+  ///   Appearance style struct of TBalloonTip. Manages color, radius, tip size, font and so on in one place. clNone
+  ///   fields fall back to theme tokens at run time.
   /// </summary>
   TBalloonStyle = record
-    /// <summary>본문 모서리 반경(픽셀).</summary>
+    /// <summary>Body corner radius (pixels).</summary>
     CornerRadius: Integer;
-    /// <summary>꼭지점 높이(픽셀). 밑변은 높이의 약 2.25배로 비례 계산됩니다.</summary>
+    /// <summary>Tip height (pixels). The base is computed in proportion, about 2.25 times the height.</summary>
     ArrowSize: Integer;
-    /// <summary>본문 좌우 안쪽 여백(픽셀). 0 이하면 기본값 16.</summary>
+    /// <summary>Left and right inner padding of the body (pixels). Default 16 if 0 or less.</summary>
     PadX: Integer;
-    /// <summary>본문 상하 안쪽 여백(픽셀). 0 이하면 기본값 10.</summary>
+    /// <summary>Top and bottom inner padding of the body (pixels). Default 10 if 0 or less.</summary>
     /// <remarks>
-    ///   주의: <b>안내 문장과 값 한 조각은 필요한 여백이 다르다.</b> 슬라이더의 「31%」처럼
-    ///   짧은 값에 10px 을 위아래로 주면 <b>상자가 글자보다 훨씬 커</b> 둔해 보인다
-    ///   그런 자리는 3~4 로 낮춘다.
+    ///   Warning: a sentence of guidance and a small value need different padding. Giving 10px top and bottom
+    ///   to a short value like "31%" of a slider makes the box far bigger than the text and looks dull. Lower
+    ///   it to 3~4 in such places.
     /// </remarks>
     PadY: Integer;
-    /// <summary>말풍선 배치 방향.</summary>
+    /// <summary>Balloon placement direction.</summary>
     Placement: TBalloonPlacement;
-    /// <summary>본문 배경색. clNone 이면 Theme('required.border') 폴백.</summary>
+    /// <summary>Body background color. If clNone, falls back to Theme('required.border').</summary>
     BackColor: TColor;
-    /// <summary>테두리·꼭지점 빗변색. clNone 이면 Theme('required.border') 폴백.</summary>
+    /// <summary>Color of the border and tip slopes. If clNone, falls back to Theme('required.border').</summary>
     BorderColor: TColor;
-    /// <summary>본문 배경 투명도(0.0~1.0).</summary>
+    /// <summary>Body background opacity (0.0~1.0).</summary>
     BackAlpha: Single;
-    /// <summary>테두리 투명도(0.0~1.0).</summary>
+    /// <summary>Border opacity (0.0~1.0).</summary>
     BorderAlpha: Single;
-    /// <summary>텍스트 폰트 이름. 빈 문자열이면 SLang('system.font') 폴백.</summary>
+    /// <summary>Text font name. If empty, falls back to SLang('system.font').</summary>
     FontName: string;
-    /// <summary>텍스트 폰트 크기(포인트).</summary>
+    /// <summary>Text font size (points).</summary>
     FontSize: Integer;
-    /// <summary>텍스트 색. clNone 이면 흰색($FFFFFF) 폴백.</summary>
+    /// <summary>Text color. If clNone, falls back to white ($FFFFFF).</summary>
     FontColor: TColor;
-    /// <summary>텍스트 폰트 스타일.</summary>
+    /// <summary>Text font style.</summary>
     FontStyle: TFontStyles;
   end;
 
 /// <summary>
-///   말풍선 기본 스타일을 반환합니다. 색은 clNone(테마 폴백)으로 두어
-///   테두리·본문이 같은 색(required.border)으로 일치하고 본문만 반투명합니다.
+///   Returns the default balloon style. Colors are left clNone (theme fallback) so that border and body match the same
+///   color (required.border) and only the body is translucent.
 /// </summary>
 function DefaultBalloonStyle: TBalloonStyle;
 
 type
   /// <summary>
-  ///   D2D 레이어드 말풍선 팝업. 포커스를 받지 않는(WS_EX_NOACTIVATE) 비활성 윈도우로,
-  ///   per-pixel 투명을 사용해 부드러운(AA) 모서리와 반투명 배경을 표현합니다.
-  ///   Style 프로퍼티로 색·반경·꼭지점·폰트·배치 방향을 제어합니다.
+  ///   D2D layered balloon popup. A non-activating window that takes no focus (WS_EX_NOACTIVATE), using per-pixel
+  ///   transparency to express smooth (AA) corners and a translucent background. The Style property controls color,
+  ///   radius, tip, font and placement direction.
   /// </summary>
   TBalloonTip = class
   strict private
@@ -102,20 +103,21 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>말풍선을 숨깁니다(윈도우는 파괴하지 않고 SW_HIDE).</summary>
+    /// <summary>Hides the balloon (SW_HIDE, without destroying the window).</summary>
     procedure Hide;
     /// <summary>
-    ///   말풍선을 표시합니다. Style.Placement 에 따라 앵커 아래(bpBelow) 또는
-    ///   위(bpAbove)에 배치되며 꼭지점이 앵커를 가리킵니다.
+    ///   Shows the balloon. Depending on Style.Placement it is placed below the anchor (bpBelow) or above (bpAbove)
+    ///   with the tip pointing at the anchor.
     /// </summary>
-    /// <param name="AAnchorScreenRect">앵커 컨트롤의 스크린 좌표 사각형.</param>
-    /// <param name="AText">표시할 텍스트(빈 문자열이면 아무 동작 안 함).</param>
-    /// <param name="ADurationMs">자동으로 사라질 때까지의 시간(밀리초). 0 이하면 자동 닫힘 없음.</param>
+    /// <param name="AAnchorScreenRect">Screen rectangle of the anchor control.</param>
+    /// <param name="AText">Text to show (nothing happens if empty).</param>
+    /// <param name="ADurationMs">Time until it disappears by itself (milliseconds). No auto close if 0 or
+    ///   less.</param>
     procedure Show(const AAnchorScreenRect: TRect; const AText: string; ADurationMs: Integer = 1800);
 
-    /// <summary>말풍선 외형 스타일. 기본값은 DefaultBalloonStyle 입니다.</summary>
+    /// <summary>Appearance style of the balloon. Default is DefaultBalloonStyle.</summary>
     property Style: TBalloonStyle read FStyle write FStyle;
-    /// <summary>마지막에 보인 글.</summary>
+    /// <summary>Text last shown.</summary>
     property Text: string read FText;
   end;
 

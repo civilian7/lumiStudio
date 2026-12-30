@@ -1,9 +1,9 @@
 ﻿/// <summary>
-///   Key-Value 리스트 에디터. 키 열은 읽기 전용이고 값 열만 인라인 편집한다.
-///   파라미터 입력·설정 표 등에 쓴다.
-///   <see cref="TValueListEditor.ShowRowNumbers"/> 로 순번(#) 열을,
-///   <see cref="TValueListEditor.ShowClearButton"/> 로 값 지우기 버튼을 켤 수 있다
-///   (둘 다 기본 꺼짐).
+///   Key-Value list editor. The key column is read-only and only the value column is edited inline.
+///   Used for parameter input, settings tables and the like.
+///   <see cref="TValueListEditor.ShowRowNumbers"/> turns on a sequence number (#) column, and
+///   <see cref="TValueListEditor.ShowClearButton"/> a button that clears the value
+///   (both off by default).
 /// </summary>
 unit Vcl.ValEdit;
 
@@ -22,9 +22,9 @@ uses
   Winapi.Windows,
   Winapi.Messages,
   Vcl.Controls,
-  Vcl.ComboBox,   { 인플레이스 콤보 }
+  Vcl.ComboBox,   { in-place combo }
   Vcl.Edit,
-  Vcl.Samples.Spin,    { 인플레이스 스핀 }
+  Vcl.Samples.Spin,    { in-place spin }
   Vcl.Direct2D,
   Vcl.ScrollBarRenderer,
   Vcl.Themes,
@@ -33,28 +33,28 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>값 열에서 쓸 인플레이스 편집기 종류.</summary>
+  /// <summary>Kind of in-place editor used in the value column.</summary>
   TValueEditorKind = (
-    /// 자유 텍스트(기본).
+    /// Free text (default).
     vekText,
-    /// 드롭다운 + 자유 입력.
+    /// Drop-down + free input.
     vekCombo,
-    /// 드롭다운 목록에서만 선택.
+    /// Selection from the drop-down list only.
     vekDropDown,
-    /// 숫자 스핀(Min/Max).
+    /// Numeric spin (Min/Max).
     vekSpin,
-    /// 켬/끔 토글. 편집기 없이 클릭 즉시 전환한다.
+    /// On/off toggle. Switches at once on click without an editor.
     vekCheck
   );
 
-/// <summary>값이 참/거짓 낱말이면 <b>같은 어휘의 반대말</b>을 돌려줍니다.</summary>
-/// <param name="AValue">검사할 값. 대소문자·앞뒤 공백은 무시합니다.</param>
-/// <param name="APartner">반대말(원래 값의 대소문자 모양을 따릅니다).</param>
-/// <returns>참/거짓 낱말이면 True.</returns>
+/// <summary>If the value is a true/false word, returns the opposite in the same vocabulary.</summary>
+/// <param name="AValue">Value to check. Case and leading and trailing spaces are ignored.</param>
+/// <param name="APartner">The opposite word (follows the casing shape of the original value).</param>
+/// <returns>True if it is a true/false word.</returns>
 /// <remarks>
-///   아는 짝: true/false · yes/no · y/n · on/off · 예/아니오.
-///   주의: <c>1</c>/<c>0</c> 은 <b>일부러 뺐습니다</b> — 정수와 구분할 방법이 없어서, 값이 1 인
-///   숫자 설정이 토글로 바뀌어 버립니다.
+///   Known pairs: true/false · yes/no · y/n · on/off · '예/아니오'.
+///   Warning: <c>1</c>/<c>0</c> are left out on purpose — there is no way to tell them from integers, so a numeric
+///   setting whose value is 1 would turn into a toggle.
 /// </remarks>
 function BooleanPartner(const AValue: string; out APartner: string): Boolean;
 
@@ -62,11 +62,11 @@ type
   TValueItems = class;
 
   /// <summary>
-  ///   값 목록의 한 행. 폼 디자이너의 컬렉션 편집기에서 만들고 고칠 수 있습니다.
+  ///   One row of the value list. Can be created and edited in the collection editor of the form designer.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>record</c> 로 바꾸지 않는다 — 값 타입은 <c>.dfm</c> 에 실리지 않아 디자인타임에
-  ///   행을 만들 방법이 없다. <c>TCollectionItem</c> 이라 스트리밍된다.
+  ///   Warning: do not change it to a <c>record</c> — value types are not stored in a <c>.dfm</c>, so there would be
+  ///   no way to make rows at design time. It is streamed because it is a <c>TCollectionItem</c>.
   /// </remarks>
   TValueItem = class(TCollectionItem)
   private
@@ -83,37 +83,37 @@ type
   protected
     function  GetDisplayName: string; override;
   published
-    /// <summary>이 행의 편집기 종류. 기본 <c>vekText</c>.</summary>
+    /// <summary>Editor kind of this row. Default <c>vekText</c>.</summary>
     property EditorKind: TValueEditorKind read FEditorKind write SetEditorKind default vekText;
-    /// <summary>행 이름(왼쪽 칸).</summary>
+    /// <summary>Row name (left cell).</summary>
     property Key: string read FKey write SetKey;
-    /// <summary>스핀 상한(<c>vekSpin</c>). <c>MinValue</c> 와 같으면 제한 없음으로 본다.</summary>
+    /// <summary>Spin upper limit (<c>vekSpin</c>). If equal to <c>MinValue</c> there is no limit.</summary>
     property MaxValue: Integer read FMaxValue write FMaxValue default 0;
-    /// <summary>스핀 하한(<c>vekSpin</c>).</summary>
+    /// <summary>Spin lower limit (<c>vekSpin</c>).</summary>
     property MinValue: Integer read FMinValue write FMinValue default 0;
-    /// <summary>드롭다운 후보 목록. <c>;</c> 로 구분한다(<c>vekCombo</c>/<c>vekDropDown</c>).</summary>
+    /// <summary>Drop-down candidate list. Separated by <c>;</c> (<c>vekCombo</c>/<c>vekDropDown</c>).</summary>
     property PickList: string read FPickList write SetPickList;
-    /// <summary>행 값(오른쪽 칸).</summary>
+    /// <summary>Row value (right cell).</summary>
     property Value: string read FValue write SetValue;
   end;
 
-  /// <summary>값 목록의 행 컬렉션.</summary>
+  /// <summary>Row collection of the value list.</summary>
   TValueItems = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TValueItem;
     procedure SetItem(AIndex: Integer; AValue: TValueItem);
   protected
-    { 주의: 항목이 부르는 <c>Changed</c> 를 <b>실제 다시 그리기로 잇는다</b>.
-      이 재정의가 없어서 항목 값을 코드로 바꿔도 <b>화면은 그대로</b>였다 —
-      <c>TCollection.Update</c> 기본 구현이 비어 있기 때문이다. }
+    { Warning: connects the <c>Changed</c> that items call to an actual repaint.
+      Without this override, changing an item value in code left the screen as it was, because the default
+      implementation of <c>TCollection.Update</c> is empty. }
     procedure Update(AItem: TCollectionItem); override;
   public
     constructor Create(AOwner: TPersistent);
-    /// <summary>빈 행을 추가합니다.</summary>
+    /// <summary>Adds an empty row.</summary>
     function  Add: TValueItem; overload;
-    /// <summary>이름·값을 지정해 행을 추가합니다.</summary>
+    /// <summary>Adds a row with the given name and value.</summary>
     function  Add(const AKey, AValue: string): TValueItem; overload;
-    /// <summary>인덱스로 행에 접근합니다.</summary>
+    /// <summary>Accesses a row by index.</summary>
     property Items[AIndex: Integer]: TValueItem read GetItem write SetItem; default;
   end;
 
@@ -121,12 +121,12 @@ type
     const AKey, AValue: string) of object;
 
   /// <summary>
-  ///   이름/값 두 칸짜리 표. 설정 화면·파라미터 편집기처럼 <b>키와 값을 나란히</b> 두는
-  ///   자리에 씁니다.
+  ///   Table of two cells, name and value. Used where key and value are placed side by side, such as a settings
+  ///   screen or parameter editor.
   /// </summary>
   /// <remarks>
-  ///   행마다 편집기 종류(<see cref="TValueEditorKind"/>)를 따로 줄 수 있고, 지정하지
-  ///   않으면 <c>AutoDetectEditor</c> 가 값 모양을 보고 고릅니다.
+  ///   An editor kind (<see cref="TValueEditorKind"/>) can be given per row, and if not given,
+  ///   <c>AutoDetectEditor</c> picks by looking at the shape of the value.
   /// </remarks>
   /// <example>
   ///   <code>
@@ -152,9 +152,9 @@ type
     FOnValueChanged: TValueListEditChangeEvent;
     FReadOnly: Boolean;
     FRowHeight: Integer;
-    FScrollHover: Boolean;   // 스크롤바 띠 위 호버 — 공용 규격의 확장(2단계) 조건
+    FScrollHover: Boolean;   // Hover over the scrollbar strip — condition for the common-spec expansion (step 2)
     FScrollPos: Integer;
-    { 고해상도 휠에서 아직 한 칸을 못 채운 델타. <c>WheelNotches</c> 가 쓴다. }
+    { Delta not yet making one notch on high-resolution wheels. Used by <c>WheelNotches</c>. }
     FWheelRem: Integer;
     FSelectedRow: Integer;
     FOnSelectionChanged: TNotifyEvent;
@@ -170,14 +170,15 @@ type
     procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
     procedure DoEditExit(Sender: TObject);
     procedure DoEditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-    { 위아래 화살표로 행을 옮긴다. 글을 치는 행만 편집기가 열린다 }
+    { Moves rows with the up and down arrows. The editor opens only for rows where text is typed }
     procedure GoToRow(ARow: Integer);
-    { 값을 확정하고 옮겨 간 행. 체크는 여는 것이 곧 뒤집는 것이라 고르기만 한다 }
+    { Commits the value and moves to the row. For a check, opening is itself flipping, so it is only selected }
     procedure OpenRow(ARow: Integer);
-    { 편집기를 닫고 표가 포커스를 다시 받는다 }
+    { Closes the editor and the table takes focus back }
     procedure LeaveEditor;
     function  GetVisibleRowCount: Integer;
-    /// <summary>현재 DPI 로 스케일된 순번 열 폭. <see cref="ShowRowNumbers"/> 가 False 면 0.</summary>
+    /// <summary>Width of the sequence number column scaled to the current DPI. 0 if <see cref="ShowRowNumbers"/> is
+/// False.</summary>
     function  NumWidth: Integer;
     function  RowAtY(AY: Integer): Integer;
     procedure SetAutoSelect(AValue: Boolean);
@@ -185,31 +186,30 @@ type
     procedure SetShowRowNumbers(AValue: Boolean);
     procedure ShowEditor(ARow, ACol: Integer);
     procedure HideEditor;
-    /// <summary>지정 행의 값을 커밋한다(변경 시 다시 그리기).</summary>
-    /// <param name="ARow">대상 행. 범위를 벗어나면 아무 일도 하지 않는다.</param>
-    /// <param name="AText">새 값.</param>
-    /// <param name="AFireEvent">True 면 값이 바뀐 경우 <c>OnValueChanged</c> 를 발생시킨다.</param>
-    /// <returns>값이 실제로 바뀌었으면 True.</returns>
+    /// <summary>Commits the value of the given row (repaints if changed).</summary>
+    /// <param name="ARow">Target row. Does nothing if out of range.</param>
+    /// <param name="AText">New value.</param>
+    /// <param name="AFireEvent">If True, raises <c>OnValueChanged</c> when the value changed.</param>
+    /// <returns>True if the value actually changed.</returns>
     /// <remarks>
-    ///   인라인 편집기 커밋(<see cref="HideEditor"/>)과 UIA 값 쓰기가 <b>같은 경로</b>를
-    ///   쓰게 하려고 뽑았다. <c>HideEditor</c> 는 편집기를 감춘 <b>뒤에</b> 이벤트를
-    ///   발생시키는 기존 순서를 지켜야 하므로 <paramref name="AFireEvent"/> 를 False 로
-    ///   넘기고 자기 자리에서 직접 발생시킨다.
+    ///   Extracted so that the inline editor commit (<see cref="HideEditor"/>) and UIA value writing use the same
+    ///   path. <c>HideEditor</c> must keep the existing order of raising the event after hiding the editor, so it
+    ///   passes <paramref name="AFireEvent"/> as False and raises it itself in its own place.
     /// </remarks>
     function  CommitValue(ARow: Integer; const AText: string; AFireEvent: Boolean): Boolean;
 
-    { IAccessibleEditable — 값 셀(col 1) 쓰기. }
+    { IAccessibleEditable — writing the value cell (col 1). }
     procedure UIAElementSetValue(const AId: Integer; const AValue: string);
-    /// <summary>지금 보이는 편집기. 없으면 nil.</summary>
+    /// <summary>The editor visible now. nil if none.</summary>
     function  ActiveEditor: TWinControl;
-    /// <summary>현재 편집기의 텍스트.</summary>
+    /// <summary>Text of the current editor.</summary>
     function  ActiveEditorText: string;
-    /// <summary>행의 편집기 종류(범위 밖이면 기본값).</summary>
+    /// <summary>Editor kind of a row (the default if out of range).</summary>
     function  EditorKindOf(ARow: Integer): TValueEditorKind;
-    /// <summary>값의 생김새로 편집기를 고른다. 고를 수 없으면 vekText.</summary>
+    /// <summary>Picks an editor from the shape of the value. vekText if it cannot be picked.</summary>
     function  DetectEditorKind(const AValue: string): TValueEditorKind;
     procedure SetAutoDetectEditor(AValue: Boolean);
-    /// <summary>필요한 편집기를 만들고 공통 이벤트를 연결한다(지연 생성).</summary>
+    /// <summary>Creates the needed editor and connects the common events (lazy creation).</summary>
     procedure EnsureEditors;
     procedure SetDefaultEditorKind(AValue: TValueEditorKind);
     procedure SetItems(AValue: TValueItems);
@@ -227,7 +227,7 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
 
-    // IAccessibleControl — UIA 키-값 데이터그리드(Grid FragmentRoot + 셀 프래그먼트) 노출.
+    // IAccessibleControl — exposes a UIA key-value data grid (Grid FragmentRoot + cell fragments).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -252,128 +252,134 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>치던 값을 넣고 편집기는 열어 둔다(명령이 돌기 전). <see cref="Vcl.Base.Controls.TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Puts in the value being typed and leaves the editor open (before a command runs). See
+/// <see cref="Vcl.Base.Controls.TControl.FinishEdit"/>.</summary>
     function  FinishEdit: Boolean; override;
 
-    /// <summary>행을 하나 추가합니다.</summary>
-    /// <param name="AKey">왼쪽 칸(이름).</param>
-    /// <param name="AValue">오른쪽 칸(값).</param>
+    /// <summary>Adds one row.</summary>
+    /// <param name="AKey">Left cell (name).</param>
+    /// <param name="AValue">Right cell (value).</param>
     procedure AddItem(const AKey, AValue: string);
     /// <summary>
-    ///   행의 편집기 종류와 부가 정보를 지정합니다.
+    ///   Sets the editor kind and additional information of a row.
     /// </summary>
-    /// <param name="AIndex">행 인덱스. 범위 밖이면 아무 일도 하지 않습니다.</param>
-    /// <param name="AKind">편집기 종류.</param>
-    /// <param name="APickList"><c>;</c> 로 구분한 드롭다운 후보(콤보 계열만).</param>
-    /// <param name="AMin">스핀 하한.</param>
-    /// <param name="AMax">스핀 상한. <c>AMin</c> 과 같으면 제한 없음.</param>
+    /// <param name="AIndex">Row index. Does nothing if out of range.</param>
+    /// <param name="AKind">Editor kind.</param>
+    /// <param name="APickList">Drop-down candidates separated by <c>;</c> (combo family only).</param>
+    /// <param name="AMin">Spin lower limit.</param>
+    /// <param name="AMax">Spin upper limit. No limit if equal to <c>AMin</c>.</param>
     procedure SetItemEditor(AIndex: Integer; AKind: TValueEditorKind;
       const APickList: string = ''; AMin: Integer = 0; AMax: Integer = 0);
-    /// <summary>모든 행을 지우고 선택·스크롤을 초기화합니다.</summary>
+    /// <summary>Removes all rows and resets selection and scrolling.</summary>
     procedure Clear;
 
-    /// <summary>행 하나가 차지하는 사각형(클라이언트 좌표). 범위 밖이면 빈 사각형.</summary>
-    /// <remarks>주의: 선택한 행 위에 팝업·편집기를 얹을 때 쓴다. <c>RowAtY</c> 와 같은 산술이라
-    ///   「클릭한 행」과 어긋나지 않는다.</remarks>
+    /// <summary>Rectangle one row takes (client coordinates). An empty rectangle if out of range.</summary>
+    /// <remarks>Warning: used when placing a popup or editor over the selected row. It uses the same arithmetic as
+    ///   <c>RowAtY</c>, so it does not diverge from the "clicked row".</remarks>
     function  RowRect(ARow: Integer): TRect;
 
-    /// <summary>값(오른쪽) 칸의 사각형. 범위 밖이면 빈 사각형.</summary>
+    /// <summary>Rectangle of the value (right) cell. An empty rectangle if out of range.</summary>
     function  ValueRect(ARow: Integer): TRect;
 
-    /// <summary>행의 값을 읽습니다.</summary>
-    /// <param name="AIndex">행 인덱스(0부터).</param>
-    /// <returns>값. 범위를 벗어나면 빈 문자열.</returns>
+    /// <summary>Reads the value of a row.</summary>
+    /// <param name="AIndex">Row index (from 0).</param>
+    /// <returns>Value. An empty string if out of range.</returns>
     function  GetValue(AIndex: Integer): string;
-    /// <summary>행의 값을 바꿉니다. 범위를 벗어나면 아무 일도 하지 않습니다.</summary>
-    /// <param name="AIndex">행 인덱스(0부터).</param>
-    /// <param name="AValue">새 값.</param>
-    /// <remarks>주의: <c>OnValueChanged</c> 는 발생하지 않습니다 — 코드가 부른 변경이므로.</remarks>
+    /// <summary>Changes the value of a row. Does nothing if out of range.</summary>
+    /// <param name="AIndex">Row index (from 0).</param>
+    /// <param name="AValue">New value.</param>
+    /// <remarks>Warning: <c>OnValueChanged</c> is not raised — because the change was called by code.</remarks>
     procedure SetValue(AIndex: Integer; const AValue: string);
 
-    /// <summary>화면에 보이는 행 수.</summary>
+    /// <summary>Number of rows visible on screen.</summary>
     property ItemCount: Integer read GetVisibleRowCount;
   published
-    /// <summary>행 컬렉션. 폼 디자이너에서 이름·값·편집기 종류를 지정할 수 있습니다.</summary>
+    /// <summary>Row collection. Name, value and editor kind can be set in the form designer.</summary>
     property Items: TValueItems read FItems write SetItems stored IsItemsStored;
     /// <summary>
-    ///   셀 편집을 시작하면(마우스 클릭·Enter, 글 칸은 ↑↓ 로도) 인라인 편집기의 기존 텍스트를
-    ///   전체 선택 상태로 둔다(기본 켬). 값을 통째로 바꿔 입력하는 경우가 많은 파라미터 표에서
-    ///   바로 타이핑해 덮어쓸 수 있게 하는 것이 기본 동작이다.
+    ///   When cell editing starts (mouse click, Enter, for text cells ↑↓ too), leaves the existing text of the
+    ///   inline editor fully selected (on by default). In parameter tables where the value is often replaced
+    ///   entirely, being able to type over it right away is the default behavior.
     /// </summary>
     /// <remarks>
-    ///   내부 편집기(<see cref="TEdit"/>/<see cref="TComboBox"/>/<see cref="TSpinEdit"/>)
-    ///   가 공통으로 갖는 <c>AutoSelect</c>(포커스 진입 시 SelectAll, <c>Vcl.Edit.pas</c> 선례)에
-    ///   그대로 위임한다 — 별도 렌더링·히트테스트를 새로 만들지 않는다.
+    ///   It delegates as is to the <c>AutoSelect</c> that the internal editors
+    ///   (<see cref="TEdit"/>/<see cref="TComboBox"/>/<see cref="TSpinEdit"/>) have in common (SelectAll on
+    ///   receiving focus, precedent in <c>Vcl.Edit.pas</c>) — no separate rendering or hit testing is made.
     /// </remarks>
     property AutoSelect: Boolean read FAutoSelect write SetAutoSelect default True;
-    /// <summary>왼쪽(이름) 칸의 너비(96DPI 기준 논리 px). 분할선을 끌어도 바뀝니다.</summary>
+    /// <summary>Width of the left (name) cell (logical px at 96 DPI). Also changes by dragging the dividing
+/// line.</summary>
     property KeyWidth: Integer read FKeyWidth write SetKeyWidth stored IsKeyWidthStored;
     /// <summary>
-    ///   True 면 값을 고칠 수 없다 — 마우스·Enter·↑↓·Tab·UIA 어느 길로도 인라인 편집기가 열리지 않는다.
-    ///   판정 결과·속성 보기처럼 <b>보여 주기만</b> 하는 표에 쓴다. 선택·스크롤·복사 대상 표시는 그대로다.
+    ///   If True, values cannot be edited — the inline editor does not open by any route: mouse, Enter, ↑↓, Tab or
+    ///   UIA. Used for tables that only show, such as judgment results or property views. Selection, scrolling and
+    ///   the copy target indication stay as they are.
     /// </summary>
-    /// <remarks>주의: <c>Enabled := False</c> 로 흉내 내지 말 것 — 글자가 흐려져 값을 읽기 어렵다.</remarks>
+    /// <remarks>Warning: do not imitate it with <c>Enabled := False</c> — the text is dimmed and values are hard to
+    ///   read.</remarks>
     property ReadOnly: Boolean read FReadOnly write FReadOnly default False;
-    /// <summary>행 한 줄의 높이(96DPI 기준 논리 px).</summary>
+    /// <summary>Height of one row (logical px at 96 DPI).</summary>
     property RowHeight: Integer read FRowHeight write SetRowHeight stored IsRowHeightStored;
-    /// <summary>선택된 행 인덱스(0부터). 선택 없음은 -1.</summary>
+    /// <summary>Selected row index (from 0). -1 for no selection.</summary>
     property SelectedRow: Integer read FSelectedRow write SetSelectedRow default -1;
 
-    /// <summary>선택된 행이 바뀌면 발생합니다(마우스·키보드·<c>Clear</c> 모두).</summary>
+    /// <summary>Occurs when the selected row changes (mouse, keyboard and <c>Clear</c> alike).</summary>
     /// <remarks>
-    ///   주의: 비어 있는 상태로 돌아가면 <see cref="SelectedRow"/> 가 <c>-1</c> 입니다 —
-    ///   핸들러는 그 값을 반드시 견뎌야 합니다(<c>Clear</c> 가 이 이벤트를 냅니다).
+    ///   Warning: going back to the empty state, <see cref="SelectedRow"/> is <c>-1</c> — the handler must cope
+    ///   with that value (<c>Clear</c> raises this event).
     ///
-    ///   주의: 값이 <b>바뀔 때만</b> 옵니다. 같은 행을 다시 눌러도 오지 않습니다.
+    ///   Warning: it comes only when the value changes. Pressing the same row again does not raise it.
     /// </remarks>
     property OnSelectionChanged: TNotifyEvent read FOnSelectionChanged
       write FOnSelectionChanged;
     /// <summary>
-    ///   인라인 편집기에 (X) 지우기 버튼을 표시한다(기본 False). 값을 자주 비우는 화면
-    ///   (파라미터 입력 등)에서 켠다. 기본값이 False 인 이유는 좁은 셀에서 X 오버레이가
-    ///   글자를 가리기 때문이며, 값 열이 넉넉한 화면에서만 켜는 것을 권한다.
-    ///   실제 표시는 <see cref="TEdit"/> 의 같은 이름 프로퍼티에 위임한다 — 버튼은
-    ///   편집기에 글자가 있고 포커스/호버 상태일 때만 나타난다.
+    ///   Shows an (X) clear button in the inline editor (default False). Turn it on in screens where values are
+    ///   often emptied (parameter input and the like). The default is False because in narrow cells the X overlay
+    ///   covers the text; turning it on only in screens with a roomy value column is recommended.
+    ///   The actual display is delegated to the property of the same name of <see cref="TEdit"/> — the button
+    ///   appears only when the editor has text and is focused or hovered.
     /// </summary>
     property ShowClearButton: Boolean read FShowClearButton write SetShowClearButton default False;
     /// <summary>
-    ///   키 열 왼쪽에 1부터 시작하는 순번(#) 열을 표시한다(기본 False). 행이 많아 "몇 번째
-    ///   항목"을 말로 가리켜야 하는 화면에서 켠다. 열 폭은 현재 DPI 로 스케일된다.
+    ///   Shows a sequence number (#) column starting from 1 left of the key column (default False). Turn it on in
+    ///   screens with many rows where one needs to say "which item number". The column width is scaled to the
+    ///   current DPI.
     /// </summary>
     property ShowRowNumbers: Boolean read FShowRowNumbers write SetShowRowNumbers default False;
     /// <summary>
-    ///   행마다 따로 지정하지 않았을 때 쓸 편집기 종류. 기본 <c>vekText</c>.
+    ///   Editor kind used when none is given for a row. Default <c>vekText</c>.
     /// </summary>
     property DefaultEditorKind: TValueEditorKind read FDefaultEditorKind
       write SetDefaultEditorKind default vekText;
     /// <summary>
-    ///   행에 편집기를 지정하지 않았을 때 <b>값의 생김새로</b> 고를지 여부. 기본 False.
+    ///   Whether to pick by the shape of the value when no editor is given for a row. Default False.
     /// </summary>
     /// <remarks>
     ///   <list type="bullet">
-    ///     <item>정수만으로 이루어진 값 → <c>vekSpin</c></item>
-    ///     <item>true/false · yes/no · y/n · on/off · 예/아니오 → <c>vekCheck</c></item>
-    ///     <item>그 외(빈 값 포함) → <see cref="DefaultEditorKind"/></item>
+    ///     <item>A value made only of an integer → <c>vekSpin</c></item>
+    ///     <item>true/false · yes/no · y/n · on/off · '예/아니오' → <c>vekCheck</c></item>
+    ///     <item>Anything else (including an empty value) → <see cref="DefaultEditorKind"/></item>
     ///   </list>
-    ///   주의: <c>1.2.3</c>·<c>010-1234</c> 처럼 숫자가 섞인 값은 <b>스핀이 되지 않습니다</b> —
-    ///     정수 <b>전체 일치</b>만 봅니다. 버전·전화번호를 스핀으로 만들면 화살표 한 번에
-    ///     값이 망가집니다.
-    ///   주의: <c>1</c>/<c>0</c> 은 토글로 보지 않습니다 — 정수와 구분할 수 없습니다.
-    ///   주의: 판정은 <b>편집기를 열 때마다</b> 다시 합니다. 그래서 빈 칸에 숫자를 넣으면
-    ///     다음에 열 때 스핀으로 바뀝니다.
-    ///   주의: <c>SetItemEditor</c> 로 지정한 행은 그 지정이 이깁니다.
+    ///   Warning: values with digits mixed in, such as <c>1.2.3</c> or <c>010-1234</c>, do not become a spin —
+    ///     only a whole integer match counts. Making a version or phone number a spin would break the value with
+    ///     one arrow press.
+    ///   Warning: <c>1</c>/<c>0</c> are not treated as a toggle — they cannot be told from integers.
+    ///   Warning: the judgment is made again every time the editor opens. So if a number is put in an empty cell,
+    ///     it turns into a spin the next time it opens.
+    ///   Warning: for a row set with <c>SetItemEditor</c>, that setting wins.
     /// </remarks>
     property AutoDetectEditor: Boolean read FAutoDetectEditor write SetAutoDetectEditor default False;
     /// <summary>
-    ///   <c>vekCheck</c> 행이 <b>켜짐</b>을 나타낼 때 쓸 문자열. 꺼짐은 빈 문자열입니다.
+    ///   String used when a <c>vekCheck</c> row shows on. Off is an empty string.
     /// </summary>
     /// <remarks>
-    ///   값이 <c>true</c>/<c>yes</c> 같은 참·거짓 낱말이면 이 값 대신 <b>그 어휘의 반대말</b>로
-    ///   뒤집습니다 — 값을 읽는 쪽(설정 파일·DB)이 갑자기 다른 낱말을 받지 않게 하려는 것입니다.
+    ///   If the value is a true/false word such as <c>true</c>/<c>yes</c>, it flips to the opposite in that
+    ///   vocabulary instead of this value — so that the side reading the value (settings file, DB) does not
+    ///   suddenly receive a different word.
     /// </remarks>
     property CheckedText: string read FCheckedText write SetCheckedText stored IsCheckedTextStored;
     /// <summary>
-    ///   사용자 편집 후 값 확정 시 호출 (Enter/Tab/포커스 이탈).
+    ///   Called when the value is committed after a user edit (Enter/Tab/focus loss).
     /// </summary>
     property OnValueChanged: TValueListEditChangeEvent
       read FOnValueChanged write FOnValueChanged;

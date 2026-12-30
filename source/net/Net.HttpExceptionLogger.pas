@@ -1,12 +1,12 @@
 ﻿{******************************************************************************}
 {                                                                              }
-{       HTTP 예외 로거 — OnRequestException chain + 자동 응답                   }
+{       HTTP exception logger: OnRequestException chain + automatic response                   }
 {                                                                              }
 {******************************************************************************}
 unit Net.HttpExceptionLogger;
 
 (*
-  라우터/미들웨어에서 발생한 예외를 로깅하고 표준화된 응답을 자동 전송.
+  Logs exceptions raised in the router/middleware and automatically sends a standardized response.
 
     var ExcLog := THttpExceptionLogger.Create;
     ExcLog.OnLog := procedure(const Req: THttpRequest; const E: Exception)
@@ -14,18 +14,20 @@ unit Net.HttpExceptionLogger;
         TLog.E('%s %s → %s: %s',
           [Req.Method, Req.Path, E.ClassName, E.Message]);
       end;
-    ExcLog.AttachTo(Server);   // 서버를 시작하기 전에. 서버보다 오래 산다
+    ExcLog.AttachTo(Server);   // before starting the server. Outlives the server
 
-  기본 동작(AutoRespond=True):
-    - EHttpStatus(StatusCode 보유) → JSON 본문 `{"error": "..."}` + StatusCode
-    - 그 외 → 500 + `{"error":"Internal Server Error"}` (메시지 노출 안 함)
-    - 사용자 응답이 이미 전송됐으면 추가 응답 안 함
+  Default behavior (AutoRespond=True):
+    - EHttpStatus (has StatusCode) → JSON body `{"error": "..."}` + StatusCode
+    - Others → 500 + `{"error":"Internal Server Error"}` (message not exposed)
+    - No additional response if the user response has already been sent
 
-  AutoRespond=False 면 로깅만 수행 — 서버가 제 방식대로 답한다(500, 또는 EHttpStatus 의 상태와 글).
+  With AutoRespond=False it only logs, and the server answers its own way (500, or the status and text of
+  EHttpStatus).
 
-  서버의 OnFault 는 상태 없는 예외만 알려 주므로, 상태를 가진 예외까지 잡으려고 OnRequest 를 감싼다. OnRequest 가 있으면 서버가
-  라우트의 본문 한도(THttpRoute.MaxBodyBytes)를 보지 않으므로 OnJudge 에서 대신 견준다. 주의: 그때는 서버의
-  Options.MaxBodyBytes 가 먼저라, 라우트의 한도로 그보다 크게 허락할 수는 없다.
+  The server's OnFault only reports exceptions without a status, so OnRequest is wrapped to catch those with a status
+  too. When there is an OnRequest the server does not look at the route body limit (THttpRoute.MaxBodyBytes), so it is
+  compared in OnJudge instead. Warning: in that case the server's Options.MaxBodyBytes comes first, so a route limit
+  cannot allow more than that.
 *)
 
 interface
@@ -44,7 +46,7 @@ type
   TExceptionLogProc = reference to procedure(const ARequest: THttpRequest;
     const AException: Exception);
 
-  /// <summary>HTTP 요청 처리 중 발생한 예외를 로그로 남긴다.</summary>
+  /// <summary>Logs exceptions raised while handling HTTP requests.</summary>
   THttpExceptionLogger = class
   strict private
     FPrevFault: THttpFaultEvent;
@@ -57,14 +59,14 @@ type
     procedure Caught(AContext: THttpContext; AException: Exception);
   public
     constructor Create;
-    /// <summary>서버의 OnRequest·OnFault·OnJudge 를 감싼다(기존 핸들러는 chain). 서버를 시작하기 전에 부른다.</summary>
+    /// <summary>Wraps the server's OnRequest, OnFault and OnJudge (existing handlers are chained). Call before starting the server.</summary>
     procedure AttachTo(const AServer: THttpServer);
 
-    /// <summary>예외 발생 시 호출되는 사용자 로그 콜백.</summary>
+    /// <summary>User log callback called when an exception occurs.</summary>
     property OnLog: TExceptionLogProc read FOnLog write FOnLog;
-    /// <summary>True 면 자동으로 표준 응답 전송(기본 True).</summary>
+    /// <summary>If True, sends the standard response automatically (default True).</summary>
     property AutoRespond: Boolean read FAutoRespond write FAutoRespond default True;
-    /// <summary>True 면 500 응답 본문에 예외 메시지 노출(기본 False — 보안상 권장 안 함).</summary>
+    /// <summary>If True, exposes the exception message in the 500 response body (default False, not recommended for security).</summary>
     property ExposeInternalError: Boolean read FExposeInternalError
       write FExposeInternalError default False;
   end;

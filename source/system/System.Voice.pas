@@ -1,18 +1,18 @@
 ﻿/// <summary>
-///   음성으로 화면을 다루는 계약. <b>엔진을 모른다.</b>
+///   Contract for operating a screen by voice. It knows no engine.
 /// </summary>
 /// <remarks>
-///   주의: <b>이름을 기술로 짓지 않았다.</b> <c>ISupportSTT</c>·<c>ISupportTTS</c> 처럼 기술명을
-///   계약에 박으면 <b>기술이 바뀔 때 계약 이름이 맞지 않게 된다</b> — 읽어 주는 쪽은 SAPI 일
-///   수도 Supertonic 일 수도 있고, 글을 받는 쪽은 STT 일 수도 그냥 타이핑일 수도 있다.
-///   화면이 답해야 하는 것은 <b>「무엇을 할 수 있는가」</b>이지 「어떤 엔진을 쓰는가」가 아니다.
+///   Warning: the names are not named after technologies. Putting technology names into the contract, like
+///   <c>ISupportSTT</c> or <c>ISupportTTS</c>, makes the contract name wrong when the technology changes: the reading
+///   side may be SAPI or Supertonic, and the text receiving side may be STT or simply typing.
+///   What a screen has to answer is "what can it do", not "which engine does it use".
 ///
-///   주의: <b>둘로 가르지 않고 하나로 둔 이유</b>: 읽기와 받아쓰기를 따로 두면 <c>TCustomForm</c>
-///   이 지는 인터페이스가 7→9 로 늘어나는데, 실제로는 <b>같은 화면이 둘 다</b> 한다.
-///   한쪽만 하는 화면은 나머지 하나를 <b>기본 구현 그대로</b> 두면 된다.
+///   Warning: why it is one contract and not split in two: keeping reading and dictation separate raises the
+///   interfaces <c>TCustomForm</c> carries from 7 to 9, while in fact the same screen does both. A screen that does
+///   only one of them leaves the other at its default implementation.
 ///
-///   주의: <b>이 유닛은 계약만 담는다</b>(구현·엔진·UI 없음). 그래야 <c>FBCore</c> 에 둘 수 있고,
-///   컨트롤·AI·음성 엔진 어느 쪽에도 의존이 생기지 않는다.
+///   Warning: this unit holds only the contract (no implementation, engine or UI). That is what lets it live in
+///   <c>FBCore</c> without a dependency on controls, AI or voice engines.
 /// </remarks>
 unit System.Voice;
 
@@ -20,38 +20,38 @@ interface
 
 type
   /// <summary>
-  ///   음성으로 다룰 수 있는 화면. 프레임워크가 <b>아무 폼</b>에게 물을 때 쓴다.
+  ///   A screen that can be operated by voice. Used when the framework asks any form.
   /// </summary>
   /// <remarks>
-  ///   전역 음성 명령(「이 화면 읽어줘」·「받아쓰기」)은 활성 폼이 무엇인지 모른 채 시켜야
-  ///   한다 — 그 다형성이 이 인터페이스의 존재 이유다. 화면 하나를 직접 아는 코드에서는
-  ///   그 폼의 메서드를 그냥 부르면 되고, 이것이 필요 없다.
+  ///   Global voice commands (such as '이 화면 읽어줘' "read this screen" or '받아쓰기' "dictation") must work
+  ///   without knowing which form is active: that polymorphism is why this interface exists. Code that knows one
+  ///   screen directly just calls that form's methods and does not need this.
   /// </remarks>
   IVoiceTarget = interface
     ['{2E7A9C41-5B36-4D08-9F1A-7C4E2B85A0D3}']
 
     /// <summary>
-    ///   이 화면을 소리로 설명할 글.
+    ///   Text that describes this screen by sound.
     /// </summary>
-    /// <returns>읽어 줄 글. 빈 문자열이면 읽을 것이 없다는 뜻이다.</returns>
+    /// <returns>Text to read. An empty string means there is nothing to read.</returns>
     /// <remarks>
-    ///   주의: <b>무엇을 읽을지는 화면이 가장 잘 안다.</b> 바깥에서 컨트롤을 훑어 만들면
-    ///   순서·묶음·생략을 알 수 없어 <b>읽어도 뜻이 안 통하는 나열</b>이 된다.
-    ///   기본 구현이 쓸 만하면 그대로 두고, 아닌 화면만 재정의한다.
+    ///   Warning: the screen knows best what to read. Building it from outside by scanning the controls cannot know
+    ///   the order, grouping or omissions, and gives a list that makes no sense when read.
+    ///   Keep the default implementation if it is good enough, and override only on screens where it is not.
     /// </remarks>
     function VoiceDescribe: string;
 
     /// <summary>
-    ///   받아쓴 글을 이 화면에 반영합니다.
+    ///   Applies dictated text to this screen.
     /// </summary>
-    /// <param name="AText">음성에서 온 글.</param>
-    /// <returns>반영했으면 <c>True</c>. <c>False</c> 면 이 화면이 다룰 수 없는 말이다.</returns>
+    /// <param name="AText">Text that came from voice.</param>
+    /// <returns><c>True</c> if applied. <c>False</c> means this screen cannot handle the words.</returns>
     /// <remarks>
-    ///   주의: <b>「반영」이 곧 「확정」은 아니다.</b> 음성에서 온 값은 틀리게 들리는 것이 정상이라
-    ///   (숫자·동음이의에 특히 약하다) 넣자마자 굳히면 <b>틀린 값이 조용히 들어간다</b>.
-    ///   구현하는 쪽은 <b>사람이 확인할 기회</b>를 두어야 한다.
-    ///   <para><c>False</c> 를 돌려주면 부르는 쪽이 다른 화면에 물어보거나 사용자에게
-    ///   되묻을 수 있다 — 조용히 삼키지 말 것.</para>
+    ///   Warning: "applied" does not mean "committed". Values from voice are normally misheard (they are especially
+    ///   weak with numbers and homophones), so fixing them as soon as they are entered lets wrong values in silently.
+    ///   The implementer must give the person a chance to check.
+    ///   <para>If <c>False</c> is returned, the caller can ask another screen or ask the user again: do not swallow it
+    ///   silently.</para>
     /// </remarks>
     function VoiceApply(const AText: string): Boolean;
   end;

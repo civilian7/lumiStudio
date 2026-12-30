@@ -1,4 +1,4 @@
-﻿/// <summary>XML 내보내기 라이터 — &lt;rows&gt;&lt;row&gt;&lt;col name="..."&gt;값&lt;/col&gt;.</summary>
+﻿/// <summary>XML export writer — &lt;rows&gt;&lt;row&gt;&lt;col name="..."&gt;value&lt;/col&gt;.</summary>
 unit Data.Export.Xml;
 
 interface

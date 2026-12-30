@@ -1,15 +1,19 @@
 ﻿/// <summary>
-///   데이터 인지 Lookup 콤보 — 목록 데이터셋(<c>ListSource</c>)의 <c>KeyField</c> 를 저장하고 <c>ListField</c> 를 보여 준다.
-///   공통코드 콤보(성별·진료과·처방 구분 …)가 업무 화면에서 가장 흔하다.
+///   Data-aware lookup combo — stores the <c>KeyField</c> of the list dataset (<c>ListSource</c>) and shows
+///   <c>ListField</c>.
+///   Common code combos (gender, department, prescription type …) are the most frequent on business screens.
 /// </summary>
 /// <remarks>
-///   <c>TDBComboBox</c>(필드 ↔ 선택, 저장값 기준 <c>SelectByValue</c>) 위에 목록만 더한다.
+///   Adds only a list on top of <c>TDBComboBox</c> (field ↔ selection, <c>SelectByValue</c> by stored value).
 ///   <list type="bullet">
-///     <item>목록은 <c>ListSource</c> 데이터셋이 열리거나 바뀔 때(<c>Open</c>·<c>Refresh</c>·서비스 재조회) 다시 채운다.
-///       화면은 공통코드 서비스를 <c>TServiceDataSet</c> 로 받아 그대로 꽂으면 된다.</item>
-///     <item>주의: 목록을 다시 채운 뒤 현재 값을 다시 고를 때 <b>데이터셋을 편집 상태로 만들지 않는다</b> — 그 재선택은 사용자 선택이
-///       아니다. 부모의 필드 → 화면 반영 경로(가드 안)를 타게 하려고 재구성 동안 <c>DataSource</c> 를 잠시 뗐다가 다시 붙인다.</item>
-///     <item>목록에 없는 값이 필드에 있으면 선택이 비어 보인다(값은 그대로 — 지우지 않는다).</item>
+///     <item>The list is refilled when the <c>ListSource</c> dataset opens or changes (<c>Open</c>, <c>Refresh</c>,
+///       service requery). A screen can just get the common code service as a <c>TServiceDataSet</c> and plug it
+///       in.</item>
+///     <item>Warning: after refilling the list, reselecting the current value does not put the dataset into edit
+///       state — that reselection is not a user selection. To go through the parent's field → screen path (inside the
+///       guard), <c>DataSource</c> is detached briefly during rebuilding and reattached.</item>
+///     <item>If the field has a value not in the list, the selection looks empty (the value stays — it is not
+///       erased).</item>
 ///   </list>
 /// </remarks>
 unit Vcl.DbLookupCombo;
@@ -28,7 +32,7 @@ uses
 type
   TDBLookupCombo = class;
 
-  /// <summary>목록 데이터셋 변화를 듣는 링크(내부용).</summary>
+  /// <summary>Link that listens to changes of the list dataset (internal).</summary>
   TLookupListLink = class(TDataLink)
   strict private
     FOwner: TDBLookupCombo;
@@ -41,7 +45,7 @@ type
     constructor Create(AOwner: TDBLookupCombo);
   end;
 
-  /// <summary>목록 데이터셋에서 <c>KeyField</c> 값을 필드에 저장하고 <c>ListField</c> 를 보여 주는 데이터 인지 콤보.</summary>
+  /// <summary>Data-aware combo that stores the <c>KeyField</c> value of the list dataset into the field and shows <c>ListField</c>.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBLookupCombo = class(TDBComboBox)
   strict private
@@ -59,16 +63,16 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>목록을 지금의 <c>ListSource</c> 로 다시 채운다(보통 자동 — 수동으로 부를 일은 드물다).</summary>
+    /// <summary>Refills the list from the current <c>ListSource</c> (usually automatic — rarely called by hand).</summary>
     procedure RebuildList;
-    /// <summary>그 키의 표시 글자. 목록에 없으면 빈 문자열.</summary>
+    /// <summary>Display text of that key. Empty string if not in the list.</summary>
     function  DisplayOf(const AKey: string): string;
   published
-    /// <summary>목록 데이터셋(공통코드 등).</summary>
+    /// <summary>List dataset (common codes and so on).</summary>
     property ListSource: TDataSource read GetListSource write SetListSource;
-    /// <summary>목록에서 저장할 값의 필드(코드).</summary>
+    /// <summary>Field in the list whose value is stored (code).</summary>
     property KeyField: string read FKeyField write SetKeyField;
-    /// <summary>목록에서 보여 줄 필드(이름).</summary>
+    /// <summary>Field in the list to show (name).</summary>
     property ListField: string read FListField write SetListField;
   end;
 

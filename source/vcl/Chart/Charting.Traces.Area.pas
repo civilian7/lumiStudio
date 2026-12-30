@@ -1,5 +1,6 @@
-﻿/// <summary>area 트레이스 — scatter 라인 아래를 baseline(y=0)까지 채운다.
-/// 채움(Fill.Color, 반투명 권장) + 윤곽선(Line). NaN 에서 구간 분리. 'area' 자가 등록.</summary>
+﻿/// <summary>area trace: fills below the scatter line down to the baseline (y=0).
+/// Fill (Fill.Color, semi-transparent recommended) + outline (Line). Intervals are split at NaN. Self-registers
+/// 'area'.</summary>
 unit Charting.Traces.Area;
 
 interface
@@ -12,10 +13,10 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>'area' 트레이스 렌더러. Y 곡선과 baseline(y=0) 사이를 채운다.</summary>
+  /// <summary>'area' trace renderer. Fills between the Y curve and the baseline (y=0).</summary>
   TChartAreaRenderer = class(TInterfacedObject, IChartTraceRenderer)
   public
-    /// <summary>X/Y 곡선으로 채움 영역과 윤곽선을 그린다. NaN 점에서 구간을 끊는다.</summary>
+    /// <summary>Draws the filled area and outline from the X/Y curve. Breaks the interval at NaN points.</summary>
     procedure Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
       const ACanvas: TCanvasBase);
   end;

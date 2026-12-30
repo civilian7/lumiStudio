@@ -2,16 +2,16 @@
 {                                                                              }
 {       Delphi network library                                                 }
 {                                                                              }
-{       IP 주소/서브넷 유틸리티 — TIpAddress / TIpRange(CIDR) + 헬퍼           }
+{       IP address/subnet utilities: TIpAddress / TIpRange(CIDR) + helpers           }
 {                                                                              }
 {******************************************************************************}
 unit Net.IpUtils;
 
 {
-  IPv4/IPv6 공용 주소 값 타입(TIpAddress)과 CIDR 범위(TIpRange).
-  - 파싱/정규화 표기: IPv4 는 수작업, IPv6 는 InetPton/InetNtop.
-  - 서브넷: 프리픽스 마스킹, 네트워크/브로드캐스트/첫·끝 호스트, 포함 검사, 같은 대역 판정.
-  내부 바이트는 항상 network byte order(big-endian), IPv4 는 앞 4바이트만 사용.
+  A shared IPv4/IPv6 address value type (TIpAddress) and CIDR range (TIpRange).
+  - Parsing/canonical notation: IPv4 by hand, IPv6 by InetPton/InetNtop.
+  - Subnets: prefix masking, network/broadcast/first and last host, containment, same-range test.
+  Internal bytes are always in network byte order (big-endian); IPv4 uses only the first 4 bytes.
 }
 
 interface
@@ -22,45 +22,45 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>IP 주소 패밀리(알 수 없음, IPv4, IPv6).</summary>
+  /// <summary>IP address family (unknown, IPv4, IPv6).</summary>
   TIpFamily = (
     ipUnknown,
     ipv4,
     ipv6
   );
 
-  /// <summary>TIpFamily 의 문자열 표기 헬퍼.</summary>
+  /// <summary>String notation helper for TIpFamily.</summary>
   TIpFamilyHelper = record helper for TIpFamily
   public
-    /// <summary>패밀리 이름('Unknown', 'IP4', 'IP6').</summary>
+    /// <summary>Family name ('Unknown', 'IP4', 'IP6').</summary>
     function  ToString: string;
   end;
 
-  /// <summary>IPv4/IPv6 주소 값 타입.</summary>
+  /// <summary>IPv4/IPv6 address value type.</summary>
   TIpAddress = record
   private
     FFamily: TIpFamily;
-    FBytes: array[0..15] of Byte;   // ipv4=앞 4바이트, ipv6=16바이트, big-endian
+    FBytes: array[0..15] of Byte;   // ipv4=first 4 bytes, ipv6=16 bytes, big-endian
 
-    function ByteCount: Integer; inline;   // 4 또는 16
-    function BitCount: Integer; inline;     // 32 또는 128
+    function ByteCount: Integer; inline;   // 4 or 16
+    function BitCount: Integer; inline;     // 32 or 128
   public
-    /// <summary>문자열 파싱. IPv4/IPv6 자동 판별.</summary>
-    /// <remarks>IPv6 의 영역 ID(<c>fe80::1%12</c> 의 <c>%12</c>)는 버리고 주소만 읽는다.</remarks>
+    /// <summary>Parses a string. IPv4/IPv6 detected automatically.</summary>
+    /// <remarks>An IPv6 zone ID (the <c>%12</c> of <c>fe80::1%12</c>) is discarded and only the address is read.</remarks>
     class function TryParse(const AText: string; out AAddr: TIpAddress): Boolean; static;
-    /// <summary>문자열 파싱. 실패 시 EConvertError.</summary>
+    /// <summary>Parses a string. EConvertError on failure.</summary>
     class function Parse(const AText: string): TIpAddress; static;
-    /// <summary>원시 바이트(4 또는 16)로 생성.</summary>
+    /// <summary>Creates from raw bytes (4 or 16).</summary>
     class function FromBytes(const ABytes: TBytes): TIpAddress; static;
-    /// <summary>호스트 오더 UInt32 로 IPv4 생성.</summary>
+    /// <summary>Creates IPv4 from a host-order UInt32.</summary>
     class function FromUInt32(const AValue: UInt32): TIpAddress; static;
-    /// <summary>루프백 주소(127.0.0.1 / ::1).</summary>
+    /// <summary>Loopback address (127.0.0.1 / ::1).</summary>
     class function Loopback(const AFamily: TIpFamily = ipv4): TIpAddress; static;
-    /// <summary>와일드카드/any 주소(0.0.0.0 / ::).</summary>
+    /// <summary>Wildcard/any address (0.0.0.0 / ::).</summary>
     class function Any(const AFamily: TIpFamily = ipv4): TIpAddress; static;
-    /// <summary>제한 브로드캐스트(255.255.255.255).</summary>
+    /// <summary>Limited broadcast (255.255.255.255).</summary>
     class function Broadcast: TIpAddress; static;
-    /// <summary>정렬용 3-way 비교(패밀리 → 바이트 unsigned). a&lt;b:-1, a=b:0, a&gt;b:1.</summary>
+    /// <summary>3-way comparison for sorting (family → bytes unsigned). a&lt;b:-1, a=b:0, a&gt;b:1.</summary>
     class function Compare(const A, B: TIpAddress): Integer; static;
 
     class operator Equal(const A, B: TIpAddress): Boolean;
@@ -70,62 +70,62 @@ type
     class operator GreaterThan(const A, B: TIpAddress): Boolean;
     class operator GreaterThanOrEqual(const A, B: TIpAddress): Boolean;
 
-    /// <summary>파싱된 주소인지(패밀리가 ipUnknown 이 아니면 True).</summary>
+    /// <summary>Whether it is a parsed address (True if the family is not ipUnknown).</summary>
     function IsValid: Boolean; inline;
-    /// <summary>주소 패밀리(ipv4·ipv6, 미설정이면 ipUnknown).</summary>
+    /// <summary>Address family (ipv4 or ipv6; ipUnknown if unset).</summary>
     function Family: TIpFamily; inline;
-    /// <summary>정규화 표기(IPv6 는 압축형).</summary>
+    /// <summary>Canonical notation (compressed form for IPv6).</summary>
     function ToString: string;
-    /// <summary>IPv6 비압축 표기(8그룹). IPv4 는 ToString 과 동일.</summary>
+    /// <summary>IPv6 uncompressed notation (8 groups). IPv4 is the same as ToString.</summary>
     function ToExpandedString: string;
-    /// <summary>주소 바이트 배열(IPv4 4바이트, IPv6 16바이트).</summary>
+    /// <summary>Address byte array (IPv4 4 bytes, IPv6 16 bytes).</summary>
     function ToBytes: TBytes;
-    /// <summary>IPv4 를 호스트 오더 UInt32 로(비IPv4 는 0).</summary>
+    /// <summary>IPv4 as a host-order UInt32 (0 for non-IPv4).</summary>
     function ToUInt32: UInt32;
-    /// <summary>역방향 DNS 이름(IPv4=in-addr.arpa, IPv6=ip6.arpa).</summary>
+    /// <summary>Reverse DNS name (IPv4=in-addr.arpa, IPv6=ip6.arpa).</summary>
     function ToPtrName: string;
 
-    /// <summary>루프백 주소인지(127.0.0.0/8, ::1).</summary>
+    /// <summary>Whether it is a loopback address (127.0.0.0/8, ::1).</summary>
     function IsLoopback: Boolean;        // 127.0.0.0/8, ::1
-    /// <summary>사설 주소인지(10/8, 172.16/12, 192.168/16, fc00::/7).</summary>
+    /// <summary>Whether it is a private address (10/8, 172.16/12, 192.168/16, fc00::/7).</summary>
     function IsPrivate: Boolean;         // 10/8,172.16/12,192.168/16, fc00::/7
-    /// <summary>링크 로컬 주소인지(169.254/16, fe80::/10).</summary>
+    /// <summary>Whether it is a link-local address (169.254/16, fe80::/10).</summary>
     function IsLinkLocal: Boolean;       // 169.254/16, fe80::/10
-    /// <summary>멀티캐스트 주소인지(224/4, ff00::/8).</summary>
+    /// <summary>Whether it is a multicast address (224/4, ff00::/8).</summary>
     function IsMulticast: Boolean;       // 224/4, ff00::/8
-    /// <summary>미지정 주소인지(0.0.0.0, ::).</summary>
+    /// <summary>Whether it is the unspecified address (0.0.0.0, ::).</summary>
     function IsUnspecified: Boolean;     // 0.0.0.0, ::
-    /// <summary>제한 브로드캐스트(255.255.255.255)인지.</summary>
+    /// <summary>Whether it is the limited broadcast (255.255.255.255).</summary>
     function IsBroadcast: Boolean;       // 255.255.255.255 (IPv4)
-    /// <summary>문서·예제용 예약 대역 주소인지.</summary>
+    /// <summary>Whether it is an address of a range reserved for documentation and examples.</summary>
     function IsDocumentation: Boolean;   // 192.0.2/24,198.51.100/24,203.0.113/24, 2001:db8::/32
-    /// <summary>CGNAT 대역(100.64.0.0/10) 주소인지.</summary>
+    /// <summary>Whether it is an address of the CGNAT range (100.64.0.0/10).</summary>
     function IsCarrierGradeNat: Boolean; // 100.64.0.0/10 (IPv4 CGNAT)
-    /// <summary>예약 대역(240.0.0.0/4) 주소인지.</summary>
+    /// <summary>Whether it is an address of the reserved range (240.0.0.0/4).</summary>
     function IsReserved: Boolean;        // 240.0.0.0/4 (IPv4)
-    /// <summary>IPv4-mapped IPv6(::ffff:0:0/96) 주소인지.</summary>
+    /// <summary>Whether it is an IPv4-mapped IPv6 (::ffff:0:0/96) address.</summary>
     function IsIPv4Mapped: Boolean;      // ::ffff:0:0/96
-    /// <summary>공인(라우팅 가능) 주소인지 — 특수/사설/예약 대역이 아니면 True.</summary>
+    /// <summary>Whether it is a public (routable) address: True if not in a special/private/reserved range.</summary>
     function IsGlobal: Boolean;
 
-    /// <summary>IPv4 를 IPv4-mapped IPv6(::ffff:a.b.c.d)로. 비IPv4 는 그대로.</summary>
+    /// <summary>IPv4 as IPv4-mapped IPv6 (::ffff:a.b.c.d). Non-IPv4 unchanged.</summary>
     function MapToIPv6: TIpAddress;
-    /// <summary>IPv4-mapped IPv6 에서 IPv4 추출. 매핑 아니면 그대로.</summary>
+    /// <summary>Extracts the IPv4 from IPv4-mapped IPv6. Unchanged if not mapped.</summary>
     function UnmapIPv4: TIpAddress;
 
-    /// <summary>프리픽스 길이만큼 마스킹한 네트워크 주소.</summary>
+    /// <summary>Network address masked by the prefix length.</summary>
     function MaskWith(const APrefixLen: Integer): TIpAddress;
-    /// <summary>주소 +1(big-endian 캐리, 패밀리 범위 내).</summary>
+    /// <summary>Address +1 (big-endian carry, within the family range).</summary>
     function Next: TIpAddress;
-    /// <summary>주소 -1.</summary>
+    /// <summary>Address -1.</summary>
     function Prev: TIpAddress;
-    /// <summary>주소 + 오프셋(big-endian, 패밀리 범위 내 wrap).</summary>
+    /// <summary>Address + offset (big-endian, wraps within the family range).</summary>
     function Add(const AOffset: UInt64): TIpAddress;
-    /// <summary>주소 - 오프셋.</summary>
+    /// <summary>Address - offset.</summary>
     function Subtract(const AOffset: UInt64): TIpAddress;
   end;
 
-  /// <summary>주소 범위(from..to) 열거자.</summary>
+  /// <summary>Enumerator of an address range (from..to).</summary>
   TIpRangeEnumerator = record
   private
     FNext: TIpAddress;
@@ -136,11 +136,11 @@ type
     class function Create(const AFrom, ATo: TIpAddress): TIpRangeEnumerator; static;
     function MoveNext: Boolean;
 
-    /// <summary>열거 중인 현재 주소.</summary>
+    /// <summary>The current address being enumerated.</summary>
     property Current: TIpAddress read FCurrent;
   end;
 
-  /// <summary>호스트 열거 뷰(for-in 용). FirstHost..LastHost.</summary>
+  /// <summary>Host enumeration view (for for-in). FirstHost..LastHost.</summary>
   TIpHostsView = record
   private
     FFrom: TIpAddress;
@@ -151,94 +151,94 @@ type
     function GetEnumerator: TIpRangeEnumerator;
   end;
 
-  /// <summary>CIDR 범위(네트워크 주소 + 프리픽스 길이).</summary>
+  /// <summary>CIDR range (network address + prefix length).</summary>
   TIpRange = record
   private
     FNetwork: TIpAddress;
     FPrefix: Integer;
   public
-    /// <summary>"192.168.1.0/24" 또는 "2001:db8::/32" 파싱(주소만 주면 /32·/128).</summary>
+    /// <summary>Parses "192.168.1.0/24" or "2001:db8::/32" (an address alone gives /32 or /128).</summary>
     class function TryParse(const ACidr: string; out ARange: TIpRange): Boolean; static;
-    /// <summary>CIDR 문자열을 파싱한다. 실패 시 EConvertError.</summary>
+    /// <summary>Parses a CIDR string. EConvertError on failure.</summary>
     class function Parse(const ACidr: string): TIpRange; static;
-    /// <summary>주소 + 프리픽스로 생성(주소는 자동 마스킹됨).</summary>
+    /// <summary>Creates from address + prefix (the address is masked automatically).</summary>
     class function Create(const AAddr: TIpAddress; const APrefix: Integer): TIpRange; static;
 
-    /// <summary>네트워크 주소가 유효한지.</summary>
+    /// <summary>Whether the network address is valid.</summary>
     function IsValid: Boolean; inline;
-    /// <summary>범위의 주소 패밀리.</summary>
+    /// <summary>Address family of the range.</summary>
     function Family: TIpFamily; inline;
-    /// <summary>프리픽스 길이(비트 수).</summary>
+    /// <summary>Prefix length (number of bits).</summary>
     function PrefixLength: Integer; inline;
 
-    /// <summary>마스킹된 네트워크 주소(범위의 첫 주소).</summary>
+    /// <summary>The masked network address (first address of the range).</summary>
     function NetworkAddress: TIpAddress;
-    /// <summary>범위의 마지막 주소(모든 호스트 비트 1).</summary>
+    /// <summary>The last address of the range (all host bits 1).</summary>
     function LastAddress: TIpAddress;
-    /// <summary>IPv4 브로드캐스트(=LastAddress). IPv6 는 LastAddress 와 동일.</summary>
+    /// <summary>IPv4 broadcast (=LastAddress). For IPv6 the same as LastAddress.</summary>
     function BroadcastAddress: TIpAddress;
-    /// <summary>첫 사용 가능 호스트. IPv4 /31·/32 와 IPv6 는 네트워크 주소와 같다.</summary>
+    /// <summary>First usable host. Same as the network address for IPv4 /31 and /32 and for IPv6.</summary>
     function FirstHost: TIpAddress;
-    /// <summary>마지막 사용 가능 호스트. IPv4 에서는 브로드캐스트를 제외하며, IPv4 /31·/32 와 IPv6 는 마지막 주소와 같다.</summary>
+    /// <summary>Last usable host. Excludes broadcast for IPv4; for IPv4 /31 and /32 and for IPv6 it is the last address.</summary>
     function LastHost: TIpAddress;
-    /// <summary>IPv4 넷마스크(예: 255.255.255.0). IPv6 도 비트마스크 주소로 반환.</summary>
+    /// <summary>IPv4 netmask (e.g. 255.255.255.0). IPv6 also returns it as a bitmask address.</summary>
     function Netmask: TIpAddress;
-    /// <summary>와일드카드 마스크(넷마스크의 비트 반전, Cisco ACL).</summary>
+    /// <summary>Wildcard mask (bit inverse of the netmask, Cisco ACL).</summary>
     function WildcardMask: TIpAddress;
 
-    /// <summary>전체 주소 수(2^(bits-prefix)). 오버플로 시 High(UInt64).</summary>
+    /// <summary>Total number of addresses (2^(bits-prefix)). High(UInt64) on overflow.</summary>
     function AddressCount: UInt64;
-    /// <summary>사용 가능 호스트 수(IPv4: 네트워크/브로드캐스트 제외, /31=2 /32=1).</summary>
+    /// <summary>Number of usable hosts (IPv4: excludes network/broadcast; /31=2, /32=1).</summary>
     function HostCount: UInt64;
-    /// <summary>단일 주소 범위인지(/32 또는 /128).</summary>
+    /// <summary>Whether it is a single-address range (/32 or /128).</summary>
     function IsSingleAddress: Boolean;
 
-    /// <summary>주소가 이 범위에 포함되는지.</summary>
+    /// <summary>Whether the address is contained in this range.</summary>
     function Contains(const AAddr: TIpAddress): Boolean; overload;
-    /// <summary>다른 범위 전체를 포함하는지(상위 또는 동일 범위).</summary>
+    /// <summary>Whether it contains the whole of another range (a superset or the same range).</summary>
     function Contains(const ARange: TIpRange): Boolean; overload;
-    /// <summary>두 범위가 겹치는지.</summary>
+    /// <summary>Whether the two ranges overlap.</summary>
     function Overlaps(const ARange: TIpRange): Boolean;
-    /// <summary>네트워크 기준 N번째 주소(범위 밖 인덱스는 wrap, 검증 안 함).</summary>
+    /// <summary>The Nth address from the network (an out-of-range index wraps, not checked).</summary>
     function AddressAt(const AIndex: UInt64): TIpAddress;
-    /// <summary>더 짧은 프리픽스의 상위 범위.</summary>
+    /// <summary>The enclosing range with a shorter prefix.</summary>
     function Supernet(const ANewPrefix: Integer): TIpRange;
-    /// <summary>더 긴 프리픽스로 분할한 서브넷 목록(과다 분할은 EConvertError).</summary>
+    /// <summary>List of subnets split with a longer prefix (excessive splitting raises EConvertError).</summary>
     function Split(const ANewPrefix: Integer): TArray<TIpRange>;
-    /// <summary>전체 주소 for-in 열거자(네트워크..마지막).</summary>
+    /// <summary>for-in enumerator of all addresses (network..last).</summary>
     function GetEnumerator: TIpRangeEnumerator;
-    /// <summary>호스트만 for-in 열거(FirstHost..LastHost).</summary>
+    /// <summary>for-in enumeration of hosts only (FirstHost..LastHost).</summary>
     function Hosts: TIpHostsView;
 
     class operator Equal(const A, B: TIpRange): Boolean;
     class operator NotEqual(const A, B: TIpRange): Boolean;
 
-    /// <summary>CIDR 표기(예: 192.168.1.0/24).</summary>
+    /// <summary>CIDR notation (e.g. 192.168.1.0/24).</summary>
     function ToString: string;
   end;
 
-/// <summary>두 IP 가 같은 프리픽스 길이 대역에 속하는지.</summary>
+/// <summary>Whether two IPs belong to the same range of the same prefix length.</summary>
 function SameSubnet(const AIp1, AIp2: string; const APrefixLen: Integer): Boolean; overload;
-/// <summary>두 IP 가 넷마스크(예: "255.255.255.0") 기준 같은 대역인지(IPv4).</summary>
+/// <summary>Whether two IPs are in the same range by a netmask (e.g. "255.255.255.0") (IPv4).</summary>
 function SameSubnet(const AIp1, AIp2, ANetmask: string): Boolean; overload;
 
-/// <summary>넷마스크 문자열을 프리픽스 길이로(연속 1비트 수). 비연속/오류 시 -1.</summary>
+/// <summary>Netmask string to prefix length (number of consecutive 1 bits). -1 if not contiguous or in error.</summary>
 function NetmaskToPrefix(const ANetmask: string): Integer;
-/// <summary>프리픽스 길이를 넷마스크 주소 문자열로.</summary>
+/// <summary>Prefix length to netmask address string.</summary>
 function PrefixToNetmask(const APrefix: Integer; const AFamily: TIpFamily = ipv4): string;
 
-/// <summary>문자열이 IPv4 또는 IPv6 주소인지.</summary>
+/// <summary>Whether the string is an IPv4 or IPv6 address.</summary>
 function IsValidIp(const AText: string): Boolean;
-/// <summary>문자열이 IPv4 주소인지.</summary>
+/// <summary>Whether the string is an IPv4 address.</summary>
 function IsValidIpv4(const AText: string): Boolean;
-/// <summary>문자열이 IPv6 주소인지.</summary>
+/// <summary>Whether the string is an IPv6 address.</summary>
 function IsValidIpv6(const AText: string): Boolean;
 
-/// <summary>3-way IP 비교(TIpAddress.Compare 래퍼, 정렬 콜백용).</summary>
+/// <summary>3-way IP comparison (wrapper of TIpAddress.Compare, for sort callbacks).</summary>
 function CompareIp(const A, B: TIpAddress): Integer;
-/// <summary>임의의 [first..last] 구간을 덮는 최소 CIDR 블록 목록으로 요약(aggregation).</summary>
+/// <summary>Summarizes (aggregates) any [first..last] interval into the minimal list of CIDR blocks covering it.</summary>
 function SummarizeRange(const AFirst, ALast: TIpAddress): TArray<TIpRange>; overload;
-/// <summary>문자열 두 주소를 파싱해 요약한다. 파싱에 실패하면 빈 배열을 돌려준다.</summary>
+/// <summary>Parses two address strings and summarizes. Returns an empty array if parsing fails.</summary>
 function SummarizeRange(const AFirst, ALast: string): TArray<TIpRange>; overload;
 
 implementation

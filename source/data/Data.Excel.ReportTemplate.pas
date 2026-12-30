@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   Report Designer — 보고서 템플릿 자료구조 + JSON 파서.
-///   HTML 기반 경량 보고서. 시드 카탈로그 + 사용자 정의 통합 로드.
+///   Report Designer — report template data structures + JSON parser.
+///   HTML-based lightweight reports. Loads the seed catalog and user definitions together.
 /// </summary>
 unit Data.Excel.ReportTemplate;
 
@@ -16,26 +16,26 @@ uses
 
 type
   /// <summary>
-  ///   보고서 쿼리 정의. Phase 1 — 단일/다중 통합 컨테이너.
-  ///   일반 보고서는 queries[0] 만 사용. Phase 2 에서 마스터-디테일/대시보드 확장 예정.
+  ///   Report query definition. Phase 1 — one container for single and multiple queries.
+  ///   Ordinary reports use only queries[0]. Master-detail/dashboard extensions are planned for Phase 2.
   /// </summary>
   TReportQuery = record
-    Id: string;            // 기본 'main'. 다중 쿼리 시 토큰 네임스페이스 ({FIELD.id.col})
+    Id: string;            // default 'main'. Token namespace when there are several queries ({FIELD.id.col})
     Sql: string;
   end;
 
-  /// <summary>결과 표의 컬럼 하나 — 이름·라벨·정렬·서식·푸터 집계.</summary>
+  /// <summary>One column of the result table — name, label, alignment, format, footer aggregate.</summary>
   TReportField = record
-    Name: string;          // 컬럼 이름 또는 표현식
-    Caption: string;       // 표시 라벨 (헤더)
-    Width: string;         // '20%' / '120px' / 빈값=auto
+    Name: string;          // column name or expression
+    Caption: string;       // display label (header)
+    Width: string;         // '20%' / '120px' / empty=auto
     Align: string;         // 'left' / 'center' / 'right'
     Format: string;         // 'integer' / 'currency' / 'date' / 'percent'
-    IsExpression: Boolean;  // SUM/AVG/COUNT 표현식
-    Footer: string;        // ''(없음) / 'sum' / 'avg' / 'count' / 'min' / 'max' — 컬럼 푸터 집계
+    IsExpression: Boolean;  // SUM/AVG/COUNT expression
+    Footer: string;        // '' (none) / 'sum' / 'avg' / 'count' / 'min' / 'max' — column footer aggregate
   end;
 
-  /// <summary>보고서 매개변수 하나 — 실행 전에 사용자가 채운다.</summary>
+  /// <summary>One report parameter — the user fills it in before running.</summary>
   TReportParameter = record
     Name: string;
     Caption: string;
@@ -45,106 +45,108 @@ type
   end;
 
   /// <summary>
-  ///   차트 정의 — Chart.js 4.x 호환. 본문 텍스트 영역에 canvas 임베드.
+  ///   Chart definition — compatible with Chart.js 4.x. Embeds a canvas in the body text area.
   /// </summary>
   TReportChart = record
-    Id: string;             // canvas id (HTML 고유)
-    QueryId: string;        // 데이터 소스 쿼리 id (빈값=primary)
+    Id: string;             // canvas id (unique in the HTML)
+    QueryId: string;        // id of the data source query (empty=primary)
     Kind: string;           // 'bar' / 'line' / 'pie' / 'doughnut' / 'area' / 'scatter'
     Title: string;
-    LabelsCol: string;      // x축 / 레이블에 사용할 컬럼명
-    SeriesCols: TArray<string>; // y축 / 데이터셋 컬럼들
-    HeightPx: Integer;      // 0=기본 320
-    Position: string;       // 'header' / 'top' / 'bottom' / 'footer' (기본 'top')
+    LabelsCol: string;      // column name used for the x axis / labels
+    SeriesCols: TArray<string>; // y axis / dataset columns
+    HeightPx: Integer;      // 0=default 320
+    Position: string;       // 'header' / 'top' / 'bottom' / 'footer' (default 'top')
     Palette: string;        // 'default' / 'pastel' / 'monochrome' / 'corporate' / 'vivid'
-    // 외관 옵션 — Chart.js options 매핑
-    ShowLegend: Boolean;       // 범례 표시 (기본 True)
-    LegendPosition: string;    // 'top' / 'bottom' / 'left' / 'right' (기본 'top')
-    ShowDataLabels: Boolean;   // 데이터 라벨 (각 점 위에 값 표시)
-    ShowGrid: Boolean;         // 격자선 (기본 True, pie/doughnut 무시)
-    ShowTooltip: Boolean;      // 툴팁 (기본 True)
-    // 시리즈별 색상 — 빈 배열이면 Palette 사용. hex 형식 (#rrggbb).
-    // 시리즈가 더 많으면 modulo 순환.
+    // appearance options — mapped to Chart.js options
+    ShowLegend: Boolean;       // show legend (default True)
+    LegendPosition: string;    // 'top' / 'bottom' / 'left' / 'right' (default 'top')
+    ShowDataLabels: Boolean;   // data labels (show the value above each point)
+    ShowGrid: Boolean;         // grid lines (default True, ignored for pie/doughnut)
+    ShowTooltip: Boolean;      // tooltip (default True)
+    // per-series colors — an empty array uses the Palette. hex format (#rrggbb).
+    // with more series, they cycle by modulo.
     SeriesColors: TArray<string>;
-    // 회귀선 — 산점도/선 차트에서 최소제곱 회귀선 추가 표시 (기본 False)
+    // regression line — adds a least-squares regression line to scatter/line charts (default False)
     ShowRegression: Boolean;
-    // 축 제목 — 빈 문자열이면 미표시. pie/doughnut 무시.
+    // axis title — an empty string shows none. Ignored for pie/doughnut.
     XAxisLabel: string;
     YAxisLabel: string;
-    // 숫자 포맷 — 축 tick / 데이터 라벨 / 툴팁 값에 적용.
-    // '' (기본 — 그대로) / 'comma' (1,234,567) / 'short' (1.2K, 3.4M, 5.6B)
+    // number format — applied to axis ticks / data labels / tooltip values.
+    // '' (default — as is) / 'comma' (1,234,567) / 'short' (1.2K, 3.4M, 5.6B)
     // / 'percent' (12%) / 'currency' (₩1,234)
     NumberFormat: string;
-    // 데이터 정렬 / 제한 — 첫 시리즈 기준.
+    // data sorting / limit — based on the first series.
     // SortBy: '' / 'value-desc' / 'value-asc' / 'label-asc' / 'label-desc'
-    // TopN: 0=전체, 양수=상위 N행만 표시 (정렬 적용 후)
+    // TopN: 0=all, a positive number shows only the top N rows (after sorting)
     SortBy: string;
     TopN: Integer;
-    // 누적 — bar/area 에서 시리즈를 위로 쌓아 합계 표시 (기본 False).
-    // line/scatter/pie/doughnut 무시.
+    // stacking — in bar/area, stacks series upward to show the total (default False).
+    // Ignored for line/scatter/pie/doughnut.
     Stacked: Boolean;
-    // Y축 범위 고정 — 빈 문자열이면 auto. 숫자 문자열로 보관 ('0', '100', '-50.5')
+    // fixed Y axis range — an empty string is auto. Kept as number strings ('0', '100', '-50.5')
     YAxisMin: string;
     YAxisMax: string;
-    // NULL 값 처리 — 'skip'(라인 끊김) / 'zero'(0 으로 대체) / 'interp'(전후 평균)
-    // 빈 문자열은 'zero' 와 동일 (기존 동작 유지)
+    // NULL handling — 'skip' (line breaks) / 'zero' (replace with 0) / 'interp' (average of neighbors)
+    // an empty string is the same as 'zero' (keeps the existing behavior)
     NullPolicy: string;
   end;
 
-  /// <summary>보고서 템플릿 하나의 정의 — 쿼리·컬럼·매개변수 등.</summary>
+  /// <summary>Definition of one report template — queries, columns, parameters, etc.</summary>
   TReportTemplate = record
     Id: string;
     Name: string;
     Description: string;
     Title: string;
-    SQL: string;           // primary 쿼리 SQL (queries[0] 와 동기화 — 호환용 alias)
-    Queries: TArray<TReportQuery>;  // Phase 1 — 항상 1개 이상. 단일 쿼리도 여기에 담김
-    PrimaryQuery: string;  // 기본 쿼리 id (빈값 → queries[0])
+    SQL: string;           // SQL of the primary query (synced with queries[0] — compatibility alias)
+    Queries: TArray<TReportQuery>;  // Phase 1 — always one or more. A single query is also held here
+    PrimaryQuery: string;  // id of the default query (empty -> queries[0])
     Parameters: TArray<TReportParameter>;
     GroupBy: string;
     Fields: TArray<TReportField>;
-    HeaderHtml: string;       // 보고서 헤더 (문서 최상단, 1회)
-    FooterHtml: string;       // 보고서 푸터 (문서 최하단, 1회)
+    HeaderHtml: string;       // report header (top of the document, once)
+    FooterHtml: string;       // report footer (bottom of the document, once)
     GroupHeaderHtml: string;
     GroupFooterHtml: string;
     SummaryHtml: string;
-    PageHeaderHtml: string;   // 페이지 헤더 (인쇄/PDF 의 모든 페이지 반복)
-    PageFooterHtml: string;   // 페이지 푸터 (인쇄/PDF 의 모든 페이지 반복)
-    GroupNewPage: Boolean;    // 그룹마다 새 페이지 (문서형 모드 — 견적서/거래명세표 등)
-    { 마스터-디테일 (Phase 3) — primary=master, 다른 쿼리=detail.
-      detail SQL 안의 :M.col 토큰이 master 행의 컬럼값으로 바인딩되어 master 행마다 재실행됨. }
-    MasterDetail: Boolean;        // MD 모드 활성
-    MasterDetailDetailQid: string; // detail 쿼리 id (보조 쿼리 중 하나의 id)
-    MasterBlockHtml: string;      // 각 master 행마다 detail 표 위에 표시될 HTML
+    PageHeaderHtml: string;   // page header (repeated on every page of print/PDF)
+    PageFooterHtml: string;   // page footer (repeated on every page of print/PDF)
+    GroupNewPage: Boolean;    // new page per group (document mode — quotations, transaction statements, etc.)
+    { Master-detail (Phase 3) — primary=master, other query=detail.
+      A :M.col token in the detail SQL is bound to the column value of the master row, and the detail is run
+      again for each master row. }
+    MasterDetail: Boolean;        // MD mode enabled
+    MasterDetailDetailQid: string; // id of the detail query (id of one of the secondary queries)
+    MasterBlockHtml: string;      // HTML shown above the detail table for each master row
     Style: string;
     IsUserDefined: Boolean;
     SourceFile: string;
-    // 양식이 만들어진 DB 정보 (저장 시 자동 박제)
+    // information of the DB the form was made with (embedded automatically on save)
     SourceDbDialect: string;
     SourceDbPath: string;
     SourceDbName: string;
-    // 출력 용지 — 미리보기 / PDF / 인쇄 모두 동일 적용
-    PaperSize: string;     // 'A4' / 'Letter' / 'A3' / 'Legal' (기본 A4)
-    Orientation: string;   // 'portrait' / 'landscape' (기본 portrait)
-    // 차트 — 본문 텍스트 영역에 canvas 로 임베드 (Chart.js 4.x)
+    // output paper — applied equally to preview / PDF / print
+    PaperSize: string;     // 'A4' / 'Letter' / 'A3' / 'Legal' (default A4)
+    Orientation: string;   // 'portrait' / 'landscape' (default portrait)
+    // charts — embedded as canvas in the body text area (Chart.js 4.x)
     Charts: TArray<TReportChart>;
-    // PDF 한글 폰트 — True 시 @font-face 로 한글 폰트 명시. 시스템 폰트 (Malgun Gothic /
-    // Nanum Gothic / Noto Sans KR) 를 폴백 체인으로 지정.
+    // Korean font in PDF — if True, the Korean font is declared with @font-face. System fonts (Malgun Gothic /
+    // Nanum Gothic / Noto Sans KR) are given as a fallback chain.
     EmbedKoreanFont: Boolean;
-    // 사용자 지정 한글 폰트 URL (선택). 빈 문자열이면 시스템 폰트만 사용.
-    // 가능한 형식:
+    // user-specified Korean font URL (optional). An empty string uses system fonts only.
+    // possible forms:
     //   1. https://fonts.googleapis.com/css2?family=Noto+Sans+KR&display=swap (Google Fonts CSS)
-    //   2. data:font/woff2;base64,... (인라인 base64 — 다른 OS 사용자 PDF 배포 시 권장)
-    //   3. file:///C:/path/to/NanumGothic.woff2 (로컬 폰트 파일)
-    // EmbedKoreanFont 가 True 이고 이 URL 이 지정된 경우 @font-face / @import 로 사용.
+    //   2. data:font/woff2;base64,... (inline base64 — recommended when distributing PDFs to users of other OSes)
+    //   3. file:///C:/path/to/NanumGothic.woff2 (local font file)
+    // used through @font-face / @import when EmbedKoreanFont is True and this URL is given.
     KoreanFontUrl: string;
-    // PDF / HTML 메타데이터 — <meta name="..."> 태그로 출력. 일부 PDF 뷰어는 속성으로 표시.
+    // PDF / HTML metadata — output as <meta name="..."> tags. Some PDF viewers show them as properties.
     Author: string;
     Keywords: string;
     Subject: string;
   end;
 
-  /// <summary>보고서 템플릿 카탈로그. 파일에서 읽어 보관하고 사용자 템플릿 저장·삭제를 맡는다.</summary>
+  /// <summary>Report template catalog. Reads from files and keeps them, and handles saving and deleting user
+/// templates.</summary>
   TReportCatalog = class
   strict private
     class var FInstance: TReportCatalog;
@@ -158,26 +160,27 @@ type
     function ParseParam(AObj: TJsonObject): TReportParameter;
     function ParseTemplate(AObj: TJsonObject): TReportTemplate;
   public
-    /// <summary>프로세스 전체에서 쓰는 카탈로그 하나. 클래스 생성자에서 만든다.</summary>
+    /// <summary>The one catalog used by the whole process. Created in the class constructor.</summary>
     class property Instance: TReportCatalog read FInstance;
     /// <summary>
-    ///   이름 → 파일명에 사용 가능한 ASCII id (소문자 + 영숫자 + _ ).
-    ///   한글/공백/특수문자는 _ 로 치환. 빈 결과면 'report' + 타임스탬프.
+    ///   Name -> an ASCII id usable in a file name (lowercase + alphanumerics + _ ).
+    ///   Korean, spaces and special characters become _. An empty result gives 'report' + timestamp.
     /// </summary>
     class function MakeId(const AName: string): string; static;
-    /// <summary>아직 읽지 않았으면 템플릿을 읽는다.</summary>
+    /// <summary>Reads the templates if they have not been read yet.</summary>
     procedure EnsureLoaded;
-    /// <summary>캐시를 버리고 템플릿을 디스크에서 다시 읽는다.</summary>
+    /// <summary>Discards the cache and reads the templates from disk again.</summary>
     procedure Reload;
-    /// <summary>전체 템플릿 목록. 처음 부르면 읽는다.</summary>
+    /// <summary>List of all templates. Reads them on the first call.</summary>
     function Templates: TArray<TReportTemplate>;
-    /// <summary>Id 가 같은 템플릿을 돌려준다. 대소문자는 무시하며, 없으면 빈 레코드다.</summary>
+    /// <summary>Returns the template with the same Id. Case is ignored; if there is none, an empty record.</summary>
     function FindById(const AId: string): TReportTemplate;
-    /// <summary>사용자 템플릿 폴더 경로(userdata/reports 아래).</summary>
+    /// <summary>Path of the user template folder (under userdata/reports).</summary>
     function UserDir: string;
-    /// <summary>사용자 템플릿을 UserDir 아래 파일로 저장한다. Id 나 Name 이 비어 있으면 False 다.</summary>
+    /// <summary>Saves a user template to a file under UserDir. False if Id or Name is empty.</summary>
     function SaveUserTemplate(const ATpl: TReportTemplate): Boolean;
-    /// <summary>사용자 정의 템플릿의 파일을 지운다. 대상이 없거나 지우지 못하면 False 다.</summary>
+    /// <summary>Deletes the file of a user-defined template. False if there is no target or it cannot be
+/// deleted.</summary>
     function DeleteUserTemplate(const AId: string): Boolean;
   end;
 

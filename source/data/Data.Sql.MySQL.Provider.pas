@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   MySQL IDatabaseProvider 구현
+///   MySQL IDatabaseProvider implementation
 /// </summary>
 unit Data.Sql.MySQL.Provider;
 
@@ -18,11 +18,11 @@ uses
 
 type
   /// <summary>
-  ///   MySQL provider 구현
+  ///   MySQL provider implementation
   /// </summary>
   TMySQLProvider = class(TBaseProvider)
   protected
-    { TBaseProvider 훅 }
+    { TBaseProvider hooks }
     function  DatabaseConnected: Boolean; override;
     procedure CloseDatabase; override;
     function  GetColumnNames(const ATable: string): TArray<string>; override;
@@ -34,57 +34,61 @@ type
     procedure InvalidateSchemaCache; override;
 
     /// <summary>
-    ///   구체 MySQL database 객체 (서브클래스 내부용).
+    ///   Concrete MySQL database object (for internal use by subclasses).
     /// </summary>
     function MyDatabase: TMySQLDatabase; inline;
   public
     constructor Create(ADatabase: TMySQLDatabase; AOwnsDatabase: Boolean = True);
 
-    { IDatabaseProvider — 엔진 고유 구현 }
+    { IDatabaseProvider — engine-specific implementation }
     function  GetDisplayName: string; override;
-    /// <summary>내부 데이터베이스에 저장된 MySQL 연결 URI</summary>
+    /// <summary>MySQL connection URI stored in the internal database</summary>
     function  GetFilePath: string; override;
-    /// <summary>MariaDB 서버에는 mariadb, 그 외에는 MySQL 아이콘 이름</summary>
+    /// <summary>The mariadb icon name for a MariaDB server, the MySQL one otherwise</summary>
     function  GetIconName: string; override;
-    /// <summary>데이터베이스명, 호스트와 포트, 사용자명, 연결 상태를 담은 HTML 힌트</summary>
-    /// <remarks>연결 URI를 해석할 수 없으면 URI 자체를 힌트에 표시한다.</remarks>
+    /// <summary>HTML hint with the database name, host and port, user name and connection state</summary>
+    /// <remarks>If the connection URI cannot be parsed, the URI itself is shown in the hint.</remarks>
     function  GetHintText: string; override;
-    /// <summary>현재 스키마에서 이름순으로 조회한 테이블과 뷰의 이름 및 유형</summary>
+    /// <summary>Names and types of the tables and views of the current schema, queried in name order</summary>
     function  GetTables: TArray<TNavTableInfo>; override;
-    /// <summary>지정한 테이블의 정의 순서에 따른 컬럼명, 자료형, 기본값 및 키 속성</summary>
+    /// <summary>Column names, data types, defaults and key attributes of the given table in definition order</summary>
     function  GetColumns(const ATable: string): TArray<TNavColumnInfo>; override;
-    /// <summary>지정한 테이블의 인덱스 이름, 고유 여부 및 구성 컬럼</summary>
+    /// <summary>Index names, uniqueness and member columns of the given table</summary>
     function  GetIndexes(const ATable: string): TArray<TNavIndexInfo>; override;
-    /// <summary>지정한 테이블에 정의된 트리거 이름 목록</summary>
+    /// <summary>List of trigger names defined on the given table</summary>
     function  GetTriggers(const ATable: string): TArray<TNavTriggerInfo>; override;
-    /// <summary>서버 버전과 최대 연결 수, 현재 데이터베이스의 문자 집합과 정렬 규칙</summary>
+    /// <summary>Server version and maximum connections, character set and collation of the current database</summary>
     function  GetProperties: TArray<TNavPropertyInfo>; override;
-    /// <summary>시퀀스를 지원하는 MariaDB의 현재 스키마에서 이름순으로 조회한 시퀀스 이름 목록</summary>
+    /// <summary>List of sequence names queried in name order from the current schema of a MariaDB that supports
+/// sequences</summary>
     function  GetSequences: TArray<TNavSequenceInfo>; override;
-    /// <summary>현재 스키마에서 이름순으로 조회한 저장 함수 이름과 반환 자료형</summary>
+    /// <summary>Stored function names and return types of the current schema, queried in name order</summary>
     function  GetFunctions: TArray<TNavRoutineInfo>; override;
-    /// <summary>현재 스키마에서 이름순으로 조회한 저장 프로시저 이름 목록</summary>
+    /// <summary>List of stored procedure names of the current schema, queried in name order</summary>
     function  GetProcedures: TArray<TNavRoutineInfo>; override;
-    /// <summary>SHOW CREATE TABLE로 조회한 테이블 또는 뷰의 생성 SQL</summary>
+    /// <summary>Creation SQL of a table or view queried with SHOW CREATE TABLE</summary>
     function  GetDDL(const ATable: string): string; override;
-    /// <summary>테이블 컬럼을 바탕으로 중복 키 충돌 시 기본 키 이외의 컬럼을 갱신하는 INSERT SQL 생성</summary>
-    /// <remarks>기본 키 컬럼만 있으면 충돌 시 첫 기본 키 컬럼에 기존 값을 다시 대입한다.</remarks>
+    /// <summary>Generates, from the table columns, an INSERT SQL that updates the non-primary-key columns on a
+/// duplicate key conflict</summary>
+    /// <remarks>If there are only primary key columns, on conflict the existing value is assigned again to the
+    /// first primary key column.</remarks>
     function  GenerateUpsert(const ATable: string): string; override;
-    /// <summary>테이블 이름, 컬럼별 상세 정의 및 테이블 수준 CHECK 제약 조건</summary>
+    /// <summary>Table name, detailed definition per column and table-level CHECK constraints</summary>
     function  GetTableDetail(const ATable: string): TNavTableDetail; override;
-    /// <summary>지정한 테이블의 외래 키 컬럼, 참조 테이블과 컬럼, 갱신·삭제 규칙</summary>
+    /// <summary>Foreign key columns of the given table, referenced table and columns, update and delete rules</summary>
     function  GetForeignKeys(const ATable: string): TArray<TNavForeignKeyInfo>; override;
-    /// <summary>현재 스키마의 테이블 또는 컬럼에 저장된 네이티브 코멘트</summary>
-    /// <remarks>주의: 뷰를 테이블로 조회하면 코멘트 대신 VIEW가 반환될 수 있다.</remarks>
+    /// <summary>Native comment stored on a table or column of the current schema</summary>
+    /// <remarks>Warning: querying a view as a table may return VIEW instead of the comment.</remarks>
     function  GetComment(const AType, AName, ASubName: string): string; override;
-    /// <summary>ALTER TABLE로 테이블 또는 컬럼의 네이티브 코멘트 변경</summary>
-    /// <remarks>주의: 컬럼 변경 시 자료형만 다시 지정하므로 NOT NULL, 기본값 등의 속성이 사라질 수 있다.</remarks>
+    /// <summary>Changes the native comment of a table or column with ALTER TABLE</summary>
+    /// <remarks>Warning: on a column change only the data type is specified again, so attributes such as NOT NULL
+    /// and default values may be lost.</remarks>
     procedure SetComment(const AType, AName, ASubName, AComment: string); override;
-    /// <summary>네이티브 코멘트를 사용할 수 있도록 데이터베이스가 연결되어 있는지 여부</summary>
+    /// <summary>Whether the database is connected so that native comments can be used</summary>
     function  HasCommentTable: Boolean; override;
 
     /// <summary>
-    ///   내부 MySQL database 객체
+    ///   Internal MySQL database object
     /// </summary>
     property Database: TMySQLDatabase read MyDatabase;
   end;
@@ -94,8 +98,9 @@ type
   /// </summary>
   TMySQLProviderFactory = class(TInterfacedObject, IDatabaseProviderFactory)
   public
-    /// <summary>mysql:// URI로 데이터베이스를 열고 연결을 소유하는 MySQL provider 생성</summary>
-    /// <param name="APassword">비어 있지 않으면 URI의 사용자 정보에 삽입하거나 기존 비밀번호를 교체할 값</param>
+    /// <summary>Creates a MySQL provider that opens the database with a mysql:// URI and owns the connection</summary>
+    /// <param name="APassword">If not empty, the value inserted into the user information of the URI, or replacing
+    /// the existing password</param>
     function CreateProvider(const AFilePath: string; const APassword: string = ''): IDatabaseProvider;
   end;
 

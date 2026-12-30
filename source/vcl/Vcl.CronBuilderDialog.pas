@@ -1,5 +1,5 @@
-﻿/// <summary>5필드 cron 표현식 빠른 선택 다이얼로그.
-/// 분/시/일/월/요일 각각 콤보로 선택 + 프리셋 버튼 + 미리보기.</summary>
+﻿/// <summary>Quick-pick dialog for a 5-field cron expression.
+/// Minute/hour/day/month/weekday each chosen in a combo + preset buttons + preview.</summary>
 unit Vcl.CronBuilderDialog;
 
 interface
@@ -21,7 +21,7 @@ uses
   Vcl.Panel;
 
 type
-  /// <summary>분·시·일·월·요일을 개별 선택하거나 프리셋을 적용해 5필드 cron 표현식을 만들고 미리 보는 다이얼로그.</summary>
+  /// <summary>Dialog that builds and previews a 5-field cron expression by picking minute, hour, day, month and weekday individually or applying a preset.</summary>
   TCronBuilderDialog = class(TReadyDialog)
   private
     FCboMinute: TComboBox;
@@ -50,7 +50,7 @@ type
   protected
     procedure CreateControls; override;
   public
-    /// <summary>cron 빌더 다이얼로그 표시. 사용자가 OK 누르면 True + 결과 cron 반환.</summary>
+    /// <summary>Shows the cron builder dialog. If the user presses OK, returns True + the resulting cron.</summary>
     class function Execute(const AInitial: string; out ACron: string): Boolean;
   end;
 

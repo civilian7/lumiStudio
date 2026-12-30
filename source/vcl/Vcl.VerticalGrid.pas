@@ -1,18 +1,18 @@
 ﻿/// <summary>
-///   행이 <b>필드</b>, 열이 <b>레코드</b>인 그리드. 레코드가 늘어날수록 가로로 번진다.
+///   Grid where rows are fields and columns are records. It spreads sideways as records increase.
 /// </summary>
 /// <remarks>
-///   주의: <b>가로 그리드를 상속하지 않는다.</b> <c>TCustomGrid</c> 는 "행 = 레코드" 전제가
-///   정렬·그룹핑·필터·집계 푸터 전체에 박혀 있어, 축을 뒤집으면 상속으로 얻는 것보다 막아야
-///   할 것이 많아진다. 오브젝트 인스펙터가 같은 판단으로 <c>TScrollControl</c> 위에 자체
-///   구현한 선례를 따른다.
+///   Warning: it does not inherit the horizontal grid. <c>TCustomGrid</c> has the premise "row = record" built
+///   into sorting, grouping, filtering and the aggregate footer, so flipping the axes means more to block than
+///   inheritance gives. It follows the precedent of the object inspector, which by the same judgment implemented
+///   its own on top of <c>TScrollControl</c>.
 ///
-///   <para>대신 <b>재사용할 것은 그대로 재사용한다</b> — 인플레이스 편집기 5종
-///   (<c>IGridInplaceEditor</c>), D2D 캔버스, 테마 토큰, 스크롤 컨트롤.</para>
+///   <para>Instead, what can be reused is reused as is — the five in-place editors (<c>IGridInplaceEditor</c>), the
+///   D2D canvas, theme tokens and the scroll control.</para>
 ///
-///   <para>쓰임은 둘이다. <c>vlsSingleRecord</c> 는 필드가 많아 가로 그리드로 한 화면에 못
-///   담는 레코드를 세로로 펼치고, <c>vlsMultiRecord</c> 는 적은 수의 레코드를 나란히 놓고
-///   필드끼리 비교한다.</para>
+///   <para>It has two uses. <c>vlsSingleRecord</c> spreads vertically a record with so many fields that a
+///   horizontal grid cannot hold it on one screen, and <c>vlsMultiRecord</c> places a few records side by side to
+///   compare field by field.</para>
 /// </remarks>
 unit Vcl.VerticalGrid;
 
@@ -44,19 +44,19 @@ uses
 type
   TCustomVerticalGrid = class;
 
-  /// <summary>값 열을 몇 개 보여 줄지.</summary>
+  /// <summary>How many value columns to show.</summary>
   TVertLayoutStyle = (
-    /// <summary>값 열 1개 — 현재 레코드 상세.</summary>
+    /// <summary>One value column — detail of the current record.</summary>
     vlsSingleRecord,
-    /// <summary>값 열 N개 — 레코드를 나란히 비교.</summary>
+    /// <summary>N value columns — compare records side by side.</summary>
     vlsMultiRecord
   );
 
-  /// <summary>셀 값을 어디서 가져오는지.</summary>
+  /// <summary>Where cell values come from.</summary>
   TVertDataMode = (
-    /// <summary>컨트롤이 내부 배열에 들고 있다(<c>Cells</c>).</summary>
+    /// <summary>The control holds them in an internal array (<c>Cells</c>).</summary>
     vdmManual,
-    /// <summary>그릴 때마다 <c>OnGetCellText</c> 로 물어본다.</summary>
+    /// <summary>Asked with <c>OnGetCellText</c> every time it draws.</summary>
     vdmVirtual
   );
 
@@ -67,10 +67,10 @@ type
   TGetRecordCaptionEvent = procedure(ASender: TObject; ARecord: Integer;
     var ACaption: string) of object;
 
-  /// <summary>세로 그리드의 행 하나 — 가로 그리드의 <b>컬럼</b>에 해당한다.</summary>
+  /// <summary>One row of the vertical grid — corresponds to a column of the horizontal grid.</summary>
   /// <remarks>
-  ///   속성 이름을 <see cref="TGridColumn"/> 과 일부러 똑같이 맞췄다. 가로 그리드를 쓰던
-  ///   사람이 같은 개념을 다른 이름으로 다시 배우지 않게 하려는 것이다.
+  ///   The property names are deliberately the same as <see cref="TGridColumn"/>, so that someone who used the
+  ///   horizontal grid does not have to learn the same concept again under another name.
   /// </remarks>
   TVertGridRow = class(TCollectionItem)
   private
@@ -110,46 +110,48 @@ type
 
     procedure Assign(ASource: TPersistent); override;
     procedure SetIndex(AValue: Integer); override;
-    /// <summary>이 행을 인플레이스 편집기용 컨텍스트로 옮긴다.</summary>
-    /// <returns>편집기가 읽는 속성만 담은 값 묶음.</returns>
+    /// <summary>Moves this row into a context for the in-place editor.</summary>
+    /// <returns>A value bundle holding only the properties the editor reads.</returns>
     function  ToEditContext: TInplaceEditContext;
   published
-    /// <summary>값 셀의 가로 정렬.</summary>
+    /// <summary>Horizontal alignment of value cells.</summary>
     property Alignment: TAlignment read FAlignment write FAlignment default taLeftJustify;
-    /// <summary>이 행이 속한 범주. 같은 문자열끼리 한 그룹으로 묶인다. 비우면 무범주.</summary>
+    /// <summary>Category this row belongs to. Rows with the same string are grouped together. Empty means no
+/// category.</summary>
     property Category: string read FCategory write SetCategory;
-    /// <summary>표시·편집에 쓸 논리 타입.</summary>
+    /// <summary>Logical type used for display and editing.</summary>
     property ColumnType: TColumnType read FColumnType write FColumnType default ctText;
-    /// <summary>바인딩할 데이터셋 필드명(<c>TDBVerticalGrid</c> 전용).</summary>
+    /// <summary>Name of the dataset field to bind (<c>TDBVerticalGrid</c> only).</summary>
     property DataField: string read FDataField write FDataField;
-    /// <summary>표시 형식(FormatFloat/FormatDateTime 패턴). 비어 있으면 원본 텍스트.</summary>
-    /// <remarks><see cref="ColumnType"/> 이 <c>ctNumber</c> 나 <c>ctDate</c> 일 때 쓴다. 복사와 파일에는 서식 없는 값이 간다.</remarks>
+    /// <summary>Display format (FormatFloat/FormatDateTime pattern). Raw text if empty.</summary>
+    /// <remarks>Used when <see cref="ColumnType"/> is <c>ctNumber</c> or <c>ctDate</c>. Unformatted values go to
+    ///   copying and files.</remarks>
     property DisplayFormat: string read FDisplayFormat write SetDisplayFormat;
-    /// <summary>편집 마스크(TMaskEdit 형식). 비어 있으면 자유 입력.</summary>
+    /// <summary>Edit mask (TMaskEdit format). Free input if empty.</summary>
     property EditMask: string read FEditMask write FEditMask;
-    /// <summary>셀 편집기 종류.</summary>
+    /// <summary>Kind of cell editor.</summary>
     property EditorKind: TEditorKind read FEditorKind write FEditorKind default ekText;
-    /// <summary>이 행의 높이(96DPI 논리값). 0 이면 <c>DefaultRowHeight</c> 를 쓴다.</summary>
+    /// <summary>Height of this row (96 DPI logical value). If 0, <c>DefaultRowHeight</c> is used.</summary>
     property Height: Integer read FHeight write SetHeight default 0;
-    /// <summary>ekSpin 증감 단계.</summary>
+    /// <summary>Increment step of ekSpin.</summary>
     property Increment: Double read FIncrement write FIncrement;
-    /// <summary>저장값 → 표시값 대응표(<c>코드=명칭</c> 한 줄에 하나).</summary>
+    /// <summary>Stored value → display value mapping (one <c>code=name</c> per line).</summary>
     property LookupList: TStrings read FLookupList write SetLookupList;
-    /// <summary>ekSpin 최댓값. 정한 때에만 막는다(<see cref="TGridColumn.MaxValue"/> 와 같다).</summary>
+    /// <summary>Maximum of ekSpin. Enforced only when set (same as <see cref="TGridColumn.MaxValue"/>).</summary>
     property MaxValue: Double read GetMaxValue write SetMaxValue stored IsMaxValueStored;
-    /// <summary>ekSpin 최솟값. 정한 때에만 막는다.</summary>
+    /// <summary>Minimum of ekSpin. Enforced only when set.</summary>
     property MinValue: Double read GetMinValue write SetMinValue stored IsMinValueStored;
-    /// <summary>ekCombo/ekDropDown 선택 목록.</summary>
+    /// <summary>Selection list of ekCombo/ekDropDown.</summary>
     property PickList: TStrings read FPickList write SetPickList;
-    /// <summary>편집 금지 여부.</summary>
+    /// <summary>Whether editing is forbidden.</summary>
     property ReadOnly: Boolean read FReadOnly write FReadOnly default False;
-    /// <summary>좌측 고정 열에 표시할 행 이름.</summary>
+    /// <summary>Row name shown in the left fixed column.</summary>
     property Title: string read FTitle write SetTitle;
-    /// <summary>화면에 표시할지 여부.</summary>
+    /// <summary>Whether to show it on screen.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
   end;
 
-  /// <summary>세로 그리드의 행 컬렉션.</summary>
+  /// <summary>Row collection of the vertical grid.</summary>
   TVertGridRows = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TVertGridRow;
@@ -158,48 +160,48 @@ type
     procedure Notify(AItem: TCollectionItem; AAction: TCollectionNotification); override;
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>컬렉션을 만든다.</summary>
-    /// <param name="AOwner">소유 그리드.</param>
+    /// <summary>Creates the collection.</summary>
+    /// <param name="AOwner">Owning grid.</param>
     constructor Create(AOwner: TCustomVerticalGrid);
 
-    /// <summary>빈 행을 추가한다.</summary>
+    /// <summary>Adds an empty row.</summary>
     function Add: TVertGridRow;
-    /// <summary>행을 추가한다.</summary>
-    /// <param name="ATitle">행 이름.</param>
-    /// <param name="ADataField">바인딩할 필드명(선택).</param>
-    /// <returns>추가된 행.</returns>
+    /// <summary>Adds a row.</summary>
+    /// <param name="ATitle">Row name.</param>
+    /// <param name="ADataField">Field name to bind (optional).</param>
+    /// <returns>The added row.</returns>
     function AddRow(const ATitle: string; const ADataField: string = ''): TVertGridRow;
 
-    /// <summary>인덱스로 행에 접근합니다.</summary>
+    /// <summary>Accesses a row by index.</summary>
     property Items[AIndex: Integer]: TVertGridRow read GetItem write SetItem; default;
   end;
 
-  /// <summary>세로 그리드의 구현 본체.</summary>
+  /// <summary>Implementation body of the vertical grid.</summary>
   TCustomVerticalGrid = class(TScrollControl, IAccessibleControl, IEditTarget, IExportTarget, ICommandProvider)
   strict private
     FDefaultPopupMenu: Boolean;
     /// <summary>
-    ///   접혀 있는 범주 이름들.
+    ///   Names of the collapsed categories.
     /// </summary>
     /// <remarks>
-    ///   주의: 행이 아니라 <b>컨트롤</b>이 들고 있어야 한다. 행에 두면 같은 범주에 속한 행끼리
-    ///   접힘 상태가 갈려, 절반만 접힌 범주가 생긴다.
+    ///   Warning: the control must hold them, not the rows. Held on rows, the rows of one category would disagree on
+    ///   the collapsed state, making a half collapsed category.
     /// </remarks>
     FCollapsed: TStringList;
-    /// <summary>표시 순서대로 만난 범주 이름들. 음수 표시 줄이 여기를 가리킨다.</summary>
+    /// <summary>Category names met in display order. Negative display lines point here.</summary>
     FCategoryNames: TStringList;
     FActiveEditor: IGridInplaceEditor;
     FDataMode: TVertDataMode;
     FDefaultRowHeight: Integer;
-    /// <summary>편집 중인 레코드 열. 편집 중이 아니면 -1.</summary>
+    /// <summary>Record column being edited. -1 if not editing.</summary>
     FEditRecord: Integer;
-    { 다음 EndEdit(True) 는 값만 쓰고 편집기를 열어 둔다(FinishEdit 를 제자리에서) }
+    { The next EndEdit(True) only writes the value and leaves the editor open (FinishEdit in place) }
     FEditorStays: Boolean;
-    { 값을 쓰는 사이 누가 편집을 끝내려 했다 }
+    { Someone tried to end editing while the value was being written }
     FEditEnded: Boolean;
-    FTypedKeptBack: Boolean;   // 취소로 포커스가 떠나는 중 — 고치던 칸을 그대로 둔다
-    FEditInitial: string;      // 열 때 편집기가 보인 값
-    /// <summary>편집 중인 행 인덱스. 편집 중이 아니면 -1.</summary>
+    FTypedKeptBack: Boolean;   // focus is leaving because of Cancel - leave the cell being edited as is
+    FEditInitial: string;      // value the editor showed on opening
+    /// <summary>Row index being edited. -1 if not editing.</summary>
     FEditRow: Integer;
     FInplaceEditors: array[TEditorKind] of IGridInplaceEditor;
     FHeaderWidth: Integer;
@@ -207,7 +209,7 @@ type
     FRecordCount: Integer;
     FRecordHeaderHeight: Integer;
     FRecordIndex: Integer;
-    { 마지막으로 누른 자리가 값 칸이었는지 — 두 번 누르기가 그 칸의 편집을 열지 정한다. }
+    { Whether the last pressed spot was a value cell — decides whether double clicking opens editing of that cell. }
     FClickedCell: Boolean;
     FRecordWidth: Integer;
     FRow: Integer;
@@ -215,20 +217,21 @@ type
     FRows: TVertGridRows;
     FShowCategories: Boolean;
     FShowRecordHeader: Boolean;
-    /// <summary>수동 모드 값 저장. <c>[행 인덱스][레코드]</c> 순서.</summary>
+    /// <summary>Value storage of manual mode. In <c>[row index][record]</c> order.</summary>
     FValues: TArray<TArray<string>>;
-    /// <summary>화면에 그릴 줄 목록. 0 이상이면 행 인덱스, 음수는 범주 줄(다음 태스크).</summary>
+    /// <summary>List of lines to draw on screen. 0 or more is a row index, negative is a category line (next
+/// task).</summary>
     FVisibleRows: TArray<Integer>;
     FVisibleValid: Boolean;
 
     FOnGetCellText: TGetVertCellTextEvent;
     FOnGetRecordCaption: TGetRecordCaptionEvent;
     FOnSetCellText: TSetVertCellTextEvent;
-    /// <summary>편집기 5종을 만들어 둔다(종류당 하나를 재사용).</summary>
+    /// <summary>Makes the five editors in advance (one per kind, reused).</summary>
     procedure CreateInplaceEditors;
     procedure EditorExit(ASender: TObject);
     function  FinishEditor: Boolean;
-    { 넣고 닫는다. 넣을 수 없으면 버리고 닫는다 }
+    { Puts in and closes. If it cannot be put in, discards and closes }
     procedure CloseEdit;
     procedure EditorKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
     function  GetCells(ARow, ARecord: Integer): string;
@@ -239,10 +242,11 @@ type
     procedure SetRecordCount(AValue: Integer);
     procedure SetRecordHeaderHeight(AValue: Integer);
     procedure SetRecordIndex(AValue: Integer);
-    { 룩업 행 — 저장값(코드)과 화면에 보이는 명칭 사이를 오간다. 대응표에 없으면 받은 글 그대로다. }
+    { Lookup row — goes back and forth between the stored value (code) and the name shown on screen. If not in the
+  mapping, the received text stays as is. }
     function  LookupDisplayOf(ARow: TVertGridRow; const ACode: string): string;
     function  LookupCodeOf(ARow: TVertGridRow; const AEditor: IGridInplaceEditor; const AText: string): string;
-    { 현재 행을 보이는 행 가운데 ADelta 만큼 옮긴다(범주 줄은 건너뛴다). }
+    { Moves the current row by ADelta among the visible rows (skipping category lines). }
     procedure MoveCurrentRow(ADelta: Integer);
     procedure SetRecordWidth(AValue: Integer);
     procedure SetRow(AValue: Integer);
@@ -250,101 +254,105 @@ type
     procedure SetShowCategories(AValue: Boolean);
     procedure SetShowRecordHeader(AValue: Boolean);
   protected
-    { 폼 파일에 행을 적는가 }
+    { Whether rows are written to the form file }
     function  IsRowsStored: Boolean; virtual;
-    { 이 행의 셀을 여는 편집기에 줄 것. 데이터 그리드는 필드의 범위를 더한다 }
+    { What to give the editor that opens the cell of this row. The data grid adds the field's range }
     function  EditContext(ARow: Integer): TInplaceEditContext; virtual;
-    /// <summary>디자인 중 그 점의 행.</summary>
+    /// <summary>Row at that point during design.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
-    /// <summary>96DPI 논리값을 현재 DPI 로 스케일한다.</summary>
-    /// <param name="AValue">96DPI 기준 값.</param>
-    /// <returns>디바이스 픽셀 값.</returns>
+    /// <summary>Scales a 96 DPI logical value to the current DPI.</summary>
+    /// <param name="AValue">Value based on 96 DPI.</param>
+    /// <returns>Device pixel value.</returns>
     function  Scaled96(AValue: Integer): Integer;
-    /// <summary>좌측 고정 열 너비(디바이스 픽셀).</summary>
+    /// <summary>Width of the left fixed column (device pixels).</summary>
     function  ScaledHeaderWidth: Integer;
-    /// <summary>값 열 하나의 너비(디바이스 픽셀).</summary>
+    /// <summary>Width of one value column (device pixels).</summary>
     function  ScaledRecordWidth: Integer;
-    /// <summary>레코드 헤더 높이(디바이스 픽셀). 표시하지 않으면 0.</summary>
+    /// <summary>Record header height (device pixels). 0 if not shown.</summary>
     function  ScaledRecordHeaderHeight: Integer;
-    /// <summary>값 영역이 시작하는 Y(레코드 헤더 아래).</summary>
+    /// <summary>Y where the value area starts (below the record header).</summary>
     function  ContentTop: Integer;
 
-    /// <summary>표시 줄 목록을 다시 만든다(숨김 행 반영).</summary>
+    /// <summary>Rebuilds the display line list (reflecting hidden rows).</summary>
     procedure RebuildVisible; virtual;
-    /// <summary>표시 줄 목록을 무효화한다 — 다음 접근에서 다시 만들어진다.</summary>
+    /// <summary>Invalidates the display line list — rebuilt on the next access.</summary>
     procedure InvalidateVisible;
-    /// <summary>표시 줄 목록이 유효함을 보장한다.</summary>
+    /// <summary>Ensures the display line list is valid.</summary>
     procedure EnsureVisible;
-    /// <summary>화면에 보이는 순서로 몇 줄인지.</summary>
+    /// <summary>How many lines in the order visible on screen.</summary>
     function  VisibleRowCount: Integer;
-    /// <summary>표시 순서 <paramref name="AIndex"/> 번째 줄의 행 객체. 없으면 nil.</summary>
-    /// <param name="AIndex">0-based 표시 순서.</param>
+    /// <summary>Row object of line <paramref name="AIndex"/> in display order. nil if none.</summary>
+    /// <param name="AIndex">0-based display order.</param>
     function  VisibleRow(AIndex: Integer): TVertGridRow;
-    /// <summary>표시 순서 <paramref name="AIndex"/> 번째 줄의 높이(디바이스 픽셀).</summary>
-    /// <param name="AIndex">0-based 표시 순서.</param>
+    /// <summary>Height (device pixels) of line <paramref name="AIndex"/> in display order.</summary>
+    /// <param name="AIndex">0-based display order.</param>
     function  VisibleRowHeight(AIndex: Integer): Integer;
-    /// <summary>표시 순서 <paramref name="AIndex"/> 번째 줄의 상단 Y(스크롤 반영).</summary>
-    /// <param name="AIndex">0-based 표시 순서.</param>
+    /// <summary>Top Y (scroll applied) of line <paramref name="AIndex"/> in display order.</summary>
+    /// <param name="AIndex">0-based display order.</param>
     function  VisibleRowTop(AIndex: Integer): Integer;
-    /// <summary>Y 좌표에 있는 표시 줄 번호. 없으면 -1.</summary>
-    /// <param name="AY">컨트롤 좌표 Y.</param>
+    /// <summary>Display line number at a Y coordinate. -1 if none.</summary>
+    /// <param name="AY">Control coordinate Y.</param>
     function  VisibleRowAt(AY: Integer): Integer;
-    /// <summary>행 컬렉션 인덱스로 행을 얻는다. 범위를 벗어나면 nil.</summary>
-    /// <param name="AIndex">0-based 행 인덱스.</param>
+    /// <summary>Gets a row by row collection index. nil if out of range.</summary>
+    /// <param name="AIndex">0-based row index.</param>
     function  RowAt(AIndex: Integer): TVertGridRow;
-    /// <summary>표시 순서 <paramref name="AIndex"/> 번째 줄이 범주 줄인지.</summary>
-    /// <param name="AIndex">0-based 표시 순서.</param>
+    /// <summary>Whether line <paramref name="AIndex"/> in display order is a category line.</summary>
+    /// <param name="AIndex">0-based display order.</param>
     function  IsCategoryRow(AIndex: Integer): Boolean;
-    /// <summary>표시 순서 <paramref name="AIndex"/> 번째 범주 줄의 이름. 범주 줄이 아니면 빈 문자열.</summary>
-    /// <param name="AIndex">0-based 표시 순서.</param>
+    /// <summary>Name of the category line at <paramref name="AIndex"/> in display order. An empty string if it is not a
+/// category line.</summary>
+    /// <param name="AIndex">0-based display order.</param>
     function  CategoryNameAt(AIndex: Integer): string;
-    /// <summary>범주 줄의 접기 글리프 영역.</summary>
-    /// <param name="ARect">범주 줄 전체 영역.</param>
+    /// <summary>Area of the collapse glyph of a category line.</summary>
+    /// <param name="ARect">Whole area of the category line.</param>
     function  CategoryGlyphRect(const ARect: TRect): TRect;
-    /// <summary>X 좌표에 있는 레코드 열 번호. 고정 열이거나 없으면 -1.</summary>
-    /// <param name="AX">컨트롤 좌표 X.</param>
+    /// <summary>Record column number at an X coordinate. -1 if it is the fixed column or none.</summary>
+    /// <param name="AX">Control coordinate X.</param>
     function  RecordAt(AX: Integer): Integer;
-    /// <summary>레코드 열의 좌측 X(가로 스크롤 반영).</summary>
-    /// <param name="ARecord">0-based 레코드 열.</param>
+    /// <summary>Left X of a record column (horizontal scroll applied).</summary>
+    /// <param name="ARecord">0-based record column.</param>
     function  RecordLeft(ARecord: Integer): Integer;
-    /// <summary>실제로 그릴 값 열 개수 — 단일 모드면 1.</summary>
+    /// <summary>Number of value columns actually drawn — 1 in single mode.</summary>
     function  EffectiveRecordCount: Integer;
-    /// <summary>셀 하나의 영역. 그릴 수 없으면 빈 사각형.</summary>
-    /// <param name="ARow">0-based 행 인덱스(표시 순서가 아니다).</param>
-    /// <param name="ARecord">0-based 레코드 열.</param>
+    /// <summary>Area of one cell. An empty rectangle if it cannot be drawn.</summary>
+    /// <param name="ARow">0-based row index (not display order).</param>
+    /// <param name="ARecord">0-based record column.</param>
     function  CellRect(ARow, ARecord: Integer): TRect;
 
-    /// <summary>셀 텍스트를 얻는다. 파생 클래스가 소스에서 읽도록 재정의한다.</summary>
-    /// <param name="ARow">0-based 행 인덱스.</param>
-    /// <param name="ARecord">0-based 레코드 열.</param>
+    /// <summary>Gets cell text. Derived classes override it to read from their source.</summary>
+    /// <param name="ARow">0-based row index.</param>
+    /// <param name="ARecord">0-based record column.</param>
     function  GetCellText(ARow, ARecord: Integer): string; virtual;
-    /// <summary>칸이 보이는 필드의 값을 읽는다.</summary>
-    /// <param name="ARow">0-based 행 인덱스.</param>
-    /// <param name="ARecord">0-based 레코드 열.</param>
-    /// <param name="AValue">읽은 값.</param>
-    /// <returns>False 면(기본) 칸의 글이 곧 값이다.</returns>
+    /// <summary>Reads the value of the field the box shows.</summary>
+    /// <param name="ARow">0-based row index.</param>
+    /// <param name="ARecord">0-based record column.</param>
+    /// <param name="AValue">Value read.</param>
+    /// <returns>If False (default), the text of the box is itself the value.</returns>
     function  ReadCellValue(ARow, ARecord: Integer; out AValue: TGridCellValue): Boolean; virtual;
-    /// <summary>칸의 글에 이미 입혀진 서식. 데이터 그리드는 필드의 <c>DisplayFormat</c>.</summary>
-    /// <param name="ARow">0-based 행 인덱스.</param>
+    /// <summary>Format already applied to the text of the box. For the data grid, the field's
+/// <c>DisplayFormat</c>.</summary>
+    /// <param name="ARow">0-based row index.</param>
     function  ShownFormat(ARow: Integer): string; virtual;
-    /// <summary>화면에 그리는 글: 룩업은 명칭으로, 수와 날짜는 행의 <c>DisplayFormat</c> 으로.</summary>
-    /// <param name="ARow">0-based 행 인덱스.</param>
-    /// <param name="ARecord">0-based 레코드 열.</param>
+    /// <summary>Text drawn on screen: a lookup as its name, numbers and dates with the row's
+/// <c>DisplayFormat</c>.</summary>
+    /// <param name="ARow">0-based row index.</param>
+    /// <param name="ARecord">0-based record column.</param>
     function  GetDisplayText(ARow, ARecord: Integer): string;
-    /// <summary>복사하거나 파일에 쓸 글: 수와 날짜의 필드는 서식 없는 값, 그 밖은 칸의 글.</summary>
-    /// <param name="ARow">0-based 행 인덱스.</param>
-    /// <param name="ARecord">0-based 레코드 열.</param>
-    /// <param name="ADecimalPoint">소수점.</param>
+    /// <summary>Text for copying or writing to a file: for number and date fields the unformatted value, otherwise the
+/// text of the box.</summary>
+    /// <param name="ARow">0-based row index.</param>
+    /// <param name="ARecord">0-based record column.</param>
+    /// <param name="ADecimalPoint">Decimal point.</param>
     function  GetValueText(ARow, ARecord: Integer; ADecimalPoint: Char = '.'): string;
-    /// <summary>셀 텍스트를 쓴다. 파생 클래스가 소스에 반영하도록 재정의한다.</summary>
-    /// <param name="ARow">0-based 행 인덱스.</param>
-    /// <param name="ARecord">0-based 레코드 열.</param>
-    /// <param name="AText">쓸 값.</param>
+    /// <summary>Writes cell text. Derived classes override it to apply it to their source.</summary>
+    /// <param name="ARow">0-based row index.</param>
+    /// <param name="ARecord">0-based record column.</param>
+    /// <param name="AText">Value to write.</param>
     procedure SetCellText(ARow, ARecord: Integer; const AText: string); virtual;
-    /// <summary>레코드 열의 캡션.</summary>
-    /// <param name="ARecord">0-based 레코드 열.</param>
+    /// <summary>Caption of a record column.</summary>
+    /// <param name="ARecord">0-based record column.</param>
     function  GetRecordCaption(ARecord: Integer): string; virtual;
-    /// <summary>스크롤 컨트롤에 내용 크기를 알린다.</summary>
+    /// <summary>Tells the scroll control the content size.</summary>
     procedure UpdateContentSize;
 
     procedure PaintCategoryRow(AIndex: Integer; const ARect: TRect); virtual;
@@ -354,7 +362,7 @@ type
     procedure PaintRecordHeader; virtual;
     procedure PaintVisibleRow(AIndex, AY, AHeight: Integer); virtual;
 
-    { IAccessibleControl — 셀 하나가 요소 하나다. 다른 D2D 컨트롤 ~73종과 같은 규약을 따른다. }
+    { IAccessibleControl — one cell is one element. Follows the same convention as the other ~73 D2D controls. }
     function  UIARole: TUIARole; virtual;
     function  UIAName: string; virtual;
     function  UIAValue: string; virtual;
@@ -377,15 +385,15 @@ type
     function  UIAExpanded: Boolean; virtual;
     procedure UIAExpandSelf(const AExpand: Boolean); virtual;
     /// <summary>
-    ///   행·레코드를 요소 Id 하나로 엮는다.
+    ///   Combines row and record into one element Id.
     /// </summary>
     /// <remarks>
-    ///   주의: 한쪽만 쓰면 열이 여럿일 때 <b>RuntimeId 가 충돌</b>해 스크린리더가 서로 다른 셀을
-    ///   같은 요소로 본다. 범주 줄은 레코드가 없으므로 <c>ARecord</c> 에 -1 을 준다.
+    ///   Warning: using only one of them, RuntimeIds collide when there are several columns and a screen reader sees
+    ///   different cells as the same element. A category line has no record, so give -1 as <c>ARecord</c>.
     /// </remarks>
-    /// <param name="AVisibleIndex">0-based 표시 순서.</param>
-    /// <param name="ARecord">0-based 레코드 열. 범주 줄이면 -1.</param>
-    /// <returns>요소 Id.</returns>
+    /// <param name="AVisibleIndex">0-based display order.</param>
+    /// <param name="ARecord">0-based record column. -1 for a category line.</param>
+    /// <returns>Element Id.</returns>
     function  CellElementId(AVisibleIndex, ARecord: Integer): Integer;
 
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
@@ -402,161 +410,169 @@ type
     function  HoldsTyped: Boolean; override;
     procedure KeepBackTyped(AOn: Boolean); override;
     procedure DropTyped; override;
-    { 편집기의 글이 열 때와 다른가 }
+    { Does the editor's text differ from when opened }
     function  EditorChanged: Boolean;
-    { 레코드를 취소했다 — 고치던 칸도 버린다 }
+    { The record was cancelled - the cell being edited is discarded too }
     procedure RecordCancelled;
-    /// <summary>고치던 칸을 확정한다. False 면 치던 것이 값이 되지 않아 편집기가 남았다.</summary>
+    /// <summary>Commits the box being edited. False means what was typed did not become a value and the editor
+/// remains.</summary>
     function  FinishEdit: Boolean; override;
-    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.InputUnread"/>.</summary>
     function InputUnread(out AReason: string): Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   지정한 셀의 편집을 시작한다.
+    ///   Starts editing the given cell.
     /// </summary>
-    /// <param name="ARow">0-based 행 인덱스.</param>
-    /// <param name="ARecord">0-based 레코드 열.</param>
-    /// <returns>편집기가 떴으면 True. 읽기전용이거나 편집기가 없으면 False.</returns>
+    /// <param name="ARow">0-based row index.</param>
+    /// <param name="ARecord">0-based record column.</param>
+    /// <returns>True if the editor appeared. False if read-only or there is no editor.</returns>
     function  BeginEdit(ARow, ARecord: Integer): Boolean;
     /// <summary>
-    ///   편집을 끝낸다.
+    ///   Ends editing.
     /// </summary>
-    /// <param name="AAccept">True 면 편집기의 값을 셀에 반영한다.</param>
+    /// <param name="AAccept">True applies the editor value to the cell.</param>
     procedure EndEdit(AAccept: Boolean);
-    /// <summary>행이 지워지려 한다 — 그 행의 값을 함께 빼고 편집 중이면 거둔다. 행 컬렉션이 부른다.</summary>
-    /// <param name="ARow">지워질 행의 인덱스.</param>
+    /// <summary>A row is about to be deleted — removes that row's values together and takes back the editing if in
+/// progress. The row collection calls it.</summary>
+    /// <param name="ARow">Index of the row to be deleted.</param>
     procedure RowRemoving(ARow: Integer);
-    /// <summary>행의 자리가 바뀔 때 행 번호가 열쇠인 값과 현재 행을 함께 맞춘다. 행이 부른다.</summary>
-    /// <param name="AFrom">바뀌기 전 인덱스.</param>
-    /// <param name="ATo">바뀐 뒤 인덱스.</param>
+    /// <summary>When a row changes place, adjusts the values keyed by row number and the current row together. The row
+/// calls it.</summary>
+    /// <param name="AFrom">Index before the change.</param>
+    /// <param name="ATo">Index after the change.</param>
     procedure RowMoved(AFrom, ATo: Integer);
     /// <summary>
-    ///   지금 고른 셀 값 하나를 클립보드에 담습니다. <c>Ctrl+C</c> 와 같습니다.
+    ///   Puts the one cell value now picked on the clipboard. Same as <c>Ctrl+C</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 형제(<c>TGrid</c>·<c>TListView</c>·<c>TTreeList</c>)에는 모두 있는데
-    ///   이 컨트롤에만 없어서 <b>값 하나도 복사할 수 없었다</b>.
-    ///   <para>표 전체를 담으려면 <see cref="CopyAllToClipboard"/>.</para>
+    ///   Warning: the siblings (<c>TGrid</c>, <c>TListView</c>, <c>TTreeList</c>) all have it, but only this control
+    ///   lacked it, so not even one value could be copied.
+    ///   <para>To take the whole table use <see cref="CopyAllToClipboard"/>.</para>
     /// </remarks>
     procedure CopyToClipboard;
-    // IEditTarget — 복사만.
-    /// <summary>잘라낼 수 있으면 True.</summary>
+    // IEditTarget — copy only.
+    /// <summary>True if cutting is possible.</summary>
     function  CanCut: Boolean;
-    /// <summary>복사할 수 있으면 True.</summary>
+    /// <summary>True if it can copy.</summary>
     function  CanCopy: Boolean;
-    /// <summary>붙여넣을 수 있으면 True.</summary>
+    /// <summary>True if it can paste.</summary>
     function  CanPaste: Boolean;
-    /// <summary>지울 수 있으면 True.</summary>
+    /// <summary>True if it can delete.</summary>
     function  CanDelete: Boolean;
-    /// <summary>전체 선택할 수 있으면 True.</summary>
+    /// <summary>True if it can select all.</summary>
     function  CanSelectAll: Boolean;
-    /// <summary>잘라낸다.</summary>
+    /// <summary>Cuts.</summary>
     procedure EditCut;
-    /// <summary>복사한다.</summary>
+    /// <summary>Copies.</summary>
     procedure EditCopy;
-    /// <summary>붙여넣는다.</summary>
+    /// <summary>Pastes.</summary>
     procedure EditPaste;
-    /// <summary>지운다.</summary>
+    /// <summary>Deletes.</summary>
     procedure EditDelete;
-    /// <summary>전체를 선택한다.</summary>
+    /// <summary>Selects all.</summary>
     procedure EditSelectAll;
-    /// <summary>이 형식으로 내보낼 수 있는가(IExportTarget).</summary>
+    /// <summary>Whether it can be exported in this format (IExportTarget).</summary>
     function  CanExport(AFormat: TExportFormat): Boolean;
-    /// <summary>파일로 내보낸다(IExportTarget).</summary>
+    /// <summary>Exports to a file (IExportTarget).</summary>
     procedure ExportFile(AFormat: TExportFormat; const AFileName: string);
     /// <summary>
-    ///   표 전체를 탭 구분 텍스트로 클립보드에 담습니다(엑셀에 그대로 붙습니다).
+    ///   Puts the whole table on the clipboard as tab separated text (pastes into Excel as is).
     /// </summary>
     /// <remarks>
-    ///   첫 열은 행 제목이고, 그다음 열이 레코드다(<c>vlsMultiRecord</c> 면 여러 개).
-    ///   주의: <b>접힌 분류의 행과 숨긴 행은 담지 않는다</b> — 화면에 없는 값이 붙어 나오면
-    ///   무엇을 복사한 것인지 알 수 없다.
-    ///   <para>주의: 분류 머리글 줄은 담지 않는다 — 값이 없는 줄이라 표를 어긋나게 만든다.</para>
+    ///   The first column is the row title, and the following columns are records (several with
+    ///   <c>vlsMultiRecord</c>).
+    ///   Warning: rows of collapsed categories and hidden rows are not included — if values not on screen came along
+    ///   one could not know what was copied.
+    ///   <para>Warning: category heading lines are not included — a line without values would misalign the
+    ///   table.</para>
     /// </remarks>
     procedure CopyAllToClipboard;
     /// <summary>
-    ///   지금 보이는 표를 파일로 내보냅니다. 담기는 범위는
-    ///   <see cref="CopyAllToClipboard"/> 와 같습니다.
+    ///   Exports the table now visible to a file. The range included is the same as
+    ///   <see cref="CopyAllToClipboard"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>축이 뒤집혀 있으므로 "무엇이 열인가"를 정해야 한다</b> — 여기서는
-    ///   <b>행 제목이 첫 열</b>이고 레코드가 그 뒤의 열이다. 화면과 같은 모양이라
-    ///   내보낸 파일을 보고 무엇을 뽑았는지 바로 알 수 있다.
-    ///   <para>형식은 등록된 이름을 쓴다(csv·tsv·html·json·markdown·sql·xlsx).</para>
-    ///   주의: <c>'sql'</c> 은 연결을 모르므로 ANSI 기본값(<c>"</c> 인용, 역슬래시 그대로, BLOB 은 <c>X'..'</c>)으로 낸다.
-    ///   MySQL·MariaDB 로 넣을 파일이면 <c>BackslashEscape</c> 를 켠 옵션으로 <c>TDataExport</c> 를 직접 부른다 —
-    ///   그대로 넣으면 <c>\</c> 로 끝나는 값이 닫는 따옴표를 먹는다.
+    ///   Warning: the axes are flipped, so "what is a column" has to be decided — here the row title is the first
+    ///   column and the records are the columns after it. It has the same shape as the screen, so one can tell at
+    ///   once from the exported file what was taken out.
+    ///   <para>The format uses registered names (csv, tsv, html, json, markdown, sql, xlsx).</para>
+    ///   Warning: <c>'sql'</c> does not know the connection, so it writes ANSI defaults (<c>"</c> quoting,
+    ///   backslash as is, BLOB as <c>X'..'</c>). For a file to load into MySQL or MariaDB, call <c>TDataExport</c>
+    ///   directly with options that turn on <c>BackslashEscape</c> — loaded as is, a value ending in <c>\</c> eats
+    ///   the closing quote.
     /// </remarks>
-    /// <param name="AFormat">형식 이름.</param>
-    /// <param name="AFileName">저장할 파일 경로.</param>
+    /// <param name="AFormat">Format name.</param>
+    /// <param name="AFileName">File path to save.</param>
     procedure ExportTo(const AFormat, AFileName: string);
-    /// <summary>지금 보이는 표를 CSV 로 내보냅니다.</summary>
+    /// <summary>Exports the table now visible as CSV.</summary>
     procedure ExportToCSV(const AFileName: string);
-    /// <summary>지금 보이는 표를 HTML 표로 내보냅니다.</summary>
+    /// <summary>Exports the table now visible as an HTML table.</summary>
     procedure ExportToHtml(const AFileName: string);
-    /// <summary>지금 보이는 표를 엑셀(.xlsx) 한 장으로 내보냅니다.</summary>
+    /// <summary>Exports the table now visible as one Excel (.xlsx) sheet.</summary>
     procedure ExportToXlsx(const AFileName: string);
-    /// <summary>지금 편집 중인지.</summary>
+    /// <summary>Whether editing is in progress.</summary>
     function  IsEditing: Boolean;
 
-    /// <summary>범주가 접혀 있는지.</summary>
-    /// <param name="ACategory">범주 이름(대소문자 무시).</param>
-    /// <returns>접혀 있으면 True.</returns>
+    /// <summary>Whether a category is collapsed.</summary>
+    /// <param name="ACategory">Category name (case ignored).</param>
+    /// <returns>True if collapsed.</returns>
     function  IsCategoryCollapsed(const ACategory: string): Boolean;
-    /// <summary>툴바와 기본 메뉴에 내놓는 명령 목록을 채운다(<c>ICommandProvider</c>).</summary>
+    /// <summary>Fills the list of commands offered in the toolbar and default menu (<c>ICommandProvider</c>).</summary>
     procedure ListCommands(AList: TControlCommands);
     /// <summary><c>DefaultPopupMenu</c>.</summary>
     function  ShowsDefaultMenu: Boolean;
-    /// <summary>범주를 접거나 편다.</summary>
-    /// <param name="ACategory">범주 이름(대소문자 무시).</param>
-    /// <param name="AValue">True 면 접는다.</param>
+    /// <summary>Collapses or expands a category.</summary>
+    /// <param name="ACategory">Category name (case ignored).</param>
+    /// <param name="AValue">True collapses.</param>
     procedure SetCategoryCollapsed(const ACategory: string; AValue: Boolean);
 
-    /// <summary>수동 모드의 셀 값. 가상 모드에서는 이벤트가 답한다.</summary>
+    /// <summary>Cell value of manual mode. In virtual mode the event answers.</summary>
     property Cells[ARow, ARecord: Integer]: string read GetCells write SetCells;
-    /// <summary>선택된 행(행 컬렉션 인덱스). 없으면 -1.</summary>
+    /// <summary>Selected row (row collection index). -1 if none.</summary>
     property Row: Integer read FRow write SetRow;
-    /// <summary>선택된 레코드 열. 단일 모드면 항상 0.</summary>
+    /// <summary>Selected record column. Always 0 in single mode.</summary>
     property RecordIndex: Integer read FRecordIndex write SetRecordIndex;
   published
-    /// <summary>셀 값을 내부 배열에서 읽을지, 이벤트로 물어볼지.</summary>
+    /// <summary>Whether to read cell values from the internal array or ask by event.</summary>
     property DataMode: TVertDataMode read FDataMode write FDataMode default vdmManual;
-    /// <summary>행 기본 높이(96DPI 논리값).</summary>
+    /// <summary>Default row height (96 DPI logical value).</summary>
     property DefaultRowHeight: Integer read FDefaultRowHeight write SetDefaultRowHeight default 24;
-    /// <summary>좌측 고정 열의 너비(96DPI 논리값).</summary>
+    /// <summary>Width of the left fixed column (96 DPI logical value).</summary>
     property HeaderWidth: Integer read FHeaderWidth write SetHeaderWidth default 120;
-    /// <summary>값 열을 하나만 둘지, 레코드마다 둘지.</summary>
+    /// <summary>Whether to have one value column or one per record.</summary>
     property LayoutStyle: TVertLayoutStyle read FLayoutStyle write SetLayoutStyle default vlsSingleRecord;
 
-    /// <summary>오른쪽 클릭에 기본 메뉴(복사·펼치기·내보내기)를 띄운다. <c>PopupMenu</c> 를 걸면 그 메뉴가 뜨고, 그 메뉴의 <c>DefaultItems</c> 를
-    ///   바꾸면 기본 항목도 함께 뜬다. (기본: True)</summary>
+    /// <summary>Shows the default menu (copy, expand, export) on right click. If a <c>PopupMenu</c> is set, that menu
+    ///   appears, and if that menu's <c>DefaultItems</c> is changed the default items appear with it. (Default:
+    ///   True)</summary>
     property DefaultPopupMenu: Boolean read FDefaultPopupMenu write FDefaultPopupMenu default True;
-    /// <summary>값 열 개수(다중 모드에서만 의미가 있다).</summary>
+    /// <summary>Number of value columns (meaningful only in multi mode).</summary>
     property RecordCount: Integer read FRecordCount write SetRecordCount default 1;
-    /// <summary>레코드 헤더의 높이(96DPI 논리값).</summary>
+    /// <summary>Height of the record header (96 DPI logical value).</summary>
     property RecordHeaderHeight: Integer read FRecordHeaderHeight write SetRecordHeaderHeight default 24;
-    /// <summary>전체 편집 금지. 개별 행은 <c>TVertGridRow.ReadOnly</c> 로 막는다.</summary>
+    /// <summary>Forbids all editing. Individual rows are blocked with <c>TVertGridRow.ReadOnly</c>.</summary>
     property ReadOnly: Boolean read FReadOnly write FReadOnly default False;
-    /// <summary>값 열 하나의 너비(96DPI 논리값).</summary>
+    /// <summary>Width of one value column (96 DPI logical value).</summary>
     property RecordWidth: Integer read FRecordWidth write SetRecordWidth default 120;
-    /// <summary>행 정의 컬렉션.</summary>
+    /// <summary>Collection of row definitions.</summary>
     property Rows: TVertGridRows read FRows write SetRows stored IsRowsStored;
-    /// <summary><c>Category</c> 가 채워진 행들을 범주 줄로 묶어 접을 수 있게 할지.</summary>
+    /// <summary>Whether to group rows with a filled <c>Category</c> into category lines that can be
+/// collapsed.</summary>
     property ShowCategories: Boolean read FShowCategories write SetShowCategories default True;
-    /// <summary>레코드 열 캡션 줄을 표시할지.</summary>
+    /// <summary>Whether to show the record column caption line.</summary>
     property ShowRecordHeader: Boolean read FShowRecordHeader write SetShowRecordHeader default True;
 
-    /// <summary>가상 모드에서 셀 텍스트를 물어본다.</summary>
+    /// <summary>Asks for cell text in virtual mode.</summary>
     property OnGetCellText: TGetVertCellTextEvent read FOnGetCellText write FOnGetCellText;
-    /// <summary>레코드 열의 캡션을 물어본다.</summary>
+    /// <summary>Asks for the caption of a record column.</summary>
     property OnGetRecordCaption: TGetRecordCaptionEvent read FOnGetRecordCaption write FOnGetRecordCaption;
-    /// <summary>가상 모드에서 편집 결과를 알린다.</summary>
+    /// <summary>Reports an edit result in virtual mode.</summary>
     property OnSetCellText: TSetVertCellTextEvent read FOnSetCellText write FOnSetCellText;
   end;
 
-  /// <summary>행이 필드, 열이 레코드인 그리드.</summary>
+  /// <summary>Grid where rows are fields and columns are records.</summary>
   [ComponentPlatforms(pfidWindows)]
   TVerticalGrid = class(TCustomVerticalGrid)
   published

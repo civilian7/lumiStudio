@@ -1,6 +1,6 @@
 ﻿unit Vcl.FontStyleGroup;
 
-// 글꼴 속성(굵게/기울임/…) 다중 토글 그룹. TButtonGroup(bgmMultiToggle) 특화.
+// Multi toggle group for font attributes (bold, italic, ...). A specialization of TButtonGroup (bgmMultiToggle).
 
 interface
 
@@ -13,13 +13,13 @@ uses
 
 type
   /// <summary>
-  ///   글꼴 스타일 6종을 독립 토글하는 버튼 그룹. 각 항목은 SVG 아이콘으로 표시되며,
-  ///   토글 시 typed OnFeatureToggle 이벤트를 발생시킵니다.
+  ///   Button group that toggles six font styles independently. Each item is shown as an SVG icon, and toggling raises
+  ///   the typed OnFeatureToggle event.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TFontStyleGroup = class(TButtonGroup)
   private
-    FUpdating: Boolean;   // Features 세팅 중 이벤트 억제
+    FUpdating: Boolean;   // suppresses events while Features is being set
 
     FOnFeatureToggle: TFontFeatureEvent;
 
@@ -27,24 +27,24 @@ type
     procedure SetFeatures(AValue: TFontFeatures);
     procedure HandleItemClick(ASender: TObject; AIndex: Integer; AItem: TButtonGroupItem);
   protected
-    /// <summary>생성자가 서식 단추 여섯을 만든다.</summary>
-    /// <returns>항상 True.</returns>
+    /// <summary>The constructor makes the six format buttons.</summary>
+    /// <returns>Always True.</returns>
     function  HasDefaultItems: Boolean; override;
-    /// <summary>기본 단추 여섯 그대로면(눌림 포함) <c>.dfm</c> 에 쓰지 않는다.</summary>
-    /// <returns>하나라도 다르면 True.</returns>
+    /// <summary>Not written to <c>.dfm</c> if it is still the six default buttons (including pressed states).</summary>
+    /// <returns>True if any one differs.</returns>
     function  IsItemsStored: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>지정 속성의 켜짐 상태를 설정합니다(이벤트 미발생).</summary>
+    /// <summary>Sets the on state of the given attribute (no event raised).</summary>
     procedure SetFeature(AFeature: TFontFeature; AOn: Boolean);
 
-    /// <summary>현재 켜진 속성 집합. 설정 시 각 항목 Down 을 반영하며 이벤트를 발생시키지 않습니다.</summary>
+    /// <summary>Set of attributes that are on now. Setting it reflects each item's Down and raises no event.</summary>
     property Features: TFontFeatures read GetFeatures write SetFeatures;
   published
-    /// <summary>서식 단추는 저마다 켜고 끈다 — 기본이 다중 토글이다.</summary>
+    /// <summary>Each format button toggles on and off on its own - multi toggle is the default.</summary>
     property Mode default bgmMultiToggle;
-    /// <summary>사용자가 속성 버튼을 토글할 때 발생합니다.</summary>
+    /// <summary>Raised when the user toggles an attribute button.</summary>
     property OnFeatureToggle: TFontFeatureEvent read FOnFeatureToggle write FOnFeatureToggle;
   end;
 

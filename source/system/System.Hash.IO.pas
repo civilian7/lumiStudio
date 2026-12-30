@@ -1,10 +1,11 @@
 ﻿/// <summary>
-///   System.Hash.* 의 RTL 어댑터 — TBytes·문자열(UTF-8)·스트림·파일을 해시 핵심 유닛에 잇는다.
+///   RTL adapter of System.Hash.*: connects TBytes, strings (UTF-8), streams and files to the core hash units.
 /// </summary>
 /// <remarks>
-///   핵심 유닛(<c>System.Hash.Crypto*</c>·<c>System.Hash.NonCrypto.*</c>)은 System 만 쓰고 예외를 던지지 않는다. 이 유닛이
-///   System.SysUtils·System.Classes 를 쓰는 유일한 자리이고, 잘못된 인자에는 EArgumentException 을 던진다.
-///   문자열은 언제나 UTF-8 바이트로 해시한다(RTL System.Hash 의 string 오버로드와 같다).
+///   The core units (<c>System.Hash.Crypto*</c>, <c>System.Hash.NonCrypto.*</c>) use only System and raise no
+///   exceptions. This unit is the only place using System.SysUtils and System.Classes, and it raises
+///   EArgumentException on invalid arguments.
+///   Strings are always hashed as UTF-8 bytes (same as the string overloads of RTL System.Hash).
 /// </remarks>
 unit System.Hash.IO;
 
@@ -18,62 +19,62 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>해시를 RTL 값(TBytes·string·TStream·파일)으로 다루는 클래스 메서드 모음. 상태 없음.</summary>
+  /// <summary>Class methods that hash RTL values (TBytes, string, TStream, file). Stateless.</summary>
   THashIO = class
   public
-    { ── 다이제스트 ── }
-    /// <summary>바이트 배열의 다이제스트.</summary>
+    { ── Digest ── }
+    /// <summary>Digest of a byte array.</summary>
     class function Digest(AAlgo: TDigestAlgo; const AData: TBytes): TBytes; static;
-    /// <summary>문자열(UTF-8)의 다이제스트.</summary>
+    /// <summary>Digest of a string (UTF-8).</summary>
     class function DigestString(AAlgo: TDigestAlgo; const AText: string): TBytes; static;
-    /// <summary>바이트 배열의 다이제스트 — 소문자 16진.</summary>
+    /// <summary>Digest of a byte array as lowercase hex.</summary>
     class function DigestHex(AAlgo: TDigestAlgo; const AData: TBytes): string; static;
-    /// <summary>문자열(UTF-8)의 다이제스트 — 소문자 16진.</summary>
+    /// <summary>Digest of a string (UTF-8) as lowercase hex.</summary>
     class function DigestStringHex(AAlgo: TDigestAlgo; const AText: string): string; static;
-    /// <summary>스트림의 현재 위치부터 끝까지의 다이제스트. 1MB 씩 읽는다.</summary>
+    /// <summary>Digest of a stream from the current position to the end. Reads 1MB at a time.</summary>
     class function DigestStream(AAlgo: TDigestAlgo; AStream: TStream): TBytes; static;
-    /// <summary>파일의 다이제스트. 통째로 올리지 않고 나눠 읽는다.</summary>
-    /// <exception cref="EFOpenError">파일을 열 수 없을 때</exception>
+    /// <summary>Digest of a file. Reads in pieces instead of loading it whole.</summary>
+    /// <exception cref="EFOpenError">The file cannot be opened</exception>
     class function DigestFile(AAlgo: TDigestAlgo; const AFileName: string): TBytes; static;
-    /// <summary>파일의 다이제스트 — 소문자 16진.</summary>
-    /// <exception cref="EFOpenError">파일을 열 수 없을 때</exception>
+    /// <summary>Digest of a file as lowercase hex.</summary>
+    /// <exception cref="EFOpenError">The file cannot be opened</exception>
     class function DigestFileHex(AAlgo: TDigestAlgo; const AFileName: string): string; static;
 
     { ── HMAC·KDF ── }
     /// <summary>HMAC.</summary>
     class function Hmac(AAlgo: TDigestAlgo; const AKey, AData: TBytes): TBytes; static;
-    /// <summary>HMAC — 키와 메시지를 UTF-8 로.</summary>
+    /// <summary>HMAC: key and message as UTF-8.</summary>
     class function HmacString(AAlgo: TDigestAlgo; const AKey, AText: string): TBytes; static;
-    /// <summary>HMAC — 소문자 16진.</summary>
+    /// <summary>HMAC as lowercase hex.</summary>
     class function HmacHex(AAlgo: TDigestAlgo; const AKey, AData: TBytes): string; static;
     /// <summary>PBKDF2-HMAC.</summary>
-    /// <exception cref="EArgumentException">반복이 1 미만이거나 길이가 1 미만일 때</exception>
+    /// <exception cref="EArgumentException">Iterations less than 1 or length less than 1</exception>
     class function Pbkdf2(AAlgo: TDigestAlgo; const APassword, ASalt: TBytes; AIterations, ADkLen: Integer): TBytes; static;
-    /// <summary>HKDF(RFC 5869).</summary>
-    /// <exception cref="EArgumentException">길이가 음수이거나 255 × 다이제스트 길이를 넘을 때</exception>
+    /// <summary>HKDF (RFC 5869).</summary>
+    /// <exception cref="EArgumentException">The length is negative or exceeds 255 × the digest length</exception>
     class function Hkdf(AAlgo: TDigestAlgo; const AIkm, ASalt, AInfo: TBytes; ALen: Integer): TBytes; static;
 
-    { ── 비암호 ── }
-    /// <summary>CRC-32(IEEE, zlib 과 같다). AInit 에 직전 결과를 주면 이어 계산한다.</summary>
+    { ── Non-cryptographic ── }
+    /// <summary>CRC-32 (IEEE, same as zlib). Pass the previous result in AInit to continue.</summary>
     class function Crc32(const AData: TBytes; AInit: Cardinal = 0): Cardinal; static;
-    /// <summary>스트림 현재 위치부터 끝까지의 CRC-32.</summary>
+    /// <summary>CRC-32 of a stream from the current position to the end.</summary>
     class function Crc32Stream(AStream: TStream): Cardinal; static;
-    /// <summary>파일의 CRC-32.</summary>
-    /// <exception cref="EFOpenError">파일을 열 수 없을 때</exception>
+    /// <summary>CRC-32 of a file.</summary>
+    /// <exception cref="EFOpenError">The file cannot be opened</exception>
     class function Crc32File(const AFileName: string): Cardinal; static;
-    /// <summary>CRC-32C(Castagnoli). AInit 에 직전 결과를 주면 이어 계산한다.</summary>
+    /// <summary>CRC-32C (Castagnoli). Pass the previous result in AInit to continue.</summary>
     class function Crc32C(const AData: TBytes; AInit: Cardinal = 0): Cardinal; static;
     /// <summary>xxHash64.</summary>
     class function XXH64(const AData: TBytes; ASeed: UInt64 = 0): UInt64; static;
-    /// <summary>파일의 xxHash64(시드 0).</summary>
-    /// <exception cref="EFOpenError">파일을 열 수 없을 때</exception>
+    /// <summary>xxHash64 (seed 0) of a file.</summary>
+    /// <exception cref="EFOpenError">The file cannot be opened</exception>
     class function XXH64File(const AFileName: string): UInt64; static;
 
-    { ── 변환 ── }
-    /// <summary>소문자 16진.</summary>
+    { ── Conversion ── }
+    /// <summary>Lowercase hex.</summary>
     class function ToHex(const AData: TBytes): string; static;
-    /// <summary>16진(대소문자 무관)을 바이트로.</summary>
-    /// <exception cref="EConvertError">홀수 길이이거나 16진이 아닌 문자가 있을 때</exception>
+    /// <summary>Hex (case-insensitive) to bytes.</summary>
+    /// <exception cref="EConvertError">Odd length or a non-hex character</exception>
     class function FromHex(const AHex: string): TBytes; static;
   end;
 

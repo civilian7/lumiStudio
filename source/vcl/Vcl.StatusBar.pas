@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   상태표시줄 컨트롤. TCustomBar 공통 베이스 위에서 패널(칩) 렌더·서비스·
-///   사이즈그립·블링크·키보드 상태를 제공합니다.
+///   Status bar control. On the common base TCustomBar it provides panel (chip) rendering, services, size grip,
+///   blinking and keyboard state.
 /// </summary>
 unit Vcl.StatusBar;
 
@@ -22,13 +22,13 @@ uses
   Vcl.Controls,
   Vcl.BarBase,
   Vcl.Blink,
-  System.Lang,  { SLangDef — 대기 문구는 번역 대상 }
-  Vcl.Buttons,        { TButton — spkZoom 의 「100%」 단추 }
-  Vcl.Panel,          { TPanel — spkZoom 이 컨트롤 둘을 담는 판 }
-  Vcl.RangeControls,  { TSlider · TProgressBar — spkZoom · spkProgress 가 담는 컨트롤 }
-  Vcl.SliderDecor,    { TSliderValuePos — svpDrag(끄는 동안에만 값 말풍선) }
-  System.Log,   { TLogEntry/TLogLevels — LogFollow 프로퍼티 타입 }
-  System.Async,          { IAliveToken — 예약한 콜백의 UAF 가드 }
+  System.Lang,  { SLangDef: the idle text is a translation target }
+  Vcl.Buttons,        { TButton: the '100%' button of spkZoom }
+  Vcl.Panel,          { TPanel: the board where spkZoom puts two controls }
+  Vcl.RangeControls,  { TSlider and TProgressBar: controls held by spkZoom and spkProgress }
+  Vcl.SliderDecor,    { TSliderValuePos: svpDrag (value bubble only while dragging) }
+  System.Log,   { TLogEntry/TLogLevels: LogFollow property types }
+  System.Async,          { IAliveToken - UAF guard for scheduled callbacks }
   Vcl.Themes,
   Vcl.Direct2D,
   Vcl.UIAProvider,
@@ -39,48 +39,50 @@ uses
 type
   TCustomStatusBar = class;
 
-  /// <summary>델파이의 <c>TStatusPanelStyle</c> — <see cref="TStatusPanel.Style"/>.</summary>
+  /// <summary>Delphi's <c>TStatusPanelStyle</c>: <see cref="TStatusPanel.Style"/>.</summary>
   TStatusPanelStyle = (psText, psOwnerDraw);
-  /// <summary>델파이의 <c>TStatusPanelBevel</c> — <see cref="TStatusPanel.Bevel"/>.</summary>
+  /// <summary>Delphi's <c>TStatusPanelBevel</c>: <see cref="TStatusPanel.Bevel"/>.</summary>
   TStatusPanelBevel = (pbNone, pbLowered, pbRaised);
 
   /// <summary>
-  ///   상태표시줄 표준(범용) 서비스 인터페이스. TStatusBar 가 구현하며 전역 접근자(예: SC.Status)로 노출한다.
-  ///   메시지 영역과 이름 기반 패널·블링크 표시기의 표준 조작만 정의한다.
-  ///   DB 연결·커밋 모드·녹화 등 앱 고유 상태는 포함하지 않는다 — 앱은 TStatusBar 를 상속한 하위
-  ///   클래스에서 이 표준 API 위에 자체 로직을 구현한다.
+  ///   Standard (general) status bar service interface. TStatusBar implements it and it is exposed by a global
+  ///   accessor (e.g. SC.Status).
+  ///   It defines only standard operations of the message area, name-based panels and blinking indicators.
+  ///   It does not include app-specific state such as DB connection, commit mode or recording: an app implements its
+  ///   own logic on this standard API in a subclass of TStatusBar.
   /// </summary>
   IStatusService = interface
     ['{E5F6A7B8-C9D0-1234-EFAB-555555555555}']
-    /// <summary>메시지 패널('message')에 텍스트 설정. AForceFlush: UI 메시지 펌프 강제.</summary>
+    /// <summary>Sets text in the message panel ('message'). AForceFlush: forces the UI message pump.</summary>
     procedure SetMessage(const AText: string; AForceFlush: Boolean = False);
-    /// <summary>메시지 패널 초기화(블링크 표시기 포함 해제).</summary>
+    /// <summary>Clears the message panel (including its blinking indicator).</summary>
     procedure ClearMessage(AForceFlush: Boolean = True);
 
-    /// <summary>이름으로 패널을 찾아(없으면 생성) 텍스트를 설정한다.</summary>
+    /// <summary>Finds a panel by name (creating it if absent) and sets the text.</summary>
     procedure SetPanel(const AName, AText: string);
-    /// <summary>패널의 글자색을 설정한다. clNone 이면 기본색.</summary>
+    /// <summary>Sets the text color of a panel. Default color if clNone.</summary>
     procedure SetPanelColor(const AName: string; AColor: TColor);
-    /// <summary>패널 표시/숨김.</summary>
+    /// <summary>Shows or hides a panel.</summary>
     procedure SetPanelVisible(const AName: string; AVisible: Boolean);
-    /// <summary>패널을 제거한다(있으면).</summary>
+    /// <summary>Removes a panel (if present).</summary>
     procedure RemovePanel(const AName: string);
 
-    /// <summary>패널을 블링크 표시기로 켠다(예: 녹화 '● REC'). AText 지정 시 텍스트도 설정.</summary>
+    /// <summary>Turns a panel into a blinking indicator (e.g. recording '● REC'). Also sets the text if AText is
+/// given.</summary>
     procedure StartBlink(const AName: string; AColor: TColor; const AText: string = '');
-    /// <summary>패널 블링크 표시기를 끈다.</summary>
+    /// <summary>Turns off the blinking indicator of a panel.</summary>
     procedure StopBlink(const AName: string);
   end;
 
-  /// <summary>상태바 패널을 어느 쪽에 붙일지.</summary>
+  /// <summary>Which side a status bar panel is attached to.</summary>
   TStatusPanelAlign = (
     spaLeft,
     spaRight
   );
 
   /// <summary>
-  ///   상태표시줄 패널의 종류(타입). 키보드 상태 종류(Caps/Num/Scroll/Insert)는
-  ///   상태바가 타이머로 자동 갱신하며, spkCustom 은 소비자가 Text 를 직접 갱신합니다.
+  ///   Kind (type) of status bar panel. Keyboard state kinds (Caps/Num/Scroll/Insert) are updated automatically by
+  ///   the status bar with a timer; for spkCustom the consumer updates Text itself.
   /// </summary>
   TStatusPanelKind = (
     spkCustom,
@@ -89,39 +91,39 @@ type
     spkScrollLock,
     spkInsert,
     /// <summary>
-    ///   메시지 표시 전용 패널. <see cref="TStatusBar.ShowMessage"/> 가 이 종류의 패널을
-    ///   찾아 아이콘·색·텍스트를 채우고, 표시한 내용은 메시지 히스토리에 쌓입니다.
+    ///   Panel only for showing messages. <see cref="TStatusBar.ShowMessage"/> finds a panel of this kind, fills
+    ///   icon, color and text, and what was shown accumulates in the message history.
     /// </summary>
     spkMessage,
     /// <summary>
-    ///   자식 컨트롤을 담는 패널. <see cref="TStatusPanel.Control"/> 에 지정한 컨트롤이
-    ///   패널 영역에 배치되며, 텍스트·아이콘은 그리지 않습니다(진행바·콤보 등).
+    ///   Panel holding a child control. The control set in <see cref="TStatusPanel.Control"/> is placed in the panel
+    ///   area, and no text or icon is drawn (progress bar, combo etc.).
     /// </summary>
     spkControl,
     /// <summary>
-    ///   확대/축소 슬라이더 패널. <c>Kind</c> 를 이것으로 두면 패널이 <see cref="TSlider"/>
-    ///   를 <b>스스로 만들어</b> 담고(−/+ 단추 + 백분율 표시), <see cref="TStatusPanel.Zoom"/>
-    ///   으로 그 슬라이더를 내어 줍니다.
+    ///   Zoom slider panel. With <c>Kind</c> set to this, the panel creates its own <see cref="TSlider"/> and
+    ///   holds it (−/+ buttons + percentage), and gives that slider through <see cref="TStatusPanel.Zoom"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>수명은 패널이 진다</b> — <c>Control</c> 로 직접 넣은 컨트롤과 다른 점이다.
-    ///   그쪽은 만든 쪽이 해제하지만 이것은 패널이 만들었으므로 패널이 해제한다.
-    ///   주의: 값이 바뀌면 <c>Zoom.OnChange</c> 가 알린다 — 패널이 이벤트를 하나 더 만들지
-    ///   않는 이유는 슬라이더의 것이 이미 그 일을 하기 때문이다(같은 일을 하는 통로가 둘이면
-    ///   언젠가 한쪽만 걸린다). 패널은 그 이벤트를 차지하지 않는다.
+    ///   Warning: the panel owns its lifetime, unlike a control put in through <c>Control</c>.
+    ///   There the creator frees it, but this one was made by the panel so the panel frees it.
+    ///   Warning: value changes are reported by <c>Zoom.OnChange</c>: the panel does not make one more event because
+    ///   the slider's already does that job (with two channels for the same job, one day only one is hooked). The
+    ///   panel does not take that event.
     /// </remarks>
     spkZoom,
     /// <summary>
-    ///   진행바 패널. <c>Kind</c> 를 이것으로 두면 패널이 <see cref="TProgressBar"/> 를
-    ///   스스로 만들어 담고, <see cref="TStatusPanel.Progress"/> 로 내어 줍니다.
+    ///   Progress bar panel. With <c>Kind</c> set to this, the panel creates and holds its own
+    ///   <see cref="TProgressBar"/> and gives it through <see cref="TStatusPanel.Progress"/>.
     /// </summary>
-    /// <remarks>주의: 수명은 <see cref="spkZoom"/> 과 같은 규칙 — 패널이 만들었으므로 패널이 해제한다.</remarks>
+    /// <remarks>Warning: the lifetime follows the same rule as <see cref="spkZoom"/>: made by the panel, so freed by
+    /// the panel.</remarks>
     spkProgress
   );
-  { 주의: 새 종류는 반드시 <b>끝에</b> 추가한다. 중간에 넣으면 서수가 밀려 기존 .dfm 의
-    Kind 값이 다른 종류로 해석된다. }
+  { Warning: always add new kinds at the end. Inserted in the middle, ordinals shift and the Kind values of
+    existing .dfm files are read as other kinds. }
 
-  /// <summary>메시지의 성격. 아이콘과 색을 결정합니다.</summary>
+  /// <summary>Nature of the message. Decides icon and color.</summary>
   TStatusMessageKind = (
     smkInfo,
     smkSuccess,
@@ -130,7 +132,7 @@ type
   );
 
 
-  /// <summary>메시지 히스토리 한 건(시각·성격·본문).</summary>
+  /// <summary>One message history entry (time, nature, text).</summary>
   TStatusMessage = record
     Time: TDateTime;
     Kind: TStatusMessageKind;
@@ -138,9 +140,9 @@ type
   end;
 
   /// <summary>
-  ///   상태표시줄의 단일 패널(칩). 공통 TBarItem(Caption/IconName/Width/Name 등)을
-  ///   상속하고, 상태바 고유 속성(Tab/Active/Dimmed/AutoWidth/ShowSeparator 등)을 추가합니다.
-  ///   라벨은 Text 속성으로 다루며 내부적으로 상속 Caption 에 매핑됩니다.
+  ///   A single panel (chip) of the status bar. Inherits the common TBarItem (Caption/IconName/Width/Name etc.) and
+  ///   adds status bar specific properties (Tab/Active/Dimmed/AutoWidth/ShowSeparator etc.).
+  ///   The label is handled by the Text property, mapped internally to the inherited Caption.
   /// </summary>
   TStatusPanel = class(TBarItem, IBlinkable)
   private
@@ -159,17 +161,17 @@ type
     FIconColor: TColor;
     FKind: TStatusPanelKind;
     FMinWidth: Integer;
-    /// <summary><see cref="Kind"/> 가 만들어 준 컨트롤 — <b>이 패널이 해제한다</b>.</summary>
-    /// <remarks>주의: <c>FControl</c> 과 같은 것을 가리키지만 뜻이 다르다: <c>FControl</c> 은
-    ///   「무엇을 배치할지」이고 이것은 「무엇을 해제할지」다. 밖에서 넣은 컨트롤은 여기 오지
-    ///   않으므로, 남이 만든 것을 우리가 지우는 일이 생기지 않는다.</remarks>
+    /// <summary>Control made for <see cref="Kind"/>: this panel frees it.</summary>
+    /// <remarks>Warning: it points to the same thing as <c>FControl</c> but means something different:
+    ///   <c>FControl</c> is "what to place" and this is "what to free". Controls put in from outside do not come
+    ///   here, so we never delete what someone else made.</remarks>
     FOwnedControl: TControl;
     FProgress: TProgressBar;
     FZoom: TSlider;
-    /// <summary><c>spkZoom</c> 이 담는 판 — 슬라이더와 「100%」 단추를 함께 앉힌다.</summary>
+    /// <summary>Board held by <c>spkZoom</c>: seats the slider and the '100%' button together.</summary>
     FZoomHost: TPanel;
     FZoomReset: TButton;
-    /// <summary>「100%」 단추가 되돌릴 값. 기본 100.</summary>
+    /// <summary>Value the '100%' button returns to. Default 100.</summary>
     FZoomDefault: Integer;
     FPanelAlign: TStatusPanelAlign;
     FShowSeparator: Boolean;
@@ -177,7 +179,8 @@ type
     FBevel: TStatusPanelBevel;
     FTab: Boolean;
 
-    /// <summary>키보드 상태 패널이 누를 때 보낼 가상 키(0 이면 없음). <c>SetKeyboardDefaults</c> 가 정한다.</summary>
+    /// <summary>Virtual key sent when a keyboard state panel is pressed (none if 0). Set by
+/// <c>SetKeyboardDefaults</c>.</summary>
     FToggleKey: Word;
     FToggleKeyExtended: Boolean;
 
@@ -191,14 +194,16 @@ type
     procedure SetShowSeparator(AValue: Boolean);
     procedure SetStyle(AValue: TStatusPanelStyle);
     procedure SetBevel(AValue: TStatusPanelBevel);
-    /// <summary>경계선을 그릴지 — <see cref="Bevel"/> 이 <c>pbLowered</c> 이고 <see cref="ShowSeparator"/> 가 켜졌을 때.</summary>
+    /// <summary>Whether to draw the boundary line: when <see cref="Bevel"/> is <c>pbLowered</c> and
+/// <see cref="ShowSeparator"/> is on.</summary>
     function  DrawsSeparator: Boolean;
     procedure SetContentOffsetY(AValue: Integer);
 
     function  GetBar: TCustomStatusBar;
     function  GetText: string;
     function  ItemPPI: Integer;
-    /// <summary>바의 <c>Images</c> 에서 <c>ImageIndex</c> 가 가리키는 그림. 없으면 nil 이고 IconName 을 그린다.</summary>
+    /// <summary>Picture pointed to by <c>ImageIndex</c> in the bar's <c>Images</c>. nil if none, and IconName is
+/// drawn.</summary>
     function  ListIcon: TSvgIcon;
     procedure SetActive(AValue: Boolean);
     procedure SetAutoSizeToText(AValue: Boolean);
@@ -207,13 +212,13 @@ type
     procedure SetDimmed(AValue: Boolean);
     procedure SetKeyboardDefaults(const ALabel: string; AVirtKey: Word; AExtended, AInitialDimmed: Boolean);
     procedure SetKind(AValue: TStatusPanelKind);
-    /// <summary>배율 단추 — 확대 비율을 <see cref="ZoomDefault"/> 로 되돌린다.</summary>
+    /// <summary>Zoom button: returns the zoom ratio to <see cref="ZoomDefault"/>.</summary>
     procedure ZoomResetClick(ASender: TObject);
-    /// <summary>배율 단추 캡션을 현재 <c>Zoom.Position</c> 으로 맞춘다.</summary>
+    /// <summary>Matches the zoom button caption to the current <c>Zoom.Position</c>.</summary>
     procedure UpdateZoomCaption;
-    /// <summary><c>spkZoom</c> 이 담는 판의 배경을 상태바 배경색에 맞춘다.</summary>
+    /// <summary>Matches the background of the board held by <c>spkZoom</c> to the status bar background.</summary>
     procedure SyncZoomHostColor;
-    /// <summary><see cref="Kind"/> 가 스스로 만드는 컨트롤(슬라이더·진행바)을 짓는다.</summary>
+    /// <summary>Builds the control (slider, progress bar) that <see cref="Kind"/> makes on its own.</summary>
     procedure BuildKindControl;
     function  GetZoomPercent: Integer;
     procedure SetZoomPercent(AValue: Integer);
@@ -229,164 +234,171 @@ type
     function  _AddRef: Integer; stdcall;
     function  _Release: Integer; stdcall;
 
-    /// <summary>패널 너비를 계산합니다. 명시 Width 가 있으면 그 값을, 없으면 MinWidth 를 반환합니다.</summary>
+    /// <summary>Computes the panel width. Returns the explicit Width if present, else MinWidth.</summary>
     function  CalcWidth(AD2D: TD2DCanvas): Integer; override;
 
-    /// <summary>글자·아이콘·패딩을 더한 <b>필요한</b> 폭(디바이스 px).</summary>
-    /// <remarks>주의: <see cref="AutoSizeToText"/> 가 켜진 패널에 대해 <c>LayoutPanels</c> 가 쓴다.
-    ///   <c>AD2D</c> 가 nil 이면 글자 폭을 뺀 값(아이콘+패딩)만 돌려준다.</remarks>
+    /// <summary>Needed width (device px) with text, icon and padding added.</summary>
+    /// <remarks>Warning: used by <c>LayoutPanels</c> for panels with <see cref="AutoSizeToText"/> on.
+    ///   If <c>AD2D</c> is nil, only the value without text width (icon + padding) is returned.</remarks>
     function  TextWidthNeeded(AD2D: TD2DCanvas): Integer;
 
-    /// <summary>패널 콘텐츠(탭/활성 칩 배경 + 아이콘 + 텍스트)를 렌더링합니다.</summary>
+    /// <summary>Renders the panel content (tab/active chip background + icon + text).</summary>
     procedure PaintTo(AD2D: TD2DCanvas); override;
     /// <summary>
-    ///   그릴 글자 — 비어 있는 메시지 패널은 상태바의 <see cref="TStatusBar.IdleText"/> 를 보인다.
+    ///   Text to draw: an empty message panel shows the status bar's <see cref="TStatusBar.IdleText"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: 디자이너에 떨어뜨린 메시지 패널은 글자를 갖지 않는다 — 대기 문구를 <c>Text</c> 에
-    ///   넣으면 화면 문구가 <c>.dfm</c> 에 실린다. 그래서 그릴 때만 대신 보인다.
+    ///   Warning: a message panel dropped in the designer has no text: putting idle text in <c>Text</c> would put
+    ///   screen text into the <c>.dfm</c>. So it is shown in its place only when drawing.
     /// </remarks>
-    /// <returns>그릴 글자.</returns>
+    /// <returns>Text to draw.</returns>
     function  DisplayText: string;
   public
-    /// <summary>클릭을 보낸다 — 처리기가 따로 있으면 그것, 아니면 연결된 액션을 실행한다.</summary>
+    /// <summary>Sends the click: the handler if there is a separate one, otherwise executes the linked action.</summary>
     procedure InvokeClick;
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
 
-    /// <summary>블링크로 현재 숨김 상태인지 여부(런타임 전용).</summary>
+    /// <summary>Whether currently hidden by blinking (runtime only).</summary>
     property BlinkHidden: Boolean read FBlinkHidden;
     /// <summary>
-    ///   이 패널에 담을 자식 컨트롤(진행바·콤보 등). 지정하면 <see cref="Kind"/> 가
-    ///   자동으로 <c>spkControl</c> 이 되고, 레이아웃이 패널 영역에 컨트롤을 배치합니다.
-    ///   텍스트·아이콘은 그리지 않습니다.
+    ///   Child control to put in this panel (progress bar, combo etc.). Setting it makes <see cref="Kind"/>
+    ///   automatically <c>spkControl</c>, and layout places the control in the panel area.
+    ///   No text or icon is drawn.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>수명은 소유하지 않습니다</b> — 컨트롤을 만든 쪽이 해제합니다. 상태바는 배치만 합니다.
-    ///   주의: Parent 는 세터가 상태바로 지정합니다. VCL 규칙상 Parent 가 먼저여야 핸들이 생깁니다.
+    ///   Warning: does not own the lifetime: whoever made the control frees it. The status bar only places
+    ///   it.
+    ///   Warning: the setter sets Parent to the status bar. By VCL rules Parent must come first to get a handle.
     /// </remarks>
     property Control: TControl read FControl write SetControl;
 
-    /// <summary>「100%」 단추가 되돌릴 값(기본 100). <c>Kind = spkZoom</c> 에서만 뜻이 있다.</summary>
+    /// <summary>Value the '100%' button returns to (default 100). Meaningful only with <c>Kind = spkZoom</c>.</summary>
     property ZoomDefault: Integer read FZoomDefault write FZoomDefault default 100;
-    /// <summary><c>Kind = spkZoom</c> 일 때 이 패널이 담은 확대/축소 슬라이더. 아니면 <c>nil</c>.</summary>
+    /// <summary>Zoom slider held by this panel when <c>Kind = spkZoom</c>. Otherwise <c>nil</c>.</summary>
     /// <remarks>
-    ///   주의: <b>값이 바뀌는 것을 알려면 여기에 건다</b> — <c>Panel.Zoom.OnChange := MapEvent(...)</c>.
-    ///   배율 단추의 캡션은 패널이 슬라이더의 <c>DoChange</c> 로 따로 받으므로 <c>OnChange</c> 는 앱 것이다.
-    ///   주의: 범위·서식도 여기서 바꾼다(<c>Min</c>·<c>Max</c>·<c>ValueFormat</c>). 패널은 상태바에
-    ///   어울리는 <b>기본값</b>만 세워 둔다: 50~300%, −/+ 단추, 오른쪽에 백분율.
+    ///   Warning: hook here to learn of value changes: <c>Panel.Zoom.OnChange := MapEvent(...)</c>.
+    ///   The panel takes the zoom button caption separately through the slider's <c>DoChange</c>, so <c>OnChange</c>
+    ///   belongs to the app.
+    ///   Warning: range and format are changed here too (<c>Min</c>, <c>Max</c>, <c>ValueFormat</c>). The panel sets
+    ///   only defaults suited to a status bar: 50~300%, −/+ buttons, percentage on the right.
     /// </remarks>
     property Zoom: TSlider read FZoom;
 
-    /// <summary><c>Kind = spkProgress</c> 일 때 이 패널이 담은 진행바. 아니면 <c>nil</c>.</summary>
-    /// <remarks>주의: <c>Position</c>·<c>Indeterminate</c> 를 여기에 준다. 패널은 0~100 · 글자 없음
-    ///   으로 세워 둔다 — 상태바 높이에 백분율 글자를 넣으면 읽히지 않는다.</remarks>
+    /// <summary>Progress bar held by this panel when <c>Kind = spkProgress</c>. Otherwise <c>nil</c>.</summary>
+    /// <remarks>Warning: give <c>Position</c> and <c>Indeterminate</c> here. The panel sets 0~100 with no text:
+    ///   percentage text at status bar height would be unreadable.</remarks>
     property Progress: TProgressBar read FProgress;
 
-    /// <summary>확대 비율(%) — <c>Kind = spkZoom</c> 일 때만 뜻이 있다. 아니면 100.</summary>
-    /// <remarks>주의: <c>Zoom.Position</c> 의 짧은 이름이다. 슬라이더가 없으면 읽어도 100 이고
-    ///   써도 아무 일이 없다 — 종류를 바꾸는 것을 잊었을 때 예외 대신 <b>움직이지 않는</b>
-    ///   화면으로 드러난다.</remarks>
+    /// <summary>Zoom ratio (%): meaningful only with <c>Kind = spkZoom</c>. Otherwise 100.</summary>
+    /// <remarks>Warning: a short name for <c>Zoom.Position</c>. Without a slider, reading gives 100 and writing does
+    ///   nothing: forgetting to change the kind shows as a screen that does not move instead of an
+    ///   exception.</remarks>
     property ZoomPercent: Integer read GetZoomPercent write SetZoomPercent;
 
-    /// <summary>패널에 표시할 텍스트. 상속 Caption 에 매핑됩니다.</summary>
+    /// <summary>Text shown in the panel. Mapped to the inherited Caption.</summary>
     property Text: string read GetText write SetText;
 
-    /// <summary>클릭 처리기가 하나라도 걸려 있으면 True.</summary>
-    /// <returns>걸려 있으면 True.</returns>
+    /// <summary>True if at least one click handler is assigned.</summary>
+    /// <returns>True if assigned.</returns>
     function  HasClickHandler: Boolean;
   published
-    /// <summary>연결할 액션. 캡션·활성·표시·힌트·아이콘·체크가 액션을 따라가고, 누르면 실행된다.</summary>
+    /// <summary>Action to link. Caption, enabled, visible, hint, icon and check follow the action, and pressing executes
+///   it.</summary>
     property Action: TBasicAction read GetAction write SetAction;
-    /// <summary>좌클릭 시 발생합니다. 디자이너에서 폼의 메서드를 걸 수 있습니다.</summary>
+    /// <summary>Occurs on left click. A form method can be assigned in the designer.</summary>
     /// <remarks>
-    ///   코드에서 람다를 걸려면 <c>MapEvent</c> 를 쓰되 주인은 상태바로 준다 — 패널은 컴포넌트가 아니다.
-    ///   키보드 상태 패널(<c>spkCaps</c> 등)의 키 토글은 이 이벤트와 따로 돈다.
+    ///   To attach a lambda in code use <c>MapEvent</c> with the status bar as owner: a panel is not a component.
+    ///   The key toggling of keyboard state panels (<c>spkCaps</c> etc.) runs separately from this event.
     /// </remarks>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
 
-    /// <summary>더블클릭 시 발생합니다.</summary>
+    /// <summary>Occurs on double click.</summary>
     property OnDblClick: TNotifyEvent read FOnDblClick write FOnDblClick;
 
-    /// <summary>우클릭 시 발생합니다.</summary>
+    /// <summary>Occurs on right click.</summary>
     property OnRightClick: TNotifyEvent read FOnRightClick write FOnRightClick;
 
-    /// <summary>True이면 활성(선택됨) 강조로 표시합니다(칩 그룹용).</summary>
+    /// <summary>If True, shown with active (selected) highlight (for chip groups).</summary>
     property Active: Boolean read FActive write SetActive default False;
 
-    /// <summary>패널 콘텐츠 수평 정렬.</summary>
+    /// <summary>Horizontal alignment of the panel content.</summary>
     property Alignment: TAlignment read FAlignment write FAlignment default taLeftJustify;
 
-    /// <summary>True이면 다른 패널이 차지하고 남은 공간을 전부 사용합니다.</summary>
+    /// <summary>If True, uses all the space left after the other panels.</summary>
     property AutoWidth: Boolean read FAutoWidth write SetAutoWidth default False;
 
     /// <summary>
-    ///   True 이면 패널 폭을 <b>글자에 맞춰</b> 잡습니다(<see cref="MinWidth"/> 가 바닥).
+    ///   If True, the panel width is sized to the text (<see cref="MinWidth"/> is the floor).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>기본은 False 다</b> — 켜지 않으면 <see cref="Width"/>(기본 100)
-    ///   가 폭을 정한다. 상태줄은 대개 폭이 고정인 짧은 칸(CAPS·NUM·줄:열)이라 글자마다
-    ///   칸이 들썩이면 오히려 산만하다.
-    ///   주의: <b>길이가 그때그때 다른 글</b>(파일 경로·메시지)에만 켠다. 켜지 않으면 긴 글이
-    ///   100px 상자 안에서 잘려 「C:\Users\civili…」처럼 정작 봐야 할 끝이 사라진다.
-    ///   주의: <see cref="AutoWidth"/> 와 다르다 — 그쪽은 <b>남은 자리를 전부</b> 먹고, 이쪽은
-    ///   <b>제 글에 딱 맞게</b> 잡는다. 둘 다 켜면 AutoWidth 가 이긴다.
+    ///   Warning: the default is False: unless turned on, <see cref="Width"/> (default 100) decides the width.
+    ///   A status bar usually has short cells of fixed width (CAPS, NUM, line:column), and cells jiggling with each
+    ///   character is distracting.
+    ///   Warning: turn on only for text whose length varies (file path, message). Without it, long text is cut
+    ///   inside a 100px box and, like "C:\Users\civili…", the end you need to see disappears.
+    ///   Warning: differs from <see cref="AutoWidth"/>: that one eats all the remaining space, this one sizes
+    ///   exactly to its own text. If both are on, AutoWidth wins.
     /// </remarks>
     property AutoSizeToText: Boolean read FAutoSizeToText write SetAutoSizeToText default False;
 
     /// <summary>
-    ///   아이콘/텍스트를 수직으로 이동시킬 px(음수=위). 탭(칩) 콘텐츠를
-    ///   탭 모양에 맞춰 살짝 올릴 때 사용. 기본 0.
+    ///   px to shift icon/text vertically (negative = up). Used to lift tab (chip) content slightly to match the tab
+    ///   shape. Default 0.
     /// </summary>
     property ContentOffsetY: Integer read FContentOffsetY write SetContentOffsetY default 0;
 
-    /// <summary>True이면 흐린 색(TextDim)으로 표시합니다.</summary>
+    /// <summary>If True, shown dimmed (TextDim).</summary>
     property Dimmed: Boolean read FDimmed write SetDimmed default False;
-    /// <summary>글자 뒤에 펼침 표시(⌄)를 그린다 — 누르면 메뉴가 나오는 패널.</summary>
+    /// <summary>Draws an expand mark (⌄) after the text: a panel that shows a menu when pressed.</summary>
     property DropDown: Boolean read FDropDown write SetDropDown default False;
 
-    /// <summary>커스텀 폰트 색상. clNone이면 기본 테마색 사용.</summary>
+    /// <summary>Custom font color. With clNone the default theme color is used.</summary>
     property FontColor: TColor read FFontColor write SetFontColor default clNone;
-    /// <summary>마우스가 올라와 있는 동안의 글자 색. <c>clNone</c>(기본)이면 평소 색 그대로다 — 누르면 무언가 여는 링크 패널이 쓴다.</summary>
+    /// <summary>Text color while the mouse is over. With <c>clNone</c> (default) the normal color stays: used by link
+/// panels that open something when pressed.</summary>
     property HotFontColor: TColor read FHotFontColor write FHotFontColor default clNone;
-    /// <summary>아이콘 색. <c>clNone</c> 이면 상태바의 글자 색.</summary>
+    /// <summary>Icon color. The status bar's text color if <c>clNone</c>.</summary>
     property IconColor: TColor read FIconColor write SetIconColor default clNone;
 
     /// <summary>
-    ///   패널 종류. spkCustom(기본)은 소비자가 Text 를 직접 갱신하고, 키보드 상태 종류
-    ///   (spkCapsLock/spkNumLock/spkScrollLock/spkInsert)로 지정하면 상태바가 라벨·토글 콜백을
-    ///   자동 구성하고 타이머로 상태를 갱신합니다.
+    ///   Panel kind. With spkCustom (default) the consumer updates Text itself; with a keyboard state kind
+    ///   (spkCapsLock/spkNumLock/spkScrollLock/spkInsert), the status bar composes the label and toggle callback
+    ///   automatically and updates the state with a timer.
     /// </summary>
     property Kind: TStatusPanelKind read FKind write SetKind default spkCustom;
 
-    /// <summary>패널 최소 너비(px). AutoWidth 패널의 바닥값으로도 사용됩니다.</summary>
+    /// <summary>Panel minimum width (px). Also the floor for AutoWidth panels.</summary>
     property MinWidth: Integer read FMinWidth write SetMinWidth default 40;
 
-    /// <summary>패널 정렬(좌측/우측). 좌측은 LeftPadding 부터, 우측은 그립 안쪽부터 배치됩니다.</summary>
+    /// <summary>Panel alignment (left/right). Left ones are placed from LeftPadding, right ones from inside the
+/// grip.</summary>
     property PanelAlign: TStatusPanelAlign read FPanelAlign write FPanelAlign default spaLeft;
 
     /// <summary>
-    ///   False이면 패널 우측(좌측 정렬) / 좌측(우측 정렬) 구분선을 그리지 않습니다.
-    ///   탭 그룹(칩)처럼 구분선이 불필요한 경우 끕니다.
+    ///   If False, the separator on the panel's right (left aligned) / left (right aligned) is not drawn.
+    ///   Turn off where separators are unneeded, like tab (chip) groups.
     /// </summary>
     property ShowSeparator: Boolean read FShowSeparator write SetShowSeparator default True;
     /// <summary>
-    ///   칸의 테두리(델파이). <c>pbLowered</c>(기본)는 지금까지의 모양 — 칸 사이의 경계선, <c>pbNone</c> 은 경계선 없음,
-    ///   <c>pbRaised</c> 는 칸을 두르는 얇은 테두리.
+    ///   Cell border (Delphi). <c>pbLowered</c> (default) is the existing look (boundary line between cells),
+    ///   <c>pbNone</c> no boundary line, <c>pbRaised</c> a thin border around the cell.
     /// </summary>
     property Bevel: TStatusPanelBevel read FBevel write SetBevel default pbLowered;
     /// <summary>
-    ///   <c>psOwnerDraw</c> 면 글·아이콘 대신 상태바의 <c>OnDrawPanel</c> 이 <c>Canvas</c> 에 그린다. 기본 <c>psText</c>.
+    ///   With <c>psOwnerDraw</c>, the status bar's <c>OnDrawPanel</c> draws on <c>Canvas</c> instead of text and
+    ///   icon. Default <c>psText</c>.
     /// </summary>
     property Style: TStatusPanelStyle read FStyle write SetStyle default psText;
 
-    /// <summary>클릭 가능한 탭(칩)이면 True. 비활성일 때도 옅은 탭 배경(tab.inactive)을 그려 탭임을 표시한다.</summary>
+    /// <summary>True for a clickable tab (chip). A pale tab background (tab.inactive) is drawn even when inactive to
+/// show it is a tab.</summary>
     property Tab: Boolean read FTab write FTab default False;
   end;
 
   /// <summary>
-  ///   TStatusPanel 컬렉션. ItemClass=TStatusPanel.
-  ///   Add(name)/Find(name) 및 타입드 기본 Items[] 를 제공합니다.
+  ///   TStatusPanel collection. ItemClass=TStatusPanel.
+  ///   Provides Add(name)/Find(name) and a typed default Items[].
   /// </summary>
   TStatusPanels = class(TBarItems)
   private
@@ -394,21 +406,21 @@ type
   public
     constructor Create(AOwner: TCustomStatusBar);
 
-    /// <summary>새 패널을 추가하고 Name 을 지정합니다.</summary>
-    /// <param name="AName">패널 식별 이름. Find() 검색에 사용됩니다.</param>
-    /// <returns>추가된 TStatusPanel</returns>
+    /// <summary>Adds a new panel and sets its Name.</summary>
+    /// <param name="AName">Panel identifying name. Used by Find().</param>
+    /// <returns>The added TStatusPanel</returns>
     function Add(const AName: string = ''): TStatusPanel;
 
-    /// <summary>Name 으로 패널을 찾습니다.</summary>
-    /// <param name="AName">찾을 패널의 Name</param>
-    /// <returns>일치하는 TStatusPanel. 없으면 nil.</returns>
+    /// <summary>Finds a panel by Name.</summary>
+    /// <param name="AName">Name of the panel to find</param>
+    /// <returns>Matching TStatusPanel. nil if none.</returns>
     function Find(const AName: string): TStatusPanel;
 
-    /// <summary>인덱스로 패널에 접근합니다.</summary>
+    /// <summary>Accesses a panel by index.</summary>
     property Items[AIndex: Integer]: TStatusPanel read GetItem; default;
   end;
 
-  /// <summary>상태바가 쓰는 색 묶음. 지정하지 않으면 테마에서 채워집니다.</summary>
+  /// <summary>Set of colors used by the status bar. Filled from the theme if not specified.</summary>
   TStatusBarColors = record
     Background: TColor;
     Border: TColor;
@@ -418,26 +430,26 @@ type
     ChipBg: TColor;
     ChipBorder: TColor;
     TabChipBg: TColor;
-    /// <summary>탭 칩에 커서가 올라갔을 때의 배경.</summary>
+    /// <summary>Background when the cursor is over a tab chip.</summary>
     TabChipHot: TColor;
   end;
 
   TStatusBar = class;
-  /// <summary>델파이의 <c>TDrawPanelEvent</c> — <c>psOwnerDraw</c> 인 칸 하나를 그린다.</summary>
+  /// <summary>Delphi's <c>TDrawPanelEvent</c>: draws one cell that is <c>psOwnerDraw</c>.</summary>
   TDrawPanelEvent = procedure(StatusBar: TStatusBar; Panel: TStatusPanel; const Rect: TRect) of object;
 
   TStatusBarClickEvent = procedure(Sender: TObject; APanelIndex: Integer) of object;
 
   /// <summary>
-  ///   상태표시줄 컨트롤. 좌/우 정렬 패널, AutoWidth 채움, 사이즈그립, 블링크,
-  ///   키보드 상태 패널, IStatusService 를 제공합니다.
+  ///   Status bar control. Provides left/right aligned panels, AutoWidth filling, size grip, blinking, keyboard state
+  ///   panels and IStatusService.
   /// </summary>
   TCustomStatusBar = class(TCustomBar, IStatusService, IAccessibleControl)
   private
     const TIMER_KEYBOARD = 100;
   private
-    { 주의: 큐에 예약한 코드가 이 컨트롤이 파괴된 뒤 실행될 수 있다 — 표식을 함께 넘겨
-      (TAsync.PostAlive) 그때는 아무것도 만지지 않게 한다. }
+    { Warning: code scheduled on the queue may run after this control is destroyed - pass the token along
+      (TAsync.PostAlive) so that it then touches nothing. }
     FAlive: IAliveToken;
     FColors: TStatusBarColors;
     FColorsKnown: Boolean;
@@ -445,11 +457,11 @@ type
     FLeftPadding: Integer;
     FLogMessages: Boolean;
     FLogFollow: Boolean;
-    { 로그 따라가기가 아직 화면에 올리지 못한 건들(글자 + Objects 에 종류). 어느 스레드에서든 쓰므로
-      FLogPendingLock 으로 지킨다. }
+    { Entries the log follower has not yet put on screen (text + kind in Objects). Written from any thread, so
+      protected by FLogPendingLock. }
     FLogPending: TStringList;
     FLogPendingLock: TObject;
-    FLogPendingPosted: Integer;   { 화면 갱신을 이미 메인 큐에 넣어 두었는가(interlocked 0/1) }
+    FLogPendingPosted: Integer;   { Whether a screen update is already queued on the main queue (interlocked 0/1) }
     FLogFollowLevels: TLogLevels;
     FMessageHistory: TList<TStatusMessage>;
     FMessageHistoryMax: Integer;
@@ -463,9 +475,10 @@ type
     FHintHooked: Boolean;
     FSimplePanel: Boolean;
     FSimpleText: string;
-    { SimplePanel 일 때 SimpleText 대신 보이는 롱힌트 }
+    { Long hint shown instead of SimpleText when SimplePanel }
     FSimpleHint: string;
-    { 메시지 칸이 지금 롱힌트를 보이고 있는가 — 빈 힌트가 「힌트를 걷어라」인지 「아무 일 없음」인지 가른다. }
+    { Whether the message cell is showing a long hint now: tells whether an empty hint means "remove the hint" or
+      "nothing happened". }
     FHintShowing: Boolean;
 
     FOnPanelClick: TStatusBarClickEvent;
@@ -474,23 +487,23 @@ type
     procedure DoMessageTimer(ASender: TObject);
     function  FindMessagePanel: TStatusPanel;
     function  GetMessageCount: Integer;
-    /// <summary>디자이너에 떨어뜨린 직후 기본 패널 두 개를 만든다.</summary>
+    /// <summary>Makes two default panels right after being dropped in the designer.</summary>
     procedure CreateDefaultPanels;
     function  GetIdleText: string;
     function  IsFontStored: Boolean;
     function  IsIdleTextStored: Boolean;
-    /// <summary>롱힌트 두 갈래(VCL·SC 바)를 잡거나 놓는다.</summary>
+    /// <summary>Hooks or unhooks the two long hint paths (VCL and SC bars).</summary>
     procedure HookHints(AHook: Boolean);
-    /// <summary>롱힌트 문자열을 메시지 패널에 반영한다. 비면 IdleText 로 되돌린다.</summary>
+    /// <summary>Applies the long hint string to the message panel. If empty, returns to IdleText.</summary>
     procedure ApplyLongHint(const AText: string);
     procedure SetAutoHint(AValue: Boolean);
     procedure SetIdleText(const AValue: string);
     procedure SetSimplePanel(AValue: Boolean);
     procedure SetShowFieldKeys(AValue: Boolean);
-    /// <summary>메시지가 없을 때 메시지 패널에 보일 글.</summary>
+    /// <summary>Text shown in the message panel when there is no message.</summary>
     function  RestingText: string;
     procedure SetSimpleText(const AValue: string);
-    /// <summary><c>SimplePanel</c> 이 지금 보이는 글.</summary>
+    /// <summary>Text <c>SimplePanel</c> shows now.</summary>
     function  ShownSimpleText: string;
     function  SimpleTextRect: TRect;
     function  GetPanels: TStatusPanels;
@@ -498,7 +511,7 @@ type
     function  IsInGripArea(AX, AY: Integer): Boolean;
     procedure LayoutPanels;
     procedure LayoutPanelControls;
-    /// <summary>TLog 구독 핸들러. <b>워커 스레드에서 불릴 수 있다</b>.</summary>
+    /// <summary>TLog subscription handler. May be called from a worker thread.</summary>
     procedure HandleLogEntry(const AEntry: TLogEntry);
     procedure SetLogFollow(AValue: Boolean);
     procedure SetMessageHistoryMax(AValue: Integer);
@@ -507,19 +520,20 @@ type
     procedure SetLeftPadding(AValue: Integer);
     procedure SetSizeGrip(AValue: Boolean);
     procedure SetKeyboardState(AValue: Boolean);
-    /// <summary>DFM 스트리밍용 Panels 세터. Assign으로 컬렉션을 복사합니다.</summary>
+    /// <summary>Panels setter for DFM streaming. Copies the collection with Assign.</summary>
     procedure SetPanels(const AValue: TStatusPanels);
     procedure UpdateKeyboardState;
-    /// <summary>툴팁 — 마우스 아래 칸의 <c>Hint</c>(짧은 쪽)를 그 칸 사각형에 건다.</summary>
-    /// <remarks>주의: 힌트가 없는 칸에서는 처리하지 않고 넘긴다 — 그래야 상태 표시줄 자신의
-    ///   <c>Hint</c> 가 <c>ShowHint</c> 규칙대로 뜬다(<c>TCustomTreeView.CMHintShow</c> 와 같다).</remarks>
+    /// <summary>Tooltip: hooks the <c>Hint</c> (short part) of the cell under the mouse to that cell's
+/// rectangle.</summary>
+    /// <remarks>Warning: cells without a hint are not handled and passed on, so that the status bar's own
+    ///   <c>Hint</c> appears by the <c>ShowHint</c> rules (same as <c>TCustomTreeView.CMHintShow</c>).</remarks>
     procedure CMHintShow(var AMsg: TCMHintShow); message CM_HINTSHOW;
     procedure WMSetCursor(var AMsg: TWMSetCursor); message WM_SETCURSOR;
     procedure WMTimer(var AMsg: TWMTimer); message WM_TIMER;
 
     function  EnsurePanel(const AName: string): TStatusPanel;
 
-    { IStatusService (표준 범용) }
+    { IStatusService (standard general) }
     procedure ClearMessage(AForceFlush: Boolean = True);
     procedure SetMessage(const AText: string; AForceFlush: Boolean = False);
     procedure SetPanel(const AName, AText: string);
@@ -530,9 +544,10 @@ type
     procedure StopBlink(const AName: string);
   protected
     function  FollowsFormFont: Boolean; override;
-    { 이벤트 디스패처 — 메서드 포인터판 먼저, 익명판 나중에 부른다(Vcl.ControlEvents 규약). }
+    { Event dispatcher: calls the method pointer version first, then the anonymous one (Vcl.ControlEvents
+  convention). }
     procedure DoMessageClick; virtual;
-    // IAccessibleControl — UIA 상태표시줄(urStatusBar + 패널 urText 항목) 노출.
+    // IAccessibleControl: exposes the UIA status bar (urStatusBar + urText panel items).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -559,8 +574,9 @@ type
     function  ItemAutoWidth(const AItem: TBarItem): Boolean; override;
     procedure DispatchClick(const AItem: TBarItem); override;
     /// <summary>
-    ///   <c>Style = psOwnerDraw</c> 인 칸 하나를 <c>Canvas</c> 에 그린다. 캔버스에는 상태바의 글꼴·글자색·바탕색이 들어 있고
-    ///   칸은 바탕색으로 칠해져 있다. <c>TStatusBar</c> 는 <c>OnDrawPanel</c> 을 부른다.
+    ///   Draws one cell with <c>Style = psOwnerDraw</c> on <c>Canvas</c>. The canvas holds the status bar's font,
+    ///   text color and background color, and the cell is filled with the background. <c>TStatusBar</c> calls
+    ///   <c>OnDrawPanel</c>.
     /// </summary>
     procedure DrawPanel(Panel: TStatusPanel; const Rect: TRect); dynamic;
     procedure CreateWnd; override;
@@ -578,144 +594,151 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>언어가 바뀔 때 패널의 <c>LangKey</c> 로 텍스트를 다시 읽습니다.</summary>
+    /// <summary>Rereads text by the panel's <c>LangKey</c> when the language changes.</summary>
     procedure ApplyLanguage; override;
 
 
     /// <summary>
-    ///   메시지를 <b>표시</b>합니다 — <c>Kind = spkMessage</c> 인 패널(없으면 이름이
-    ///   'message' 인 패널)에 성격에 맞는 아이콘·색과 함께 본문을 넣고, 히스토리에 기록합니다.
+    ///   Shows a message: puts the text with an icon and color suited to its nature into the panel with
+    ///   <c>Kind = spkMessage</c> (else the panel named 'message'), and records it in the history.
     /// </summary>
-    /// <param name="AText">표시할 본문.</param>
-    /// <param name="AKind">메시지 성격(아이콘·색 결정). 기본 <c>smkInfo</c>.</param>
-    /// <param name="AAutoHideMs">지정한 밀리초 뒤 자동으로 지웁니다. 0(기본)이면 유지합니다.</param>
+    /// <param name="AText">Text to show.</param>
+    /// <param name="AKind">Message nature (decides icon and color). Default <c>smkInfo</c>.</param>
+    /// <param name="AAutoHideMs">Clears automatically after the given milliseconds. 0 (default) keeps it.</param>
     /// <remarks>
-    ///   주의: 메시지 패널이 없어도 <b>히스토리에는 남습니다</b>. 화면에 자리가 없다고 기록까지
-    ///   잃으면, 나중에 "그때 무슨 메시지가 떴었나"를 볼 수 없습니다.
-    ///   주의: <see cref="LogMessages"/> 가 True 면 <c>TLog</c> 로도 보냅니다.
+    ///   Warning: even without a message panel it remains in the history. Losing the record just because there
+    ///   is no screen space would leave no way to see "what message appeared then".
+    ///   Warning: if <see cref="LogMessages"/> is True, also sent to <c>TLog</c>.
     /// </remarks>
-    /// <param name="ABlink">True 면 메시지가 지워질 때까지 <b>깜빡입니다</b>. 기본 False.
-    ///   <para>주의: <b>아껴 씁니다.</b> 움직이는 것은 눈을 끌지만 그만큼 읽기를 방해하고, 모든
-    ///   메시지가 깜빡이면 아무것도 깜빡이지 않는 것과 같습니다 — 「하려던 일이 일어나지
-    ///   않았다」에만 씁니다.</para>
-    ///   <para>주의: 멎는 일은 이 메서드가 합니다 — 자동 숨김이나 <b>다음 메시지</b>에서 꺼지므로
-    ///   <c>StopBlink</c> 를 따로 부를 필요가 없습니다.</para></param>
+    /// <param name="ABlink">If True, blinks until the message is cleared. Default False.
+    ///   <para>Warning: use sparingly. Movement draws the eye but disturbs reading that much, and if every
+    ///   message blinks it is as if nothing blinks: use it only for "what you tried did not happen".</para>
+    ///   <para>Warning: this method handles stopping: it turns off on auto hide or the next message, so there
+    ///   is no need to call <c>StopBlink</c> separately.</para></param>
     procedure ShowMessage(const AText: string; AKind: TStatusMessageKind = smkInfo;
       AAutoHideMs: Integer = 0; ABlink: Boolean = False);
 
-    /// <summary>메시지 히스토리를 최근 순으로 반환합니다(스냅샷 복사본).</summary>
-    /// <returns>최근 항목이 앞에 오는 배열.</returns>
+    /// <summary>Returns the message history most recent first (snapshot copy).</summary>
+    /// <returns>Array with recent items first.</returns>
     function  MessageHistory: TArray<TStatusMessage>;
 
-    /// <summary>메시지 히스토리를 비웁니다.</summary>
+    /// <summary>Empties the message history.</summary>
     procedure ClearMessageHistory;
 
-    /// <summary>보관 중인 메시지 개수.</summary>
+    /// <summary>Number of messages kept.</summary>
     property MessageCount: Integer read GetMessageCount;
 
   published
-    /// <summary>바탕색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
-    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    /// <summary>Background color. If not set, it is the theme's and is not written to the form file. <c>clDefault</c> resets it.</summary>
+    /// <remarks>The order relative to <c>Style</c> and CSS is in <see cref="TCustomControl.ChosenBackground"/>.</remarks>
     property Color;
     /// <summary>
-    ///   메시지 패널을 클릭했을 때 발생합니다. 로그 뷰어를 여는 자리입니다 —
-    ///   <see cref="MessageHistory"/> 를 그대로 넘겨 주면 됩니다.
+    ///   Occurs when the message panel is clicked. The place to open a log viewer: just pass
+    ///   <see cref="MessageHistory"/> as is.
     /// </summary>
     property OnMessageClick: TNotifyEvent read FOnMessageClick write FOnMessageClick;
 
     /// <summary>
-    ///   메뉴·툴바·액션의 <b>롱힌트</b>를 메시지 패널에 자동으로 옮길지. 기본 True.
+    ///   Whether the long hints of menus, toolbars and actions are moved to the message panel automatically.
+    ///   Default True.
     /// </summary>
     /// <remarks>
-    ///   주의: 두 갈래를 모두 잡는다 — <c>Application.OnHint</c>(VCL 컨트롤·<c>TAction</c>)와
-    ///   <c>BarLongHintNotify</c>(SC 메뉴바·툴바·팝업). 둘 다 <b>앞 핸들러를 체인</b>하고
-    ///   소멸자에서 되돌린다.
-    ///   주의: <b>앱이 이미 자기 방식으로 힌트를 다루고 있으면 끈다</b> — 켜 두면 두 곳이 같은
-    ///   패널에 써서 서로 덮어쓴다.
+    ///   Warning: both paths are caught: <c>Application.OnHint</c> (VCL controls, <c>TAction</c>) and
+    ///   <c>BarLongHintNotify</c> (SC menu bar, toolbar, popups). Both chain the previous handler and restore
+    ///   it in the destructor.
+    ///   Warning: turn it off if the app already handles hints its own way: left on, two places write to the
+    ///   same panel and overwrite each other.
     /// </remarks>
     property AutoHint: Boolean read FAutoHint write SetAutoHint default True;
     /// <summary>
-    ///   메시지와 힌트가 없는 동안 메시지 패널에 지금 입력 칸의 키를 보인다(<c>F2 거래처 찾기   F4 목록</c>). 기본은 False.
+    ///   While there is no message or hint, shows the current input cell's keys in the message panel
+    ///   (<c>'F2 거래처 찾기   F4 목록'</c>, i.e. F2 find customer, F4 list). Default False.
     /// </summary>
-    /// <remarks>글은 <c>Vcl.Forms.FieldKeyHintText</c> 의 것이다. 쓸 키가 없는 칸에서는 <see cref="IdleText"/> 가 보인다.</remarks>
+    /// <remarks>The text is from <c>Vcl.Forms.FieldKeyHintText</c>. In a cell with no keys, <see cref="IdleText"/>
+    /// is shown.</remarks>
     property ShowFieldKeys: Boolean read FShowFieldKeys write SetShowFieldKeys default False;
     /// <summary>
-    ///   가리키는 것이 없을 때 메시지 패널에 되돌릴 문구. 비우면(기본) 언어의 <c>statusbar.idle</c>.
+    ///   Text the message panel returns to when nothing is pointed at. If empty (default), the language's
+    ///   <c>statusbar.idle</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 기본 문구는 읽을 때 언어에서 가져온다 — 생성자에서 채워 두면 디자이너가 그 화면 문구를
-    ///   <c>.dfm</c> 에 실어, 언어를 바꿔도 폼에 남은 옛 문구가 이긴다.
+    ///   Warning: the default text is taken from the language when read: filling it in the constructor would make the
+    ///   designer put that screen text into the <c>.dfm</c>, and the old text left in the form would win even after
+    ///   changing the language.
     /// </remarks>
     property IdleText: string read GetIdleText write SetIdleText stored IsIdleTextStored;
     /// <summary>
-    ///   True 면 칸들 대신 <see cref="SimpleText"/> 하나를 바 전체에 보입니다(델파이와 같음). 기본 False.
+    ///   If True, shows one <see cref="SimpleText"/> across the whole bar instead of the cells (same as Delphi).
+    ///   Default False.
     /// </summary>
     /// <remarks>
-    ///   칸과 칸에 담긴 컨트롤은 감춰질 뿐 그대로 남아, False 로 되돌리면 다시 보입니다. 켜진 동안 롱힌트
-    ///   (<see cref="AutoHint"/>)는 이 자리에 보이고, 걷히면 <c>SimpleText</c> 로 돌아갑니다.
-    ///   주의: <see cref="ShowMessage"/> 의 메시지는 칸에 쓰이므로 켜진 동안에는 보이지 않습니다.
+    ///   Cells and the controls in them are only hidden and remain, and appear again when set back to False. While
+    ///   on, long hints (<see cref="AutoHint"/>) appear here, and when removed it returns to <c>SimpleText</c>.
+    ///   Warning: messages of <see cref="ShowMessage"/> are written to a cell, so they are not visible while this is
+    ///   on.
     /// </remarks>
     property SimplePanel: Boolean read FSimplePanel write SetSimplePanel default False;
-    /// <summary><see cref="SimplePanel"/> 이 True 일 때 보이는 글.</summary>
+    /// <summary>Text shown when <see cref="SimplePanel"/> is True.</summary>
     property SimpleText: string read FSimpleText write SetSimpleText;
-    /// <summary>패널을 눌렀을 때 발생합니다. 패널 인덱스가 인자로 넘어옵니다.</summary>
+    /// <summary>Occurs when a panel is pressed. The panel index is passed as argument.</summary>
     property OnPanelClick: TStatusBarClickEvent read FOnPanelClick write FOnPanelClick;
-    /// <summary>패널을 더블클릭했을 때 발생합니다. 패널 인덱스가 인자로 넘어옵니다.</summary>
+    /// <summary>Occurs when a panel is double-clicked. The panel index is passed as argument.</summary>
     property OnPanelDblClick: TStatusBarClickEvent read FOnPanelDblClick write FOnPanelDblClick;
 
-    /// <summary>폼 아래에 붙는 것이 기본이다.</summary>
+    /// <summary>Attached to the bottom of the form by default.</summary>
     property Align default alBottom;
-    /// <summary>글꼴. 색은 <see cref="Colors"/> 가 정하므로 저장 판정에서 뺀다.</summary>
+    /// <summary>Font. <see cref="Colors"/> decides the color, so it is excluded from the save decision.</summary>
     property Font stored IsFontStored;
 
-    /// <summary>상태바 색 팔레트. 지정하지 않으면 테마 색을 씁니다.</summary>
+    /// <summary>Status bar color palette. Theme colors are used if not specified.</summary>
     property Colors: TStatusBarColors read FColors write SetColors;
-    /// <summary>패널 아이콘을 줄 이미지 리스트 — 패널의 <c>ImageIndex</c> 로 찾고, 없으면 <c>IconName</c>(SVG)으로 물러난다.</summary>
+    /// <summary>Image list supplying panel icons: looked up by the panel's <c>ImageIndex</c>, falling back to
+/// <c>IconName</c> (SVG) if none.</summary>
     property Images;
 
-    /// <summary>보관할 최대 메시지 수(기본 100). 1 미만이면 1 로 보정합니다.</summary>
+    /// <summary>Maximum number of messages kept (default 100). Corrected to 1 if less than 1.</summary>
     property MessageHistoryMax: Integer read FMessageHistoryMax write SetMessageHistoryMax default 100;
 
 
     /// <summary>
-    ///   True 면 <see cref="ShowMessage"/> 가 <c>TLog</c> 로도 기록합니다(태그 'Status').
-    ///   성격에 따라 Info/Warn/Error 레벨을 고릅니다. 기본 False.
+    ///   If True, <see cref="ShowMessage"/> also records to <c>TLog</c> (tag 'Status').
+    ///   The Info/Warn/Error level is chosen by the nature. Default False.
     /// </summary>
     property LogMessages: Boolean read FLogMessages write FLogMessages default False;
 
     /// <summary>
-    ///   True 면 <c>TLog</c> 를 구독해 <b>들어오는 로그를 메시지 패널에 표시</b>합니다.
-    ///   기본 False.
+    ///   If True, subscribes to <c>TLog</c> and shows incoming logs in the message panel.
+    ///   Default False.
     /// </summary>
     /// <remarks>
-    ///   <see cref="LogMessages"/> 와 방향이 반대다 — 그쪽은 상태바 → 로그, 이쪽은 로그 →
-    ///   상태바다. 둘 다 켜면 상태바가 자기 메시지를 로그에 쓰고 그게 다시 돌아오므로
-    ///   <b>같이 켜지 않는다</b>(태그 'Status' 는 걸러 낸다).
-    ///   주의: 로그는 어느 스레드에서든 들어온다. 그래서 표시는 <c>TThread.Queue</c> 로 메인
-    ///   스레드에 넘긴다(VCL 은 스레드 안전하지 않다).
+    ///   The direction is opposite to <see cref="LogMessages"/>: that is status bar → log, this is log → status bar.
+    ///   With both on, the status bar writes its own messages to the log and they come back, so do not turn both
+    ///   on (tag 'Status' is filtered out).
+    ///   Warning: logs arrive from any thread. So display is handed to the main thread with <c>TThread.Queue</c>
+    ///   (VCL is not thread safe).
     /// </remarks>
     property LogFollow: Boolean read FLogFollow write SetLogFollow default False;
     /// <summary>
-    ///   <see cref="LogFollow"/> 가 표시할 레벨. 기본 경고 이상
-    ///   (<c>[llWarning, llError, llFatal]</c>) — Debug 까지 흘리면 상태바가 쉴 새 없이 바뀐다.
+    ///   Levels <see cref="LogFollow"/> shows. Default is warnings and above
+    ///   (<c>[llWarning, llError, llFatal]</c>): letting Debug flow too would change the status bar constantly.
     /// </summary>
     property LogFollowLevels: TLogLevels read FLogFollowLevels write FLogFollowLevels
       default [llWarning, llError, llFatal];
 
-    /// <summary>CAPS/NUM/SCRL/INS 패널을 자동 생성하고 타이머로 업데이트합니다.</summary>
+    /// <summary>Creates CAPS/NUM/SCRL/INS panels automatically and updates them with a timer.</summary>
     property KeyboardState: Boolean read FKeyboardState write SetKeyboardState default False;
 
     /// <summary>
-    ///   좌측 정렬 패널의 시작 X 여백(px). 폼의 둥근 모서리를 피해 첫 칩을
-    ///   띄워 그릴 때 사용. 기본 0.
+    ///   Starting X margin (px) of left aligned panels. Used to draw the first chip away from the form's rounded
+    ///   corner. Default 0.
     /// </summary>
     property LeftPadding: Integer read FLeftPadding write SetLeftPadding default 0;
 
-    /// <summary>오른쪽 하단에 리사이즈 그립을 표시합니다.</summary>
+    /// <summary>Shows a resize grip at the bottom right.</summary>
     property SizeGrip: Boolean read FSizeGrip write SetSizeGrip default True;
 
     /// <summary>
-    ///   상태바 패널 컬렉션. 디자인타임 DFM 스트리밍·컬렉션 에디터를 지원합니다.
+    ///   Status bar panel collection. Supports design-time DFM streaming and the collection editor.
     /// </summary>
     property Panels: TStatusPanels read GetPanels write SetPanels;
   end;
@@ -727,7 +750,8 @@ type
   protected
     procedure DrawPanel(Panel: TStatusPanel; const Rect: TRect); override;
   published
-    /// <summary><c>Style = psOwnerDraw</c> 인 칸을 그린다 — <c>StatusBar.Canvas</c> 의 <c>Rect</c> 안에.</summary>
+    /// <summary>Draws a cell with <c>Style = psOwnerDraw</c>: inside <c>Rect</c> of
+/// <c>StatusBar.Canvas</c>.</summary>
     property OnDrawPanel: TDrawPanelEvent read FOnDrawPanel write FOnDrawPanel;
   end;
 

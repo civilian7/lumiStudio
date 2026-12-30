@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   Excel Smart Import — Phase 4: 가져오기 매니페스트 영속화.
-///   userdata/config/excel_imports.json 에 파일 경로/해시/PK 매핑 저장.
-///   사용자가 같은 파일을 다시 가져올 때 매칭하여 diff 동기화 트리거.
+///   Excel Smart Import — Phase 4: persistence of the import manifest.
+///   Saves file path/hash/PK mapping in userdata/config/excel_imports.json.
+///   When the user imports the same file again, it is matched and triggers diff sync.
 /// </summary>
 unit Data.Excel.ImportManifest;
 
@@ -19,7 +19,7 @@ uses
 
 type
   /// <summary>
-  ///   매니페스트 컬럼 정보 — 가져오기 당시 매핑 보존.
+  ///   Manifest column information — keeps the mapping as it was at import time.
   /// </summary>
   TManifestColumn = record
     SourceColumnIndex: Integer;
@@ -29,34 +29,37 @@ type
   end;
 
   /// <summary>
-  ///   매니페스트 테이블 (= 시트) 정보.
+  ///   Manifest table (= sheet) information.
   /// </summary>
   TManifestTable = record
     SheetName: string;
     TableName: string;
     HeaderRow: Integer;
-    PKColumn: string;            // 비어있으면 diff 불가 (전체 교체만 가능)
+    PKColumn: string;            // if empty, diff is not possible (only full replacement)
     Columns: TArray<TManifestColumn>;
-    /// <summary>SQL 에 그대로 넣는, 스키마까지 따옴표로 감싼 표 이름. <see cref="WithActualNames"/> 가 채운다.</summary>
+    /// <summary>Table name, quoted including the schema, to put into SQL as is. Filled by
+/// <see cref="WithActualNames"/>.</summary>
     TableSql: string;
-    /// <summary>표와 열의 이름을 데이터베이스에 있는 실제 이름으로 바꾼 사본(<c>TActualNames</c> 의 규칙).</summary>
+    /// <summary>A copy with table and column names replaced by the actual names in the database (by the rules of
+/// <c>TActualNames</c>).</summary>
     function WithActualNames(const AProvider: IDatabaseProvider): TManifestTable;
   end;
 
   /// <summary>
-  ///   한 워크북의 가져오기 기록.
+  ///   Import record of one workbook.
   /// </summary>
   TManifestEntry = record
     Id: string;                  // GUID
     FilePath: string;
-    FileHash: string;            // SHA256 — 변경 감지용 (옵션 — 동기화 시 hash 일치 안하면 diff 진행)
+    FileHash: string;            // SHA256 — for change detection (optional — on sync, if the hash differs the diff proceeds)
     LastImported: TDateTime;
     TargetDbPath: string;
     TargetDialect: string;
     Tables: TArray<TManifestTable>;
   end;
 
-  /// <summary>엑셀 가져오기 이력 매니페스트. 가져온 파일 경로·해시·대상 DB 별 마지막 가져오기 정보를 설정 폴더의 excel_imports.json 에 보관한다.</summary>
+  /// <summary>Manifest of the Excel import history. Keeps the imported file path, hash and last import
+/// information per target DB in excel_imports.json in the settings folder.</summary>
   TExcelImportManifest = class
   strict private
     class var FInstance: TExcelImportManifest;
@@ -73,27 +76,27 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    /// <summary>프로세스 전역 단일 인스턴스. 클래스 초기화 때 만들고 종료 때 해제한다.</summary>
+    /// <summary>Single process-wide instance. Created at class initialization and freed at finalization.</summary>
     class property Instance: TExcelImportManifest read FInstance;
 
     /// <summary>
-    ///   가져오기 성공 후 매니페스트 추가 또는 갱신 (같은 파일경로 + DB).
+    ///   Adds or updates the manifest after a successful import (same file path + DB).
     /// </summary>
     procedure SavePlan(const APlan: TImportPlan; const ATargetDbPath: string);
     /// <summary>
-    ///   파일 경로 + 활성 DB 매칭. 없으면 Result.Id = ''.
+    ///   Matches file path + active DB. If there is none, Result.Id = ''.
     /// </summary>
     function FindByFile(const AFilePath, ATargetDbPath: string): TManifestEntry;
     /// <summary>
-    ///   매니페스트 항목 제거.
+    ///   Removes a manifest entry.
     /// </summary>
     procedure RemoveEntry(const AId: string);
     /// <summary>
-    ///   전체 목록 (관리 다이얼로그용).
+    ///   The full list (for the management dialog).
     /// </summary>
     function List: TArray<TManifestEntry>;
     /// <summary>
-    ///   강제 재로드.
+    ///   Forced reload.
     /// </summary>
     procedure Reload;
   end;

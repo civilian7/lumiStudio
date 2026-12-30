@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   TTagEdit — 입력한 문구를 알약(태그)으로 쌓아 두는 입력 컨트롤.
-///   메일 수신자·검색 필터·분류 라벨처럼 "여러 개를 골라 담는" 입력에 씁니다.
+///   TTagEdit — an input control that stacks up entered phrases as pills (tags).
+///   Used for input where several values are collected, such as mail recipients, search filters or category labels.
 /// </summary>
 unit Vcl.TagEdit;
 
@@ -25,29 +25,29 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>태그가 추가·삭제될 때 발생합니다.</summary>
-  /// <param name="ASender">이벤트를 발생시킨 컨트롤.</param>
-  /// <param name="ATag">추가되거나 삭제된 태그 문구.</param>
+  /// <summary>Occurs when a tag is added or removed.</summary>
+  /// <param name="ASender">Control that raised the event.</param>
+  /// <param name="ATag">Text of the tag added or removed.</param>
   TTagEvent = procedure(ASender: TObject; const ATag: string) of object;
 
   /// <summary>
-  ///   태그를 추가하기 직전에 발생합니다. <paramref name="AAllow"/> 를 False 로 두면 막습니다.
+  ///   Occurs just before a tag is added. Set <paramref name="AAllow"/> to False to block it.
   /// </summary>
-  /// <param name="ATag">추가하려는 문구. 앞뒤 공백은 이미 제거된 상태입니다.</param>
-  /// <param name="AAllow">False 로 두면 추가하지 않습니다(기본 True).</param>
+  /// <param name="ATag">Text about to be added. Leading and trailing spaces are already removed.</param>
+  /// <param name="AAllow">Set to False to not add it (default True).</param>
   TTagAllowEvent = procedure(ASender: TObject; const ATag: string; var AAllow: Boolean) of object;
 
   /// <summary>
-  ///   문구를 알약(태그)으로 쌓는 입력 컨트롤.
+  ///   Input control that stacks phrases as pills (tags).
   ///
-  ///   글자를 치고 <c>Enter</c> 나 구분 문자(<see cref="Delimiters"/>)를 누르면 태그가 되고,
-  ///   빈 입력에서 <c>Backspace</c> 를 누르면 마지막 태그가 지워집니다. 태그의 × 를 눌러
-  ///   개별 삭제할 수도 있습니다.
+  ///   Type text and press <c>Enter</c> or a delimiter character (<see cref="Delimiters"/>) to make it a tag;
+  ///   pressing <c>Backspace</c> in an empty input removes the last tag. A tag can also be removed individually by
+  ///   clicking its ×.
   /// </summary>
   /// <remarks>
-  ///   주의: 입력부는 <b>실제 편집 컨트롤</b>(<see cref="TEdit"/>)을 얹어 씁니다. 키 입력을 직접
-  ///   받아 처리하면 <b>한글 조합(IME)</b> 이 깨집니다 — 조합 중인 글자는 아직 문자가 아니기
-  ///   때문입니다. 이 컨트롤이 창 하나를 더 만드는 이유가 이것입니다.
+  ///   Warning: the input part is a real edit control (<see cref="TEdit"/>) placed on top. Receiving and processing
+  ///   key input directly breaks Korean composition (IME) — a character still being composed is not yet a
+  ///   character. This is why this control creates one more window.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TTagEdit = class(TCustomControl, IAccessibleControl)
@@ -60,9 +60,9 @@ type
     FMaxTags: Integer;
     FClosePadding: Integer;
     FReadOnly: Boolean;
-    FTagBounds: TList<TRect>;   // 태그별 화면 사각형 — 렌더에서 채우고 히트테스트가 읽는다
+    FTagBounds: TList<TRect>;   // Screen rectangle of each tag — filled by rendering and read by hit testing
     FTags: TStringList;
-    { UIA 값 변경 통지의 직전 값 — 같은 값을 되풀이해 보내지 않기 위한 기준선. }
+    { Previous value for the UIA value change notification: the baseline for not sending the same value again. }
     FUIAValueLast: string;
 
     FOnTagAdded: TTagEvent;
@@ -83,35 +83,36 @@ type
     procedure SetReadOnly(AValue: Boolean);
     procedure SetTags(AValue: TStringList);
     procedure TagsChanged(ASender: TObject);
-    /// <summary>보기 전용 여부로 호스트의 탭 스톱을 정한다(<see cref="SetReadOnly"/> 주석 참조).</summary>
+    /// <summary>Sets the host's tab stop according to whether it is read-only (see the <see cref="SetReadOnly"/>
+/// comment).</summary>
     procedure UpdateTabStop;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     function  IsDelimitersStored: Boolean;
     procedure EditChange(ASender: TObject);
   protected
-    /// <summary>아직 태그가 되지 않은 글자를 사용자가 고칠 때마다 온다.</summary>
+    /// <summary>Fires whenever the user edits the text that is not yet a tag.</summary>
     procedure TextTyped; virtual;
-    /// <summary>아직 태그가 되지 않은 글자.</summary>
+    /// <summary>Text that is not yet a tag.</summary>
     function  PendingText: string;
-    /// <summary>아직 태그가 되지 않은 글자를 버린다.</summary>
+    /// <summary>Discards the text that is not yet a tag.</summary>
     procedure DropPending;
-    /// <summary><c>.dfm</c> 로드가 끝난 뒤 탭 스톱을 한 번에 정한다.</summary>
+    /// <summary>Sets the tab stop once after <c>.dfm</c> loading finishes.</summary>
     /// <remarks>
-    ///   주의: <b>세터에서 정하면 스트리밍 순서에 값이 좌우된다.</b> <c>TabStop</c> 은 조상
-    ///   (<c>TCustomControl</c>)에, <c>ReadOnly</c> 는 여기에 선언돼 있어 <c>.dfm</c> 에는
-    ///   대개 <c>TabStop</c> 이 <b>먼저</b> 쓰인다 — 뒤이어 도는 <c>SetReadOnly</c> 가
-    ///   디자이너에서 지정한 값을 조용히 덮는다. 로드 중에는 계산을 미루고 여기서 한 번만
-    ///   하면 프로퍼티가 어떤 순서로 들어오든 결과가 같다.
+    ///   Warning: setting it in the setter makes the value depend on the streaming order. <c>TabStop</c> is declared
+    ///   in the ancestor (<c>TCustomControl</c>) and <c>ReadOnly</c> here, so a <c>.dfm</c> usually writes
+    ///   <c>TabStop</c> first — the <c>SetReadOnly</c> that runs afterwards silently overwrites the value set in the
+    ///   designer. Deferring the calculation during loading and doing it once here gives the same result whatever
+    ///   order the properties arrive in.
     /// </remarks>
     procedure Loaded; override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure DoTagsChanged; virtual;
-    /// <summary>글꼴이 바뀌어 <b>글자 폭이 달라졌을 때</b> 태그 배치를 다시 잡는다.</summary>
+    /// <summary>Lays out the tags again when the font changes and the text width differs.</summary>
     /// <remarks>
-    ///   주의: 태그 상자의 폭은 글자를 <b>재서</b> 잡는다(<c>LayoutTags</c>). 조상의 기본
-    ///   구현은 다시 그리기만 하므로, 이 훅이 없으면 글꼴을 바꿔도 상자는 옛 폭 그대로다.
-    ///   주의: <c>LayoutTags</c> 는 캔버스가 아직 없으면 <c>FLayoutDirty</c> 로 미루므로
-    ///   생성 중에 불려도 안전하다(<c>CM_FONTCHANGED</c> 는 <b>생성 중에도</b> 뜬다).
+    ///   Warning: the width of a tag box is set by measuring the text (<c>LayoutTags</c>). The ancestor's default
+    ///   implementation only repaints, so without this hook the boxes keep the old width after a font change.
+    ///   Warning: <c>LayoutTags</c> defers with <c>FLayoutDirty</c> if there is no canvas yet, so it is safe to call
+    ///   during creation (<c>CM_FONTCHANGED</c> fires during creation too).
     /// </remarks>
     procedure MetricsChanged; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -119,7 +120,7 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
 
-    // IAccessibleControl — 태그 목록을 값으로 노출하고, 태그 하나하나를 요소로 준다.
+    // IAccessibleControl — exposes the tag list as the value and gives each tag as an element.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -141,92 +142,93 @@ type
     procedure UIARangeSetValue(const AValue: Double);
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
-    { 글자가 있으면 Enter 는 이 칸의 일(태그 확정)이다 — 비었으면 폼의 기본 단추로 간다. }
+    { If there is text, Enter belongs to this box (commit the tag) — if empty, it goes to the form's default button. }
     function  TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>치던 글을 태그로 확정한다. False 면 태그가 되지 못한 글(중복 등)이 남았다.</summary>
+    /// <summary>Commits the typed text as a tag. False means text that could not become a tag (a duplicate and so on)
+/// remains.</summary>
     function  FinishEdit: Boolean; override;
 
     /// <summary>
-    ///   태그를 추가합니다. 앞뒤 공백은 제거되며, 빈 문구·중복(<see cref="AllowDuplicates"/>
-    ///   가 False 일 때)·개수 초과는 조용히 무시됩니다.
+    ///   Adds a tag. Leading and trailing spaces are removed; empty text, duplicates (when
+    ///   <see cref="AllowDuplicates"/> is False) and exceeding the count limit are silently ignored.
     /// </summary>
-    /// <param name="ATag">추가할 문구.</param>
-    /// <returns>실제로 추가됐으면 True.</returns>
+    /// <param name="ATag">Text to add.</param>
+    /// <returns>True if actually added.</returns>
     function  AddTag(const ATag: string): Boolean;
 
-    /// <summary>모든 태그를 지웁니다.</summary>
+    /// <summary>Removes all tags.</summary>
     procedure ClearTags;
 
-    /// <summary>입력 중인 글자를 태그로 확정합니다(<c>Enter</c> 와 같은 동작).</summary>
+    /// <summary>Commits the text being typed as a tag (same action as <c>Enter</c>).</summary>
     procedure CommitPending;
 
-    /// <summary>같은 문구의 태그를 지웁니다.</summary>
-    /// <returns>지웠으면 True.</returns>
+    /// <summary>Removes the tag with the same text.</summary>
+    /// <returns>True if removed.</returns>
     function  RemoveTag(const ATag: string): Boolean;
 
-    /// <summary>인덱스로 태그를 지웁니다.</summary>
+    /// <summary>Removes a tag by index.</summary>
     procedure DeleteTag(AIndex: Integer);
 
-    /// <summary>현재 태그 개수.</summary>
+    /// <summary>Current number of tags.</summary>
     property TagCount: Integer read GetTagCount;
 
-    /// <summary>인덱스로 태그 문구를 읽습니다.</summary>
+    /// <summary>Reads the tag text by index.</summary>
     property TagItems[AIndex: Integer]: string read GetTag;
   published
     /// <summary>
-    ///   같은 문구를 여러 번 담을 수 있는지 여부(기본 False). 끄면 중복 입력이 무시됩니다.
+    ///   Whether the same text can be held more than once (default False). When off, duplicate input is ignored.
     /// </summary>
     property AllowDuplicates: Boolean read FAllowDuplicates write FAllowDuplicates default False;
 
     /// <summary>
-    ///   삭제(×) 버튼과 알약 오른쪽 끝 사이 여백(96DPI 논리 px, 기본 4).
+    ///   Margin between the remove (×) button and the right end of the pill (96 DPI logical px, default 4).
     /// </summary>
     /// <remarks>
-    ///   주의: 0 이면 × 가 알약 오른쪽 변에 <b>딱 붙어</b> 테두리와 글리프가 맞닿고, 눌러야 할
-    ///   곳이 좁아 보인다.
+    ///   Warning: with 0 the × sits flush against the right side of the pill, the border and glyph touch, and the
+    ///   click target looks narrow.
     /// </remarks>
     property ClosePadding: Integer read FClosePadding write SetClosePadding default 4;
 
     /// <summary>
-    ///   태그를 끊는 문자들. 기본은 쉼표(<c>,</c>)와 세미콜론(<c>;</c>) 입니다.
-    ///   여기 든 문자를 입력하면 그 즉시 태그로 확정됩니다.
+    ///   Characters that separate tags. The default is comma (<c>,</c>) and semicolon (<c>;</c>).
+    ///   Typing one of these characters commits a tag immediately.
     /// </summary>
     property Delimiters: string read FDelimiters write FDelimiters stored IsDelimitersStored;
 
     /// <summary>
-    ///   담을 수 있는 최대 개수. 0(기본)이면 제한이 없습니다.
+    ///   Maximum number that can be held. 0 (default) means no limit.
     /// </summary>
     property MaxTags: Integer read FMaxTags write FMaxTags default 0;
 
     /// <summary>
-    ///   True 면 입력·삭제를 막고 보기 전용이 됩니다(태그의 × 도 사라집니다).
+    ///   True blocks adding and removing and makes it read-only (the × of the tags also disappears).
     /// </summary>
     property ReadOnly: Boolean read FReadOnly write SetReadOnly default False;
 
     /// <summary>
-    ///   현재 태그 목록. <c>.dfm</c> 에서 초기 태그를 지정할 수 있습니다.
+    ///   Current tag list. Initial tags can be specified in the <c>.dfm</c>.
     /// </summary>
     property Tags: TStringList read FTags write SetTags;
 
-    /// <summary>태그가 추가된 뒤 발생합니다.</summary>
+    /// <summary>Occurs after a tag is added.</summary>
     property OnTagAdded: TTagEvent read FOnTagAdded write FOnTagAdded;
 
-    /// <summary>태그를 추가하기 직전에 발생합니다(막을 수 있음).</summary>
+    /// <summary>Occurs just before a tag is added (can block it).</summary>
     property OnTagAdding: TTagAllowEvent read FOnTagAdding write FOnTagAdding;
 
-    /// <summary>알약의 몸(× 가 아닌 곳)을 눌렀을 때 발생합니다 — <c>ReadOnly</c> 여도 옵니다.</summary>
-    /// <remarks>주의: 처리기에서 이 컨트롤을 해제하지 말 것 — <c>MouseDown</c> 안에서 불린다. 화면을 다시 지어야 하면
-    ///   메시지로 미룬다.</remarks>
+    /// <summary>Occurs when the body of a pill (not the ×) is clicked — it fires even when <c>ReadOnly</c>.</summary>
+    /// <remarks>Warning: do not free this control in the handler — it is called from inside <c>MouseDown</c>. If the
+    ///   screen has to be rebuilt, defer it with a message.</remarks>
     property OnTagClick: TTagEvent read FOnTagClick write FOnTagClick;
 
-    /// <summary>태그가 지워진 뒤 발생합니다.</summary>
+    /// <summary>Occurs after a tag is removed.</summary>
     property OnTagRemoved: TTagEvent read FOnTagRemoved write FOnTagRemoved;
 
-    /// <summary>목록이 어떤 식으로든 바뀌면 발생합니다.</summary>
+    /// <summary>Occurs when the list changes in any way.</summary>
     property OnTagsChanged: TNotifyEvent read FOnTagsChanged write FOnTagsChanged;
 
     property Align;

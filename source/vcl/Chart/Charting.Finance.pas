@@ -1,5 +1,5 @@
-﻿/// <summary>금융 차트 변환 — 가격 시계열을 Renko/Kagi/Point&amp;Figure 기하로 변환하는 순수 함수.
-/// UI·렌더 비의존(단위 테스트 가능). 렌더러가 결과를 그린다.</summary>
+﻿/// <summary>Financial chart transforms: pure functions that convert a price series into Renko/Kagi/Point&amp;Figure
+/// geometry. Independent of UI and rendering (unit testable). The renderer draws the result.</summary>
 unit Charting.Finance;
 
 interface
@@ -10,94 +10,98 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>Renko 벽돌 1개 — 가격 구간 [Bottom, Top] 과 방향.</summary>
+  /// <summary>One Renko brick: price interval [Bottom, Top] and direction.</summary>
   TChartRenkoBrick = record
-    /// <summary>벽돌 하단 가격.</summary>
+    /// <summary>Brick bottom price.</summary>
     Bottom: Double;
-    /// <summary>벽돌 상단 가격.</summary>
+    /// <summary>Brick top price.</summary>
     Top: Double;
-    /// <summary>상승 벽돌이면 True.</summary>
+    /// <summary>True for a rising brick.</summary>
     Up: Boolean;
-    /// <summary>이 벽돌을 만든 가격의 번호.</summary>
+    /// <summary>Number of the price that made this brick.</summary>
     Source: Integer;
   end;
 
-  /// <summary>Kagi 선의 한 정점 — 가격과 굵기(양선/음선) 구분.</summary>
+  /// <summary>One vertex of a Kagi line: price and thickness (yang/yin line).</summary>
   TChartKagiPoint = record
-    /// <summary>이 정점의 가격.</summary>
+    /// <summary>Price of this vertex.</summary>
     Price: Double;
-    /// <summary>양선(굵게) 구간이면 True — 직전 고점 돌파 후.</summary>
+    /// <summary>True for a yang (thick) segment: after breaking the previous high.</summary>
     Thick: Boolean;
   end;
 
-  /// <summary>Darvas 박스 1개 — 인덱스 구간 [StartIdx, EndIdx] 과 가격 구간 [Bottom, Top].</summary>
+  /// <summary>One Darvas box: index interval [StartIdx, EndIdx] and price interval [Bottom, Top].</summary>
   TChartDarvasBox = record
-    /// <summary>박스 시작 인덱스.</summary>
+    /// <summary>Box start index.</summary>
     StartIdx: Integer;
-    /// <summary>박스 종료 인덱스.</summary>
+    /// <summary>Box end index.</summary>
     EndIdx: Integer;
-    /// <summary>박스 하단 가격.</summary>
+    /// <summary>Box bottom price.</summary>
     Bottom: Double;
-    /// <summary>박스 상단 가격.</summary>
+    /// <summary>Box top price.</summary>
     Top: Double;
   end;
 
-  /// <summary>Point&amp;Figure 컬럼 1개 — 박스 구간과 X(상승)/O(하락) 종류.</summary>
+  /// <summary>One Point&amp;Figure column: box interval and X (rising)/O (falling) kind.</summary>
   TChartPnFColumn = record
-    /// <summary>컬럼 최저 박스 가격.</summary>
+    /// <summary>Price of the lowest box of the column.</summary>
     Low: Double;
-    /// <summary>컬럼 최고 박스 가격.</summary>
+    /// <summary>Price of the highest box of the column.</summary>
     High: Double;
-    /// <summary>X 컬럼(상승)이면 True, O 컬럼(하락)이면 False.</summary>
+    /// <summary>True for an X column (rising), False for an O column (falling).</summary>
     IsX: Boolean;
   end;
 
 /// <summary>
-///   가격 시계열을 Renko 벽돌로 변환한다. 가격이 직전 벽돌 경계에서 ABoxSize 이상
-///   움직일 때마다 벽돌 1개를 쌓는다.
+///   Converts a price series into Renko bricks. Stacks one brick each time the price moves ABoxSize or more from the
+///   previous brick boundary.
 /// </summary>
-/// <param name="APrices">종가 시계열.</param>
-/// <param name="ABoxSize">벽돌 1개의 가격 폭. 0 이하면 빈 결과.</param>
-/// <returns>시간 순서의 벽돌 배열.</returns>
-/// <remarks>반전에 추가 폭을 요구하지 않는 기본 Renko(브릭 경계 기준 1박스).</remarks>
+/// <param name="APrices">Closing price series.</param>
+/// <param name="ABoxSize">Price width of one brick. Empty result if 0 or less.</param>
+/// <returns>Array of bricks in time order.</returns>
+/// <remarks>Basic Renko that requires no extra width on reversal (1 box from the brick boundary).</remarks>
 function RenkoBricks(const APrices: TArray<Double>; ABoxSize: Double): TArray<TChartRenkoBrick>; overload;
 
-/// <summary>벽돌을 세는 방법을 정해서 센다. 위의 것과 주식 차트의 렌코가 모두 이것으로 센다.</summary>
-/// <param name="AStart">첫 벽돌이 설 자리. NaN 이면 첫 가격.</param>
-/// <param name="AIsSkipping">되돌 때 벽돌 하나를 건너뛴다 — 앞 벽돌의 반대쪽 끝에서 ABoxSize 를 더 가야 한다.</param>
-/// <param name="AMost">벽돌의 상한. 크기가 가격에 견주어 터무니없이 작으면 벽돌이 끝없이 나온다.</param>
+/// <summary>Counts bricks with the counting method specified. The one above and the stock chart's renko both count
+/// with this.</summary>
+/// <param name="AStart">Where the first brick stands. The first price if NaN.</param>
+/// <param name="AIsSkipping">Skip one brick when turning back: it has to go ABoxSize more from the opposite end of
+/// the previous brick.</param>
+/// <param name="AMost">Upper limit of bricks. If the size is absurdly small compared with the prices, bricks come out
+/// endlessly.</param>
 function RenkoBricks(const APrices: TArray<Double>; ABoxSize, AStart: Double; AIsSkipping: Boolean;
   AMost: Integer): TArray<TChartRenkoBrick>; overload;
 
 /// <summary>
-///   가격 시계열을 Kagi 선 정점들로 변환한다. 방향과 반대로 AReversal 이상 움직이면
-///   선이 꺾이고, 직전 고점/저점을 돌파하면 굵기(양선/음선)가 바뀐다.
+///   Converts a price series into Kagi line vertices. The line turns when the price moves AReversal or more against
+///   the direction, and the thickness (yang/yin) changes when the previous high or low is broken.
 /// </summary>
-/// <param name="APrices">종가 시계열.</param>
-/// <param name="AReversal">방향 전환에 필요한 최소 반전 폭. 0 이하·비유한이면 빈 결과.</param>
-/// <remarks>NaN·±Inf 가격은 건너뛴다.</remarks>
-/// <returns>꺾임 정점 배열(선으로 연결해 그린다).</returns>
+/// <param name="APrices">Closing price series.</param>
+/// <param name="AReversal">Minimum reversal width needed to change direction. Empty result if 0 or less or not
+/// finite.</param>
+/// <remarks>NaN and ±Inf prices are skipped.</remarks>
+/// <returns>Array of turning vertices (drawn connected by lines).</returns>
 function KagiLines(const APrices: TArray<Double>; AReversal: Double): TArray<TChartKagiPoint>;
 
 /// <summary>
-///   가격 시계열을 Point&amp;Figure 컬럼들로 변환한다. 같은 방향이면 컬럼을 연장하고,
-///   반대로 AReversal×ABoxSize 이상 움직이면 새 컬럼으로 전환한다.
+///   Converts a price series into Point&amp;Figure columns. A column is extended while the direction is the same, and a
+///   new column starts when the price moves AReversal×ABoxSize or more the other way.
 /// </summary>
-/// <param name="APrices">종가 시계열.</param>
-/// <param name="ABoxSize">박스 1칸의 가격 폭. 0 이하면 빈 결과.</param>
-/// <param name="AReversal">전환에 필요한 박스 수(보통 3).</param>
-/// <remarks>NaN·±Inf 가격과 가격/박스폭이 1e15 를 넘는 값은 건너뛴다. 가격 범위가 박스
-/// 100000 칸을 넘으면(박스폭이 너무 작으면) 그릴 수 없는 양이라 빈 결과.</remarks>
-/// <returns>컬럼 배열(좌→우 순서).</returns>
+/// <param name="APrices">Closing price series.</param>
+/// <param name="ABoxSize">Price width of one box. Empty result if 0 or less.</param>
+/// <param name="AReversal">Number of boxes needed to switch (usually 3).</param>
+/// <remarks>NaN and ±Inf prices and values where price/box width exceeds 1e15 are skipped. If the price range exceeds
+/// 100000 boxes (box width too small), the amount cannot be drawn, so the result is empty.</remarks>
+/// <returns>Array of columns (left to right order).</returns>
 function PointFigureColumns(const APrices: TArray<Double>; ABoxSize: Double;
   AReversal: Integer = 3): TArray<TChartPnFColumn>;
 
 /// <summary>
-///   가격 시계열을 Darvas 박스(연속 횡보 구간)로 변환한다. 각 박스는 한 번의
-///   상승 피크와 그 이후의 저점 구간을, 다음 피크 돌파 직전까지로 정의한다.
+///   Converts a price series into Darvas boxes (consecutive sideways intervals). Each box defines one rising peak and
+///   the following low interval, up to just before the next peak breakout.
 /// </summary>
-/// <param name="APrices">종가 시계열.</param>
-/// <returns>겹치지 않는 박스 배열(좌→우).</returns>
+/// <param name="APrices">Closing price series.</param>
+/// <returns>Array of non-overlapping boxes (left to right).</returns>
 function DarvasBoxes(const APrices: TArray<Double>): TArray<TChartDarvasBox>;
 
 implementation

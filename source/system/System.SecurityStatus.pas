@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   이 PC 의 보안 상태를 읽습니다: 백신, 방화벽, 자동 업데이트, TPM, BitLocker. 바꾸는 기능은 없습니다.
+///   Reads the security status of this PC: antivirus, firewall, automatic update, TPM, BitLocker. Changes nothing.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -9,11 +9,13 @@
 ///     Memo1.Lines.Add(Product.Name);
 ///   </code>
 ///
-///   <para><b>증명이 아니다.</b> Windows 보안 센터에 제품이 스스로 알린 것을 읽는다. 지원할 때 참고하는 자료이지, 안전한 PC 인지
-///   가려 접근을 막는 근거로 쓰지 않는다: 이 PC 의 관리자는 무엇이든 다르게 보이게 할 수 있다.</para>
-///   <para><b>모름.</b> 읽지 못한 것은 꺼짐이 아니라 모름이다. Windows Server 에는 보안 센터가 없어 <c>Health</c> 는 늘
-///   <c>shUnknown</c> 이고 <c>Products</c> 는 예외가 난다. 방화벽은 <c>System.Firewall</c> 이 Server 에서도 읽는다.</para>
-///   <para>어느 스레드에서 불러도 된다.</para>
+///   <para>Not proof. It reads what products themselves reported to the Windows Security Center. It is reference
+///   material for support, not a basis to decide whether a PC is safe and block access: an administrator of this PC can
+///   make anything look different.</para>
+///   <para>Unknown. What could not be read is unknown, not off. Windows Server has no Security Center, so
+///   <c>Health</c> is always <c>shUnknown</c> and <c>Products</c> raises an exception. The firewall is read by
+///   <c>System.Firewall</c> on Server too.</para>
+///   <para>Callable from any thread.</para>
 /// </remarks>
 unit System.SecurityStatus;
 
@@ -25,7 +27,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>보안 센터가 보는 분야.</summary>
+  /// <summary>Areas the Security Center watches.</summary>
   TSecurityArea = (
     saAntivirus,
     saFirewall,
@@ -33,73 +35,73 @@ type
     saUserAccountControl
   );
 
-  /// <summary>분야의 상태.</summary>
+  /// <summary>State of an area.</summary>
   TSecurityHealth = (
-    /// <summary>모름: 보안 센터가 없거나(Windows Server) 서비스가 돌지 않는다.</summary>
+    /// <summary>Unknown: there is no Security Center (Windows Server) or the service is not running.</summary>
     shUnknown,
     shGood,
-    /// <summary>보안 센터가 지켜보지 않는다.</summary>
+    /// <summary>The Security Center does not watch it.</summary>
     shNotMonitored,
-    /// <summary>꺼졌거나 오래되었다.</summary>
+    /// <summary>Off or out of date.</summary>
     shPoor,
-    /// <summary>잠시 꺼 두었다.</summary>
+    /// <summary>Turned off for a while.</summary>
     shSnoozed
   );
 
-  /// <summary>등록된 제품의 상태.</summary>
+  /// <summary>State of a registered product.</summary>
   TSecurityProductState = (spUnknown, spOn, spOff, spSnoozed, spExpired);
 
-  /// <summary>예, 아니요, 모름.</summary>
+  /// <summary>Yes, no, unknown.</summary>
   TSecurityAnswer = (sqUnknown, sqNo, sqYes);
 
-  /// <summary>보안 센터에 등록된 제품.</summary>
+  /// <summary>A product registered in the Security Center.</summary>
   TSecurityProduct = record
     Name: string;
     State: TSecurityProductState;
-    /// <summary>백신의 바이러스 정보가 최신인지. 방화벽에는 없어 <c>sqUnknown</c>.</summary>
+    /// <summary>Whether the antivirus definitions are up to date. Firewalls have none, so <c>sqUnknown</c>.</summary>
     UpToDate: TSecurityAnswer;
   end;
 
   /// <summary>TPM.</summary>
   TTpmInfo = record
-    /// <summary>쓸 수 있는 TPM 이 있는지. 펌웨어에서 꺼 두면 없는 것으로 나온다.</summary>
+    /// <summary>Whether there is a usable TPM. Disabled in firmware it shows as absent.</summary>
     Present: TSecurityAnswer;
-    /// <summary><c>2.0</c> 이나 <c>1.2</c>. 모르면 빈 글.</summary>
+    /// <summary><c>2.0</c> or <c>1.2</c>. Empty text if unknown.</summary>
     Version: string;
   end;
 
-  /// <summary>드라이브의 BitLocker.</summary>
+  /// <summary>BitLocker of a drive.</summary>
   TBitLockerState = (
-    /// <summary>모름: 이 Windows 에 없거나, 보호할 수 없는 드라이브이거나, 뜻을 모르는 값이다.</summary>
+    /// <summary>Unknown: not on this Windows, a drive that cannot be protected, or a value of unknown meaning.</summary>
     blUnknown,
     blOn,
     blOff,
     blEncrypting,
     blDecrypting,
-    /// <summary>암호화되어 있지만 보호를 잠시 멈추었다.</summary>
+    /// <summary>Encrypted but protection is suspended.</summary>
     blSuspended,
     blLocked,
-    /// <summary>암호화되어 있지만 아직 켜지 않았다.</summary>
+    /// <summary>Encrypted but not yet turned on.</summary>
     blWaitingForActivation
   );
 
-  /// <summary>보안 상태 조회.</summary>
+  /// <summary>Security status query.</summary>
   TSecurityStatus = class
   public
-    /// <summary>이 Windows 에 보안 센터가 있는지. Windows Server 에는 없다.</summary>
+    /// <summary>Whether this Windows has a Security Center. Windows Server does not.</summary>
     class function Supported: Boolean; static;
-    /// <summary>한 분야의 상태.</summary>
+    /// <summary>State of one area.</summary>
     class function Health(AArea: TSecurityArea): TSecurityHealth; static;
-    /// <summary>등록된 제품. <c>saAntivirus</c> 와 <c>saFirewall</c> 만 된다. Windows 방화벽은 제품으로 등록되지 않는다.</summary>
+    /// <summary>Registered products. Only <c>saAntivirus</c> and <c>saFirewall</c>. Windows Firewall is not registered as a product.</summary>
     class function Products(AArea: TSecurityArea): TArray<TSecurityProduct>; static;
 
-    /// <summary>TPM 이 있는지와 그 판. 읽지 못하면 예외가 아니라 <c>sqUnknown</c>.</summary>
+    /// <summary>Whether there is a TPM and its version. <c>sqUnknown</c>, not an exception, if it cannot be read.</summary>
     class function Tpm: TTpmInfo; static;
 
-    /// <summary>드라이브가 보호되는지. 관리자가 아니어도 된다.</summary>
-    /// <param name="ADrive"><c>C:</c> 또는 <c>C:\</c>.</param>
-    /// <remarks>탐색기가 쓰는 셸 속성(<c>System.Volume.BitLockerProtection</c>)을 읽는다. 값의 뜻은 Microsoft 문서에 적혀
-    /// 있지 않아, 아는 값이 아니면 <c>blUnknown</c> 이다.</remarks>
+    /// <summary>Whether the drive is protected. Administrator rights not needed.</summary>
+    /// <param name="ADrive"><c>C:</c> or <c>C:\</c>.</param>
+    /// <remarks>Reads the shell property Explorer uses (<c>System.Volume.BitLockerProtection</c>). The meaning of the
+    /// values is not in Microsoft documentation, so a value not known is <c>blUnknown</c>.</remarks>
     class function BitLocker(const ADrive: string): TBitLockerState; static;
   end;
 

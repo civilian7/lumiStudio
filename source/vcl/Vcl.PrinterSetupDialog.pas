@@ -1,6 +1,7 @@
-﻿/// <summary>프린터 설정 다이얼로그 — 시스템 다이얼로그 대신 자체 다크 테마 다이얼로그.
-/// 프린터 / 용지 / 방향 / 매수 / 인쇄 범위 — 자주 쓰는 옵션만.
-/// 고급 옵션 (드라이버 속성/양면/컬러)은 [속성...] 버튼으로 시스템 다이얼로그 호출.</summary>
+﻿/// <summary>Printer setup dialog: our own dark theme dialog instead of the system one.
+/// Printer / paper / orientation / copies / page range: only the common options.
+/// Advanced options (driver properties, duplex, color) open the system dialog with the [Properties...] button.
+/// </summary>
 unit Vcl.PrinterSetupDialog;
 
 interface
@@ -19,17 +20,18 @@ uses
   Vcl.DialogFooter;
 
 type
-  /// <summary>전체 페이지 또는 시작·끝 페이지로 지정한 구간.</summary>
+  /// <summary>All pages, or the span given by first and last page.</summary>
   TPrinterRange = (prAll, prRange);
-  /// <summary>단면 또는 긴 쪽·짧은 쪽 넘김 양면 인쇄.</summary>
+  /// <summary>Single-sided, or duplex flipping on the long or short edge.</summary>
   TPrinterDuplex = (pdSimplex, pdDuplexLong, pdDuplexShort);
-  /// <summary>기본 색상 설정, 컬러 또는 흑백 인쇄.</summary>
+  /// <summary>Default color setting, color or black-and-white printing.</summary>
   TPrinterColor = (pcDefault, pcColor, pcMono);
 
-  /// <summary>사용자 확인 여부와 프린터, 용지, 방향, 매수, 페이지 범위, 양면 및 색상 설정.</summary>
+  /// <summary>Whether the user confirmed, and printer, paper, orientation, copies, page range, duplex and color
+/// settings.</summary>
   TPrinterSetupResult = record
     Confirmed: Boolean;
-    PrinterIndex: Integer;       { -1 = 기본 프린터 }
+    PrinterIndex: Integer;       { -1 = default printer }
     PrinterName: string;
     PaperSize: string;           { 'A4' / 'A3' / 'Letter' / 'Legal' / 'B5' }
     Orientation: TPrinterOrientation;  { poPortrait / poLandscape }
@@ -37,11 +39,12 @@ type
     Range: TPrinterRange;
     PageFrom: Integer;
     PageTo: Integer;
-    Duplex: TPrinterDuplex;    { 단면/양면(긴쪽)/양면(짧은쪽) }
-    Color: TPrinterColor;      { 기본/컬러/흑백 }
+    Duplex: TPrinterDuplex;    { single-sided / duplex (long edge) / duplex (short edge) }
+    Color: TPrinterColor;      { default / color / black-and-white }
   end;
 
-  /// <summary>저장된 기본값으로 시작해 인쇄 옵션을 선택하는 모달 다이얼로그. 확인 시 기본값 갱신.</summary>
+  /// <summary>Modal dialog that starts from the saved defaults and selects print options. Updates the defaults on
+/// OK.</summary>
   TPrinterSetupDialog = class(TReadyDialog)
   private
     FCmbPrinter: TComboBox;
@@ -67,18 +70,20 @@ type
     procedure InitializeNewForm; override;
     procedure CreateControls; override;
   public
-    /// <summary>모달 표시. Result.Confirmed = True 면 사용자 적용.</summary>
+    /// <summary>Shows modally. Result.Confirmed = True means the user applied it.</summary>
     class function Execute: TPrinterSetupResult;
   end;
 
-  /// <summary>설정값을 settings.json 에서 로드/저장 (기본값 영속화).</summary>
+  /// <summary>Loads and saves the settings from settings.json (persisting the defaults).</summary>
   TPrinterSetupDefaults = class
   public
-    /// <summary>프린터 이름, 용지, 방향, 매수, 양면 및 색상 기본값을 읽어 전체 페이지 범위로 반환.</summary>
-    /// <remarks>주의: PrinterIndex는 프린터 이름으로 조회하지 않아 0으로 남는다.</remarks>
+    /// <summary>Reads the default printer name, paper, orientation, copies, duplex and color and returns them with
+/// the full page range.</summary>
+    /// <remarks>Warning: PrinterIndex is not looked up by printer name and stays 0.</remarks>
     class function Load: TPrinterSetupResult; static;
-    /// <summary>프린터 이름, 용지, 방향, 매수, 양면 및 색상 설정을 기본값으로 기록.</summary>
-    /// <remarks>주의: 선택한 페이지 범위는 저장하지 않는다.</remarks>
+    /// <summary>Records the printer name, paper, orientation, copies, duplex and color settings as the
+/// defaults.</summary>
+    /// <remarks>Warning: the selected page range is not saved.</remarks>
     class procedure Save(const AResult: TPrinterSetupResult); static;
   end;
 

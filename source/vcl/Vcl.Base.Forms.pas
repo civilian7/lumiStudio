@@ -299,7 +299,7 @@ type
     procedure SaveScreenshot(const AFileName: string; AWholeWindow: Boolean = False); overload;
     { a part of the client area (client pixels) as a .png file: Form.SaveScreenshot('top.png', Rect(0, 0, 400, 60)) }
     procedure SaveScreenshot(const AFileName: string; const AArea: TRect); overload;
-    { one control of the form, where it is on it, as a .png file. 주의: it must be showing (its page the active one):
+    { one control of the form, where it is on it, as a .png file. Warning: it must be showing (its page the active one):
       the picture is of the screen, not of the control alone }
     procedure SaveScreenshot(const AFileName: string; AControl: Vcl.Base.Controls.TControl); overload;
     { The form's own title bar (a TTitleBar child), or nil: then Windows draws one. }

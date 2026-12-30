@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   범위 슬라이더 컨트롤. 두 개의 핸들로 최소/최대 범위를 선택합니다.
+///   Range slider control. Two handles select a minimum/maximum range.
 /// </summary>
 unit Vcl.RangeSlider;
 
@@ -11,71 +11,74 @@ uses
   System.SysUtils,
   System.Classes,
   System.Types,
-  Winapi.Messages,   { TMessage · CM_MOUSELEAVE — 컨트롤을 떠날 때 호버를 지운다 }
+  Winapi.Messages,   { TMessage, CM_MOUSELEAVE: clears the hover when leaving the control }
   Vcl.WinControls,
   Vcl.Color,
-  Vcl.BalloonTip,   { TBalloonTip — svpDrag 의 끌기 말풍선(컨트롤 밖 팝업) }
+  Vcl.BalloonTip,   { TBalloonTip: drag balloon of svpDrag (popup outside the control) }
   Vcl.Controls,
   Vcl.Direct2D,
-  Vcl.SliderDecor,   { 장식 어휘(제목·현재값·±버튼·눈금) — TSlider 와 공유 }
+  Vcl.SliderDecor,   { Decoration vocabulary (caption, current value, ± buttons, ticks), shared with TSlider }
   Vcl.Themes,
   Vcl.UIAProvider,
   Vcl.UIAutomation;   { UIA_RangeValueValuePropertyId · UIA_ValueValuePropertyId }
 {$ENDREGION}
 
 resourcestring
-  { 보조기술이 두 끝을 짚어 읽을 때 쓰는 이름. 주의: 번역 대상이라 리터럴로 두지 않는다 —
-    스크린리더가 읽어 주는 말이 화면 언어와 어긋나면 그 자체로 못 알아듣는다. }
+  { Names used when assistive technology points at and reads the two ends. Warning: they are translation targets,
+    so not literals; if what the screen reader says does not match the screen language, it cannot be understood. }
   SRangeSliderLowName = '시작';
   SRangeSliderHighName = '끝';
 
 type
   /// <summary>
-  ///   드래그 중인 핸들
+  ///   The handle being dragged
   /// </summary>
   TRangeThumb = (
     rtNone,
     rtLow,
     rtHigh,
-    /// <summary>선택 구간 자체. 폭을 유지한 채 통째로 옮긴다.</summary>
+    /// <summary>The selected span itself, moved as a whole keeping its width.</summary>
     rtBand
   );
 
   /// <summary>
-  ///   RangeSlider 핸들(thumb) 모양
+  ///   RangeSlider handle (thumb) shape
   /// </summary>
   /// <remarks>
-  ///   주의: <b>범위의 경계는 「점」이 아니라 「자리」다.</b> 트랙 위에 걸터앉은 노브
-  ///   (<c>tsRoundRect</c>·<c>tsCircle</c>·<c>tsRect</c>·<c>tsDiamond</c>)는 <b>덩치의
-  ///   가운데</b>가 값이라 어디까지가 구간인지 눈으로 집어낼 수 없다 — 특히 두 값이
-  ///   가까우면 두 노브가 붙어 경계가 뭉갠다.
-  ///   <c>tsMarker</c>·<c>tsBeam</c> 은 <b>가리키는 자리 자체가 값</b>이라 그 문제가 없다.
+  ///   Warning: a range boundary is not a "point" but a "place". In knobs straddling the track
+  ///   (<c>tsRoundRect</c>, <c>tsCircle</c>, <c>tsRect</c>, <c>tsDiamond</c>) the center of the body is the
+  ///   value, so the eye cannot tell where the span reaches; especially when the two values are close, the two
+  ///   knobs stick together and smudge the boundary.
+  ///   With <c>tsMarker</c> and <c>tsBeam</c> the place pointed at is itself the value, so there is no such
+  ///   problem.
   /// </remarks>
   TRangeThumbShape = (
     tsRoundRect,
     tsCircle,
     tsRect,
     tsDiamond,
-    /// <summary>트랙 위에 얹혀 <b>아래를 가리키는 삼각</b>(세로면 왼쪽). 꼭짓점이 곧 값이다.</summary>
+    /// <summary>A downward-pointing triangle sitting on the track (leftward if vertical). The tip is the
+/// value.</summary>
     tsMarker,
-    /// <summary>트랙을 <b>가로지르는 얇은 빔</b>. 편집기의 구간 손잡이처럼 경계선이 곧 값이다.</summary>
+    /// <summary>A thin beam crossing the track. Like a range handle in an editor, the boundary line is the
+/// value.</summary>
     tsBeam
   );
 
   /// <summary>
-  ///   테마 적용 범위 슬라이더. LowValue/HighValue 두 핸들 사이 구간을 강조 표시합니다.
+  ///   Themed range slider. Highlights the span between the two handles LowValue/HighValue.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TRangeSlider = class(TCustomControl, IAccessibleControl)
   private
     FDragging: TRangeThumb;
-    /// <summary>마우스가 얹힌 핸들. 호버 표시에만 쓴다(끌기와 무관).</summary>
+    /// <summary>The handle under the mouse. Used only for hover display (unrelated to dragging).</summary>
     FHoverThumb: TRangeThumb;
-    /// <summary>끄는 동안 뜨는 값 말풍선(<c>svpDrag</c>). 처음 쓸 때 만든다.</summary>
+    /// <summary>The value balloon shown while dragging (<c>svpDrag</c>). Created on first use.</summary>
     FDragTip: TBalloonTip;
 
-    { 구간 드래그(rtBand) 기준 — 누른 순간의 값과 두 끝. 델타를 <b>값으로</b> 재야
-      가로/세로의 좌표 방향 차이를 따로 다루지 않아도 된다. }
+    { Basis of span dragging (rtBand): the value and both ends at the moment of pressing. The delta must be measured
+      as a value so the difference in coordinate direction between horizontal/vertical needs no separate handling. }
     FDragAnchor: Integer;
     FDragLow: Integer;
     FDragHigh: Integer;
@@ -92,9 +95,9 @@ type
     FTickColor: TColor;
     FTickCount: Integer;
 
-    { 장식 — TSlider 와 같은 어휘. Vcl.SliderDecor 가 렌더한다. }
+    { Decorations: the same vocabulary as TSlider. Rendered by Vcl.SliderDecor. }
     FCaptionPos: TSliderCaptionPos;
-    FLastThumb: TRangeThumb;   { ±버튼이 움직일 대상(마지막으로 만진 핸들) }
+    FLastThumb: TRangeThumb;   { Target the ± buttons move (the last handle touched) }
     FShowSpinButtons: Boolean;
     FShowValue: Boolean;
     FSubTickCount: Integer;
@@ -102,7 +105,7 @@ type
     FValueTipDir: TValueTipDir;
     FValueFormat: string;
 
-    { UIA 변경 통지용 직전 값 — 같은 값이면 보내지 않는다. }
+    { Previous values for UIA change notification: not sent if the same. }
     FUIARangeLast: Double;
     FUIAValueLast: string;
 
@@ -111,20 +114,20 @@ type
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     procedure DoChange;
     procedure DrawThumb(const ARect: TRect; AHot: Boolean);
-    /// <summary>커서에 가장 가까운 핸들을 <see cref="FHoverThumb"/> 로 잡는다.</summary>
+    /// <summary>Takes the handle nearest the cursor as <see cref="FHoverThumb"/>.</summary>
     procedure UpdateHoverThumb(AX, AY: Integer);
-    /// <summary>96DPI 논리값을 현재 DPI 픽셀로 환산한다.</summary>
+    /// <summary>Converts a 96 DPI logical value to pixels at the current DPI.</summary>
     function  Scaled(AValue: Integer): Integer; inline;
-    /// <summary>클릭 지점에서 값을 역산한다. 방향에 따라 x 또는 y 를 쓴다.</summary>
+    /// <summary>Computes the value back from the click point. Uses x or y depending on the orientation.</summary>
     function  PosFromPoint(AX, AY: Integer): Integer;
     procedure SetHighValue(AValue: Integer);
     procedure SetLowValue(AValue: Integer);
     procedure SetMax(AValue: Integer);
     procedure SetMin(AValue: Integer);
     procedure SetMinSpan(AValue: Integer);
-    /// <summary>구간을 폭 그대로 옮긴다. ANewAnchor 는 지금 마우스가 가리키는 값.</summary>
+    /// <summary>Moves the span keeping its width. ANewAnchor is the value the mouse points at now.</summary>
     procedure MoveBandTo(ANewAnchor: Integer);
-    /// <summary>지금 상태로 전환 애니메이션을 건다.</summary>
+    /// <summary>Starts a transition animation for the current state.</summary>
     procedure UpdateVisualState;
     procedure SetOrientation(AValue: TSliderOrientation);
     procedure SetShowTickLabels(AValue: Boolean);
@@ -132,13 +135,14 @@ type
     procedure SetThumbShape(AValue: TRangeThumbShape);
     procedure SetTickColor(AValue: TColor);
     procedure SetTickCount(AValue: Integer);
-    /// <summary>주축(가로면 x, 세로면 y) 좌표. TSlider.ThumbRect 와 같은 뒤집기 규칙을 쓴다.</summary>
+    /// <summary>Main axis coordinate (x if horizontal, y if vertical). Uses the same flip rule as
+/// TSlider.ThumbRect.</summary>
     function  ThumbPos(AValue: Integer): Integer;
-    /// <summary>장식 렌더 입력값. TSlider 와 같은 레코드를 채운다.</summary>
+    /// <summary>Decoration render input. Fills the same record as TSlider.</summary>
     function  DecorParams: TSliderDecorParams;
-    /// <summary>장식을 뺀 트랙 영역. Paint·PosFromPoint·ThumbPos 가 모두 이걸 쓴다.</summary>
+    /// <summary>The track area without decorations. Paint, PosFromPoint and ThumbPos all use it.</summary>
     function  TrackBounds: TRect;
-    /// <summary>현재 구간 표시 문자열(ValueFormat 적용).</summary>
+    /// <summary>Current span display string (ValueFormat applied).</summary>
     function  ValueText: string;
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure SetCaptionPos(AValue: TSliderCaptionPos);
@@ -148,10 +152,10 @@ type
     procedure SetValueFormat(const AValue: string);
     procedure SetValuePos(AValue: TSliderValuePos);
     procedure SetValueTipDir(AValue: TValueTipDir);
-    /// <summary>두 값 말풍선을 그린다. 붙으면 한 상자로 합친다.</summary>
+    /// <summary>Draws the two value balloons. If they touch, they are merged into one box.</summary>
     procedure PaintValueBubbles(const ADecor: TSliderDecorLayout;
       const AParams: TSliderDecorParams);
-    /// <summary>끌기 말풍선을 지금 상태에 맞춰 띄우거나 숨깁니다(<c>svpDrag</c>).</summary>
+    /// <summary>Shows or hides the drag balloon according to the current state (<c>svpDrag</c>).</summary>
     procedure UpdateDragTip;
     function  IsValueFormatStored: Boolean;
   protected
@@ -166,17 +170,18 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor  Destroy; override;
 
-    { IAccessibleControl — 값이 <b>둘</b>인 컨트롤을 값이 하나뿐인 패턴들로 전하기 위해 세 갈래를 쓴다:
-      ①<c>upValue</c> 로 구간 전체(「40 ~ 60」) ②<c>upRangeValue</c> 로 마지막으로 만진 핸들
-      (최소·최대·증분을 함께) ③<c>UIAElements</c> 로 두 끝을 자식 요소(「시작」·「끝」)로.
-      주의: 한 갈래만으로는 반드시 무언가가 닿지 않는다 — ②만 두면 High 를 조정해도
-      스크린리더에는 아무 변화가 없을 수 있다. }
-    /// <summary><c>AddControl&lt;T&gt;</c> 가 넘긴 글자를 <b>자체 캡션</b>에 넣습니다.</summary>
-    /// <param name="AValue">표시할 글자(슬라이더 이름표).</param>
-    /// <returns>항상 True.</returns>
+    { IAccessibleControl: to convey a control with two values through patterns that hold one value, three
+      routes are used: (1) <c>upValue</c> for the whole span ("40 ~ 60"), (2) <c>upRangeValue</c> for the last
+      handle touched (with minimum, maximum and increment), (3) <c>UIAElements</c> for the two ends as child
+      elements ("Start", "End").
+      Warning: with one route alone something is bound not to reach: with only (2), adjusting High may make no
+      change for a screen reader. }
+    /// <summary>Puts the text passed by <c>AddControl&lt;T&gt;</c> into the own caption.</summary>
+    /// <param name="AValue">The text to show (the slider's name label).</param>
+    /// <returns>Always True.</returns>
     /// <remarks>
-    ///   주의: 조상 <c>TCustomControl</c> 은 글자를 받지 않는다고 답한다 — 재정의하지 않으면
-    ///   <c>AddControl</c> 이 「글자를 받지 않는다」며 <c>EControlError</c> 를 낸다.
+    ///   Warning: the ancestor <c>TCustomControl</c> answers that it takes no text; without this override
+    ///   <c>AddControl</c> raises <c>EControlError</c> saying it does not take text.
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
     function  UIARole: TUIARole;
@@ -202,100 +207,103 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
   published
     /// <summary>
-    ///   상한 핸들 값 (LowValue ~ Max)
+    ///   Upper handle value (LowValue to Max)
     /// </summary>
     property HighValue: Integer read FHighValue write SetHighValue default 80;
     /// <summary>
-    ///   하한 핸들 값 (Min ~ HighValue)
+    ///   Lower handle value (Min to HighValue)
     /// </summary>
     property LowValue: Integer read FLowValue write SetLowValue default 20;
     /// <summary>
-    ///   최대값
+    ///   Maximum
     /// </summary>
     property Max: Integer read FMax write SetMax default 100;
     /// <summary>
-    ///   최소값
+    ///   Minimum
     /// </summary>
     property Min: Integer read FMin write SetMin default 0;
-    /// <summary>두 값 사이에 반드시 남겨 둘 최소 간격. 기본 0(맞붙을 수 있음).</summary>
+    /// <summary>Minimum gap always left between the two values. Default 0 (they can touch).</summary>
     /// <remarks>
-    ///   주의: 0 이면 구간이 <b>0 이 될 수 있고</b>, 그러면 두 핸들이 완전히 포개져 어느 쪽을
-    ///   잡았는지 알 수 없다. 「최소 1박」·「최소 10분」처럼 <b>뜻이 있는 하한</b>이 있는
-    ///   화면에서는 반드시 준다.
+    ///   Warning: with 0 the span can become 0, and then the two handles overlap completely and one cannot
+    ///   tell which was grabbed. Screens with a meaningful lower bound, such as "at least 1 night" or
+    ///   "at least 10 minutes", must set it.
     /// </remarks>
     property MinSpan: Integer read FMinSpan write SetMinSpan default 0;
     /// <summary>
-    ///   배치 방향(기본 가로). 세로면 아래가 최소, 위가 최대입니다 — <c>TSlider.Orientation</c>
-    ///   과 같은 규칙입니다.
+    ///   Orientation (default horizontal). If vertical, the bottom is the minimum and the top the maximum: the same
+    ///   rule as <c>TSlider.Orientation</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 방향을 바꿔도 <c>Width</c>/<c>Height</c> 는
-    ///   자동으로 뒤집지 않습니다 — 세로로 쓰려면 폭을 좁고 높이를 길게 두십시오.
+    ///   Warning: changing the orientation does not swap <c>Width</c>/<c>Height</c> automatically; for vertical use,
+    ///   make it narrow and tall.
     /// </remarks>
     property Orientation: TSliderOrientation read FOrientation write SetOrientation default sldHorizontal;
 
-    /// <summary>눈금 표시 여부(기본 False). 켜면 트랙 아래에 눈금을 그립니다.</summary>
+    /// <summary>Whether to show ticks (default False). When on, ticks are drawn below the track.</summary>
     property ShowTicks: Boolean read FShowTicks write SetShowTicks default False;
     /// <summary>
-    ///   눈금 아래에 값 라벨을 표시할지(기본 False). <see cref="ShowTicks"/> 가 꺼져 있으면 무시됩니다.
+    ///   Whether to show value labels below the ticks (default False). Ignored if <see cref="ShowTicks"/> is off.
     /// </summary>
     property ShowTickLabels: Boolean read FShowTickLabels write SetShowTickLabels default False;
     /// <summary>
-    ///   눈금 <b>구간</b> 수(기본 10). 실제로 그려지는 눈금은 이보다 하나 많습니다(양 끝 포함).
+    ///   Number of tick intervals (default 10). One more tick than this is actually drawn (both ends
+    ///   included).
     /// </summary>
-    /// <remarks>주의: 1 미만은 1 로 보정합니다 — 0 이면 나눗셈에서 0 으로 나누게 됩니다.</remarks>
+    /// <remarks>Warning: values below 1 are corrected to 1; 0 would divide by zero.</remarks>
     property TickCount: Integer read FTickCount write SetTickCount default 10;
-    /// <summary>눈금 색. <c>clNone</c>(기본)이면 <c>Theme('text.secondary')</c>.</summary>
+    /// <summary>Tick color. With <c>clNone</c> (default), <c>Theme('text.secondary')</c>.</summary>
     property TickColor: TColor read FTickColor write SetTickColor default clNone;
-    /// <summary>주 눈금 사이에 넣을 보조 눈금 수. 기본 0(없음).</summary>
+    /// <summary>Number of minor ticks between major ticks. Default 0 (none).</summary>
     property SubTickCount: Integer read FSubTickCount write SetSubTickCount default 0;
-    /// <summary>트랙 옆/위에 붙일 제목. 빈 문자열이면 표시하지 않습니다.</summary>
+    /// <summary>Title placed beside or above the track. Not shown if empty.</summary>
     property Caption;
-    /// <summary>제목 위치(없음/위/왼쪽). 기본 <c>scpTop</c>.</summary>
+    /// <summary>Title position (none/top/left). Default <c>scpTop</c>.</summary>
     property CaptionPos: TSliderCaptionPos read FCaptionPos write SetCaptionPos default scpTop;
-    /// <summary>트랙 양옆에 −/+ 버튼을 둘지. 기본 False. 마지막으로 만진 핸들을 움직입니다.</summary>
+    /// <summary>Whether to put −/+ buttons at both sides of the track. Default False. They move the last handle
+/// touched.</summary>
     property ShowSpinButtons: Boolean read FShowSpinButtons write SetShowSpinButtons default False;
-    /// <summary>현재 구간을 오른쪽에 표시할지. 기본 False.</summary>
+    /// <summary>Whether to show the current span on the right. Default False.</summary>
     property ShowValue: Boolean read FShowValue write SetShowValue default False;
     /// <summary>
-    ///   구간 표시 서식. 인자는 정수 <b>둘</b>(낮은값, 높은값)입니다. 기본 <c>'%d ~ %d'</c>.
+    ///   Span display format. The arguments are two integers (low value, high value). Default
+    ///   <c>'%d ~ %d'</c>.
     /// </summary>
     property ValueFormat: string read FValueFormat write SetValueFormat stored IsValueFormatStored;
-    /// <summary>현재값의 자리(기본 <c>svpRight</c> = 트랙 오른쪽 고정 칸).</summary>
+    /// <summary>Where the current value goes (default <c>svpRight</c> = fixed cell right of the track).</summary>
     /// <remarks>
-    ///   <para><c>svpThumb</c> 은 두 값을 <b>각 핸들 아래 말풍선</b>으로 붙인다.</para>
-    ///   <para>주의: <b>두 말풍선이 겹칠 만큼 붙으면 한 상자로 합친다</b>(<c>40 ~ 60</c>) —
-    ///   겹친 채 두면 숫자가 서로를 가려 둘 다 못 읽고, 서로 밀어내게 하면 상자가
-    ///   가리키는 자리가 값과 어긋난다. 합친 상자에는 꼬리가 <b>둘</b>이라 어느 핸들의
-    ///   값인지도 그대로 보인다.</para>
-    ///   <para>주의: 가로에서만 뜻이 있다 — 세로는 핸들이 위아래로 움직여 아래 고정된 상자가
-    ///   따라갈 수 없다.</para>
-    ///   <para>주의: <c>svpDrag</c> 는 <b>같은 말풍선인데 끄는 동안에만</b> 뜬다.
-    ///   위의 높이 걱정이 통째로 사라진다 — 평소에는 한 줄도 안 쓰고, 정확한 숫자가
-    ///   궁금한 순간(값을 바꾸는 동안)에만 눈금 위에 얹혔다 사라진다.
-    ///   주의: <b><c>ShowValue</c> 를 함께 켜야 한다</b> — 이 프로퍼티만 바꾸면 아무 일도
-    ///     일어나지 않는다(기본이 <c>False</c> 다).
-    ///   주의: 키보드·휠로 바꿀 때는 뜨지 않는다.</para>
+    ///   <para><c>svpThumb</c> attaches the two values as balloons under each handle.</para>
+    ///   <para>Warning: when they come close enough to overlap, the two balloons merge into one box
+    ///   (<c>40 ~ 60</c>): left overlapped, the numbers hide each other and neither can be read, and pushing them
+    ///   apart makes the box point somewhere other than the value. The merged box has two tails, so which
+    ///   handle each value belongs to still shows.</para>
+    ///   <para>Warning: meaningful only horizontally; a vertical handle moves up and down, so a box fixed below
+    ///   cannot follow.</para>
+    ///   <para>Warning: <c>svpDrag</c> is the same balloon but appears only while dragging.
+    ///   The height concern above disappears entirely: normally it uses no row, and it rides over the ticks only at
+    ///   the moment the exact number matters (while changing the value), then goes away.
+    ///   Warning: <c>ShowValue</c> must be on too; changing only this property does nothing
+    ///     (it defaults to <c>False</c>).
+    ///   Warning: it does not appear when changing with the keyboard or wheel.</para>
     /// </remarks>
     property ValuePos: TSliderValuePos read FValuePos write SetValuePos default svpRight;
-    /// <summary>끌기 값 말풍선의 꼭지점 방향(<c>ValuePos = svpDrag</c> 에서만 쓴다).</summary>
+    /// <summary>Direction of the drag value balloon's point (used only with <c>ValuePos = svpDrag</c>).</summary>
     /// <remarks>
-    ///   주의: 상자는 꼭지점의 <b>반대편</b>에 붙는다 — 기본 <c>vtdUp</c> 은 꼭지가 위를
-    ///   가리키고 상자가 썸 <b>아래</b>에 뜬다.
-    ///   주의: 창 아래쪽에 붙은 슬라이더는 상자가 다음 줄을 가리므로 <c>vtdDown</c> 이 낫다.
+    ///   Warning: the box sits opposite the point: the default <c>vtdUp</c> points up and the box appears
+    ///   below the thumb.
+    ///   Warning: for a slider at the bottom of a window the box covers the next row, so <c>vtdDown</c> is better.
     /// </remarks>
     property ValueTipDir: TValueTipDir read FValueTipDir write SetValueTipDir default vtdUp;
-    /// <summary>썸 모양(기본 둥근 사각).</summary>
+    /// <summary>Thumb shape (default rounded rectangle).</summary>
     property ThumbShape: TRangeThumbShape read FThumbShape write SetThumbShape default tsRoundRect;
 
     /// <summary>
-    ///   값 변경 시 발생
+    ///   Occurs on value change
     /// </summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
 
-    /// <summary>주의: <b>기본이 True 다</b> — 이 컨트롤은 <b>바탕 위에 얹히는 것</b>이지
-    ///   바탕이 아니다. 조상의 기본값(False)을 그대로 두면 부모가 <c>Theme('bg')</c> 가 아닌
-    ///   토큰으로 칠할 때마다 <b>이 컨트롤 자리에만 색이 다른 네모</b>가 남는다.</summary>
+    /// <summary>Warning: the default is True: this control sits on top of the background and is not the background.
+    ///   Leaving the ancestor's default (False) leaves a differently colored square just where this control is
+    ///   whenever the parent paints with a token other than <c>Theme('bg')</c>.</summary>
     property Transparent default True;  end;
 
 implementation

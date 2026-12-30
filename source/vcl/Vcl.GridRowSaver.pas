@@ -1,7 +1,7 @@
-﻿/// <summary>데이터 그리드가 여러 레코드를 한꺼번에 고쳐 저장하는 일 — 모두 저장하거나 하나도 바꾸지 않는다.</summary>
+﻿/// <summary>Saving several records edited at once by a data grid: all are saved or none is changed.</summary>
 /// <remarks>
-///   데이터셋이 <c>IRowBatch</c> 로 모두 되돌릴 수 있다고 답할 때만 한다. 그리드는 그 데이터셋이 무엇인지 모른다.
-///   <c>TDBGrid</c> 와 <c>TDBBandGrid</c> 가 <c>TCustomGrid.WriteRows</c> 에서 부른다.
+///   Done only when the dataset answers through <c>IRowBatch</c> that it can roll everything back. The grid does not
+///   know what that dataset is. <c>TDBGrid</c> and <c>TDBBandGrid</c> call it from <c>TCustomGrid.WriteRows</c>.
 /// </remarks>
 unit Vcl.GridRowSaver;
 
@@ -13,10 +13,10 @@ uses
   Vcl.GridDataBinder;
 {$ENDREGION}
 
-/// <summary>둘 이상의 행에 닿는 쓰기를 맡는다. 뜻은 <c>TCustomGrid.WriteRows</c> 와 같다.</summary>
-/// <param name="AOnConfirm">있으면 확인 창 대신 이것에 묻는다.</param>
-/// <param name="AAsk">처리기가 없을 때 창으로 물어도 되는가. False 면 저장하지 않고 예외를 낸다.</param>
-/// <exception cref="EGridRowsNotSaved">저장하지 않았거나 실패해 모두 되돌렸을 때.</exception>
+/// <summary>Takes over writes that touch two or more rows. The meaning is the same as <c>TCustomGrid.WriteRows</c>.</summary>
+/// <param name="AOnConfirm">If given, this is asked instead of the confirmation window.</param>
+/// <param name="AAsk">Whether it may ask with a window when there is no handler. If False, raises an exception without saving.</param>
+/// <exception cref="EGridRowsNotSaved">When not saved, or when it failed and everything was rolled back.</exception>
 function SaveGridRows(AGrid: TCustomGrid; ABinder: TGridDataBinder; AOnConfirm: TGridConfirmSaveRowsEvent;
   var ACells: TArray<TGridCellWrite>; var ARefused: TArray<TGridRefusedCell>; ADroppedLines: Integer; AAsk: Boolean;
   out AChanged: Integer): Boolean;

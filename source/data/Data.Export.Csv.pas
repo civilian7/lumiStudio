@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   CSV/TSV 내보내기 라이터. core System.Csv.TCsvWriter(인용/이스케이프)를 래핑한다.
-///   'csv'(옵션 구분자) 와 'tsv'(탭 강제) 를 자가등록한다.
+///   CSV/TSV export writer. Wraps the core System.Csv.TCsvWriter (quoting/escaping).
+///   Registers itself as 'csv' (optional delimiter) and 'tsv' (tab forced).
 /// </summary>
 unit Data.Export.Csv;
 

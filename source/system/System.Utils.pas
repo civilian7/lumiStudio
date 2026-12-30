@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   범용 유틸리티 함수 모음
+///   Collection of general-purpose utility functions
 /// </summary>
 unit System.Utils;
 
@@ -12,23 +12,25 @@ uses
   System.Json;
 {$ENDREGION}
 
-/// <summary>조건 선택. 타입 제한이 없다.</summary>
+/// <summary>Conditional selection. No type restriction.</summary>
 /// <remarks>
-///   <para><c>System.Math.IfThen</c> 은 Integer/Int64/Double 만, <c>System.StrUtils.IfThen</c> 은
-///   string 만 받는다. 객체·인터페이스·열거형·집합·레코드에는 쓸 수 없어 제네릭으로 한 번에 덮는다.</para>
+///   <para><c>System.Math.IfThen</c> takes only Integer/Int64/Double, and <c>System.StrUtils.IfThen</c> only
+///   string. They cannot be used for objects, interfaces, enumerations, sets or records, so a generic covers them all
+///   at once.</para>
 ///
-///   <para>호출은 <c>System.Utils.IfThen(...)</c> 처럼 <b>유닛명을 붙여</b> 쓴다 — <c>System.Math</c> 나
-///   <c>System.StrUtils</c> 가 함께 <c>uses</c> 되면 어느 오버로드가 불리는지 읽는 사람이 알 수 없다.</para>
+///   <para>Call it with the unit name, as <c>System.Utils.IfThen(...)</c>: if <c>System.Math</c> or
+///   <c>System.StrUtils</c> is also in <c>uses</c>, the reader cannot tell which overload is called.</para>
 ///
-///   <para>주의: <b>두 인자가 모두 평가된다.</b> 함수라 단락 평가가 없다. 한쪽이 다른 쪽의 <b>가드</b>인
-///   자리에는 쓰면 안 되고 <c>if</c> 문으로 적어야 한다 — 컴파일은 통과하고 런타임에 범위를 벗어난
-///   접근이 일어난다. 부작용이 있는 식(함수 호출, 예외 가능)도 같은 이유로 피한다. 안전한 자리는
-///   양쪽이 리터럴·필드·지역변수처럼 부작용 없이 항상 평가 가능한 경우다.</para>
+///   <para>Warning: both arguments are evaluated. It is a function, so there is no short-circuit evaluation. Do not
+///   use it where one side guards the other; write an <c>if</c> statement instead: it compiles, and an out-of-range
+///   access happens at run time. Avoid expressions with side effects (function calls, possible exceptions) for the
+///   same reason. It is safe where both sides are things such as literals, fields or locals that can always be
+///   evaluated without side effects.</para>
 ///   <code>
-///   // 틀림 — AIndex 가 범위를 벗어나도 FList.List[AIndex] 가 평가된다
+///   // Wrong: FList.List[AIndex] is evaluated even if AIndex is out of range
 ///   Result := System.Utils.IfThen&lt;TObject&gt;(AIndex &lt; FList.Count, FList.List[AIndex], nil);
 ///
-///   // 맞음
+///   // Right
 ///   if AIndex &lt; FList.Count then
 ///   begin
 ///     Result := FList.List[AIndex];
@@ -39,49 +41,50 @@ uses
 ///   end;
 ///   </code>
 ///
-///   <para>델파이는 <b>전역 제네릭 함수를 허용하지 않으므로</b>(E2530 — 12·13 모두 동일) 레코드의
-///   클래스 메서드로 둔다. 두 가지 호출 형태를 제공한다:</para>
+///   <para>Delphi does not allow global generic functions (E2530, in both 12 and 13), so it is a class method of a
+///   record. Two call forms are provided:</para>
 ///   <code>
-///   System.Utils.IfThen.Get(ACond, 10, 20);            // 타입 추론
-///   System.Utils.IfThen.Get&lt;Integer&gt;(ACond, 10, 20);   // 메서드에 타입 명시
-///   System.Utils.IfThen&lt;Integer&gt;.Get(ACond, 10, 20);   // 타입에 명시
+///   System.Utils.IfThen.Get(ACond, 10, 20);            // type inference
+///   System.Utils.IfThen.Get&lt;Integer&gt;(ACond, 10, 20);   // type given on the method
+///   System.Utils.IfThen&lt;Integer&gt;.Get(ACond, 10, 20);   // given on the type
 ///   </code>
 /// </remarks>
 type
-  /// <summary>조건 선택(타입 추론판). 주의: 두 인자가 모두 평가된다 — 아래 remarks 참조.</summary>
+  /// <summary>Conditional selection (type-inferred form). Warning: both arguments are evaluated; see the remarks
+/// below.</summary>
   IfThen = record
-    /// <summary>조건이 참이면 ATrue, 아니면 AFalse. 주의: 양쪽 모두 평가된다.</summary>
-    /// <param name="ACondition">선택 조건</param>
-    /// <param name="ATrue">조건이 참일 때의 값</param>
-    /// <param name="AFalse">조건이 거짓일 때의 값</param>
-    /// <returns>선택된 값</returns>
+    /// <summary>ATrue if the condition is true, otherwise AFalse. Warning: both sides are evaluated.</summary>
+    /// <param name="ACondition">Selection condition</param>
+    /// <param name="ATrue">Value when the condition is true</param>
+    /// <param name="AFalse">Value when the condition is false</param>
+    /// <returns>The selected value</returns>
     class function Get<T>(ACondition: Boolean; const ATrue: T; const AFalse: T): T; overload; static; inline;
   end;
 
-  /// <summary>조건 선택(타입 명시판). <c>System.Utils.IfThen&lt;Integer&gt;.Get(...)</c> 형태로 쓴다.
-  ///   동작은 <see cref="IfThen"/> 과 같으며 주의: 두 인자가 모두 평가된다.</summary>
+  /// <summary>Conditional selection (explicit type form). Used as <c>System.Utils.IfThen&lt;Integer&gt;.Get(...)</c>.
+  ///   Behaves like <see cref="IfThen"/>. Warning: both arguments are evaluated.</summary>
   IfThen<T> = record
-    /// <summary>조건이 참이면 ATrue, 아니면 AFalse. 주의: 양쪽 모두 평가된다.</summary>
-    /// <param name="ACondition">선택 조건</param>
-    /// <param name="ATrue">조건이 참일 때의 값</param>
-    /// <param name="AFalse">조건이 거짓일 때의 값</param>
-    /// <returns>선택된 값</returns>
+    /// <summary>ATrue if the condition is true, otherwise AFalse. Warning: both sides are evaluated.</summary>
+    /// <param name="ACondition">Selection condition</param>
+    /// <param name="ATrue">Value when the condition is true</param>
+    /// <param name="AFalse">Value when the condition is false</param>
+    /// <returns>The selected value</returns>
     class function Get(ACondition: Boolean; const ATrue: T; const AFalse: T): T; static; inline;
   end;
 
-/// <summary>고해상도 휠 델타를 모아 <b>움직일 칸 수</b>로 바꿉니다.</summary>
-/// <param name="ARem">아직 한 칸을 못 채운 나머지. <b>컨트롤마다 필드로 하나씩</b> 둔다.</param>
-/// <param name="AWheelDelta">이번에 온 델타.</param>
-/// <returns>이번에 움직일 칸 수(0 일 수 있다).</returns>
+/// <summary>Accumulates high-resolution wheel deltas and turns them into the number of notches to move.</summary>
+/// <param name="ARem">Remainder that has not yet filled a notch. Keep one per control as a field.</param>
+/// <param name="AWheelDelta">The delta that arrived this time.</param>
+/// <returns>Number of notches to move this time (may be 0).</returns>
 /// <remarks>
-///   주의: <b>정밀 터치패드는 델타를 120 보다 <u>작게</u> 보낸다.</b> 그대로
-///   <c>div WHEEL_DELTA</c> 하면 <b>0 이 되어 아무 일도 일어나지 않는다</b> — 손가락을
-///   굴려도 목록이 꿈쩍 않는다. 남은 델타를 모아 두었다가 한 칸이 차면 그때 움직인다.
-///   주의: <b>방향이 바뀌면 모아 둔 것을 버린다</b> — 안 그러면 위로 굴리다 아래로 바꿀 때
-///     앞의 찌꺼기가 첫 칸을 삼킨다.
-///   주의: <b>여기 있는 이유</b>: 같은 코드가 드롭다운·값목록·헥스뷰·터미널 네 곳에 있었다.
-///     <c>FBControls</c> 와 <c>FBSerial</c> 이 함께 무는 가장 낮은 자리가 <c>FBCore</c> 라
-///     여기 둔다(직렬 패키지가 컨트롤 라이브러리를 물게 할 수는 없다).
+///   Warning: a precision touchpad sends deltas smaller than 120. Doing <c>div WHEEL_DELTA</c> on them as they are
+///   gives 0 and nothing happens: the list does not budge however the fingers move. Accumulate the remaining delta
+///   and move when a notch is filled.
+///   Warning: when the direction changes, discard what was accumulated: otherwise, when switching from rolling up to
+///     down, the earlier leftover swallows the first notch.
+///   Warning: why it is here: the same code was in four places, the drop-down, value list, hex view and terminal.
+///     <c>FBCore</c> is the lowest place that both <c>FBControls</c> and <c>FBSerial</c> use, so it is here (the
+///     serial package cannot be made to depend on the control library).
 /// </remarks>
 /// <example>
 ///   <code>
@@ -91,78 +94,77 @@ type
 function WheelNotches(var ARem: Integer; AWheelDelta: Integer): Integer;
 
 /// <summary>
-///   TJsonObject 자동 생명주기 래퍼. PostWebMessage 등의 일회성 JSON 빌더 단순화.
+///   Automatic lifetime wrapper for TJsonObject. Simplifies one-off JSON building such as for PostWebMessage.
 /// </summary>
 /// <param name="AProc">
-///   JsonObject 에 필드를 채우는 익명 메서드
+///   Anonymous method that fills the fields of the JsonObject
 /// </param>
 /// <returns>
-///   JSON 문자열
+///   JSON string
 /// </returns>
 function BuildJson(AProc: TProc<TJsonObject>): string;
 
 /// <summary>
-///   TStringBuilder 자동 생명주기 래퍼.
-///   `LSB := TStringBuilder.Create; try ... Result := LSB.ToString; finally LSB.Free; end`
-///   패턴을 1줄로 단축합니다.
+///   Automatic lifetime wrapper for TStringBuilder.
+///   Shortens the pattern `LSB := TStringBuilder.Create; try ... Result := LSB.ToString; finally LSB.Free; end`
+///   to one line.
 /// </summary>
 /// <param name="AProc">
-///   StringBuilder 에 컨텐츠를 추가하는 익명 메서드
+///   Anonymous method that adds content to the StringBuilder
 /// </param>
 /// <returns>
-///   최종 문자열
+///   The final string
 /// </returns>
 function BuildString(AProc: TProc<System.SysUtils.TStringBuilder>): string;
 
 /// <summary>
-///   바이트 배열의 매직바이트로 파일 타입을 감지합니다.
+///   Detects the file type from the magic bytes of a byte array.
 /// </summary>
 /// <param name="AData">
-///   바이트 배열
+///   Byte array
 /// </param>
 /// <returns>
-///   타입 문자열 (PNG, JPEG, GIF, BMP, PDF, ZIP, SQLite) 또는 빈 문자열
+///   Type string (PNG, JPEG, GIF, BMP, PDF, ZIP, SQLite) or an empty string
 /// </returns>
 function DetectFileType(const AData: TBytes): string;
 
-/// <summary>길이 누출 외에는 <b>상수 시간</b>인 문자열 비교. 비밀 값 대조에 쓴다.</summary>
-/// <param name="A">받은 값(키·토큰·서명).</param>
-/// <param name="B">기대하는 값.</param>
-/// <returns>같으면 True.</returns>
+/// <summary>String comparison in constant time apart from leaking the length. Used to check secret values.</summary>
+/// <param name="A">Received value (key, token, signature).</param>
+/// <param name="B">Expected value.</param>
+/// <returns>True if equal.</returns>
 /// <remarks>
-///   <para>주의: <b>단순 <c>=</c> 비교는 앞자리가 어긋나는 순간 반환한다</b> — 응답 시간을
-///   재면 키를 <b>한 글자씩</b> 알아낼 수 있다(타이밍 공격). API 키·세션 토큰·HMAC 서명을
-///   대조할 때는 반드시 이것을 쓴다.</para>
+///   <para>Warning: a plain <c>=</c> comparison returns as soon as a leading character differs: by measuring the
+///   response time a key can be found one character at a time (timing attack). Always use this to check API keys,
+///   session tokens and HMAC signatures.</para>
 ///
-///   <para>주의: <b>길이는 새어 나간다.</b> 길이가 다르면 즉시 False 다 — 문자열 비교로는
-///   피할 수 없고, 실용적으로도 키 길이는 대개 공개된 규격이라 문제가 되지 않는다.</para>
+///   <para>Warning: the length leaks. Different lengths give False at once: this cannot be avoided in a string
+///   comparison, and in practice key lengths are usually published specifications, so it is not a problem.</para>
 ///
-///   <para>주의: <b>여기 있는 이유</b>: 같은 함수를 <c>Net.OAuthServer</c>·<c>Net.HttpAuth</c>·
-///   <c>SCRest.Admin</c> 이 각자 <c>implementation</c> 안에 두고 있었다. 세 번째 사용처가
-///   생기자 공개 헬퍼로 올렸다 — 보안 원시함수가 여러 벌이면 <b>그중 하나만 고쳐지는</b>
-///   일이 생긴다.</para>
+///   <para>Warning: why it is here: <c>Net.OAuthServer</c>, <c>Net.HttpAuth</c> and <c>SCRest.Admin</c> each had
+///   the same function inside their own <c>implementation</c>. When a third user appeared it was raised to a public
+///   helper: with several copies of a security primitive, it happens that only one of them gets fixed.</para>
 /// </remarks>
 function ConstTimeEqual(const A, B: string): Boolean;
 
 /// <summary>
-///   JS 문자열 리터럴용 이스케이프. 작은따옴표 래핑 시 안전.
+///   Escaping for a JS string literal. Safe when wrapped in single quotes.
 /// </summary>
 function EscapeJS(const AText: string): string;
 
 /// <summary>
-///   위치 기반 문자열 포맷. {{0}}, {{1}} 등을 인자로 치환합니다.
-///   타입 구분 없이 모든 인자를 문자열로 변환합니다.
+///   Positional string format. Replaces {{0}}, {{1}} and so on with the arguments.
+///   All arguments are converted to strings regardless of type.
 /// </summary>
 /// <param name="AFmt">
-///   포맷 문자열 ({{0}}, {{1}}, ...)
+///   Format string ({{0}}, {{1}}, ...)
 /// </param>
 /// <param name="AArgs">
-///   치환 인자 (문자열, 정수, 실수 등)
+///   Replacement arguments (strings, integers, floating-point numbers and so on)
 /// </param>
 function FormatEx(const AFmt: string; const AArgs: array of const): string;
 
 /// <summary>
-///   바이트 크기를 사람이 읽기 쉬운 형태로 변환합니다.
+///   Converts a byte size into a human-readable form.
 /// </summary>
 /// <returns>
 ///   '1.2 KB', '3.4 MB', '512 bytes'
@@ -170,13 +172,13 @@ function FormatEx(const AFmt: string; const AArgs: array of const): string;
 function FormatHumanBytes(ABytes: Int64): string;
 
 /// <summary>
-///   숫자를 사람이 읽기 쉬운 형태로 변환합니다.
+///   Converts a number into a human-readable form.
 /// </summary>
 /// <param name="AValue">
-///   변환할 숫자
+///   Number to convert
 /// </param>
 /// <param name="ASuffix">
-///   단위 접미사 (예: 'rows', 'bytes'). 빈 문자열이면 생략.
+///   Unit suffix (e.g. 'rows', 'bytes'). Omitted if an empty string.
 /// </param>
 /// <returns>
 ///   '1,234 rows', '45.3K rows', '1.5M rows'
@@ -184,94 +186,95 @@ function FormatHumanBytes(ABytes: Int64): string;
 function FormatHumanNumber(AValue: Int64; const ASuffix: string = ''): string;
 
 /// <summary>
-///   EXE 파일의 버전 정보를 반환합니다.
+///   Returns the version information of the EXE file.
 /// </summary>
 /// <returns>
-///   'Major.Minor.Patch.Build' 형식 문자열
+///   String in 'Major.Minor.Patch.Build' format
 /// </returns>
 function GetAppVersion: string;
 
 /// <summary>
-///   DetectFileType 결과가 이미지 타입인지 반환합니다.
+///   Returns whether a DetectFileType result is an image type.
 /// </summary>
 function IsImageType(const AType: string): Boolean;
 
 /// <summary>
-///   바이트 배열이 텍스트(UTF-8/ASCII)인지 판별합니다.
+///   Determines whether a byte array is text (UTF-8/ASCII).
 /// </summary>
 function IsTextData(const AData: TBytes): Boolean;
 
 /// <summary>
-///   JS 문자열 리터럴로 변환 (작은따옴표 포함 래핑).
-///   예: JsQuote('hello') = '''hello''' → JS 에서 'hello'.
-///   스크립트 조립 시 concat 실수 줄이기 위한 헬퍼.
+///   Converts to a JS string literal (wrapped including single quotes).
+///   e.g. JsQuote('hello') = '''hello''' → 'hello' in JS.
+///   A helper to reduce concatenation mistakes when assembling scripts.
 /// </summary>
 function JsQuote(const AText: string): string; inline;
 
 /// <summary>
-///   디버거로 보내는 한 줄(Windows 는 OutputDebugString). 릴리스 빌드에서는 아무 일도 하지 않습니다.
+///   One line sent to the debugger (OutputDebugString on Windows). Does nothing in a release build.
 /// </summary>
 /// <param name="AMsg">
-///   디버그 메시지
+///   Debug message
 /// </param>
 procedure ODS(const AMsg: string); overload;
 
 /// <summary>
-///   <see cref="ODS"/> 의 Format 판.
+///   The Format version of <see cref="ODS"/>.
 /// </summary>
 /// <param name="AFmt">
-///   포맷 문자열
+///   Format string
 /// </param>
 /// <param name="AArgs">
-///   포맷 인자
+///   Format arguments
 /// </param>
 procedure ODS(const AFmt: string; const AArgs: array of const); overload;
 
 /// <summary>
-///   SQL 텍스트를 HTML로 변환합니다. 키워드를 굵게 표시합니다.
+///   Converts SQL text to HTML. Keywords are shown in bold.
 /// </summary>
 /// <param name="ASQL">
-///   SQL 원본 텍스트
+///   Original SQL text
 /// </param>
 /// <returns>
-///   &lt;html&gt; 접두어가 포함된 HTML 문자열
+///   HTML string with the &lt;html&gt; prefix
 /// </returns>
 function SqlToHtml(const ASQL: string): string;
 
 /// <summary>
-///   액셀러레이터 마크업을 제거한 캡션을 반환합니다.
-///   한글 스타일 `(&X)` 블록은 통째로 (앞 공백 포함) 제거, 영문 `&X` 는 `&` 만 제거.
-///   메뉴 항목 문자열을 툴바 버튼 라벨로 재사용할 때 쓰입니다.
+///   Returns the caption with the accelerator markup removed.
+///   A Korean-style `(&X)` block is removed entirely (including the preceding space); for an English `&X` only the
+///   `&` is removed. Used when reusing a menu item string as a toolbar button label.
 /// </summary>
 function StripCaptionAccelerator(const AText: string): string;
 
 /// <summary>
-///   캡션에서 액셀러레이터 문자를 추출하여 대문자로 반환합니다.
-///   한글 스타일 `(&X)` 또는 영문 스타일 `&X` 패턴을 인식합니다.
-///   `&&` 는 리터럴 `&` 이므로 무시합니다.
+///   Extracts the accelerator character from a caption and returns it in upper case.
+///   Recognizes the Korean-style `(&X)` or English-style `&X` pattern.
+///   `&&` is a literal `&`, so it is ignored.
 /// </summary>
-/// <param name="AText">캡션 문자열 (예: `파일(&F)`, `&File`)</param>
-/// <returns>액셀러레이터 문자 (대문자). 없으면 `#0`.</returns>
+/// <param name="AText">Caption string (e.g. '파일(&F)', `&File`)</param>
+/// <returns>Accelerator character (upper case). `#0` if there is none.</returns>
 function GetCaptionAccelerator(const AText: string): Char;
 
 /// <summary>
-///   메뉴 표시용 캡션을 반환합니다. `&` 기호만 제거하고 mnemonic 글자/괄호는 보존합니다.
-///   한글: `파일(&F)` → `파일(F)`. 영문: `&File` → `File`.
-///   `&&` 는 리터럴 `&` 로 변환합니다.
+///   Returns the caption for displaying in a menu. Removes only the `&` mark and keeps the mnemonic letter and
+///   parentheses.
+///   Korean: '파일(&F)' → '파일(F)'. English: `&File` → `File`.
+///   `&&` is converted to a literal `&`.
 /// </summary>
-/// <param name="AText">원본 캡션</param>
-/// <param name="AMnemonicPos">결과 문자열 내 밑줄 칠 글자의 1-based 위치. 없으면 -1.</param>
-/// <param name="AMnemonicLen">밑줄 칠 글자 수 (현재 항상 1 또는 0).</param>
-/// <returns>표시용 캡션 문자열</returns>
+/// <param name="AText">Original caption</param>
+/// <param name="AMnemonicPos">1-based position of the character to underline in the result string. -1 if none.</param>
+/// <param name="AMnemonicLen">Number of characters to underline (currently always 1 or 0).</param>
+/// <returns>Caption string for display</returns>
 function StripAccelKeepMnemonic(const AText: string; out AMnemonicPos: Integer; out AMnemonicLen: Integer): string;
 
 /// <summary>
-///   실행 파일이 위치한 디렉터리 경로(끝 구분자 포함)를 반환합니다.
+///   Returns the directory path where the executable is located (including the trailing delimiter).
 /// </summary>
 function AppPath: string;
 
 /// <summary>
-///   실행 파일명(확장자 제외)을 반환합니다.
+///   Returns the executable file name (without extension).
 /// </summary>
 function AppName: string;
 

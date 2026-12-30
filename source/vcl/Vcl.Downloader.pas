@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   범용 HTTP 다운로드 엔진. UI 없음. HTTP Range resume + SHA256 검증 +
-///   원자적 .part→rename. GitHub 릴리스 에셋(Accept-Ranges 지원)에 최적.
-///   진행률은 raw (received, total) 만 보고 — 속도/ETA 는 호출자(다이얼로그)가 계산.
+///   General-purpose HTTP download engine. No UI. HTTP Range resume + SHA256 verification + atomic .part→rename.
+///   Best for GitHub release assets (which support Accept-Ranges).
+///   Progress reports only raw (received, total) — the caller (dialog) computes speed/ETA.
 /// </summary>
 unit Vcl.Downloader;
 
@@ -19,43 +19,43 @@ resourcestring
   SDownloadReplaceFailed = '파일 교체 실패: %s';
 
 type
-  /// <summary>다운로드 진행률 콜백. ATotalBytes=-1 이면 길이 미상.</summary>
+  /// <summary>Download progress callback. ATotalBytes=-1 means unknown length.</summary>
   TDownloadProgress = reference to procedure(ABytesReceived, ATotalBytes: Int64);
 
-  /// <summary>다운로드 결과.</summary>
+  /// <summary>Download result.</summary>
   TDownloadResult = (
     ddrCompleted,
     ddrCancelled,
     ddrFailed
   );
 
-  /// <summary>범용 다운로드 엔진(정적 메서드).</summary>
+  /// <summary>General-purpose download engine (static methods).</summary>
   TDownloader = class
   public
-    /// <summary>파일 SHA256 hex(소문자). 파일이 없으면 빈 문자열.</summary>
+    /// <summary>File SHA256 hex (lowercase). Empty string if the file does not exist.</summary>
     class function FileSha256(const AFilePath: string): string; static;
 
     /// <summary>
-    ///   AUrl 을 ADestPath 로 다운로드합니다. 받는 동안에는 목적지를 건드리지 않고
-    ///   스테이징 경로에 모았다가, 검증을 통과한 것만 목적지로 옮깁니다.
-    ///   AExpectedSha256='' 이면 검증을 건너뜁니다. AOnProgress 는 nil 이어도 됩니다.
+    ///   Downloads AUrl to ADestPath. While receiving, the destination is not touched; data is collected in a staging
+    ///   path and only what passes verification is moved to the destination.
+    ///   With AExpectedSha256='' verification is skipped. AOnProgress may be nil.
     /// </summary>
-    /// <param name="AUrl">다운로드 URL</param>
+    /// <param name="AUrl">Download URL</param>
     /// <param name="ADestPath">
-    ///   최종 저장 경로. 받는 중에는 <c>&lt;경로&gt;.dl.part</c>(+<c>.meta</c>)에 모이고
-    ///   전송이 끝나면 <c>&lt;경로&gt;.dl</c> 이 되며, 검증을 통과해야 이 경로가 됩니다.
+    ///   Final save path. While receiving it collects into <c>&lt;path&gt;.dl.part</c> (+<c>.meta</c>), becomes
+    ///   <c>&lt;path&gt;.dl</c> when the transfer ends, and becomes this path only after passing verification.
     /// </param>
-    /// <param name="AExpectedSha256">기대 SHA256 hex — 빈 문자열이면 검증 skip</param>
-    /// <param name="AOnProgress">진행률 콜백 — nil 가능</param>
-    /// <param name="ACancel">취소 플래그 포인터 — ^ &lt;&gt; 0 이면 중단(받던 조각은 보존)</param>
-    /// <param name="AError">실패 시 사유</param>
+    /// <param name="AExpectedSha256">Expected SHA256 hex — verification skipped if empty</param>
+    /// <param name="AOnProgress">Progress callback — may be nil</param>
+    /// <param name="ACancel">Cancel flag pointer — stops if ^ &lt;&gt; 0 (the received piece is kept)</param>
+    /// <param name="AError">Reason on failure</param>
     /// <returns>ddrCompleted / ddrCancelled / ddrFailed</returns>
     /// <remarks>
-    ///   주의: 취소·실패 어느 쪽이든 받던 조각을 남겨 두므로 다음 호출이 이어받습니다.
-    ///   SHA256 이 어긋난 것만은 남기지 않습니다 — 남기면 다음 호출이 그것을 완성본으로
-    ///   알고 이어받아 영영 고쳐지지 않습니다.
-    ///   주의: HTTP 상태 코드는 더 이상 <c>AError</c> 에 실리지 않습니다(전송은 SCHttp 가 하고
-    ///   성공 여부만 돌려줍니다). 사유 문자열에는 URL 이 들어갑니다.
+    ///   Warning: on cancel or failure alike, the received piece is kept so the next call resumes it. Only a SHA256
+    ///   mismatch is not kept — keeping it would make the next call take it as complete and resume it, never to be
+    ///   fixed.
+    ///   Warning: the HTTP status code is no longer carried in <c>AError</c> (SCHttp does the transfer and returns only
+    ///   success). The reason string contains the URL.
     /// </remarks>
     class function Download(const AUrl, ADestPath, AExpectedSha256: string; AOnProgress: TDownloadProgress; ACancel: PInteger; out AError: string): TDownloadResult; static;
   end;

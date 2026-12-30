@@ -12,11 +12,12 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>TLS 라이브러리를 쓸 수 없다.</summary>
+  /// <summary>The TLS library cannot be used.</summary>
   ETlsLibrary = class(ENetError);
-  /// <summary>라이브러리 파일을 찾지 못했다.</summary>
+  /// <summary>The library file was not found.</summary>
   ETlsLibraryNotFound = class(ETlsLibrary);
-  /// <summary>파일은 있으나 쓸 수 없다: 판이 3.x 가 아니거나, 필요한 함수가 없거나, 적재되지 않는다.</summary>
+  /// <summary>The file exists but cannot be used: the version is not 3.x, required functions are missing, or it does not
+/// load.</summary>
   ETlsLibraryUnusable = class(ETlsLibrary);
 
   { C's long: 32 bits on Windows, 64 on Linux }
@@ -204,25 +205,26 @@ const
   NID_subject_alt_name = 85;
 
 var
-  /// <summary>묶은 함수들. TOpenSslLibrary.Load 가 돌아온 뒤에만 쓴다.</summary>
+  /// <summary>The bound functions. Use only after TOpenSslLibrary.Load has returned.</summary>
   OpenSsl: TOpenSslFunctions;
 
 type
-  /// <summary>프로세스에 하나인 라이브러리. 한 번 적재하면 내리지 않고, 실패는 기억하지 않는다.</summary>
+  /// <summary>The one library per process. Once loaded it is not unloaded, and failure is not remembered.</summary>
   TOpenSslLibrary = class sealed
   public
-    /// <summary>먼저 찾을 폴더(전체 경로). 적재하기 전에만 뜻이 있다. 적재한 뒤에 부르면 예외다.</summary>
+    /// <summary>Folder to search first (full path). Meaningful only before loading. Raises if called after loading.</summary>
     class procedure SetFolder(const AFolder: string); static;
-    /// <summary>적재한다. 이미 했으면 곧 돌아온다. 여러 스레드가 함께 불러도 된다.</summary>
-    /// <remarks>정해 준 폴더, 실행 파일의 폴더, 이 유닛이 든 패키지의 폴더, PATH 의 순서로 찾는다. 같은 이름의
-    /// libcrypto 가 프로세스에 이미 있으면 그 폴더가 맨 앞이다: Windows 는 libssl 을 그것에 잇기 때문이다.</remarks>
+    /// <summary>Loads. Returns right away if already done. Several threads may call it together.</summary>
+    /// <remarks>Searches the given folder, the executable's folder, the folder of the package containing this unit, then
+    /// PATH. If a libcrypto of the same name is already in the process, its folder comes first: Windows binds libssl to
+    /// it.</remarks>
     class procedure Load; static;
     class function IsLoaded: Boolean; static;
-    /// <summary>쓰고 있는 libssl 의 전체 경로. 적재 전에는 빈 글.</summary>
+    /// <summary>Full path of the libssl in use. Empty text before loading.</summary>
     class function SslPath: string; static;
-    /// <summary>쓰고 있는 libcrypto 의 전체 경로.</summary>
+    /// <summary>Full path of the libcrypto in use.</summary>
     class function CryptoPath: string; static;
-    /// <summary>판의 글(예: "OpenSSL 3.5.4 30 Sep 2025").</summary>
+    /// <summary>Version text (e.g. "OpenSSL 3.5.4 30 Sep 2025").</summary>
     class function VersionText: string; static;
   end;
 

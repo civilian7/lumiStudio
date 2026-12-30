@@ -1,35 +1,34 @@
 ﻿/// <summary>
-///   이메일 주소의 형식 검사와 정규화. 컨트롤 없이 값만 다룬다.
+///   Format check and normalization of email addresses. Works on values only, without controls.
 /// </summary>
 /// <remarks>
-///   입력 칸의 <c>Rule := 'email'</c>(<c>System.ValidationRules</c>)이 이것으로 판정한다.
+///   An input box's <c>Rule := 'email'</c> (<c>System.ValidationRules</c>) judges with this.
 /// </remarks>
 unit System.EmailAddress;
 
 interface
 
 {$REGION '이메일'}
-/// <summary>이메일 주소가 형식상 올바른지 검사합니다.</summary>
-/// <param name="AValue">주소.</param>
-/// <returns>형식이 맞으면 True.</returns>
+/// <summary>Checks whether an email address is well formed.</summary>
+/// <param name="AValue">The address.</param>
+/// <returns>True if the format is right.</returns>
 /// <remarks>
-///   주의: <b>RFC 5322 를 그대로 구현하지 않는다.</b> 그 문법은 따옴표 붙은 로컬파트·주석·
-///   IP 리터럴까지 허용해 <b>정규식으로 쓰면 아무도 못 읽는 물건</b>이 되는데, 실무에서
-///   그런 주소는 들어오지 않는다. 여기서는 <b>실제로 쓰이는 모양</b>만 통과시킨다:
-///   로컬파트에 공백·제어 문자·특수 문자(<c>( ) &lt; &gt; , ; : \ " [ ]</c>)·연속 점·양끝 점이 없고,
-///   도메인에 점이 하나 이상 있으며 각 라벨이
-///   비어 있지 않고 하이픈으로 시작·끝나지 않을 것.
-///   <para>주의: <b>보낼 수 있는 주소라는 뜻은 아니다</b> — 그것은 실제로 보내 봐야 안다.</para>
+///   Warning: this does not implement RFC 5322 as is. That grammar allows even quoted local parts, comments and
+///   IP literals, which written as a regular expression becomes something nobody can read, while such addresses
+///   do not show up in practice. Only the forms actually used pass here: the local part has no spaces, control
+///   characters, special characters (<c>( ) &lt; &gt; , ; : \ " [ ]</c>), consecutive dots or leading or trailing dots,
+///   and the domain has at least one dot with each label non-empty and not starting or ending with a hyphen.
+///   <para>Warning: this does not mean the address can be sent to; only actually sending tells.</para>
 /// </remarks>
 function IsValidEmail(const AValue: string): Boolean;
 
-/// <summary>이메일 주소를 정규화합니다(공백 제거 + 도메인 소문자).</summary>
-/// <param name="AValue">주소.</param>
-/// <returns>정규화된 주소.</returns>
+/// <summary>Normalizes an email address (trims spaces and lowercases the domain).</summary>
+/// <param name="AValue">The address.</param>
+/// <returns>The normalized address.</returns>
 /// <remarks>
-///   주의: <b>로컬파트는 소문자로 만들지 않는다</b> — RFC 상 로컬파트는 <b>대소문자를 구분</b>한다.
-///   대부분의 서비스가 구분하지 않을 뿐이고, 그 관행에 기대어 값을 바꾸면 구분하는
-///   서버에서 로그인이 안 된다. 도메인만 소문자로 만든다.
+///   Warning: the local part is not lowercased: by RFC the local part is case-sensitive.
+///   It is only that most services do not distinguish, and relying on that practice to change the value breaks login
+///   on servers that do. Only the domain is lowercased.
 /// </remarks>
 function NormalizeEmail(const AValue: string): string;
 {$ENDREGION}

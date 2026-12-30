@@ -1,9 +1,9 @@
 ﻿unit Vcl.Image.Bridge.Graphic;
 
 (*
-  TImageGraphic — TGraphic 서브클래스
-  TPicture.RegisterFileFormat에 등록되어 VCL TImage/TPicture에서
-  코드 변경 없이 Vcl.Image 디코딩 사용
+  TImageGraphic: a TGraphic subclass
+  Registered with TPicture.RegisterFileFormat so that VCL TImage/TPicture
+  use Vcl.Image decoding without code changes
 *)
 
 interface
@@ -20,13 +20,13 @@ uses
   Vcl.Image.Bridge;
 
 type
-  /// <summary>Vcl.Image 를 <c>TGraphic</c> 으로 감싼다. <c>TPicture</c> 에 파일 형식으로 등록해 VCL 컨트롤이 그대로 쓴다.</summary>
+  /// <summary>Wraps Vcl.Image as a <c>TGraphic</c>. Registered as a file format with <c>TPicture</c> so VCL controls use it as is.</summary>
   TImageGraphic = class(TGraphic)
   strict private
-    FBitmap: TBitmap;     // 캔버스 출력용 캐시
+    FBitmap: TBitmap;     // cache for canvas output
     FBitmapValid: Boolean;
     FTransparencyKnown: Boolean;
-    FSeenThrough: Boolean;   // FTransparencyKnown 일 때만 뜻이 있다
+    FSeenThrough: Boolean;   // meaningful only when FTransparencyKnown
     FImage: IImage;
 
     procedure EnsureBitmap;
@@ -34,7 +34,7 @@ type
     procedure InvalidateBitmap;
   protected
     function  GetEmpty: Boolean; override;
-    /// <summary>다 가리지 않는 점이 하나라도 있는가. 그림이 정하는 것이라 바꿀 수 없다.</summary>
+    /// <summary>Whether there is even one pixel that does not fully cover. Determined by the picture, so it cannot be changed.</summary>
     function  GetTransparent: Boolean; override;
     procedure SetTransparent(AValue: Boolean); override;
     function  GetHeight: Integer; override;
@@ -45,39 +45,39 @@ type
     constructor Create; override;
     destructor Destroy; override;
 
-    /// <summary><c>ARect</c> 에 맞춰 그린다 — 델파이의 <c>TPngImage.Draw</c> 처럼 직접 부를 수 있다.</summary>
+    /// <summary>Draws to fit <c>ARect</c>: can be called directly like Delphi's <c>TPngImage.Draw</c>.</summary>
     procedure Draw(ACanvas: TCanvas; const ARect: TRect); override;
 
-    /// <summary>스트림 머리 바이트로 JPEG·PNG·BMP·GIF 인지 본다. 스트림 위치는 그대로 둔다.</summary>
+    /// <summary>Looks at the stream's header bytes to see if it is JPEG, PNG, BMP or GIF. The stream position is left as is.</summary>
     class function CanLoadFromStream(Stream: TStream): Boolean; override;
 
     procedure Assign(Source: TPersistent); override;
     procedure AssignTo(Dest: TPersistent); override;
-    /// <summary>스트림에서 Vcl.Image 를 읽어 그림을 바꾼다.</summary>
+    /// <summary>Reads Vcl.Image from the stream and replaces the picture.</summary>
     procedure LoadFromStream(Stream: TStream); override;
-    /// <summary>그림을 PNG 로 인코딩해 스트림에 쓴다. 빈 그림이면 아무것도 쓰지 않는다.</summary>
-    /// <remarks>주의: Vcl.Image 에 스트림 인코더가 없어 TEMP 폴더의 임시 PNG 를 거쳐 복사한다. 형식은 항상 PNG 다.</remarks>
+    /// <summary>Encodes the picture as PNG and writes it to the stream. Writes nothing for an empty picture.</summary>
+    /// <remarks>Warning: Vcl.Image has no stream encoder, so it copies through a temporary PNG in the TEMP folder. The format is always PNG.</remarks>
     procedure SaveToStream(Stream: TStream); override;
     /// <summary>
-    ///   모듈의 <c>RT_RCDATA</c> 자원에서 읽는다 — 델파이 <c>TPngImage</c> 의 것. 형식은 스트림에서처럼 알아본다.
+    ///   Reads from an <c>RT_RCDATA</c> resource of a module: that of Delphi's <c>TPngImage</c>. The format is detected as from a stream.
     /// </summary>
-    /// <param name="Instance">자원이 든 모듈. <c>HInstance</c> 는 부르는 유닛이 든 모듈(패키지면 그 패키지),
-    ///   <c>MainInstance</c> 는 실행 파일이다.</param>
-    /// <remarks>자원이 없으면 그 이름을 말하는 <c>EResNotFound</c>. 있던 그림은 그대로다.</remarks>
+    /// <param name="Instance">Module holding the resource. <c>HInstance</c> is the module of the calling unit (the package if in one),
+    ///   <c>MainInstance</c> is the executable.</param>
+    /// <remarks>If there is no resource, <c>EResNotFound</c> naming it. The existing picture stays as is.</remarks>
     procedure LoadFromResourceName(Instance: THandle; const Name: string);
     procedure LoadFromResourceID(Instance: THandle; ResID: Integer);
-    /// <summary>파일을 Vcl.Image 로 열어 그림을 바꾼다.</summary>
+    /// <summary>Opens a file with Vcl.Image and replaces the picture.</summary>
     procedure LoadFromFile(const Filename: string); override;
-    /// <summary>확장자로 형식을 고른다(jpg·png·bmp·tga). 그 밖의 확장자는 자동 판별에 맡긴다. 빈 그림이면 아무것도 쓰지 않는다.</summary>
+    /// <summary>Picks the format by extension (jpg, png, bmp, tga). Other extensions are left to auto-detection. Writes nothing for an empty picture.</summary>
     procedure SaveToFile(const Filename: string); override;
-    /// <summary>클립보드 읽기는 지원하지 않는다. 호출해도 아무 일도 하지 않는다.</summary>
-    /// <remarks>주의: 예외 없이 무시된다. 클립보드를 쓰려면 <c>TBitmap</c> 을 쓴다.</remarks>
+    /// <summary>Reading from the clipboard is not supported. Calling it does nothing.</summary>
+    /// <remarks>Warning: ignored without an exception. Use <c>TBitmap</c> for the clipboard.</remarks>
     procedure LoadFromClipboardFormat(AFormat: Word; AData: THandle; APalette: HPALETTE); override;
-    /// <summary>클립보드 쓰기는 지원하지 않는다. 호출해도 아무 일도 하지 않는다.</summary>
-    /// <remarks>주의: 예외 없이 무시된다. 클립보드를 쓰려면 <c>TBitmap</c> 을 쓴다.</remarks>
+    /// <summary>Writing to the clipboard is not supported. Calling it does nothing.</summary>
+    /// <remarks>Warning: ignored without an exception. Use <c>TBitmap</c> for the clipboard.</remarks>
     procedure SaveToClipboardFormat(var AFormat: Word; var AData: THandle; var APalette: HPALETTE); override;
 
-    /// <summary>현재 그림의 <c>IImage</c> 핸들. 그림을 읽지 않았으면 nil 이다.</summary>
+    /// <summary><c>IImage</c> handle of the current picture. nil if no picture has been read.</summary>
     property Image: IImage read GetImage;
   end;
 

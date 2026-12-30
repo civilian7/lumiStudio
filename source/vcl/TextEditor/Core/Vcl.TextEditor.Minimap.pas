@@ -8,7 +8,7 @@ uses
 type
   TTextEditorMinimap = class(TPersistent)
   public const
-    /// <summary><c>Options</c> 의 기본값 — 책갈피와 특수 문자를 뺀 모든 표시.</summary>
+    /// <summary>Default value of <c>Options</c>: all displays except bookmarks and special characters.</summary>
     DEFAULT_OPTIONS = [moMinimapDragsScrollBar, moShowSearchResults, moShowSelection, moShowDiagnostics, moShowModifiedLines];
   strict private
     FAlign: TTextEditorMinimapAlign;

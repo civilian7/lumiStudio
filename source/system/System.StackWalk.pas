@@ -1,11 +1,11 @@
 ﻿/// <summary>
-///   예외 컨텍스트에서 호출 스택의 반환 주소를 모읍니다. 심볼은 전혀 다루지 않습니다 —
-///   주소를 유닛:라인으로 바꾸는 일은 <c>System.CrashReport</c> 가 합니다.
+///   Collects the call stack return addresses from an exception context. Does not deal with symbols at all:
+///   turning addresses into unit:line is done by <c>System.CrashReport</c>.
 /// </summary>
 /// <remarks>
-///   주의: 이 유닛은 크래시 경로의 가장 안쪽입니다. <b>힙을 쓰지 않고</b>(문자열·동적배열·클래스
-///   금지) <b>dbghelp 를 부르지 않으며</b> rtl 과 <c>Winapi.Windows</c> 외에는 아무것도
-///   uses 하지 않습니다. 스택 오버플로·힙 손상 직후에 불려도 안전해야 하기 때문입니다.
+///   Warning: this unit is the innermost part of the crash path. It uses no heap (no strings, dynamic arrays or
+///   classes), does not call dbghelp, and uses nothing other than rtl and <c>Winapi.Windows</c>. That is because
+///   it must be safe even when called right after a stack overflow or heap corruption.
 /// </remarks>
 unit System.StackWalk;
 
@@ -17,25 +17,25 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>한 번에 수집하는 최대 프레임 수. 기존 WalkStack 기본값(60)보다 크게 잡는다.</summary>
+  /// <summary>Maximum number of frames collected at once. Set larger than the existing WalkStack default (60).</summary>
   MAX_STACK_FRAMES = 64;
 
-  /// <summary>읽을 수 있는 페이지 보호 속성 묶음.</summary>
+  /// <summary>Set of page protection attributes that are readable.</summary>
   PAGE_READABLE = PAGE_READONLY or PAGE_READWRITE or PAGE_WRITECOPY or
     PAGE_EXECUTE_READ or PAGE_EXECUTE_READWRITE or PAGE_EXECUTE_WRITECOPY;
 
-  /// <summary>실행 가능한 페이지 보호 속성 묶음.</summary>
+  /// <summary>Set of page protection attributes that are executable.</summary>
   PAGE_EXECUTABLE = PAGE_EXECUTE or PAGE_EXECUTE_READ or PAGE_EXECUTE_READWRITE or
     PAGE_EXECUTE_WRITECOPY;
 
 type
   /// <summary>
-  ///   프레임을 어떻게 얻었는지. 신뢰도가 달라 리포트 표시가 갈린다 —
-  ///   <c>foContext</c>=예외 컨텍스트의 PC(가장 확실),
-  ///   <c>foChain</c>=정식 언와인드/EBP 체인,
-  ///   <c>foScan</c>=근거가 약한 추정 — 생산자가 둘이다: x86 스택 스캔(호출 순서 보장 없음)과
-  ///   x64 leaf pop(순서는 보장되나 IsCodeAddress 한 겹만 통과한 추정). 소비자는 이 표시를
-  ///   "확실하지 않음"으로만 읽어야 하며 두 생산자를 구별할 수 없다.
+  ///   How a frame was obtained. Reliability differs, so the report shows them differently:
+  ///   <c>foContext</c>=PC of the exception context (most certain),
+  ///   <c>foChain</c>=proper unwind/EBP chain,
+  ///   <c>foScan</c>=weakly supported guess, with two producers: x86 stack scan (call order not guaranteed) and
+  ///   x64 leaf pop (order is guaranteed but it is a guess that passed only the single IsCodeAddress test). Consumers
+  ///   must read this mark only as "not certain" and cannot tell the two producers apart.
   /// </summary>
   TFrameOrigin = (
     foContext,
@@ -43,7 +43,7 @@ type
     foScan
   );
 
-  /// <summary>수집 결과. 호출자의 스택에 잡아 넘긴다(힙 할당 없음).</summary>
+  /// <summary>Collection result. Allocated on the caller's stack and passed in (no heap allocation).</summary>
   TStackWalkFrames = record
     Count: Integer;
     Addrs: array[0..MAX_STACK_FRAMES - 1] of UInt64;
@@ -51,71 +51,73 @@ type
   end;
 
 /// <summary>
-///   예외 컨텍스트에서 반환 주소를 모읍니다. 힙을 쓰지 않고 dbghelp 도 부르지 않습니다.
+///   Collects return addresses from an exception context. Uses no heap and does not call dbghelp.
 /// </summary>
-/// <param name="AContext">예외 컨텍스트. nil 이면 False.</param>
-/// <param name="AFrames">수집 결과.</param>
-/// <returns>한 프레임이라도 모았으면 True.</returns>
+/// <param name="AContext">Exception context. False if nil.</param>
+/// <param name="AFrames">Collection result.</param>
+/// <returns>True if at least one frame was collected.</returns>
 function CollectFrames(AContext: PContext; out AFrames: TStackWalkFrames): Boolean;
 
 /// <summary>
-///   그 주소가 실행 가능한 이미지(모듈) 페이지 안인지. 스택에서 주운 값이 코드 주소인지
-///   가리는 데 씁니다.
+///   Whether the address is inside an executable image (module) page. Used to tell whether a value picked up from
+///   the stack is a code address.
 /// </summary>
-/// <param name="AAddr">검사할 주소.</param>
-/// <returns>실행 가능한 MEM_IMAGE 페이지면 True.</returns>
+/// <param name="AAddr">Address to test.</param>
+/// <returns>True if it is an executable MEM_IMAGE page.</returns>
 function IsCodeAddress(AAddr: UInt64): Boolean;
 
-/// <summary>크래시 핸들러가 받은 컨텍스트가 실제로 쓸 수 있는 것인지 판정합니다.</summary>
+/// <summary>Determines whether the context the crash handler received is actually usable.</summary>
 /// <remarks>
-///   주의: Win32 RTL 은 UnhandledExceptionFilter 에 SEH 인자 슬롯을 캐스팅해 넘겨 ContextRecord
-///   자리에 EstablisherFrame 이 온다(System.pas _ExceptionHandler). 그 가짜의 첫 dword 는
-///   스택 주소라 CONTEXT_* 플래그 형태가 아니고 Eip 도 0 으로 읽힌다 — 두 검사로 사실상 전부 걸린다.
+///   Warning: the Win32 RTL casts the SEH argument slots when passing them to UnhandledExceptionFilter, so
+///   EstablisherFrame arrives where ContextRecord should be (System.pas _ExceptionHandler). The first dword of that
+///   fake is a stack address, so it does not have the CONTEXT_* flag form, and Eip also reads as 0: the two tests
+///   catch practically all of them.
 /// </remarks>
-/// <param name="AContext">판정할 컨텍스트. nil 이면 False.</param>
-/// <returns>ContextFlags 가 올바른 CONTEXT_* 형태이고 명령 포인터가 0 이 아니면 True.</returns>
+/// <param name="AContext">Context to judge. False if nil.</param>
+/// <returns>True if ContextFlags has a valid CONTEXT_* form and the instruction pointer is not 0.</returns>
 function IsUsableContext(AContext: PContext): Boolean;
 
 /// <summary>
-///   x64 언와인드 API(<c>RtlLookupFunctionEntry</c>/<c>RtlVirtualUnwind</c>) 를 미리
-///   해석해둡니다.
+///   Resolves the x64 unwind APIs (<c>RtlLookupFunctionEntry</c>/<c>RtlVirtualUnwind</c>) in advance.
 /// </summary>
 /// <remarks>
-///   주의: 크래시 시점의 최초 호출은 로더 락 데드락 위험이 있으므로 <c>InstallStage0</c> 에서
-///   미리 불러야 한다 — <c>CollectThreadStacks</c> 는 다른 스레드들을 <c>SuspendThread</c>
-///   한 채로 <c>CollectFrames</c> 를 호출하는데, 그 안에서 처음으로
-///   <c>GetModuleHandle</c>/<c>GetProcAddress</c> 를 부르면 로더 락을 잡으려 든다. 서스펜드된
-///   스레드가 이미 그 락을 쥐고 있으면(LoadPackage/DllMain 도중 다른 스레드가 크래시) 영구
-///   블록된다. x86 빌드에서는 아무 일도 하지 않는다(언와인드 API 자체가 없다).
+///   Warning: a first call at crash time risks a loader lock deadlock, so this must be called in advance from
+///   <c>InstallStage0</c>. <c>CollectThreadStacks</c> calls <c>CollectFrames</c> while other threads are held by
+///   <c>SuspendThread</c>, and calling <c>GetModuleHandle</c>/<c>GetProcAddress</c> for the first time there tries to
+///   take the loader lock. If a suspended thread already holds that lock (another thread crashes during
+///   LoadPackage/DllMain), it blocks forever. Does nothing in an x86 build (there is no unwind API at all).
 /// </remarks>
 procedure StackWalkPreload;
 
 /// <summary>
-///   현재 스레드의 실행 컨텍스트(레지스터)를 캡처합니다(<c>ntdll.RtlCaptureContext</c>).
+///   Captures the execution context (registers) of the current thread (<c>ntdll.RtlCaptureContext</c>).
 /// </summary>
 /// <remarks>
-///   주의: VEH 는 예외를 던진 콜 체인 위에서 실행된다 — 즉 이 함수가 불리는 시점의 EIP/ESP/EBP 는
-///   곧 "raise 로 가는 길목"이다. Delphi raise 에서 <c>ExceptionInfo.ContextRecord</c> 로
-///   <c>CollectFrames</c> 를 부르면 잘못된 결과가 나오는데(raise 기계가 조작한 컨텍스트라
-///   실제 raise 지점과 무관), 이 함수로 얻은 "지금 이 순간"의 컨텍스트는 그 문제가 없다.
-///   preload 는 <c>StackWalkPreload</c> 가 함께 담당한다(크래시 시점 최초
-///   GetModuleHandle/GetProcAddress 호출의 로더 락 위험 회피 — 위 remarks 참조).
+///   Warning: a VEH runs on top of the call chain that raised the exception, that is, EIP/ESP/EBP at the time this
+///   function is called are "on the way to raise". Calling <c>CollectFrames</c> with
+///   <c>ExceptionInfo.ContextRecord</c> on a Delphi raise gives wrong results (it is a context manipulated by the
+///   raise machinery, unrelated to the real raise point), but the context of "this very moment" obtained with this
+///   function does not have that problem.
+///   <c>StackWalkPreload</c> handles the preload too (avoiding the loader lock risk of a first
+///   GetModuleHandle/GetProcAddress call at crash time; see the remarks above).
 /// </remarks>
-/// <param name="AContext">캡처 결과를 받을 컨텍스트.</param>
-/// <returns>RtlCaptureContext 해석·호출에 성공하면 True.</returns>
+/// <param name="AContext">Context that receives the capture.</param>
+/// <returns>True if RtlCaptureContext was resolved and called successfully.</returns>
 function CaptureCurrentContext(out AContext: TContext): Boolean;
 
 /// <summary>
-///   호출 스택에서 프로그램이나 스레드를 <b>시작하기만 한</b> 바깥쪽 프레임을 뺀 개수입니다
-///   (<c>RtlUserThreadStart</c>·<c>BaseThreadInitThunk</c>, 실행 파일의 진입점과 그것이 거치는 RTL 둘).
+///   The number of frames of the call stack after removing the outer frames that only started the program or
+///   thread (<c>RtlUserThreadStart</c>, <c>BaseThreadInitThunk</c>, the executable's entry point and the two RTL
+///   routines it goes through).
 /// </summary>
 /// <remarks>
-///   주의: 이름이 아니라 모듈과 진입점 주소로 가린다 — 디버그 정보가 없는 프로그램에서도 같은 것을 빼야 한다.
-///   모두 그런 프레임이면(기다리기만 하는 스레드) 원래 개수를 돌려준다.
+///   Warning: they are identified by module and entry point address, not by name: the same ones must be removed even
+///   in a program without debug information.
+///   If all frames are such frames (a thread that only waits), the original count is returned.
 /// </remarks>
-/// <param name="AFrames">반환 주소들. 안쪽(부른 곳에 가까운 쪽)이 먼저다.</param>
-/// <param name="ACount">프레임 수.</param>
-/// <returns>앞에서부터 남길 개수.</returns>
+/// <param name="AFrames">Return addresses. The inner one (closer to the call site) comes first.</param>
+/// <param name="ACount">Number of frames.</param>
+/// <returns>Number of frames to keep, counted from the front.</returns>
 function WithoutStartFrames(AFrames: PCodePointer; ACount: Integer): Integer;
 
 implementation

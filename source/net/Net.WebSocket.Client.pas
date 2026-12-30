@@ -29,14 +29,15 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>서버가 답했다. 답이 없었으면 AStatus 가 0 이다.</summary>
+  /// <summary>The server answered. If there was no answer, AStatus is 0.</summary>
   TWebSocketResponseEvent = reference to procedure(AStatus: Integer; const AHeaders: THttpHeaders);
 
-  /// <summary>wsConnecting 은 답을 확인할 때까지, wsClosing 은 OnClosed 가 돌아갈 때까지다.</summary>
+  /// <summary>wsConnecting lasts until the answer is checked, wsClosing until OnClosed returns.</summary>
   TWebSocketClientState = (wcsClosed, wcsConnecting, wcsOpen, wcsClosing);
 
-  /// <summary>WebSocket 클라이언트. 만든 쪽이 Free 한다. 설정은 Open 전에 정하고, 연 연결에는 바뀐 것이 미치지 않는다. 메서드는 아무
-  ///   스레드에서나 부른다. 리다이렉트는 따라가지 않는다: 101 이 아닌 답은 모두 실패다. 스스로 다시 붙지 않는다.</summary>
+  /// <summary>WebSocket client. The creator frees it. Set settings before Open; changes do not reach an opened connection.
+  ///   Call methods from any thread. Redirects are not followed: any answer other than 101 is a failure. It does not
+  ///   reconnect by itself.</summary>
   TWebSocketClient = class
   strict private
     type
@@ -87,51 +88,53 @@ type
     function GetState: TWebSocketClientState;
     function GetLink: TWebSocketLink;
   public
-    /// <summary>한도와 시한.</summary>
+    /// <summary>Limits and time limits.</summary>
     Options: TWebSocketOptions;
-    /// <summary>연결 층의 한도. ConnectMs 는 이름 풀기부터 서버의 답까지이고 넘으면 nfTimeout 이다.</summary>
+    /// <summary>Limits of the connection layer. ConnectMs covers name resolution up to the server's answer; beyond it
+/// nfTimeout.</summary>
     Transport: TLinkOptions;
-    /// <summary>하위 프로토콜. 바라는 차례로.</summary>
+    /// <summary>Subprotocols, in order of preference.</summary>
     Protocols: TArray<string>;
-    /// <summary>요청에 더할 헤더(Origin, Authorization, Cookie 등). Host 는 바꿀 수 있고, 핸드셰이크의 헤더를 적으면 Open 이
-    ///   실패한다.</summary>
+    /// <summary>Headers to add to the request (Origin, Authorization, Cookie etc.). Host may be changed; writing a handshake
+    ///   header makes Open fail.</summary>
     Headers: THttpHeaders;
-    /// <summary>OnClosed 는 성공한 Open 마다 한 번 온다: 붙지 못했을 때도 온다(OnOpened 없이, 코드 1006, Error.Code 는 서버가
-    ///   거절한 HTTP 상태).</summary>
+    /// <summary>OnClosed comes once per successful Open: also when it could not connect (without OnOpened, code 1006,
+    ///   Error.Code is the HTTP status the server refused with).</summary>
     Handlers: TWebSocketHandlers;
-    /// <summary>OnOpened 나 OnClosed 바로 앞에 한 번.</summary>
+    /// <summary>Once, right before OnOpened or OnClosed.</summary>
     OnResponse: TWebSocketResponseEvent;
-    /// <summary>거칠 프록시. 만들 때 THttpClient.DefaultProxy 를 받는다. ws 도 wss 도 CONNECT 로 지난다. 시스템의 것은
-    /// TProxySettings.FromSystem 으로 얻는다.</summary>
+    /// <summary>Proxy to go through. Takes THttpClient.DefaultProxy at creation. Both ws and wss go through CONNECT. Get the
+    /// system's with TProxySettings.FromSystem.</summary>
     Proxy: TProxySettings;
-    /// <summary>서버를 믿을 근거(wss).</summary>
+    /// <summary>Basis for trusting the server (wss).</summary>
     Tls: TClientTlsSettings;
-    /// <summary>wss 에 필요하다. 만들 때 THttpClient.DefaultTlsFactory 를 받는다: 프로그램이 한 줄
-    /// THttpClient.DefaultTlsFactory := OpenSslTls(Net.Http.Client.Tls)을 적으면 https 와 wss 가 모두 된다.</summary>
+    /// <summary>Required for wss. Takes THttpClient.DefaultTlsFactory at creation: if the program writes the one line
+    /// THttpClient.DefaultTlsFactory := OpenSslTls (Net.Http.Client.Tls), both https and wss work.</summary>
     TlsFactory: TTlsProtocolFactory;
-    /// <param name="AUrl">ws:// 나 wss://.</param>
-    /// <param name="APool">nil 이면 프로세스가 나눠 쓰는 것.</param>
+    /// <param name="AUrl">ws:// or wss://.</param>
+    /// <param name="APool">If nil, the one the process shares.</param>
     constructor Create(const AUrl: string; APool: TNetPool = nil);
     procedure BeforeDestruction; override;
-    /// <summary>끊고, 도는 처리기가 끝나기를 기다린다. 그 뒤로는 OnClosed 도 오지 않는다. 자기 처리기 안에서 부르면 ENetError 이고
-    ///   객체는 그대로다: 거기서는 FreeLater 를 쓴다.</summary>
+    /// <summary>Disconnects and waits for running handlers to finish. After that OnClosed does not come either. Calling it
+    ///   inside its own handler gives ENetError and the object stays: there use FreeLater.</summary>
     destructor Destroy; override;
-    /// <summary>어디서나 부를 수 있는 Free. 곧바로 돌아오고, 그 뒤로 이 객체를 쓰지 않는다. 처리기는 더 불리지 않는다.</summary>
+    /// <summary>A Free that can be called anywhere. Returns at once; do not use the object afterwards. No handler is called
+/// any more.</summary>
     procedure FreeLater;
-    /// <summary>붙기를 시작한다. 시작도 못 하면 그 까닭이고, 그때는 아무 처리기도 불리지 않는다. 이미 붙었거나 붙는 중이면 아무 일도 하지
-    ///   않는다. OnClosed 안에서 부르면 그 처리기가 돌아간 뒤에 붙는다.</summary>
+    /// <summary>Starts connecting. If it cannot even start, returns the reason, and then no handler is called. Does nothing if
+    ///   already connected or connecting. Called inside OnClosed, it connects after that handler returns.</summary>
     function Open: TNetError;
-    /// <summary>열려 있으면 닫기를 시작하고, 붙는 중이면 그만둔다. 거짓이면 할 일이 없었다.</summary>
+    /// <summary>If open, starts closing; if connecting, gives up. False if there was nothing to do.</summary>
     function Close(ACode: Integer = WsCloseNormal; const AReason: string = ''): Boolean;
-    /// <summary>바로 끊는다.</summary>
+    /// <summary>Disconnects at once.</summary>
     function Abort: Boolean;
-    /// <summary>열리지 않았으면 srClosed. 쌓아 두지 않는다.</summary>
+    /// <summary>srClosed if not open. Nothing is queued up.</summary>
     function Send(const AText: string): TSendResult; overload;
     function Send(const AData: TBytes): TSendResult; overload;
-    /// <summary>주소. Open 전에 바꾼다.</summary>
+    /// <summary>Address. Change before Open.</summary>
     property Url: string read FUrl write FUrl;
     property State: TWebSocketClientState read GetState;
-    /// <summary>지금이나 마지막 연결의 핸들. 열리기 전에는 빈 핸들이다. 나머지 보내기는 여기 있다.</summary>
+    /// <summary>Handle of the current or last connection. An empty handle before it opens. The other sends are there.</summary>
     property Link: TWebSocketLink read GetLink;
   end;
 

@@ -17,24 +17,24 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>방문자 하나의 값들. 어느 스레드에서나 읽고 쓴다.</summary>
+  /// <summary>Values of one visitor. Read and written from any thread.</summary>
   ISession = interface
     ['{0E3B7C52-94D1-4C0E-8E5B-7A2F61C3D918}']
     function GetSessionID: string;
     function GetValue(const AName: string): string;
     procedure SetValue(const AName, AValue: string);
-    /// <summary>추측할 수 없는 번호(256비트). 쿠키로만 내보내고 기록에 남기지 않는다.</summary>
+    /// <summary>An unguessable number (256 bits). Sent out only as a cookie and not left in logs.</summary>
     property SessionID: string read GetSessionID;
-    /// <summary>없는 이름이면 빈 글.</summary>
+    /// <summary>Empty text for a name that does not exist.</summary>
     property Values[const AName: string]: string read GetValue write SetValue; default;
   end;
 
-  /// <summary>서버의 세션들.</summary>
+  /// <summary>The server's sessions.</summary>
   ISessions = interface
     ['{5D9A1F60-2B47-4E83-B6C5-10F8E4A7932D}']
-    /// <summary>새 세션. 번호는 여기서 정한다.</summary>
+    /// <summary>A new session. The number is decided here.</summary>
     function AddSession: ISession;
-    /// <summary>살아 있는 세션을 찾고, 쓴 때를 지금으로 고친다.</summary>
+    /// <summary>Finds a live session and updates its last-used time to now.</summary>
     function TryGetSession(const ASessionID: string; out ASession: ISession): Boolean;
     procedure RemoveSession(const ASessionID: string);
     function Count: Integer;
@@ -58,7 +58,7 @@ type
     function IsOver(const AEntry: TEntry; ANow: Int64): Boolean;
     procedure Sweep(ANow: Int64);
   public
-    /// <param name="AIdleMinutes">이만큼 쓰지 않으면 끝난다. 0 이면 지울 때까지 있다.</param>
+    /// <param name="AIdleMinutes">Ends if unused this long. If 0, it exists until deleted.</param>
     constructor Create(AIdleMinutes: Integer = 30);
     destructor Destroy; override;
     function AddSession: ISession;

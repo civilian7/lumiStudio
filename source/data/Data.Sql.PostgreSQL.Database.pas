@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   High-level PostgreSQL wrapper. DLL 호출을 Delphi 타입으로 래핑합니다.
+///   High-level PostgreSQL wrapper. Wraps DLL calls in Delphi types.
 /// </summary>
 unit Data.Sql.PostgreSQL.Database;
 
@@ -25,20 +25,20 @@ type
   /// </summary>
   TPgDatabase = class
   private
-    { 스키마 메타데이터 캐시 — DLL 호출 + JSON 파싱 중복 제거.
-      DDL 실행/Close 시 InvalidateSchemaCache 로 전체 무효화된다.
-      세대 카운터/락/딕셔너리 스캐폴딩은 TSchemaCache 로 추출됨. }
+    { Schema metadata cache — removes duplicate DLL calls + JSON parsing.
+      Invalidated wholly by InvalidateSchemaCache on DDL execution/Close.
+      The generation counter/lock/dictionary scaffolding has been extracted into TSchemaCache. }
     FCache: TSchemaCache;
     FConnectionURI: string;
     FHandle: HPgDB;
-    { 명령 하나의 답을 기다리는 최대 시간(ms, 0 = 제한 없음). 다시 열어도 유지된다. }
+    { Maximum time to wait for the answer of one command (ms, 0 = no limit). Kept across reopening. }
     FCommandTimeoutMs: Integer;
-    { FHandle/FMetaHandle 의 read/write 를 직렬화하는 전용 락.
-      Interrupt(취소 스레드) 와 Open/Close 의 핸들 교체 간 TOCTOU/UAF 방지용.
-      FCache.FCS 와는 별개 — 캐시 락은 의도적으로 ALoader 밖에서 풀리기 때문. }
+    { Lock dedicated to serializing read/write of FHandle/FMetaHandle.
+      For preventing TOCTOU/UAF between Interrupt (cancel thread) and the handle replacement of Open/Close.
+      Separate from FCache.FCS — the cache lock is intentionally released outside ALoader. }
     FHandleLock: TCriticalSection;
     FMetaHandle: HPgDB;
-    { 메타 연결 — URI 에 meta=1 일 때만, 처음 쓸 때 연다. 그때 쓸 접속 문자열(비밀번호 포함)과 런타임 스키마 전환 문장. }
+    { Metadata connection — only when the URI has meta=1, opened at first use. The connection string to use then (including the password) and the runtime schema switch statement. }
     FMetaEnabled: Boolean;
     FOpenURI: string;
     FMetaTried: Boolean;
@@ -52,159 +52,166 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   스키마 메타데이터 캐시를 전체 무효화합니다 (모든 테이블).
-    ///   DDL 실행 후 / 연결 종료 시 / 명시적 새로고침 시 호출.
+    ///   Invalidates the whole schema metadata cache (all tables).
+    ///   Called after DDL execution / at connection end / on explicit refresh.
     /// </summary>
     procedure InvalidateSchemaCache;
     /// <summary>
-    ///   특정 테이블의 스키마 메타데이터 캐시만 무효화합니다.
-    ///   테이블 목록 캐시도 함께 무효화 (테이블 추가/삭제 가능성).
+    ///   Invalidates only the schema metadata cache of a particular table.
+    ///   The table list cache is invalidated too (a table may have been added or deleted).
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     procedure InvalidateTableSchemaCache(const ATable: string);
 
     /// <summary>
-    ///   PostgreSQL 서버에 URI로 연결합니다.
+    ///   Connects to a PostgreSQL server with a URI.
     /// </summary>
     /// <param name="AURI">
-    ///   postgresql://user:password@host:port/database?ssl=1 형식 URI
+    ///   URI of the form postgresql://user:password@host:port/database?ssl=1
     /// </param>
     procedure Open(const AURI: string);
 
     /// <summary>
-    ///   연결을 닫습니다.
+    ///   Closes the connection.
     /// </summary>
     procedure Close;
 
     /// <summary>
-    ///   SQL 실행 (SELECT 없는 DML/DDL)
+    ///   Executes SQL (DML/DDL without SELECT)
     /// </summary>
     /// <param name="ASQL">
-    ///   SQL 문
+    ///   SQL statement
     /// </param>
     procedure Execute(const ASQL: string);
 
     /// <summary>
-    ///   마지막 에러 메시지
+    ///   Last error message
     /// </summary>
     function ErrorMessage: string;
 
     /// <summary>
-    ///   테이블/뷰 목록 조회
+    ///   Queries the list of tables/views
     /// </summary>
     function GetTables: TArray<TNavTableInfo>;
 
     /// <summary>
-    ///   테이블 컬럼 목록 조회
+    ///   Queries the column list of a table
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     function GetColumns(const ATable: string): TArray<TNavColumnInfo>;
 
     /// <summary>
-    ///   테이블 인덱스 목록 조회
+    ///   Queries the index list of a table
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     function GetIndexes(const ATable: string): TArray<TNavIndexInfo>;
 
     /// <summary>
-    ///   테이블 외래 키 목록 조회
+    ///   Queries the foreign key list of a table
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     function GetForeignKeys(const ATable: string): TArray<TNavForeignKeyInfo>;
 
     /// <summary>
-    ///   테이블 트리거 목록 조회
+    ///   Queries the trigger list of a table
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     function GetTriggers(const ATable: string): TArray<TNavTriggerInfo>;
 
     /// <summary>
-    ///   CREATE TABLE/VIEW SQL 조회
+    ///   Queries CREATE TABLE/VIEW SQL
     /// </summary>
     /// <param name="ATable">
-    ///   테이블/뷰명
+    ///   Table/view name
     /// </param>
     function GetTableSQL(const ATable: string): string;
 
     /// <summary>
-    ///   테이블 통합 상세 정보 조회
+    ///   Queries the combined detail information of a table
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     function GetTableInfo(const ATable: string): TNavTableDetail;
 
     /// <summary>
-    ///   실행 중인 쿼리를 중단합니다 (thread-safe).
+    ///   Interrupts the running query (thread-safe).
     /// </summary>
     procedure Interrupt;
     /// <summary>
-    ///   명령 하나의 답을 기다리는 최대 시간(ms)을 정합니다. 0 은 제한 없음(기본).
-    ///   그 시간 동안 서버가 답하지 않으면 그 호출은 예외로 끝나고 연결은 망가진 것으로 표시됩니다(<see cref="Broken"/>).
+    ///   Sets the maximum time to wait for the answer of one command (ms). 0 is no limit (default).
+    ///   If the server does not answer for that time, the call ends with an exception and the connection is marked
+    ///   broken (<see cref="Broken"/>).
     /// </summary>
     /// <param name="ATimeoutMs">
-    ///   제한 시간(ms). 0 이하는 제한 없음
+    ///   Time limit (ms). 0 or less is no limit
     /// </param>
     procedure SetCommandTimeout(ATimeoutMs: Integer);
     /// <summary>
-    ///   답이 없어 버린 연결인지. True 면 닫는 것 말고는 쓸 수 없습니다(이후의 호출은 서버에 가지 않고 바로 실패).
+    ///   Whether the connection was discarded for no answer. If True, it cannot be used except to close it (later
+    ///   calls fail at once without going to the server).
     /// </summary>
     function Broken: Boolean;
     /// <summary>
-    ///   <see cref="SetCommandTimeout"/> 으로 정한 제한 시간(ms). 0 은 제한 없음.
+    ///   Time limit (ms) set with <see cref="SetCommandTimeout"/>. 0 is no limit.
     /// </summary>
     property CommandTimeoutMs: Integer read FCommandTimeoutMs;
 
     /// <summary>
-    ///   비시스템 스키마 목록을 반환합니다 (pg_*/information_schema 제외).
-    ///   Supabase 시스템 스키마(auth/storage/realtime/extensions 등)는 포함.
+    ///   Returns the list of non-system schemas (excluding pg_*/information_schema).
+    ///   Supabase system schemas (auth/storage/realtime/extensions etc.) are included.
     /// </summary>
     function GetSchemas: TArray<string>;
 
     /// <summary>
-    ///   현재 search_path 의 첫 항목 — current_schema() 결과.
+    ///   First item of the current search_path — the result of current_schema().
     /// </summary>
     function GetCurrentSchema: string;
 
     /// <summary>
-    ///   현재 세션의 기본 스키마를 변경합니다.
-    ///   양쪽 libpq 연결(primary/worker) 에 SET search_path 발행 + 스키마 캐시 무효화.
+    ///   Changes the default schema of the current session.
+    ///   Issues SET search_path on both libpq connections (primary/worker) + invalidates the schema cache.
     /// </summary>
     /// <remarks>
-    ///   PgBouncer transaction 모드 풀러에서는 백엔드 connection 회전 시
-    ///   SET 이 휘발될 수 있음. 영구 적용은 URI 의 schema= 파라미터 사용.
+    ///   With a PgBouncer transaction-mode pooler, SET may be lost when the backend connection rotates.
+    ///   For permanent application use the schema= parameter of the URI.
     /// </remarks>
     procedure SetCurrentSchema(const ASchema: string);
-    /// <summary>SetCurrentSchema 로 기본 스키마를 바꾼 연결인지.</summary>
+    /// <summary>Whether this is a connection whose default schema was changed with SetCurrentSchema.</summary>
     function SchemaChanged: Boolean;
-    /// <summary>세션을 접속 직후로 되돌립니다(DISCARD ALL). 트랜잭션 안에서는 할 수 없습니다.</summary>
-    /// <exception cref="EPgError">서버가 거절했거나 답하지 않으면.</exception>
+    /// <summary>Returns the session to the state right after connecting (DISCARD ALL). Cannot be done inside a
+/// transaction.</summary>
+    /// <exception cref="EPgError">If the server rejected it or does not answer.</exception>
     procedure DiscardSession;
 
-    /// <summary>주 연결 핸들이 할당되어 있으면 True를 반환합니다.</summary>
+    /// <summary>Returns True if the primary connection handle is allocated.</summary>
     property Connected: Boolean read GetConnected;
-    /// <summary>연결에 사용한 사용자명, 호스트, 포트, 데이터베이스명으로 구성한 표시용 URI를 반환합니다.</summary>
-    /// <remarks>주의: 파싱에 실패하면 입력 URI를 그대로 반환하므로 비밀번호가 포함될 수 있습니다.</remarks>
+    /// <summary>Returns the display URI composed of the user name, host, port and database name used for the
+/// connection.</summary>
+    /// <remarks>Warning: if parsing fails, the input URI is returned as is, so it may contain the
+    /// password.</remarks>
     property ConnectionURI: string read FConnectionURI;
-    /// <summary>SQL 실행에 사용하는 주 연결 핸들을 반환합니다. 연결이 닫혀 있으면 nil을 반환합니다.</summary>
+    /// <summary>Returns the primary connection handle used for SQL execution. nil if the connection is
+/// closed.</summary>
     property Handle: HPgDB read FHandle;
-    /// <summary>메타데이터 조회용 연결 핸들을 반환합니다. 별도 연결이 없으면 주 연결 핸들을 반환합니다.</summary>
+    /// <summary>Returns the connection handle for metadata queries. If there is no separate connection, returns the
+/// primary connection handle.</summary>
     property MetaHandle: HPgDB read GetMetaHandle;
-    /// <summary>구 이름 — <see cref="MetaHandle"/> 를 쓰십시오(당분간 유지).</summary>
+    /// <summary>Old name — use <see cref="MetaHandle"/> (kept for the time being).</summary>
     /// <remarks>
-    ///   주의: 두 번째 연결은 <b>메타데이터 조회 전용</b>인데 이름이 worker 라, 실제로 일을
-    ///   하는 primary 와 주객이 뒤바뀌어 읽혔다. 바깥 코드가 깨지지 않도록 구 이름을
-    ///   당분간 남겨 둔다.
+    ///   Warning: the second connection is for metadata queries only but was named worker, so it read as if
+    ///   it and the primary, which actually does the work, had swapped roles. The old name is kept for the time
+    ///   being so outside code does not break.
     /// </remarks>
     property WorkerHandle: HPgDB read GetMetaHandle;
   end;

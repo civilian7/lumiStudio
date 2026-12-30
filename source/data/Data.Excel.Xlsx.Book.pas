@@ -1,10 +1,13 @@
 ﻿/// <summary>
-///   xlsx 워크북 모델 — 읽기·셀 쓰기·저장. <c>Data.Excel.Xlsx.Api</c> 의 핸들 함수가 이것을 감싼다.
+///   xlsx workbook model — reading, cell writing, saving. The handle functions of <c>Data.Excel.Xlsx.Api</c>
+///   wrap it.
 /// </summary>
 /// <remarks>
-///   압축은 RTL 의 <c>System.Zip</c>, XML 은 <c>Data.Excel.Xlsx.Xml</c> 의 순차 판독기로 읽는다. 외부 DLL 이 없다.
-///   열어서 고친 파일을 저장할 때는 <b>고친 시트의 고친 행만</b> 새로 쓰고, 나머지 부품·행·셀은 원본 바이트를 그대로 옮긴다
-///   (서식·수식·조건부 서식·차트를 잃지 않게).
+///   The archive is read with the RTL's <c>System.Zip</c>, the XML with the sequential reader of
+///   <c>Data.Excel.Xlsx.Xml</c>. No external DLL.
+///   When saving an opened and edited file, only the edited rows of edited sheets are written anew, and the
+///   other parts, rows and cells are carried over with their original bytes (so that formats, formulas,
+///   conditional formatting and charts are not lost).
 /// </remarks>
 unit Data.Excel.Xlsx.Book;
 
@@ -29,26 +32,26 @@ resourcestring
   SXlsxBadCellRef = '셀 좌표가 범위 밖입니다: 행 %d, 열 %d';
 
 type
-  /// <summary>워크북을 읽거나 쓰다 실패했을 때.</summary>
+  /// <summary>When reading or writing a workbook fails.</summary>
   EXlsxError = class(Exception);
 
   TXlsxCellKind = (xckEmpty, xckBool, xckInt, xckFloat, xckShared, xckStr, xckError);
 
-  /// <summary>셀 하나. 값과, 원본 파일에서의 자리.</summary>
+  /// <summary>One cell. The value and its place in the original file.</summary>
   TXlsxCell = record
     Col: Integer;
     Kind: TXlsxCellKind;
-    /// <summary>셀 서식 번호(cellXfs 색인, s 속성). 없으면 0.</summary>
+    /// <summary>Cell format number (cellXfs index, the s attribute). 0 if none.</summary>
     Style: Integer;
-    /// <summary>xckInt 값, xckBool 의 0·1, xckShared 의 공유 문자열 번호.</summary>
+    /// <summary>The xckInt value, 0/1 of xckBool, or the shared string number of xckShared.</summary>
     Int: Int64;
     Num: Double;
-    /// <summary>xckStr 글자, xckError 의 오류 코드(#N/A 등).</summary>
+    /// <summary>The xckStr text, or the error code of xckError (#N/A etc.).</summary>
     Str: string;
-    /// <summary>원본 &lt;c&gt; 요소의 바이트 범위. 새로 만들었거나 고친 셀은 -1.</summary>
+    /// <summary>Byte range of the original &lt;c&gt; element. -1 for a newly made or edited cell.</summary>
     RawStart: Integer;
     RawEnd: Integer;
-    /// <summary>원본 &lt;c&gt; 에 r 속성이 있었나.</summary>
+    /// <summary>Whether the original &lt;c&gt; had an r attribute.</summary>
     HasRef: Boolean;
   end;
 
@@ -60,26 +63,26 @@ type
 
   TXlsxBook = class;
 
-  /// <summary>행 하나 — 열 순서로 늘어선 셀.</summary>
+  /// <summary>One row — cells laid out in column order.</summary>
   TXlsxRow = class
   public
     Row: Integer;
     Cells: TArray<TXlsxCell>;
     Count: Integer;
-    /// <summary>원본 &lt;row&gt; 요소 전체의 바이트 범위. 새 행은 -1.</summary>
+    /// <summary>Byte range of the whole original &lt;row&gt; element. -1 for a new row.</summary>
     RawStart: Integer;
     RawEnd: Integer;
-    /// <summary>원본 &lt;row&gt; 의 속성 원문(이스케이프된 그대로).</summary>
+    /// <summary>Raw attribute text of the original &lt;row&gt; (still escaped).</summary>
     AttrSource: string;
     HasRef: Boolean;
-    /// <summary>셀을 고쳤거나 더했다 — 저장 때 이 행을 다시 쓴다.</summary>
+    /// <summary>A cell was edited or added — this row is rewritten on save.</summary>
     Dirty: Boolean;
-    /// <summary>열의 자리. 없으면 -(넣을 자리)-1.</summary>
+    /// <summary>Position of the column. If absent, -(insert position)-1.</summary>
     function Find(ACol: Integer): Integer;
     function Insert(AIndex, ACol: Integer): PXlsxCell;
   end;
 
-  /// <summary>워크시트 하나.</summary>
+  /// <summary>One worksheet.</summary>
   TXlsxSheet = class
   strict private
     FBook: TXlsxBook;
@@ -109,29 +112,29 @@ type
   public
     constructor Create(ABook: TXlsxBook; const AName, APart: string; AIsWorksheet: Boolean);
     destructor Destroy; override;
-    /// <summary>원본 부품을 읽어 셀을 채운다. 두 번째부터는 아무것도 하지 않는다.</summary>
+    /// <summary>Reads the original part and fills the cells. Does nothing from the second time on.</summary>
     procedure Load;
-    /// <summary>셀. 없으면 nil.</summary>
+    /// <summary>The cell. nil if absent.</summary>
     function FindCell(ARow, ACol: Integer): PXlsxCell;
-    /// <summary>쓸 셀. 없으면 만든다. 행을 고친 것으로 표시한다.</summary>
+    /// <summary>The cell to write to. Created if absent. Marks the row as edited.</summary>
     function CellForWrite(ARow, ACol: Integer): PXlsxCell;
-    /// <summary>원본 부품에 고친 sheetData 를 끼운 바이트.</summary>
+    /// <summary>Bytes of the original part with the edited sheetData inserted.</summary>
     function BuildEdited: TBytes;
-    /// <summary>새 워크북의 시트 부품 바이트(공유 문자열은 AShared 에 모은다).</summary>
+    /// <summary>Bytes of a sheet part of a new workbook (shared strings are collected in AShared).</summary>
     function BuildNew(AShared: TDictionary<string, Integer>; ASharedList: TList<string>): TBytes;
 
     property Name: string read FName write FName;
     property Part: string read FPart write FPart;
     property IsWorksheet: Boolean read FIsWorksheet;
-    /// <summary>마지막 행 번호(값이 없는 서식 행도 센다).</summary>
+    /// <summary>Last row number (formatted rows without values are counted too).</summary>
     property MaxRow: Integer read FMaxRow;
-    /// <summary>마지막 열 번호.</summary>
+    /// <summary>Last column number.</summary>
     property MaxCol: Integer read FMaxCol;
     property Merges: TArray<TXlsxMerge> read FMerges;
     property Modified: Boolean read FModified;
   end;
 
-  /// <summary>워크북.</summary>
+  /// <summary>A workbook.</summary>
   TXlsxBook = class
   strict private
     FFileName: string;
@@ -157,74 +160,85 @@ type
     procedure NeedNew;
     procedure OpenFile;
   public
-    /// <summary>ANew 면 빈 Sheet1 을 가진 새 워크북, 아니면 AFileName 을 연다.</summary>
+    /// <summary>If ANew, a new workbook with an empty Sheet1; otherwise opens AFileName.</summary>
     constructor Create(const AFileName: string; ANew: Boolean);
     destructor Destroy; override;
-    /// <summary>새 워크북(빈 Sheet1). 저장 전에는 메모리에만 있다.</summary>
+    /// <summary>A new workbook (empty Sheet1). Only in memory until saved.</summary>
     class function CreateNew(const AFileName: string): TXlsxBook;
-    /// <summary>파일을 연다. 압축을 메모리로 읽어 들이므로 파일을 잠그지 않는다.</summary>
-    /// <exception cref="EXlsxError">압축·XML 이 깨졌을 때. 파일을 못 열면 EFOpenError.</exception>
+    /// <summary>Opens a file. The archive is read into memory, so the file is not locked.</summary>
+    /// <exception cref="EXlsxError">When the archive or XML is broken. EFOpenError if the file cannot be
+    /// opened.</exception>
     class function Open(const AFileName: string): TXlsxBook;
 
-    /// <summary>압축 안 부품의 바이트(대소문자·앞 '/' 무시). 없으면 False.</summary>
+    /// <summary>Bytes of a part inside the archive (case and a leading '/' ignored). False if absent.</summary>
     function TryReadPart(const APart: string; out AData: TBytes): Boolean;
-    /// <summary>압축 안 부품 이름(압축에 든 순서·원래 표기). 새 워크북이면 빈 배열.</summary>
+    /// <summary>Names of the parts inside the archive (in archive order, original spelling). An empty array for a new
+/// workbook.</summary>
     function PartNames: TArray<string>;
-    /// <summary>부품의 관계: Id → (대상 부품, 관계 종류). 외부 대상은 뺀다. 관계 부품이 없으면 빈 사전.</summary>
-    /// <remarks>돌려받은 사전은 부르는 쪽이 해제한다.</remarks>
+    /// <summary>Relationships of a part: Id -> (target part, relationship type). External targets are excluded. An
+/// empty dictionary if there is no relationship part.</summary>
+    /// <remarks>The caller frees the returned dictionary.</remarks>
     function ReadRels(const APart: string): TDictionary<string, TPair<string, string>>;
     function SheetCount: Integer;
     function Sheet(AIndex: Integer): TXlsxSheet;
-    /// <summary>이름으로 찾는다 — 같은 글자를 먼저, 없으면 대소문자를 가리지 않고. 없으면 -1.</summary>
+    /// <summary>Finds by name — the exact characters first, otherwise ignoring case. -1 if absent.</summary>
     function IndexOfSheet(const AName: string): Integer;
-    /// <summary>공유 문자열. 번호가 범위 밖이면 빈 글자.</summary>
+    /// <summary>The shared string. An empty string if the number is out of range.</summary>
     function SharedString(AIndex: Int64): string;
-    /// <summary>이 셀 서식이 날짜·시각 표시 형식인가.</summary>
+    /// <summary>Whether this cell format is a date/time display format.</summary>
     function IsDateStyle(AStyle: Integer): Boolean;
 
-    /// <exception cref="EXlsxError">열어 온 워크북이거나 이름이 엑셀 규칙에 어긋날 때.</exception>
+    /// <exception cref="EXlsxError">When it is an opened workbook or the name violates Excel's rules.</exception>
     procedure AddSheet(const AName: string);
-    /// <exception cref="EXlsxError">열어 온 워크북·없는 이름·마지막 시트일 때.</exception>
+    /// <exception cref="EXlsxError">For an opened workbook, a nonexistent name, or the last sheet.</exception>
     procedure DeleteSheet(const AName: string);
-    /// <exception cref="EXlsxError">열어 온 워크북·없는 이름·규칙에 어긋난 새 이름일 때.</exception>
+    /// <exception cref="EXlsxError">For an opened workbook, a nonexistent name, or a new name that violates the
+/// rules.</exception>
     procedure RenameSheet(const AOldName, ANewName: string);
-    /// <summary>만든 파일 경로(새 워크북) 또는 연 파일에 쓴다. 열어 온 워크북을 고치지 않았으면 아무것도 쓰지 않는다.</summary>
+    /// <summary>Writes to the path of the created file (new workbook) or to the opened file. Writes nothing if an
+/// opened workbook was not edited.</summary>
     /// <remarks>
-    ///   주의: 임시 파일에 다 쓴 뒤 바꿔 끼운다 — 쓰다 실패해도 원본이 반쯤 쓰인 채 남지 않는다.
-    ///   주의: 열어 온 워크북을 저장하면 계산 체인(calcChain.xml)을 뺀다. 값으로 덮은 수식 셀이 체인에 남으면 엑셀이 파일을
-    ///   손상으로 보고, 체인은 엑셀이 다시 만든다.
+    ///   Warning: everything is written to a temporary file and then swapped in — even if writing fails, the
+    ///   original does not remain half written.
+    ///   Warning: saving an opened workbook removes the calculation chain (calcChain.xml). If a formula cell
+    ///   overwritten with a value remains in the chain, Excel regards the file as corrupt, and Excel rebuilds the
+    ///   chain.
     /// </remarks>
     procedure Save;
 
     property FileName: string read FFileName;
     property IsNew: Boolean read FIsNew;
     property Date1904: Boolean read FDate1904;
-    /// <summary>워크북 부품 경로(보통 xl/workbook.xml).</summary>
+    /// <summary>Path of the workbook part (usually xl/workbook.xml).</summary>
     property WorkbookPart: string read FWorkbookPart;
   end;
 
 const
-  /// <summary>새 워크북의 날짜 서식(cellXfs 1, 내장 14) — <c>SetCellDate</c> 가 시각 없는 값에 건다.</summary>
+  /// <summary>Date format of a new workbook (cellXfs 1, built-in 14) — <c>SetCellDate</c> applies it to values
+/// without a time.</summary>
   XLSX_XF_DATE = 1;
-  /// <summary>새 워크북의 날짜·시각 서식(cellXfs 2, 내장 22).</summary>
+  /// <summary>Date/time format of a new workbook (cellXfs 2, built-in 22).</summary>
   XLSX_XF_DATETIME = 2;
   XLSX_MAX_ROW = 1048576;
   XLSX_MAX_COL = 16384;
 
-/// <summary>"B12" 를 열·행으로 푼다(1부터). 꼴이 틀리면 False.</summary>
+/// <summary>Splits "B12" into column and row (1-based). False if the form is wrong.</summary>
 function XlsxParseRef(const ARef: string; out ARow, ACol: Integer): Boolean;
-/// <summary>열·행을 "B12" 로.</summary>
+/// <summary>Column and row to "B12".</summary>
 function XlsxMakeRef(ARow, ACol: Integer): string;
-/// <summary>C 의 printf("%.15g") 와 같은 글자 — 숫자 셀을 글자로 읽을 때.</summary>
+/// <summary>The same text as C's printf("%.15g") — for reading a numeric cell as text.</summary>
 function XlsxFormatG15(AValue: Double): string;
-/// <summary>읽어 되돌리면 같은 값이 되는 가장 짧은 글자(15~17자리) — 숫자 셀을 쓸 때.</summary>
+/// <summary>The shortest text that reads back as the same value (15 to 17 digits) — for writing a numeric
+/// cell.</summary>
 function XlsxFormatRoundTrip(AValue: Double): string;
-/// <summary>사용자 표시 형식이 날짜·시각인가.</summary>
+/// <summary>Whether a user display format is a date/time.</summary>
 function XlsxIsDateFormatCode(const ACode: string): Boolean;
-/// <summary>내장 서식 번호가 날짜·시각인가.</summary>
+/// <summary>Whether a built-in format number is a date/time.</summary>
 function XlsxIsBuiltinDateFormat(AId: Integer): Boolean;
-/// <summary>십진 실수 글자(xsd:double — 부호·소수점·지수)를 바르게 반올림해 읽는다. 꼴이 틀리거나 범위를 넘으면 False.</summary>
-/// <remarks>읽는 값은 TryStrToFloat 와 같다. 다른 것은 받는 글이다 — Inf·Nan·「.」·「1E+」 는 셀의 수가 아니다.</remarks>
+/// <summary>Reads decimal real text (xsd:double — sign, decimal point, exponent) with correct rounding. False if
+/// the form is wrong or out of range.</summary>
+/// <remarks>The value read is the same as TryStrToFloat. What differs is the accepted text — Inf, Nan, "." and
+/// "1E+" are not the number of a cell.</remarks>
 function XlsxParseDouble(const AText: string; out AValue: Double): Boolean;
 
 implementation

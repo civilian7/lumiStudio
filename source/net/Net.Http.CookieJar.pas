@@ -16,21 +16,21 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>보관된 쿠키 하나.</summary>
+  /// <summary>One stored cookie.</summary>
   TStoredCookie = record
     Name: string;
-    /// <summary>받은 그대로.</summary>
+    /// <summary>As received.</summary>
     Value: string;
     Domain: string;
     Path: string;
     HostOnly: Boolean;
     Secure: Boolean;
     HttpOnly: Boolean;
-    /// <summary>끝나는 때(UTC). 0 이면 세션 쿠키다.</summary>
+    /// <summary>Expiry time (UTC). 0 means a session cookie.</summary>
     ExpiresUtc: TDateTime;
   end;
 
-  /// <summary>쿠키 보관함. 클라이언트마다 하나 있고, 아무 스레드에서나 부른다.</summary>
+  /// <summary>Cookie jar. One per client; call it from any thread.</summary>
   TCookieJar = class
   strict private
     type
@@ -56,38 +56,41 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    /// <summary>응답의 Set-Cookie 값 하나를 받아들인다. 규칙에 어긋나면 거짓. 지우라는 쿠키면 지우고 참.</summary>
+    /// <summary>Accepts one Set-Cookie value of a response. False if it breaks the rules. For a cookie asking deletion, it
+/// deletes and returns True.</summary>
     function Take(const AUrl: TUrlParts; const ASetCookie: string): Boolean; overload;
     function Take(const AUrl: TUrlParts; const ASetCookie: string; const ANowUtc: TDateTime): Boolean; overload;
-    /// <summary>요청에 실을 Cookie 값. 없으면 빈 글.</summary>
+    /// <summary>The Cookie value to send with a request. Empty text if none.</summary>
     function HeaderFor(const AUrl: TUrlParts): string;
-    /// <summary>요청에 실릴 쿠키들, 실리는 순서로.</summary>
+    /// <summary>The cookies that would be sent with a request, in the order sent.</summary>
     function CookiesFor(const AUrl: TUrlParts): TArray<TStoredCookie>; overload;
     function CookiesFor(const AUrl: TUrlParts; const ANowUtc: TDateTime): TArray<TStoredCookie>; overload;
-    /// <summary>쿠키 하나를 검사 없이 넣는다. 같은 (도메인, 경로, 이름)이면 바꾼다.</summary>
+    /// <summary>Puts in one cookie without checks. Replaces one with the same (domain, path, name).</summary>
     procedure Put(const ACookie: TStoredCookie);
     procedure Clear;
-    /// <summary>세션 쿠키를 지운다. 지운 수.</summary>
+    /// <summary>Deletes session cookies. Returns the number deleted.</summary>
     function ClearSession: Integer;
     function RemoveExpired: Integer;
     function Remove(const ADomain, APath, AName: string): Boolean;
-    /// <summary>이 호스트에 실릴 수 있는 쿠키를 모두 지운다. 지운 수.</summary>
+    /// <summary>Deletes all cookies that could be sent to this host. Returns the number deleted.</summary>
     function RemoveForHost(const AHost: string): Integer;
     function Count: Integer;
     function All: TArray<TStoredCookie>;
-    /// <summary>끝나는 때가 있는 쿠키만 글로: '#' 줄 하나, 쿠키마다 탭으로 나눈 여덟 칸.</summary>
+    /// <summary>Only cookies with an expiry, as text: one '#' line, then eight tab-separated columns per cookie.</summary>
     function SaveToText: string;
-    /// <summary>SaveToText 의 글을 더한다. 읽을 수 없거나 지난 줄은 건너뛴다.</summary>
+    /// <summary>Adds the text of SaveToText. Unreadable or expired lines are skipped.</summary>
     procedure LoadFromText(const AText: string);
-    /// <summary>공개 접미사 목록(publicsuffix.org 의 파일 형식)을 들인다. 그 뒤로는 내장 규칙 대신 이것만 쓴다.</summary>
+    /// <summary>Loads a public suffix list (file format of publicsuffix.org). From then on only it is used instead of the
+/// built-in rules.</summary>
     procedure LoadSuffixList(const AText: string);
-    /// <summary>전체 개수의 상한. 넘으면 오래 쓰이지 않은 것부터 지운다. 0 은 없음.</summary>
+    /// <summary>Upper limit of the total count. Beyond it the least recently used are deleted. 0 is none.</summary>
     property MaxTotal: Integer read FMaxTotal write FMaxTotal;
     property MaxPerDomain: Integer read FMaxPerDomain write FMaxPerDomain;
   end;
 
-/// <summary>누구나 그 아래에 이름을 얻는 도메인인가. 내장 규칙은 흔한 것만 안다: 점 없는 이름, 나라 도메인의
-/// 둘째 단계(co.kr, com.au), 알려진 호스팅 도메인. 전체 목록은 TCookieJar.LoadSuffixList 로 준다.</summary>
+/// <summary>Whether it is a domain under which anyone can get a name. The built-in rules know only common ones: names
+/// without a dot, second levels of country domains (co.kr, com.au), known hosting domains. Give the full list with
+/// TCookieJar.LoadSuffixList.</summary>
 function IsCommonPublicSuffix(const ADomain: string): Boolean;
 
 implementation

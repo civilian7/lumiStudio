@@ -1,10 +1,11 @@
 ﻿/// <summary>
-///   BLAKE2b·BLAKE2s(RFC 7693) — 키 있는 MAC 모드 포함. 암호용.
+///   BLAKE2b and BLAKE2s (RFC 7693), including the keyed MAC mode. Cryptographic.
 /// </summary>
 /// <remarks>
-///   HashLib4Pascal(MIT, source/system/LICENSE-HashLib4Pascal.txt)의 HlpBlake2B·HlpBlake2S(압축 함수)와
-///   HlpBlake2BX86Backend·HlpBlake2SX86Backend 의 x86-64 커널을 다듬은 것이다. 스칼라 압축은 라운드를 풀어 지역 변수로
-///   돌린다. 어느 커널을 쓰는지는 SelectBlake2 의 주석에 근거 수치와 함께 있다.
+///   Adapted from HlpBlake2B and HlpBlake2S (compression functions) and the x86-64 kernels of
+///   HlpBlake2BX86Backend and HlpBlake2SX86Backend of HashLib4Pascal (MIT,
+///   source/system/LICENSE-HashLib4Pascal.txt). The scalar compression unrolls the rounds into local variables. Which
+///   kernel is used is explained, with the figures behind it, in the comment of SelectBlake2.
 /// </remarks>
 unit System.Hash.Crypto.BLAKE2;
 
@@ -20,8 +21,8 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>BLAKE2b(RFC 7693) 스트리밍 계산기(값 타입). Init 또는 InitKeyed → Update(여러 번) → Final.</summary>
-  /// <remarks>다이제스트 길이는 1..64 바이트, 키는 0..64 바이트다. 키를 주면 MAC(keyed hash)이 된다.</remarks>
+  /// <summary>BLAKE2b (RFC 7693) streaming calculator (value type). Init or InitKeyed → Update (many) → Final.</summary>
+  /// <remarks>Digest length is 1..64 bytes, key 0..64 bytes. With a key it becomes a MAC (keyed hash).</remarks>
   TBLAKE2b = record
   strict private
     FState: array[0..7] of UInt64;
@@ -32,32 +33,32 @@ type
     FDigestLen: Integer;
     procedure Compress(ABlock: PByte; ALast: Boolean);
   public
-    /// <summary>키 없이 초기화한다. ADigestLen 은 1..64.</summary>
-    /// <exception cref="ERangeError">길이가 범위를 벗어난 경우</exception>
+    /// <summary>Initializes without a key. ADigestLen is 1..64.</summary>
+    /// <exception cref="ERangeError">The length is out of range</exception>
     procedure Init(ADigestLen: Integer = 64);
-    /// <summary>키(0..64 바이트)를 걸어 초기화한다. 키가 비면 Init 과 같다.</summary>
-    /// <exception cref="ERangeError">키나 다이제스트 길이가 범위를 벗어난 경우</exception>
+    /// <summary>Initializes with a key (0..64 bytes). An empty key is the same as Init.</summary>
+    /// <exception cref="ERangeError">The key or digest length is out of range</exception>
     procedure InitKeyed(const AKey; AKeyLen: Integer; ADigestLen: Integer = 64);
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>다이제스트를 ADigest 에 DigestLen 바이트 쓴다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Writes DigestLen bytes of the digest to ADigest. Init is needed before reuse.</summary>
     procedure FinalTo(var ADigest);
-    /// <summary>다이제스트(DigestLen 바이트)를 새 배열로 낸다.</summary>
+    /// <summary>Returns the digest (DigestLen bytes) as a new array.</summary>
     function Final: TArray<Byte>;
-    /// <summary>Init 에 준 다이제스트 길이(바이트).</summary>
+    /// <summary>Digest length (bytes) given to Init.</summary>
     function DigestLen: Integer;
-    /// <summary>메모리 블록의 BLAKE2b(키 없음).</summary>
+    /// <summary>BLAKE2b of a memory block (no key).</summary>
     class function Hash(const AData; ALen: NativeInt; ADigestLen: Integer = 64): TArray<Byte>; static;
-    /// <summary>바이트 배열의 BLAKE2b(키 없음).</summary>
+    /// <summary>BLAKE2b of a byte array (no key).</summary>
     class function HashBytes(const AData: TArray<Byte>; ADigestLen: Integer = 64): TArray<Byte>; static;
-    /// <summary>키를 건 BLAKE2b(MAC).</summary>
+    /// <summary>Keyed BLAKE2b (MAC).</summary>
     class function HashKeyed(const AKey: TArray<Byte>; const AData: TArray<Byte>; ADigestLen: Integer = 64): TArray<Byte>; static;
   end;
 
-  /// <summary>BLAKE2s(RFC 7693) 스트리밍 계산기(값 타입). Init 또는 InitKeyed → Update(여러 번) → Final.</summary>
-  /// <remarks>다이제스트 길이는 1..32 바이트, 키는 0..32 바이트다. 키를 주면 MAC(keyed hash)이 된다.</remarks>
+  /// <summary>BLAKE2s (RFC 7693) streaming calculator (value type). Init or InitKeyed → Update (many) → Final.</summary>
+  /// <remarks>Digest length is 1..32 bytes, key 0..32 bytes. With a key it becomes a MAC (keyed hash).</remarks>
   TBLAKE2s = record
   strict private
     FState: array[0..7] of UInt32;
@@ -68,27 +69,27 @@ type
     FDigestLen: Integer;
     procedure Compress(ABlock: PByte; ALast: Boolean);
   public
-    /// <summary>키 없이 초기화한다. ADigestLen 은 1..32.</summary>
-    /// <exception cref="ERangeError">길이가 범위를 벗어난 경우</exception>
+    /// <summary>Initializes without a key. ADigestLen is 1..32.</summary>
+    /// <exception cref="ERangeError">The length is out of range</exception>
     procedure Init(ADigestLen: Integer = 32);
-    /// <summary>키(0..32 바이트)를 걸어 초기화한다. 키가 비면 Init 과 같다.</summary>
-    /// <exception cref="ERangeError">키나 다이제스트 길이가 범위를 벗어난 경우</exception>
+    /// <summary>Initializes with a key (0..32 bytes). An empty key is the same as Init.</summary>
+    /// <exception cref="ERangeError">The key or digest length is out of range</exception>
     procedure InitKeyed(const AKey; AKeyLen: Integer; ADigestLen: Integer = 32);
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>다이제스트를 ADigest 에 DigestLen 바이트 쓴다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Writes DigestLen bytes of the digest to ADigest. Init is needed before reuse.</summary>
     procedure FinalTo(var ADigest);
-    /// <summary>다이제스트(DigestLen 바이트)를 새 배열로 낸다.</summary>
+    /// <summary>Returns the digest (DigestLen bytes) as a new array.</summary>
     function Final: TArray<Byte>;
-    /// <summary>Init 에 준 다이제스트 길이(바이트).</summary>
+    /// <summary>Digest length (bytes) given to Init.</summary>
     function DigestLen: Integer;
-    /// <summary>메모리 블록의 BLAKE2s(키 없음).</summary>
+    /// <summary>BLAKE2s of a memory block (no key).</summary>
     class function Hash(const AData; ALen: NativeInt; ADigestLen: Integer = 32): TArray<Byte>; static;
-    /// <summary>바이트 배열의 BLAKE2s(키 없음).</summary>
+    /// <summary>BLAKE2s of a byte array (no key).</summary>
     class function HashBytes(const AData: TArray<Byte>; ADigestLen: Integer = 32): TArray<Byte>; static;
-    /// <summary>키를 건 BLAKE2s(MAC).</summary>
+    /// <summary>Keyed BLAKE2s (MAC).</summary>
     class function HashKeyed(const AKey: TArray<Byte>; const AData: TArray<Byte>; ADigestLen: Integer = 32): TArray<Byte>; static;
   end;
 

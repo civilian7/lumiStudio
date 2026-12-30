@@ -2,28 +2,28 @@
 {                                                                              }
 {       SC core library                                                        }
 {                                                                              }
-{       JSON 자동 매핑(RTTI ↔ System.Json) — 레코드/클래스 ↔ TJsonObject            }
+{       Automatic JSON mapping (RTTI ↔ System.Json): record/class ↔ TJsonObject            }
 {                                                                              }
 {******************************************************************************}
 unit System.JsonMapper;
 
 (*
-  RTTI 기반 제네릭 JSON 매퍼. System.Json(TJsonObject) 과 레코드/클래스를 자동 매핑한다.
+  RTTI-based generic JSON mapper. Automatically maps between System.Json (TJsonObject) and records and classes.
 
-  매핑 규칙:
-    - 필드(TRttiField) 기준(레코드/클래스 공통, 기본 RTTI 가시성으로 접근 가능).
-    - 키 이름 = 필드명, [JsonName('x')] 로 재지정, [JsonIgnore] 로 제외, [JsonRequired] 면 누락 시 예외.
-    - 지원 타입: Integer/Cardinal/enum/Boolean, Int64, Double, string/Char, TDateTime(ISO8601),
-      중첩 레코드/클래스, 동적 배열(TArray<T>). 그 외는 무시.
+  Mapping rules:
+    - By field (TRttiField) (common to records and classes, accessible with default RTTI visibility).
+    - Key name = field name; rename with [JsonName('x')], exclude with [JsonIgnore], [JsonRequired] raises if missing.
+    - Supported types: Integer/Cardinal/enum/Boolean, Int64, Double, string/Char, TDateTime (ISO8601),
+      nested records/classes, dynamic arrays (TArray<T>). Others are ignored.
 
-  사용:
+  Usage:
     type TUser = record Id: Integer; Name: string; Tags: TArray<string>; end;
-    var LJson := TJsonMapper.ToJson<TUser>(LUser);     // TJsonObject(호출자 Free)
+    var LJson := TJsonMapper.ToJson<TUser>(LUser);     // TJsonObject (caller frees)
     var LStr  := TJsonMapper.ToJsonString<TUser>(LUser);
-    var LU    := TJsonMapper.FromJson<TUser>(LJson);   // 또는 FromJson<TUser>(jsonStr)
+    var LU    := TJsonMapper.FromJson<TUser>(LJson);   // or FromJson<TUser>(jsonStr)
 
-  주의: 클래스 매핑은 매개변수 없는 생성자를 사용한다. 역직렬화로 생성된 중첩 클래스
-        인스턴스의 소유권은 호출자(또는 부모 객체의 소멸자)에게 있다.
+  Warning: class mapping uses the parameterless constructor. Ownership of nested class instances created by
+        deserialization is with the caller (or the parent object's destructor).
 *)
 
 interface
@@ -47,7 +47,7 @@ resourcestring
 
 type
   /// <summary>
-  ///   JSON 키 이름 재지정.
+  ///   Renames the JSON key.
   /// </summary>
   JsonNameAttribute = class(TCustomAttribute)
   private
@@ -55,25 +55,25 @@ type
   public
     constructor Create(const AName: string);
 
-    /// <summary>필드의 직렬화와 역직렬화에 사용할 JSON 키.</summary>
+    /// <summary>JSON key used for serialization and deserialization of the field.</summary>
     property Name: string read FName;
   end;
 
   /// <summary>
-  ///   매핑에서 제외.
+  ///   Excludes from mapping.
   /// </summary>
   JsonIgnoreAttribute = class(TCustomAttribute);
 
   /// <summary>
-  ///   역직렬화 시 필수(누락 → 예외).
+  ///   Required on deserialization (missing → exception).
   /// </summary>
   JsonRequiredAttribute = class(TCustomAttribute);
 
-  /// <summary>직렬화 깊이 제한 초과, 역직렬화 대상 타입 오류, 최상위 JSON 객체 형식 오류 또는 필수 필드 누락 시 발생하는 예외.</summary>
+  /// <summary>Raised on exceeding the depth limit, a wrong target type, a non-object top level or a missing field.</summary>
   EJsonMap = class(Exception);
 
   /// <summary>
-  ///   RTTI 기반 JSON 자동 매퍼(데이터=System.Json TJsonObject).
+  ///   RTTI-based automatic JSON mapper (data = System.Json TJsonObject).
   /// </summary>
   TJsonMapper = class
   strict private
@@ -92,34 +92,34 @@ type
     // deserialize
     class function  DeserializeRecord(const ATypeInfo: PTypeInfo; const AJson: TJsonObject): TValue; static;
     class function  DeserializeClass(const ATypeInfo: PTypeInfo; const AJson: TJsonObject): TValue; static;
-    /// <summary>깊이를 세고 <see cref="SetFieldsAt"/> 를 부른다. AJson 이 nil 이면 모든 키가 없는 것으로 본다.</summary>
+    /// <summary>Counts depth and calls <see cref="SetFieldsAt"/>. If AJson is nil, all keys are considered absent.</summary>
     class procedure SetFields(const ARttiType: TRttiType; const AInstance: Pointer; const AJson: TJsonObject); static;
-    /// <summary>AJson 의 키를 AInstance 의 필드에 채운다. 중간에 실패하면 이미 만든 자식 객체를 해제한다.</summary>
+    /// <summary>Fills AInstance fields from AJson keys. On failure midway, frees the child objects already made.</summary>
     class procedure SetFieldsAt(const ARttiType: TRttiType; const AInstance: Pointer; const AJson: TJsonObject); static;
     class function  ReadValue(const ATypeInfo: PTypeInfo; const AVal: TJsonDataValueHelper): TValue; static;
     class function  ReadArray(const ATypeInfo: PTypeInfo; const AArr: TJsonArray): TValue; static;
-    /// <summary>역직렬화가 만든 객체를 해제한다 — 클래스 값이면 그 객체, 배열이면 원소를 차례로.</summary>
+    /// <summary>Frees objects made by deserialization: the object for a class value, each element for an array.</summary>
     class procedure FreeCreated(const AValue: TValue); static;
   public
     /// <summary>
-    ///   레코드/클래스 → TJsonObject(호출자 Free).
+    ///   Record/class → TJsonObject (caller frees).
     /// </summary>
     class function ToJson<T>(const AValue: T): TJsonObject; static;
     /// <summary>
-    ///   레코드/클래스 → JSON 문자열.
+    ///   Record/class → JSON string.
     /// </summary>
     class function ToJsonString<T>(const AValue: T; const APretty: Boolean = False): string; static;
     /// <summary>
-    ///   객체 → TJsonObject(호출자 Free). 선언된 형이 아니라 <b>실제 클래스</b>의 필드를 읽는다 —
-    ///   <c>ToJson&lt;TObject&gt;</c> 는 TObject 의 필드(없음)만 읽는다.
+    ///   Object → TJsonObject (caller frees). Reads the fields of the actual class, not the declared type:
+    ///   <c>ToJson&lt;TObject&gt;</c> reads only the fields of TObject (none).
     /// </summary>
     class function ObjectToJson(AObject: TObject): TJsonObject; static;
     /// <summary>
-    ///   TJsonObject → 레코드/클래스.
+    ///   TJsonObject → record/class.
     /// </summary>
     class function FromJson<T>(const AJson: TJsonObject): T; overload; static;
     /// <summary>
-    ///   JSON 문자열 → 레코드/클래스.
+    ///   JSON string → record/class.
     /// </summary>
     class function FromJson<T>(const AJsonStr: string): T; overload; static;
   end;

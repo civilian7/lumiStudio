@@ -1,22 +1,21 @@
 ﻿/// <summary>
-///   컬럼을 <b>밴드</b>로 묶는 그리드. 밴드는 계층을 이룰 수 있다.
+///   Grid that groups columns in bands. Bands can form a hierarchy.
 /// </summary>
 /// <remarks>
-///   주의: <c>TGrid</c> 를 상속하되 <b>배치 훅만 재정의</b>한다 — <c>BuildCellSlots</c> ·
-///   <c>HeaderTotalHeight</c> · <c>HeaderBandsHeight</c> · <c>PaintHeaderBandArea</c>.
-///   렌더·히트테스트·좌표 계산은 기반 그리드가 슬롯 목록만 보고 처리하므로, 여기서 긴 렌더
-///   함수를 복제하지 않는다.
+///   Warning: it inherits <c>TGrid</c> but overrides only the layout hooks: <c>BuildCellSlots</c>,
+///   <c>HeaderTotalHeight</c>, <c>HeaderBandsHeight</c>, <c>PaintHeaderBandArea</c>. Rendering, hit testing and
+///   coordinate computation are handled by the base grid from the slot list alone, so no long render function is
+///   duplicated here.
 ///
-///   <para>주의: 밴드 정보를 <c>TGridColumn</c> 에 넣지 않고 이 클래스가 따로 들고 있는 이유는,
-///   평면 그리드를 쓰는 사람에게 아무 의미 없는 속성이 오브젝트 인스펙터와 <c>.dfm</c> 에
-///   노출되지 않게 하기 위해서다.</para>
+///   <para>Warning: band information is kept separately by this class instead of in <c>TGridColumn</c> so that
+///   properties meaningless to users of a flat grid are not exposed in the Object Inspector and <c>.dfm</c>.</para>
 ///
-///   <para>컬럼을 여러 <b>줄</b>로 쌓는 기능도 있다 — 밴드마다 <c>LineCount</c> 를 두고
-///   <c>ColumnLine</c> 으로 컬럼을 어느 줄에 놓을지 정한다. 행 높이는 모든 밴드의
-///   <c>LineCount</c> 중 최댓값으로 정해지며, 줄별 높이는 <c>LineWeight</c> 로 나눈다.
-///   <b>주의: 이 문단은 오래 "다음 단계다" 라고 적혀 있었다</b> — 기능이 들어온 뒤 문서만
-///   남아 있었다. 유닛 머리 주석은 무엇이 있는지 판단하는 첫 자료라 그대로 두면
-///   있는 기능을 아무도 쓰지 않는다.</para>
+///   <para>It can also stack columns in several lines: each band has <c>LineCount</c> and <c>ColumnLine</c>
+///   decides which line a column goes on. The row height is decided by the maximum of all bands' <c>LineCount</c> and
+///   per-line height is divided by <c>LineWeight</c>.
+///   Warning: this paragraph long said "next stage": after the feature came in only the document remained. A
+///   unit header comment is the first source for judging what exists, so left as is, nobody uses a feature that
+///   exists.</para>
 /// </remarks>
 unit Vcl.BandGrid;
 
@@ -30,7 +29,7 @@ uses
   System.SysUtils,
   System.Math,
   Winapi.Windows,
-  Winapi.Messages,   { TMessage · CM_MOUSELEAVE — 밴드 헤더를 떠날 때 호버를 지운다 }
+  Winapi.Messages,   { TMessage, CM_MOUSELEAVE: clears hover when leaving the band header }
   Vcl.WinControls,
   System.Json,
   System.JsonHelpers,
@@ -42,13 +41,13 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>밴드 접기 글리프 한 변(96DPI 논리값).</summary>
+  /// <summary>Side of the band collapse glyph (96 DPI logical value).</summary>
   BAND_GLYPH_SIZE_96 = 12;
-  /// <summary>글리프와 밴드 모서리 사이 여백(96DPI 논리값).</summary>
+  /// <summary>Margin between the glyph and the band edge (96 DPI logical value).</summary>
   BAND_GLYPH_PAD_96 = 3;
 
 type
-  /// <summary>밴드를 어느 쪽에 고정할지.</summary>
+  /// <summary>Which side the band is fixed to.</summary>
   TBandFixKind = (
     bfkNone,
     bfkLeft,
@@ -57,7 +56,7 @@ type
 
   TBandGrid = class;
 
-  /// <summary>컬럼을 묶는 밴드 하나. 다른 밴드의 자식이 될 수 있다.</summary>
+  /// <summary>One band grouping columns. Can be a child of another band.</summary>
   TGridBand = class(TCollectionItem)
   private
     FCaption: string;
@@ -72,7 +71,7 @@ type
     procedure SetLineCount(AValue: Integer);
     procedure SetParentIndex(AValue: Integer);
     procedure SetVisible(AValue: Boolean);
-    /// <summary>변경을 소유 그리드에 알린다.</summary>
+    /// <summary>Notifies the owning grid of a change.</summary>
     procedure NotifyGrid;
   protected
     function  GetDisplayName: string; override;
@@ -81,35 +80,35 @@ type
 
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>밴드 헤더에 표시할 텍스트.</summary>
+    /// <summary>Text shown in the band header.</summary>
     property Caption: string read FCaption write SetCaption;
     /// <summary>
-    ///   접힘 상태. 접으면 소속 컬럼 중 <b>첫 컬럼 하나만</b> 남고 나머지는 사라집니다.
+    ///   Collapsed state. When collapsed, only the first column of its columns remains and the rest disappear.
     /// </summary>
     /// <remarks>
-    ///   주의: 한 칸은 남겨 둔다 — 폭이 0 이 되면 밴드 자체가 화면에서 사라져 다시 펼 수가 없다.
-    ///   하위 밴드가 있으면 그 아래 컬럼까지 함께 접힙니다.
+    ///   Warning: one column is left: with width 0 the band itself would vanish from the screen and could not be
+    ///   expanded again. If there are child bands, the columns under them collapse too.
     /// </remarks>
     property Collapsed: Boolean read FCollapsed write SetCollapsed default False;
     /// <summary>
-    ///   이 밴드를 좌·우 어느 쪽에 고정할지. 소속 컬럼이 통째로 스크롤에서 빠집니다.
+    ///   Which side, left or right, to fix this band to. Its columns are taken out of scrolling as a whole.
     /// </summary>
     /// <remarks>
-    ///   주의: 밴드 고정은 그리드의 <c>FixedCols</c>(앞에서 몇 개) 규칙보다 <b>우선</b>합니다.
-    ///   두 규칙이 한 컬럼에 겹치면 밴드 쪽이 이깁니다 — 밴드를 고정해 두고 컬럼 개수가
-    ///   바뀔 때마다 <c>FixedCols</c> 를 맞추는 일이 없도록 하려는 것입니다.
-    ///   하위 밴드는 부모의 고정을 따릅니다.
+    ///   Warning: band fixing takes precedence over the grid's <c>FixedCols</c> (the first several) rule. If
+    ///   the two rules overlap on one column, the band wins: the point is that you fix a band and need not adjust
+    ///   <c>FixedCols</c> each time the column count changes. Child bands follow the parent's fixing.
     /// </remarks>
     property Fixed: TBandFixKind read FFixed write SetFixed default bfkNone;
-    /// <summary>이 밴드가 차지할 줄 수(기본 1). 2 이상이면 한 행이 여러 줄로 쌓입니다.</summary>
+    /// <summary>Number of lines this band takes (default 1). With 2 or more, one row is stacked in several
+///   lines.</summary>
     property LineCount: Integer read FLineCount write SetLineCount default 1;
-    /// <summary>부모 밴드 인덱스. -1 이면 최상위.</summary>
+    /// <summary>Parent band index. -1 is top level.</summary>
     property ParentIndex: Integer read FParentIndex write SetParentIndex default -1;
-    /// <summary>표시 여부. 끄면 소속 컬럼도 함께 숨는다.</summary>
+    /// <summary>Whether shown. Turning off hides its columns too.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
   end;
 
-  /// <summary>밴드 컬렉션.</summary>
+  /// <summary>Band collection.</summary>
   TGridBands = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TGridBand;
@@ -118,159 +117,161 @@ type
     procedure Notify(AItem: TCollectionItem; AAction: TCollectionNotification); override;
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>컬렉션을 만든다.</summary>
-    /// <param name="AOwner">소유 그리드.</param>
+    /// <summary>Creates the collection.</summary>
+    /// <param name="AOwner">Owning grid.</param>
     constructor Create(AOwner: TBandGrid);
 
-    /// <summary>빈 밴드를 추가한다.</summary>
+    /// <summary>Adds an empty band.</summary>
     function Add: TGridBand;
-    /// <summary>밴드를 추가한다.</summary>
-    /// <param name="ACaption">헤더에 표시할 텍스트.</param>
-    /// <param name="AParentIndex">부모 밴드 인덱스. -1 이면 최상위.</param>
-    /// <returns>추가된 밴드.</returns>
+    /// <summary>Adds a band.</summary>
+    /// <param name="ACaption">Text shown in the header.</param>
+    /// <param name="AParentIndex">Parent band index. -1 is top level.</param>
+    /// <returns>The added band.</returns>
     function AddBand(const ACaption: string; AParentIndex: Integer = -1): TGridBand;
 
-    /// <summary>인덱스로 밴드에 접근합니다.</summary>
+    /// <summary>Accesses a band by index.</summary>
     property Items[AIndex: Integer]: TGridBand read GetItem write SetItem; default;
   end;
 
-  /// <summary>컬럼이 어느 밴드의 몇 번째 줄에 있는지.</summary>
+  /// <summary>Which band and which line a column is in.</summary>
   TBandColumnInfo = record
-    /// <summary>소속 밴드 인덱스. -1 이면 밴드 없음.</summary>
+    /// <summary>Index of the owning band. -1 means no band.</summary>
     BandIndex: Integer;
-    /// <summary>밴드 안에서 몇 번째 줄인지. 기본 0.</summary>
+    /// <summary>Which line within the band. Default 0.</summary>
     LineIndex: Integer;
   end;
 
-  /// <summary>컬럼을 밴드로 묶는 그리드.</summary>
+  /// <summary>Grid that groups columns in bands.</summary>
   [ComponentPlatforms(pfidWindows)]
   TBandGrid = class(TGrid)
   strict private
     FBands: TGridBands;
     FBandRowHeight: Integer;
-    /// <summary>컬럼 인덱스별 밴드 소속. 컬럼 수만큼 늘어난다.</summary>
+    /// <summary>Band membership per column index. Grows with the column count.</summary>
     FColumnInfo: TArray<TBandColumnInfo>;
-    /// <summary><c>HeaderGroup</c> 에서 자동 변환한 밴드인지(사용자 정의와 구분).</summary>
+    /// <summary>Whether the bands were converted automatically from <c>HeaderGroup</c> (distinguished from user-defined
+///   ones).</summary>
     FAutoBands: Boolean;
 
-    /// <summary>줄별 높이 가중치. 비어 있거나 0 이면 1 로 본다.</summary>
+    /// <summary>Height weight per line. Empty or 0 is taken as 1.</summary>
     FLineWeights: TArray<Integer>;
 
-    { 밴드 헤더 드래그로 순서 바꾸기 }
-    /// 끌고 있는 밴드. -1 이면 드래그 중이 아니다.
+    { Reordering by dragging band headers }
+    /// Band being dragged. -1 means not dragging.
     FBandDrag: Integer;
-    /// 지금 가리키는 놓을 자리 밴드. -1 이면 없음.
+    /// Band at the drop position currently pointed at. -1 if none.
     FBandDropTarget: Integer;
-    /// 마우스가 얹힌 밴드. -1 이면 없음(호버 표시 전용).
+    /// Band under the mouse. -1 if none (for hover display only).
     FBandHot: Integer;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     function  GetColumnBand(ACol: Integer): Integer;
     function  GetLineWeight(ALine: Integer): Integer;
     procedure SetLineWeight(ALine, AValue: Integer);
-    /// <summary>0..ACount-1 줄의 가중치 합. ACount 가 0 이면 0(누적 오프셋 계산용).</summary>
+    /// <summary>Sum of weights of lines 0..ACount-1. 0 if ACount is 0 (for computing accumulated offsets).</summary>
     function  LineWeightSum(ACount: Integer): Integer;
     function  GetColumnLine(ACol: Integer): Integer;
     procedure SetBandRowHeight(AValue: Integer);
     procedure SetBands(AValue: TGridBands);
     procedure SetColumnBand(ACol: Integer; AValue: Integer);
     procedure SetColumnLine(ACol: Integer; AValue: Integer);
-    /// <summary>컬럼 수에 맞춰 매핑 배열을 늘린다(새 칸은 밴드 없음).</summary>
+    /// <summary>Grows the mapping arrays to the column count (new slots have no band).</summary>
     procedure EnsureColumnInfo;
     /// <summary>
-    ///   <c>HeaderGroup</c> 이 채워져 있고 밴드가 하나도 없으면 1단 밴드로 옮긴다.
+    ///   If <c>HeaderGroup</c> is filled and there is no band at all, moves it into one-level bands.
     /// </summary>
     /// <remarks>
-    ///   평면 그리드에서 밴드 그리드로 갈아탈 때 화면이 그대로 나오게 하는 다리다.
-    ///   주의: 사용자가 밴드를 하나라도 만들면 동작하지 않는다 — 두 모델을 섞으면 어느 쪽이
-    ///   이겼는지 화면만 보고 알 수 없다.
+    ///   A bridge so the screen comes out as before when switching from a flat grid to a band grid. Warning: it does
+    ///   not work once the user makes even one band: mixing the two models, you could not tell from the screen which
+    ///   one won.
     /// </remarks>
     procedure AutoConvertHeaderGroups;
-    /// <summary>밴드의 계층 깊이(최상위 = 1). 밴드가 없으면 0.</summary>
+    /// <summary>Hierarchy depth of the bands (top level = 1). 0 if there are no bands.</summary>
     function  BandDepth: Integer;
-    /// <summary>밴드가 몇 단계 아래인지(최상위 = 0). 없는 밴드면 -1.</summary>
+    /// <summary>How many levels down the band is (top level = 0). -1 for a missing band.</summary>
     function  BandLevel(ABandIndex: Integer): Integer;
-    /// <summary>이 밴드나 조상 중 하나라도 숨겨져 있으면 True.</summary>
+    /// <summary>True if this band or any ancestor is hidden.</summary>
     function  IsBandHidden(ABandIndex: Integer): Boolean;
-    /// <summary>이 밴드를 접히게 만드는 가장 <b>바깥쪽</b> 밴드. 접힘이 없으면 -1.</summary>
+    /// <summary>The outermost band that makes this band collapsed. -1 if not collapsed.</summary>
     /// <remarks>
-    ///   주의: 가장 바깥이어야 한다. 부모가 접혀 있으면 자식이 펼쳐져 있어도 화면에는 부모의
-    ///   첫 컬럼 하나만 남아야 하므로, 살아남을 칸을 정하는 기준도 부모다.
+    ///   Warning: it must be the outermost. If the parent is collapsed, only the parent's first column should remain
+    ///   on screen even if the child is expanded, so the parent is the reference for choosing the surviving column.
     /// </remarks>
-    /// <param name="ABandIndex">대상 밴드.</param>
+    /// <param name="ABandIndex">Target band.</param>
     function  OuterCollapsedBand(ABandIndex: Integer): Integer;
-    /// <summary>밴드에 속한 첫 번째 보이는 컬럼. 없으면 -1.</summary>
-    /// <param name="ABandIndex">대상 밴드(하위 밴드 소속 컬럼도 포함).</param>
+    /// <summary>First visible column belonging to the band. -1 if none.</summary>
+    /// <param name="ABandIndex">Target band (including columns of child bands).</param>
     function  FirstBandColumn(ABandIndex: Integer): Integer;
-    /// <summary>접힘 때문에 이 컬럼이 화면에서 빠지는지.</summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
+    /// <summary>Whether collapsing takes this column off the screen.</summary>
+    /// <param name="ACol">Column index.</param>
     function  IsColumnCollapsedAway(ACol: Integer): Boolean;
-    /// <summary>이 밴드에 적용되는 고정 방향. 조상 중 가장 바깥쪽 지정이 이긴다.</summary>
-    /// <param name="ABandIndex">대상 밴드.</param>
+    /// <summary>Fixing direction applied to this band. The outermost setting among ancestors wins.</summary>
+    /// <param name="ABandIndex">Target band.</param>
     function  BandFixKind(ABandIndex: Integer): TBandFixKind;
-    /// <summary>컬럼에 적용되는 고정 방향(밴드 기준). 밴드 고정이 없으면 <c>bfkNone</c>.</summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
+    /// <summary>Fixing direction applied to the column (by band). <c>bfkNone</c> if no band fixing.</summary>
+    /// <param name="ACol">Column index.</param>
     function  ColumnFixKind(ACol: Integer): TBandFixKind;
-    /// <summary>밴드 고정을 쓰는 밴드가 하나라도 있는지.</summary>
+    /// <summary>Whether any band uses band fixing.</summary>
     function  HasBandFixing: Boolean;
     /// <summary>
-    ///   해당 레벨에서 컬럼을 덮는 밴드. 컬럼의 밴드가 더 깊으면 조상을 거슬러 올라간다.
+    ///   Band covering the column at that level. If the column's band is deeper, walks up the ancestors.
     /// </summary>
-    /// <remarks>주의: 그리기와 히트테스트가 같은 규칙을 써야 한다 — 어긋나면 안 눌리는 글리프가 된다.</remarks>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="ALevel">밴드 레벨(0 = 최상위).</param>
-    /// <returns>밴드 인덱스. 그 레벨에 밴드가 없으면 -1.</returns>
+    /// <remarks>Warning: drawing and hit testing must use the same rule: a mismatch makes a glyph that cannot be
+    ///   pressed.</remarks>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="ALevel">Band level (0 = top).</param>
+    /// <returns>Band index. -1 if there is no band at that level.</returns>
     function  BandAtLevel(ACol, ALevel: Integer): Integer;
-    /// <summary>밴드에 속한 컬럼 구간. 소속 컬럼이 없으면 False.</summary>
-    /// <param name="ABandIndex">대상 밴드.</param>
-    /// <param name="AFirst">첫 컬럼 인덱스.</param>
-    /// <param name="ALast">마지막 컬럼 인덱스.</param>
+    /// <summary>Column range belonging to the band. False if there is none.</summary>
+    /// <param name="ABandIndex">Target band.</param>
+    /// <param name="AFirst">First column index.</param>
+    /// <param name="ALast">Last column index.</param>
     function  BandColumnRange(ABandIndex: Integer; out AFirst, ALast: Integer): Boolean;
-    /// <summary>좌표에 있는 밴드(레벨 포함). 밴드 영역이 아니면 -1.</summary>
-    /// <param name="AX">컨트롤 좌표 X.</param>
-    /// <param name="AY">컨트롤 좌표 Y.</param>
+    /// <summary>Band at the coordinate (including the level). -1 if not in the band area.</summary>
+    /// <param name="AX">Control coordinate X.</param>
+    /// <param name="AY">Control coordinate Y.</param>
     function  BandAtPos(AX, AY: Integer): Integer;
-    /// <summary>밴드 캡션 칸 안에서 접기 글리프가 차지하는 사각형.</summary>
-    /// <param name="ABandRect">밴드 한 덩어리의 사각형.</param>
+    /// <summary>Rectangle the collapse glyph occupies within a band caption cell.</summary>
+    /// <param name="ABandRect">Rectangle of the whole band block.</param>
     function  BandGlyphRect(const ABandRect: TRect): TRect;
-    /// <summary>좌표에 있는 밴드의 접기 글리프를 찾는다.</summary>
-    /// <param name="AX">컨트롤 좌표 X.</param>
-    /// <param name="AY">컨트롤 좌표 Y.</param>
-    /// <returns>글리프 위이면 밴드 인덱스, 아니면 -1.</returns>
+    /// <summary>Finds the collapse glyph of the band at the coordinate.</summary>
+    /// <param name="AX">Control coordinate X.</param>
+    /// <param name="AY">Control coordinate Y.</param>
+    /// <returns>Band index if over the glyph, otherwise -1.</returns>
     function  BandGlyphAt(AX, AY: Integer): Integer;
-    /// <summary>이 밴드를 부모로 삼는 <b>보이는</b> 밴드가 하나라도 있는지.</summary>
-    /// <param name="ABandIndex">대상 밴드.</param>
+    /// <summary>Whether there is any visible band with this band as parent.</summary>
+    /// <param name="ABandIndex">Target band.</param>
     function  BandHasChildren(ABandIndex: Integer): Boolean;
-    /// <summary>컬럼 헤더 한 줄의 높이(디바이스 픽셀).</summary>
+    /// <summary>Height of one column header line (device pixels).</summary>
     function  LineHeight: Integer;
     /// <summary>
-    ///   컬럼이 행 안에서 차지하는 줄 범위.
+    ///   Range of lines a column takes within a row.
     /// </summary>
     /// <remarks>
-    ///   주의: 밴드마다 <c>LineCount</c> 가 다를 수 있다. 행 높이는 최댓값으로 정해지므로,
-    ///   줄이 적은 밴드의 컬럼은 <b>세로로 늘어나야</b> 아래가 비지 않는다
-    ///   (1줄 밴드 + 2줄 밴드 → 1줄 밴드의 컬럼이 2줄을 차지).
+    ///   Warning: <c>LineCount</c> can differ per band. The row height is decided by the maximum, so a column of a
+    ///   band with few lines must stretch vertically so nothing is empty below (1-line band + 2-line band → the
+    ///   column of the 1-line band takes 2 lines).
     /// </remarks>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="AStart">시작 줄(0-based).</param>
-    /// <param name="ASpan">차지하는 줄 수.</param>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="AStart">Start line (0-based).</param>
+    /// <param name="ASpan">Number of lines taken.</param>
     procedure ColumnLineMetrics(ACol: Integer; out AStart, ASpan: Integer);
-    /// <summary>다중 줄 배치를 만든다(<c>RowLineCount &gt; 1</c> 일 때만 쓴다).</summary>
-    /// <param name="ASlots">채울 목록.</param>
+    /// <summary>Builds a multi-line layout (used only when <c>RowLineCount &gt; 1</c>).</summary>
+    /// <param name="ASlots">List to fill.</param>
     procedure BuildMultiLineSlots(var ASlots: TArray<TGridCellSlot>);
     function  IsBandsStored: Boolean;
   protected
     /// <summary>
-    ///   열의 밴드·줄 소속(<c>ColumnBand</c>·<c>ColumnLine</c>)을 DFM 에 <c>ColumnBands</c>(열마다 「밴드:줄」, ; 로 잇는다)로 남긴다.
-    ///   그래서 디자인 중에도 밴드 머리가 보인다.
+    ///   Keeps each column's band and line membership (<c>ColumnBand</c>, <c>ColumnLine</c>) in the DFM as
+    ///   <c>ColumnBands</c> ("band:line" per column, joined with ;). So band headers show at design time too.
     /// </summary>
     procedure DefineProperties(AFiler: TFiler); override;
     procedure ReadColumnBands(AReader: TReader);
     procedure WriteColumnBands(AWriter: TWriter);
     function  HasColumnBands: Boolean;
-    /// <summary>디자인 중 밴드 머리 → 그 밴드, 나머지는 열 머리글(상속).</summary>
+    /// <summary>Band header at design time → that band, otherwise the column header (inherited).</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
     procedure BuildCellSlots(var ASlots: TArray<TGridCellSlot>); override;
-    /// <summary>모든 밴드의 <c>LineCount</c> 중 최댓값. 밴드가 없으면 1.</summary>
+    /// <summary>Maximum of all bands' <c>LineCount</c>. 1 if there are no bands.</summary>
     function  RowLineCount: Integer; override;
     function  HeaderTotalHeight: Integer; override;
     function  HeaderBandsHeight: Integer; override;
@@ -284,23 +285,24 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MoveColumn(AFromIndex, AToIndex: Integer); override;
     /// <summary>
-    ///   컬럼이 들어오거나 빠지면 <b>밴드 소속 배열을 같은 자리에서</b> 넣고 뺀다.
+    ///   When a column comes in or goes out, inserts and removes in the band membership arrays at the same
+    ///   place.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>EnsureColumnInfo</c> 는 <b>늘리기만</b> 한다. 그래서 가운데 컬럼을 지우면
-    ///   배열은 그대로 남고 <b>뒤쪽 컬럼의 소속이 통째로 한 칸씩 밀렸다</b> — 컬럼 하나를
-    ///   지웠을 뿐인데 다른 컬럼들이 엉뚱한 밴드 아래로 옮겨 간다.
-    ///   <para><c>MoveColumn</c> 은 같은 위험을 알고 처리하고 있었는데 <b>추가·삭제만
-    ///   빠져 있었다</b> — 통지가 오지 않아 손댈 자리조차 없었기 때문이다.</para>
+    ///   Warning: <c>EnsureColumnInfo</c> only grows. So deleting a middle column left the array as is and
+    ///   the memberships of the later columns all shifted by one: deleting just one column moved other columns
+    ///   under the wrong band.
+    ///   <para><c>MoveColumn</c> knew the same danger and handled it, but only add and delete were missing:
+    ///   because no notification came there was no place to touch.</para>
     /// </remarks>
     procedure ColumnNotify(AColumn: TGridColumn; AAction: TCollectionNotification); override;
     /// <summary>
-    ///   밴드가 접혔거나 숨겨져 <b>화면에서 빠진 컬럼</b>은 나오지 않는 것으로 본다.
+    ///   A column removed from the screen by a collapsed or hidden band is treated as not present.
     /// </summary>
     /// <remarks>
-    ///   주의: 이 재정의가 없어서 복사·내보내기에 <b>화면에 없는 열이 섞였고</b>, 붙여넣기는
-    ///   <b>접힌 열에도 값을 썼다</b> — 사용자는 3열에 붙인다고 생각하는데 접혀 있는 9열이
-    ///   함께 덮어써졌다.
+    ///   Warning: without this override columns not on screen were mixed into copy and export, and paste
+    ///   wrote values into collapsed columns too: the user thinks of pasting into 3 columns while 9 collapsed
+    ///   columns are overwritten with them.
     /// </remarks>
     function  IsColumnDisplayed(ACol: Integer): Boolean; override;
     procedure LineBounds(ARowHeight, ALine, ASpan: Integer; out AOffset, AHeight: Integer); override;
@@ -309,66 +311,71 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   기반의 배치(컬럼 폭·순서·표시·정렬·그룹)에 <b>밴드 상태</b>를 더해 담는다.
+    ///   Stores the base layout (column width, order, visibility, sort, grouping) plus band state.
     /// </summary>
     /// <remarks>
-    ///   주의: 밴드의 접힘·표시·고정과 <b>컬럼의 소속·줄</b>을 함께 담는다. 이것이 빠지면
-    ///   컬럼 폭·순서는 돌아오는데 밴드만 펼쳐진 채 복원돼 오히려 더 헷갈린다.
-    ///   <para>주의: 밴드는 <b>이름이 없어</b> 인덱스로 짝을 맞춘다 — 밴드 구성 자체가 달라진
-    ///   뒤의 배치는 되돌리지 않는다(개수가 다르면 밴드 부분을 통째로 건너뛴다).
-    ///   캡션으로 맞추면 번역된 순간 짝이 깨진다.</para>
+    ///   Warning: it stores band collapsed, visible and fixed state together with column membership and line.
+    ///   Without this, column width and order come back but only bands are restored expanded, which is even more
+    ///   confusing.
+    ///   <para>Warning: bands have no name, so they are matched by index: a layout from after the band
+    ///   composition itself changed is not restored (if the counts differ, the band part is skipped entirely).
+    ///   Matching by caption would break the moment it is translated.</para>
     /// </remarks>
     function  SaveLayout: string; override;
-    /// <summary>기반 배치를 복원한 뒤 밴드의 접힘·표시·고정과 컬럼의 밴드 소속·줄을 되돌린다.</summary>
-    /// <remarks>주의: 저장 때와 밴드 수·컬럼 수가 다르면 해당 부분을 통째로 건너뛴다(인덱스로 짝을 맞추므로).</remarks>
+    /// <summary>After restoring the base layout, restores band collapsed, visible and fixed state and the columns' band
+///   membership and line.</summary>
+    /// <remarks>Warning: if the band count or column count differs from when saved, that part is skipped entirely
+    ///   (matched by index).</remarks>
     procedure LoadLayout(const AJson: string); override;
 
-    /// <summary>배치·헤더를 다시 계산한다(밴드나 소속을 코드로 바꾼 뒤 호출).</summary>
+    /// <summary>Recalculates layout and headers (call after changing bands or membership in code).</summary>
     procedure BandsChanged;
 
     /// <summary>
-    ///   행 안 <c>ALine</c> 번째 줄의 높이 가중치. 기본 1.
+    ///   Height weight of line <c>ALine</c> within a row. Default 1.
     /// </summary>
     /// <remarks>
-    ///   주의: 절대 픽셀이 아니라 <b>비율</b>입니다. 행 전체 높이를 가중치 비로 나눠 갖습니다.
-    ///   행 높이는 <c>OnGetRowHeight</c> 로 행마다 달라질 수 있으므로, 절대값으로 두면
-    ///   합이 행 높이와 어긋납니다. 예: 2줄에 가중치 2,1 이면 위가 2/3, 아래가 1/3.
+    ///   Warning: it is a ratio, not absolute pixels. The row height is shared by the weight ratio. Row height
+    ///   can differ per row via <c>OnGetRowHeight</c>, so absolute values would not add up to the row height. Example:
+    ///   2 lines with weights 2,1 give 2/3 on top and 1/3 below.
     /// </remarks>
-    /// <param name="ALine">줄 인덱스(0-based).</param>
+    /// <param name="ALine">Line index (0-based).</param>
     property LineWeight[ALine: Integer]: Integer read GetLineWeight write SetLineWeight;
-    /// <summary>밴드를 형제 밴드 자리로 옮깁니다. 소속 컬럼이 통째로 따라갑니다.</summary>
-    /// <remarks>부모가 다른 밴드끼리는 옮기지 않습니다 — 계층이 깨집니다.</remarks>
-    /// <param name="ASource">옮길 밴드.</param>
-    /// <param name="ATarget">놓을 자리 밴드.</param>
+    /// <summary>Moves a band to a sibling band position. Its columns follow as a whole.</summary>
+    /// <remarks>Bands with different parents are not moved: the hierarchy would break.</remarks>
+    /// <param name="ASource">Band to move.</param>
+    /// <param name="ATarget">Band at the drop position.</param>
     procedure MoveBand(ASource, ATarget: Integer);
-    /// <summary>밴드를 접거나 편다.</summary>
-    /// <param name="ABandIndex">대상 밴드.</param>
-    /// <param name="ACollapsed">True 면 접는다.</param>
+    /// <summary>Collapses or expands a band.</summary>
+    /// <param name="ABandIndex">Target band.</param>
+    /// <param name="ACollapsed">True collapses it.</param>
     procedure SetBandCollapsed(ABandIndex: Integer; ACollapsed: Boolean);
-    /// <summary>접을 만한 밴드인지 — 남는 칸 외에 감출 것이 있어야 글리프를 띄운다.</summary>
-    /// <param name="ABandIndex">대상 밴드.</param>
+    /// <summary>Whether the band is worth collapsing: the glyph is shown only if there is something to hide besides the
+///   remaining column.</summary>
+    /// <param name="ABandIndex">Target band.</param>
     function  BandCanCollapse(ABandIndex: Integer): Boolean;
-    /// <summary>그리드의 명령에 밴드 명령을 더한다.</summary>
+    /// <summary>Adds band commands to the grid's commands.</summary>
     procedure ListCommands(AList: TControlCommands); override;
 
-    /// <summary>컬럼이 속한 밴드 인덱스. -1 이면 밴드 없음.</summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
+    /// <summary>Index of the band the column belongs to. -1 means no band.</summary>
+    /// <param name="ACol">Column index.</param>
     property ColumnBand[ACol: Integer]: Integer read GetColumnBand write SetColumnBand;
-    /// <summary>밴드가 지워지려 한다 — 컬럼의 소속 밴드 번호를 고친다. 밴드 컬렉션이 부른다.</summary>
-    /// <param name="ABandIndex">지워질 밴드.</param>
+    /// <summary>A band is about to be deleted: fixes the band number of the columns. Called by the band
+///   collection.</summary>
+    /// <param name="ABandIndex">Band to be deleted.</param>
     procedure BandRemoving(ABandIndex: Integer);
-    /// <summary>컬럼이 밴드 안에서 몇 번째 줄인지.</summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
+    /// <summary>Which line within the band the column is on.</summary>
+    /// <param name="ACol">Column index.</param>
     property ColumnLine[ACol: Integer]: Integer read GetColumnLine write SetColumnLine;
   published
-    /// <summary>밴드 정의.</summary>
+    /// <summary>Band definitions.</summary>
     property Bands: TGridBands read FBands write SetBands stored IsBandsStored;
     /// <summary>
-    ///   밴드 줄 하나의 높이(96DPI 논리값).
+    ///   Height of one band line (96 DPI logical value).
     /// </summary>
     /// <remarks>
-    ///   컬럼 헤더(<c>HeaderHeight</c>)와 따로 두는 이유는, 밴드 줄이 낮아야 계층이 읽히고
-    ///   깊어질수록 헤더가 화면을 잡아먹기 때문이다.
+    ///   Kept separate from the column header (<c>HeaderHeight</c>) because band lines must be low for the hierarchy
+    ///   to read and the header would eat up the screen as it gets deeper.
     /// </remarks>
     property BandRowHeight: Integer read FBandRowHeight write SetBandRowHeight default 24;
   end;

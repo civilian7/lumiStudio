@@ -1,9 +1,9 @@
 ﻿/// <summary>
-///   수동 항목 소스 — Delphi RTTI 가 없는 대상(JS 객체, 폼 디자이너의 스크립트 컴포넌트,
-///   JSON 스키마 등)을 카테고리/항목으로 채워 편집한다. 구 controls/src/SCObjectInspector.pas
-///   (문자열 기반 수동 빌드)의 유효한 용례를 새 소스 아키텍처로 흡수한 것이다.
-///   PropTypeInfo 가 없는 항목은 Vcl.Inspector.Editors 의 전역 폴백(RegisterFallbackInspectorEditor)
-///   경유로 이 유닛의 TManualInspectorEditor 가 처리한다.
+///   Manual item source: fills targets without Delphi RTTI (JS objects, script components of the form designer, JSON
+///   schemas etc.) with categories and items for editing. It absorbs into the new source architecture the valid uses
+///   of the old controls/src/SCObjectInspector.pas (string-based manual build).
+///   Items without PropTypeInfo are handled by TManualInspectorEditor of this unit through the global fallback of
+///   Vcl.Inspector.Editors (RegisterFallbackInspectorEditor).
 /// </summary>
 unit Vcl.Inspector.Manual;
 
@@ -20,7 +20,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>수동 프로퍼티 항목의 편집 종류.</summary>
+  /// <summary>Edit kind of a manual property item.</summary>
   TManualPropKind = (
     mpkString,
     mpkInteger,
@@ -32,9 +32,9 @@ type
   );
 
   /// <summary>
-  ///   수동 항목의 값/옵션 홀더. TInspectorItem.Data 슬롯에 매달리지만 노드가 소유하지
-  ///   않으므로(Vcl.Inspector.Types 의 Data 프로퍼티 참조) TManualInspectorSource 가
-  ///   TObjectList 로 따로 소유·해제한다.
+  ///   Value/option holder of a manual item. It hangs on the TInspectorItem.Data slot, but the node does not own it
+  ///   (see the Data property of Vcl.Inspector.Types), so TManualInspectorSource owns and frees it separately in a
+  ///   TObjectList.
   /// </summary>
   TManualValue = class
   private
@@ -47,103 +47,103 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>이 항목의 편집 종류.</summary>
+    /// <summary>Edit kind of this item.</summary>
     property Kind: TManualPropKind read FKind write FKind;
-    /// <summary>mpkEnum 일 때 Options 와 짝을 이루는 표시 라벨 목록.</summary>
+    /// <summary>List of display labels paired with Options when mpkEnum.</summary>
     property Labels: TStringList read FLabels;
-    /// <summary>mpkEnum 일 때 선택 가능한 원시 값 목록.</summary>
+    /// <summary>List of selectable raw values when mpkEnum.</summary>
     property Options: TStringList read FOptions;
-    /// <summary>현재 값(항상 문자열로 보관).</summary>
+    /// <summary>Current value (always stored as a string).</summary>
     property Value: string read FValue write FValue;
-    /// <summary>True 면 값이 굵게 그려진다(기본값이 아님 — 예: 빌드 구성이 따로 정한 값).</summary>
+    /// <summary>If True, the value is drawn bold (not the default: e.g. a value the build configuration set itself).</summary>
     property Emphasized: Boolean read FEmphasized write FEmphasized;
   end;
 
   /// <summary>
-  ///   Delphi RTTI 가 없는 대상을 카테고리/항목으로 채워 편집하는 소스.
-  ///   AddCategory/AddProperty 로 미리 정의 트리를 구성해 두면, BuildRoot 는 매번 이 정의를
-  ///   복제해 컨트롤에 넘긴다(정의 트리 자체는 소스가 계속 소유 — Source 재대입·UpdateProperties
-  ///   로 BuildRoot 가 여러 번 불려도 안전하다). 값 홀더(TManualValue)는 정의/복제 노드가
-  ///   함께 참조하는 별도 리스트로 소유·해제한다.
+  ///   Source that fills targets without Delphi RTTI with categories and items for editing.
+  ///   Build the definition tree in advance with AddCategory/AddProperty; BuildRoot then copies this definition each
+  ///   time and passes it to the control (the source keeps owning the definition tree — safe even if BuildRoot is
+  ///   called several times by Source reassignment or UpdateProperties). Value holders (TManualValue) are owned and
+  ///   freed in a separate list referenced by both definition and copy nodes.
   /// </summary>
   TManualInspectorSource = class(TInterfacedObject, IInspectorSource)
   private
     FInspector: TComponent;
-    FRoots: TInspectorItemList;           // 영구 정의 트리(소유) — BuildRoot 는 매번 복제해 넘긴다
-    FValues: TObjectList<TManualValue>;   // Data 홀더 소유(노드는 비소유)
+    FRoots: TInspectorItemList;           // permanent definition tree (owned): BuildRoot passes a copy each time
+    FValues: TObjectList<TManualValue>;   // owns the Data holders (nodes do not)
 
     function  CloneItem(ASource: TInspectorItem; AParent: TInspectorItem): TInspectorItem;
     function  ValueOf(AItem: TInspectorItem): TManualValue;
   public
-    /// <summary>빈 소스를 생성합니다. AddCategory/AddProperty 로 항목을 채우세요.</summary>
+    /// <summary>Creates an empty source. Fill items with AddCategory/AddProperty.</summary>
     constructor Create;
     destructor Destroy; override;
 
     { IInspectorSource }
-    /// <summary>인스펙터에 부착합니다. AInspector 는 TCustomObjectInspector 입니다.</summary>
+    /// <summary>Attaches to an inspector. AInspector is a TCustomObjectInspector.</summary>
     procedure Attach(AInspector: TComponent);
-    /// <summary>인스펙터에서 분리합니다.</summary>
+    /// <summary>Detaches from the inspector.</summary>
     procedure Detach;
-    /// <summary>정의 트리를 복제해 AItems 에 채웁니다(자식까지 한 번에 채워짐 — 지연 확장 없음).</summary>
+    /// <summary>Copies the definition tree into AItems (children filled at once: no lazy expansion).</summary>
     procedure BuildRoot(AItems: TInspectorItemList);
-    /// <summary>수동 소스는 하위 전개가 없다(BuildRoot 에서 이미 모든 자식을 채운다) — no-op.</summary>
+    /// <summary>A manual source has no child expansion (BuildRoot already fills all children): no-op.</summary>
     procedure BuildChildren(AItem: TInspectorItem);
-    /// <summary>항목의 현재 값을 문자열 TValue 로 반환합니다.</summary>
+    /// <summary>Returns the item's current value as a string TValue.</summary>
     function  GetValue(AItem: TInspectorItem): TValue;
-    /// <summary>항목에 값을 문자열로 저장합니다. 읽기전용이거나 홀더가 없으면 False.</summary>
+    /// <summary>Stores the value in the item as a string. False if read-only or there is no holder.</summary>
     function  SetValue(AItem: TInspectorItem; const AValue: TValue): Boolean;
-    /// <summary>값 셀 표시 문자열. mpkEnum 은 라벨, mpkBoolean 은 'True'/'False' 로 정규화합니다.</summary>
+    /// <summary>Value cell display string. mpkEnum is normalized to the label, mpkBoolean to 'True'/'False'.</summary>
     function  GetValueText(AItem: TInspectorItem): string;
-    /// <summary>항목이 읽기전용인지(AddProperty 에서 계산해 둔 값).</summary>
+    /// <summary>Whether the item is read-only (the value computed in AddProperty).</summary>
     function  IsReadOnly(AItem: TInspectorItem): Boolean;
-    /// <summary>SetEmphasisOf 로 강조한 항목만 False(값이 굵게), 그 밖은 True.</summary>
+    /// <summary>False only for items emphasized with SetEmphasisOf (value bold), otherwise True.</summary>
     function  IsDefaultValue(AItem: TInspectorItem): Boolean;
 
-    /// <summary>카테고리 항목을 최상위에 추가합니다.</summary>
-    /// <param name="AName">카테고리 식별자(QualifiedName 기반, 확장 상태 보존 키).</param>
-    /// <param name="ACaption">화면에 표시할 카테고리 이름.</param>
-    /// <returns>추가된 카테고리 항목. AddProperty 의 ACategory 인자로 씁니다.</returns>
+    /// <summary>Adds a category item at the top level.</summary>
+    /// <param name="AName">Category identifier (based on QualifiedName; the key that preserves expanded state).</param>
+    /// <param name="ACaption">Category name shown on screen.</param>
+    /// <returns>The added category item. Used as the ACategory argument of AddProperty.</returns>
     function  AddCategory(const AName, ACaption: string): TInspectorItem;
-    /// <summary>ACategory 아래에 수동 프로퍼티 항목을 추가합니다.</summary>
-    /// <param name="ACategory">AddCategory 로 만든 부모 카테고리.</param>
-    /// <param name="AName">프로퍼티 이름(표시 캡션으로도 씁니다).</param>
-    /// <param name="AKind">편집 종류. mpkEnum 이면 이어서 SetEnumOptions 를 호출하세요.</param>
-    /// <returns>추가된 프로퍼티 항목. SetValueOf/GetValueOf 의 AItem 인자로 씁니다.</returns>
+    /// <summary>Adds a manual property item under ACategory.</summary>
+    /// <param name="ACategory">Parent category made with AddCategory.</param>
+    /// <param name="AName">Property name (also used as the display caption).</param>
+    /// <param name="AKind">Edit kind. For mpkEnum, call SetEnumOptions next.</param>
+    /// <returns>The added property item. Used as the AItem argument of SetValueOf/GetValueOf.</returns>
     function  AddProperty(ACategory: TInspectorItem; const AName: string; AKind: TManualPropKind): TInspectorItem;
-    /// <summary>AItem 의 현재 값을 문자열로 반환합니다(홀더가 없으면 빈 문자열).</summary>
+    /// <summary>Returns the current value of AItem as a string (empty if there is no holder).</summary>
     function  GetValueOf(AItem: TInspectorItem): string;
-    /// <summary>AItem 을 mpkEnum 으로 만들고 선택 가능한 값/라벨 목록을 지정합니다.</summary>
-    /// <param name="AItem">AddProperty 로 만든 항목.</param>
-    /// <param name="AValues">저장될 원시 값 목록.</param>
-    /// <param name="ALabels">화면에 표시할 라벨 목록. AValues 보다 짧으면 남은 항목은 값 자체를 라벨로 씁니다.</param>
+    /// <summary>Makes AItem mpkEnum and sets the list of selectable values/labels.</summary>
+    /// <param name="AItem">Item made with AddProperty.</param>
+    /// <param name="AValues">List of raw values to store.</param>
+    /// <param name="ALabels">List of labels to show. If shorter than AValues, the remaining items use the value itself as the label.</param>
     procedure SetEnumOptions(AItem: TInspectorItem; const AValues, ALabels: array of string);
-    /// <summary>AItem 의 값을 문자열로 직접 설정합니다(홀더가 없으면 아무 일도 하지 않습니다).</summary>
+    /// <summary>Sets AItem's value directly as a string (does nothing if there is no holder).</summary>
     procedure SetValueOf(AItem: TInspectorItem; const AValue: string);
-    /// <summary>AItem 의 값을 굵게(기본값이 아닌 값으로) 그릴지 정합니다.</summary>
+    /// <summary>Sets whether to draw AItem's value bold (as a non-default value).</summary>
     procedure SetEmphasisOf(AItem: TInspectorItem; AEmphasized: Boolean);
   end;
 
   /// <summary>
-  ///   PropTypeInfo 가 없는 항목(수동 소스 항목)의 전역 폴백 에디터. AItem.Data 의
-  ///   TManualValue.Kind 로 표시/편집 방식을 분기한다. Data 가 TManualValue 가 아니면
-  ///   (수동 소스 항목이 아니면) 안전하게 아무 것도 하지 않는다.
+  ///   Global fallback editor of items without PropTypeInfo (manual source items). Branches the display and edit style
+  ///   by TManualValue.Kind of AItem.Data. If Data is not a TManualValue (not a manual source item), it safely does
+  ///   nothing.
   /// </summary>
   TManualInspectorEditor = class(TInspectorEditor)
   private
-    /// <summary>현재 항목의 값 홀더. TManualValue 가 아니면 nil.</summary>
+    /// <summary>Value holder of the current item. nil if not a TManualValue.</summary>
     function  ManualValue: TManualValue;
   public
-    /// <summary>불리언 항목의 체크 상태. 불리언이 아니면 False 를 돌려준다.</summary>
+    /// <summary>Check state of a boolean item. False if not boolean.</summary>
     function  Checked: Boolean; override;
-    /// <summary>불리언 항목의 체크 값을 뒤집어 저장한다. 불리언이 아니면 False 를 돌려준다.</summary>
+    /// <summary>Inverts and stores the check value of a boolean item. False if not boolean.</summary>
     function  ExtraClick: Boolean; override;
-    /// <summary>불리언 항목이면 체크박스 속성을 돌려준다.</summary>
+    /// <summary>Returns the check box attribute for a boolean item.</summary>
     function  GetAttributes: TInspectorEditorAttributes; override;
-    /// <summary>열거형은 드롭다운, 불리언·이벤트는 편집 없음(불리언은 체크박스로만), 그 밖은 텍스트 편집을 돌려준다.</summary>
+    /// <summary>Returns a drop-down for enumerations, no editing for booleans and events (booleans only by check box), and text editing otherwise.</summary>
     function  GetEditKind: TInspectorEditKind; override;
-    /// <summary>열거형 항목의 선택지를 AList 에 추가한다. 라벨을 텍스트로, 원래 인덱스를 Objects 로 넣는다.</summary>
+    /// <summary>Adds the choices of an enumeration item to AList. Labels as text, original indexes as Objects.</summary>
     procedure GetValues(AList: TStrings); override;
-    /// <summary>입력 텍스트를 항목 종류에 맞게 검사한 뒤 값으로 저장한다. 검사에 실패하면 False 를 돌려준다.</summary>
+    /// <summary>Checks the input text according to the item kind and stores it as the value. False if the check fails.</summary>
     function  SetValueText(const AText: string): Boolean; override;
   end;
 

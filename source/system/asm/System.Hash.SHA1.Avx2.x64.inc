@@ -1,6 +1,6 @@
-﻿// HashLib4Pascal(465c0c7c2c9a) Include/Simd/Common/HlpSimdProc4Begin_x86_64.inc + Include/Simd/SHA1/SHA1CompressAvx2_x86_64.inc 를 펼친 것 — MIT, source/system/LICENSE-HashLib4Pascal.txt.
-// 델파이 Win64(MS x64 ABI) 전용 — FPC·SysV·i386 분기는 없다.
-// 머리: MS x64 ABI 인자 레지스터(rcx·rdx·r8·r9)에 다섯째 이후 인자를 스택에서 r10·r11·rax 로 올린다.
+﻿// HashLib4Pascal(465c0c7c2c9a) Include/Simd/Common/HlpSimdProc4Begin_x86_64.inc + Include/Simd/SHA1/SHA1CompressAvx2_x86_64.inc, expanded — MIT, source/system/LICENSE-HashLib4Pascal.txt.
+// For Delphi Win64 (MS x64 ABI) only: there are no FPC, SysV or i386 branches.
+// Prologue: in addition to the MS x64 ABI argument registers (rcx, rdx, r8, r9), loads the fifth and later arguments from the stack into r10, r11, rax.
 asm
   .noframe
 // AVX2 implementation of SHA-1 compress (VEX-256, two-block). Two message

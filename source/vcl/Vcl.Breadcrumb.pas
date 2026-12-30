@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   브레드크럼(경로 내비게이션) 컨트롤. 항목을 구분자로 이어 표시하고 클릭을 처리합니다.
+///   Breadcrumb (path navigation) control. Shows items joined by a separator and handles clicks.
 /// </summary>
 unit Vcl.Breadcrumb;
 
@@ -24,7 +24,7 @@ type
   TBreadcrumb = class;
 
   /// <summary>
-  ///   브레드크럼 항목
+  ///   Breadcrumb item
   /// </summary>
   TBreadcrumbItem = class(TCollectionItem)
   private
@@ -43,28 +43,28 @@ type
     constructor Create(ACollection: TCollection); override;
   published
     /// <summary>
-    ///   표시 텍스트
+    ///   Display text
     /// </summary>
     property Caption: string read FCaption write SetCaption;
     /// <summary>
-    ///   왼쪽 SVG 아이콘 이름. ImageIndex 가 유효하면 그쪽이 우선.
+    ///   Name of the SVG icon on the left. A valid ImageIndex takes priority.
     /// </summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>TBreadcrumb.Images 의 아이콘 인덱스. -1(기본)이면 IconName 을 쓴다.</summary>
+    /// <summary>Icon index in TBreadcrumb.Images. When -1 (default), IconName is used.</summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
     /// <summary>
-    ///   이 항목이 가리키는 <b>경로 조각</b>(라우트 세그먼트). <see cref="TBreadcrumb.Path"/>
-    ///   로 채우면 자동으로 설정됩니다.
+    ///   The path segment (route segment) this item points to. It is set automatically when filled through
+    ///   <see cref="TBreadcrumb.Path"/>.
     /// </summary>
     property Key: string read FKey write FKey;
     /// <summary>
-    ///   사용자 정의 태그
+    ///   User-defined tag
     /// </summary>
     property Tag: NativeInt read FTag write FTag default 0;
   end;
 
   /// <summary>
-  ///   브레드크럼 항목 컬렉션
+  ///   Collection of breadcrumb items
   /// </summary>
   TBreadcrumbItems = class(TControlOwnedCollection)
   private
@@ -73,62 +73,63 @@ type
     procedure Update(AItem: TCollectionItem); override;
   public
     /// <summary>
-    ///   항목을 추가합니다.
+    ///   Adds an item.
     /// </summary>
     function Add(const ACaption: string; const AIconName: string = ''): TBreadcrumbItem;
 
-    /// <summary>인덱스로 경로 조각에 접근합니다.</summary>
+    /// <summary>Accesses a path segment by index.</summary>
     property Items[AIndex: Integer]: TBreadcrumbItem read GetItem; default;
   end;
 
   /// <summary>
-  ///   항목 클릭 이벤트
+  ///   Item click event
   /// </summary>
   TBreadcrumbClickEvent = procedure(ASender: TObject; AIndex: Integer;
     AItem: TBreadcrumbItem) of object;
 
   /// <summary>
-  ///   경로 조각의 <b>표시 이름</b>을 호스트가 정합니다(라우트 id → 사람이 읽는 이름).
+  ///   The host decides the display name of a path segment (route id → human-readable name).
   /// </summary>
-  /// <param name="ASender">브레드크럼.</param>
-  /// <param name="AKey">이 조각까지의 <b>누적 경로</b>(예: <c>home/settings</c>).</param>
-  /// <param name="ASegment">이 조각 자체(예: <c>settings</c>).</param>
-  /// <param name="ACaption">표시할 이름. 기본값은 조각 문자열입니다.</param>
+  /// <param name="ASender">Breadcrumb.</param>
+  /// <param name="AKey">Cumulative path up to this segment (for example <c>home/settings</c>).</param>
+  /// <param name="ASegment">This segment itself (for example <c>settings</c>).</param>
+  /// <param name="ACaption">Name to show. The default is the segment string.</param>
   TBreadcrumbResolveEvent = procedure(ASender: TObject; const AKey, ASegment: string;
     var ACaption: string) of object;
 
   /// <summary>
-  ///   항목을 눌러 그 경로로 이동할 때 발생합니다.
+  ///   Occurs when an item is clicked to move to its path.
   /// </summary>
-  /// <param name="ASender">브레드크럼.</param>
-  /// <param name="APath">누적 경로(그 항목까지).</param>
+  /// <param name="ASender">Breadcrumb.</param>
+  /// <param name="APath">Cumulative path (up to that item).</param>
   TBreadcrumbNavigateEvent = procedure(ASender: TObject; const APath: string) of object;
 
-  /// <summary>화면에 놓인 한 자리: 항목 하나, 또는 접은 항목들을 대신하는 "…".</summary>
+  /// <summary>One spot placed on screen: an item, or a "…" standing for folded items.</summary>
   TBreadcrumbPart = record
-    /// <summary>항목 인덱스. 접은 자리("…")는 -1.</summary>
+    /// <summary>Item index. -1 for a folded spot ("…").</summary>
     ItemIndex: Integer;
-    /// <summary>접은 항목의 처음과 끝(접은 자리일 때만).</summary>
+    /// <summary>First and last of the folded items (only for a folded spot).</summary>
     FoldedFrom, FoldedTo: Integer;
-    /// <summary>그리는 글자. 자리가 모자라면 가운데가 "…" 로 줄어 있다.</summary>
+    /// <summary>Text to draw. When there is not enough room its middle is shortened to "…".</summary>
     Text: string;
-    /// <summary>글자가 줄었는가.</summary>
+    /// <summary>Whether the text was shortened.</summary>
     Shortened: Boolean;
     Bounds: TRect;
   end;
 
   /// <summary>
-  ///   테마 적용 브레드크럼. 마지막 항목은 현재 위치로 강조되며 클릭 시 OnItemClick 발생.
+  ///   Themed breadcrumb. The last item is highlighted as the current location; clicking raises OnItemClick.
   /// </summary>
   /// <remarks>
-  ///   자리가 모자라면 앞의 긴 항목부터 가운데를 "…" 로 줄이고(앞부분과 확장자가 함께 보인다), 그래도 모자라면
-  ///   둘째 항목부터 "…" 하나로 접는다. 마지막 항목은 그래도 자리가 없을 때만 줄인다. ShowHint 가 켜져 있으면
-  ///   줄인 자리의 힌트가 전체 이름을 보여 준다.
+  ///   When there is not enough room, the middles of the long items at the front are first shortened to "…" (the
+  ///   beginning and the extension stay visible), and if still not enough, the items from the second on are folded
+  ///   into a single "…". The last item is shortened only when there is still no room. When ShowHint is on, the hint
+  ///   of a shortened spot shows the full name.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TBreadcrumb = class(TCustomControl, IAccessibleControl)
   public
-    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    /// <summary>False: not a value entry field, so skipped when moving between fields with Enter.</summary>
     function TakesEntry: Boolean; override;
   private
     FFocusIndex: Integer;
@@ -147,34 +148,36 @@ type
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     function  GetImages: TImageList;
     function  IndexAtX(AX: Integer): Integer;
-    /// <summary>글자를 뺀 항목의 폭(아이콘과 그 간격).</summary>
+    /// <summary>Width of an item without its text (icon and its spacing).</summary>
     function  IconRoom(AItem: TBreadcrumbItem): Integer;
-    /// <summary>가운데를 "…" 로 줄여 폭 안에 넣은 글자. 글자(자모·결합 문자·이모지)를 쪼개지 않는다.</summary>
+    /// <summary>Text with the middle shortened to "…" to fit the width. Characters (Hangul jamo, combining characters,
+/// emoji) are not split.</summary>
     function  ShortenMiddle(const AText: string; AMaxWidth: Integer): string;
-    /// <summary>화면에 놓을 자리들(왼쪽부터).</summary>
+    /// <summary>Spots to place on screen (from the left).</summary>
     /// <remarks>
-    ///   주의: 가로 배치 계산은 <b>여기 한 곳</b>에만 둔다. <c>Paint</c> 와 <c>IndexAtX</c> 가
-    ///   같은 누적식을 각자 갖고 있었고 UIA 요소까지 내려면 세 벌이 될 참이었다.
-    ///   한쪽만 고치면 <b>그려진 자리와 클릭 판정이 어긋나는데 빌드는 통과한다</b>.
-    ///   <para>D2D 텍스트 측정이 필요해 <c>BeginD2DPaint</c> 를 연다 — 메인 스레드 전용.</para>
+    ///   Warning: the horizontal layout calculation is kept only here. <c>Paint</c> and <c>IndexAtX</c> each had
+    ///   their own copy of the same running sum, and adding UIA elements would have made three. Fixing only one
+    ///   side would make the drawn position and click detection disagree while the build still passes.
+    ///   <para>It opens <c>BeginD2DPaint</c> because D2D text measurement is needed: main thread only.</para>
     /// </remarks>
     function  LayoutParts: TArray<TBreadcrumbPart>;
-    /// <summary>항목별 클라이언트 좌표 사각형. 인덱스는 <c>Items</c> 와 같다. 접은 항목은 빈 사각형.</summary>
+    /// <summary>Rectangle of each item in client coordinates. The indexes match <c>Items</c>. A folded item has an
+/// empty rectangle.</summary>
     function  ItemRects: TArray<TRect>;
     procedure ItemsChanged;
     procedure SetImages(AValue: TImageList);
     procedure SetItems(AValue: TBreadcrumbItems);
     procedure SetPath(const AValue: string);
     procedure SetPathDelimiter(AValue: Char);
-    /// <summary>Path 를 조각으로 나눠 Items 를 다시 만든다.</summary>
+    /// <summary>Splits Path into segments and rebuilds Items.</summary>
     procedure RebuildFromPath;
     function  IsItemsStored: Boolean;
   protected
-    /// <summary>항목은 파일·폴더 이름이라 '&' 를 글자로 그린다.</summary>
+    /// <summary>Items are file and folder names, so '&' is drawn as a character.</summary>
     function  DrawsLiteralText: Boolean; override;
-    /// <summary>디자인 중 그 점의 항목.</summary>
+    /// <summary>The item at that point while designing.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
-    // IAccessibleControl — UIA(브레드크럼: 경로 세그먼트 Invoke) 노출.
+    // IAccessibleControl: UIA exposure (breadcrumb: Invoke on path segments).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -197,10 +200,10 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    /// <summary>세그먼트 하나를 활성화합니다(OnItemClick → OnNavigate).</summary>
-    /// <param name="AIndex">세그먼트 인덱스. 범위 밖이면 아무 일도 하지 않습니다.</param>
-    /// <remarks>마우스 클릭·키보드 Enter·UIA Invoke 가 <b>같은 경로</b>를 타도록 여기
-    /// 한 곳에 둔다 — 경로가 갈리면 나중에 한쪽만 고쳐진다.</remarks>
+    /// <summary>Activates one segment (OnItemClick → OnNavigate).</summary>
+    /// <param name="AIndex">Segment index. Nothing happens if it is out of range.</param>
+    /// <remarks>Kept in this one place so that mouse click, keyboard Enter and UIA Invoke take the same path: if the
+    /// paths split, only one side gets fixed later.</remarks>
     procedure DoItemActivate(AIndex: Integer); virtual;
     procedure DoEnter; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
@@ -208,51 +211,53 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>화살표 키를 직접 받는다. 주의: DLGC_WANTALLKEYS 는 쓰지 않는다 — Tab 까지
-    /// 삼켜 탭 이동이 막힌다.</summary>
+    /// <summary>Receives arrow keys directly. Warning: DLGC_WANTALLKEYS is not used: it would swallow Tab too
+    /// and block tab navigation.</summary>
     function  WantKeyDlgCode: Word; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>항목이 지금 보여 주는 글자. 자리가 모자라면 줄어 있고, 접혔으면 빈 문자열.</summary>
+    /// <summary>The text the item shows now. Shortened when there is not enough room; an empty string when
+/// folded.</summary>
     function  ShownText(AIndex: Integer): string;
   published
     /// <summary>
-    ///   경로 항목 목록
+    ///   List of path items
     /// </summary>
     /// <remarks>
-    ///   setter 필수 — setter 없는 published 프로퍼티는 DFM 스트리밍 시
-    ///   EReadError(SReadOnlyProperty)로 실패한다(TCollection 은 TPersistent).
+    ///   A setter is required: a published property without a setter fails during DFM streaming with
+    ///   EReadError (SReadOnlyProperty) (a TCollection is a TPersistent).
     /// </remarks>
     property Items: TBreadcrumbItems read FItems write SetItems stored IsItemsStored;
     /// <summary>
-    ///   <b>경로 문자열</b>. 설정하면 구분자로 나눠 <see cref="Items"/> 를 자동으로 채웁니다.
+    ///   Path string. Setting it splits it by the separator and fills <see cref="Items"/> automatically.
     /// </summary>
     /// <remarks>
-    ///   라우팅을 쓰는 화면에서 "지금 어디" 를 한 줄로 넘기기 위한 것이다 — 화면 전환 때
-    ///   <c>Path := 'home/설정/디스플레이'</c> 처럼 한 번만 대입하면 깊이가 자동으로 표시된다.
-    ///   각 항목의 <c>Key</c> 에는 <b>누적 경로</b>가 들어가므로
-    ///   중간을 눌러 상위로 돌아갈 수 있다(<see cref="OnNavigate"/>).
+    ///   It is for screens using routing to pass "where we are now" in one line: assign once when switching screens,
+    ///   such as <c>Path := 'home/settings/display'</c>, and the depth is shown automatically.
+    ///   Each item's <c>Key</c> holds the cumulative path, so clicking one in the middle goes back up
+    ///   (<see cref="OnNavigate"/>).
     ///
-    ///   표시 이름을 라우트 id 와 다르게 하려면 <see cref="OnResolveCaption"/> 을 쓴다.
-    ///   <c>Items</c> 를 직접 편집하면 이 값과 어긋날 수 있다 — 둘 중 하나만 쓰는 것을 권한다.
+    ///   To give a display name different from the route id, use <see cref="OnResolveCaption"/>.
+    ///   Editing <c>Items</c> directly can make it disagree with this value; using only one of the two is
+    ///   recommended.
     /// </remarks>
     property Path: string read FPath write SetPath;
-    /// <summary>경로 구분자. 기본 <c>'/'</c>.</summary>
+    /// <summary>Path separator. The default is <c>'/'</c>.</summary>
     property PathDelimiter: Char read FPathDelimiter write SetPathDelimiter default '/';
-    /// <summary>항목 ImageIndex 로 아이콘을 그릴 SVG 이미지 리스트.</summary>
+    /// <summary>SVG image list used to draw icons by item ImageIndex.</summary>
     property Images: TImageList read GetImages write SetImages;
 
     /// <summary>
-    ///   항목 클릭 시 발생
+    ///   Occurs when an item is clicked
     /// </summary>
     property OnItemClick: TBreadcrumbClickEvent read FOnItemClick write FOnItemClick;
     /// <summary>
-    ///   항목을 눌렀을 때 그 항목까지의 <b>누적 경로</b>와 함께 발생합니다.
+    ///   Occurs when an item is clicked, with the cumulative path up to that item.
     /// </summary>
     property OnNavigate: TBreadcrumbNavigateEvent read FOnNavigate write FOnNavigate;
     /// <summary>
-    ///   경로 조각의 표시 이름을 정합니다(<see cref="Path"/> 로 채울 때만 호출).
+    ///   Decides the display name of a path segment (called only when filling through <see cref="Path"/>).
     /// </summary>
     property OnResolveCaption: TBreadcrumbResolveEvent read FOnResolveCaption write FOnResolveCaption;
   end;

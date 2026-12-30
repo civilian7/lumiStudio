@@ -18,7 +18,7 @@ uses
   export Vcl.WinControls,
   Vcl.Graphics,
   Vcl.WinForms,
-  Vcl.AnimEngine,   // TAnimHandle — 진행 중인 전환 트랙을 붙잡아 둔다
+  Vcl.AnimEngine,   // TAnimHandle: holds on to the transition track in progress
   Vcl.PropertyTypes,
   Vcl.Canvas,
   Vcl.Direct2D,
@@ -29,27 +29,27 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>컨트롤을 코드로 다루다 계약이 어긋났을 때.</summary>
+  /// <summary>When handling a control in code and a contract is violated.</summary>
   EControlError = class(Exception);
 
   /// <summary>
-  ///   SC 컨트롤이 소유하는 항목 컬렉션의 공통 베이스.
+  ///   Common base of item collections owned by SC controls.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>항목이 드나들면 소유 컨트롤에 구조 변경을 알린다.</b> UIA 클라이언트는 자식
-  ///   목록을 캐시하므로, 알리지 않으면 낡은 목록을 들고 있어 스크린리더가 <b>없는
-  ///   항목을 읽고</b> 에이전트가 사라진 요소를 조작하려 한다.
-  ///   <para>주의: <c>TOwnedCollection</c> 대신 이것을 상속하는 것만으로 얻는다 — 컬렉션이
-  ///   40종이 넘어, 바뀌는 자리마다 통지를 얹는 방식으로는 반드시 빠뜨린다.</para>
-  ///   <para>소유자가 SC 컨트롤이 아니면(메뉴·이미지 목록 등 비시각 컴포넌트) 아무것도
-  ///   하지 않는다.</para>
+  ///   Warning: when items come and go, the owner control is told of the structure change. UIA clients cache the
+  ///   child list, so without the notice they hold a stale list: screen readers read items that are not there and
+  ///   agents try to operate elements that are gone.
+  ///   <para>Warning: it is obtained just by inheriting this instead of <c>TOwnedCollection</c>: there are over 40
+  ///   kinds of collections, and adding a notice at every changing place would surely miss some.</para>
+  ///   <para>If the owner is not an SC control (non-visual components such as menus and image lists) it does
+  ///   nothing.</para>
   /// </remarks>
   TControlOwnedCollection = class(TOwnedCollection)
   protected
     procedure Notify(AItem: TCollectionItem; AAction: TCollectionNotification); override;
   end;
 
-  /// <summary>UIA 통지의 갈래.</summary>
+  /// <summary>Kind of UIA notification.</summary>
   TUIANotifyKind = (
     nkFocus,
     nkProperty,
@@ -57,7 +57,7 @@ type
     nkStructure
   );
 
-  /// <summary>통지가 실제로 나갔는지, 나가지 않았다면 왜인지.</summary>
+  /// <summary>Whether the notification actually went out, and if not, why.</summary>
   TUIANotifyState = (
     nsSent,
     nsSameValue,
@@ -65,103 +65,109 @@ type
     nsNoListener
   );
 
-  /// <summary>UIA 통지를 가로채 기록하는 계측 훅의 형태.</summary>
-  /// <param name="AControl">통지를 낸 컨트롤.</param>
-  /// <param name="AKind">포커스·속성·이벤트 중 무엇인지.</param>
-  /// <param name="AId">UIA_*PropertyId 또는 UIA_*EventId.</param>
-  /// <param name="AOld">이전 값(속성일 때만 뜻이 있다).</param>
-  /// <param name="ANew">새 값(속성일 때만 뜻이 있다).</param>
-  /// <param name="AState">실제로 나갔는지, 아니면 어디서 걸렸는지.</param>
+  /// <summary>Shape of the instrumentation hook that intercepts and records UIA notifications.</summary>
+  /// <param name="AControl">Control that raised the notification.</param>
+  /// <param name="AKind">Whether it is focus, property or event.</param>
+  /// <param name="AId">UIA_*PropertyId or UIA_*EventId.</param>
+  /// <param name="AOld">Previous value (meaningful only for properties).</param>
+  /// <param name="ANew">New value (meaningful only for properties).</param>
+  /// <param name="AState">Whether it actually went out, or where it was stopped.</param>
   TUIANotifyLogProc = reference to procedure(AControl: TControl;
     AKind: TUIANotifyKind; AId: Cardinal; const AOld, ANew: OleVariant;
     AState: TUIANotifyState);
 
 var
-  /// <summary>UIA 통지 계측 훅. 지정하면 <b>모든</b> SC 컨트롤의 통지가 여기로 먼저 들른다.</summary>
+  /// <summary>UIA notification instrumentation hook. If set, the notifications of all SC controls pass through here
+/// first.</summary>
   /// <remarks>
-  ///   주의: <b>개발·검증 전용이다.</b> 제품 코드에서 켜 두지 말 것 — 통지마다 클로저 호출이 붙는다.
-  ///   <para>주의: 이 훅은 <b>가드보다 앞</b>에서 불린다. 그래야 "보내려 했는데 듣는 이가 없어
-  ///   건너뛰었다"와 "관문 자체가 안 걸려 아무 시도도 없었다"를 가를 수 있다 — 보조기술
-  ///   없이도 관문이 제대로 걸렸는지 확인하려면 이 구분이 있어야 한다.</para>
-  ///   <para>어느 스레드에서든 불릴 수 있다. UI 를 건드린다면 <c>TThread.Queue</c> 로 넘길 것.</para>
+  ///   Warning: for development and verification only. Do not leave it on in product code: every notification adds a
+  ///   closure call.
+  ///   <para>Warning: this hook is called before the guard. Only then can "tried to send but skipped because nobody
+  ///   listens" be told apart from "the gate itself was not wired, so nothing was attempted": this distinction is
+  ///   needed to check without assistive technology that the gate is properly wired.</para>
+  ///   <para>It may be called from any thread. If it touches the UI, hand off with <c>TThread.Queue</c>.</para>
   /// </remarks>
   UIANotifyLog: TUIANotifyLogProc;
 
 type
   /// <summary>
-  ///   다국어 지원 인터페이스. 모든 SC 컴포넌트가 구현합니다.
+  ///   Multi-language support interface. All SC components implement it.
   /// </summary>
   ILanguage = interface
     ['{A3F7B2C1-8D4E-4F6A-9E2B-1C5D7F8A0E3B}']
     /// <summary>
-    ///   현재 언어 설정에 맞춰 텍스트를 갱신합니다.
+    ///   Updates the text to match the current language setting.
     /// </summary>
     procedure ApplyLanguage;
   end;
 
   /// <summary>
-  ///   테마 지원 인터페이스. 모든 SC 컴포넌트가 구현합니다.
+  ///   Theme support interface. All SC components implement it.
   /// </summary>
   IThemeable = interface
     ['{B4F8C3D2-9E5F-4A7B-AE3C-2D6E8F9B1F4C}']
     /// <summary>
-    ///   현재 테마에 맞춰 색상/스타일을 갱신합니다.
+    ///   Updates colors/styles to match the current theme.
     /// </summary>
     procedure ApplyTheme;
   end;
 
-  /// <summary>여러 줄을 보이는 컨트롤(메모·목록·표)이 줄 수에 맞는 자기 높이를 알려 줍니다.</summary>
-  /// <remarks><c>TFieldBox.LineCount</c> 가 씁니다 — 폼에는 픽셀이 아니라 줄 수를 적습니다.</remarks>
+  /// <summary>A control showing several lines (memo, list, table) reports its own height for a number of lines.
+/// </summary>
+  /// <remarks><c>TFieldBox.LineCount</c> uses it: forms write the number of lines, not pixels.</remarks>
   ILineSized = interface
     ['{9C41B7E6-0D58-4F2B-A3C9-7E1D6B24F085}']
-    /// <summary><paramref name="ACount"/> 줄이 다 보이는 높이(머리글·바닥글·안 여백 포함, 논리 px).</summary>
+    /// <summary>Height at which <paramref name="ACount"/> lines all show (including header, footer and inner padding,
+/// logical px).</summary>
     function HeightForLines(ACount: Integer): Integer;
-    /// <summary>줄 수를 정하지 않았을 때의 줄 수.</summary>
+    /// <summary>Number of lines when the line count is not set.</summary>
     function UsualLines: Integer;
   end;
 
   /// <summary>
-  ///   입력 컨트롤이 <b>오류 상태</b>를 표시할 수 있음을 알리는 인터페이스.
+  ///   Interface telling that an input control can show an error state.
   /// </summary>
   /// <remarks>
-  ///   주의: 검증기(<c>TValidator</c>)가 어느 컨트롤에 사유를 세울 수 있는지 <b>클래스로
-  ///   판정하는 것</b>을 대신한다. <c>if AControl is TCustomEdit</c> 로 가르면
-  ///   메모·태그 입력처럼 그 계보 밖의 컨트롤은 <b>검증에 걸려도 아무 표시가 나지 않는다</b> —
-  ///   말풍선이 한 번 뜨고 사라지면 어느 칸이 문제였는지 알 수 없다.
-  ///   새 입력 컨트롤은 이 인터페이스만 구현하면 검증기가 자동으로 알아본다.
+  ///   Warning: it replaces the validator (<c>TValidator</c>) deciding by class which control can carry a reason.
+  ///   Branching on <c>if AControl is TCustomEdit</c> would leave controls outside that lineage, such as memo and tag
+  ///   input, showing nothing even when they fail validation: once the balloon pops up and goes away, which field was
+  ///   the problem cannot be known.
+  ///   A new input control only needs to implement this interface for the validator to recognize it automatically.
   /// </remarks>
   IErrorState = interface
     ['{4E8B1C57-2A93-4D06-8F71-6B0C9E3A5D28}']
-    /// <summary>오류 사유를 세우거나(문자열) 지운다(빈 문자열).</summary>
-    /// <param name="AValue">사용자에게 보일 사유. 빈 문자열이면 정상 상태로 되돌린다.</param>
+    /// <summary>Sets the error reason (string) or clears it (empty string).</summary>
+    /// <param name="AValue">Reason shown to the user. An empty string returns to the normal state.</param>
     procedure SetErrorText(const AValue: string);
-    /// <summary>지금 세워져 있는 오류 사유. 없으면 빈 문자열.</summary>
+    /// <summary>Error reason currently set. An empty string if none.</summary>
     function  GetErrorText: string;
   end;
 
   /// <summary>
-  ///   입력 컨트롤이 <b>자기 규칙으로 스스로 검증</b>할 수 있음을 알리는 인터페이스.
-  ///   <c>TCustomForm.ValidateInputs</c> 가 탭 순서로 모아 부른다.
+  ///   Interface telling that an input control can validate itself by its own rules.
+  ///   <c>TCustomForm.ValidateInputs</c> gathers them in tab order and calls them.
   /// </summary>
   /// <remarks>
-  ///   규칙(<c>Required</c>·<c>MinLength</c>·<c>Pattern</c>·<c>OnValidate</c>)은 컨트롤에 선언해 두고,
-  ///   저장 시점에는 폼이 한 번에 모은다 — 저장 단추마다 칸을 나열하던 코드가 한 줄이 된다.
-  ///   주의: 여기서는 <b>판정만</b> 한다. 오류 표시(<see cref="IErrorState"/>)·포커스·말풍선은
-  ///   검증기가 맡는다 — 둘을 섞으면 「판정만 하고 싶은」 호출(저장 단추 활성화)이 불가능해진다.
+  ///   Rules (<c>Required</c>, <c>MinLength</c>, <c>Pattern</c>, <c>OnValidate</c>) are declared on the control, and
+  ///   at save time the form gathers them at once: code that listed the fields for every save button becomes one line.
+  ///   Warning: here only the judgment is made. Showing the error (<see cref="IErrorState"/>), focus and balloon are
+  ///   for the validator: mixing them would make "judge only" calls (enabling a save button) impossible.
   /// </remarks>
   IValidatable = interface
     ['{9C4D2E71-6B5A-4F38-A2D0-3E7C1B8F5A64}']
-    /// <summary>자기 규칙을 평가한다.</summary>
-    /// <param name="AError">실패면 사용자에게 보일 사유(항목 이름을 앞에 붙인 완성 문장).</param>
-    /// <returns>통과면 True.</returns>
+    /// <summary>Evaluates its own rules.</summary>
+    /// <param name="AError">If failed, the reason shown to the user (a complete sentence with the item name in
+    ///   front).</param>
+    /// <returns>True if passed.</returns>
     function  ValidateInput(out AError: string): Boolean;
   end;
 
-  /// <summary>앱 규칙으로 값을 검증하는 이벤트. <c>AError</c> 를 채우면 실패.</summary>
+  /// <summary>Event that validates the value by app rules. Filling <c>AError</c> means failure.</summary>
   TValidateInputEvent = procedure(Sender: TObject; var AError: string) of object;
 
   /// <summary>
-  ///   오류 사유가 힌트를 덮어쓰는 동안 앱의 원래 힌트를 보관하는 자리. <see cref="ApplyErrorHint"/> 와 짝.
+  ///   Place keeping the app's original hint while the error reason overwrites the hint. Pairs with
+  ///   <see cref="ApplyErrorHint"/>.
   /// </summary>
   TSavedHint = record
     Hint: string;
@@ -171,36 +177,37 @@ type
   end;
 
 /// <summary>
-///   오류 사유를 컨트롤의 힌트로 보이고, 지울 때는 앱의 원래 힌트를 되돌린다.
-///   <c>IErrorState.SetErrorText</c> 구현이 부른다.
+///   Shows the error reason as the control's hint, and when clearing restores the app's original hint.
+///   Implementations of <c>IErrorState.SetErrorText</c> call it.
 /// </summary>
 /// <remarks>
-///   주의: 되돌리지 않으면 한 번 검증에 걸린 칸은 고친 뒤에도 마우스를 올리면 옛 사유가 뜬다 —
-///   에디트·메모에서 실측한 결함이다. 보관은 처음 오류가 세워질 때 한 번만 한다.
+///   Warning: without restoring, a field that once failed validation shows the old reason on mouse over even after
+///   being fixed. The original is saved only once, when the error is first set.
 /// </remarks>
-/// <param name="AControl">힌트를 바꿀 컨트롤.</param>
-/// <param name="AError">세울 사유. 빈 문자열이면 되돌린다.</param>
-/// <param name="ASaved">원래 힌트 보관소(컨트롤이 필드로 든다).</param>
+/// <param name="AControl">Control whose hint is changed.</param>
+/// <param name="AError">Reason to set. An empty string restores.</param>
+/// <param name="ASaved">Store for the original hint (the control holds it as a field).</param>
 procedure ApplyErrorHint(AControl: TControl; const AError: string; var ASaved: TSavedHint);
 
 type
   /// <summary>
-  ///   자식을 <b>화면에 드러낼 수 있는 컨테이너</b> — 페이지 컨트롤은 그 자식이 든 탭을 펼치고,
-  ///   스크롤 상자는 그 자식이 보이는 자리로 스크롤한다.
+  ///   A container that can reveal a child on screen: a page control opens the tab holding the child, and a scroll
+  ///   box scrolls to where the child is visible.
   /// </summary>
   /// <remarks>
-  ///   검증기가 실패한 칸에 포커스를 주기 전에 조상들을 이것으로 연다. 구체 클래스를 알면 하위
-  ///   패키지에 의존하게 되므로(페이지 컨트롤은 Widgets 패키지) 인터페이스로 묻는다.
+  ///   The validator opens ancestors with this before giving focus to a failed field. Knowing concrete classes would
+  ///   create a dependency on lower packages (the page control is in the Widgets package), so it asks through an
+  ///   interface.
   /// </remarks>
   IRevealHost = interface
     ['{2F7A9D41-8C3E-4B65-9E12-7D0B5A6C3F88}']
-    /// <summary><paramref name="AChild"/>(직계 또는 후손)가 보이도록 자신의 상태를 바꾼다.</summary>
-    /// <param name="AChild">드러낼 자식.</param>
+    /// <summary>Changes its own state so that <paramref name="AChild"/> (direct or descendant) is visible.</summary>
+    /// <param name="AChild">Child to reveal.</param>
     procedure RevealChild(AChild: TControl);
   end;
 
   /// <summary>
-  ///   리사이즈 가능한 가장자리
+  ///   Resizable edge
   /// </summary>
   TResizeEdge = (
     reLeft,
@@ -210,11 +217,11 @@ type
   );
 
   /// <summary>
-  ///   리사이즈 가능한 가장자리 집합
+  ///   Set of resizable edges
   /// </summary>
   TResizeEdges = set of TResizeEdge;
 
-  /// <summary>보더 모양.</summary>
+  /// <summary>Border shape.</summary>
   TBorderShape = (
     bscRectangle,
     bscRounded
@@ -223,36 +230,37 @@ type
   { TBorderEdge, TBorderEdges: Vcl.WinControls (the bevel edges of a ported control are the same type) }
 
   /// <summary>
-  ///   보더 렌더 스타일(모드). Shape(사각/라운드)·Width·Color·CornerRadius 와 직교 조합된다.
-  ///   예: Style=blsDashed + Shape=bscRounded → 라운드 파선. blsUnderline/blsAccentBar 는 Shape 무시.
+  ///   Border render style (mode). Combines orthogonally with Shape (rectangle/round), Width, Color and CornerRadius.
+  ///   For example Style=blsDashed + Shape=bscRounded → rounded dashes. blsUnderline/blsAccentBar ignore Shape.
   /// </summary>
   TBorderLineStyle = (
-    blsNone,         // 테두리 없음
-    blsSolid,        // 실선(기본)
-    blsDashed,       // 파선
-    blsDotted,       // 점선
-    blsDouble,       // 이중선
-    blsGroove,       // 홈(음각 3D — light/dark 엣지 쌍)
-    blsInset,        // 안쪽 음각
-    blsUnderline,    // 하단 밑줄만
-    blsFocusAccent,  // 포커스/활성 상태에서 강조색·굵게, 그 외 일반 실선
-    blsShadow,       // 드롭 섀도 + 테두리
-    blsAccentBar     // 좌측 세로 강조 막대(카드식)
+    blsNone,         // No border
+    blsSolid,        // Solid (default)
+    blsDashed,       // Dashed
+    blsDotted,       // Dotted
+    blsDouble,       // Double
+    blsGroove,       // Groove (sunken 3D: light/dark edge pair)
+    blsInset,        // Inset sunken
+    blsUnderline,    // Bottom underline only
+    blsFocusAccent,  // Accent color and bold when focused/active, otherwise plain solid
+    blsShadow,       // Drop shadow + border
+    blsAccentBar     // Vertical accent bar on the left (card style)
   );
 
-  /// <summary>TBorderLineStyle ↔ 문자열 변환 헬퍼.</summary>
+  /// <summary>Helper converting TBorderLineStyle ↔ string.</summary>
   TBorderStyleHelper = record helper for TBorderLineStyle
-    /// <summary>enum 값을 소문자 식별자 문자열로 변환합니다(예: blsDashed → 'dashed').</summary>
+    /// <summary>Converts the enum value to a lowercase identifier string (for example blsDashed → 'dashed').</summary>
     function ToString: string;
-    /// <summary>문자열을 enum 값으로 파싱합니다. 매칭되지 않으면 blsSolid 를 반환합니다.</summary>
-    /// <param name="AStr">파싱할 문자열(대소문자 무시).</param>
+    /// <summary>Parses a string into the enum value. Returns blsSolid if nothing matches.</summary>
+    /// <param name="AStr">String to parse (case-insensitive).</param>
     class function FromString(const AStr: string): TBorderLineStyle; static;
   end;
 
   /// <summary>
-  ///   컨트롤 보더 서술자(TPersistent 서브프로퍼티). 표시여부·모양·굵기·색·모서리를 지정한다.
-  ///   Color=clNone 이면 렌더 시 Theme('border') 폴백 + 스타일시트 캐스케이드가 적용된다.
-  ///   TBorderedControl / TBorderedGraphicControl 이 소유하며, 변경 시 OnChange 로 소유 컨트롤을 갱신한다.
+  ///   Control border descriptor (TPersistent subproperty). Specifies visibility, shape, thickness, color and
+  ///   corners.
+  ///   If Color=clNone, at render time it falls back to Theme('border') and the style sheet cascade applies.
+  ///   TBorderedControl / TBorderedGraphicControl own it, and on change update the owner control through OnChange.
   /// </summary>
   TBorder = class(TProperty)
   strict private
@@ -289,76 +297,79 @@ type
     constructor Create(AOwner: TPersistent = nil); reintroduce;
     procedure Assign(ASource: TPersistent); override;
     /// <summary>
-    ///   소유 컨트롤 생성자 전용 — 현재값과 소유자별 기본값(FDef*)을 함께 설정해
-    ///   dfm stored 판정 기준을 소유자 초기값에 맞춘다(디자이너 설정 소실 방지).
-    ///   OnChange 는 발화하지 않으며 Width/LineStyle 은 유지한다.
+    ///   Only for the owner control's constructor: sets the current values and the per-owner defaults (FDef*) together
+    ///   so that the dfm stored judgment matches the owner's initial values (prevents losing designer settings).
+    ///   OnChange is not raised, and Width/LineStyle are kept.
     /// </summary>
-    /// <param name="AVisible">보더 표시 기본값</param>
-    /// <param name="AShape">모양 기본값</param>
-    /// <param name="AColor">색 기본값</param>
-    /// <param name="ACornerRadius">모서리 반지름 기본값(96DPI 논리값)</param>
+    /// <param name="AVisible">Default border visibility</param>
+    /// <param name="AShape">Default shape</param>
+    /// <param name="AColor">Default color</param>
+    /// <param name="ACornerRadius">Default corner radius (96 DPI logical value)</param>
     procedure InitDefaults(AVisible: Boolean; AShape: TBorderShape; AColor: TColor; ACornerRadius: Integer);
 
-    /// <summary>변경 통지(소유 컨트롤이 Invalidate/Realign).</summary>
+    /// <summary>Change notification (the owner control does Invalidate/Realign).</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   published
-    /// <summary>보더 표시 여부(기본값은 소유 컨트롤이 InitDefaults 로 지정).</summary>
+    /// <summary>Whether the border is shown (the owner control sets the default with InitDefaults).</summary>
     property Visible: Boolean read FVisible write SetVisible stored IsVisibleStored;
-    /// <summary>모양(사각/라운드).</summary>
+    /// <summary>Shape (rectangle/round).</summary>
     property Shape: TBorderShape read FShape write SetShape stored IsShapeStored;
     /// <summary>
-    ///   보더 렌더 스타일. Shape/Width/Color/CornerRadius 와 직교 조합된다(기본 blsSolid).
-    ///   blsSolid 는 기존 실선 렌더와 픽셀 동일하다. 세터는 OnChange 를 발화한다.
+    ///   Border render style. Combines orthogonally with Shape/Width/Color/CornerRadius (blsSolid by default).
+    ///   blsSolid is pixel-identical to the existing solid render. The setter raises OnChange.
     /// </summary>
     property Style: TBorderLineStyle read FStyle write SetStyle stored IsStyleStored;
-    /// <summary>굵기(96DPI 논리값, 기본 1).</summary>
+    /// <summary>Thickness (96 DPI logical value, default 1).</summary>
     property Width: Integer read FWidth write SetWidth stored IsWidthStored;
-    /// <summary>색(clNone 이면 Theme('border') 폴백).</summary>
+    /// <summary>Color (falls back to Theme('border') if clNone).</summary>
     property Color: TColor read FColor write SetColor stored IsColorStored;
-    /// <summary>모서리 반지름(96DPI 논리값, Shape=Rounded 일 때 사용).</summary>
+    /// <summary>Corner radius (96 DPI logical value, used when Shape=Rounded).</summary>
     property CornerRadius: Integer read FCornerRadius write SetCornerRadius stored IsCornerRadiusStored;
   end;
 
   /// <summary>
-  ///   SC 컨트롤의 <c>PopupMenu</c> 에 걸 수 있는 메뉴. <c>TPopupMenu</c> 가 구현한다.
+  ///   A menu that can be attached to the <c>PopupMenu</c> of an SC control. <c>TPopupMenu</c> implements it.
   /// </summary>
   /// <remarks>
-  ///   <c>Vcl.Controls</c> 가 메뉴 유닛을 끌어오지 않도록 이 작은 계약만 둔다.
+  ///   Only this small contract is kept so that <c>Vcl.Controls</c> does not pull in the menu unit.
   /// </remarks>
   IControlContextMenu = interface
     ['{7B2E4C1A-93D5-4F0E-A8C6-2D1B5E9F4A73}']
-    /// <summary>컨트롤 <paramref name="AControl"/> 의 메뉴로 화면 좌표 <paramref name="AScreenPt"/> 에 띄운다.</summary>
-    /// <returns>False — 메뉴가 스스로 열리지 않는다(<c>AutoPopup</c> 이 꺼져 있다). 아무것도 띄우지 않았다.</returns>
+    /// <summary>Shows it at screen coordinates <paramref name="AScreenPt"/> as the menu of control
+/// <paramref name="AControl"/>.</summary>
+    /// <returns>False: the menu does not open by itself (<c>AutoPopup</c> is off). Nothing was shown.</returns>
     function  PopupContext(AControl: TControl; const AScreenPt: TPoint): Boolean;
   end;
 
-  /// <summary>칸 하나의 Enter. <see cref="TCustomControl.EnterAction"/> 참조.</summary>
+  /// <summary>Enter of one field. See <see cref="TCustomControl.EnterAction"/>.</summary>
   TEnterAction = (eaForm, eaNext, eaButton);
 
   /// <summary>
-  ///   모든 SC 커스텀 컨트롤의 베이스 클래스
+  ///   Base class of all SC custom controls
   /// </summary>
   TCustomControl = class(TCustomWinControl, ILanguage, IThemeable, IThemeObserver,
     IUIAAutomationId, IDensityScope)
   strict private
     FEnterAction: TEnterAction;
-    FZoomFactor: Single;   { 앱 줌 누적 배율(1.0=없음) — Sc 가 함께 반영한다 }
-    { 디자인 중 왼쪽 단추로 누른 내부 요소 — 놓을 때까지 마우스를 받는다. <see cref="DesignItemAt"/> 참조. }
+    FZoomFactor: Single;   { Accumulated app zoom factor (1.0=none): Sc reflects it too }
+    { Internal element pressed with the left button while designing: the mouse is captured until release. See
+  <see cref="DesignItemAt"/>. }
     FDesignDownItem: TPersistent;
     FDesignDownPt: TPoint;
     FDesignDragging: Boolean;
-    { 디자인 중 마지막으로 눌러 고른 요소 — 그 위에서 오른쪽 단추를 누르면 요소 메뉴(앞으로·뒤로·삭제·편집기)를 낸다. }
+    { Element last pressed and picked while designing: pressing the right button over it brings up the element menu
+  (move forward, back, delete, editor). }
     FDesignLastItem: TPersistent;
-    { 끄는 중 놓일 자리 표시 — 그 요소의 사각형에 점선(XOR)을 그렸다 지운다. }
+    { Drop place mark while dragging: a dotted (XOR) line drawn on that element's rectangle and erased. }
     FDesignDropTarget: TPersistent;
     FDesignDropRect: TRect;
     FDesignMarkShown: Boolean;
-    // UIA 루트 프로바이더 호스팅(생성·수명·해제) — TUIAHost 가 전담한다.
+    // UIA root provider hosting (creation, lifetime, release): TUIAHost handles it entirely.
     FUIAHost: TUIAHost;
-    { 주의: <c>CM_ENABLEDCHANGED</c> 는 <b>부모가 꺼져도</b> 온다 — 그때 이 컨트롤의
-      <c>Enabled</c> 는 그대로다. 직전 값을 들고 있어야 <b>실제로 바뀐 때만</b> 보낸다. }
+    { Warning: <c>CM_ENABLEDCHANGED</c> comes even when the parent is disabled: then this control's <c>Enabled</c> is
+      unchanged. The previous value must be kept to send only when it actually changed. }
     FUIAEnabledLast: Boolean;
-    { UIA 선택 동기화의 직전 키와 "한 번은 봤다" 표시. <see cref="UIASelectionKey"/> 참조. }
+    { Previous key of UIA selection sync and the "seen once" mark. See <see cref="UIASelectionKey"/>. }
     FUIASelLast: NativeInt;
     FUIASelSeen: Boolean;
     procedure LogUIANotify(AKind: TUIANotifyKind; AId: Cardinal; const AOld, ANew: OleVariant);
@@ -366,42 +377,47 @@ type
     procedure WMGetObject(var AMessage: TMessage); message WM_GETOBJECT;
     procedure WMNCHitTest(var AMessage: TWMNCHitTest); message WM_NCHITTEST;
     procedure CMEnabledChanged(var AMsg: TMessage); message CM_ENABLEDCHANGED;
-    /// <summary>디자인 중 그 점을 이 컨트롤이 받을지 — 내부 요소 위 왼쪽 단추, 또는 누른 뒤 놓기까지.</summary>
-    /// <remarks>주의: 오른쪽 단추는 받지 않는다 — IDE 우클릭 메뉴가 사라진다.</remarks>
+    /// <summary>Whether this control takes that point while designing: the left button over an internal element, or
+/// after pressing until release.</summary>
+    /// <remarks>Warning: the right button is not taken: the IDE right-click menu would disappear.</remarks>
     procedure CMDesignHitTest(var AMsg: TCMDesignHitTest); message CM_DESIGNHITTEST;
-    /// <summary>디자인 중 마우스 — 고르기·더블클릭·끌어 순서 바꾸기. 처리했으면 True(컨트롤 자신의 처리는 건너뛴다).</summary>
+    /// <summary>Mouse while designing: picking, double-click, drag to reorder. True if handled (the control's own
+/// handling is skipped).</summary>
     function  DesignMouse(var AMessage: TMessage): Boolean;
-    /// <summary>요소 메뉴 — 앞으로·뒤로·삭제(컬렉션 항목)·편집기. 화면 좌표에 띄운다.</summary>
+    /// <summary>Element menu: move forward, back, delete (collection item), editor. Shown at screen coordinates.
+/// </summary>
     procedure DesignItemMenu(AItem: TPersistent; const AScreenPt: TPoint);
-    /// <summary>놓일 자리 표시를 켜고 끈다(XOR — 같은 사각형에 두 번 그리면 지워진다).</summary>
+    /// <summary>Turns the drop place mark on and off (XOR: drawing the same rectangle twice erases it).</summary>
     procedure DesignDropMark(AShow: Boolean);
   private
     FAfterCreateWndDone: Boolean;
     FAnimateStateChanges: Boolean;
-    { 창 없는 자식(TCustomWinControl)이 한 번이라도 들어왔는가 — 그러면 창 렌더타깃을 쓰지 않는다(CMControlListChange). }
+    { Whether a windowless child (TCustomWinControl) has ever come in: then the window render target is not used
+  (CMControlListChange). }
     FHasGraphicChild: Boolean;
     FAutomationId: string;
     FBaseFontSize: Integer;
     FD2DCanvas: TD2DCanvas;
-    { 받은 DC 가 이 창의 것이 아닌 프레임에서 빌려 쓰는 DC 캔버스와, 그동안 치워 둔 창 캔버스(BeginD2DPaint 참조). }
+    { DC canvas borrowed on frames where the received DC is not this window's, and the window canvas set aside meanwhile
+  (see BeginD2DPaint). }
     FForeignCanvas: TD2DCanvas;
     FParkedCanvas: TD2DCanvas;
-    /// <summary>업무상의 이름. 비면 자동 채우기 대상이 아니다 — AgentField 참조.</summary>
+    /// <summary>Business name. If empty it is not a target of automatic filling: see AgentField.</summary>
     FAgentField: string;
-    /// <summary>채우는 쪽에게만 줄 부연. Hint 로 물러서지 않는다 — AgentHint 참조.</summary>
+    /// <summary>Supplementary note given only to whoever fills it. Does not fall back to Hint: see AgentHint.</summary>
     FAgentHint: string;
     FDensity: TDensity;
     FUseTheme: Boolean;
     FDensityApplied: Boolean;
     FDensityExplicit: Boolean;
-    { 생성자가 끝난 직후의 값(AfterConstruction) — 이 값이면 .dfm 에 쓰지 않는다. }
+    { Value right after the constructor ends (AfterConstruction): this value is not written to the .dfm. }
     FDefaultFontSize: Integer;
     FDefaultParentShowHint: Boolean;
     FDefaultShowHint: Boolean;
     FDefaultTabStop: Boolean;
     FMinHeight: Integer;
     FMinWidth: Integer;
-    FPartTrans: TPartTransition;   { 부분(항목·탭)별 hover 전환 진행률 }
+    FPartTrans: TPartTransition;   { Hover transition progress per part (item, tab) }
     FResizeDragEdge: TResizeEdge;
     FResizeDragging: Boolean;
     FResizeDragOriginal: Integer;
@@ -414,10 +430,10 @@ type
     FPrevVisualState: TControlStyleState;
     FVisualState: TControlStyleState;
 
-    { ResolvedStyle/ResolvedPartStyle 결과 캐시 — 키 = '상태|부분'.
-      TStyleManager.Resolve 는 호출마다 문자열 키를 만들어 딕셔너리를 조회하는데,
-      Paint 에서 여러 번 부르면 그 비용이 반복된다. 무효화는 스탬프(테마 세대·앱 시트
-      세대·폼 스코프 시트·스코프 세대·StyleClass) 비교로 판정 — CachedResolvedStyle 참조. }
+    { Cache of ResolvedStyle/ResolvedPartStyle results: key = 'state|part'.
+      TStyleManager.Resolve builds a string key and looks up a dictionary on every call, and calling it several times
+      from Paint repeats that cost. Invalidation is judged by comparing stamps (theme generation, app sheet
+      generation, form scope sheet, scope generation, StyleClass): see CachedResolvedStyle. }
     FStyleCache: TDictionary<string, TResolvedStyle>;
     { Vcl.StyleBridge.AuthoredStyleGeneration of the cached styles: the application's CSS goes over them }
     FStyleCacheCssGen: Integer;
@@ -427,19 +443,19 @@ type
     FStyleCacheScopeGen: Integer;
     FStyleCacheStyleClass: string;
 
-    FKeyBindings: TKeyBindings;   { 지연 생성 — 등록이 없으면 만들지 않는다 }
-    FOpacity: Byte;                 { 컨트롤 전체 불투명도(255=불투명) }
-    FTransparent: Boolean;          { 배경을 부모 색으로 칠한다 — 아래 Transparent 참조 }
-    FFontColorChosen: Boolean;      { 앱이 Font.Color 를 정했다 — ChosenTextColor 참조 }
+    FKeyBindings: TKeyBindings;   { Lazy creation: not made if there are no registrations }
+    FOpacity: Byte;                 { Opacity of the whole control (255=opaque) }
+    FTransparent: Boolean;          { Paints the background with the parent color: see Transparent below }
+    FFontColorChosen: Boolean;      { The app set Font.Color: see ChosenTextColor }
     FGivingFontColor: Boolean;
     FLastFontColor: TColor;
-    FColorChosen: Boolean;          { 앱이 Color 를 정했다 — 아래 ChosenColor 참조 }
-    FColorGiven: Boolean;           { 라이브러리가 준 색이 있다(GiveColor) — 읽으면 그 값이다 }
-    FGivingColor: Boolean;          { GiveColor 안이다 — 라이브러리가 주는 색은 정한 것이 아니다 }
-    FUpdateCount: Integer;          { >0 이면 갱신 잠금 — Invalidate 를 보류한다 }
-    FUpdatePending: Boolean;        { 잠금 중 Invalidate 요청이 있었는지 }
-    FInPaintWindow: Boolean;        { PaintWindow 안이다 — OnAfterPaint 를 이 프레임에 걸어도 된다 }
-    FAfterPaintDone: Boolean;       { 이번 PaintWindow 에서 OnAfterPaint 가 같은 프레임에 돌았다 }
+    FColorChosen: Boolean;          { The app set Color: see ChosenColor below }
+    FColorGiven: Boolean;           { There is a color given by the library (GiveColor): reading gives that value }
+    FGivingColor: Boolean;          { Inside GiveColor: a color the library gives is not one that was set }
+    FUpdateCount: Integer;          { >0 means update lock: Invalidate is deferred }
+    FUpdatePending: Boolean;        { Whether an Invalidate was requested during the lock }
+    FInPaintWindow: Boolean;        { Inside PaintWindow: OnAfterPaint may be run in this frame }
+    FAfterPaintDone: Boolean;       { OnAfterPaint ran in the same frame in this PaintWindow }
 
     FOnBeforePaint: TPaintEvent;
     FOnAfterPaint: TPaintEvent;
@@ -458,24 +474,24 @@ type
     procedure CancelResizeDrag;
     procedure SetStyleClass(const AValue: string);
     procedure WMSetCursor(var AMsg: TWMSetCursor); message WM_SETCURSOR;
-    /// <summary>마우스 휠을 <b>이 컨트롤이 직접</b> 받습니다.</summary>
+    /// <summary>This control takes the mouse wheel itself.</summary>
     /// <remarks>
-    ///   주의: <b>VCL 의 <c>TWinControl</c> 에는 <c>WM_MOUSEWHEEL</c> 핸들러가 없다.</b> 휠은
-    ///   <c>TCustomWinForm.MouseWheelHandler</c> 가 받아 <b><c>ActiveControl</c> 에게만</b>
-    ///   넘기는 구조라, <b>포커스가 없는 컨트롤은 커서를 올려도 한 칸도 안 움직인다</b> —
-    ///   창(HWND)으로 메시지가 곧장 와도 <b>처리하는 곳이 없어 그냥 흘러간다</b> —
-    ///   스크롤바는 멀쩡히 보이는데 휠만 죽는다.
-    ///   주의: <b>남이 배달해 주기를 기다리지 않는다.</b> 폼이나 <c>Application</c> 훅으로
-    ///     돌리는 길도 있지만, 그러면 <b>그 폼을 쓸 때만</b> 낫고 표준 <c>TWinForm</c> 에
-    ///     얹는 순간 다시 죽는다. 휠은 이 컨트롤이 받을 입력이므로 <b>여기서 받는다</b>.
-    ///   주의: <b>조상에 두는 이유</b>: 스크롤하는 SC 컨트롤은 <c>TScrollControl</c> 파생만이
-    ///     아니다 — 그리드·텍스트 뷰어·로그 뷰어·차트·지도는 제 스크롤(줌)을 스스로
-    ///     다룬다. 조상에 한 번 두면
-    ///     <c>DoMouseWheel</c> 을 구현한 컨트롤이 <b>전부</b> 살아난다.
-    ///   주의: <b>안 쓰는 컨트롤에는 영향이 없다</b> — <c>DoMouseWheel</c> 기본이 <c>False</c> 라
-    ///     그대로 <c>inherited</c> 로 흘러간다.
-    ///   주의: <b>값이 바뀌는 컨트롤</b>(스핀·스테퍼·콤보)은 <c>DoMouseWheel</c> 안에서
-    ///     <c>Focused</c> 를 보고 스스로 막는다 — 커서만 얹었는데 숫자가 바뀌면 사고다.
+    ///   Warning: the VCL <c>TWinControl</c> has no <c>WM_MOUSEWHEEL</c> handler. The wheel is received by
+    ///   <c>TCustomWinForm.MouseWheelHandler</c> and passed only to the <c>ActiveControl</c>, so a control without
+    ///   focus does not move at all even with the cursor on it: even when the message comes straight to the window
+    ///   (HWND), there is nothing to handle it and it just flows past, so the scroll bar looks fine while only the
+    ///   wheel is dead.
+    ///   Warning: it does not wait for someone else to deliver it. Routing through a form or <c>Application</c> hook
+    ///     is possible, but then it is fixed only while that form is used, and dies again the moment it is put on a
+    ///     standard <c>TWinForm</c>. The wheel is input this control should take, so it takes it here.
+    ///   Warning: why it is in the ancestor: scrolling SC controls are not only <c>TScrollControl</c> descendants:
+    ///     grid, text viewer, log viewer, chart and map handle their own scroll (zoom). Put once in the ancestor,
+    ///     every control that implements <c>DoMouseWheel</c> comes alive.
+    ///   Warning: controls that do not use it are unaffected: <c>DoMouseWheel</c> is <c>False</c> by default, so it
+    ///     flows on to <c>inherited</c>.
+    ///   Warning: controls whose value changes (spin, stepper, combo) look at <c>Focused</c> inside
+    ///     <c>DoMouseWheel</c> and block it themselves: a number changing just because the cursor is over it is an
+    ///     accident.
     /// </remarks>
     procedure WMMouseWheel(var AMessage: TWMMouseWheel); message WM_MOUSEWHEEL;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
@@ -483,296 +499,316 @@ type
     procedure CMCancelMode(var AMsg: TCMCancelMode); message CM_CANCELMODE;
     procedure WMEraseBkgnd(var AMsg: TWMEraseBkgnd); message WM_ERASEBKGND;
   protected
-    /// <summary>디자인 중 마우스를 먼저 본다 — <see cref="DesignItemAt"/> 참조.</summary>
+    /// <summary>Sees the mouse first while designing: see <see cref="DesignItemAt"/>.</summary>
     procedure WndProc(var AMessage: TMessage); override;
-    /// <summary>우클릭·Shift+F10·앱 키 — <c>OnContextPopup</c> 이 처리하지 않았으면 <c>PopupMenu</c> 를 띄운다.</summary>
+    /// <summary>Right click, Shift+F10, application key: shows <c>PopupMenu</c> if <c>OnContextPopup</c> did not handle
+/// it.</summary>
     procedure DoContextPopup(AMousePos: TPoint; var AHandled: Boolean); override;
     /// <summary>
-    ///   글꼴이 생성자가 세운 SC 화면 글꼴과 다를 때만 <c>.dfm</c> 에 쓴다. 크기는 생성자 사슬이
-    ///   끝났을 때의 크기(<see cref="AfterConstruction"/>)와 비교한다.
+    ///   Writes the font to the <c>.dfm</c> only when it differs from the SC screen font the constructor set. The size
+    ///   is compared with the size at the end of the constructor chain (<see cref="AfterConstruction"/>).
     /// </summary>
     /// <remarks>
-    ///   주의: 크기를 9pt 로 못박아 두면 생성자가 다른 크기를 세우는 컨트롤(에디트 10pt·배지 8pt)은
-    ///   손대지 않아도 저장할 때마다 글꼴을 쓴다 — 그리고 그 글꼴은 언어의 화면 글꼴 이름까지
-    ///   박아 넣어 다른 언어에서도 그 글꼴로 뜬다.
-    ///   주의: <see cref="BaseFontSize"/> 와 비교하지 않는다 — 그 값은 배율 변경(<c>ChangeScale</c>)이
-    ///   지금 크기로 다시 씨앗해, 바꾼 글꼴을 다시 읽은 뒤에 「기본」으로 오인해 버린다.
+    ///   Warning: with the size fixed at 9pt, controls whose constructor sets another size (edit 10pt, badge 8pt)
+    ///   would write the font on every save even untouched, and that font would fix even the screen font name of the
+    ///   language, so it would appear in that font in other languages too.
+    ///   Warning: it is not compared with <see cref="BaseFontSize"/>: scale changes (<c>ChangeScale</c>) reseed that
+    ///   value with the current size, so after a changed font is read back it would be mistaken for the default.
     /// </remarks>
     function IsSCFontStored: Boolean;
-    /// <summary><c>TabStop</c> 이 생성자가 세운 값과 다를 때만 쓴다.</summary>
+    /// <summary>Written only when <c>TabStop</c> differs from the value the constructor set.</summary>
     function IsSCTabStopStored: Boolean;
-    /// <summary><c>ShowHint</c> 를 쓸지 — 부모를 따르지 않고, 생성자 값과 다를 때.</summary>
+    /// <summary>Whether to write <c>ShowHint</c>: when it does not follow the parent and differs from the constructor
+/// value.</summary>
     function IsSCShowHintStored: Boolean;
-    /// <summary><c>ParentShowHint</c> 가 생성자가 세운 값과 다를 때만 쓴다.</summary>
+    /// <summary>Written only when <c>ParentShowHint</c> differs from the value the constructor set.</summary>
     function IsSCParentShowHintStored: Boolean;
     /// <summary>
-    ///   마지막 밀도 해석에서 밀도가 <b>지정된 것</b>이었는지(자기·조상의 <c>Density</c>). False 면
-    ///   전역 기본값을 쓴 것이다.
+    ///   Whether the density was specified (own or an ancestor's <c>Density</c>) in the last density resolution. If
+    ///   False, the global default was used.
     /// </summary>
     /// <remarks>
-    ///   주의: 디자이너에 놓을 때 전역 기본값이 바꾼 글꼴은 <c>.dfm</c> 으로 다시 읽을 때 재현되지 않는다
-    ///   — 스트리밍된 컨트롤에는 전역 기본값을 적용하지 않기 때문이다(<see cref="UpdateDensity"/>).
-    ///   그래서 글꼴을 바꾸는 <c>ApplyDensity</c> 는 디자인 중 이 값이 False 면 글꼴을 생성자 값으로 둔다.
+    ///   Warning: a font changed by the global default when placed in the designer is not reproduced when read again
+    ///   from the <c>.dfm</c>, because the global default is not applied to streamed controls
+    ///   (<see cref="UpdateDensity"/>).
+    ///   So an <c>ApplyDensity</c> that changes the font leaves the font at the constructor value while designing when
+    ///   this value is False.
     /// </remarks>
     property DensityExplicit: Boolean read FDensityExplicit;
     /// <summary>
-    ///   디자인 중 그 점에 있는 내부 요소(열·탭·단추·패널 …). 없으면 <c>nil</c> — 그 자리는 디자이너가 다룬다.
+    ///   Internal element at that point while designing (column, tab, button, panel ...). <c>nil</c> if none: the
+    ///   designer handles that place.
     /// </summary>
-    /// <param name="AX">클라이언트 x.</param>
-    /// <param name="AY">클라이언트 y.</param>
+    /// <param name="AX">Client x.</param>
+    /// <param name="AY">Client y.</param>
     /// <remarks>
-    ///   돌려주면 그 자리를 왼쪽 단추로 누를 때 요소가 Object Inspector 에 올라가고(<see cref="DesignHooks"/>),
-    ///   끌어 같은 컬렉션의 다른 요소 위에 놓으면 순서가 바뀌고(<see cref="DesignMoveItem"/>), 더블클릭은
-    ///   컴포넌트 편집기를 연다.
+    ///   If one is returned, pressing that place with the left button brings the element up in the Object Inspector
+    ///   (<see cref="DesignHooks"/>), dragging it onto another element of the same collection reorders
+    ///   (<see cref="DesignMoveItem"/>), and double-click opens the component editor.
     /// </remarks>
     function  DesignItemAt(AX, AY: Integer): TPersistent; virtual;
     /// <summary>
-    ///   디자인 중 내부 요소 위의 마우스를 컨트롤이 스스로 처리하는가(기본 False).
+    ///   Whether the control itself handles the mouse over internal elements while designing (False by default).
     /// </summary>
     /// <remarks>
-    ///   False 면 컨트롤의 실행용 마우스 처리(클릭 이벤트·메뉴 열기 …)를 건너뛰고 기반이 고르기·끌기를 맡는다.
-    ///   주의: 디자인 중 이벤트가 불리면 IDE 가 죽을 수 있다 — 스스로 처리하는 컨트롤(그리드 열 끌기)만 True.
+    ///   If False, the control's runtime mouse handling (click events, opening menus ...) is skipped and the base
+    ///   does picking and dragging.
+    ///   Warning: the IDE can die if events are called while designing: True only for controls that handle it
+    ///   themselves (dragging grid columns).
     /// </remarks>
     function  DesignOwnsMouse: Boolean; virtual;
-    /// <summary>디자인 중 내부 요소를 눌렀다(고른 뒤) — 탭이면 그 페이지로 넘기는 따위.</summary>
-    /// <param name="AItem">누른 요소.</param>
+    /// <summary>An internal element was pressed while designing (after picking): for example a tab switches to that
+/// page.</summary>
+    /// <param name="AItem">Element pressed.</param>
     procedure DesignItemClick(AItem: TPersistent); virtual;
-    /// <summary>디자인 중 요소를 끌어 다른 요소 위에 놓았다 — 기본은 같은 컬렉션이면 그 자리로 옮긴다.</summary>
-    /// <param name="AItem">끈 요소.</param>
-    /// <param name="ATarget">놓은 자리의 요소(없으면 nil).</param>
+    /// <summary>While designing an element was dragged onto another element: by default, if in the same collection, it
+/// moves to that place.</summary>
+    /// <param name="AItem">Element dragged.</param>
+    /// <param name="ATarget">Element at the drop place (nil if none).</param>
     procedure DesignMoveItem(AItem, ATarget: TPersistent); virtual;
-    /// <summary>디자인 중 요소를 끌어 그 점에 놓았다 — 기본은 그 점의 요소와 순서를 바꾼다(<see cref="DesignMoveItem"/>).</summary>
-    /// <param name="AItem">끈 요소.</param>
-    /// <param name="AX">놓은 클라이언트 x.</param>
-    /// <param name="AY">놓은 클라이언트 y.</param>
-    /// <remarks>칸에 놓는 배치(그리드 패널)처럼 빈 자리에도 놓을 수 있는 컨트롤이 재정의한다.</remarks>
+    /// <summary>While designing an element was dragged and dropped at that point: by default it changes order with the
+/// element at that point (<see cref="DesignMoveItem"/>).</summary>
+    /// <param name="AItem">Element dragged.</param>
+    /// <param name="AX">Client x of the drop.</param>
+    /// <param name="AY">Client y of the drop.</param>
+    /// <remarks>Controls that can drop onto empty places too, such as cell layouts (grid panel), override it.
+    /// </remarks>
     procedure DesignDropItem(AItem: TPersistent; AX, AY: Integer); virtual;
     /// <summary>
-    ///   요소의 사각형(클라이언트 좌표) — 끄는 중 놓일 자리를 보인다. 기본은 <see cref="DesignItemAt"/> 으로 훑어 구한다
-    ///   (느리지 않다 — 대상이 바뀔 때만 부른다). 사각형을 바로 아는 컨트롤은 재정의한다.
+    ///   Rectangle of an element (client coordinates): shows the drop place while dragging. By default obtained by
+    ///   scanning with <see cref="DesignItemAt"/> (not slow: called only when the target changes). Controls that know
+    ///   the rectangle directly override it.
     /// </summary>
     function  DesignItemRect(AItem: TPersistent): TRect; virtual;
-    /// <summary>토큰(96DPI px)을 실제 픽셀로 바꿀 때 넘기는 <b>유효 PPI</b> — DPI × 앱 줌.</summary>
+    /// <summary>Effective PPI passed when turning a token (96 DPI px) into actual pixels: DPI × app zoom.</summary>
     /// <remarks>
-    ///   주의: <c>ControlHeightFor</c>·<c>TypeScaleSize</c> 같은 토큰 함수에 <c>CurrentPPI</c> 를
-    ///   그대로 넘기면 <b>앱 줌을 놓친다</b>. 더 나쁜 것은 그것이 <c>ApplyDensity</c> 에서
-    ///   불린다는 점이다 — 줌으로 커진 글꼴·높이를 <b>토큰 값으로 되돌려 놓는다.</b>
-    ///   실측: 갤러리 데모에서 라벨은 커지고 에디트만 원래 크기로 남았는데,
-    ///   프레임을 붙인 뒤 밀도를 다시 전파하면서 에디트가 자기 글꼴을 되돌린 것이었다.
-    ///   <para>주의: 글꼴 <b>pt</b> 에는 이것을 쓰지 않는다 — pt→px 는 캔버스가 <c>PPI</c> 로
-    ///   하므로 여기서 DPI 를 또 곱하면 두 배가 된다. pt 에는 <c>ZoomFactor</c> 만 곱한다.</para>
+    ///   Warning: passing <c>CurrentPPI</c> as it is to token functions such as <c>ControlHeightFor</c> or
+    ///   <c>TypeScaleSize</c> misses the app zoom. Worse, they are called from <c>ApplyDensity</c>, which puts fonts
+    ///   and heights enlarged by zoom back to the token values: labels get bigger while only edits stay at the
+    ///   original size, because propagating density again after attaching a frame made the edit restore its own font.
+    ///   <para>Warning: this is not used for font pt: the canvas does pt→px with <c>PPI</c>, so multiplying DPI again
+    ///   here would double it. For pt multiply only <c>ZoomFactor</c>.</para>
     /// </remarks>
     function  ControlPPI: Integer;
-    /// <summary>앱 줌(<c>ZoomPercent</c>) 누적 배율. 1.0 = 줌 없음.</summary>
+    /// <summary>Accumulated factor of app zoom (<c>ZoomPercent</c>). 1.0 = no zoom.</summary>
     /// <remarks>
-    ///   주의: <b>앱 줌은 <c>CurrentPPI</c> 를 바꾸지 않는다.</b> VCL 의
-    ///   <c>TControl.ChangeScale</c> 은 <c>if isDpiChange then FCurrentPPI := M</c> 이라,
-    ///   <c>ScaleBy</c> 로 오는 줌에서는 크기·글꼴만 커지고 <c>CurrentPPI</c> 는 그대로다.
-    ///   그래서 <c>Sc()</c> 만 쓰는 컨트롤은 <b>줌을 통째로 놓친다</b> — 글자만 커지고
-    ///   행 높이·여백은 100% 로 남아 잘린다(갤러리 데모에서 라벨만 커졌다).
-    ///   <para>여기에 줌을 누적해 <c>Sc()</c> 가 <b>DPI 와 줌을 함께</b> 반영하게 한다.
-    ///   그러면 이미 <c>Sc()</c> 를 쓰는 컨트롤은 손대지 않아도 줌을 따라간다.</para>
+    ///   Warning: app zoom does not change <c>CurrentPPI</c>. The VCL's <c>TControl.ChangeScale</c> does
+    ///   <c>if isDpiChange then FCurrentPPI := M</c>, so with zoom coming through <c>ScaleBy</c> only sizes and fonts
+    ///   grow and <c>CurrentPPI</c> stays. So a control using only <c>Sc()</c> misses the zoom entirely: only the text
+    ///   grows, row heights and padding stay at 100% and get cut off.
+    ///   <para>The zoom is accumulated here so that <c>Sc()</c> reflects both DPI and zoom. Then controls already
+    ///   using <c>Sc()</c> follow the zoom without changes.</para>
     /// </remarks>
     property ZoomFactor: Single read FZoomFactor;
-    /// <summary>글꼴이나 배율이 바뀌어 <b>글자에서 계산한 배치</b>가 무효가 됐음을 알린다.</summary>
+    /// <summary>Tells that the font or scale changed and the layout calculated from text is invalid.</summary>
     /// <remarks>
-    ///   주의: <b>글자 폭으로 크기를 정해 두는 컨트롤은 이것을 재정의해야 한다.</b>
-    ///   메뉴바·툴바처럼 항목 폭을 한 번 재서 캐시하는 컨트롤은, 나중에 글꼴이 커지면
-    ///   <b>캐시된 폭 그대로 남아</b> 글자가 말줄임(…)으로 잘린다(「도움말(H)」→「도움말(…」).
-    ///   짧은 캡션은 여백에 흡수돼 멀쩡해 보이므로
-    ///   <b>긴 항목에서만</b> 드러나고, 그래서 원인을 배치가 아닌 곳에서 찾게 된다.
-    ///   <para>기본 구현은 다시 그리기만 한다. 배치를 캐시하는 컨트롤은 무효화까지 한다.</para>
+    ///   Warning: a control that fixes its size by text width must override this.
+    ///   A control that measures item widths once and caches them, such as menu bar and toolbar, keeps the cached
+    ///   width when the font grows later, and the text is cut with an ellipsis (…) ("도움말(H)" (Help) → "도움말(…").
+    ///   Short captions are absorbed by the padding and look fine, so it shows only on long items, and the cause is
+    ///   then sought somewhere other than layout.
+    ///   <para>The default implementation only repaints. A control that caches layout also invalidates it.</para>
     /// </remarks>
     procedure MetricsChanged; virtual;
     procedure FontApplied; override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
-    /// <summary>캔버스를 이 컨트롤의 배율·글꼴로 맞춘다(재기·그리기 공통).</summary>
+    /// <summary>Sets the canvas to this control's scale and font (shared by measuring and drawing).</summary>
     /// <remarks>
-    ///   주의: <b>재는 경로와 그리는 경로가 같은 준비를 거쳐야 한다.</b> 그리기만 배율을
-    ///   넣고 재기는 빠뜨리면 <b>잰 폭보다 그린 글자가 넓어져</b> 항목이 말줄임(…)으로
-    ///   잘린다(「파일」→「파…」). 96DPI 에서는
-    ///   양쪽이 우연히 같아 드러나지 않는다.
-    ///   <para>그래서 준비를 이 한 곳에 두고 <c>BeginD2DPaint</c>·<c>InitD2D</c>·
-    ///   <c>MeasureTextWidth</c> 가 모두 이것을 부른다 — 한쪽만 고치는 일이 생기지 않게.</para>
+    ///   Warning: the measuring path and the drawing path must go through the same preparation. If only drawing sets
+    ///   the scale and measuring omits it, the drawn text is wider than the measured width and items are cut with an
+    ///   ellipsis (…) ("파일" (File) → "파…"). At 96 DPI both happen to be equal, so it does not show.
+    ///   <para>So the preparation is kept in this one place and <c>BeginD2DPaint</c>, <c>InitD2D</c> and
+    ///   <c>MeasureTextWidth</c> all call it, so that fixing only one side cannot happen.</para>
     /// </remarks>
     procedure PrepareCanvasFont;
-    /// <summary>스타일시트(<c>font-family</c>·<c>font-size</c>·<c>font-weight</c>·<c>font-style</c>, <c>:root</c> 의 글꼴)를 이
-    ///   컨트롤의 모든 글자에 덮어쓸지 정한다. 기본은 예다.</summary>
+    /// <summary>Decides whether the style sheet (<c>font-family</c>, <c>font-size</c>, <c>font-weight</c>,
+    ///   <c>font-style</c>, the font of <c>:root</c>) overrides all text of this control. Yes by default.</summary>
     /// <remarks>
-    ///   주의: 덮어쓰기는 캔버스의 <b>모든</b> <c>SetFont</c> 에 걸린다. 차트·게이지처럼 제목·눈금·라벨의 크기와 글꼴을
-    ///   글자마다 따로 정하는 컨트롤이 켜 두면 전부 같은 크기·같은 글꼴로 납작해진다 — 그런 컨트롤은 아니오를 돌려준다.
+    ///   Warning: the override applies to every <c>SetFont</c> of the canvas. If a control that sets size and font of
+    ///   title, ticks and labels separately per text, such as chart and gauge, has it on, they are all flattened to
+    ///   the same size and font: such controls return no.
     /// </remarks>
     function  UsesStyleFont: Boolean; virtual;
-    /// <summary>컨트롤 글꼴과 크기가 다른 글자(<c>Font.Size - 1</c> 의 보조 글자 등)가 스타일 글꼴 크기를 받을 때 그 차이를 지킬지 정한다. 기본은 아니오 —
-    ///   모든 글자가 스타일의 크기가 된다.</summary>
-    /// <summary>이 컨트롤이 그리는 글자가 데이터인가 — 참이면 <c>&amp;</c> 를 가속키로 보지 않는다. 기본은 거짓이다.</summary>
+    /// <summary>Decides whether text whose size differs from the control font (auxiliary text of <c>Font.Size - 1</c>
+    ///   and so on) keeps that difference when it receives the style font size. No by default: all text becomes the
+    ///   style's size.</summary>
+    /// <summary>Whether the text this control draws is data: if true, <c>&amp;</c> is not seen as an accelerator.
+    /// False by default.</summary>
     function  DrawsLiteralText: Boolean; virtual;
     function  KeepsFontOffsets: Boolean; virtual;
-    /// <summary>96DPI 기준 논리값을 이 컨트롤의 현재 배율로 올린다.</summary>
+    /// <summary>Raises a 96 DPI logical value to this control's current scale.</summary>
     /// <remarks>
-    ///   주의: <b>그리기·배치·히트테스트가 모두 이것을 거쳐야 한다.</b> 한 곳만 스케일하면
-    ///   눈에 보이는 자리와 클릭이 먹는 자리가 어긋나는데, 개발은 96DPI 에서 하므로
-    ///   <b>드러나지 않는다</b> — 고배율에서만 나는 결함이다.
-    ///   크기 상수는 96DPI 기준으로 두고 이름에 <c>_96</c> 을 붙여 "쓸 때 올린다"를
-    ///   못박은 뒤, 쓰는 자리에서 이 함수를 통과시킨다.
-    ///   주의: <b>글꼴 크기(pt)에는 쓰지 않는다</b> — VCL 이 폰트를 따로 스케일하므로
-    ///   여기서 또 곱하면 두 번 커진다.
+    ///   Warning: drawing, layout and hit testing must all go through this. Scaling only one place puts the visible
+    ///   place and the place that takes clicks out of step, and since development is at 96 DPI it does not show: a
+    ///   defect only at high scale.
+    ///   Keep size constants at 96 DPI, name them with <c>_96</c> to pin "raise when used", and pass them through
+    ///   this function where used.
+    ///   Warning: not used for font size (pt): the VCL scales fonts separately, so multiplying here again grows it
+    ///   twice.
     /// </remarks>
-    /// <param name="AValue">96DPI 기준 값.</param>
-    /// <returns>현재 DPI 의 픽셀 값.</returns>
+    /// <param name="AValue">Value at 96 DPI.</param>
+    /// <returns>Pixel value at the current DPI.</returns>
     function  Sc(AValue: Integer): Integer; overload;
-    /// <summary>96DPI 기준 논리값을 현재 배율로 올린다(실수 — 선 두께·반경용).</summary>
-    /// <param name="AValue">96DPI 기준 값.</param>
-    /// <returns>현재 DPI 의 픽셀 값.</returns>
+    /// <summary>Raises a 96 DPI logical value to the current scale (real number: for line thickness and radius).
+/// </summary>
+    /// <param name="AValue">Value at 96 DPI.</param>
+    /// <returns>Pixel value at the current DPI.</returns>
     function  Sc(AValue: Single): Single; overload;
-    /// <summary>포커스를 얻으면 다시 그린다.</summary>
+    /// <summary>Repaints when focus is gained.</summary>
     /// <remarks>
-    ///   주의: 거의 모든 SC 컨트롤이 포커스 상태를 <b>그림으로</b> 표현한다(테두리·강조링).
-    ///   VCL 은 포커스가 오갈 때 다시 그려 주지 않으므로 각 컨트롤이 알아서 해야 했고,
-    ///   빠뜨리면 <b>다음에 무엇이든 다시 그려질 때까지</b> 옛 모습이 남는다 — 마우스를
-    ///   움직이거나 값이 바뀔 때 뒤늦게 바뀌는 것처럼 보인다. 정책을 여기 한 곳에 둔다.
+    ///   Warning: almost every SC control shows the focus state by drawing (border, accent ring).
+    ///   The VCL does not repaint when focus moves, so each control had to do it, and if omitted the old look remains
+    ///   until something next repaints: it looks as if it changes late, when the mouse moves or a value changes. The
+    ///   policy is kept in this one place.
     /// </remarks>
     procedure DoEnter; override;
-    /// <summary>포커스를 잃으면 다시 그린다. <see cref="DoEnter"/> 참조.</summary>
+    /// <summary>Repaints when focus is lost. See <see cref="DoEnter"/>.</summary>
     procedure DoExit; override;
 
     /// <summary>
-    ///   보조기술에 <b>속성이 바뀌었음</b>을 알립니다(값·토글 상태 등).
+    ///   Tells assistive technology that a property changed (value, toggle state and so on).
     /// </summary>
-    /// <param name="APropertyId"><c>UIA_*PropertyId</c>(<c>Vcl.UIAutomation</c>).</param>
-    /// <param name="AOld">이전 값.</param>
-    /// <param name="ANew">새 값.</param>
+    /// <param name="APropertyId"><c>UIA_*PropertyId</c> (<c>Vcl.UIAutomation</c>).</param>
+    /// <param name="AOld">Previous value.</param>
+    /// <param name="ANew">New value.</param>
     /// <remarks>
-    ///   주의: <b>포커스 이동은 이미 자동이다</b>(<see cref="DoEnter"/>) — 이 메서드는 <b>포커스가
-    ///   그대로인 채 값만 바뀌는</b> 자리를 위한 것이다. 체크박스를 스페이스로 켜거나
-    ///   슬라이더를 화살표로 옮기면 포커스는 움직이지 않으므로, 이것을 부르지 않으면
-    ///   스크린리더가 <b>아무 일도 없었다고 여긴다</b>.
-    ///   <para>듣는 쪽이 없거나 프로바이더가 아직 없으면 안에서 곧바로 빠진다(비용 없음).
-    ///   같은 값이면 보내지 않는다.</para>
+    ///   Warning: focus movement is already automatic (<see cref="DoEnter"/>): this method is for places where only
+    ///   the value changes while focus stays. Turning a check box on with Space or moving a slider with arrows does
+    ///   not move focus, so without calling this a screen reader thinks nothing happened.
+    ///   <para>If nobody listens or there is no provider yet, it returns at once inside (no cost). The same value is
+    ///   not sent.</para>
     /// </remarks>
     procedure NotifyUIAProperty(APropertyId: Cardinal; const AOld, ANew: OleVariant);
-    /// <summary>보조기술에 UIA 자동화 <b>이벤트</b>를 올린다(속성 변경이 아닌 사건).</summary>
-    /// <param name="AEventId">UIA_*EventId. 선택 변경이면 <c>UIA_SelectionItem_ElementSelectedEventId</c>.</param>
+    /// <summary>Raises a UIA automation event to assistive technology (an occurrence that is not a property change).
+/// </summary>
+    /// <param name="AEventId">UIA_*EventId. For a selection change,
+    ///   <c>UIA_SelectionItem_ElementSelectedEventId</c>.</param>
     /// <remarks>
-    ///   주의: 선택 변경은 <b>속성이 아니라 이벤트</b>다 — <see cref="NotifyUIAProperty"/> 로는
-    ///   보낼 수 없다. 목록·트리·탭에서 고른 것이 바뀌었는데 이것을 올리지 않으면
-    ///   스크린리더는 <b>여전히 이전 항목을 읽는다</b>.
-    ///   <para>주의: 규격대로라면 선택된 <b>항목 fragment</b> 에서 올리는 것이 정확하지만,
-    ///   여기서는 컨트롤(루트)에서 올린다. 항목마다 fragment 를 만들어 들고 있어야 하는
-    ///   비용이 크고, 스크린리더는 이 이벤트를 받으면 선택을 <b>다시 물어보기</b> 때문에
-    ///   실용상 충분하다.</para>
-    ///   <para>듣는 쪽이 없거나 프로바이더가 아직 없으면 안에서 곧바로 빠진다(비용 없음).</para>
+    ///   Warning: a selection change is an event, not a property: it cannot be sent with
+    ///   <see cref="NotifyUIAProperty"/>. If the choice in a list, tree or tab changes and this is not raised, the
+    ///   screen reader still reads the previous item.
+    ///   <para>Warning: by the specification it is correct to raise it from the selected item fragment, but here it is
+    ///   raised from the control (root). Making and holding a fragment per item is costly, and screen readers ask for
+    ///   the selection again on this event, so it is enough in practice.</para>
+    ///   <para>If nobody listens or there is no provider yet, it returns at once inside (no cost).</para>
     /// </remarks>
     procedure NotifyUIAEvent(AEventId: Integer);
-    /// <summary>현재 선택을 대표하는 값. 기본은 <c>Low(NativeInt)</c> — 선택 동기화를 하지 않는다.</summary>
-    /// <returns>선택 인덱스·키·객체 포인터 등 <b>바뀌면 달라지는</b> 값. 선택이 없으면 -1 등 아무 값이나 좋다.</returns>
+    /// <summary>Value representing the current selection. The default is <c>Low(NativeInt)</c>: no selection sync.
+/// </summary>
+    /// <returns>A value that differs when changed, such as selection index, key or object pointer. With no selection
+    ///   any value such as -1 is fine.</returns>
     /// <remarks>
-    ///   주의: 선택 상태를 담은 필드에 대입하는 자리는 컨트롤마다 <b>열 곳 넘게 흩어져 있다</b>
-    ///   (<c>TListBox</c> 11곳·<c>TCustomTreeView</c> 12곳). 자리마다 통지를 얹으면
-    ///   반드시 빠뜨리므로, 대신 이 함수 하나만 재정의한다 — 베이스가
-    ///   <see cref="Invalidate"/> 마다 값을 견주어 <b>달라졌을 때만</b> 이벤트를 올린다.
-    ///   <para>주의: 선택이 바뀌면 반드시 다시 그린다는 전제에 기댄다. 다시 그리지 않는
-    ///   경로가 있다면 화면도 안 바뀌므로 그 자체가 결함이고, 다음 <c>Invalidate</c> 에
-    ///   잡히므로 놓치지는 않는다(늦을 뿐이다).</para>
-    ///   <para>주의: <c>Clear</c>·<c>SetVirtualCount</c> 처럼 선택이 실제로는 안 바뀌는
-    ///   자리에서 불려도 값이 같으면 아무것도 보내지 않는다.</para>
+    ///   Warning: the places assigning the field holding the selection state are scattered in more than ten spots per
+    ///   control (<c>TListBox</c> 11, <c>TCustomTreeView</c> 12). Adding a notice at each spot would surely miss some,
+    ///   so instead only this function is overridden: the base compares the value at every
+    ///   <see cref="Invalidate"/> and raises the event only when it differs.
+    ///   <para>Warning: it relies on the premise that a selection change always repaints. A path that does not repaint
+    ///   leaves the screen unchanged too, which is itself a defect, and it is caught at the next <c>Invalidate</c>, so
+    ///   it is not lost (only late).</para>
+    ///   <para>Warning: called from places where the selection does not actually change, such as <c>Clear</c> and
+    ///   <c>SetVirtualCount</c>, nothing is sent if the value is the same.</para>
     /// </remarks>
     function  UIASelectionKey: NativeInt; virtual;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
-    /// <summary>기본 렌더가 끝난 뒤 <see cref="OnAfterPaint"/> 를 발화하기 위해 가로챈다.</summary>
+    /// <summary>Intercepts to raise <see cref="OnAfterPaint"/> after the default render ends.</summary>
     procedure PaintWindow(DC: HDC); override;
     /// <summary>
-    ///   이 컨트롤이 직접 받고 싶은 DLGC_* 플래그(기본 0=표준 동작).
-    ///   화살표/Enter/문자 키를 폼의 포커스 네비게이션에 빼앗기지 않으려는
-    ///   키보드 컨트롤(메뉴바/리스트 등)이 override 하여 DLGC_WANTARROWS 등을 반환한다.
+    ///   DLGC_* flags this control wants to receive itself (default 0 = standard behavior).
+    ///   Keyboard controls (menu bar, list and so on) that do not want to lose arrow/Enter/character keys to the
+    ///   form's focus navigation override it and return DLGC_WANTARROWS and the like.
     /// </summary>
     function WantKeyDlgCode: Word; virtual;
   public
-    /// <summary>누르는 단추(<c>DLGC_BUTTON</c>)에는 Enter 로 가지 않는다. Tab 으로는 간다.</summary>
+    /// <summary>Enter does not go to push buttons (<c>DLGC_BUTTON</c>). Tab does.</summary>
     function TakesEntry: Boolean; override;
     /// <summary>
-    ///   이 칸에서만 Enter 를 달리 쓴다. <c>eaForm</c>(기본)은 폼의 <c>KeyEntry</c> 를 따르고, <c>eaNext</c> 는 꺼진
-    ///   폼에서도 다음 칸으로 가며, <c>eaButton</c> 은 켜진 폼에서도 기본 단추를 누른다(코드 하나를 치고 바로 조회하는 칸).
+    ///   Uses Enter differently only in this field. <c>eaForm</c> (default) follows the form's <c>KeyEntry</c>,
+    ///   <c>eaNext</c> goes to the next field even in a form with it off, and <c>eaButton</c> presses the default
+    ///   button even in a form with it on (a field where you type one code and search at once).
     /// </summary>
     property EnterAction: TEnterAction read FEnterAction write FEnterAction default eaForm;
   protected
     /// <summary>
-    ///   언어 변경 시 호출됩니다. 서브클래스에서 텍스트를 갱신하세요.
+    ///   Called on language change. Update the text in subclasses.
     /// </summary>
     procedure ApplyLanguage; virtual;
     /// <summary>
-    ///   D2D 페인트를 시작합니다. csDestroying 체크 + InitD2D + BeginDraw를 통합 처리.
-    ///   실패 시 GDI로 배경을 채우고 False를 반환합니다.
+    ///   Starts D2D painting. Handles the csDestroying check + InitD2D + BeginDraw together.
+    ///   On failure it fills the background with GDI and returns False.
     /// </summary>
     function  BeginD2DPaint: Boolean;
     /// <summary>
-    ///   그릴 내용 — <b>프레임은 베이스가 열고 닫는다</b>. 새 컨트롤은 <c>Paint</c> 대신 이것을 재정의한다.
+    ///   What to draw: the base opens and closes the frame. A new control overrides this instead of <c>Paint</c>.
     /// </summary>
-    /// <param name="ACanvas">이미 열린 D2D 캔버스(<see cref="D2D"/> 와 같다).</param>
+    /// <param name="ACanvas">The already opened D2D canvas (the same as <see cref="D2D"/>).</param>
     /// <remarks>
-    ///   주의: <b>이유</b>: <c>Paint</c> 를 직접 재정의하면 <c>BeginD2DPaint</c> 와 <c>D2D.EndDraw</c> 를 손으로
-    ///   짝지어야 하고, <c>EndDraw</c> 를 빠뜨리면 <b>컴파일도 오류도 로그도 없이 화면만 빈다</b>.
-    ///   이것을 재정의하면 베이스의 <see cref="Paint"/> 가 열기 → 이것 → <c>finally EndDraw</c> 를 한다.
-    ///   <para>주의: <c>Exit</c> 로 일찍 나가도 된다 — 닫기는 베이스의 <c>finally</c> 가 한다.</para>
-    ///   <para>주의: <c>TGraphicControl.DoPaint</c> 와 이름을 달리한 까닭: 그쪽은 <b>스스로</b> 열고 닫는
-    ///   약속이다. 같은 이름에 다른 약속을 얹으면 옮겨 적을 때 틀린다.</para>
+    ///   Warning: the reason: overriding <c>Paint</c> directly means pairing <c>BeginD2DPaint</c> and
+    ///   <c>D2D.EndDraw</c> by hand, and omitting <c>EndDraw</c> leaves only a blank screen with no compile error,
+    ///   error or log. Overriding this, the base <see cref="Paint"/> does open → this → <c>finally EndDraw</c>.
+    ///   <para>Warning: leaving early with <c>Exit</c> is fine: the base <c>finally</c> closes.</para>
+    ///   <para>Warning: why the name differs from <c>TGraphicControl.DoPaint</c>: that one promises to open and close
+    ///   by itself. Putting a different promise on the same name leads to mistakes when copying over.</para>
     /// </remarks>
     procedure DoPaintD2D(ACanvas: TD2DCanvas); virtual;
-    /// <summary>Canvas 로 그린 것에도 Opacity 를 준다.</summary>
+    /// <summary>Gives Opacity to what is drawn with Canvas too.</summary>
     function CanvasOpacity: Single; override;
-    /// <summary>cursor 가 스타일시트에 있고 Cursor 속성을 정하지 않았으면 그 모양(pointer, text, ...).</summary>
+    /// <summary>If cursor is in the style sheet and the Cursor property is not set, that shape (pointer, text, ...).
+/// </summary>
     function CursorAt(X, Y: Single): TCursor; override;
-    /// <summary>마우스 캡처를 잃었다 — 끌고 있던 것(항목·손잡이·경계)을 내린다.</summary>
+    /// <summary>Mouse capture was lost: drop what was being dragged (item, handle, boundary).</summary>
     /// <remarks>
-    ///   주의: 끌기 상태를 「버튼을 뗄 때」에만 풀면, 끄는 도중 Alt+Tab 하거나 처리기가 모달 창을 띄웠을 때 버튼 떼기가
-    ///   오지 않아 상태가 남는다 — 돌아오면 버튼 없이 마우스만 움직여도 끌기가 이어지고, 다음 클릭이 엉뚱한 놓기가 된다.
-    ///   끌기 상태를 드는 컨트롤은 이것을 재정의해 그 상태를 전부 내린다.
+    ///   Warning: if drag state is released only on button release, then with Alt+Tab during a drag or a handler
+    ///   showing a modal window the release never comes and the state remains: after returning, the drag continues
+    ///   just by moving the mouse with no button, and the next click becomes a wrong drop.
+    ///   A control holding drag state overrides this and drops all of it.
     /// </remarks>
     procedure CancelPointerTracking; virtual;
     /// <summary>
-    ///   <see cref="DoPaintD2D"/> 를 재정의한 컨트롤이면 프레임을 열어 그것을 부르고 반드시 닫는다.
+    ///   For a control that overrode <see cref="DoPaintD2D"/>, opens the frame, calls it and always closes it.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>재정의하지 않은 컨트롤에서는 아무것도 하지 않는다</b>(VCL 의 <c>Paint</c> 로 넘긴다).
-    ///   <c>Paint</c> 를 직접 재정의한 기존 컨트롤 중에는 맨 앞에서 <c>inherited</c> 를 부르는 것이 있을 수
-    ///   있는데, 그때 여기서 빈 프레임을 열고 닫으면 <b>빈 화면이 한 번 비쳐</b> 깜빡인다.
+    ///   Warning: it does nothing in controls that did not override it (passes to the VCL <c>Paint</c>).
+    ///   Among existing controls that override <c>Paint</c> directly there may be ones calling <c>inherited</c> at
+    ///   the very front; opening and closing an empty frame here would then flash a blank screen once and flicker.
     /// </remarks>
     procedure Paint; override;
 
     /// <summary>
-    ///   <see cref="D2D"/> 가 가리킬 캔버스를 <b>잠시</b> 바꿉니다. 이전 캔버스를 돌려주므로
-    ///   호출자가 <c>try..finally</c> 로 반드시 되돌려야 합니다.
+    ///   Temporarily changes the canvas <see cref="D2D"/> points to. Returns the previous canvas, so the caller must
+    ///   restore it with <c>try..finally</c>.
     /// </summary>
-    /// <param name="ACanvas">새로 쓸 캔버스. <c>nil</c> 이면 원래대로 되돌립니다.</param>
-    /// <returns>바꾸기 전 캔버스(되돌릴 때 그대로 넘긴다).</returns>
+    /// <param name="ACanvas">New canvas to use. <c>nil</c> restores the original.</param>
+    /// <returns>The canvas before the change (pass it back as is when restoring).</returns>
     /// <remarks>
-    ///   주의: 인쇄용이다 — 화면에 그리는 <c>PaintXxx</c> 코드를 <b>한 줄도 고치지 않고</b>
-    ///   종이(오프스크린 D2D 캔버스)에 그대로 흘려보내기 위한 것이다. 이것이 없으면
-    ///   같은 그림을 그리는 코드를 인쇄용으로 한 벌 더 써야 하고, 두 벌은 반드시 어긋난다.
+    ///   Warning: it is for printing: to send the <c>PaintXxx</c> code that draws on screen to paper (an offscreen D2D
+    ///   canvas) without changing a single line. Without this the same drawing code would have to be written once
+    ///   more for printing, and two copies are bound to diverge.
     ///
-    ///   <para>주의: <b>화면 페인트 중에는 쓰지 않는다.</b> 이 클래스는 캔버스를 소유하므로
-    ///   바꿔 둔 채 <c>Invalidate</c> 가 돌면 엉뚱한 표면에 그린다. 반드시 페인트 밖에서
-    ///   쓰고 <c>finally</c> 에서 즉시 되돌린다.</para>
+    ///   <para>Warning: do not use it during a screen paint. This class owns the canvas, so if <c>Invalidate</c> runs
+    ///   while it is swapped, it draws on the wrong surface. Use it only outside painting and restore at once in
+    ///   <c>finally</c>.</para>
     /// </remarks>
     function SubstituteCanvas(ACanvas: TD2DCanvas): TD2DCanvas;
     procedure CreateParams(var Params: TCreateParams); override;
     procedure CreateWnd; override;
-    /// <summary>창을 없앱니다 — 창 렌더타깃 캔버스는 옛 창에 묶여 있으므로 함께 버립니다.</summary>
+    /// <summary>Destroys the window: the window render target canvas is tied to the old window and is discarded too.
+/// </summary>
     procedure DestroyWnd; override;
     /// <summary>
-    ///   윈도우 핸들 생성 직후 호출됩니다. 서브클래스에서 TWinControl 자식을
-    ///   생성해야 할 때 이 메서드를 오버라이드하면 'has no parent window'를 방지합니다.
+    ///   Called right after the window handle is created. Overriding this method when a subclass needs to create
+    ///   TWinControl children prevents 'has no parent window'.
     /// </summary>
     procedure DoAfterCreateWnd; virtual;
     /// <summary>
-    ///   D2D 캔버스를 초기화합니다. 서브클래스에서 D2D를 사용하려면 호출합니다.
+    ///   Initializes the D2D canvas. Call it to use D2D in a subclass.
     /// </summary>
     procedure InitD2D;
-    /// <summary>이 컨트롤을 창 렌더타깃(HWND)으로 그릴지.</summary>
+    /// <summary>Whether to draw this control with a window render target (HWND).</summary>
     /// <remarks>
-    ///   전역 <see cref="UseHwndRenderTarget"/> 이 켜져 있어도 창 없는 자식(라벨 등)을 품은
-    ///   컨테이너는 DC 렌더타깃에 남는다 — 그래픽 자식은 부모 DC 에 따로 그려져, 부모가 창에 직접
-    ///   그리면 호버마다 깜빡인다(DC 쪽은 VCL 더블 버퍼로 막는다).
+    ///   Even with the global <see cref="UseHwndRenderTarget"/> on, a container holding windowless children (labels
+    ///   and so on) stays on the DC render target: graphic children are drawn separately on the parent DC, and if the
+    ///   parent draws directly on its window they flicker on every hover (the DC side is covered by VCL double
+    ///   buffering).
     /// </remarks>
     function  WantsHwndCanvas: Boolean;
     procedure HandleFrameLost;
@@ -781,187 +817,192 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     /// <summary>
-    ///   컨트롤 자신이 아니라 내부 "부분"(part) — 예: 그리드 라인, 캡션 스트립 —
-    ///   에 대해 StyleClass + 상태로 해석된 스타일을 반환합니다. `TResolvedStyle` 레코드를
-    ///   그대로 재사용하며, 부분마다 새 필드를 늘리지 않습니다.
-    ///   시트에서 `TypeName::APart` 셀렉터(예: 'TGrid::line')로 지정합니다.
+    ///   Returns the style resolved by StyleClass + state for an internal "part" rather than the control itself, for
+    ///   example grid lines or a caption strip. Reuses the `TResolvedStyle` record as is, without adding new fields
+    ///   per part. Specified in the sheet with a `TypeName::APart` selector (for example 'TGrid::line').
     /// </summary>
-    /// <param name="APart">부분 이름(예: 'line'·'header'·'bar'). CSS `::part` 표기의 part 이름에 해당.</param>
-    /// <param name="AState">조회할 컨트롤 상태(Normal/Hover/Focus/Pressed/Disabled).</param>
-    /// <returns>캐스케이드 병합된 TResolvedStyle. 매칭 규칙이 없으면 미설정 센티넬로 채워진 스타일을 반환합니다.</returns>
+    /// <param name="APart">Part name (for example 'line', 'header', 'bar'). Corresponds to the part name in the CSS
+    ///   `::part` notation.</param>
+    /// <param name="AState">Control state to look up (Normal/Hover/Focus/Pressed/Disabled).</param>
+    /// <returns>Cascade-merged TResolvedStyle. If no rule matches, a style filled with unset sentinels.</returns>
     function  ResolvedPartStyle(const APart: string; AState: TControlStyleState): TResolvedStyle;
 
     /// <summary>
-    ///   시각 상태가 바뀌었음을 알립니다 — 색이 <b>서서히</b> 넘어가도록 전환을 시작합니다.
+    ///   Tells that the visual state changed: starts a transition so colors change gradually.
     /// </summary>
-    /// <param name="ANewState">새 상태(Hover/Pressed/Normal 등).</param>
+    /// <param name="ANewState">New state (Hover/Pressed/Normal and so on).</param>
     /// <remarks>
-    ///   <para>마우스가 들어오고 나갈 때, 눌리고 놓일 때 이 메서드를 부르면 됩니다. 같은 상태로
-    ///   다시 부르면 아무 일도 하지 않습니다.</para>
+    ///   <para>Call this method when the mouse enters and leaves, and on press and release. Calling it again with the
+    ///   same state does nothing.</para>
     ///
-    ///   <para>주의: <b>그리기는 파생 클래스 몫이다</b> — 이 메서드는 진행률만 굴린다.
-    ///   <c>Paint</c> 에서 <see cref="BlendedPartStyle"/> 를 쓰면 전환이 화면에 나타난다.</para>
+    ///   <para>Warning: drawing is the descendant class's job: this method only rolls the progress.
+    ///   Using <see cref="BlendedPartStyle"/> in <c>Paint</c> makes the transition appear on screen.</para>
     ///
-    ///   <para>주의: 디자인타임과 <see cref="AnimateStateChanges"/>=False 에서는 전환 없이
-    ///   즉시 새 상태로 간다.</para>
+    ///   <para>Warning: at design time and with <see cref="AnimateStateChanges"/>=False it goes to the new state at
+    ///   once without a transition.</para>
     /// </remarks>
     procedure ChangeVisualState(ANewState: TControlStyleState);
 
     /// <summary>
-    ///   전환을 반영한 파트 스타일을 돌려줍니다(색만 섞습니다).
+    ///   Returns the part style with the transition applied (only colors are blended).
     /// </summary>
-    /// <param name="APart">부분 이름. <see cref="ResolvedPartStyle"/> 와 같습니다.</param>
+    /// <param name="APart">Part name. The same as <see cref="ResolvedPartStyle"/>.</param>
     /// <returns>
-    ///   전환 중이면 이전 상태와 현재 상태의 색을 섞은 스타일, 아니면 현재 상태 그대로.
+    ///   During a transition, a style blending the colors of the previous and current states; otherwise the current
+    ///   state as is.
     /// </returns>
     /// <remarks>
-    ///   주의: <b>미설정(clNone)은 섞지 않는다</b> — clNone 은 색이 아니라 "지정하지 않음"이라,
-    ///   섞으면 검정으로 흘러간다. 한쪽이라도 미설정이면 현재 값을 그대로 쓴다.
+    ///   Warning: unset (clNone) is not blended: clNone is not a color but "not specified", and blending would drift
+    ///   to black. If either side is unset, the current value is used as is.
     /// </remarks>
     function  BlendedPartStyle(const APart: string): TResolvedStyle;
 
     /// <summary>
-    ///   전환을 반영한 본체 스타일을 돌려줍니다(색만 섞습니다).
+    ///   Returns the body style with the transition applied (only colors are blended).
     /// </summary>
-    /// <param name="AState">지금 그리려는 상태. 보통 Paint 가 산정한 값을 그대로 넘깁니다.</param>
+    /// <param name="AState">State about to be drawn. Usually pass the value Paint computed.</param>
     /// <returns>
-    ///   전환 중이고 AState 가 전환의 목표 상태이면 이전 상태 색과 섞은 스타일, 아니면
-    ///   <see cref="ResolvedStyle"/> 그대로.
+    ///   If a transition is in progress and AState is its target state, a style blended with the previous state's
+    ///   colors; otherwise <see cref="ResolvedStyle"/> as is.
     /// </returns>
     /// <remarks>
-    ///   주의: <b>AState 가 목표 상태일 때만 섞는다</b> — 포커스처럼 hover 와 다른 축의 상태를
-    ///   그리는 중이라면, 이전 hover 색과 섞어 봐야 엉뚱한 색이 나온다. 그래서 Paint 가
-    ///   고른 상태를 그대로 넘기면 알아서 판단한다.
+    ///   Warning: it blends only when AState is the target state: if a state on another axis than hover, such as
+    ///   focus, is being drawn, blending with the previous hover color gives a wrong color. So pass the state Paint
+    ///   picked and it decides.
     /// </remarks>
     function  BlendedStyle(AState: TControlStyleState): TResolvedStyle;
 
-    /// <summary>전환을 반영해 두 색을 섞습니다(직접 색을 다루는 Paint 용).</summary>
-    /// <param name="AFrom">이전 상태의 색.</param>
-    /// <param name="ATo">현재 상태의 색.</param>
+    /// <summary>Blends two colors applying the transition (for Paint that handles colors directly).</summary>
+    /// <param name="AFrom">Color of the previous state.</param>
+    /// <param name="ATo">Color of the current state.</param>
     function  BlendStateColor(AFrom, ATo: TColor): TColor;
 
-    /// <summary>지금 목표로 하는 시각 상태.</summary>
+    /// <summary>Visual state currently targeted.</summary>
     property VisualState: TControlStyleState read FVisualState;
-    /// <summary>전환 전 상태. 전환이 끝나면 의미가 없습니다.</summary>
+    /// <summary>State before the transition. Meaningless once the transition ends.</summary>
     property PrevVisualState: TControlStyleState read FPrevVisualState;
-    /// <summary>전환 진행률(0..1). 1 이면 전환이 끝났습니다.</summary>
+    /// <summary>Transition progress (0..1). 1 means the transition has ended.</summary>
     property StateBlend: Single read FStateBlend;
 
     /// <summary>
-    ///   진행 중인 상태·부분 전환을 끊고 <b>끝 상태로 정착</b>시킵니다.
+    ///   Cuts off the state and part transitions in progress and settles them at the end state.
     /// </summary>
     /// <remarks>
-    ///   테마나 DPI 가 바뀌면 섞고 있던 이전 값이 더 이상 맞지 않는다 — 옛 테마 색이나
-    ///   옛 배율의 치수와 섞이면 잠깐 엉뚱하게 보인다. 그럴 때 새 값으로 바로 보낸다.
-    ///   주의: 파생 클래스가 자체 전환(스크롤 위치 등)을 굴린다면 재정의해 함께 끊는다.
+    ///   When the theme or DPI changes, the previous values being blended no longer fit: blended with old theme colors
+    ///   or old scale dimensions it looks wrong briefly. In that case it goes straight to the new values.
+    ///   Warning: if a descendant class rolls its own transitions (scroll position and so on), override and cut them
+    ///   too.
     /// </remarks>
     procedure SettleTransitions; virtual;
 
-    /// <summary>컨트롤 전체의 hover 세기(0..1) — 오버레이 알파나 강조색 혼합에 그대로 씁니다.</summary>
-    /// <returns>hover 로 들어가는 중이면 차오르는 값, 빠져나오는 중이면 줄어드는 값, 아니면 0.</returns>
+    /// <summary>Hover strength of the whole control (0..1): use it as is for overlay alpha or accent blending.
+/// </summary>
+    /// <returns>A rising value while entering hover, a falling one while leaving, otherwise 0.</returns>
     /// <remarks>
-    ///   스타일시트로 색을 얻는 경우에는 <see cref="BlendedStyle"/> 가 편하고, 직접 색을
-    ///   섞거나 알파를 조절하는 그리기에는 이쪽이 편하다.
+    ///   <see cref="BlendedStyle"/> is convenient when colors come from the style sheet; for drawing that mixes colors
+    ///   or adjusts alpha directly, this one is convenient.
     /// </remarks>
     function  HoverAlpha: Single;
 
     /// <summary>
-    ///   이 상태쌍의 전환에 쓸 시간(밀리초)을 돌려줍니다. 0 이하면 전환 없이 즉시 바뀝니다.
+    ///   Returns the time (milliseconds) for the transition of this state pair. 0 or less changes at once without a
+    ///   transition.
     /// </summary>
-    /// <param name="AFrom">이전 상태.</param>
-    /// <param name="ATo">새 상태.</param>
+    /// <param name="AFrom">Previous state.</param>
+    /// <param name="ATo">New state.</param>
     /// <remarks>
-    ///   <para>기본 구현은 "빠져나오는 길"(<c>ATo = ssNormal</c>)만 구분해
-    ///   <see cref="StateFadeOutMs"/> 를 쓰고, 나머지는 <see cref="StateFadeMs"/> 다.</para>
+    ///   <para>The default implementation distinguishes only the "way out" (<c>ATo = ssNormal</c>) and uses
+    ///   <see cref="StateFadeOutMs"/>, and <see cref="StateFadeMs"/> for the rest.</para>
     ///
-    ///   <para>컨트롤이 재정의하면 상태쌍마다 다르게 줄 수 있다 — WPF 의
-    ///   <c>VisualTransition</c> 이 상태쌍별 시간을 두는 것과 같은 자리다.
-    ///   주의: 부분(항목·탭) 전환도 이 함수를 거친다(hover 축으로 매핑해 부른다).</para>
+    ///   <para>A control can override to give a different time per state pair: the same place as WPF's
+    ///   <c>VisualTransition</c> having times per state pair.
+    ///   Warning: part (item, tab) transitions go through this function too (called mapped to the hover axis).</para>
     /// </remarks>
     function  StateTransitionMs(AFrom, ATo: TControlStyleState): Integer; virtual;
 
     procedure ChangeHotPart(APart: Integer);
 
-    /// <summary>해당 부분의 hover 세기(0..1)를 돌려줍니다 — 오버레이 알파에 그대로 쓰면 됩니다.</summary>
-    /// <param name="APart">알고 싶은 부분의 ID.</param>
+    /// <summary>Returns the hover strength (0..1) of the part: use it as is for overlay alpha.</summary>
+    /// <param name="APart">ID of the part to ask about.</param>
     /// <returns>
-    ///   지금 hot 인 부분이면 차오르는 진행률, 직전 hot 이던 부분이면 빠지는 진행률,
-    ///   둘 다 아니면 0.
+    ///   The rising progress for the currently hot part, the falling progress for the previously hot part,
+    ///   otherwise 0.
     /// </returns>
     function  PartHoverAlpha(APart: Integer): Single;
 
-    /// <summary>임의의 진행률로 두 색을 섞습니다(부분별 전환용).</summary>
-    /// <param name="AFrom">진행률 0 일 때의 색.</param>
-    /// <param name="ATo">진행률 1 일 때의 색.</param>
-    /// <param name="AT">진행률(0..1). 보통 <see cref="PartHoverAlpha"/> 결과를 넘깁니다.</param>
+    /// <summary>Blends two colors with any progress (for per-part transitions).</summary>
+    /// <param name="AFrom">Color at progress 0.</param>
+    /// <param name="ATo">Color at progress 1.</param>
+    /// <param name="AT">Progress (0..1). Usually pass the result of <see cref="PartHoverAlpha"/>.</param>
     /// <remarks>
-    ///   주의: <see cref="BlendStateColor"/> 와 달리 컨트롤 전체 전환 진행률이 아니라 <b>넘겨받은</b>
-    ///   진행률을 씁니다. 미설정(clNone) 처리 규칙은 같습니다 — 한쪽이라도 clNone 이면 섞지 않습니다.
+    ///   Warning: unlike <see cref="BlendStateColor"/> it uses the passed progress, not the whole control's transition
+    ///   progress. The rule for unset (clNone) is the same: if either side is clNone, no blending.
     /// </remarks>
     function  BlendPartColor(AFrom, ATo: TColor; AT: Single): TColor;
 
     /// <summary>
-    ///   항목·탭처럼 <b>여러 개가 나열되는 부분</b>의 스타일을, 그 부분의 hover 진행률만큼
-    ///   섞어 돌려줍니다.
+    ///   Returns the style of a part that is listed several times, such as items and tabs, blended by that part's
+    ///   hover progress.
     /// </summary>
-    /// <param name="APart">부분 이름(스타일시트 셀렉터). 예: 'tab', 'item'.</param>
-    /// <param name="APartId">부분 ID. 보통 항목·탭 인덱스를 그대로 넘깁니다.</param>
-    /// <param name="ASelected">선택된 부분인지. True 면 hover 와 무관하게 선택 스타일을 씁니다.</param>
+    /// <param name="APart">Part name (style sheet selector). For example 'tab', 'item'.</param>
+    /// <param name="APartId">Part ID. Usually pass the item or tab index as is.</param>
+    /// <param name="ASelected">Whether it is the selected part. If True, the selected style is used regardless of
+    ///   hover.</param>
     /// <remarks>
-    ///   선택된 부분은 hover 로 색이 흔들리면 안 되므로 전환에서 빠진다. 나머지는 normal 과
-    ///   hover 사이를 <see cref="PartHoverAlpha"/> 만큼 오간다 — 들어오는 쪽은 차오르고
-    ///   나가는 쪽은 빠지므로, 목록을 훑을 때 지나온 항목이 뒤따라 식는다.
+    ///   A selected part must not have its color shaken by hover, so it is left out of the transition. The rest move
+    ///   between normal and hover by <see cref="PartHoverAlpha"/>: the incoming side rises and the outgoing falls, so
+    ///   when sweeping a list the items passed cool down behind.
     /// </remarks>
     function  HotPartStyle(const APart: string; APartId: Integer; ASelected: Boolean): TResolvedStyle;
 
-    /// <summary>지금 hot 인 부분의 ID. 아무 것도 hot 이 아니면 <see cref="NO_PART"/>.</summary>
+    /// <summary>ID of the currently hot part. <see cref="NO_PART"/> if nothing is hot.</summary>
     property HotPart: Integer read GetHotPart;
 
     /// <summary>
-    ///   ResolvedStyle/ResolvedPartStyle 캐시가 이번 호출에서 무효화됐는지(테마 세대·앱 시트
-    ///   세대·폼 스코프 시트/세대·StyleClass 스탬프 중 하나라도 변경) 반환합니다.
-    ///   <see cref="TCustomGrid.InitThemeColors"/>·<see cref="TStatusBar.ThemeChanged"/> 처럼
-    ///   해석 결과를 스스로 필드(FColors 등)에 캐시해 두는 서브클래스가, Paint 시점마다 그 캐시를
-    ///   다시 채울지 판단할 때 씁니다. 새 비교 로직을 만들지 않고 <see cref="CachedResolvedStyle"/>
-    ///   과 똑같은 판정을 재사용합니다 — 호출할 때마다 내부 스탬프를 최신으로 갱신하므로 안전합니다.
+    ///   Returns whether the ResolvedStyle/ResolvedPartStyle cache was invalidated in this call (any of theme
+    ///   generation, app sheet generation, form scope sheet/generation, StyleClass stamp changed).
+    ///   Subclasses that cache resolved results in their own fields (FColors and so on), such as
+    ///   <see cref="TCustomGrid.InitThemeColors"/> and <see cref="TStatusBar.ThemeChanged"/>, use it to decide at each
+    ///   Paint whether to refill that cache. It reuses exactly the same judgment as <see cref="CachedResolvedStyle"/>
+    ///   without new comparison logic, and is safe because every call updates the internal stamps.
     /// </summary>
-    /// <returns>스탬프가 바뀌어 캐시를 비웠으면 True, 이전과 같으면 False.</returns>
+    /// <returns>True if the stamps changed and the cache was emptied, False if the same as before.</returns>
     function  StyleCacheStampChanged: Boolean;
     /// <summary>
-    ///   스타일 폰트(이름/크기/Bold/Italic)를 D2D 캔버스에 적용합니다.
-    ///   스타일이 폰트를 전혀 지정하지 않으면 아무 동작도 하지 않습니다(기존 폰트 유지).
+    ///   Applies the style font (name/size/Bold/Italic) to the D2D canvas.
+    ///   Does nothing if the style specifies no font at all (keeps the existing font).
     /// </summary>
-    /// <param name="AStyle">호출부가 ResolvedStyle 로 1회 해석해 넘긴 스타일.</param>
+    /// <param name="AStyle">Style the caller resolved once with ResolvedStyle and passed.</param>
     procedure StyleApplyFont(const AStyle: TResolvedStyle);
     /// <summary>
-    ///   스타일 테두리(색/두께/모서리)를 그립니다. 색이 투명이면 그리지 않습니다.
-    ///   미설정 색/두께/모서리는 ADef* 폴백으로 기존 Theme 렌더와 동일하게 유지합니다.
+    ///   Draws the style border (color/thickness/corners). Not drawn if the color is transparent.
+    ///   Unset color/thickness/corners fall back to ADef*, staying the same as the existing Theme render.
     /// </summary>
-    /// <param name="ARect">테두리 사각형.</param>
-    /// <param name="AStyle">해석된 스타일.</param>
-    /// <param name="ADefColor">스타일 미설정 시 사용할 기본 테두리 색.</param>
-    /// <param name="ADefWidth">스타일 미설정 시 사용할 기본 두께.</param>
-    /// <param name="ADefRadius">스타일 미설정 시 사용할 기본 모서리 반지름.</param>
+    /// <param name="ARect">Border rectangle.</param>
+    /// <param name="AStyle">Resolved style.</param>
+    /// <param name="ADefColor">Default border color when the style is unset.</param>
+    /// <param name="ADefWidth">Default thickness when the style is unset.</param>
+    /// <param name="ADefRadius">Default corner radius when the style is unset.</param>
     procedure StyleDrawBorder(const ARect: TRect; const AStyle: TResolvedStyle; ADefColor: TColor; ADefWidth: Single = 1.0; ADefRadius: Integer = 0; ABorderStyle: TBorderLineStyle = blsSolid);
     /// <summary>
-    ///   스타일 배경(색/모서리)으로 박스를 채웁니다. 색이 투명이면 채우지 않습니다.
-    ///   미설정 색/모서리는 ADef* 폴백으로 기존 Theme 렌더와 동일하게 유지합니다.
+    ///   Fills a box with the style background (color/corners). Not filled if the color is transparent.
+    ///   Unset color/corners fall back to ADef*, staying the same as the existing Theme render.
     /// </summary>
-    /// <param name="ARect">채울 사각형.</param>
-    /// <param name="AStyle">해석된 스타일.</param>
-    /// <param name="ADefBg">스타일 미설정 시 사용할 기본 배경색.</param>
-    /// <param name="ADefRadius">스타일 미설정 시 사용할 기본 모서리 반지름.</param>
+    /// <param name="ARect">Rectangle to fill.</param>
+    /// <param name="AStyle">Resolved style.</param>
+    /// <param name="ADefBg">Default background color when the style is unset.</param>
+    /// <param name="ADefRadius">Default corner radius when the style is unset.</param>
     procedure StyleFillBox(const ARect: TRect; const AStyle: TResolvedStyle; ADefBg: TColor; ADefRadius: Integer = 0);
     /// <summary>
-    ///   이 컨트롤이 <b>실제로 칠하는</b> 배경색. 자식이 <see cref="ParentBgColor"/> 로 조회한다.
+    ///   Background color this control actually paints. Children look it up with <see cref="ParentBgColor"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: 기본 구현은 <c>Color</c> 다. 하지만 <c>Color</c> 를 놔둔 채 테마색을 직접 칠하는
-    ///   컨테이너가 있다(예: <c>TScrollBox</c> 는 <c>Theme('bg')</c> 를 칠하면서 <c>Color</c> 는
-    ///   VCL 기본값 그대로였다). 그런 부모 위에 둥근 컨트롤을 올리면 모서리 삼각형만 엉뚱한
-    ///   색으로 메워져 <b>모서리가 각지고 거칠어 보인다</b>. 직접 칠하는 컨테이너는 이걸 override 한다.
+    ///   Warning: the default implementation is <c>Color</c>. But some containers paint the theme color directly while
+    ///   leaving <c>Color</c> alone (for example <c>TScrollBox</c> painted <c>Theme('bg')</c> while <c>Color</c>
+    ///   stayed at the VCL default). Putting a rounded control on such a parent fills only the corner triangles with
+    ///   the wrong color, so the corners look angular and rough. A container that paints directly overrides this.
     /// </remarks>
-    /// <returns>실제 렌더에 쓰는 배경색.</returns>
+    /// <returns>Background color used in the actual render.</returns>
     function PaintedBgColor: TColor; virtual;
     procedure ColorAssigned(AValue: TColor); override;
     procedure FontColorSetAgain; override;
@@ -971,201 +1012,213 @@ type
     function BornWindowColored: Boolean; override;
     procedure SetParentColor(AValue: Boolean); override;
     /// <summary>
-    ///   True 면 앱이 정한 <c>Color</c> 가 이 컨트롤의 바탕이 된다 — <see cref="ResolvedStyle"/> 이 테마 색 자리에 넣는다.
-    ///   기본은 False(바탕을 따로 해석하는 컨트롤).
+    ///   If True, the <c>Color</c> the app set becomes the background of this control: <see cref="ResolvedStyle"/>
+    ///   puts it in the theme color's place. False by default (controls that resolve the background separately).
     /// </summary>
     function PaintsChosenColor: Boolean; virtual;
-    /// <summary>이 값을 넣는 것은 <c>Color</c> 를 정하지 않은 것과 같다. 기본은 <c>clNone</c>·<c>clDefault</c>.</summary>
+    /// <summary>Putting this value is the same as not setting <c>Color</c>. The default is <c>clNone</c> /
+/// <c>clDefault</c>.</summary>
     function IsDefaultColor(AValue: TColor): Boolean; virtual;
     /// <summary>
-    ///   앱이 정한 <c>Color</c>. 시스템 색은 테마의 것으로 바꿔 준다(<c>clWindow</c> 는 내용의 바탕). 정하지 않았으면 False.
+    ///   The <c>Color</c> the app set. System colors are replaced by the theme's (<c>clWindow</c> is the content
+    ///   background). False if not set.
     /// </summary>
     /// <remarks>
-    ///   입력 칸과 목록처럼 제 바탕을 갖는 컨트롤에 <c>ParentColor := True</c> 를 직접 주면 부모의 색이 그것이다.
+    ///   Giving <c>ParentColor := True</c> directly to a control with its own background, such as an input field or
+    ///   list, makes the parent's color that.
     /// </remarks>
     function ChosenColor(out AColor: TColor): Boolean; virtual;
     /// <summary>
-    ///   바탕으로 칠할 <see cref="ChosenColor"/>. 정하지 않았거나 <c>UseTheme</c> 이 False 면 False.
+    ///   <see cref="ChosenColor"/> to paint as background. False if not set or <c>UseTheme</c> is False.
     /// </summary>
     /// <remarks>
-    ///   색의 차례는 컨트롤 자신의 <c>Style</c> 과 <c>Color</c> > 앱의 CSS > 테마다. <c>Style</c> 과 <c>Color</c> 는 나중에 정한
-    ///   것이 이기고, 폼 파일에 둘 다 있으면 <c>Style</c> 이다.
-    ///   상태를 알리는 CSS 규칙(<c>:disabled</c>, <c>:focus</c>, <c>:checked</c> 등)은 <c>Color</c> 위에 남는다.
+    ///   The order of color is the control's own <c>Style</c> and <c>Color</c> > the app's CSS > the theme. Between
+    ///   <c>Style</c> and <c>Color</c> the later one set wins, and if both are in the form file it is <c>Style</c>.
+    ///   CSS rules that report state (<c>:disabled</c>, <c>:focus</c>, <c>:checked</c> and so on) stay above
+    ///   <c>Color</c>.
     /// </remarks>
     function ChosenBackground(AState: TControlStyleState; out AColor: TColor; const APart: string = ''): Boolean;
     /// <summary>
-    ///   앱이 정한 <c>Font.Color</c> 가 글자색이 되는지. 비활성이거나 <c>ParentFont</c> 면 False. 차례는
-    ///   <see cref="ChosenBackground"/> 와 같다.
+    ///   Whether the <c>Font.Color</c> the app set becomes the text color. False if disabled or <c>ParentFont</c>. The
+    ///   order is the same as <see cref="ChosenBackground"/>.
     /// </summary>
     /// <remarks>
-    ///   <para>글꼴의 처음 색(<c>clWindowText</c>)과 그때 테마의 글자색은 정하지 않은 것으로 본다.</para>
-    ///   <para>부분(<paramref name="APart"/> — 목록의 항목)을 물으면, 정한 글꼴색이 없을 때 앱의 CSS 가 컨트롤 자신에게 준
-    ///   <c>color</c> 도 답한다(CSS 의 상속). 부분에 따로 준 색이 있으면 그것이 먼저다.</para>
+    ///   <para>The font's initial color (<c>clWindowText</c>) and the theme's text color at that time count as not
+    ///   set.</para>
+    ///   <para>When asked about a part (<paramref name="APart"/>, a list item), if there is no set font color, the
+    ///   <c>color</c> the app's CSS gave the control itself also answers (CSS inheritance). A color given separately
+    ///   to the part comes first.</para>
     /// </remarks>
     function ChosenTextColor(AState: TControlStyleState; out AColor: TColor; const APart: string = ''): Boolean;
     /// <summary>
-    ///   True(기본)면 <see cref="ResolvedStyle"/> 의 글자색 자리에 앱이 정한 <c>Font.Color</c> 를 넣는다.
+    ///   If True (default), the <c>Font.Color</c> the app set is put in the text color place of
+    ///   <see cref="ResolvedStyle"/>.
     /// </summary>
     function PaintsChosenText: Boolean; virtual;
     /// <summary>
-    ///   이 컨트롤의 <c>Font.Color</c> 를 앱이 정했는지. <c>Style</c>·CSS 와의 차례는 묻지 않는다.
+    ///   Whether the app set this control's <c>Font.Color</c>. The order with <c>Style</c> and CSS is not asked.
     /// </summary>
     function HasFontColor: Boolean;
-    /// <summary>폼(프레임)의 <c>Font.Color</c> 를 받아 그 색으로 글자를 그리는지. 기본은 예 — 단추는 델파이처럼 제 색이다.</summary>
+    /// <summary>Whether it takes the form's (frame's) <c>Font.Color</c> and draws text in that color. Yes by default:
+/// a button has its own color as in Delphi.</summary>
     function PaintsFormFontColor: Boolean; virtual;
     procedure ParentFontChanged; override;
-    /// <summary>앱이 <c>Font</c> 의 이름·크기·모양을 바꿨는지 — 라이브러리가 넣어 둔 그대로면 False. 색은 보지 않는다.</summary>
+    /// <summary>Whether the app changed the name, size or style of <c>Font</c>: False if it is as the library put it.
+/// Color is not looked at.</summary>
     function FontIsChosen: Boolean;
-    /// <summary>라이브러리가 <c>Color</c> 를 채운다 — 앱이 정한 것으로 치지 않는다.</summary>
+    /// <summary>The library fills <c>Color</c>: it does not count as set by the app.</summary>
     procedure GiveColor(AColor: TColor);
-    /// <summary>라이브러리가 <c>Font.Color</c> 를 채운다 — 앱이 정한 것으로 치지 않는다.</summary>
+    /// <summary>The library fills <c>Font.Color</c>: it does not count as set by the app.</summary>
     procedure GiveFontColor(AColor: TColor);
     function ColorForChildren: System.UITypes.TColor; override;
     /// <summary>
-    ///   <b>그 자식 자리에</b> 실제로 칠한 배경색. 자식이 <see cref="ParentBgColor"/> 로 조회한다.
+    ///   Background color actually painted at that child's place. Children look it up with
+    ///   <see cref="ParentBgColor"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>한 색으로 답할 수 없는 컨테이너가 있다.</b> 칸마다 바탕이 다른 격자
-    ///   (<c>TGridPanel</c>)에서는 자식이 앉은 <b>칸의 색</b>이 그 자식 뒤의 색이다.
-    ///   그것을 모르면 둥근 컨트롤의 모서리 삼각형이 <b>패널 바탕색</b>으로 메워져,
-    ///   짙은 칸 위에 얹은 단추의 네 귀퉁이만 밝게 뜬다.
-    ///   <para>기본 구현은 <see cref="PaintedBgColor"/> 그대로다 — 자리를 가리지 않는
-    ///   컨테이너는 재정의할 것이 없다.</para>
+    ///   Warning: some containers cannot answer with one color. In a grid with a different background per cell
+    ///   (<c>TGridPanel</c>), the color of the cell a child sits in is the color behind that child.
+    ///   Without knowing that, the corner triangles of a rounded control are filled with the panel background color,
+    ///   and only the four corners of a button on a dark cell show bright.
+    ///   <para>The default implementation is just <see cref="PaintedBgColor"/>: containers that do not distinguish
+    ///   places have nothing to override.</para>
     /// </remarks>
-    /// <param name="AChild">묻는 자식 컨트롤.</param>
-    /// <returns>그 자리의 배경색.</returns>
+    /// <param name="AChild">Child control asking.</param>
+    /// <returns>Background color of that place.</returns>
     function PaintedBgColorFor(AChild: TControl): TColor; virtual;
     /// <summary>
-    ///   <b>그 사각형 자리에</b> 이 컨트롤이 실제로 칠한 배경색.
+    ///   Background color this control actually painted at that rectangle.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>한 색으로 답할 수 없는 컨테이너가 대부분이다.</b> 제목 띠·푸터 띠·격자 칸처럼
-    ///   구역마다 다른 색을 칠해 놓고 자식에게는 <b>패널 한 색</b>을 알려 주면, 둥근 자식의
-    ///   모서리 삼각형이 엉뚱한 색으로 메워져 <b>네 귀퉁이만 떠 보인다</b>.
-    ///   <para>자식이 <b>누구인지</b>가 아니라 <b>어디에 앉았는지</b>가 답을 정한다 — 그래서
-    ///   기준을 좌표로 둔다. 컨테이너가 이것 하나만 재정의하면 제목 줄에 얹은 단추든,
-    ///   푸터에 얹은 패널이든, 나중에 누가 어디에 갖다 붙이든 전부 맞는 색을 받는다.
-    ///   <see cref="PaintedBgColorFor"/> 는 이 함수에 자식의 <c>BoundsRect</c> 를 넘길 뿐이다.</para>
-    ///   <para>기본 구현은 <see cref="PaintedBgColor"/> 그대로다 — 한 색으로 칠하는
-    ///   컨테이너는 재정의할 것이 없다.</para>
+    ///   Warning: most containers cannot answer with one color. If different colors are painted per area, such as
+    ///   title band, footer band and grid cells, and children are told the single panel color, the corner triangles of
+    ///   a rounded child are filled with the wrong color and only the four corners seem to float.
+    ///   <para>Not who the child is but where it sits decides the answer, so the basis is coordinates. A container
+    ///   that overrides just this gives the right color to a button on the title row, a panel on the footer, or
+    ///   whatever someone later attaches anywhere.
+    ///   <see cref="PaintedBgColorFor"/> only passes the child's <c>BoundsRect</c> to this function.</para>
+    ///   <para>The default implementation is just <see cref="PaintedBgColor"/>: containers painting one color have
+    ///   nothing to override.</para>
     /// </remarks>
-    /// <param name="ARect">묻는 자리(이 컨트롤의 클라이언트 좌표).</param>
-    /// <returns>그 자리의 배경색.</returns>
+    /// <param name="ARect">Place asked about (client coordinates of this control).</param>
+    /// <returns>Background color of that place.</returns>
     function PaintedBgColorAt(const ARect: TRect): TColor; virtual;
     /// <summary>
-    ///   텍스트 색을 해석합니다. 색이 투명이면 ADraw=False(그리지 말 것).
-    ///   미설정이면 ADefColor 폴백.
+    ///   Resolves the text color. If the color is transparent, ADraw=False (do not draw).
+    ///   Falls back to ADefColor if unset.
     /// </summary>
-    /// <param name="AStyle">해석된 스타일.</param>
-    /// <param name="ADefColor">스타일 미설정 시 사용할 기본 텍스트 색.</param>
-    /// <param name="ADraw">그려야 하면 True, 투명이면 False.</param>
-    /// <returns>사용할 텍스트 색(ADraw=False 면 무의미).</returns>
+    /// <param name="AStyle">Resolved style.</param>
+    /// <param name="ADefColor">Default text color when the style is unset.</param>
+    /// <param name="ADraw">True if it must be drawn, False if transparent.</param>
+    /// <returns>Text color to use (meaningless if ADraw=False).</returns>
     function  StyleTextColor(const AStyle: TResolvedStyle; ADefColor: TColor; out ADraw: Boolean): TColor;
     /// <summary>
-    ///   테마 변경 시 호출됩니다. 서브클래스에서 색상을 업데이트하세요.
+    ///   Called on theme change. Update colors in subclasses.
     /// </summary>
     procedure ThemeChanged; virtual;
 
     /// <summary>
-    ///   D2D 캔버스. InitD2D 호출 후 사용 가능합니다.
+    ///   D2D canvas. Usable after calling InitD2D.
     /// </summary>
     property D2D: TD2DCanvas read FD2DCanvas;
 
     /// <summary>
-    ///   라이브러리가 마지막으로 정한 글자 크기(pt). 현재 <c>Font.Size</c> 가 이 값과
-    ///   같으면 "아직 아무도 손대지 않았다"는 뜻이고, 그때만 밀도가 글자를 바꾼다.
+    ///   Font size (pt) the library last set. If the current <c>Font.Size</c> equals this value, it means "nobody has
+    ///   touched it yet", and only then does density change the text.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>ParentFont</c> 로는 판단할 수 없다 — 생성자가 폰트를 대입하는 순간
-    ///   VCL <c>TControl.FontChanged</c> 가 <c>ParentFont</c> 를 꺼 버린다.
-    ///   자손 생성자가 폰트를 다시 대입하면 <b>그 직후 이 값을 재씨앗해야 한다.</b>
+    ///   Warning: <c>ParentFont</c> cannot be used to judge: the moment the constructor assigns the font, the VCL
+    ///   <c>TControl.FontChanged</c> turns <c>ParentFont</c> off.
+    ///   If a descendant constructor assigns the font again, this value must be reseeded right after.
     /// </remarks>
     property BaseFontSize: Integer read FBaseFontSize write FBaseFontSize;
     /// <summary>
-    ///   해석된 밀도를 자기 크기에 반영한다. <b>기본 구현은 아무것도 하지 않는다</b> —
-    ///   입력 컨트롤만 override 한다. 패널·컨테이너는 밀도를 자식에게 물려줄 뿐
-    ///   자기 크기를 바꾸지 않는다.
+    ///   Applies the resolved density to its own size. The default implementation does nothing: only input controls
+    ///   override it. Panels and containers only pass density down to children and do not change their own size.
     /// </summary>
-    /// <param name="ADensity">적용할 밀도. <c>cdDefault</c> 는 오지 않는다.</param>
+    /// <param name="ADensity">Density to apply. <c>cdDefault</c> does not arrive.</param>
     procedure ApplyDensity(ADensity: TDensity); virtual;
     /// <summary>
-    ///   VCL 배율 변경 훅. <c>isDpiChange=True</c>(실제 모니터 DPI 변경)면 <c>TFont.ScaleForDPI</c>
-    ///   가 <c>Height</c> 와 <c>PixelsPerInch</c> 를 함께 바꿔 <c>Font.Size</c> 가 보존되므로
-    ///   <see cref="BaseFontSize"/> 도 그대로 유효하다. 반면 <c>ScaleBy</c>(예: 폼 <c>ZoomPercent</c>)
-    ///   는 <c>Font.Height</c> 만 바꿔 <c>Size</c> 가 달라지므로, 그대로 두면 이후 모든
-    ///   <c>ApplyDensity</c> 가 "개발자가 폰트를 손댔다"로 오인해 글자 크기를 영영 건드리지 않는다.
-    ///   그래서 DPI 변경이 아닐 때만 기준값을 다시 씨앗한다.
+    ///   VCL scale change hook. With <c>isDpiChange=True</c> (actual monitor DPI change), <c>TFont.ScaleForDPI</c>
+    ///   changes <c>Height</c> and <c>PixelsPerInch</c> together so <c>Font.Size</c> is preserved, and
+    ///   <see cref="BaseFontSize"/> stays valid. <c>ScaleBy</c> (for example a form's <c>ZoomPercent</c>), however,
+    ///   changes only <c>Font.Height</c> so <c>Size</c> differs, and left alone every later <c>ApplyDensity</c> would
+    ///   mistake it as "the developer touched the font" and never touch the font size again.
+    ///   So the reference value is reseeded only when it is not a DPI change.
     /// </summary>
     procedure Loaded; override;
     /// <summary>
-    ///   런타임 생성 컨트롤은 <c>Loaded</c> 가 호출되지 않는다. 부모가 실제로 붙는
-    ///   이 시점이 부모 체인이 생기는 시점이므로 여기서 밀도를 재해석한다.
-    ///   주의: <c>CM_PARENTCHANGED</c> 메시지는 VCL 에 존재하지 않아(설계 문서의 오기),
-    ///   대신 가상 메서드 <c>SetParent</c> 를 override 한다 — 스트리밍 중(<c>csLoading</c>)에는
-    ///   <c>Loaded</c> 가 처리하므로 건너뛴다.
-    ///   주의: <c>UpdateDensity(True)</c> 로 부른다 — 런타임 생성 컨트롤은 이 경로로만 부모 체인이
-    ///   생기므로, 전역 <c>ControlDensity</c> 기본값을 적용할 유일한 지점이다(.dfm 높이가
-    ///   없는 컨트롤이기 때문에 안전하다).
+    ///   <c>Loaded</c> is not called for controls created at runtime. The moment the parent is actually attached is
+    ///   when the parent chain comes to exist, so density is resolved again here.
+    ///   Warning: a <c>CM_PARENTCHANGED</c> message does not exist in the VCL, so the virtual method <c>SetParent</c>
+    ///   is overridden instead: during streaming (<c>csLoading</c>) <c>Loaded</c> handles it, so it is skipped.
+    ///   Warning: it is called with <c>UpdateDensity(True)</c>: runtime-created controls get a parent chain only
+    ///   through this path, so this is the only point to apply the global <c>ControlDensity</c> default (safe because
+    ///   they are controls with no .dfm height).
     /// </summary>
     procedure SetParent(AParent: TWinControl); override;
     /// <summary>
-    ///   해석된 밀도(캐시). <c>Paint</c> 에서 부모 체인을 매번 타지 않으려고 저장해 둔다.
-    ///   지정이 없으면 <c>cdNormal</c>.
+    ///   Resolved density (cache). Stored so that <c>Paint</c> does not walk the parent chain every time.
+    ///   <c>cdNormal</c> if nothing is specified.
     /// </summary>
     property ResolvedDensity: TDensity read FResolvedDensity;
     /// <summary>
-    ///   부모(컨테이너) 배경색. 둥근모서리 컨트롤의 모서리 삼각형을 부모색으로
-    ///   메워 흰 점이 비치는 D2D 아티팩트를 막는 데 사용. 없으면 Theme('bg').
+    ///   Parent (container) background color. Used to fill the corner triangles of rounded controls with the parent
+    ///   color, preventing the D2D artifact of white dots showing through. Theme('bg') if none.
     /// </summary>
     function  ParentBgColor: TColor;
     /// <summary>
-    ///   이 컨트롤이 배경으로 칠할 색. <c>Transparent</c> 면 부모 색을 돌려줍니다.
+    ///   Color this control paints as background. If <c>Transparent</c>, returns the parent color.
     /// </summary>
-    /// <param name="ADefault">투명이 아닐 때 쓸 색(대개 스타일·테마에서 해석한 값).</param>
-    /// <returns>배경에 칠할 색.</returns>
+    /// <param name="ADefault">Color to use when not transparent (usually the value resolved from style/theme).
+    ///   </param>
+    /// <returns>Color to paint the background with.</returns>
     /// <remarks>
-    ///   주의: <b>배경을 칠하는 컨트롤은 이것을 거친다.</b> 각자 <c>Transparent</c> 를 확인하면
-    ///   확인을 빠뜨린 컨트롤만 조용히 안 먹는데, 그것은 「어떤 건 되고 어떤 건 안 된다」는
-    ///   가장 알아채기 어려운 결함이 된다.
+    ///   Warning: controls that paint a background go through this. If each checked <c>Transparent</c> itself, only
+    ///   the control that omitted the check would silently not respond, which is the hardest defect to notice: "some
+    ///   work and some do not".
     /// </remarks>
     function  BackgroundColor(const ADefault: TColor): TColor;
     /// <summary>
-    ///   StyleClass + 상태로 해석된 스타일(미설정 필드는 호출부가 Theme 폴백).
+    ///   Style resolved by StyleClass + state (the caller falls back to Theme for unset fields).
     /// </summary>
-    /// <param name="AState">조회할 컨트롤 상태(Normal/Hover/Focus/Pressed/Disabled).</param>
-    /// <returns>캐스케이드 병합된 TResolvedStyle. 매칭 규칙이 없으면 미설정 센티넬로 채워진 스타일을 반환합니다.</returns>
+    /// <param name="AState">Control state to look up (Normal/Hover/Focus/Pressed/Disabled).</param>
+    /// <returns>Cascade-merged TResolvedStyle. If no rule matches, a style filled with unset sentinels.</returns>
     function  ResolvedStyle(AState: TControlStyleState): TResolvedStyle;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>생성자 사슬이 끝난 뒤의 글자 크기·<c>TabStop</c>·<c>ShowHint</c>·<c>ParentShowHint</c> 를 기본값으로 적어 둔다.</summary>
+    /// <summary>Records the font size, <c>TabStop</c>, <c>ShowHint</c> and <c>ParentShowHint</c> after the constructor
+/// chain ends as the defaults.</summary>
     /// <remarks>
-    ///   주의: 자손 생성자가 이 값들을 바꾸므로(에디트는 <c>TabStop := True</c>) 조상 생성자에서는 알 수 없다.
-    ///   이 값과 같으면 <c>.dfm</c> 에 쓰지 않는다 — 읽을 때도 같은 생성자가 같은 값을 세우므로 뜻이 같다.
+    ///   Warning: descendant constructors change these values (an edit does <c>TabStop := True</c>), so they cannot be
+    ///   known in the ancestor constructor.
+    ///   Values equal to these are not written to the <c>.dfm</c>: the same constructor sets the same value on
+    ///   reading, so the meaning is the same.
     /// </remarks>
     procedure AfterConstruction; override;
 
-    /// <summary>자식 컨트롤을 만들어 이 컨테이너에 얹는다.</summary>
+    /// <summary>Creates a child control and puts it on this container.</summary>
     /// <param name="AName">
-    ///   컨트롤 이름. <b>UIA AutomationId 로 쓰여</b> 자동화·접근성이 이 컨트롤을 지목할 수
-    ///   있게 된다. 빈 문자열이면 무명으로 둔다.
+    ///   Control name. It is used as the UIA AutomationId, so automation and accessibility can address this control.
+    ///   Left unnamed for an empty string.
     /// </param>
-    /// <param name="AText">표시할 글자. 빈 문자열이면 건드리지 않는다.</param>
-    /// <param name="AX">왼쪽. <b>96DPI 기준 논리값</b>.</param>
-    /// <param name="AY">위. 96DPI 기준 논리값.</param>
-    /// <param name="AW">폭. 96DPI 기준 논리값.</param>
-    /// <param name="AH">높이. 96DPI 기준 논리값.</param>
-    /// <returns>만들어진 컨트롤.</returns>
+    /// <param name="AText">Text to show. Not touched for an empty string.</param>
+    /// <param name="AX">Left. Logical value at 96 DPI.</param>
+    /// <param name="AY">Top. Logical value at 96 DPI.</param>
+    /// <param name="AW">Width. Logical value at 96 DPI.</param>
+    /// <param name="AH">Height. Logical value at 96 DPI.</param>
+    /// <returns>The created control.</returns>
     /// <exception cref="EControlError">
-    ///   <c>AText</c> 를 넘겼는데 그 컨트롤이 글자를 받지 않는 경우.
+    ///   When <c>AText</c> is passed but the control does not take text.
     /// </exception>
     /// <exception cref="EComponentError">
-    ///   같은 Owner 에 같은 이름이 이미 있거나, 이름이 유효한 식별자가 아닌 경우.
+    ///   When the same name already exists under the same Owner, or the name is not a valid identifier.
     /// </exception>
     /// <remarks>
-    ///   주의: <b>이 메서드가 삼키는 것 셋</b> — 생성, <c>Parent</c> 를 <c>SetBounds</c> 보다
-    ///   <b>먼저</b> 거는 순서, 그리고 <see cref="Sc"/> 스케일. 손으로 적을 때 이 셋이
-    ///   빠지는 자리가 정해져 있고, 셋 다 컴파일을 통과한 뒤 화면에서만 드러난다.
+    ///   Warning: three things this method takes care of: creation, the order of setting <c>Parent</c> before
+    ///   <c>SetBounds</c>, and <see cref="Sc"/> scaling. When written by hand, the places where these three get
+    ///   missed are predictable, and all three show only on screen after compiling fine.
     ///   <code>
     ///   FEdit := AddControl&lt;TEdit&gt;('edtSearch', '', 8, 40, 300, 24);
     ///   </code>
@@ -1173,69 +1226,70 @@ type
     function AddControl<T: TControl>(const AName, AText: string;
       AX, AY, AW, AH: Integer): T; overload;
 
-    /// <summary>자식 컨트롤을 만들어 정렬 방식으로 얹는다.</summary>
-    /// <param name="AName">컨트롤 이름(UIA AutomationId). 빈 문자열이면 무명.</param>
-    /// <param name="AText">표시할 글자. 빈 문자열이면 건드리지 않는다.</param>
-    /// <param name="AAlign">정렬 방식.</param>
-    /// <returns>만들어진 컨트롤.</returns>
+    /// <summary>Creates a child control and puts it on by alignment.</summary>
+    /// <param name="AName">Control name (UIA AutomationId). Unnamed if an empty string.</param>
+    /// <param name="AText">Text to show. Not touched for an empty string.</param>
+    /// <param name="AAlign">Alignment.</param>
+    /// <returns>The created control.</returns>
     function AddControl<T: TControl>(const AName, AText: string;
       AAlign: TAlign): T; overload;
 
-    /// <summary>표시할 글자를 이 컨트롤의 제자리에 넣는다.</summary>
-    /// <param name="AValue">넣을 글자.</param>
-    /// <returns>이 컨트롤이 글자를 받으면 True. <b>재정의하지 않았으면 False</b>.</returns>
+    /// <summary>Puts the text to show into its proper place in this control.</summary>
+    /// <param name="AValue">Text to put.</param>
+    /// <returns>True if this control takes text. False if not overridden.</returns>
     /// <remarks>
-    ///   주의: <b>제자리는 컨트롤이 정한다</b> — 라벨·버튼은 <c>Caption</c>, 입력 칸은
-    ///   <c>Text</c> 다. 부르는 쪽은 어느 프로퍼티인지 알 필요가 없다.
-    ///   <see cref="Vcl.Forms.TCustomForm.AddControl"/> 처럼 컨트롤 종류를 모르는 채
-    ///   글자를 넣어야 하는 자리에 쓴다.
+    ///   Warning: the control decides the proper place: <c>Caption</c> for labels and buttons, <c>Text</c> for input
+    ///   fields. The caller does not need to know which property.
+    ///   Used where text must be put without knowing the kind of control, such as
+    ///   <see cref="Vcl.Forms.TCustomForm.AddControl"/>.
     ///
-    ///   주의: <b>기본 구현은 아무 일도 하지 않고 False 를 돌려준다.</b> 그래서 호출자가
-    ///   「글자를 받지 않는 컨트롤」을 <b>조용히 지나치지 않고</b> 가려낼 수 있다 —
-    ///   반환값을 버리면 그 장치가 사라지므로 버리지 않는다.
+    ///   Warning: the default implementation does nothing and returns False. So the caller can tell "a control that
+    ///   does not take text" apart without silently passing over it: discarding the return value loses that
+    ///   mechanism, so do not discard it.
     /// </remarks>
     function SetDisplayText(const AValue: string): Boolean; virtual;
 
     /// <summary>
-    ///   이 칸에서 <b>고를 수 있는 값</b>. 고르는 칸이 아니면 빈 배열.
+    ///   Values that can be chosen in this field. An empty array if it is not a choosing field.
     /// </summary>
-    /// <returns>선택지 목록. 순서는 화면에 보이는 차례.</returns>
+    /// <returns>List of choices. The order is as seen on screen.</returns>
     /// <remarks>
-    ///   주의: <see cref="AgentField"/> 로 뽑는 도구 스키마에 실린다 — <b>안 실으면 모델이
-    ///   없는 항목을 지어낸다</b>(「성별」에 「미상」을 넣는 식).
+    ///   Warning: it goes into the tool schema extracted with <see cref="AgentField"/>: without it a model invents
+    ///   items that do not exist (such as putting "unknown" into "gender").
     ///
-    ///   주의: <b><c>UIAElements</c> 로 대신할 수 없어서 따로 둔다.</b> 그것은 「고를 수 있는
-    ///   값」이 아니라 컨트롤의 <b>내부 논리 요소 전부</b>다 — 날짜 칸은 세그먼트(년·월·일)를,
-    ///   콤보는 드롭다운 <b>단추</b>를 내놓는다. 게다가 콤보는 접근성상 항목을 <b>일부러
-    ///   내지 않고</b>(드롭다운이 열리면 팝업의 목록이 담당한다), 목록은 항목이 많으면
-    ///   화면에 걸친 것만 낸다. 어느 쪽도 스키마의 선택지로는 쓸 수 없다.
+    ///   Warning: it is kept separately because <c>UIAElements</c> cannot replace it. That one is not "values that can
+    ///   be chosen" but all internal logical elements of the control: a date field gives segments (year, month,
+    ///   day), a combo gives the drop-down button. Moreover, for accessibility a combo deliberately does not give its
+    ///   items (the popup's list handles them when open), and a list with many items gives only what is on screen.
+    ///   Neither can be used as schema choices.
     ///
-    ///   주의: 값이 아니라 <b>사람이 읽는 이름</b>을 낸다 — 모델이 답할 말이 그것이고,
-    ///   채울 때도 그 이름으로 항목을 찾는다.
+    ///   Warning: it gives names people read, not values: that is what a model answers with, and when filling, items
+    ///   are found by that name too.
     /// </remarks>
     function AgentOptions: TArray<string>; virtual;
 
-    /// <summary>자식 목록이 바뀌었음을 보조기술에 알린다(항목 추가·삭제·정렬·필터).</summary>
+    /// <summary>Tells assistive technology that the child list changed (items added, deleted, sorted, filtered).
+/// </summary>
     /// <remarks>
-    ///   주의: UIA 클라이언트는 자식을 <b>캐시</b>한다 — 알리지 않으면 낡은 목록을 들고 있어
-    ///   스크린리더가 <b>없는 항목을 읽는다</b>. 필터가 걸리는 컨트롤에서 특히 크다.
-    ///   <para>값 변경(<see cref="NotifyUIAProperty"/>)이 아니라 <b>구조</b> 변경이다 —
-    ///   같은 항목의 캡션이 바뀐 것뿐이라면 이것을 부르지 않는다.</para>
-    ///   <para>주의: 다른 통지와 달리 <b>public</b> 이다 — 항목을 담는 컬렉션(<c>TItems</c>)이
-    ///   바깥에서 부르고, 자기 목록을 직접 관리하는 앱도 쓸 수 있어야 한다.</para>
+    ///   Warning: UIA clients cache children: without the notice they hold a stale list and screen readers read items
+    ///   that are not there. Especially serious in controls with filters.
+    ///   <para>It is a structure change, not a value change (<see cref="NotifyUIAProperty"/>): if only the caption of
+    ///   the same item changed, do not call this.</para>
+    ///   <para>Warning: unlike other notifications it is public: collections holding items (<c>TItems</c>) call it
+    ///   from outside, and apps managing their own list must be able to use it too.</para>
     /// </remarks>
     procedure NotifyUIAStructureChanged;
 
     /// <summary>
-    ///   키 조합에 익명 메서드 핸들러를 등록한다. <b>체이닝</b>을 위해 자기 자신을 반환한다
-    ///   (리뷰 30-36).
+    ///   Registers an anonymous method handler for a key combination. Returns itself for chaining.
     /// </summary>
-    /// <param name="AKey">가상 키 코드(VK_*).</param>
-    /// <param name="AProc">실행할 핸들러. <c>AHandled := True</c> 로 두면 기본 처리를 막는다.</param>
-    /// <param name="AShift">필요한 보조키 조합. 기본은 없음(보조키 없이 눌렀을 때만 일치).</param>
-    /// <returns>체이닝용 자기 자신.</returns>
+    /// <param name="AKey">Virtual key code (VK_*).</param>
+    /// <param name="AProc">Handler to run. Setting <c>AHandled := True</c> blocks default handling.</param>
+    /// <param name="AShift">Required modifier combination. None by default (matches only when pressed without
+    ///   modifiers).</param>
+    /// <returns>Itself, for chaining.</returns>
     /// <remarks>
-    ///   키 처리를 위해 파생 클래스를 만들거나 <c>OnKeyDown</c> 에서 case 문을 늘리지 않아도 된다.
+    ///   No need to make a descendant class or grow a case statement in <c>OnKeyDown</c> to handle keys.
     ///   <code>
     ///   LList
     ///     .AddKeyEvent(VK_HOME, procedure(ASender: TObject; AShift: TShiftState; var AHandled: Boolean)
@@ -1249,224 +1303,224 @@ type
     ///         AHandled := True;
     ///       end);
     ///   </code>
-    ///   등록된 핸들러는 <c>KeyDown</c> 에서 <b>기본 처리보다 먼저</b> 검사된다.
+    ///   Registered handlers are checked in <c>KeyDown</c> before default handling.
     /// </remarks>
     function AddKeyEvent(AKey: Word; AProc: TKeyProc;
       AShift: TShiftState = []): TCustomControl;
-    /// <summary>등록된 키 핸들러를 모두 지운다.</summary>
+    /// <summary>Removes all registered key handlers.</summary>
     procedure ClearKeyEvents;
 
     /// <summary>
-    ///   화면 갱신을 잠근다. 잠금 동안 <c>Invalidate</c> 는 <b>보류</b>되고,
-    ///   짝이 되는 <see cref="EndUpdate"/> 에서 <b>한 번만</b> 다시 그린다.
+    ///   Locks screen updates. While locked, <c>Invalidate</c> is deferred, and the matching <see cref="EndUpdate"/>
+    ///   repaints only once.
     /// </summary>
     /// <remarks>
-    ///   컬렉션에 항목을 여러 개 넣을 때처럼 변경 한 번마다 다시 그리면 깜빡인다(리뷰 23).
-    ///   <c>TCustomControl</c> 에 두었으므로 <b>모든 SC 컨트롤</b>이 별도 구현 없이 얻는다.
-    ///   중첩 호출이 가능하며 개수가 0 이 될 때만 실제로 다시 그린다.
+    ///   Repainting on every change, such as adding many items to a collection, flickers.
+    ///   Being in <c>TCustomControl</c>, every SC control gets it without its own implementation.
+    ///   Nested calls are possible, and it actually repaints only when the count reaches 0.
     ///   <code>
     ///   LList.BeginUpdate;
     ///   try
     ///     for var I := 1 to 1000 do
     ///       LList.Items.Add(...);
     ///   finally
-    ///     LList.EndUpdate;   // 여기서 한 번만 그린다
+    ///     LList.EndUpdate;   // paints only once here
     ///   end;
     ///   </code>
     /// </remarks>
     procedure BeginUpdate;
     /// <summary>
-    ///   <see cref="BeginUpdate"/> 잠금을 푼다. 마지막 짝에서 보류된 갱신이 있었으면 다시 그린다.
-    ///   짝이 맞지 않는 호출은 무시한다(개수가 음수로 내려가지 않는다).
+    ///   Releases the <see cref="BeginUpdate"/> lock. On the last pair, repaints if an update was deferred.
+    ///   Unmatched calls are ignored (the count does not go negative).
     /// </summary>
     procedure EndUpdate;
-    /// <summary>현재 갱신이 잠겨 있는지.</summary>
+    /// <summary>Whether updates are currently locked.</summary>
     function  UpdateLocked: Boolean;
 
-    /// <summary>화면 갱신 요청. 잠금 중이면 보류했다가 EndUpdate 에서 처리한다.</summary>
+    /// <summary>Requests a screen update. If locked, deferred and handled in EndUpdate.</summary>
     procedure Invalidate; override;
 
     /// <summary>
-    ///   컨트롤이 스스로 그리기 <b>전에</b> 호출된다. <c>ADefaultDraw := False</c> 로 두면
-    ///   컨트롤의 기본 렌더를 <b>생략</b>하므로 완전한 owner-draw 가 된다(리뷰 28).
+    ///   Called before the control draws itself. Setting <c>ADefaultDraw := False</c> skips the control's default
+    ///   render, giving full owner-draw.
     /// </summary>
     /// <remarks>
-    ///   모든 SC 컨트롤은 Paint 첫 줄에서 <c>BeginD2DPaint</c> 를 부르므로, 그 지점에
-    ///   훅을 걸면 컨트롤을 고치지 않고도 전 컨트롤에 owner-draw 가 생긴다.
+    ///   All SC controls call <c>BeginD2DPaint</c> on the first line of Paint, so hooking that point gives owner-draw
+    ///   to every control without modifying the controls.
     /// </remarks>
     property OnBeforePaint: TPaintEvent read FOnBeforePaint write FOnBeforePaint;
     /// <summary>
-    ///   컨트롤이 그리기를 마친 <b>뒤</b>에 호출된다. 기본 렌더 위에 덧그릴 때 쓴다.
-    ///   <c>ADefaultDraw</c> 인자는 여기서는 의미가 없다.
+    ///   Called after the control finishes drawing. Used to draw on top of the default render.
+    ///   The <c>ADefaultDraw</c> argument is meaningless here.
     /// </summary>
     property OnAfterPaint: TPaintEvent read FOnAfterPaint write FOnAfterPaint;
 
     /// <summary>
-    ///   IThemeable 구현. ThemeChanged를 호출합니다.
+    ///   IThemeable implementation. Calls ThemeChanged.
     /// </summary>
     procedure ApplyTheme; virtual;
 
     /// <summary>
-    ///   현재 컨트롤 폰트로 텍스트의 D2D 픽셀 너비를 측정합니다.
-    ///   BeginDraw 없이 호출 가능 — layout (CalcWidth) 시점 안전. GDI TextExtent 가
-    ///   한글 ClearType 너비를 좁게 측정하던 차이를 해소.
+    ///   Measures the D2D pixel width of text in the current control font.
+    ///   Can be called without BeginDraw, so it is safe at layout (CalcWidth) time. Removes the difference where GDI
+    ///   TextExtent measured the Hangul ClearType width too narrow.
     /// </summary>
     function MeasureTextWidth(const AText: string): Integer;
 
     /// <summary>
-    ///   현재 컨트롤 폰트로 텍스트의 D2D 픽셀 높이를 측정합니다.
-    ///   <see cref="MeasureTextWidth"/> 와 짝이며 마찬가지로 BeginDraw 없이 호출 가능합니다.
+    ///   Measures the D2D pixel height of text in the current control font.
+    ///   Pairs with <see cref="MeasureTextWidth"/> and likewise can be called without BeginDraw.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>창(핸들)이 없어도 됩니다.</b> <c>Canvas.TextHeight</c> 는 <c>TControlCanvas</c> 가
-    ///   DC 를 얻으려고 <c>Handle</c> 을 읽어 <b>창을 만들어 버리므로</b>, Parent 가 아직
-    ///   없는 시점(생성자·CM_FONTCHANGED)에 부르면
-    ///   <c>EInvalidOperation: Control has no parent window</c> 로 죽습니다. 줄 높이를
-    ///   레이아웃 계산에 쓰는 컨트롤은 그쪽 대신 이것을 쓰십시오.
+    ///   Warning: it works without a window (handle). <c>Canvas.TextHeight</c> has <c>TControlCanvas</c> read
+    ///   <c>Handle</c> to get a DC and so creates the window, and called before there is a Parent (constructor,
+    ///   CM_FONTCHANGED) it dies with <c>EInvalidOperation: Control has no parent window</c>. Controls that use line
+    ///   height in layout calculation should use this instead.
     /// </remarks>
     function MeasureTextHeight(const AText: string): Integer;
 
-    /// <summary>최소 높이 — 리사이즈 제한. <b>96DPI 기준 논리값</b>이다.</summary>
+    /// <summary>Minimum height: resize limit. A logical value at 96 DPI.</summary>
     /// <remarks>
-    ///   주의: <b>물리 픽셀을 넣지 않는다.</b> 쓰는 자리에서 <see cref="Sc"/> 로 현재 배율을
-    ///   입히므로, 여기에 이미 스케일된 값을 넣으면 고배율에서 두 번 곱해진다.
+    ///   Warning: do not put physical pixels. The current scale is applied with <see cref="Sc"/> where used, so an
+    ///   already scaled value here is multiplied twice at high scale.
     /// </remarks>
     property MinHeight: Integer read FMinHeight write FMinHeight;
-    /// <summary>최소 너비 — 리사이즈 제한. <b>96DPI 기준 논리값</b>이다.</summary>
-    /// <remarks>주의: <b>물리 픽셀을 넣지 않는다</b> — <see cref="MinHeight"/> 참조.</remarks>
+    /// <summary>Minimum width: resize limit. A logical value at 96 DPI.</summary>
+    /// <remarks>Warning: do not put physical pixels: see <see cref="MinHeight"/>.</remarks>
     property MinWidth: Integer read FMinWidth write FMinWidth;
     /// <summary>
-    ///   리사이즈 가능한 가장자리. 빈 집합이면 리사이즈 비활성.
+    ///   Resizable edges. An empty set disables resizing.
     /// </summary>
     property ResizeEdges: TResizeEdges read FResizeEdges write FResizeEdges;
     /// <summary>
-    ///   IUIAAutomationId 구현 — UIA 프로바이더가 AutomationId 속성 값으로 조회한다.
-    ///   빈 문자열을 반환하면 프로바이더가 컴포넌트 <c>Name</c> 으로 폴백한다.
+    ///   IUIAAutomationId implementation: the UIA provider reads it as the AutomationId property value.
+    ///   If an empty string is returned, the provider falls back to the component <c>Name</c>.
     /// </summary>
-    /// <returns><see cref="AutomationId"/> 프로퍼티 값(미지정이면 빈 문자열).</returns>
+    /// <returns>Value of the <see cref="AutomationId"/> property (an empty string if not specified).</returns>
     function UIAAutomationId: string;
 
     /// <summary>
-    ///   자식 트리에 밀도 재해석을 전파한다. <b>자기 밀도를 명시한 자식에서 멈춘다</b> —
-    ///   그 아래는 그 자식이 책임진다.
+    ///   Propagates density re-resolution to the child tree. It stops at a child that states its own density: that
+    ///   child is responsible below it.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>SetDensity</c>(그리고 <c>TCustomForm.UpdateDensity</c>)에서만 부른다. 로드
-    ///   경로는 각 컨트롤의 <c>Loaded</c>/<c>SetParent</c> 가 이미 훑으므로 여기서 재귀하면
-    ///   O(n²) 가 된다. <c>protected</c> 가 아니라 <c>public</c> 이다 — <c>TCustomForm</c>
-    ///   (다른 유닛, <c>TCustomControl</c> 의 자손이 아니다)이 자식을 재귀 갱신할 때 부른다.
+    ///   Warning: call only from <c>SetDensity</c> (and <c>TCustomForm.UpdateDensity</c>). The load path already
+    ///   sweeps via each control's <c>Loaded</c>/<c>SetParent</c>, so recursing here would be O(n²). It is
+    ///   <c>public</c>, not <c>protected</c>: <c>TCustomForm</c> (another unit, not a descendant of
+    ///   <c>TCustomControl</c>) calls it when recursively updating children.
     /// </remarks>
     procedure PropagateDensity;
-    /// <summary>IDensityScope — 이 컨트롤이 지정한 밀도.</summary>
+    /// <summary>IDensityScope: the density this control specified.</summary>
     function  ScopeDensity: TDensity;
 
     /// <summary>
-    ///   포커스를 준다. <b>포커스를 받을 수 없는 상태면 조용히 넘어간다</b> —
-    ///   VCL 과 달리 <c>EInvalidOperation</c> 을 던지지 않는다.
+    ///   Gives focus. If it is in a state that cannot take focus, silently passes over: unlike the VCL it does not
+    ///   raise <c>EInvalidOperation</c>.
     /// </summary>
     /// <remarks>
-    ///   숨겨진 탭 페이지 위의 컨트롤, 아직 <c>Show</c> 하지 않은 폼, 비활성 컨트롤에
-    ///   포커스를 주려 하면 VCL 은 예외를 던진다. 포커스는 <b>편의 동작</b>이라
-    ///   실패가 예외일 이유가 없다 — 못 주면 안 주면 된다.
-    ///   <para>성공 여부를 알아야 하면 <see cref="TrySetFocus"/> 를 쓴다.</para>
+    ///   Trying to give focus to a control on a hidden tab page, a form not yet shown, or a disabled control makes the
+    ///   VCL raise an exception. Focus is a convenience action, so there is no reason for failure to be an exception:
+    ///   if it cannot be given, do not give it.
+    ///   <para>If success must be known, use <see cref="TrySetFocus"/>.</para>
     /// </remarks>
     procedure SetFocus; override;
-    /// <summary>포커스를 시도하고 <b>실제로 받았는지</b> 돌려준다.</summary>
-    /// <returns>포커스를 주었으면 True, 받을 수 없는 상태여서 건너뛰었으면 False.</returns>
+    /// <summary>Tries focus and returns whether it was actually received.</summary>
+    /// <returns>True if focus was given, False if skipped because it could not take it.</returns>
     function  TrySetFocus: Boolean;
     /// <summary>
-    ///   현재 <c>Font.Size</c> 를 라이브러리 기준값으로 다시 기록합니다.
-    ///   <b>바깥 컨트롤이 자식 인스턴스의 폰트를 대입한 직후</b> 호출하세요.
+    ///   Records the current <c>Font.Size</c> again as the library reference value.
+    ///   Call it right after an outer control assigns the font of a child instance.
     /// </summary>
     /// <remarks>
-    ///   주의: 호출하지 않으면 그 자식은 "개발자가 폰트를 정한 컨트롤"로 오인되어
-    ///   밀도가 글자 크기를 영영 건드리지 않는다.
+    ///   Warning: if not called, the child is mistaken for "a control whose font the developer set" and density never
+    ///   touches its font size again.
     /// </remarks>
     procedure SyncBaseFontSize;
     /// <summary>
-    ///   지금 글꼴 크기를 「라이브러리가 정한 기본」으로 삼는다 — 밀도가 크기를 정했다면 그것은 개발자가 고른 글꼴이
-    ///   아니므로 <c>.form</c> 에 쓰지 않는다. <see cref="BaseFontSize"/> 를 재씨앗하는 밀도 처리가 함께 부른다.
+    ///   Takes the current font size as "the default the library set": if density set the size, it is not a font the
+    ///   developer chose, so it is not written to the <c>.form</c>. Density handling that reseeds
+    ///   <see cref="BaseFontSize"/> calls it too.
     /// </summary>
     procedure AdoptFontSizeAsDefault;
     /// <summary>
-    ///   밀도를 3단 해석해 지정된 것이 있으면 <see cref="ApplyDensity"/> 를 호출한다.
-    ///   지정이 없으면 <b>크기를 건드리지 않는다</b> — 기존 폼 무회귀를 위해서다.
+    ///   Resolves density in three levels and, if one is specified, calls <see cref="ApplyDensity"/>.
+    ///   If none is specified, the size is not touched, so existing forms do not regress.
     /// </summary>
     /// <param name="AAllowGlobal">
-    ///   <b>주의: <c>SetParent</c> 에서만 <c>True</c> 를 넘긴다.</b> 전역 <c>ControlDensity</c>
-    ///   기본값을 크기에 적용해도 되는지 여부 — 런타임 생성 컨트롤(<c>.dfm</c> 높이가 없다)에만
-    ///   허용한다. <c>Loaded</c>·<c>SetDensity</c>·<see cref="PropagateDensity"/> 경로는 이
-    ///   인자 없이(기본값 <c>False</c>) 부른다 — 디자이너로 배치한 컨트롤의 <c>.dfm</c> 높이를
-    ///   전역값으로 덮지 않기 위해서다.
+    ///   Warning: only <c>SetParent</c> passes <c>True</c>. Whether the global <c>ControlDensity</c> default may be
+    ///   applied to the size: allowed only for runtime-created controls (with no <c>.dfm</c> height). The
+    ///   <c>Loaded</c>, <c>SetDensity</c> and <see cref="PropagateDensity"/> paths call without this argument
+    ///   (default <c>False</c>), so that the <c>.dfm</c> height of controls placed in the designer is not overwritten
+    ///   by the global value.
     /// </param>
-    /// <remarks>주의: <c>protected</c> 가 아니라 <c>public</c> 이다 — 다른 유닛의
-    ///   <c>TCustomForm</c> 이 자식을 갱신할 때 부른다.</remarks>
+    /// <remarks>Warning: it is <c>public</c>, not <c>protected</c>: <c>TCustomForm</c> in another unit calls it when
+    ///   updating children.</remarks>
     procedure UpdateDensity(AAllowGlobal: Boolean = False);
   published
     /// <summary>
-    ///   UI 자동화(UIA)에서 이 컨트롤을 지목할 안정적 식별자. UIA AutomationId 속성으로
-    ///   그대로 노출되어 <c>find({ automationId: '...' })</c> 셀렉터의 대상이 된다.
-    ///   <b>비워 두면 컴포넌트 <c>Name</c>(예: <c>btnSave</c>)이 자동으로 쓰인다</b> — 따라서
-    ///   대부분의 폼은 아무것도 지정하지 않아도 안정적인 셀렉터를 갖는다. 캡션/언어가 바뀌어도
-    ///   흔들리지 않으므로, 자동화 테스트에서는 Name(캡션) 대신 이 값을 쓰는 것이 권장된다.
-    ///   컴포넌트명과 다른 식별자를 쓰고 싶을 때만 명시 지정한다.
+    ///   Stable identifier by which UI Automation (UIA) addresses this control. Exposed as is as the UIA AutomationId
+    ///   property, the target of the <c>find({ automationId: '...' })</c> selector.
+    ///   Left empty, the component <c>Name</c> (for example <c>btnSave</c>) is used automatically, so most forms have
+    ///   stable selectors without specifying anything. It does not waver when caption or language changes, so in
+    ///   automated tests this value is recommended over Name (caption).
+    ///   Specify it only when an identifier different from the component name is wanted.
     /// </summary>
     property AutomationId: string read FAutomationId write FAutomationId;
 
     /// <summary>
-    ///   CSS 스타일 클래스(공백 구분 다중). 변경 시 다시 그립니다. 폼 파일(.form)이 읽을 수 있도록 published 다 —
-    ///   public 이면 파일의 <c>StyleClass = "..."</c> 가 조용히 무시된다.
+    ///   CSS style classes (several separated by spaces). Repaints on change. It is published so that the form file
+    ///   (.form) can read it: if public, <c>StyleClass = "..."</c> in the file is silently ignored.
     /// </summary>
     property StyleClass: string read FStyleClass write SetStyleClass;
 
     /// <summary>
-    ///   이 칸이 담는 <b>업무상의 이름</b>(예: <c>'이름'</c>·<c>'생년월일'</c>).
-    ///   비워 두면(기본) 이 컨트롤은 자동 채우기의 대상이 아닙니다.
+    ///   The business name of the value this field holds (e.g. <c>'이름'</c>, <c>'생년월일'</c>).
+    ///   When left empty (default) this control is not a target of auto-fill.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>AutomationId</c>(=컴포넌트 <c>Name</c>, 예 <c>edtName</c>)와 <b>다른 것</b>이다.
-    ///   그쪽은 <b>프로그램이 지목하는 식별자</b>이고, 이것은 <b>사람이 부르는 이름</b>이다.
-    ///   음성·자연어에서 온 값을 칸에 잇는 것은 뒤쪽이라야 한다 — 사용자는 「이름」이라고
-    ///   말하지 <c>edtName</c> 이라고 말하지 않는다.
+    ///   Warning: this is different from <c>AutomationId</c> (= the component <c>Name</c>, e.g. <c>edtName</c>).
+    ///   That one is the identifier a program points at; this one is the name a person says.
+    ///   Matching a value that came from speech or natural language to a field must use the latter — the user says
+    ///   "이름", not <c>edtName</c>.
     ///
-    ///   주의: <b><c>DataField</c>(DB 바인딩)와도 다르다.</b> 이름을 <c>FieldName</c> 으로 두지
-    ///   않은 것은 그 낱말이 이 저장소에서 이미 <b>DB 필드명</b>을 뜻하기 때문이다
-    ///   (<c>SCMemoryDataSet</c>·<c>SCPivotTypes</c>·<c>SCReport.Classes</c>). 같은 이름을
-    ///   다른 뜻으로 쓰면 폼을 읽는 사람이 <b>DB 열을 적는 자리로 오해</b>한다.
+    ///   Warning: it also differs from <c>DataField</c> (DB binding). It is not named <c>FieldName</c>
+    ///   because that word already means a DB field name in this repository
+    ///   (<c>SCMemoryDataSet</c>, <c>SCPivotTypes</c>, <c>SCReport.Classes</c>). Using the same name with
+    ///   another meaning would make a reader of the form take it as the place to write a DB column.
     ///
-    ///   주의: <b>비어 있으면 채우지 않는다</b>(opt-in). 폼의 모든 칸을 자동으로 대상에 넣으면
-    ///   비밀번호·내부용 칸까지 바깥에서 온 값으로 덮인다 — 채울 자리는 <b>명시</b>한다.
+    ///   Warning: nothing is filled when it is empty (opt-in). If every field on a form were a target automatically,
+    ///   password and internal fields would be overwritten with values from outside — name the places to fill
+    ///   explicitly.
     ///
-    ///   <para>여기 적은 이름이 그대로 AI 도구 스키마의 인자 이름이 되므로, 폼에 칸을 더하면
-    ///   <b>스키마가 저절로 늘어난다</b>. 스키마를 손으로 적으면 폼과 갈라지고, 갈라진 것은
-    ///   조용히 틀린 값으로 나타난다.</para>
+    ///   <para>The name written here becomes the argument name in the AI tool schema as is, so adding a field to the
+    ///   form grows the schema by itself. A hand-written schema drifts from the form, and the drift shows up
+    ///   silently as wrong values.</para>
     /// </remarks>
     property AgentField: string read FAgentField write FAgentField;
 
     /// <summary>
-    ///   이 칸을 채우는 쪽에게만 줄 부연(선택). 비워 두면 <b>아무것도 보내지 않습니다</b>.
+    ///   Extra note for whoever fills this field (optional). When left empty, nothing is sent.
     /// </summary>
     /// <remarks>
-    ///   주의: <b><c>Hint</c> 로 물러서지 않는다.</b> 「원 단위 정수로」·「YYYY-MM-DD」·
-    ///   「우편번호 제외한 도로명만」 같은 말은 <b>기계에게 하는 말</b>이지 사용자에게 보일
-    ///   글이 아니다 — <c>Hint</c> 에 적으면 <b>툴팁에 그대로 뜬다</b>.
-    ///   <para>게다가 편집 계열에서는 <c>Hint</c> 가 이미 <c>UIAName</c>(= 칸의 이름)이라
-    ///   설명으로도 보내면 <b>이름과 설명이 같은 말로 두 번</b> 들어간다. 얻는 것 없이
-    ///   길이만 는다.</para>
+    ///   Warning: it does not fall back to <c>Hint</c>. Phrases such as "원 단위 정수로", "YYYY-MM-DD" or
+    ///   "우편번호 제외한 도로명만" are addressed to the machine, not text to show the user —
+    ///   written in <c>Hint</c> they appear in the tooltip as is.
+    ///   <para>Moreover, in edit controls <c>Hint</c> is already <c>UIAName</c> (= the field's name), so sending it
+    ///   as a description too would put the same words in twice, as name and description. It only adds
+    ///   length.</para>
     ///
-    ///   <para>주의: <b>이름만으로 분명한 칸에는 적지 않는다.</b> 「이름」·「전화번호」에 부연을
-    ///   붙이면 길이만 늘고 얻는 것이 없다. 값을 하는 자리는 정해져 있다 —
-    ///   <b>같은 이름이 둘일 때</b>(자택/직장 주소) · <b>단위가 모호할 때</b>(금액·기간) ·
-    ///   <b>규칙이 있을 때</b>(만 나이) · <b>형식이 까다로울 때</b>(예시를 하나 적는 편이
-    ///   설명 열 줄보다 낫다).</para>
+    ///   <para>Warning: do not write it for a field whose name is already clear. Adding a note to "이름" or
+    ///   "전화번호" only adds length. It pays off in fixed cases — two fields with the same name
+    ///   (home/work address), an ambiguous unit (amount, period), a rule (age counted in full years), or a fussy format
+    ///   (one example is better than ten lines of description).</para>
     /// </remarks>
     property AgentHint: string read FAgentHint write FAgentHint;
 
-    { 주의: VCL 의 끌어다 놓기를 <b>여기서 한 번</b> 재공개한다.
-      TControl 에서는 protected 라, 표준 VCL 컨트롤은 concrete 클래스마다 각자
-      published 로 다시 연다. 이것이 없으면 표준 컨트롤을 SC 로 갈아 끼우는
-      <b>그 순간에만</b> 컴파일이 깨지고, 앱은 가시성만 올리는 빈 파생 클래스로 우회해야 한다.
-      베이스에 두면 파생 전부가 함께 열린다 — 컨트롤마다 되풀이하지 않는다. }
+    { Warning: VCL drag and drop is republished once, here.
+      It is protected in TControl, so each standard VCL control reopens it as published in every concrete
+      class. Without this, compilation breaks at the very moment a standard control is swapped for an SC one,
+      and the app has to work around it with an empty derived class that only raises visibility.
+      Putting it on the base opens it for every descendant — it is not repeated per control. }
     property DragCursor;
     property DragKind;
     property DragMode;
@@ -1476,79 +1530,81 @@ type
     property OnStartDrag;
 
     /// <summary>
-    ///   상태가 바뀔 때 색을 <b>서서히</b> 넘길지(마우스 올림·누름 등).
+    ///   Whether colors change gradually when the state changes (mouse hover, press and so on).
     /// </summary>
     /// <remarks>
-    ///   <para>기본값은 전역 <see cref="AnimateStateChangesDefault"/> 를 따릅니다 — 앱 전체를
-    ///   한 줄로 끌 수 있습니다. Windows 의 "애니메이션 효과 표시"를 끈 환경에서는 이 값과
-    ///   무관하게 전환이 생략됩니다(엔진이 판단).</para>
+    ///   <para>The default follows the global <see cref="AnimateStateChangesDefault"/> — the whole app can be turned
+    ///   off with one line. Where Windows "Animation effects" is off, transitions are skipped regardless of this
+    ///   value (the engine decides).</para>
     ///
-    ///   <para>주의: <b>파생 클래스가 <c>ChangeVisualState</c> 를 부르고 <c>BlendedPartStyle</c> 로
-    ///   그려야</b> 실제로 보입니다. 이 스위치만으로는 아무 일도 일어나지 않습니다.</para>
+    ///   <para>Warning: it is visible only when the derived class calls <c>ChangeVisualState</c> and paints with
+    ///   <c>BlendedPartStyle</c>. This switch alone does nothing.</para>
     /// </remarks>
     property AnimateStateChanges: Boolean read FAnimateStateChanges
       write FAnimateStateChanges default True;
 
     /// <summary>
-    ///   이 컨트롤 전체의 불투명도(0=투명 ~ 255=불투명).
-    ///   이 컨트롤이 그리는 <b>모든 요소</b>에 일괄 적용된다(리뷰 24).
+    ///   Opacity of this whole control (0 = transparent to 255 = opaque).
+    ///   Applied uniformly to every element this control draws.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>PushLayer</c> 로 알파를 주면 중간 표면이 생겨 그 안의 ClearType 텍스트가 깨진다.
-    ///   그래서 레이어가 아니라 <c>TD2DCanvas.GlobalAlpha</c>(브러시 알파에 곱)로 구현했다.
-    ///   <para>windowed 컨트롤이라 <b>부모가 비쳐 보이지는 않는다</b> — 자기 배경 위에서의
-    ///   불투명도다. 부모 배경과 섞으려면 컨트롤이 배경을 <c>ParentBgColor</c> 로 칠하면 된다.</para>
-    ///   <para>주의: <b>public 이 아니라 published 다</b> — RTTI 로 찾는 프로퍼티 애니메이션
-    ///   (<c>TAnimate.Byte_(Ctrl, 'Opacity', ...)</c>)과 디자이너 노출을 위해서다.
-    ///   기본값 255 라 값을 바꾸지 않으면 .dfm 에 기록되지 않는다.</para>
+    ///   Warning: giving alpha with <c>PushLayer</c> creates an intermediate surface that breaks ClearType text
+    ///   inside it. So it is implemented with <c>TD2DCanvas.GlobalAlpha</c> (multiplied into brush alpha), not a
+    ///   layer.
+    ///   <para>This is a windowed control, so the parent does not show through — it is opacity over the control's own
+    ///   background. To blend with the parent background, the control paints its background with
+    ///   <c>ParentBgColor</c>.</para>
+    ///   <para>Warning: it is published, not public — for property animation that looks it up through RTTI
+    ///   (<c>TAnimate.Byte_(Ctrl, 'Opacity', ...)</c>) and for designer exposure.
+    ///   The default is 255, so it is not written to the .dfm unless changed.</para>
     /// </remarks>
     property Opacity: Byte read FOpacity write SetOpacity default 255;
 
     /// <summary>
-    ///   배경을 자기 테마색이 아니라 <b>부모가 그 자리에 칠한 색</b>으로 칠합니다.
+    ///   Paints the background with the color the parent painted at that spot instead of its own theme color.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>진짜 투명이 아니다.</b> windowed 컨트롤이라 부모 픽셀이 실제로 비치지는
-    ///   않는다 — <c>ParentBgColor</c> 를 물어 <b>같은 색으로 칠할</b> 뿐이다.
-    ///   단색 배경 위에서는 구별되지 않으므로 실용적으로는 투명과 같고, 그라디언트·그림
-    ///   배경 위에서는 <b>이음매가 보인다</b>(그때는 부모를 단색으로 두거나 그래픽 컨트롤을 쓴다).
+    ///   Warning: this is not real transparency. It is a windowed control, so the parent's pixels do not actually
+    ///   show through — it only asks <c>ParentBgColor</c> and paints the same color.
+    ///   On a solid background it cannot be told apart, so in practice it equals transparency; on a gradient or
+    ///   picture background a seam shows (then make the parent solid or use a graphic control).
     ///
-    ///   주의: <b>왜 필요한가</b>: 슬라이더·체크박스는 자기 배경을 <c>Theme('bg')</c> 로 칠하는데,
-    ///   폼·패널이 다른 토큰으로 칠하면 컨트롤 자리에 <b>색이 다른 네모</b>가 남는다.
+    ///   Warning: why it is needed: sliders and checkboxes paint their background with <c>Theme('bg')</c>, and if the
+    ///   form or panel paints with another token, a box of a different color remains where the control is.
     ///
-    ///   주의: <c>csOpaque</c> 는 <b>벗기지 않는다</b>(그래픽 컨트롤과 다른 점이다). 배경을
-    ///   우리가 온전히 칠하므로 벗길 이유가 없고, 벗기면 리사이즈 때 흰 깜빡임이 돌아온다.
+    ///   Warning: <c>csOpaque</c> is not removed (unlike in graphic controls). We paint the whole background, so
+    ///   there is no reason to remove it, and removing it brings back the white flicker on resize.
     /// </remarks>
     property Transparent: Boolean read FTransparent write SetTransparent default False;
 
     /// <summary>
-    ///   이 컨트롤(과 자식)의 밀도. <c>cdDefault</c> 면 부모 스코프나 전역을 따른다.
-    ///   패널·폼에 지정하면 그 안의 입력 컨트롤이 전부 따라온다.
+    ///   Density of this control (and its children). <c>cdDefault</c> follows the parent scope or the global one.
+    ///   Set it on a panel or form and every input control inside follows.
     /// </summary>
     property Density: TDensity read FDensity write SetDensity default cdDefault;
 
     /// <summary>
-    ///   이 컨트롤이 <b>테마 색을 따를지</b>. 기본 True.
+    ///   Whether this control follows theme colors. Default True.
     /// </summary>
     /// <remarks>
-    ///   <para>False 로 두면 배경은 정한 <c>Color</c>, 글자색은 정한 <c>Font.Color</c> 를 쓴다 —
-    ///   테마를 바꿔도 이 컨트롤만 제 색을 지킨다. 브랜드 색을 박아야 하는 배너,
-    ///   의미가 색에 묶인 표시(빨강=위험) 처럼 <b>테마와 무관해야 하는 자리</b>에 쓴다.</para>
+    ///   <para>When False, the background uses the <c>Color</c> you set and text uses the <c>Font.Color</c> you set —
+    ///   this control keeps its colors when the theme changes. Use it where the color must not depend on the theme,
+    ///   such as a banner with a brand color or an indicator whose meaning is tied to color (red = danger).</para>
     ///
-    ///   <para>주의: 스타일시트가 지정한 색이 있으면 그쪽이 여전히 이긴다 — 이 스위치는
-    ///   "아무도 지정하지 않았을 때 테마로 가던 자리"를 컨트롤 자신의 값으로 돌린다.
-    ///   <c>Color</c> 만 정하면 글자는 그 바탕에서 읽히는 색(흰색이나 짙은 회색)이고, 둘 다 정하지 않으면 켜 둔 것과
-    ///   같다.</para>
+    ///   <para>Warning: a color set by a stylesheet still wins — this switch turns the places that would fall back to
+    ///   the theme when nobody specified a color into the control's own values.
+    ///   If only <c>Color</c> is set, the text is a color readable on it (white or dark gray); if neither is set, it
+    ///   is the same as leaving the switch on.</para>
     ///
-    ///   <para>주의: 테두리·강조색처럼 컨트롤에 대응 프로퍼티가 없는 자리는 그대로 테마를 따른다.
-    ///   그런 자리까지 묶으려면 스타일시트로 지정한다.</para>
+    ///   <para>Warning: places with no matching property on the control, such as borders and accent colors, still
+    ///   follow the theme. To fix those too, set them in a stylesheet.</para>
     /// </remarks>
     property UseTheme: Boolean read FUseTheme write SetUseTheme default True;
 
-    // IDE 폼 디자이너 노출 — VCL 공통 프로퍼티/이벤트 (자손 SC 컨트롤 상속).
+    // IDE form designer exposure — common VCL properties/events (inherited by descendant SC controls).
 
     property Align;
-    { 델파이처럼 모든 컨트롤이 폼 파일에 적을 수 있다(여백은 기본 3, AlignWithMargins 가 켜져야 쓰인다) }
+    { As in Delphi, every control can write these to the form file (margins default to 3, used only when AlignWithMargins is on) }
 
     property AlignWithMargins;
     property Margins;
@@ -1556,35 +1612,39 @@ type
     property Constraints;
     property Enabled;
     /// <summary>
-    ///   글꼴. 기본은 SC 화면 글꼴(언어의 <c>system.font</c>)과 컨트롤 생성자가 정한 크기 — 그대로면
-    ///   <c>.dfm</c> 에 쓰지 않는다.
+    ///   Font. The default is the SC screen font (the language's <c>system.font</c>) and the size the control's
+    ///   constructor set — left as is, it is not written to the <c>.dfm</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 쓰지 않으므로 다른 언어로 띄우면 그 언어의 화면 글꼴을 따른다. 글꼴을 바꾸면 그 값이 저장된다.
+    ///   Warning: since it is not written, running in another language follows that language's screen font.
+    ///   Once you change the font, the value is saved.
     /// </remarks>
     property Font stored IsSCFontStored;
     property Hint;
-    /// <summary>부모 글꼴을 따를지. 기본 False — SC 컨트롤은 SC 화면 글꼴로 태어난다(그래서 False 는 저장하지 않는다).</summary>
+    /// <summary>Whether to follow the parent font. Default False — SC controls are born with the SC screen font (so False is not saved).</summary>
     property ParentFont default False;
-    /// <summary>부모의 <c>ShowHint</c> 를 따를지. 생성자가 세운 값이면 <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>Whether to follow the parent's <c>ShowHint</c>. Not written to the <c>.dfm</c> if it is the value the constructor set.</summary>
     property ParentShowHint stored IsSCParentShowHintStored nodefault;
     /// <summary>
-    ///   우클릭·Shift+F10·앱 키로 띄울 메뉴(<see cref="IControlContextMenu"/> 를 구현한 컴포넌트, 보통 <c>TPopupMenu</c>).
+    ///   Menu shown on right-click, Shift+F10 or the app key (a component implementing
+    ///   <see cref="IControlContextMenu"/>, usually <c>TPopupMenu</c>).
     /// </summary>
     /// <remarks>
-    ///   <para><c>OnContextPopup</c> 이 Handled 로 끝내면 띄우지 않는다.</para>
-    ///   <para>주의: 스스로 우클릭 메뉴를 띄우는 컨트롤(<c>TNavView</c> 항목·<c>TPageControl</c> 탭)에는 걸지 않는다 —
-    ///   그 컨트롤의 메뉴와 겹쳐 뜬다. <c>TRibbon</c> 은 이 메뉴가 걸려 있으면 자기 메뉴를 띄우지 않는다.</para>
-    ///   <para>주의: 이 메뉴 항목의 <c>Shortcut</c> 은 포커스가 이 컨트롤(또는 그 자손)에 있을 때만 키로 실행된다.</para>
+    ///   <para>It is not shown if <c>OnContextPopup</c> ends with Handled.</para>
+    ///   <para>Warning: do not attach it to controls that show their own right-click menu (<c>TNavView</c> items,
+    ///   <c>TPageControl</c> tabs) — it appears on top of that menu. <c>TRibbon</c> does not show its own menu when
+    ///   this menu is attached.</para>
+    ///   <para>Warning: the <c>Shortcut</c> of items in this menu fires from the keyboard only when focus is on this
+    ///   control (or a descendant).</para>
     /// </remarks>
     property PopupMenu;
-    /// <summary>힌트를 띄울지. 부모를 따르거나 생성자가 세운 값이면 <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>Whether to show hints. Not written to the <c>.dfm</c> if it follows the parent or is the constructor's value.</summary>
     property ShowHint stored IsSCShowHintStored;
     property TabOrder;
-    /// <summary>Tab 으로 들를지. 생성자가 세운 값이면 <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>Whether Tab stops here. Not written to the <c>.dfm</c> if it is the value the constructor set.</summary>
     /// <remarks>
-    ///   주의: <c>nodefault</c> 다 — VCL 의 <c>default False</c> 를 두면 생성자가 True 로 세우는 컨트롤에서
-    ///   False 로 끈 값이 기본값과 같다며 쓰이지 않아, 다시 읽으면 도로 켜진다.
+    ///   Warning: it is <c>nodefault</c> — with VCL's <c>default False</c>, in a control whose constructor sets True,
+    ///   a value turned off to False equals the default and is not written, so it comes back on when read again.
     /// </remarks>
     property TabStop stored IsSCTabStopStored nodefault;
     property Visible;
@@ -1604,22 +1664,22 @@ type
   end;
 
   /// <summary>
-  ///   SC 그래픽 컨트롤 베이스 (HWND 없음, 경량). 레이블/이미지/구분선 등.
-  ///   부모 Canvas의 HDC에 D2D로 렌더링합니다.
+  ///   SC graphic control base (no HWND, lightweight). Labels, images, separators and so on.
+  ///   Renders with D2D into the HDC of the parent Canvas.
   /// </summary>
   TGraphicControl = class(TCustomWinControl, ILanguage, IThemeable, IThemeObserver,
     IUIAAutomationId)
   private
-    FZoomFactor: Single;   { 앱 줌 누적 배율(1.0=없음) — Sc 가 함께 반영한다 }
+    FZoomFactor: Single;   { Accumulated app zoom factor (1.0=none): Sc reflects it too }
     FAutomationId: string;
     FD2DCanvas: TD2DCanvas;
     FStyleClass: string;
     FTransparent: Boolean;
     FUseTheme: Boolean;
 
-    { ResolvedStyle 결과 캐시 — 키 = 상태. TCustomControl.FStyleCache 와 같은 이유·
-      같은 무효화 규칙(CachedResolvedStyle 참조). 이 클래스엔 ResolvedPartStyle 이 없어
-      부분(part) 구획은 필요 없다. }
+    { ResolvedStyle result cache — key = state. Same reason and same invalidation rule as
+      TCustomControl.FStyleCache (see CachedResolvedStyle). This class has no ResolvedPartStyle, so
+      no part compartment is needed. }
     FStyleCache: TDictionary<TControlStyleState, TResolvedStyle>;
     { Vcl.StyleBridge.AuthoredStyleGeneration of the cached styles: the application's CSS goes over them }
     FStyleCacheCssGen: Integer;
@@ -1632,215 +1692,217 @@ type
     function  CachedResolvedStyle(AState: TControlStyleState): TResolvedStyle;
     procedure SetStyleClass(const AValue: string);
     procedure SetTransparent(const AValue: Boolean);
-    { UseTheme 이 꺼졌으면 앱이 정한 색을 넣는다 }
+    { If UseTheme is off, use the colors the app set }
     procedure NoThemeInto(var AStyle: TResolvedStyle);
     procedure SetUseTheme(const AValue: Boolean);
   protected
-    { 그림뿐이라 포커스를 받지 않는다(VCL 과 같다). TabStop 을 켠 것만 받는다. }
+    { It is only a picture, so it does not take focus (same as VCL). Only those with TabStop on take it. }
     function FocusWithoutTabStop: Boolean; override;
-    /// <summary>우클릭·Shift+F10·앱 키 — <c>OnContextPopup</c> 이 처리하지 않았으면 <c>PopupMenu</c> 를 띄운다.</summary>
+    /// <summary>Right click, Shift+F10, application key: shows <c>PopupMenu</c> if <c>OnContextPopup</c> did not handle
+/// it.</summary>
     procedure DoContextPopup(AMousePos: TPoint; var AHandled: Boolean); override;
-    /// <summary>글꼴이 생성자가 세운 SC 화면 글꼴과 다를 때만 <c>.dfm</c> 에 쓴다.</summary>
+    /// <summary>Written to the <c>.dfm</c> only when the font differs from the SC screen font the constructor set.</summary>
     function IsSCFontStored: Boolean;
-    /// <summary>토큰(96DPI px)을 실제 픽셀로 바꿀 때 넘기는 <b>유효 PPI</b> — DPI × 앱 줌.</summary>
+    /// <summary>Effective PPI passed when turning a token (96 DPI px) into actual pixels: DPI × app zoom.</summary>
     /// <remarks>
-    ///   주의: <c>ControlHeightFor</c>·<c>TypeScaleSize</c> 같은 토큰 함수에 <c>CurrentPPI</c> 를
-    ///   그대로 넘기면 <b>앱 줌을 놓친다</b>. 더 나쁜 것은 그것이 <c>ApplyDensity</c> 에서
-    ///   불린다는 점이다 — 줌으로 커진 글꼴·높이를 <b>토큰 값으로 되돌려 놓는다.</b>
-    ///   실측: 갤러리 데모에서 라벨은 커지고 에디트만 원래 크기로 남았는데,
-    ///   프레임을 붙인 뒤 밀도를 다시 전파하면서 에디트가 자기 글꼴을 되돌린 것이었다.
-    ///   <para>주의: 글꼴 <b>pt</b> 에는 이것을 쓰지 않는다 — pt→px 는 캔버스가 <c>PPI</c> 로
-    ///   하므로 여기서 DPI 를 또 곱하면 두 배가 된다. pt 에는 <c>ZoomFactor</c> 만 곱한다.</para>
+    ///   Warning: passing <c>CurrentPPI</c> as it is to token functions such as <c>ControlHeightFor</c> or
+    ///   <c>TypeScaleSize</c> misses the app zoom. Worse, they are called from <c>ApplyDensity</c>, which puts fonts
+    ///   and heights enlarged by zoom back to the token values: labels get bigger while only edits stay at the
+    ///   original size, because propagating density again after attaching a frame made the edit restore its own font.
+    ///   <para>Warning: this is not used for font pt: the canvas does pt→px with <c>PPI</c>, so multiplying DPI again
+    ///   here would double it. For pt multiply only <c>ZoomFactor</c>.</para>
     /// </remarks>
     function  ControlPPI: Integer;
-    /// <summary>앱 줌(<c>ZoomPercent</c>) 누적 배율. 1.0 = 줌 없음.</summary>
+    /// <summary>Accumulated factor of app zoom (<c>ZoomPercent</c>). 1.0 = no zoom.</summary>
     /// <remarks>
-    ///   주의: <b>앱 줌은 <c>CurrentPPI</c> 를 바꾸지 않는다.</b> VCL 의
-    ///   <c>TControl.ChangeScale</c> 은 <c>if isDpiChange then FCurrentPPI := M</c> 이라,
-    ///   <c>ScaleBy</c> 로 오는 줌에서는 크기·글꼴만 커지고 <c>CurrentPPI</c> 는 그대로다.
-    ///   그래서 <c>Sc()</c> 만 쓰는 컨트롤은 <b>줌을 통째로 놓친다</b> — 글자만 커지고
-    ///   행 높이·여백은 100% 로 남아 잘린다(갤러리 데모에서 라벨만 커졌다).
-    ///   <para>여기에 줌을 누적해 <c>Sc()</c> 가 <b>DPI 와 줌을 함께</b> 반영하게 한다.
-    ///   그러면 이미 <c>Sc()</c> 를 쓰는 컨트롤은 손대지 않아도 줌을 따라간다.</para>
+    ///   Warning: app zoom does not change <c>CurrentPPI</c>. The VCL's <c>TControl.ChangeScale</c> does
+    ///   <c>if isDpiChange then FCurrentPPI := M</c>, so with zoom coming through <c>ScaleBy</c> only sizes and fonts
+    ///   grow and <c>CurrentPPI</c> stays. So a control using only <c>Sc()</c> misses the zoom entirely: only the text
+    ///   grows, row heights and padding stay at 100% and get cut off.
+    ///   <para>The zoom is accumulated here so that <c>Sc()</c> reflects both DPI and zoom. Then controls already
+    ///   using <c>Sc()</c> follow the zoom without changes.</para>
     /// </remarks>
     property ZoomFactor: Single read FZoomFactor;
-    /// <summary>글꼴이나 배율이 바뀌어 <b>글자에서 계산한 배치</b>가 무효가 됐음을 알린다.</summary>
+    /// <summary>Tells that the font or scale changed and the layout calculated from text is invalid.</summary>
     /// <remarks>
-    ///   주의: <b>글자 폭으로 크기를 정해 두는 컨트롤은 이것을 재정의해야 한다.</b>
-    ///   메뉴바·툴바처럼 항목 폭을 한 번 재서 캐시하는 컨트롤은, 나중에 글꼴이 커지면
-    ///   <b>캐시된 폭 그대로 남아</b> 글자가 말줄임(…)으로 잘린다(「도움말(H)」→「도움말(…」).
-    ///   짧은 캡션은 여백에 흡수돼 멀쩡해 보이므로
-    ///   <b>긴 항목에서만</b> 드러나고, 그래서 원인을 배치가 아닌 곳에서 찾게 된다.
-    ///   <para>기본 구현은 다시 그리기만 한다. 배치를 캐시하는 컨트롤은 무효화까지 한다.</para>
+    ///   Warning: a control that fixes its size by text width must override this.
+    ///   A control that measures item widths once and caches them, such as menu bar and toolbar, keeps the cached
+    ///   width when the font grows later, and the text is cut with an ellipsis (…) ("도움말(H)" (Help) → "도움말(…").
+    ///   Short captions are absorbed by the padding and look fine, so it shows only on long items, and the cause is
+    ///   then sought somewhere other than layout.
+    ///   <para>The default implementation only repaints. A control that caches layout also invalidates it.</para>
     /// </remarks>
     procedure MetricsChanged; virtual;
     procedure FontApplied; override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
-    /// <summary>캔버스를 이 컨트롤의 배율·글꼴로 맞춘다(재기·그리기 공통).</summary>
+    /// <summary>Sets the canvas to this control's scale and font (shared by measuring and drawing).</summary>
     /// <remarks>
-    ///   주의: <b>재는 경로와 그리는 경로가 같은 준비를 거쳐야 한다.</b> 그리기만 배율을
-    ///   넣고 재기는 빠뜨리면 <b>잰 폭보다 그린 글자가 넓어져</b> 항목이 말줄임(…)으로
-    ///   잘린다(「파일」→「파…」). 96DPI 에서는
-    ///   양쪽이 우연히 같아 드러나지 않는다.
-    ///   <para>그래서 준비를 이 한 곳에 두고 <c>BeginD2DPaint</c>·<c>InitD2D</c>·
-    ///   <c>MeasureTextWidth</c> 가 모두 이것을 부른다 — 한쪽만 고치는 일이 생기지 않게.</para>
+    ///   Warning: the measuring path and the drawing path must go through the same preparation. If only drawing sets
+    ///   the scale and measuring omits it, the drawn text is wider than the measured width and items are cut with an
+    ///   ellipsis (…) ("파일" (File) → "파…"). At 96 DPI both happen to be equal, so it does not show.
+    ///   <para>So the preparation is kept in this one place and <c>BeginD2DPaint</c>, <c>InitD2D</c> and
+    ///   <c>MeasureTextWidth</c> all call it, so that fixing only one side cannot happen.</para>
     /// </remarks>
     procedure PrepareCanvasFont;
-    /// <summary>96DPI 기준 논리값을 이 컨트롤의 현재 배율로 올린다.</summary>
+    /// <summary>Raises a 96 DPI logical value to this control's current scale.</summary>
     /// <remarks>
-    ///   주의: <b>그리기·배치·히트테스트가 모두 이것을 거쳐야 한다.</b> 한 곳만 스케일하면
-    ///   눈에 보이는 자리와 클릭이 먹는 자리가 어긋나는데, 개발은 96DPI 에서 하므로
-    ///   <b>드러나지 않는다</b> — 고배율에서만 나는 결함이다.
-    ///   크기 상수는 96DPI 기준으로 두고 이름에 <c>_96</c> 을 붙여 "쓸 때 올린다"를
-    ///   못박은 뒤, 쓰는 자리에서 이 함수를 통과시킨다.
-    ///   주의: <b>글꼴 크기(pt)에는 쓰지 않는다</b> — VCL 이 폰트를 따로 스케일하므로
-    ///   여기서 또 곱하면 두 번 커진다.
+    ///   Warning: drawing, layout and hit testing must all go through this. Scaling only one place puts the visible
+    ///   place and the place that takes clicks out of step, and since development is at 96 DPI it does not show: a
+    ///   defect only at high scale.
+    ///   Keep size constants at 96 DPI, name them with <c>_96</c> to pin "raise when used", and pass them through
+    ///   this function where used.
+    ///   Warning: not used for font size (pt): the VCL scales fonts separately, so multiplying here again grows it
+    ///   twice.
     /// </remarks>
-    /// <param name="AValue">96DPI 기준 값.</param>
-    /// <returns>현재 DPI 의 픽셀 값.</returns>
+    /// <param name="AValue">Value at 96 DPI.</param>
+    /// <returns>Pixel value at the current DPI.</returns>
     function  Sc(AValue: Integer): Integer; overload;
-    /// <summary>96DPI 기준 논리값을 현재 배율로 올린다(실수 — 선 두께·반경용).</summary>
-    /// <param name="AValue">96DPI 기준 값.</param>
-    /// <returns>현재 DPI 의 픽셀 값.</returns>
+    /// <summary>Raises a 96 DPI logical value to the current scale (real number: for line thickness and radius).
+/// </summary>
+    /// <param name="AValue">Value at 96 DPI.</param>
+    /// <returns>Pixel value at the current DPI.</returns>
     function  Sc(AValue: Single): Single; overload;
     procedure ApplyLanguage; virtual;
     /// <summary>
-    ///   D2D 페인트를 시작합니다.
+    ///   Starts D2D painting.
     /// </summary>
     function BeginD2DPaint: Boolean;
     /// <summary>
-    ///   D2D로 그리기. 서브클래스에서 오버라이드.
+    ///   Draws with D2D. Override in subclasses.
     /// </summary>
-    /// <remarks>주의: 프레임을 <b>스스로</b> 열고(<c>BeginD2DPaint</c>) 닫아야(<c>D2D.EndDraw</c>) 한다.
-    ///   새 컨트롤은 열고 닫기를 베이스가 해 주는 <see cref="DoPaintD2D"/> 를 쓴다.</remarks>
+    /// <remarks>Warning: it must open (<c>BeginD2DPaint</c>) and close (<c>D2D.EndDraw</c>) the frame itself.
+    ///   New controls use <see cref="DoPaintD2D"/>, where the base opens and closes it.</remarks>
     procedure DoPaint; virtual;
     /// <summary>
-    ///   그릴 내용 — <b>프레임은 베이스가 열고 닫는다</b>. <see cref="TCustomControl.DoPaintD2D"/> 와 같은 약속이다.
+    ///   What to draw — the base opens and closes the frame. Same contract as <see cref="TCustomControl.DoPaintD2D"/>.
     /// </summary>
-    /// <param name="ACanvas">이미 열린 D2D 캔버스(<see cref="D2D"/> 와 같다).</param>
-    /// <remarks>주의: <c>Exit</c> 로 일찍 나가도 된다 — 닫기는 베이스의 <c>finally</c> 가 한다.</remarks>
+    /// <param name="ACanvas">The already opened D2D canvas (same as <see cref="D2D"/>).</param>
+    /// <remarks>Warning: leaving early with <c>Exit</c> is fine — the base's <c>finally</c> does the closing.</remarks>
     procedure DoPaintD2D(ACanvas: TD2DCanvas); virtual;
-    /// <summary>부모가 다시 그려지면 <c>Paint</c> 밖에서 Canvas 로 그린 것도 지워진다(델파이와 같다).</summary>
+    /// <summary>When the parent repaints, anything drawn on Canvas outside <c>Paint</c> is erased too (same as Delphi).</summary>
     procedure ParentInvalidated; override;
     /// <summary>
-    ///   <see cref="DoPaintD2D"/> 를 재정의했으면 프레임을 열어 그것을 부르고 반드시 닫는다. 아니면 <see cref="DoPaint"/>.
+    ///   If <see cref="DoPaintD2D"/> is overridden, opens the frame, calls it and always closes it. Otherwise
+    ///   <see cref="DoPaint"/>.
     /// </summary>
     procedure Paint; override;
     /// <summary>
-    ///   StyleClass + 상태로 해석된 스타일(미설정 필드는 호출부가 Theme 폴백).
+    ///   Style resolved from StyleClass + state (callers fall back to Theme for unset fields).
     /// </summary>
-    /// <param name="AState">조회할 컨트롤 상태.</param>
-    /// <returns>캐스케이드 병합된 TResolvedStyle.</returns>
+    /// <param name="AState">Control state to query.</param>
+    /// <returns>The cascade-merged TResolvedStyle.</returns>
     function  ResolvedStyle(AState: TControlStyleState): TResolvedStyle;
     /// <summary>
-    ///   스타일 폰트(이름/크기/Bold/Italic)를 D2D 캔버스에 적용합니다.
-    ///   스타일이 폰트를 전혀 지정하지 않으면 아무 동작도 하지 않습니다(기존 폰트 유지).
+    ///   Applies the style font (name/size/Bold/Italic) to the D2D canvas.
+    ///   Does nothing if the style specifies no font at all (keeps the existing font).
     /// </summary>
-    /// <param name="AStyle">호출부가 ResolvedStyle 로 1회 해석해 넘긴 스타일.</param>
+    /// <param name="AStyle">Style the caller resolved once with ResolvedStyle and passed.</param>
     procedure StyleApplyFont(const AStyle: TResolvedStyle);
     /// <summary>
-    ///   스타일 테두리(색/두께/모서리)를 그립니다. 색이 투명이면 그리지 않습니다.
-    ///   미설정 색/두께/모서리는 ADef* 폴백으로 기존 Theme 렌더와 동일하게 유지합니다.
+    ///   Draws the style border (color/thickness/corners). Not drawn if the color is transparent.
+    ///   Unset color/thickness/corners fall back to ADef*, staying the same as the existing Theme render.
     /// </summary>
-    /// <param name="ARect">테두리 사각형.</param>
-    /// <param name="AStyle">해석된 스타일.</param>
-    /// <param name="ADefColor">스타일 미설정 시 사용할 기본 테두리 색.</param>
-    /// <param name="ADefWidth">스타일 미설정 시 사용할 기본 두께.</param>
-    /// <param name="ADefRadius">스타일 미설정 시 사용할 기본 모서리 반지름.</param>
+    /// <param name="ARect">Border rectangle.</param>
+    /// <param name="AStyle">Resolved style.</param>
+    /// <param name="ADefColor">Default border color when the style is unset.</param>
+    /// <param name="ADefWidth">Default thickness when the style is unset.</param>
+    /// <param name="ADefRadius">Default corner radius when the style is unset.</param>
     procedure StyleDrawBorder(const ARect: TRect; const AStyle: TResolvedStyle; ADefColor: TColor; ADefWidth: Single = 1.0; ADefRadius: Integer = 0; ABorderStyle: TBorderLineStyle = blsSolid);
     /// <summary>
-    ///   스타일 배경(색/모서리)으로 박스를 채웁니다. 색이 투명이면 채우지 않습니다.
-    ///   미설정 색/모서리는 ADef* 폴백으로 기존 Theme 렌더와 동일하게 유지합니다.
+    ///   Fills a box with the style background (color/corners). Not filled if the color is transparent.
+    ///   Unset color/corners fall back to ADef*, staying the same as the existing Theme render.
     /// </summary>
-    /// <param name="ARect">채울 사각형.</param>
-    /// <param name="AStyle">해석된 스타일.</param>
-    /// <param name="ADefBg">스타일 미설정 시 사용할 기본 배경색.</param>
-    /// <param name="ADefRadius">스타일 미설정 시 사용할 기본 모서리 반지름.</param>
+    /// <param name="ARect">Rectangle to fill.</param>
+    /// <param name="AStyle">Resolved style.</param>
+    /// <param name="ADefBg">Default background color when the style is unset.</param>
+    /// <param name="ADefRadius">Default corner radius when the style is unset.</param>
     procedure StyleFillBox(const ARect: TRect; const AStyle: TResolvedStyle; ADefBg: TColor; ADefRadius: Integer = 0);
     /// <summary>
-    ///   이 컨트롤이 <b>실제로 칠하는</b> 배경색. 자식이 <see cref="ParentBgColor"/> 로 조회한다.
+    ///   Background color this control actually paints. Children look it up with <see cref="ParentBgColor"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: 기본 구현은 <c>Color</c> 다. 하지만 <c>Color</c> 를 놔둔 채 테마색을 직접 칠하는
-    ///   컨테이너가 있다(예: <c>TScrollBox</c> 는 <c>Theme('bg')</c> 를 칠하면서 <c>Color</c> 는
-    ///   VCL 기본값 그대로였다). 그런 부모 위에 둥근 컨트롤을 올리면 모서리 삼각형만 엉뚱한
-    ///   색으로 메워져 <b>모서리가 각지고 거칠어 보인다</b>. 직접 칠하는 컨테이너는 이걸 override 한다.
+    ///   Warning: the default implementation is <c>Color</c>. But some containers paint the theme color directly while
+    ///   leaving <c>Color</c> alone (for example <c>TScrollBox</c> painted <c>Theme('bg')</c> while <c>Color</c>
+    ///   stayed at the VCL default). Putting a rounded control on such a parent fills only the corner triangles with
+    ///   the wrong color, so the corners look angular and rough. A container that paints directly overrides this.
     /// </remarks>
-    /// <returns>실제 렌더에 쓰는 배경색.</returns>
+    /// <returns>Background color used in the actual render.</returns>
     function PaintedBgColor: TColor; virtual;
     /// <summary>
-    ///   부모(컨테이너) 배경색. 둥근모서리 컨트롤의 모서리 삼각형을 부모색으로
-    ///   메워 흰 점이 비치는 D2D 아티팩트를 막는 데 사용. 없으면 Theme('bg').
+    ///   Parent (container) background color. Used to fill the corner triangles of rounded controls with the parent
+    ///   color, preventing the D2D artifact of white dots showing through. Theme('bg') if none.
     /// </summary>
     function ParentBgColor: TColor;
     /// <summary>
-    ///   텍스트 색을 해석합니다. 색이 투명이면 ADraw=False(그리지 말 것).
-    ///   미설정이면 ADefColor 폴백.
+    ///   Resolves the text color. If the color is transparent, ADraw=False (do not draw).
+    ///   Falls back to ADefColor if unset.
     /// </summary>
-    /// <param name="AStyle">해석된 스타일.</param>
-    /// <param name="ADefColor">스타일 미설정 시 사용할 기본 텍스트 색.</param>
-    /// <param name="ADraw">그려야 하면 True, 투명이면 False.</param>
-    /// <returns>사용할 텍스트 색(ADraw=False 면 무의미).</returns>
+    /// <param name="AStyle">Resolved style.</param>
+    /// <param name="ADefColor">Default text color when the style is unset.</param>
+    /// <param name="ADraw">True if it must be drawn, False if transparent.</param>
+    /// <returns>Text color to use (meaningless if ADraw=False).</returns>
     function  StyleTextColor(const AStyle: TResolvedStyle; ADefColor: TColor; out ADraw: Boolean): TColor;
     procedure ThemeChanged; virtual;
 
     /// <summary>
-    ///   D2D 캔버스. BeginD2DPaint 후 사용.
+    ///   D2D canvas. Use after BeginD2DPaint.
     /// </summary>
     property D2D: TD2DCanvas read FD2DCanvas;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary><see cref="ThemeChanged"/>를 호출해 현재 테마로 다시 그리도록 한다.</summary>
+    /// <summary>Calls <see cref="ThemeChanged"/> so that it repaints with the current theme.</summary>
     procedure ApplyTheme; virtual;
-    /// <summary>현재 글꼴과 DPI로 텍스트의 D2D 픽셀 너비를 잰다.</summary>
-    /// <returns>픽셀 너비. 빈 문자열이거나 컨트롤이 파괴 중이면 0.</returns>
+    /// <summary>Measures the D2D pixel width of text with the current font and DPI.</summary>
+    /// <returns>Width in pixels. 0 if the string is empty or the control is being destroyed.</returns>
     function  MeasureTextWidth(const AText: string): Integer;
 
-    /// <summary>표시할 글자를 이 컨트롤의 제자리에 넣는다.</summary>
-    /// <param name="AValue">넣을 글자.</param>
-    /// <returns>이 컨트롤이 글자를 받으면 True. <b>재정의하지 않았으면 False</b>.</returns>
+    /// <summary>Puts the text to display into this control's proper place.</summary>
+    /// <param name="AValue">The text to put.</param>
+    /// <returns>True if this control takes the text. False if not overridden.</returns>
     /// <remarks>
-    ///   주의: <see cref="Vcl.Controls.TCustomControl.SetDisplayText"/> 와 같은 계약이다. 두 벌인
-    ///   까닭은 뿌리가 둘이기 때문이다 — 이쪽은 <c>TCustomWinControl</c> 계열(라벨 등),
-    ///   저쪽은 <c>TCustomWinControl</c> 계열이라 공통 조상이 <c>TControl</c> 뿐이다.
+    ///   Warning: same contract as <see cref="Vcl.Controls.TCustomControl.SetDisplayText"/>. There are two because
+    ///   there are two roots — this side is the <c>TCustomWinControl</c> family (labels and so on), the other is the
+    ///   <c>TCustomWinControl</c> family, so their only common ancestor is <c>TControl</c>.
     /// </remarks>
     function SetDisplayText(const AValue: string): Boolean; virtual;
 
     /// <summary>
-    ///   IUIAAutomationId 구현 — UIA 프로바이더가 AutomationId 속성 값으로 조회한다.
-    ///   빈 문자열을 반환하면 프로바이더가 컴포넌트 <c>Name</c> 으로 폴백한다.
+    ///   IUIAAutomationId implementation: the UIA provider reads it as the AutomationId property value.
+    ///   If an empty string is returned, the provider falls back to the component <c>Name</c>.
     /// </summary>
-    /// <returns><see cref="AutomationId"/> 프로퍼티 값(미지정이면 빈 문자열).</returns>
+    /// <returns>Value of the <see cref="AutomationId"/> property (an empty string if not specified).</returns>
     function UIAAutomationId: string;
   published
-    // IDE 폼 디자이너 노출 — 그래픽 컨트롤 공통 (HWND 없음 → TabOrder/Key 이벤트 제외).
+    // IDE form designer exposure — common to graphic controls (no HWND → TabOrder/Key events excluded).
     /// <summary>
-    ///   UI 자동화(UIA)에서 이 컨트롤을 지목할 안정적 식별자. 비워 두면 컴포넌트 <c>Name</c> 이
-    ///   자동으로 쓰인다(윈도우드 컨트롤과 동일 규칙 — <see cref="TCustomControl.AutomationId"/>).
-    ///   <b>단, 그래픽 컨트롤은 HWND 가 없어 OS 가 스스로 발견하지 못한다</b> — 부모가 SC 컨트롤
-    ///   (프로바이더 보유)일 때만 그 프래그먼트로 UIA 트리에 나타난다. 폼에 직접 얹은 라벨은
-    ///   노출되지 않으므로, 자동화 대상이면 SC 패널·카드 등의 컨테이너 안에 둔다.
+    ///   Stable identifier for pointing at this control in UI Automation (UIA). When empty, the component
+    ///   <c>Name</c> is used automatically (same rule as windowed controls —
+    ///   <see cref="TCustomControl.AutomationId"/>).
+    ///   However, a graphic control has no HWND, so the OS cannot discover it by itself — it appears in the UIA
+    ///   tree as a fragment only when the parent is an SC control (which has a provider). A label placed directly
+    ///   on a form is not exposed, so if it is an automation target put it inside a container such as an SC panel
+    ///   or card.
     /// </summary>
     property AutomationId: string read FAutomationId write FAutomationId;
 
     /// <summary>
-    ///   CSS 스타일 클래스(공백 구분 다중). 변경 시 다시 그립니다. 폼 파일(.form)이 읽을 수 있도록 published 다 —
-    ///   public 이면 파일의 <c>StyleClass = "..."</c> 가 조용히 무시된다.
+    ///   CSS style classes (several separated by spaces). Repaints on change. It is published so that the form file
+    ///   (.form) can read it: if public, <c>StyleClass = "..."</c> in the file is silently ignored.
     /// </summary>
     property StyleClass: string read FStyleClass write SetStyleClass;
 
-    /// <summary>True 면 csOpaque 를 제거해 부모가 비쳐 보인다(TLabel 식). 서브클래스가 배경 fill 시 확인.</summary>
+    /// <summary>True removes csOpaque so the parent shows through (TLabel style). Subclasses check it when filling the background.</summary>
     property Transparent: Boolean read FTransparent write SetTransparent default False;
 
     /// <summary>
-    ///   이 컨트롤이 <b>테마 색을 따를지</b>. 기본 True.
-    ///   자세한 계약은 <see cref="TCustomControl.UseTheme"/> 를 보십시오.
+    ///   Whether this control follows theme colors. Default True.
+    ///   See <see cref="TCustomControl.UseTheme"/> for the full contract.
     /// </summary>
     property UseTheme: Boolean read FUseTheme write SetUseTheme default True;
     property Align;
-    { 델파이처럼 모든 컨트롤이 폼 파일에 적을 수 있다(여백은 기본 3, AlignWithMargins 가 켜져야 쓰인다) }
+    { As in Delphi, every control can write these to the form file (margins default to 3, used only when AlignWithMargins is on) }
 
     property AlignWithMargins;
     property Margins;
@@ -1848,24 +1910,29 @@ type
     property Constraints;
     property Enabled;
     /// <summary>
-    ///   글꼴. 기본은 SC 화면 글꼴(언어의 <c>system.font</c>, 9pt) — 그대로면 <c>.dfm</c> 에 쓰지 않는다.
+    ///   Font. The default is the SC screen font (the language's <c>system.font</c>, 9pt) — left as is, it is not
+    ///   written to the <c>.dfm</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 쓰지 않으므로 다른 언어로 띄우면 그 언어의 화면 글꼴을 따른다. 글꼴을 바꾸면 그 값이 저장된다.
+    ///   Warning: since it is not written, running in another language follows that language's screen font.
+    ///   Once you change the font, the value is saved.
     /// </remarks>
     property Font stored IsSCFontStored;
     property Hint;
-    /// <summary>부모 글꼴을 따를지. 기본 False — SC 컨트롤은 SC 화면 글꼴로 태어난다(그래서 False 는 저장하지 않는다).</summary>
+    /// <summary>Whether to follow the parent font. Default False — SC controls are born with the SC screen font (so False is not saved).</summary>
     property ParentFont default False;
     property ParentShowHint;
     /// <summary>
-    ///   우클릭·Shift+F10·앱 키로 띄울 메뉴(<see cref="IControlContextMenu"/> 를 구현한 컴포넌트, 보통 <c>TPopupMenu</c>).
+    ///   Menu shown on right-click, Shift+F10 or the app key (a component implementing
+    ///   <see cref="IControlContextMenu"/>, usually <c>TPopupMenu</c>).
     /// </summary>
     /// <remarks>
-    ///   <para><c>OnContextPopup</c> 이 Handled 로 끝내면 띄우지 않는다.</para>
-    ///   <para>주의: 스스로 우클릭 메뉴를 띄우는 컨트롤(<c>TNavView</c> 항목·<c>TPageControl</c> 탭)에는 걸지 않는다 —
-    ///   그 컨트롤의 메뉴와 겹쳐 뜬다. <c>TRibbon</c> 은 이 메뉴가 걸려 있으면 자기 메뉴를 띄우지 않는다.</para>
-    ///   <para>주의: 이 메뉴 항목의 <c>Shortcut</c> 은 포커스가 이 컨트롤(또는 그 자손)에 있을 때만 키로 실행된다.</para>
+    ///   <para>It is not shown if <c>OnContextPopup</c> ends with Handled.</para>
+    ///   <para>Warning: do not attach it to controls that show their own right-click menu (<c>TNavView</c> items,
+    ///   <c>TPageControl</c> tabs) — it appears on top of that menu. <c>TRibbon</c> does not show its own menu when
+    ///   this menu is attached.</para>
+    ///   <para>Warning: the <c>Shortcut</c> of items in this menu fires from the keyboard only when focus is on this
+    ///   control (or a descendant).</para>
     /// </remarks>
     property PopupMenu;
     property ShowHint;
@@ -1879,9 +1946,9 @@ type
   end;
 
   /// <summary>
-  ///   보더를 갖는 SC 윈도우 컨트롤 베이스. TBorder(테마·스타일시트 연동) + DrawBorder + 자식 인셋.
-  ///   보더가 필요한 컨트롤(컨테이너·카드·버튼류)이 상속한다. DrawBorder 는 각 컨트롤의 Paint 에서
-  ///   BeginDraw 컨텍스트 내에 호출한다(자동 렌더 아님 — SC 컨트롤은 Paint 를 완전 재정의하므로).
+  ///   SC windowed control base with a border. TBorder (tied to theme and stylesheet) + DrawBorder + child inset.
+  ///   Controls that need a border (containers, cards, buttons) inherit it. Each control calls DrawBorder inside
+  ///   the BeginDraw context in its Paint (not rendered automatically — SC controls fully override Paint).
   /// </summary>
   TBorderedControl = class(TCustomControl)
   strict private
@@ -1893,25 +1960,25 @@ type
     procedure SetBorder(const AValue: TBorder);
     procedure SetBorderEdges(const AValue: TBorderEdges);
     /// <summary>
-    ///   둥근 테두리면 창 영역(window region)을 라운드 사각으로 잘라 <b>자식까지</b> 클리핑한다.
-    ///   각진 테두리로 돌아가면 우리가 걸었던 영역만 해제한다.
+    ///   With a rounded border, cuts the window region to a rounded rectangle, clipping the children too.
+    ///   Going back to a square border releases only the region we set.
     /// </summary>
     /// <remarks>
-    ///   주의: 자식 인셋으로는 이 문제를 못 푼다. alClient/alTop 자식은 모서리 곡선을 덮고,
-    ///   WS_CLIPCHILDREN 이라 부모가 그 위를 다시 그리지 못한다. 그렇다고 자식을 반지름만큼
-    ///   물리면 <b>네 변 전체</b>에 부모 배경 띠가 생겨 테두리 안쪽에 선이 하나 더 있는 것처럼
-    ///   보인다(실제로 그렇게 만들어 놓고 한 번 헛돌았다). 영역으로 자르면 자식은 제자리에
-    ///   두고 모서리만 없앨 수 있다 — Vcl.Toast·Vcl.HintWindow 가 쓰는 방식과 같다.
+    ///   Warning: a child inset cannot solve this. alClient/alTop children cover the corner curves, and with
+    ///   WS_CLIPCHILDREN the parent cannot repaint over them. Yet insetting the children by the radius leaves a
+    ///   band of parent background on all four sides, looking like an extra line inside the border.
+    ///   Cutting with a region keeps children in place and removes only the corners — the same way Vcl.Toast and
+    ///   Vcl.HintWindow do it.
     /// </remarks>
     procedure UpdateRoundRegion;
     /// <summary>
-    ///   둥근 테두리면 각 자식 창을 <b>안쪽 라운드</b>(테두리 두께만큼 줄인 라운드 사각)로
-    ///   잘라, 자식이 모서리의 곡선 스트로크를 덮지 못하게 한다.
+    ///   With a rounded border, cuts each child window to the inner round (the rounded rectangle shrunk by the
+    ///   border width), so children cannot cover the curved stroke at the corners.
     /// </summary>
     /// <remarks>
-    ///   주의: 자식 <b>사각형</b>을 물리는 것과 다르다. 사각 인셋은 곧은 변까지 물려 안쪽에 띠를
-    ///   만들지만, 영역 클리핑은 모서리에서만 잘라낸다 — 변에서는 자식이 테두리 바로 안까지
-    ///   그대로 온다.
+    ///   Warning: this differs from insetting the child rectangle. A rectangular inset also pulls in the straight
+    ///   edges and creates a band inside, while region clipping cuts only at the corners — along the edges the
+    ///   child still reaches just inside the border.
     /// </remarks>
     procedure UpdateChildRegions;
   strict protected
@@ -1920,90 +1987,89 @@ type
     procedure CreateWnd; override;
     procedure Resize; override;
     /// <summary>
-    ///   둥근 모서리를 <b>창 영역</b>(<c>SetWindowRgn</c>)으로도 잘라낼지.
+    ///   Whether rounded corners are also cut with a window region (<c>SetWindowRgn</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>창 영역은 안티에일리어싱이 되지 않는다</b> — 1비트 마스크라 모서리가 계단이
-    ///   된다. D2D 가 매끈하게 그려 놓아도 그 위를 각지게 잘라내므로, 둥근 모서리가
-    ///   거칠어 보이는 원인이 대개 이것이다.
-    ///   <para>주의: <b>그래도 기본은 True 다.</b> 영역을 끄면 반지름 바깥의 모서리 삼각형에
-    ///   <b>컨트롤 자신의 배경색</b>이 남는다 — 부모색으로 먼저 지우는 컨트롤만 꺼도 된다
-    ///   (<c>TCustomContainer.DrawContainerFrame</c> 이 <c>Clear(ParentBgColor)</c> 로
-    ///   그렇게 한다). 그 준비가 없는 컨트롤에서 끄면 모서리에 엉뚱한 색이 남는다.</para>
-    ///   <para>주의: 자식 창 클리핑(<c>UpdateChildRegions</c>)은 <b>이것과 별개</b>다. 자식이
-    ///   「창」이면 부모가 그 위에 그릴 수 없어 영역 말고는 길이 없다.</para>
+    ///   Warning: a window region is not antialiased — it is a 1-bit mask, so corners become stair steps. Even if
+    ///   D2D draws them smoothly, they are cut jagged on top, which is usually why rounded corners look rough.
+    ///   <para>Warning: still, the default is True. Turning the region off leaves the control's own background color
+    ///   in the corner triangles outside the radius — only controls that first clear with the parent color may turn
+    ///   it off (<c>TCustomContainer.DrawContainerFrame</c> does so with <c>Clear(ParentBgColor)</c>). Turned off in
+    ///   a control without that preparation, a wrong color remains in the corners.</para>
+    ///   <para>Warning: child window clipping (<c>UpdateChildRegions</c>) is separate from this. If a child is a
+    ///   window the parent cannot draw over it, so a region is the only way.</para>
     /// </remarks>
     function  UseRoundRegion: Boolean; virtual;
-    /// <summary>유효 보더 두께(px, DPI 스케일). 자식 인셋(AdjustClientRect)용.</summary>
+    /// <summary>Effective border width (px, DPI-scaled). For the child inset (AdjustClientRect).</summary>
     function  BorderThickness: Integer; virtual;
-    /// <summary>Border 를 ClientRect 에 그린다. 스타일시트+테마 캐스케이드(StyleDrawBorder 재사용). 하위 override 가능.</summary>
+    /// <summary>Draws Border in ClientRect. Stylesheet + theme cascade (reuses StyleDrawBorder). Descendants may override.</summary>
     procedure DrawBorder(AState: TControlStyleState = ssNormal); virtual;
     /// <summary>
-    ///   <see cref="BorderEdges"/> 에 지정된 가장자리만 직선으로 그린다(모서리 반경 무관).
-    ///   색·두께는 <b>이미 해석된 값</b>을 받는다 — 스타일시트 캐스케이드가 필요한 하위
-    ///   (컨테이너)는 자기 해석 결과를 넘기고, 그렇지 않은 컨트롤은
-    ///   <see cref="DrawBorderEdges"/> 를 쓴다.
+    ///   Draws only the edges listed in <see cref="BorderEdges"/> as straight lines (corner radius ignored).
+    ///   Color and width are received already resolved — descendants that need the stylesheet cascade (containers)
+    ///   pass their own result, and controls that do not use <see cref="DrawBorderEdges"/>.
     /// </summary>
-    /// <param name="AColor">해석 완료된 선 색.</param>
-    /// <param name="AWidth">해석 완료된 선 두께(px).</param>
+    /// <param name="AColor">Fully resolved line color.</param>
+    /// <param name="AWidth">Fully resolved line width (px).</param>
     procedure DrawBorderEdgeLines(const AColor: TColor; AWidth: Single);
     /// <summary>
-    ///   <see cref="BorderEdges"/> 를 <c>Border.Color</c>(clNone 이면 <c>Theme('border')</c>)와
-    ///   <c>Border.Width</c> 로 그린다. 스타일시트 캐스케이드가 필요 없는 컨트롤용 편의 메서드.
+    ///   Draws <see cref="BorderEdges"/> with <c>Border.Color</c> (<c>Theme('border')</c> if clNone) and
+    ///   <c>Border.Width</c>. Convenience method for controls that need no stylesheet cascade.
     /// </summary>
     procedure DrawBorderEdges;
-    /// <summary>이 컨트롤에 <b>지금 보이는 테두리가 있는가</b>.</summary>
+    /// <summary>Whether this control has a border that is visible now.</summary>
     /// <remarks>
-    ///   <see cref="Border"/> 가 켜져 있고 <c>blsNone</c> 이 아니거나,
-    ///   <see cref="BorderEdges"/> 로 한 변이라도 긋고 있으면 참입니다.
-    ///   <para>주의: <see cref="DrawFocusBorder"/> 의 판단 근거입니다. 하위가 자기 사정으로
-    ///    달리 판단해야 하면 재정의하십시오.</para>
+    ///   True if <see cref="Border"/> is on and not <c>blsNone</c>, or <see cref="BorderEdges"/> draws at least one
+    ///   side.
+    ///   <para>Warning: this is what <see cref="DrawFocusBorder"/> decides by. Override it if a descendant has to
+    ///    decide differently for its own reasons.</para>
     /// </remarks>
     function  HasVisibleBorder: Boolean; virtual;
     /// <summary>
-    ///   컨트롤 <b>둘레</b>에 포커스 점선을 그립니다 — 테두리가 없으면 아무 일도 하지 않습니다.
+    ///   Draws a dotted focus line around the control — does nothing if there is no border.
     /// </summary>
-    /// <param name="ARect">점선을 그릴 사각(보통 <c>ClientRect</c> 를 조금 물린 것).</param>
-    /// <param name="AColor">점선 색.</param>
-    /// <param name="AAlpha">불투명도.</param>
+    /// <param name="ARect">Rectangle to draw the dotted line in (usually <c>ClientRect</c> slightly inset).</param>
+    /// <param name="AColor">Dotted line color.</param>
+    /// <param name="AAlpha">Opacity.</param>
     /// <remarks>
-    ///   주의: <b>테두리가 없으면 포커스 테두리도 그리지 않습니다</b>.
-    ///    포커스 점선은 컨트롤의 <b>윤곽을 따라</b> 그려지므로, 평소 테두리가 없는 컨트롤에서는
-    ///    「없던 상자가 갑자기 생긴」 것으로 읽힙니다(표를 둘러싼 또 하나의 테두리처럼 보입니다).
-    ///   <para>주의: <b>대가를 알고 쓰십시오</b>: 테두리를 끈 컨트롤은 탭으로 들어와도 화면이
-    ///    달라지지 않습니다. 키보드 표시가 꼭 필요하면 둘레가 아닌 <b>안쪽 표시</b>(항목 강조·
-    ///    커서)를 쓰십시오 — 목록·표가 원래 그렇게 합니다.</para>
-    ///   <para>주의: 항목·셀·단추 <b>하나</b>를 두르는 포커스 표시는 이 규칙과 무관합니다. 그것은
-    ///    컨트롤의 윤곽이 아니라 「지금 이것」을 가리키는 것이라 <c>D2D.DrawFocusRect</c> 를
-    ///    그대로 부릅니다.</para>
+    ///   Warning: without a border, no focus border is drawn either.
+    ///    The dotted focus line follows the control's outline, so on a control that normally has no border it reads
+    ///    as a box that suddenly appeared (like one more border around a table).
+    ///   <para>Warning: know the cost: a control with its border off shows no change when tabbed into. If a keyboard
+    ///    indication is essential, use an inner indication (item highlight, cursor) instead of the outline — lists
+    ///    and tables already do that.</para>
+    ///   <para>Warning: a focus indication around a single item, cell or button is not subject to this rule. It is
+    ///    not the control's outline but points at "this one now", so it calls <c>D2D.DrawFocusRect</c>
+    ///    directly.</para>
     /// </remarks>
     procedure DrawFocusBorder(const ARect: TRect; AColor: TColor; AAlpha: Single = 0.55);
   protected
     function  GetBorderStyle: TBorderStyle;
     procedure SetBorderStyle(AValue: TBorderStyle);
     /// <summary>
-    ///   델파이의 <c>BorderStyle</c>(<c>bsNone</c>·<c>bsSingle</c>) — <c>Border.Visible</c> 의 다른 얼굴이다.
-    ///   패널·목록·리스트 뷰처럼 델파이에 이 속성이 있는 컨트롤을 옮긴 코드가 다시 공개한다(<c>property BorderStyle;</c>).
+    ///   Delphi's <c>BorderStyle</c> (<c>bsNone</c>, <c>bsSingle</c>) — another face of <c>Border.Visible</c>.
+    ///   Controls that have this property in Delphi, such as panels, lists and list views, republish it for ported
+    ///   code (<c>property BorderStyle;</c>).
     /// </summary>
-    /// <remarks>값의 주인은 <c>Border.Visible</c> 이라 폼 파일에는 그쪽만 쓴다.</remarks>
+    /// <remarks>The value belongs to <c>Border.Visible</c>, so only that is written to the form file.</remarks>
     property BorderStyle: TBorderStyle read GetBorderStyle write SetBorderStyle stored False;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
   published
-    /// <summary>보더 설정(표시/모양/굵기/색/모서리). 테마·스타일시트 연동.</summary>
+    /// <summary>Border settings (visibility/shape/width/color/corners). Tied to theme and stylesheet.</summary>
     property Border: TBorder read FBorder write SetBorder;
     /// <summary>
-    ///   개별로 켤 가장자리 집합(기본 빈 집합 = 사용 안 함). <see cref="Border"/> 의 전체
-    ///   테두리와 <b>직교</b>한다 — 예: 툴바 하단에만 선을 두려면 <c>Border.Visible := False</c> 로
-    ///   두고 <c>BorderEdges := [beBottom]</c>. 모서리 반경은 적용되지 않는다(단변 직선).
+    ///   Set of edges to turn on individually (default empty = not used). It is orthogonal to the full border of
+    ///   <see cref="Border"/> — e.g. for a line only under a toolbar, set <c>Border.Visible := False</c> and
+    ///   <c>BorderEdges := [beBottom]</c>. The corner radius is not applied (single straight edge).
     /// </summary>
     property BorderEdges: TBorderEdges read FBorderEdges write SetBorderEdges default [];
   end;
 
   /// <summary>
-  ///   보더를 갖는 SC 그래픽 컨트롤 베이스(HWND 없음). TBorder + DrawBorder.
-  ///   자식을 담지 않으므로 ClientRect 인셋은 없다. Transparent(TGraphicControl) 로 부모 투과 지원.
+  ///   SC graphic control base with a border (no HWND). TBorder + DrawBorder.
+  ///   It holds no children, so there is no ClientRect inset. Parent show-through via Transparent (TGraphicControl).
   /// </summary>
   TBorderedGraphicControl = class(TGraphicControl)
   strict private
@@ -2011,138 +2077,139 @@ type
     procedure BorderChanged(ASender: TObject);
     procedure SetBorder(const AValue: TBorder);
   strict protected
-    /// <summary>Border 를 ClientRect 에 그린다. 스타일시트+테마 캐스케이드. 하위 override 가능.</summary>
+    /// <summary>Draws Border in ClientRect. Stylesheet + theme cascade. Descendants may override.</summary>
     procedure DrawBorder(AState: TControlStyleState = ssNormal); virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
   published
-    /// <summary>보더 설정(표시/모양/굵기/색/모서리). 테마·스타일시트 연동.</summary>
+    /// <summary>Border settings (visibility/shape/width/color/corners). Tied to theme and stylesheet.</summary>
     property Border: TBorder read FBorder write SetBorder;
   end;
 
 const
   /// <summary>
-  ///   가장자리 히트 테스트 영역 크기 (픽셀)
+  ///   Size of the edge hit-test area (pixels)
   /// </summary>
   CResizeHitZone = 4;
 
   /// <summary>
-  ///   <b>컬럼 머리글</b> 표준 높이(96DPI 논리 px). 데이터 행 위에 얹히는 열 머리글 띠 전용입니다.
+  ///   Standard height of column headers (96 DPI logical px). Only for the column header strip above data rows.
   /// </summary>
   /// <remarks>
-  ///   적용: <c>TGrid</c>(및 <c>TTreeList</c>) · <c>TListView</c> · <c>TListBox</c>.
+  ///   Used by: <c>TGrid</c> (and <c>TTreeList</c>), <c>TListView</c>, <c>TListBox</c>.
   ///
-  ///   주의: 값을 여기 한 곳에 둔다. 컨트롤마다 상수를 따로 가지면 나란히 놓았을 때
-  ///   2px 씩 어긋난다.
+  ///   Warning: keep the value in this one place. If each control has its own constant, they are off by 2px when
+  ///   placed side by side.
   ///
-  ///   주의: <b>패널 제목 헤더는 이 값이 아니라</b> <see cref="PANEL_HEADER_HEIGHT"/> 를 쓴다 —
-  ///   머리글 띠는 행과 같은 밀도여야 하고, 제목 헤더는 아이콘·검색창을 담아야 해서 성격이 다르다.
+  ///   Warning: panel title headers use <see cref="PANEL_HEADER_HEIGHT"/>, not this — a column header strip must
+  ///   have the same density as rows, while a title header has to hold icons and a search box.
   ///
-  ///   주의: <b>일부러 맞추지 않은 것</b> — <c>TCustomTreeView</c> 30(검색 상자를 담는 스트립이라
-  ///   입력 컨트롤 높이에 종속) · <c>TLogViewer</c>(줄 높이 종속).
+  ///   Warning: deliberately not matched: <c>TCustomTreeView</c> 30 (a strip holding a search box, so it depends on
+  ///   the input control height), <c>TLogViewer</c> (depends on line height).
   /// </remarks>
   HEADER_HEIGHT = 26;
 
   /// <summary>
-  ///   <b>패널 제목 헤더</b> 표준 높이(96DPI 논리 px). 컨트롤 위쪽에 제목·아이콘·검색창을 담는
-  ///   캡션 띠의 공통 기본값입니다. 서로 다른 컨트롤을 나란히 놓아도 헤더 밑선이 한 줄로 맞습니다.
+  ///   Standard height of panel title headers (96 DPI logical px). The common default for the caption strip at the
+  ///   top of a control holding title, icon and search box. Header bottom lines align even when different controls
+  ///   are side by side.
   /// </summary>
   /// <remarks>
-  ///   적용: <c>TNavView</c> · <c>TContentPanel</c>(제목 바) ·
-  ///   <c>TAccordion</c> · <c>TSplitPanel</c> · <c>TDockPanel</c> 캡션.
+  ///   Used by: <c>TNavView</c>, <c>TContentPanel</c> (title bar), <c>TAccordion</c>, <c>TSplitPanel</c>,
+  ///   <c>TDockPanel</c> captions.
   ///
-  ///   주의: 40 인 이유 — <c>TNavView</c> 헤더에 들어가는 검색창(28px)이 상하 6px 여백으로 딱 맞고,
-  ///   <c>TContentPanel</c> 이 폰트 기준으로 자동 계산하던 높이(12+글자높이+12 ≈ 39)와도
-  ///   거의 같아 기존 화면의 시각 변화가 가장 작다.
+  ///   Warning: why 40 — the search box (28px) in the <c>TNavView</c> header fits exactly with 6px margins above and
+  ///   below, and it is nearly the same as the height <c>TContentPanel</c> computed from the font
+  ///   (12 + text height + 12 ≈ 39), so existing screens change the least.
   /// </remarks>
   PANEL_HEADER_HEIGHT = 40;
 
   /// <summary>
-  ///   입력 컨트롤 오른쪽에 붙는 <b>인라인 스핀/드롭다운 버튼</b> 폭의 하한·상한(96DPI 논리 px).
-  ///   폭은 컨트롤 높이의 절반을 기준으로 하되 이 범위로 클램프합니다.
+  ///   Lower and upper bound of the width of the inline spin/drop-down button on the right of input controls
+  ///   (96 DPI logical px). The width is based on half the control height, clamped to this range.
   /// </summary>
   /// <remarks>
-  ///   적용: <c>TSpinEdit</c> · <c>TDateTimePicker</c>.
+  ///   Used by: <c>TSpinEdit</c>, <c>TDateTimePicker</c>.
   ///
-  ///   주의: 하한이 필요한 이유 — 흔한 높이(26)에서 절반은 13px 이라 화살표가 좌우 여백 없이 답답하다.
-  ///   주의: 상한이 필요한 이유 — 높이가 큰 컨트롤에서 버튼만 과도하게 넓어진다.
-  ///   주의: 값을 여기 한 곳에 둔다. 컨트롤마다 따로 두면 나란히 놓았을 때 버튼 폭이 어긋난다
-  ///   (DateTimePicker 가 고정 20px 을 쓰던 시절 SpinEdit(16)과 4px 씩 달랐다).
+  ///   Warning: why a lower bound — at the common height (26) half is 13px, leaving the arrows cramped with no side
+  ///   margin.
+  ///   Warning: why an upper bound — in tall controls only the button becomes excessively wide.
+  ///   Warning: keep the value in this one place. If each control has its own, button widths differ when placed
+  ///   side by side.
   /// </remarks>
   SPIN_BUTTON_MIN_W = 16;
   SPIN_BUTTON_MAX_W = 22;
 
 /// <summary>
-///   보더 스타일별 D2D 렌더 헬퍼. 지정한 사각형(ARect)에 ABorderStyle 에 맞춰 테두리를 그립니다.
-///   TCustomControl/TGraphicControl 뿐 아니라 자체 프레임을 그리는 컨트롤이
-///   공유합니다.
+///   D2D render helper per border style. Draws a border in the given rectangle (ARect) according to ABorderStyle.
+///   Shared by TCustomControl/TGraphicControl and also by controls that draw their own frames.
 /// </summary>
-/// <param name="AD2D">렌더 대상 D2D 캔버스. nil 이면 아무 동작도 하지 않습니다.</param>
-/// <param name="ARect">테두리를 그릴 사각 영역.</param>
-/// <param name="ABorderStyle">보더 렌더 스타일(blsNone 은 그리지 않음).</param>
-/// <param name="AColor">이미 해석·폴백 처리된 테두리 색.</param>
-/// <param name="AWidth">테두리 두께(px, DPI 스케일 완료).</param>
-/// <param name="ARadius">모서리 반경(px, DPI 스케일 완료). 0 이면 각진 사각형.</param>
-/// <param name="APPI">현재 DPI. 논리 메트릭(파선 간격·이중선 간격·악센트바 폭 등) 스케일에 사용.</param>
-/// <param name="AFocused">포커스/활성 상태 여부. blsFocusAccent 판정에 사용.</param>
-/// <param name="AAlpha">테두리 외곽선 알파(0.0~1.0). 기본 1.0. 카드 기본 외형은 0.5 로 그린다.</param>
+/// <param name="AD2D">Target D2D canvas. Does nothing if nil.</param>
+/// <param name="ARect">Rectangle to draw the border in.</param>
+/// <param name="ABorderStyle">Border render style (blsNone draws nothing).</param>
+/// <param name="AColor">Border color, already resolved with fallbacks.</param>
+/// <param name="AWidth">Border width (px, already DPI-scaled).</param>
+/// <param name="ARadius">Corner radius (px, already DPI-scaled). 0 means square corners.</param>
+/// <param name="APPI">Current DPI. Used to scale logical metrics (dash spacing, double-line spacing, accent bar width etc.).</param>
+/// <param name="AFocused">Whether focused/active. Used to decide blsFocusAccent.</param>
+/// <param name="AAlpha">Alpha of the border outline (0.0~1.0). Default 1.0. The default card look draws with 0.5.</param>
 procedure RenderBorderStyle(AD2D: TD2DCanvas; const ARect: TRect; ABorderStyle: TBorderLineStyle;
   AColor: TColor; AWidth: Single; ARadius: Integer; APPI: Integer; AFocused: Boolean; AAlpha: Single = 1.0);
 
 /// <summary>
-///   단축키 문자열(<c>'Ctrl+Shift+S'</c>)을 <b>키 캡</b>으로 그린다. 그린 너비를 돌려준다.
+///   Draws a shortcut string (<c>'Ctrl+Shift+S'</c>) as key caps. Returns the drawn width.
 /// </summary>
 /// <remarks>
-///   주의: <b>단축키를 보여 주는 자리는 전부 이것을 쓴다</b> — 메뉴·핫키 편집 칸·설정 콤보가
-///   제각각 그리면 사용자가 <b>같은 것으로 못 읽는다</b>. 캡 자체는
-///   <c>TD2DCanvas.DrawKbdCap</c> 한 곳이 그리고, 이 함수는 <b>색만</b> 정한다 —
-///   캔버스는 테마를 모르므로 그 결정이 갈 곳이 없었고, 그래서 부르는 쪽마다 같은 식이
-///   복사돼 있었다.
-///   <para>주의: <b>바닥색은 부르는 쪽이 준다</b>(<paramref name="ABaseColor"/>) — 캡이 얹히는
-///   면은 자리마다 다르다(메뉴는 팝업 배경, 편집 칸은 입력칸 색). 그 면을 기준으로 밝기를
-///   틀어야 <b>어느 테마에서도 도드라진다</b>.</para>
+///   Warning: every place that shows a shortcut uses this — if menus, hotkey edit boxes and settings combos each
+///   draw their own, users cannot read them as the same thing. The cap itself is drawn in one place,
+///   <c>TD2DCanvas.DrawKbdCap</c>, and this function decides only the colors — the canvas does not know the theme,
+///   so that decision had nowhere else to go.
+///   <para>Warning: the caller gives the base color (<paramref name="ABaseColor"/>) — the surface under the cap
+///   differs by place (popup background for menus, input color for edit boxes). Brightness must be shifted from
+///   that surface for the cap to stand out in any theme.</para>
 /// </remarks>
-/// <param name="AD2D">렌더 대상 D2D 캔버스.</param>
-/// <param name="AX">왼쪽 좌표(px).</param>
-/// <param name="AY">위쪽 좌표(px). 세로 가운데를 맞추려면 <c>AD2D.KbdCapHeight</c> 로 뺀다.</param>
-/// <param name="AShortcut">단축키 문자열. <c>'+'</c> 로 갈라 캡 하나씩 그린다. 비면 아무것도 안 그린다.</param>
-/// <param name="ABaseColor">캡이 얹히는 면의 색 — 여기서 캡 배경을 뽑는다.</param>
-/// <param name="ATextColor">글자색. <c>clNone</c>(기본)이면 <c>Theme('text')</c>.</param>
-/// <param name="AHeight">캡 높이(px). <b>0(기본)이면 표준 높이</b>(<c>AD2D.KbdCapHeight</c>).
-///   주의: 줄 높이에 맞춰야 하는 자리(편집기 거터의 북마크 표식)에서만 값을 준다 — 까닭은
-///   <see cref="TD2DCanvas.DrawKbdCap"/> 의 같은 인자 설명에 있다.</param>
-/// <returns>그린 전체 너비(px). 빈 문자열이면 0.</returns>
+/// <param name="AD2D">Target D2D canvas.</param>
+/// <param name="AX">Left coordinate (px).</param>
+/// <param name="AY">Top coordinate (px). To center vertically, subtract using <c>AD2D.KbdCapHeight</c>.</param>
+/// <param name="AShortcut">Shortcut string. Split at <c>'+'</c> and drawn one cap each. Nothing is drawn if empty.</param>
+/// <param name="ABaseColor">Color of the surface under the cap — the cap background is derived from it.</param>
+/// <param name="ATextColor">Text color. <c>clNone</c> (default) means <c>Theme('text')</c>.</param>
+/// <param name="AHeight">Cap height (px). 0 (default) means the standard height (<c>AD2D.KbdCapHeight</c>).
+///   Warning: give a value only where it must fit the line height (bookmark markers in the editor gutter) — the
+///   reason is in the description of the same parameter of <see cref="TD2DCanvas.DrawKbdCap"/>.</param>
+/// <returns>Total drawn width (px). 0 for an empty string.</returns>
 function DrawShortcutText(AD2D: TD2DCanvas; AX, AY: Integer; const AShortcut: string;
   ABaseColor: TColor; ATextColor: TColor = clNone; AHeight: Integer = 0): Integer;
 
 /// <summary>
-///   AParent의 모든 자식 컨트롤에 테마를 적용합니다.
+///   Applies the theme to all child controls of AParent.
 /// </summary>
 /// <param name="AParent">
-///   대상 부모 컨트롤
+///   Target parent control
 /// </param>
 procedure ApplyThemeTo(AParent: TWinControl);
 
 /// <summary>
-///   AParent의 모든 자식 컨트롤에 언어를 적용합니다.
+///   Applies the language to all child controls of AParent.
 /// </summary>
 /// <param name="AParent">
-///   대상 부모 컨트롤
+///   Target parent control
 /// </param>
 procedure ApplyLanguageTo(AParent: TWinControl);
 
 /// <summary>
-///   컨트롤에 포커스를 준다. <b>포커스를 받을 수 없는 상태면 조용히 넘어간다.</b>
+///   Gives focus to a control. Silently skips if it is not in a state to take focus.
 /// </summary>
-/// <param name="AControl">대상 컨트롤. <c>nil</c> 이면 아무 일도 하지 않는다.</param>
-/// <returns>실제로 포커스를 주었으면 True.</returns>
+/// <param name="AControl">Target control. Does nothing if <c>nil</c>.</param>
+/// <returns>True if focus was actually given.</returns>
 /// <remarks>
-///   주의: VCL <c>TWinControl.SetFocus</c> 는 숨김·비활성·부모 폼 없음 같은 상황에서
-///   <c>EInvalidOperation('Cannot focus a disabled or invisible window')</c> 를 던진다.
-///   포커스는 <b>편의 동작</b>이라 실패가 예외일 이유가 없다 — 못 주면 안 주면 된다.
-///   <para>SC 컨트롤은 <c>SetFocus</c> 자체가 이미 조용하므로 이 함수가 필요 없다.
-///   표준 VCL 컨트롤이나 타입을 모르는 <c>TWinControl</c> 참조에 쓴다.</para>
+///   Warning: VCL <c>TWinControl.SetFocus</c> raises
+///   <c>EInvalidOperation('Cannot focus a disabled or invisible window')</c> when hidden, disabled, without a
+///   parent form and so on. Focus is a convenience, so failure is no reason for an exception — if it cannot be
+///   given, don't.
+///   <para>SC controls' <c>SetFocus</c> is already silent, so they do not need this function. Use it for standard
+///   VCL controls or <c>TWinControl</c> references of unknown type.</para>
 ///   <code>
 ///   if not FocusIfPossible(FEdit) then
 ///     TLog.Instance.Debug('편집기가 아직 보이지 않아 포커스를 건너뛴다', 'UI');
@@ -2150,45 +2217,44 @@ procedure ApplyLanguageTo(AParent: TWinControl);
 /// </remarks>
 function FocusIfPossible(AControl: TWinControl): Boolean;
 
-/// <summary>경로·URL 을 <b>가운데를 생략</b>해 주어진 폭에 맞춘다.</summary>
-/// <param name="AD2D">글자 폭을 잴 캔버스. 그릴 때와 <b>같은 폰트</b>여야 한다.</param>
-/// <param name="AText">줄일 문자열.</param>
-/// <param name="AMaxWidth">허용 폭(px).</param>
+/// <summary>Fits a path or URL into the given width by eliding the middle.</summary>
+/// <param name="AD2D">Canvas to measure text width with. Must have the same font as when drawing.</param>
+/// <param name="AText">String to shorten.</param>
+/// <param name="AMaxWidth">Allowed width (px).</param>
 /// <returns>
-///   줄인 문자열(<c>C:\a…\note.txt</c> 꼴). <b>가운데 생략이 뜻이 없으면 빈 문자열</b> —
-///   그때는 부르는 쪽이 평소의 뒤쪽 말줄임으로 물러난다.
+///   The shortened string (like <c>C:\a…\note.txt</c>). An empty string if eliding the middle makes no sense —
+///   the caller then falls back to the usual trailing ellipsis.
 /// </returns>
 /// <remarks>
-///   주의: <b>끝이 중요한 문자열을 위한 것</b>이다. 뒤쪽을 줄이는 평범한 말줄임은 정작 봐야 할
-///   파일명을 지운다 — 경로가 길어서 줄이는 것인데 결과가 「<c>C:\Users\long\pa…</c>」 면
-///   아무것도 가려 주지 못한다.
-///   <para>구분자(<c>\</c> <c>/</c>)가 없거나 마지막 조각조차 안 들어가면 빈 문자열을
-///   돌려준다 — 가운데를 자를 근거가 없는 경우다.</para>
+///   Warning: this is for strings whose end matters. An ordinary ellipsis that cuts the end erases the very file
+///   name you need — if a path is shortened because it is long and the result is "<c>C:\Users\long\pa…</c>", it
+///   shows nothing.
+///   <para>Returns an empty string if there is no separator (<c>\</c> <c>/</c>) or even the last segment does not
+///   fit — there is no basis for cutting the middle then.</para>
 /// </remarks>
 function ShortenPathText(AD2D: TD2DCanvas; const AText: string;
   AMaxWidth: Integer): string;
 
-/// <summary>컨트롤 종류를 모르는 채 표시 글자를 넣는다.</summary>
-/// <param name="AControl">글자를 받을 컨트롤.</param>
-/// <param name="AText">넣을 글자. <b>빈 문자열이면 아무 일도 하지 않는다</b>.</param>
+/// <summary>Puts display text into a control without knowing its kind.</summary>
+/// <param name="AControl">Control to receive the text.</param>
+/// <param name="AText">Text to put. Does nothing if empty.</param>
 /// <exception cref="EControlError">
-///   글자를 넘겼는데 그 컨트롤이 <c>SetDisplayText</c> 를 재정의하지 않은 경우.
+///   Text was passed but the control does not override <c>SetDisplayText</c>.
 /// </exception>
 /// <remarks>
-///   주의: <see cref="TCustomControl.SetDisplayText"/> 로 넘긴다. 두 뿌리
-///   (<c>TCustomControl</c>·<c>TGraphicControl</c>)를 여기서 한 번만 가른다 —
-///   부르는 쪽마다 <c>is</c> 검사를 적지 않기 위해서다.
+///   Warning: forwards to <see cref="TCustomControl.SetDisplayText"/>. The two roots (<c>TCustomControl</c>,
+///   <c>TGraphicControl</c>) are told apart only here — so that callers need not write <c>is</c> checks.
 ///
-///   주의: <b>넣지 못하면 조용히 넘어가지 않고 예외를 낸다.</b> 「글자를 넘겼는데 화면이
-///   비어 있는」 상태는 컴파일도 게이트도 잡지 못하고, 폼을 띄워 눈으로 봐야만 드러난다.
+///   Warning: if the text cannot be put, it raises an exception instead of skipping silently. "Text was passed but
+///   the screen is empty" is caught by neither compiler nor gates, and shows only by opening the form and looking.
 /// </remarks>
 procedure ApplyDisplayText(AControl: TControl; const AText: string);
 
 /// <summary>
-///   왼쪽 정렬과 오른쪽 정렬을 서로 바꾼다. 가운데 정렬은 그대로다(델파이의 이름과 동작).
+///   Swaps left alignment and right alignment. Center alignment is unchanged (Delphi's name and behavior).
 /// </summary>
-/// <remarks>오른쪽에서 왼쪽으로 읽는 컨트롤(<c>UseRightToLeftAlignment</c>)이 글자를 그리기 전에 부른다.</remarks>
-/// <param name="Alignment">바꿀 정렬.</param>
+/// <remarks>Controls that read right to left (<c>UseRightToLeftAlignment</c>) call it before drawing text.</remarks>
+/// <param name="Alignment">Alignment to change.</param>
 procedure ChangeBiDiModeAlignment(var Alignment: TAlignment);
 { What ADraw paints with GDI on ACanvas, put onto a Direct2D frame: ARect of the control, in the control's coordinates
   and at the frame's own resolution. ATransparent False: ADraw covers all of ARect. True: GDI knows no transparency, so
@@ -2199,225 +2265,231 @@ procedure DrawGdiOnFrame(const ATarget: ID2D1RenderTarget; ACanvas: Vcl.Graphics
 { the function ACode leads to, past the jump stubs of another package: to see whether a class overrides a method }
 function RealCodeAddress(ACode: Pointer): Pointer;
 
-/// <summary>96DPI 기준 논리값을 주어진 배율(PPI)로 올린다.</summary>
+/// <summary>Scales a 96 DPI logical value up to the given scale (PPI).</summary>
 /// <remarks>
-///   주의: <b>조상이 없는 자리를 위한 것</b>이다. <see cref="TCustomControl.Sc"/> 나
-///   <c>TCustomForm.Sc</c> 를 상속받는 곳은 그쪽을 쓴다 — 배율을 스스로 알기 때문이다.
-///   <c>TWinForm</c> 파생처럼 SC 베이스를 타지 않는 창, 또는 PPI 를 인자로 받아 도는
-///   유틸 함수가 이것을 쓴다.
-///   <para>주의: 같은 식이 여기저기 복사되는 것을 막으려고 둔다 — 유닛마다 <c>Px</c> 같은
-///   이름으로 다시 만들지 않는다.</para>
+///   Warning: this is for places without an ancestor to help. Code that inherits <see cref="TCustomControl.Sc"/> or
+///   <c>TCustomForm.Sc</c> uses those — they know the scale themselves. Windows that do not derive from an SC base,
+///   such as <c>TWinForm</c> descendants, or utility functions that receive PPI as an argument use this.
+///   <para>Warning: it exists to stop the same expression from being copied around — do not recreate it per unit
+///   under names like <c>Px</c>.</para>
 /// </remarks>
-/// <param name="AValue">96DPI 기준 논리값.</param>
-/// <param name="APPI">목표 배율. 보통 컨트롤의 <c>CurrentPPI</c>.</param>
-/// <returns>그 배율의 픽셀 값.</returns>
+/// <param name="AValue">96 DPI logical value.</param>
+/// <param name="APPI">Target scale. Usually the control's <c>CurrentPPI</c>.</param>
+/// <returns>Pixel value at that scale.</returns>
 function ScaleToPPI(AValue: Integer; APPI: Integer): Integer; overload;
-/// <summary>96DPI 기준 논리값을 주어진 배율로 올린다(실수 — 선 두께·반경용).</summary>
-/// <remarks>주의: <see cref="ScaleToPPI"/> 의 정수판과 같은 규칙이다.</remarks>
-/// <param name="AValue">96DPI 기준 논리값.</param>
-/// <param name="APPI">목표 배율.</param>
-/// <returns>그 배율의 픽셀 값.</returns>
+/// <summary>Scales a 96 DPI logical value up to the given scale (floating point — for line widths and radii).</summary>
+/// <remarks>Warning: same rule as the integer version of <see cref="ScaleToPPI"/>.</remarks>
+/// <param name="AValue">96 DPI logical value.</param>
+/// <param name="APPI">Target scale.</param>
+/// <returns>Pixel value at that scale.</returns>
 function ScaleToPPI(AValue: Single; APPI: Integer): Single; overload;
 
 var
   /// <summary>
-  ///   새로 만들어지는 컨트롤의 <c>AnimateStateChanges</c> 기본값.
+  ///   Default of <c>AnimateStateChanges</c> for newly created controls.
   /// </summary>
   /// <remarks>
-  ///   앱 전체에서 상태 전환을 끄려면 폼을 만들기 전에 False 로 두면 된다.
-  ///   주의: 이미 만들어진 컨트롤에는 영향이 없다(생성 시점에 한 번 읽는다).
+  ///   To turn state transitions off across the app, set it to False before creating forms.
+  ///   Warning: controls already created are not affected (read once at creation).
   /// </remarks>
   AnimateStateChangesDefault: Boolean = True;
 
   /// <summary>
-  ///   SC 컨트롤을 창 렌더타깃(HWND)으로 그릴지. 기본 <c>True</c>(<c>USE_COMPOSITED</c> 빌드는 False).
+  ///   Whether SC controls draw to a window render target (HWND). Default <c>True</c> (False in
+  ///   <c>USE_COMPOSITED</c> builds).
   /// </summary>
   /// <remarks>
-  ///   DC 렌더타깃은 그릴 때마다 BeginDraw ≈1.5ms + EndDraw ≈1ms 를 고정으로 낸다 — 창 렌더타깃은
-  ///   그 고정비가 거의 없다(TListBox 그리기 2.8~3.4ms 대 0.6~0.7ms).
-  ///   <para>창 없는 자식(라벨 등)을 품은 컨테이너는 켜져 있어도 DC 렌더타깃 + 더블 버퍼로 남는다
-  ///   (<see cref="TCustomControl.WantsHwndCanvas"/>). 디자이너에서도 DC 다.</para>
-  ///   <para>주의: <b>끄는 것이 맞는 경우</b>: 컨트롤을 VCL <c>PaintTo</c>·<c>WM_PRINTCLIENT</c> 로
-  ///   비트맵에 떠 내는 코드가 있을 때(빈 그림이 된다 — <c>TD2DBitmapCanvas</c> 로 그릴 것),
-  ///   <c>USE_COMPOSITED</c>(폼의 <c>WS_EX_COMPOSITED</c>)를 켠 빌드.
-  ///   <c>PrintWindow(PW_RENDERFULLCONTENT)</c> 캡처는 정상이다.</para>
-  ///   <para>폼을 만들기 전에 정한다. 이미 그려진 컨트롤은 다음 그리기에서 옮겨 간다.</para>
+  ///   A DC render target pays a fixed cost for BeginDraw and EndDraw on every paint — a window render target has
+  ///   almost none of it.
+  ///   <para>A container holding windowless children (labels and so on) stays with the DC render target + double
+  ///   buffer even when this is on (<see cref="TCustomControl.WantsHwndCanvas"/>). The designer also uses DC.</para>
+  ///   <para>Warning: when turning it off is right: code that captures controls to a bitmap with VCL <c>PaintTo</c>
+  ///   or <c>WM_PRINTCLIENT</c> (the picture comes out empty — draw with <c>TD2DBitmapCanvas</c>), and builds with
+  ///   <c>USE_COMPOSITED</c> (the form's <c>WS_EX_COMPOSITED</c>).
+  ///   <c>PrintWindow(PW_RENDERFULLCONTENT)</c> capture works normally.</para>
+  ///   <para>Decide before creating forms. Controls already painted switch over at their next paint.</para>
   /// </remarks>
   UseHwndRenderTarget: Boolean = {$IFDEF USE_COMPOSITED}False{$ELSE}True{$ENDIF};
 
-  /// <summary>상태 전환에 쓸 시간(밀리초).</summary>
-  /// <remarks>짧아야 한다 — 길면 반응이 굼떠 보인다. 120~180ms 가 무난하다.</remarks>
+  /// <summary>Time used for state transitions (milliseconds).</summary>
+  /// <remarks>It should be short — a long one feels sluggish. 120~180ms is fine.</remarks>
   StateFadeMs: Integer = 140;
 
   /// <summary>
-  ///   상태에서 <b>빠져나올 때</b> 쓸 시간(밀리초). 음수(기본)면 <see cref="StateFadeMs"/> 와 같습니다.
+  ///   Time used when leaving a state (milliseconds). Negative (default) means the same as
+  ///   <see cref="StateFadeMs"/>.
   /// </summary>
   /// <remarks>
-  ///   들어올 때는 즉각적이고 나갈 때는 여운이 남는 편이 자연스럽다 — 마우스를 올리면
-  ///   바로 반응해야 하지만, 지나쳐 간 자리는 천천히 식어도 거슬리지 않는다.
-  ///   주의: 상태쌍마다 더 세밀하게 나누려면 <c>TCustomControl.StateTransitionMs</c> 를 재정의한다.
+  ///   It is natural for entering to be immediate and leaving to linger — hovering must react at once, but the spot
+  ///   you passed may cool down slowly without being annoying.
+  ///   Warning: to split more finely per state pair, override <c>TCustomControl.StateTransitionMs</c>.
   /// </remarks>
   StateFadeOutMs: Integer = -1;
 
-  /// <summary>팝업·드롭다운이 나타날 때 쓸 페이드 시간(밀리초). 0 이면 즉시 나타납니다.</summary>
+  /// <summary>Fade time when popups and drop-downs appear (milliseconds). 0 shows them immediately.</summary>
   /// <remarks>
-  ///   주의: 상태 전환보다도 짧아야 한다 — 목록을 열었는데 내용이 늦게 보이면 굼떠 보인다.
-  ///   사라질 때는 페이드하지 않는다: 팝업은 보통 "고르고 닫는" 흐름이라, 고른 뒤에도
-  ///   창이 남아 있으면 다음 화면 갱신과 겹쳐 오히려 지저분하다.
+  ///   Warning: it must be even shorter than state transitions — if a list opens and its content shows late, it
+  ///   feels sluggish. There is no fade on disappearing: popups are usually "pick and close", and a window still
+  ///   there after picking overlaps the next screen update and looks messy.
   /// </remarks>
   PopupFadeMs: Integer = 110;
 
 /// <summary>
-///   팝업 창을 투명한 상태에서 불투명으로 띄웁니다. <c>Show</c> <b>직전</b>에 부릅니다.
+///   Brings up a popup window from transparent to opaque. Call just before <c>Show</c>.
 /// </summary>
-/// <param name="AForm">띄울 창.</param>
+/// <param name="AForm">Window to show.</param>
 /// <remarks>
-///   <para>알파를 0 으로 낮춰 두기만 한다 — 실제로 올리는 것은 <see cref="FadeInPopupRun"/>
-///   가 하며, 그 사이에 <c>Show</c> 를 부르면 된다. 두 단계로 나눈 것은 창이 보이기 <b>전에</b>
-///   투명해져 있어야 첫 프레임이 번쩍이지 않기 때문이다.</para>
+///   <para>It only lowers alpha to 0 — <see cref="FadeInPopupRun"/> actually raises it, and <c>Show</c> is called
+///   in between. It is split in two because the window must be transparent before it becomes visible so the first
+///   frame does not flash.</para>
 ///
-///   <para><see cref="PopupFadeMs"/> 가 0 이거나 애니메이션이 꺼져 있으면 아무 일도 하지 않는다.</para>
+///   <para>Does nothing if <see cref="PopupFadeMs"/> is 0 or animation is off.</para>
 /// </remarks>
 procedure FadeInPopupPrepare(AForm: TCustomWinForm);
 
-/// <summary>준비해 둔 팝업 창의 페이드를 시작합니다. <c>Show</c> <b>직후</b>에 부릅니다.</summary>
-/// <param name="AForm">띄운 창.</param>
+/// <summary>Starts the fade of the prepared popup window. Call right after <c>Show</c>.</summary>
+/// <param name="AForm">The shown window.</param>
 procedure FadeInPopupRun(AForm: TCustomWinForm);
 
 /// <summary>
-///   팝업 창의 소유자를 <b>연 순간 앞에 있던 같은 프로세스의 창</b>으로 바꿉니다. <c>Show</c> <b>직전</b>에 부릅니다.
+///   Changes the owner of a popup window to the window of the same process that was in front when it was opened.
+///   Call just before <c>Show</c>.
 /// </summary>
-/// <param name="AForm">띄울 팝업 창.</param>
-/// <param name="AForeground">열기 직전의 포그라운드 창(<c>GetForegroundWindow</c>). 다른 프로세스·0 이면 아무것도 하지 않는다.</param>
+/// <param name="AForm">Popup window to show.</param>
+/// <param name="AForeground">Foreground window just before opening (<c>GetForegroundWindow</c>). Nothing is done if it belongs to another process or is 0.</param>
 /// <remarks>
-///   주의: VCL 은 소유자를 정하지 않은 폼을 <b>메인 폼</b> 소유로 만든다(MainFormOnTaskbar). 팝업을 띄우고
-///   <c>SetForegroundWindow</c> 로 활성화하면 Windows 가 소유자인 메인 폼까지 앞으로 올려, 메인 폼에 딸리지
-///   않은 창(독립 최상위 창)에서 콤보·메뉴를 열면 <b>메인 폼이 그 창을 덮는다</b>.
-///   연 창을 소유자로 두면 그 창 위에서만 뜬다. 메뉴 안의 하위 메뉴는 앞의 팝업이 소유자가 된다.
+///   Warning: VCL makes a form without an explicit owner owned by the main form (MainFormOnTaskbar). When a popup is
+///   shown and activated with <c>SetForegroundWindow</c>, Windows also brings the owning main form forward, so
+///   opening a combo or menu in a window that does not belong to the main form (an independent top-level window)
+///   makes the main form cover that window.
+///   With the opening window as owner, it appears only above that window. For a submenu inside a menu, the previous
+///   popup becomes the owner.
 /// </remarks>
 procedure AttachPopupOwner(AForm: TCustomWinForm; AForeground: HWND);
 
 type
   /// <summary>
-  ///   창 테두리에서 마우스 리사이즈를 받을 밴드 폭(px)을 돌려주는 훅.
+  ///   Hook returning the width (px) of the band on a window border that receives mouse resizing.
   /// </summary>
-  /// <param name="AForm">검사할 폼.</param>
-  /// <returns>밴드 폭(px). 0 이면 이 폼은 대상이 아니다(최대화 상태·일반 폼 등).</returns>
+  /// <param name="AForm">Form to check.</param>
+  /// <returns>Band width (px). 0 means this form is not a target (maximized, ordinary form and so on).</returns>
   TFramelessBandFunc = function(AForm: TCustomWinForm): Integer;
 
 /// <summary>
-///   프레임리스 폼이 자기 리사이즈 밴드 폭을 알려 주는 훅을 등록합니다.
+///   Registers a hook by which frameless forms report the width of their resize band.
 /// </summary>
-/// <param name="AFunc">밴드 폭 함수. <c>nil</c> 이면 기능이 꺼진다.</param>
+/// <param name="AFunc">Band width function. <c>nil</c> turns the feature off.</param>
 /// <remarks>
-///   <para>주의: <c>Vcl.Controls</c> 가 <c>Vcl.Forms</c> 을 알 수 없어서(반대 방향 의존) 훅으로 뒤집는다.
-///   <c>UIASetPlainTextFunc</c> 와 같은 방식이며, 등록은 <c>Vcl.Forms</c> 의
-///   <c>initialization</c> 이 한다.</para>
+///   <para>Warning: <c>Vcl.Controls</c> cannot know <c>Vcl.Forms</c> (the dependency goes the other way), so it is
+///   inverted with a hook. Same method as <c>UIASetPlainTextFunc</c>; the <c>initialization</c> of
+///   <c>Vcl.Forms</c> registers it.</para>
 ///
-///   <para>왜 필요한가 — 프레임리스 폼은 <c>WM_NCCALCSIZE</c> 로 비클라이언트 프레임을
-///   없애고 캡션바·콘텐츠 패널이 <b>창의 모든 픽셀</b>을 덮는다. 마우스가 자식 HWND 위에
-///   있으면 히트 테스트를 그 자식이 처리하므로 <b>폼의 <c>WM_NCHITTEST</c> 가 아예 호출되지
-///   않아</b> 리사이즈 코드가 도달하지 못했다. 자식이 가장자리에서 비켜 주어야 한다.</para>
+///   <para>Why it is needed — frameless forms remove the non-client frame with <c>WM_NCCALCSIZE</c>, and the caption
+///   bar and content panel cover every pixel of the window. When the mouse is over a child HWND, that child handles
+///   the hit test, so the form's <c>WM_NCHITTEST</c> is never called and the resize code is not reached. The child
+///   must step aside at the edges.</para>
 /// </remarks>
 procedure SetFramelessBandFunc(const AFunc: TFramelessBandFunc);
 
 /// <summary>
-///   주어진 폼의 리사이즈 밴드 폭(px). 훅이 없거나 대상이 아니면 0.
+///   Resize band width (px) of the given form. 0 if there is no hook or the form is not a target.
 /// </summary>
-/// <param name="AForm">검사할 폼. <c>nil</c> 이면 0.</param>
-/// <returns>밴드 폭(px). 0 이면 가장자리 통과 처리를 하지 않는다.</returns>
+/// <param name="AForm">Form to check. 0 if <c>nil</c>.</param>
+/// <returns>Band width (px). 0 means no edge pass-through handling.</returns>
 function GetFramelessBand(AForm: TCustomWinForm): Integer;
 
 /// <summary>
-///   문자열에서 캐럿을 <b>한 글자</b> 왼쪽으로 옮긴 위치. 이모지(서로게이트 페어)와
-///   결합 문자를 통째로 건너뛴다.
+///   Position after moving the caret one character left in a string. Skips emoji (surrogate pairs) and combining
+///   characters as a whole.
 /// </summary>
-/// <param name="AText">대상 문자열.</param>
-/// <param name="APos">현재 위치(0-based — 그 앞에 놓인 UTF-16 코드 유닛 수).</param>
-/// <returns>새 위치. 이미 맨 앞이면 0.</returns>
+/// <param name="AText">Target string.</param>
+/// <param name="APos">Current position (0-based — the number of UTF-16 code units before it).</param>
+/// <returns>New position. 0 if already at the start.</returns>
 /// <remarks>
-///   주의: <c>Dec(Pos)</c> 로 UTF-16 <b>코드 유닛</b> 하나를 물러서면 이모지 한가운데에 캐럿이 선다.
-///   그 상태에서 지우면 <b>반쪽만 지워져</b> 깨진 문자가 남는다. 편집기라면 어디서든 이것을 쓴다.
+///   Warning: stepping back one UTF-16 code unit with <c>Dec(Pos)</c> puts the caret in the middle of an emoji.
+///   Deleting there removes only half and leaves a broken character. Any editor should use this.
 /// </remarks>
 function PrevTextPos(const AText: string; APos: Integer): Integer;
 
-/// <summary>캐럿을 한 글자 오른쪽으로 옮긴 위치(<see cref="PrevTextPos"/> 의 반대 방향).</summary>
-/// <param name="AText">대상 문자열.</param>
-/// <param name="APos">현재 위치(0-based).</param>
-/// <returns>새 위치. 이미 맨 뒤면 문자열 길이.</returns>
+/// <summary>Position after moving the caret one character right (the opposite of <see cref="PrevTextPos"/>).</summary>
+/// <param name="AText">Target string.</param>
+/// <param name="APos">Current position (0-based).</param>
+/// <returns>New position. The string length if already at the end.</returns>
 function NextTextPos(const AText: string; APos: Integer): Integer;
 
-{ 글자의 종류: 0 공백, 1 낱말 글자, 2 그 밖의 기호 — 낱말 이동·더블클릭 선택이 함께 쓴다 }
+{ Character class: 0 space, 1 word character, 2 other symbols — shared by word movement and double-click selection }
 function WordCharClass(AChar: Char): Integer;
 
-/// <summary>Ctrl+← 가 가는 곳: 캐럿 앞 낱말의 시작(Windows 편집 상자와 같다).</summary>
-/// <param name="AText">대상 문자열.</param>
-/// <param name="APos">현재 위치(0-based).</param>
-/// <returns>새 위치. 앞의 공백을 건너뛴 뒤, 같은 종류의 글자(낱말 글자 또는 기호)가 이어지는 처음까지. 이미 맨 앞이면 0.</returns>
+/// <summary>Where Ctrl+← goes: the start of the word before the caret (same as the Windows edit box).</summary>
+/// <param name="AText">Target string.</param>
+/// <param name="APos">Current position (0-based).</param>
+/// <returns>New position. Skips the spaces before, then goes to the start of the run of characters of the same class (word characters or symbols). 0 if already at the start.</returns>
 function PrevWordStart(const AText: string; APos: Integer): Integer;
 
-/// <summary>Ctrl+→ 가 가는 곳: 다음 낱말의 시작(Windows 편집 상자와 같다).</summary>
-/// <param name="AText">대상 문자열.</param>
-/// <param name="APos">현재 위치(0-based).</param>
-/// <returns>새 위치. 지금 낱말을 지나 뒤따르는 공백까지 건너뛴 곳. 이미 맨 뒤면 문자열 길이.</returns>
+/// <summary>Where Ctrl+→ goes: the start of the next word (same as the Windows edit box).</summary>
+/// <param name="AText">Target string.</param>
+/// <param name="APos">Current position (0-based).</param>
+/// <returns>New position. Past the current word and the following spaces. The string length if already at the end.</returns>
 function NextWordStart(const AText: string; APos: Integer): Integer;
 
 const
-  /// <summary>"hot 인 부분이 없음"을 뜻하는 부분 ID. <see cref="TCustomControl.ChangeHotPart"/> 참조.</summary>
+  /// <summary>Part ID meaning "no part is hot". See <see cref="TCustomControl.ChangeHotPart"/>.</summary>
   /// <remarks>
-  ///   주의: 진행률을 실제로 굴리는 <c>TPartTransition</c> 이 정한 값을 그대로 쓴다 — 두 곳에
-  ///   따로 -1 을 적어 두면 한쪽만 바뀌었을 때 조용히 어긋난다.
+  ///   Warning: it uses the value set by <c>TPartTransition</c>, which actually drives the progress — writing -1
+  ///   separately in two places would silently drift if only one changed.
   /// </remarks>
   NO_PART = TPartTransition.NoPart;
 
 /// <summary>
-///   <paramref name="AMenu"/> 를 <paramref name="AControl"/> 의 컨텍스트 메뉴로 띄운다. 띄웠으면 True.
+///   Shows <paramref name="AMenu"/> as the context menu of <paramref name="AControl"/>. True if shown.
 /// </summary>
-/// <param name="AMousePos">컨트롤 클라이언트 좌표. 키보드(Shift+F10·앱 키)로 왔으면 (-1,-1) — 그때는 컨트롤 가운데에 띄운다.</param>
+/// <param name="AMousePos">Control client coordinates. (-1,-1) if it came from the keyboard (Shift+F10, app key) — then it is shown at the center of the control.</param>
 function PopupContextMenu(AControl: TControl; AMenu: TComponent; const AMousePos: TPoint): Boolean;
 
-/// <summary>글꼴이 SC 컨트롤 생성자가 세우는 화면 글꼴(언어의 <c>system.font</c>, <paramref name="ABaseSize"/>pt)과 다른지 — <c>.dfm</c> 저장 판정.</summary>
-/// <param name="ABaseSize">생성자가 세우는 크기(pt). 기본 9 — <c>TCustomControl</c> 은 생성자 사슬이 끝났을 때의 크기를 넘긴다.</param>
+/// <summary>Whether the font differs from the screen font the SC control constructor sets (the language's <c>system.font</c>, <paramref name="ABaseSize"/>pt) — the test for saving to the <c>.dfm</c>.</summary>
+/// <param name="ABaseSize">Size (pt) the constructor sets. Default 9 — <c>TCustomControl</c> passes the size at the end of the constructor chain.</param>
 function FontNeedsStoring(AFont: TFont; AParentFont: Boolean; ABaseSize: Integer = 9): Boolean;
 
 /// <summary>
-///   생성자가 세운 기본값을 가진 프로퍼티의 <c>stored</c> 판정 — 기본값이면 쓰지 않는다.
+///   <c>stored</c> test of a property whose default the constructor set — not written if it is the default.
 /// </summary>
-/// <param name="AComponent">프로퍼티의 주인.</param>
-/// <param name="AIsDefault">지금 값이 생성자가 세운 값과 같은지.</param>
-/// <returns>쓸 것이면 True.</returns>
+/// <param name="AComponent">Owner of the property.</param>
+/// <param name="AIsDefault">Whether the current value equals the one the constructor set.</param>
+/// <returns>True if it should be written.</returns>
 /// <remarks>
-///   주의: 상속 폼·프레임에서 조상이 들여온 컴포넌트(<c>csAncestor</c>)는 언제나 True 다 — 그래야
-///   스트리밍이 조상의 값과 비교한다. 여기서 False 를 돌려주면 조상이 바꾼 값을 자손이 기본값으로
-///   되돌려 놓은 것이 사라지고 조상 값으로 뜬다.
+///   Warning: components brought in by an ancestor in an inherited form or frame (<c>csAncestor</c>) always give
+///   True — so that streaming compares with the ancestor's value. Returning False here would lose a descendant's
+///   reset of an ancestor's change back to the default, and the ancestor's value would show up.
 /// </remarks>
 function StoredUnlessDefault(AComponent: TComponent; AIsDefault: Boolean): Boolean;
 
 type
-  /// <summary>단추의 <c>ModalResult</c> 를 폼 대신 받는 자리 — 폼 안 대화상자(<c>TInlineDialog</c>)가 구현한다.</summary>
-  /// <remarks>주의: 이것이 없으면 폼 안 대화상자의 「확인」이 폼의 <c>ModalResult</c> 를 세워, 폼이 모달 대화상자이면 그 창이 닫힌다.</remarks>
+  /// <summary>Where a button's <c>ModalResult</c> goes instead of the form — implemented by in-form dialogs (<c>TInlineDialog</c>).</summary>
+  /// <remarks>Warning: without it, "확인" of an in-form dialog sets the form's <c>ModalResult</c>, and if the form is a modal dialog, that window closes.</remarks>
   IModalScope = interface
     ['{6F1E2B7A-4C3D-4E8F-9A1B-2C3D4E5F6A7B}']
     procedure SetScopeModalResult(AValue: TModalResult);
   end;
 
-/// <summary>부모를 따라 올라가며 가장 가까운 <see cref="IModalScope"/> 를 찾는다(폼에서 멈춘다). 없으면 nil.</summary>
+/// <summary>Walks up the parents to find the nearest <see cref="IModalScope"/> (stops at the form). nil if none.</summary>
 function FindModalScope(AControl: TControl): IModalScope;
 
 type
   /// <summary>
-  ///   <c>SetFocus</c> 를 조용하게 — 포커스를 받을 수 없으면(숨음·막힘·폼이 아직 안 보임) 아무 일도 하지 않는다. 예외가 없다.
+  ///   Silent <c>SetFocus</c> — does nothing if focus cannot be taken (hidden, blocked, form not yet visible).
+  ///   No exception.
   /// </summary>
   /// <remarks>
-  ///   이 유닛(Vcl.Controls)을 uses 한 곳에서는 <c>Edit1.SetFocus</c> 가 이것으로 간다 — 매번 <c>CanFocus</c> 로 검사하지 않아도 된다.
-  ///   SC 컨트롤은 자기 <c>SetFocus</c> 가 이미 조용하다(<c>TrySetFocus</c>).
-  ///   주의: 정적 타입이 자기 <c>SetFocus</c> 를 다시 선언한 클래스(<c>TCustomWinForm</c>·SC 컨트롤)에는 그 선언이 이긴다 — 폼 자신의
-  ///     <c>SetFocus</c> 는 그대로다.
-  ///   주의: 델파이는 한 타입에 도우미를 하나만 쓴다 — <c>TWinControl</c> 도우미를 따로 만들면 이것이 가려진다.
+  ///   Where this unit (Vcl.Controls) is in uses, <c>Edit1.SetFocus</c> goes here — no need to check <c>CanFocus</c>
+  ///   every time.
+  ///   SC controls' own <c>SetFocus</c> is already silent (<c>TrySetFocus</c>).
+  ///   Warning: for classes whose static type redeclares <c>SetFocus</c> (<c>TCustomWinForm</c>, SC controls), that
+  ///     declaration wins — the form's own <c>SetFocus</c> stays as it is.
+  ///   Warning: Delphi uses only one helper per type — a separate <c>TWinControl</c> helper would hide this one.
   /// </remarks>
   TWinControlFocusHelper = class helper for TWinControl
   public
-    /// <summary>받을 수 있으면 포커스를 준다. 못 받으면 조용히 넘어간다.</summary>
+    /// <summary>Gives focus if it can be taken. Silently skips if not.</summary>
     procedure SetFocus;
   end;
 
@@ -2430,55 +2502,57 @@ resourcestring
 
 type
   /// <summary>
-  ///   디자이너 갈고리 — 디자인 패키지가 채운다. 런타임 패키지는 <c>DesignIntf</c> 를 볼 수 없다.
+  ///   Designer hooks — filled by the design package. Runtime packages cannot see <c>DesignIntf</c>.
   /// </summary>
   TDesignHooks = record
-    /// <summary>내부 요소(열·탭·단추 …)를 Object Inspector 에 올린다.</summary>
+    /// <summary>Shows an inner element (column, tab, button ...) in the Object Inspector.</summary>
     Select: procedure(AControl: TControl; AItem: TPersistent);
-    /// <summary>컴포넌트 편집기의 기본 동작(컴포넌트 더블클릭과 같다).</summary>
+    /// <summary>Default action of the component editor (same as double-clicking the component).</summary>
     Edit: procedure(AControl: TControl);
   end;
 
 var
-  /// <summary>디자이너 갈고리. 디자인 패키지가 없으면 비어 있다(아무 일도 하지 않는다).</summary>
+  /// <summary>Designer hooks. Empty when there is no design package (does nothing).</summary>
   DesignHooks: TDesignHooks;
-  /// <summary>메뉴를 걸지 않은 컨트롤의 기본 컨텍스트 메뉴를 띄우는 갈고리(<c>Vcl.ControlCommands</c>). 띄웠으면 True.</summary>
+  /// <summary>Hook that shows the default context menu of a control without a menu (<c>Vcl.ControlCommands</c>). True if shown.</summary>
   DefaultMenuHook: function(AControl: TControl; const AMousePos: TPoint): Boolean;
 
-/// <summary>내부 요소를 Object Inspector 에 올린다(디자인 중, 갈고리가 있을 때만).</summary>
-/// <param name="AControl">요소를 가진 컨트롤.</param>
-/// <param name="AItem">올릴 요소.</param>
+/// <summary>Shows an inner element in the Object Inspector (at design time, only when the hook exists).</summary>
+/// <param name="AControl">Control that has the element.</param>
+/// <param name="AItem">Element to show.</param>
 procedure DesignSelect(AControl: TControl; AItem: TPersistent);
-/// <summary>컴포넌트 편집기의 기본 동작을 부른다(디자인 중, 갈고리가 있을 때만).</summary>
-/// <param name="AControl">컨트롤.</param>
+/// <summary>Calls the default action of the component editor (at design time, only when the hook exists).</summary>
+/// <param name="AControl">Control.</param>
 procedure DesignEdit(AControl: TControl);
-/// <summary>디자이너에 바뀌었다고 알린다 — DFM 에 남도록.</summary>
-/// <param name="AControl">바뀐 컨트롤.</param>
+/// <summary>Tells the designer it changed — so that it stays in the DFM.</summary>
+/// <param name="AControl">Changed control.</param>
 procedure DesignModified(AControl: TControl);
 
-/// <summary>클릭을 VCL 규칙대로 나눠 보낸다 — 연결된 액션이 있으면 그것을 실행하고, 없으면 처리기를 부른다.</summary>
+/// <summary>Dispatches a click by the VCL rules — runs the linked action if there is one, otherwise calls the handler.</summary>
 /// <remarks>
-///   주의: <b>OnClick 을 자기 필드로 다시 선언한 컨트롤은 반드시 이것으로 클릭을 보낸다.</b> VCL 은 액션 실행을
-///   <c>TControl.Click</c> 안에서 하는데, 자기 필드를 부르는 컨트롤은 그 길을 타지 않는다 — 그러면 Action 을 이어도
-///   캡션·사용 가능 여부만 따라오고 <b>눌러도 실행되지 않는다</b>.
-///   규칙은 <c>TControl.Click</c> 과 같다: 처리기가 있고 그것이 액션의 OnExecute 와 다르면 처리기가 이기고, 아니면 액션을 실행한다.
+///   Warning: a control that redeclares OnClick with its own field must send clicks through this. VCL runs the
+///   action inside <c>TControl.Click</c>, and a control calling its own field does not take that path — then even
+///   with an Action linked, only the caption and enabled state follow and pressing does not run it.
+///   The rule is the same as <c>TControl.Click</c>: if there is a handler and it differs from the action's
+///   OnExecute, the handler wins; otherwise the action runs.
 /// </remarks>
-/// <param name="AControl">클릭된 컨트롤.</param>
-/// <param name="AHandler">컨트롤이 들고 있는 OnClick 처리기. 비어 있어도 된다.</param>
+/// <param name="AControl">Clicked control.</param>
+/// <param name="AHandler">OnClick handler held by the control. May be empty.</param>
 procedure DispatchControlClick(AControl: TControl; const AHandler: TNotifyEvent);
 
-/// <summary>부분(part) 스타일의 글꼴(계열·크기·굵게·기울임)을 캔버스에 겹쳐 쓴다. 쓰고 나면 <c>PopPartStyleFont</c> 로 되돌린다.</summary>
-/// <param name="ACanvas">그리는 캔버스.</param>
-/// <param name="APart">부분 스타일(<c>ResolvedPartStyle</c> 의 결과). 글꼴을 정하지 않은 항목은 컨트롤 글꼴을 따른다.</param>
-/// <param name="AFontName">컨트롤 글꼴 이름(되돌릴 때 쓴다).</param>
-/// <param name="AFontSize">컨트롤 글꼴 크기(pt).</param>
+/// <summary>Overlays the part style's font (family, size, bold, italic) on the canvas. Restore with <c>PopPartStyleFont</c> afterwards.</summary>
+/// <param name="ACanvas">Canvas being drawn on.</param>
+/// <param name="APart">Part style (result of <c>ResolvedPartStyle</c>). Items that set no font follow the control font.</param>
+/// <param name="AFontName">Control font name (used when restoring).</param>
+/// <param name="AFontSize">Control font size (pt).</param>
 procedure PushPartStyleFont(ACanvas: TD2DCanvas; const APart: TResolvedStyle; const AFontName: string; AFontSize: Integer);
 
-/// <summary>PushPartStyleFont 로 겹친 글꼴을 벗기고 컨트롤 글꼴로 되돌린다.</summary>
+/// <summary>Removes the font overlaid by PushPartStyleFont and restores the control font.</summary>
 procedure PopPartStyleFont(ACanvas: TD2DCanvas; const AFontName: string; AFontSize: Integer);
 
-/// <summary>글자색을 아무도 정하지 않아 테마의 글자색인데 AGround(글자가 놓일 색) 위에서 읽히지 않으면, 읽히는 색을
-/// AStyle 에 넣는다. 앱이 바탕색만 정한 자리(폼의 Color, 노란 입력 칸)를 위한 것이다.</summary>
+/// <summary>If nobody set the text color, so it is the theme's text color, but it cannot be read on AGround (the color
+/// the text sits on), puts a readable color into AStyle. For places where the app set only the background color
+/// (a form's Color, a yellow input box).</summary>
 procedure KeepTextReadable(var AStyle: TResolvedStyle; AGround: TColor);
 
 implementation

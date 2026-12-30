@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   칩(태그) 컨트롤. 둥근 필 형태의 라벨로, 선택적 아이콘과 닫기(x) 버튼을 가집니다.
+///   Chip (tag) control. A rounded pill label with an optional icon and close (x) button.
 /// </summary>
 unit Vcl.Chip;
 
@@ -10,7 +10,7 @@ uses
   System.UITypes,
   System.SysUtils,
   System.Classes,
-  Vcl.ActnList,     { TCustomAction — ActionChange 재정의 }
+  Vcl.ActnList,     { TCustomAction: overriding ActionChange }
   System.Types,
   Winapi.Messages,
   Vcl.WinControls,
@@ -23,13 +23,13 @@ uses
 
 type
   /// <summary>
-  ///   테마 적용 칩/태그. 닫기 버튼 클릭 시 OnClose, 본체 클릭 시 OnClick 을 발생합니다.
+  ///   Themed chip/tag. Raises OnClose on the close button and OnClick on the body.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TChip = class(TCustomControl, IAccessibleControl)
   private
     FAutoSize: Boolean;
-    { UpdateWidth 가 폭을 넣는 중 — 그 SetBounds 가 다시 UpdateWidth 로 돌아오지 않게. }
+    { UpdateWidth is putting in the width: so that its SetBounds does not come back into UpdateWidth. }
     FUpdatingWidth: Boolean;
     FChipColor: TColor;
     FClosable: Boolean;
@@ -49,13 +49,15 @@ type
     procedure UpdateWidth;
   public
     /// <summary>
-    ///   디자인 중에는 경계를 바꿀 때도 자동 폭(<see cref="AutoSize"/>)을 적용한다 — 디자이너가 보여 주는
-    ///   폭이 <c>.dfm</c> 을 다시 읽었을 때의 폭과 같아야 한다.
+    ///   While designing, automatic width (<see cref="AutoSize"/>) is applied when the bounds change too: the width
+    ///   the designer shows must equal the width when the <c>.dfm</c> is read again.
     /// </summary>
-    /// <remarks>주의: 실행 중에는 하지 않는다 — 코드가 잡은 폭을 다음 글자 변경 때까지 존중한다.</remarks>
+    /// <remarks>Warning: not done at runtime: the width the code set is respected until the next text change.
+    /// </remarks>
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
   protected
-    /// <summary>액션의 아이콘(ImageName)을 IconName 으로 옮긴다 — 캡션·활성·힌트·표시는 TControl.ActionChange 가 처리한다.</summary>
+    /// <summary>Moves the action's icon (ImageName) to IconName. Caption, enabled, hint and visibility are handled by
+/// TControl.ActionChange.</summary>
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
     procedure ApplyLanguage; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -64,15 +66,15 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary><c>AddControl&lt;T&gt;</c> 가 넘긴 글자를 <b>자체 캡션</b>에 넣습니다.</summary>
-    /// <param name="AValue">표시할 글자.</param>
-    /// <returns>항상 True.</returns>
+    /// <summary>Puts the text passed by <c>AddControl&lt;T&gt;</c> into its own caption.</summary>
+    /// <param name="AValue">Text to show.</param>
+    /// <returns>Always True.</returns>
     /// <remarks>
-    ///   주의: 조상 <c>TCustomControl</c> 은 글자를 받지 않는다고 답한다 — 재정의하지 않으면
-    ///   <c>AddControl</c> 이 「글자를 받지 않는다」며 <c>EControlError</c> 를 낸다.
+    ///   Warning: the ancestor <c>TCustomControl</c> answers that it takes no text; without the override,
+    ///   <c>AddControl</c> raises <c>EControlError</c> saying it does not take text.
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
-    // IAccessibleControl — UIA 버튼(본체 클릭 시 Invoke → Click/OnClick 발생).
+    // IAccessibleControl: UIA button (body click: Invoke → Click/OnClick).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -95,41 +97,41 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
   published
-    /// <summary>연결할 표준 액션. 눌리면 실행되고 표시가 액션을 따라갑니다.</summary>
+    /// <summary>Standard action to link. It runs when pressed and the visibility follows the action.</summary>
     property Action;
     /// <summary>
-    ///   True면 캡션/아이콘/닫기 버튼에 맞춰 너비를 자동 조정합니다(기본 True).
+    ///   If True, the width is adjusted automatically to the caption, icon and close button (default True).
     /// </summary>
     property AutoSize: Boolean read FAutoSize write SetAutoSize default True;
     /// <summary>
-    ///   칩 텍스트
+    ///   Chip text
     /// </summary>
     property Caption;
     /// <summary>
-    ///   칩 배경색. clNone이면 테마 accent.subtle 사용.
+    ///   Chip background color. If clNone, the theme accent.subtle is used.
     /// </summary>
     property ChipColor: TColor read FChipColor write SetChipColor default clNone;
     /// <summary>
-    ///   닫기(x) 버튼 표시 여부
+    ///   Whether to show the close (x) button
     /// </summary>
     property Closable: Boolean read FClosable write SetClosable default False;
     /// <summary>
-    ///   왼쪽 SVG 아이콘 이름
+    ///   Name of the SVG icon on the left
     /// </summary>
     property IconName: string read FIconName write SetIconName;
     /// <summary>
-    ///   다국어 키. 지정 시 ApplyLanguage에서 Caption을 갱신합니다.
+    ///   Localization key. When set, ApplyLanguage updates the Caption.
     /// </summary>
     property LangKey: string read FLangKey write FLangKey;
 
     /// <summary>
-    ///   닫기 버튼 클릭 시 발생
+    ///   Occurs when the close button is clicked
     /// </summary>
     property OnClose: TNotifyEvent read FOnClose write FOnClose;
 
-    /// <summary>주의: <b>기본이 True 다</b> — 이 컨트롤은 <b>바탕 위에 얹히는 것</b>이지
-    ///   바탕이 아니다. 조상의 기본값(False)을 그대로 두면 부모가 <c>Theme('bg')</c> 가 아닌
-    ///   토큰으로 칠할 때마다 <b>이 컨트롤 자리에만 색이 다른 네모</b>가 남는다.</summary>
+    /// <summary>Warning: the default is True: this control sits on top of the background and is not the background.
+    ///   Leaving the ancestor's default (False) leaves a differently colored square just where this control is
+    ///   whenever the parent paints with a token other than <c>Theme('bg')</c>.</summary>
     property Transparent default True;  end;
 
 implementation

@@ -1,23 +1,24 @@
 ﻿unit Vcl.Dock.Float;
 
 {
-  SC 도킹 컴포넌트 — 플로팅 툴창.
+  SC docking component — floating tool window.
 
-  도크에서 떼어낸 패널을 담는 독립 톱레벨 창이다. 패널 자신의 캡션바(제목·핀·닫기)가 창
-  제목 역할을 하고, 캡션 드래그로 창을 옮기거나 다시 도킹한다(매니저가 처리).
+  An independent top-level window holding a panel torn off the dock. The panel's own caption bar (title, pin, close)
+  serves as the window title, and dragging the caption moves the window or docks it again (handled by the manager).
 
-  [도킹 전용 폼 · 가상 캡션]
-  TCustomForm 파생(테마/D2D 만 갖는 최소 베이스) — OS 표준 캡션바도, TForm 의 NC 가상
-  캡션 밴드(HTCAPTION + 더블클릭 최대화)도 쓰지 않는다. 창 크롬은 담긴 패널의 캡션바(제목·
-  도크복귀·핀·닫기)가 전적으로 대신한다(가상 캡션). 최대화는 도구창에 무의미하므로 막는다.
-  (TForm 을 상속하면 캡션 더블클릭이 최대화로 처리되던 문제를 근본 차단한다.)
+  [Docking-only form · virtual caption]
+  Derived from TCustomForm (a minimal base having only theme/D2D) — neither the standard OS caption bar nor TForm's NC
+  virtual caption band (HTCAPTION + double-click maximize) is used. The caption bar of the held panel (title, return to
+  dock, pin, close) fully takes over the window chrome (virtual caption). Maximizing is meaningless for tool windows,
+  so it is blocked. (This fundamentally blocks the problem where inheriting TForm treated a caption double-click as
+  maximize.)
 
-  [수명]
-  플로팅 창은 패널을 **소유하지 않는다**. 패널 수명은 여전히 그 Owner(보통 폼)가 관리하며,
-  매니저가 도킹↔플로팅 사이로 재부모화할 뿐이다. 창을 해제하기 전 반드시 패널을 먼저 떼어내
-  함께 파괴되지 않게 한다.
+  [Lifetime]
+  The floating window does not own the panel. The panel's lifetime is still managed by its Owner (usually a form), and
+  the manager only reparents it between docked and floating. Before freeing the window the panel must be detached first
+  so that it is not destroyed with it.
 
-  설계: LumiReport/docs/design/25-sc-docking-component.md §2·§3
+  Design: LumiReport/docs/design/25-sc-docking-component.md §2·§3
 }
 
 interface
@@ -36,30 +37,30 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>플로팅 창 가장자리에서 크기 조절로 잡히는 폭(96DPI 기준 논리 px).</summary>
+  /// <summary>Width at the floating window edges grabbed for resizing (logical px at 96 DPI).</summary>
   DOCK_FLOAT_BORDER = 4;
-  /// <summary>띄운 창의 기본 폭(96DPI 기준 논리 px).</summary>
+  /// <summary>Default width of a floated window (logical px at 96 DPI).</summary>
   DOCK_FLOAT_DEFAULT_W = 260;
-  /// <summary>띄운 창의 기본 높이(96DPI 기준 논리 px).</summary>
+  /// <summary>Default height of a floated window (logical px at 96 DPI).</summary>
   DOCK_FLOAT_DEFAULT_H = 320;
-  /// <summary>끌어 띄울 때 창 왼쪽 끝이 커서보다 왼쪽에 오는 거리(96DPI 기준 논리 px).</summary>
+  /// <summary>Distance the window's left edge is left of the cursor when torn off by dragging (logical px at 96 DPI).</summary>
   DOCK_FLOAT_GRAB_X = 30;
-  /// <summary>끌어 띄울 때 창 위쪽 끝이 커서보다 위에 오는 거리(96DPI 기준 논리 px).</summary>
+  /// <summary>Distance the window's top edge is above the cursor when torn off by dragging (logical px at 96 DPI).</summary>
   DOCK_FLOAT_GRAB_Y = 10;
 
 type
   /// <summary>
-  ///   도크에서 떼어낸 패널 하나를 담는 톱레벨 플로팅 창(도킹 전용, 가상 캡션).
+  ///   Top-level floating window holding one panel torn off the dock (docking only, virtual caption).
   /// </summary>
   TDockFloatForm = class(TCustomForm)
   private
     FPanel: TDockPanel;
     procedure SetPanel(AValue: TDockPanel);
-    /// <summary>최대화(SC_MAXIMIZE)를 삼킨다 — 도구창은 최대화하지 않는다.</summary>
+    /// <summary>Swallows maximize (SC_MAXIMIZE) — tool windows are not maximized.</summary>
     procedure WMSysCommand(var AMessage: TWMSysCommand); message WM_SYSCOMMAND;
-    /// <summary>가장자리를 잡으면 크기 조절 — 프레임리스 창이라 직접 답한다.</summary>
+    /// <summary>Grabbing an edge resizes — a frameless window, so it answers itself.</summary>
     procedure WMNCHitTest(var AMessage: TWMNCHitTest); message WM_NCHITTEST;
-    /// <summary>좌·우·아래는 운영체제 틀(보이지 않는 크기 조절 테두리), 위쪽은 클라이언트.</summary>
+    /// <summary>Left, right and bottom are the OS frame (invisible resize border), the top is client.</summary>
     procedure WMNCCalcSize(var AMessage: TWMNCCalcSize); message WM_NCCALCSIZE;
   protected
     procedure ApplyFormTheme; override;
@@ -69,10 +70,10 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>담긴 패널을 창에서 떼어낸다(파괴하지 않음). 호출 후 Panel 은 nil.</summary>
+    /// <summary>Detaches the held panel from the window (does not destroy it). Panel is nil after the call.</summary>
     procedure DetachPanel;
 
-    /// <summary>호스팅할 패널. 설정하면 창 자식으로 alClient 배치하고 캡션바를 켠다.</summary>
+    /// <summary>Panel to host. When set, places it as an alClient child of the window and turns on the caption bar.</summary>
     property Panel: TDockPanel read FPanel write SetPanel;
   end;
 

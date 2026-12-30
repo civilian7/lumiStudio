@@ -22,9 +22,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 *****************************************************************************)
 
-// 원본: https://github.com/TommiPrami/Delphi.EnumHelper (Source/Delphi.EnumHelper.pas, 2026-10-02 기준) {lint:keep}
-//   원본과 다른 점 — 이름(TEnumHelper → TEnumHelper), 출력 인자는 out, 오타(AIntegrValue) 정정.
-//   동작은 원본과 같다.
+// Source: https://github.com/TommiPrami/Delphi.EnumHelper (Source/Delphi.EnumHelper.pas) {lint:keep}
+//   Differences from the source: the name (TEnumHelper → TEnumHelper), output arguments are out, typo (AIntegrValue)
+//   fixed. Behavior is the same as the source.
 unit System.EnumHelper;
 
 interface
@@ -49,15 +49,17 @@ resourcestring
   SEnumHelperBadValueFmt = '"%s" 은(는) %s 의 올바른 값이 아닙니다.';
 
 type
-  /// <summary>열거형·집합형을 제네릭으로 다루는 도우미 — 이름↔값, 개수·범위, 다음/이전 값, 집합↔문자열.</summary>
+  /// <summary>Helper for enums and sets via generics: name↔value, count and range, next/previous, set↔string.</summary>
   /// <remarks>
-  ///   쓰는 예: <c>TEnumHelper.EnumToString(Align)</c>, <c>TEnumHelper.Count&lt;TAlign&gt;</c>,
+  ///   Examples: <c>TEnumHelper.EnumToString(Align)</c>, <c>TEnumHelper.Count&lt;TAlign&gt;</c>,
   ///   <c>TEnumHelper.Names&lt;TAlignment&gt;(True)</c>,
   ///   <c>TEnumHelper.StringToSet&lt;TFontStyles&gt;('fsBold,fsItalic')</c>.
-  ///   주의: 값을 정해 준 열거형(<c>(eA = -1, eB = 5)</c>)은 RTTI 가 없어 지원하지 않는다 — <c>ENotSupportedException</c>.
-  ///   이름을 받는 곳은 모두 등록된 별칭도 받는다(<c>csDropDownList</c> = <c>cbsDropDownList</c>,
-  ///   <see cref="RegisterAlias"/>). 값 → 이름은 언제나 선언된 이름이다.
-  ///   주의: 한 열거형의 문자열 변환만 필요하면 이 클래스 대신 그 타입의 <c>record helper</c> 로 <c>ToString</c> 을 둔다(전역 규칙).
+  ///   Warning: enums with assigned values (<c>(eA = -1, eB = 5)</c>) have no RTTI and are not supported:
+  ///   <c>ENotSupportedException</c>.
+  ///   Every place that takes a name also takes registered aliases (<c>csDropDownList</c> = <c>cbsDropDownList</c>,
+  ///   <see cref="RegisterAlias"/>). Value → name is always the declared name.
+  ///   Warning: if you only need string conversion of one enum, give that type a <c>record helper</c> with
+  ///   <c>ToString</c> instead of using this class (global rule).
   /// </remarks>
   TEnumHelper = class sealed
   strict private
@@ -72,93 +74,95 @@ type
       out AOrdinal: Integer): Boolean; static;
     class function  TrySetElementsValid<TSet>(const ASetString: string): Boolean; static;
   public
-    /// <summary>열거형 값의 개수.</summary>
+    /// <summary>Number of enum values.</summary>
     class function  Count<T>: Integer; static;
-    /// <summary>열거형 값의 서수.</summary>
+    /// <summary>Ordinal of an enum value.</summary>
     class function  EnumToInt<T>(const AEnumValue: T): Integer; static;
-    /// <summary>열거형 값의 이름.</summary>
-    /// <param name="AEnumValue">값.</param>
-    /// <param name="AStripLowercasePrefix">True 면 앞의 소문자 접두어를 뗀다(<c>alClient</c> → <c>Client</c>).</param>
-    /// <returns>이름.</returns>
+    /// <summary>Name of an enum value.</summary>
+    /// <param name="AEnumValue">Value.</param>
+    /// <param name="AStripLowercasePrefix">If True, strips the leading lowercase prefix (<c>alClient</c> → <c>Client</c>).</param>
+    /// <returns>Name.</returns>
     class function  EnumToString<T>(const AEnumValue: T; const AStripLowercasePrefix: Boolean = False): string; static;
-    /// <summary>열거형의 마지막 값.</summary>
+    /// <summary>Last value of the enum.</summary>
     class function  High<T>: T; overload; static;
-    /// <summary>열거형의 마지막 값 — 값으로 타입을 추론하는 판.</summary>
+    /// <summary>Last value of the enum: the variant that infers the type from a value.</summary>
     class function  High<T>(const AEnumValue: T): T; overload; static;
-    /// <summary>열거형의 마지막 서수.</summary>
+    /// <summary>Last ordinal of the enum.</summary>
     class function  HighAsInteger<T>: Integer; overload; static;
-    /// <summary>열거형의 마지막 서수 — 값으로 타입을 추론하는 판.</summary>
+    /// <summary>Last ordinal of the enum: the variant that infers the type from a value.</summary>
     class function  HighAsInteger<T>(const AEnumValue: T): Integer; overload; static;
-    /// <summary>서수 → 선언된 이름 — 타입을 실행 중에 아는 판. 범위 밖이면 빈 글.</summary>
+    /// <summary>Ordinal → declared name, for a type known only at run time. Empty text if out of range.</summary>
     class function  OrdinalToString(AType: PTypeInfo; const AOrdinal: Integer): string; static;
-    /// <summary>정수가 그 열거형의 서수 범위 안인가.</summary>
+    /// <summary>Whether an integer is within the ordinal range of the enum.</summary>
     class function  IntegerInRange<T>(const AIntegerValue: Integer): Boolean; overload; static;
-    /// <summary>정수가 그 열거형의 서수 범위 안인가 — 값으로 타입을 추론하는 판.</summary>
+    /// <summary>Whether an integer is within the ordinal range of the enum: the variant that infers the type from a value.</summary>
     class function  IntegerInRange<T>(const AEnumValue: T; const AIntegerValue: Integer): Boolean; overload; static;
-    /// <summary>서수 → 열거형 값.</summary>
-    /// <exception cref="EArgumentOutOfRangeException">범위 밖이면.</exception>
+    /// <summary>Ordinal → enum value.</summary>
+    /// <exception cref="EArgumentOutOfRangeException">Out of range.</exception>
     class function  IntegerToEnum<T>(const AIntegerValue: Integer): T; static;
-    /// <summary>변수의 서수가 타입 범위 안인가 — 검사 없이 정수에서 캐스트한 값을 거를 때.</summary>
+    /// <summary>Whether a variable's ordinal is within the type's range, to filter values cast from integers unchecked.</summary>
     class function  IsValid<T>(const AEnumValue: T): Boolean; static;
-    /// <summary>열거형의 첫 값.</summary>
+    /// <summary>First value of the enum.</summary>
     class function  Low<T>: T; overload; static;
-    /// <summary>열거형의 첫 값 — 값으로 타입을 추론하는 판.</summary>
+    /// <summary>First value of the enum: the variant that infers the type from a value.</summary>
     class function  Low<T>(const AEnumValue: T): T; overload; static;
-    /// <summary>열거형의 첫 서수.</summary>
+    /// <summary>First ordinal of the enum.</summary>
     class function  LowAsInteger<T>: Integer; overload; static;
-    /// <summary>열거형의 첫 서수 — 값으로 타입을 추론하는 판.</summary>
+    /// <summary>First ordinal of the enum: the variant that infers the type from a value.</summary>
     class function  LowAsInteger<T>(const AEnumValue: T): Integer; overload; static;
-    /// <summary>모든 값의 이름(차례대로).</summary>
-    /// <param name="AStripLowercasePrefix">True 면 앞의 소문자 접두어를 뗀다.</param>
+    /// <summary>Names of all values (in order).</summary>
+    /// <param name="AStripLowercasePrefix">If True, strips the leading lowercase prefix.</param>
     class function  Names<T>(const AStripLowercasePrefix: Boolean = False): TArray<string>; static;
-    /// <summary>다음 값. 마지막에서 멈추고, 범위 밖 값은 첫·마지막 사이로 자른다.</summary>
+    /// <summary>Next value. Stops at the last; a value out of range is clamped between first and last.</summary>
     class function  NextValue<T>(const AEnumValue: T): T; static;
-    /// <summary>다음 값. 마지막 다음은 처음(범위 밖 값도 처음부터).</summary>
+    /// <summary>Next value. After the last comes the first (out-of-range values also start from the first).</summary>
     class function  NextValueWrap<T>(const AEnumValue: T): T; static;
-    /// <summary>이전 값. 처음에서 멈추고, 범위 밖 값은 첫·마지막 사이로 자른다.</summary>
+    /// <summary>Previous value. Stops at the first; a value out of range is clamped between first and last.</summary>
     class function  PreviousValue<T>(const AEnumValue: T): T; static;
-    /// <summary>이전 값. 처음 이전은 마지막(범위 밖 값도 마지막부터).</summary>
+    /// <summary>Previous value. Before the first comes the last (out-of-range values also start from the last).</summary>
     class function  PreviousValueWrap<T>(const AEnumValue: T): T; static;
-    /// <summary>집합 → 문자열(<c>fsBold,fsItalic</c>, 괄호를 원하면 <c>[fsBold,fsItalic]</c>).</summary>
-    /// <param name="ASet">열거형의 집합.</param>
-    /// <param name="ABrackets">True 면 대괄호로 감싼다.</param>
-    /// <exception cref="ENotSupportedException">열거형의 집합이 아니거나 원소 타입에 RTTI 가 없으면.</exception>
+    /// <summary>Set → string (<c>fsBold,fsItalic</c>, or <c>[fsBold,fsItalic]</c> if brackets are wanted).</summary>
+    /// <param name="ASet">A set of an enum.</param>
+    /// <param name="ABrackets">If True, wraps in square brackets.</param>
+    /// <exception cref="ENotSupportedException">Not a set of an enum, or the element type has no RTTI.</exception>
     class function  SetToString<TSet>(const ASet: TSet; const ABrackets: Boolean = False): string; static;
-    /// <summary>이름 → 값. 알 수 없으면 기본값.</summary>
-    /// <param name="AEnumString">이름이나 별칭(대소문자 무시).</param>
-    /// <param name="ADefault">실패 시 돌려줄 값.</param>
-    /// <param name="AAllowStrippedName">True 면 접두어를 뗀 이름도 받는다(맞는 값이 정확히 하나일 때만).</param>
+    /// <summary>Name → value. The default value if unknown.</summary>
+    /// <param name="AEnumString">Name or alias (case-insensitive).</param>
+    /// <param name="ADefault">Value returned on failure.</param>
+    /// <param name="AAllowStrippedName">If True, also accepts the name without prefix (only when exactly one value
+    /// matches).</param>
     class function  StringToEnumDef<T>(const AEnumString: string; const ADefault: T;
       const AAllowStrippedName: Boolean = False): T; static;
-    /// <summary>문자열 → 집합(괄호 있어도 없어도, <c>''</c>·<c>[]</c> 는 빈 집합).</summary>
-    /// <exception cref="EArgumentException">원소 이름이 그 타입의 값이 아니면.</exception>
+    /// <summary>String → set (with or without brackets; <c>''</c> and <c>[]</c> are the empty set).</summary>
+    /// <exception cref="EArgumentException">An element name is not a value of that type.</exception>
     class function  StringToSet<TSet>(const ASetString: string): TSet; static;
-    /// <summary>서수 → 값. 범위 밖이면 False 이고 <paramref name="AEnumValue"/> 는 첫 값.</summary>
+    /// <summary>Ordinal → value. False if out of range, and <paramref name="AEnumValue"/> is the first value.</summary>
     class function  TryIntegerToEnum<T>(const AIntegerValue: Integer; out AEnumValue: T): Boolean; static;
-    /// <summary>이름 → 값. 실패하면 False 이고 <paramref name="AEnumValue"/> 는 첫 값.</summary>
-    /// <remarks>실패 값이 <c>Default(T)</c> 가 아니라 첫 값인 까닭 — 0 에서 시작하지 않는 부분 범위 타입에서
-    ///   <c>Default(T)</c> 는 유효한 값이 아니다.</remarks>
+    /// <summary>Name → value. False on failure, and <paramref name="AEnumValue"/> is the first value.</summary>
+    /// <remarks>Why the failure value is the first value and not <c>Default(T)</c>: in a subrange type that does not
+    ///   start at 0, <c>Default(T)</c> is not a valid value.</remarks>
     class function  TryStringToEnum<T>(const AEnumString: string; out AEnumValue: T;
       const AAllowStrippedName: Boolean = False): Boolean; static;
-    /// <summary>문자열 → 집합. 실패하면 False 이고 <paramref name="ASet"/> 는 빈 집합.</summary>
+    /// <summary>String → set. False on failure, and <paramref name="ASet"/> is the empty set.</summary>
     class function  TryStringToSet<TSet>(const ASetString: string; out ASet: TSet): Boolean; static;
-    /// <summary>이름이나 별칭 → 서수 — 타입을 실행 중에 아는 판. 대소문자를 가리지 않고, 모르면 False 이고 -1.</summary>
-    /// <param name="AType">열거형의 타입 정보. 열거형이 아니면 False.</param>
+    /// <summary>Name or alias → ordinal, for types known at run time. Case-insensitive; False and -1 if unknown.</summary>
+    /// <param name="AType">Type information of the enum. False if it is not an enum.</param>
     class function  TryStringToOrdinal(AType: PTypeInfo; const AEnumString: string; out AOrdinal: Integer): Boolean; static;
-    /// <summary>모든 값(차례대로) — <c>for LAlign in TEnumHelper.Values&lt;TAlign&gt; do</c>.</summary>
+    /// <summary>All values (in order): <c>for LAlign in TEnumHelper.Values&lt;TAlign&gt; do</c>.</summary>
     class function  Values<T>: TArray<T>; static;
-    /// <summary>값의 다른 이름을 등록한다 — <c>TEnumHelper.RegisterAlias&lt;TComboStyle&gt;('csDropDownList', csDropDownList)</c>.</summary>
+    /// <summary>Registers another name for a value: <c>TEnumHelper.RegisterAlias&lt;TComboStyle&gt;('csDropDownList', csDropDownList)</c>.</summary>
     /// <remarks>
-    ///   별칭 상수를 선언한 유닛의 initialization 에서 부르고 finalization 에서 <see cref="UnregisterAlias"/> 로 뺀다.
-    ///   여럿을 한 번에 넣을 때는 <c>System.TypInfo.RegisterEnumAliases</c>.
+    ///   Call it from the initialization of the unit declaring the alias constant and remove it in finalization with
+    ///   <see cref="UnregisterAlias"/>. To add several at once, use <c>System.TypInfo.RegisterEnumAliases</c>.
     /// </remarks>
-    /// <exception cref="EArgumentException">같은 별칭이 그 타입의 다른 값에 이미 있으면.</exception>
+    /// <exception cref="EArgumentException">The same alias already exists for another value of that type.</exception>
     class procedure RegisterAlias<T>(const AAlias: string; const AEnumValue: T); static;
-    /// <summary>이름 → 값.</summary>
-    /// <exception cref="EArgumentException">그 타입의 값 이름이 아니면 — 이때 <paramref name="AEnumValue"/> 는 그대로다.</exception>
+    /// <summary>Name → value.</summary>
+    /// <exception cref="EArgumentException">Not a value name of that type; <paramref name="AEnumValue"/> is then
+    /// left unchanged.</exception>
     class procedure StringToEnum<T>(const AEnumString: string; var AEnumValue: T;
       const AAllowStrippedName: Boolean = False); static;
-    /// <summary><see cref="RegisterAlias"/> 로 넣은 별칭을 뺀다.</summary>
+    /// <summary>Removes an alias added with <see cref="RegisterAlias"/>.</summary>
     class procedure UnregisterAlias<T>(const AAlias: string; const AEnumValue: T); static;
   end;
 

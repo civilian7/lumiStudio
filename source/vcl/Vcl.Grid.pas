@@ -50,7 +50,7 @@ uses
 {$ENDREGION}
 
 resourcestring
-  /// <summary>ekImage 셀의 파일 선택 대화상자 필터.</summary>
+  /// <summary>Filter of the file selection dialog of an ekImage cell.</summary>
   SGridImageFilter = '이미지 파일|*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.ico|모든 파일|*.*';
   SGridFilterRebuildFormat = '필터 재구성 — 조건 %d개, 전체 %d행 중 %d행 통과';
   SGridFilterTreeRootNotGroup = '필터 트리 JSON 최상위가 그룹이 아닙니다 — 기존 트리를 유지합니다';
@@ -67,47 +67,50 @@ resourcestring
 
 const
   /// <summary>
-  ///   NULL 마커 — SCQueryResult.NULL_MARKER(FBDb)와 동일 값을 유지한다.
-  ///   그리드를 FBDb 에서 독립시키기 위해 값을 직접 정의(값 변경 시 양쪽 동기 필요).
+  ///   NULL marker - kept equal to SCQueryResult.NULL_MARKER (FBDb).
+  ///   The value is defined here to make the grid independent of FBDb (both must be synchronized if it changes).
   /// </summary>
   NullMarker = #1'NULL';
   WM_GRID_SHOWEDITOR = WM_USER + 100;
   /// <summary>
-  ///   필터 행 편집 시작을 <b>MouseDown 이 끝난 뒤로</b> 미루는 내부 메시지.
-  ///   WParam = 컬럼 인덱스. (즉시 열면 그리드의 SetFocus 에 포커스를 도로 빼앗긴다)
+  ///   Internal message that defers starting the filter row edit until after MouseDown has ended.
+  ///   WParam = column index. (Opening at once would lose focus back to the grid's SetFocus.)
   /// </summary>
   CM_SCGRID_FILTEREDIT = WM_USER + 101;
 
   /// <summary>
-  ///   <c>TGridColors</c> 의 멤버 수. 멤버가 전부 <c>TColor</c> 라 배열처럼 훑어
-  ///   '앱이 바꾼 멤버' 를 판별하는 데 쓴다(멤버마다 손으로 22줄 쓰지 않기 위해).
-  ///   멤버를 추가하면 이 값도 같이 늘린다 — 구현부 <c>initialization</c> 의
-  ///   <c>Assert</c> 가 안 맞으면 잡는다.
+  ///   Number of members of <c>TGridColors</c>. All members are <c>TColor</c>, so it is scanned like an array to tell
+  ///   which members the app changed (to avoid writing each member by hand).
+  ///   Increase this value when adding members - an <c>Assert</c> in the implementation's <c>initialization</c>
+  ///   catches a mismatch.
   /// </summary>
   GRID_COLOR_COUNT = 23;
 
-  /// <summary>채우기 핸들 한 변의 길이(96DPI 논리값). 실제 크기는 현재 DPI 로 스케일한다.</summary>
+  /// <summary>Side length of the fill handle (96 DPI logical value). The actual size is scaled by the current
+/// DPI.</summary>
   FILL_HANDLE_SIZE_96 = 7;
 
-  /// <summary>가로 스크롤 화살표 한 번의 이동량(px). 기존 휠·키보드 이동과 같은 폭이다.</summary>
+  /// <summary>Amount one horizontal scroll arrow moves (px). The same width as the existing wheel and keyboard
+/// movement.</summary>
   HSCROLL_STEP_96 = 40;
 
-  /// <summary>디테일 펼침 토글 한 변(96DPI 논리값).</summary>
+  /// <summary>Side of the detail expand toggle (96 DPI logical value).</summary>
   DETAIL_TOGGLE_SIZE_96 = 12;
 
 type
   TCustomGrid = class;
 
-  /// <summary>누른 마우스가 그리드에서 하고 있는 일 — 없음, 칸 고르기, 열 폭·행 높이 조절, 열·행 옮기기.</summary>
+  /// <summary>What the pressed mouse is doing in the grid - none, selecting cells, sizing column width or row height,
+/// moving columns or rows.</summary>
   TGridPointerAction = (gpaNone, gpaSelectCells, gpaSizeColumn, gpaSizeRow, gpaMoveColumn, gpaMoveRow);
 
   /// <summary>
-  ///   행 번호 목록 — 넣은 순서를 지키면서 <c>Contains</c> 는 해시로 답합니다(선택된 행 집합).
+  ///   List of row numbers - keeps insertion order and answers <c>Contains</c> by hash (set of selected rows).
   /// </summary>
   /// <remarks>
-  ///   주의: 전체 선택(Ctrl+A) 뒤에는 행 수만큼 들어 있다. <c>TList.Contains</c> 는 선형이라, 행을
-  ///   그릴 때마다·복사할 때 행마다 물으면 O(행 × 선택) 이 된다. 추가·삭제는 <c>TList</c> 의
-  ///   가상 <c>Notify</c> 로 개수표를 함께 맞추므로 호출하는 쪽은 <c>TList</c> 그대로 쓴다.
+  ///   Warning: after select all (Ctrl+A) it holds as many as there are rows. <c>TList.Contains</c> is linear, so
+  ///   asking per row when drawing or copying would be O(rows × selection). Additions and removals keep a count table
+  ///   in step through <c>TList</c>'s virtual <c>Notify</c>, so callers use it as a plain <c>TList</c>.
   /// </remarks>
   TGridRowList = class(TList<Integer>)
   private
@@ -118,47 +121,48 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>행이 목록에 있는지 — O(1).</summary>
+    /// <summary>Whether the row is in the list - O(1).</summary>
     function  Contains(const AValue: Integer): Boolean; reintroduce;
   end;
 
-  /// <summary>그리드가 셀 내용을 어디서 가져올지.</summary>
+  /// <summary>Where the grid gets cell content from.</summary>
   /// <summary>
-  ///   필터 드롭다운에 실을 값 목록을 <b>앱이 공급</b>하는 이벤트.
+  ///   Event by which the app supplies the value list to put in the filter drop-down.
   /// </summary>
   /// <remarks>
-  ///   주의: 가상 모드에서 그리드가 스스로 모으면 <c>OnGetCellText</c> 를 <b>행 수만큼</b>
-  ///   부른다 — 100만 행이면 필터 화살표 한 번에 화면이 멈춘다. 데이터를 들고 있는
-  ///   쪽(앱·서버)이 <c>DISTINCT</c> 로 뽑아 주는 편이 언제나 싸다.
-  ///   <para><c>AHandled := True</c> 로 두면 그리드는 자체 수집을 <b>하지 않는다</b>.</para>
+  ///   Warning: if the grid collects it itself in virtual mode it calls <c>OnGetCellText</c> as many times as there
+  ///   are rows - with a million rows, one press of a filter arrow freezes the screen. It is always cheaper for
+  ///   whoever holds the data (app, server) to extract it with <c>DISTINCT</c>.
+  ///   <para>With <c>AHandled := True</c> the grid does not collect by itself.</para>
   /// </remarks>
   TGridFilterValuesEvent = procedure(ASender: TObject; ACol: Integer;
     AValues: TStrings; var AHandled: Boolean) of object;
   /// <summary>
-  ///   붙여넣기가 <b>행이 모자라 잘렸을 때</b> 발생합니다.
+  ///   Raised when a paste was truncated because there were not enough rows.
   /// </summary>
   /// <remarks>
-  ///   주의: 말없이 자르면 사용자는 <b>붙여넣은 줄 알고 지나간다</b>. 100줄을 붙였는데 20줄만
-  ///   들어가도 화면상 티가 나지 않는다 — 나머지 80줄이 어디 갔는지 알 방법이 없다.
-  ///   <para><c>AAddRows := True</c> 로 두면 그리드가 모자란 만큼 행을 <b>더 만들어</b>
-  ///   마저 붙인다(내부 모드에서만 가능하다).</para>
+  ///   Warning: if it truncated silently the user would move on believing it was pasted. Pasting 100 lines with only
+  ///   20 going in does not show on screen - there is no way to know where the other 80 went.
+  ///   <para>With <c>AAddRows := True</c> the grid creates the missing rows and pastes the rest (possible only in
+  ///   internal mode).</para>
   /// </remarks>
   TGridPasteOverflowEvent = procedure(ASender: TObject; ADroppedLines: Integer;
     var AAddRows: Boolean) of object;
 
-  /// <summary>붙여넣은 값이 들어가지 못한 셀과 그 까닭.</summary>
+  /// <summary>A cell that a pasted value could not enter, and why.</summary>
   TGridRefusedCell = record
     Col: Integer;
-    /// <summary>데이터 행.</summary>
+    /// <summary>Data row.</summary>
     DataRow: Integer;
-    /// <summary>붙여넣을 때 화면에 보이던 행(0부터).</summary>
+    /// <summary>The row visible on screen at paste time (from 0).</summary>
     ViewRow: Integer;
-    /// <summary>붙이려던 글.</summary>
+    /// <summary>The text that was to be pasted.</summary>
     Text: string;
     Reason: string;
   end;
 
-  /// <summary>붙여넣은 값 가운데 들어가지 못한 것이 있다. 나머지는 이미 들어갔다(<see cref="Changed"/>).</summary>
+  /// <summary>Some of the pasted values could not be entered. The rest have already gone in
+/// (<see cref="Changed"/>).</summary>
   EGridPasteRefused = class(Exception)
   private
     FCells: TArray<TGridRefusedCell>;
@@ -167,280 +171,286 @@ type
   public
     constructor Create(const AMessage: string; const ACells: TArray<TGridRefusedCell>; AChanged, ADroppedLines: Integer);
 
-    /// <summary>값이 들어가지 못한 셀. 셀의 값은 그대로다.</summary>
+    /// <summary>Cells a value could not enter. The cell's value is unchanged.</summary>
     property Cells: TArray<TGridRefusedCell> read FCells;
-    /// <summary>값이 바뀐 셀 수.</summary>
+    /// <summary>Number of cells whose value changed.</summary>
     property Changed: Integer read FChanged;
-    /// <summary>붙일 행이 없어 버린 줄 수. 데이터 그리드만 센다.</summary>
+    /// <summary>Number of lines discarded for lack of rows to paste into. Counted only by the data grid.</summary>
     property DroppedLines: Integer read FDroppedLines;
   end;
 
-  /// <summary>데이터 그리드가 여러 행을 저장하지 않았거나, 저장하다 실패해 모두 되돌렸다. 바뀐 행은 없다.</summary>
+  /// <summary>The data grid did not save several rows, or failed while saving and reverted all. No row changed.</summary>
   EGridRowsNotSaved = class(EGridPasteRefused)
   private
     FViewRow: Integer;
   public
     constructor Create(const AMessage: string; const ACells: TArray<TGridRefusedCell>; ADroppedLines, AViewRow: Integer);
 
-    /// <summary>저장하지 못한 행 — 시작할 때 화면에 보이던 행(0부터). 어느 한 행의 탓이 아니면 -1.</summary>
+    /// <summary>The row that could not be saved - the row visible on screen at the start (from 0). -1 if no single row is
+/// at fault.</summary>
     property ViewRow: Integer read FViewRow;
   end;
 
-  /// <summary>여러 셀에 한꺼번에 쓸 때의 셀 하나.</summary>
+  /// <summary>One cell when writing many cells at once.</summary>
   TGridCellWrite = record
     Col: Integer;
-    /// <summary>데이터 행.</summary>
+    /// <summary>Data row.</summary>
     DataRow: Integer;
-    /// <summary>쓰기 시작할 때 화면에 보이던 행(0부터).</summary>
+    /// <summary>The row visible on screen when writing started (from 0).</summary>
     ViewRow: Integer;
-    /// <summary>붙이려던 글.</summary>
+    /// <summary>The text that was to be pasted.</summary>
     Text: string;
-    /// <summary>셀에 둘 값. 룩업 열이면 코드다.</summary>
+    /// <summary>Value to put in the cell. The code for a lookup column.</summary>
     Value: string;
   end;
 
   /// <summary>
-  ///   데이터 그리드가 여러 행을 고쳐 저장하기 전에 묻는다. 처리기가 있으면 확인 창은 뜨지 않는다.
+  ///   Asks before the data grid modifies and saves several rows. With a handler, no confirm window appears.
   /// </summary>
-  /// <param name="ARowCount">값이 바뀌는 행 수.</param>
-  /// <param name="ARefused">값을 받지 못해 바꾸지 않을 셀과 그 까닭.</param>
-  /// <param name="ADroppedLines">행이 모자라 붙이지 못하는 줄 수.</param>
-  /// <param name="ASave">True 로 두면 저장한다. 처음 값은 False 이고, False 면 아무것도 바꾸지 않는다.</param>
+  /// <param name="ARowCount">Number of rows whose values change.</param>
+  /// <param name="ARefused">Cells that will not change because they did not accept the value, and why.</param>
+  /// <param name="ADroppedLines">Number of lines that cannot be pasted for lack of rows.</param>
+  /// <param name="ASave">Set True to save. The initial value is False, and with False nothing changes.</param>
   TGridConfirmSaveRowsEvent = procedure(ASender: TObject; ARowCount: Integer; const ARefused: TArray<TGridRefusedCell>;
     ADroppedLines: Integer; var ASave: Boolean) of object;
 
-  /// <summary>셀 값을 어디서 가져올지.</summary>
+  /// <summary>Where cell values come from.</summary>
   TGridDataMode = (
-    /// <summary>그리드 내부 배열에 담아 둔다(기본). <c>Cells[]</c> 로 넣고 읽는다.</summary>
+    /// <summary>Held in an array inside the grid (default). Put and read with <c>Cells[]</c>.</summary>
     gdmInternal,
     /// <summary>
-    ///   그릴 때마다 <c>OnGetCellText</c> 로 묻는다. 큰 데이터를 복사 없이 보여 줄 때 쓴다.
+    ///   Asks <c>OnGetCellText</c> on every draw. Used to show large data without copying.
     /// </summary>
     gdmVirtual
   );
 
-  /// <summary>정렬 방향.</summary>
+  /// <summary>Sort direction.</summary>
   TSortOrder = (
-    /// <summary>정렬하지 않음.</summary>
+    /// <summary>Not sorted.</summary>
     soNone,
-    /// <summary>오름차순.</summary>
+    /// <summary>Ascending.</summary>
     soAscending,
-    /// <summary>내림차순.</summary>
+    /// <summary>Descending.</summary>
     soDescending
   );
 
-  /// <summary>컬럼이 담는 값의 종류. 정렬 비교·기본 정렬(맞춤)·편집기 선택에 쓰인다.</summary>
+  /// <summary>Kind of value a column holds. Used for sort comparison, default alignment and editor selection.</summary>
   TColumnType = (
-    /// <summary>문자열(기본). 사전순으로 비교한다.</summary>
+    /// <summary>String (default). Compared lexicographically.</summary>
     ctText,
-    /// <summary>숫자. 값으로 비교하고 오른쪽 정렬한다.</summary>
+    /// <summary>Number. Compared by value and right aligned.</summary>
     ctNumber,
-    /// <summary>날짜·시각.</summary>
+    /// <summary>Date and time.</summary>
     ctDate,
-    /// <summary>이진 데이터. 텍스트로 그리지 않는다.</summary>
+    /// <summary>Binary data. Not drawn as text.</summary>
     ctBlob,
-    /// <summary>참/거짓. 체크 표시로 그린다.</summary>
+    /// <summary>True/false. Drawn as a check mark.</summary>
     ctBoolean
   );
 
-  /// <summary>체크박스 셀을 언제 눌러 바꿀 수 있는지.</summary>
+  /// <summary>When a check box cell can be pressed to change it.</summary>
   /// <remarks>
-  ///   주의: <b>고르기용 체크박스는 「편집」이 아니다.</b> 조회 전용 그리드에 선택용 체크를
-  ///   두는 것은 아주 흔한데, 토글이 편집 경로에 묶여 있으면 <c>goReadOnly</c> 를 켜는
-  ///   순간 함께 죽는다 — 게다가 <b>머리글 마스터 체크는 살아 있어서</b> 전체 선택은
-  ///   되는데 개별 행만 조용히 안 먹는 상태가 된다(원인을 찾기 어려운 모양이다).
+  ///   Warning: a check box for selecting is not "editing". Putting a selection check in a read-only grid is very
+  ///   common, and if toggling is tied to the edit path it dies the moment <c>goReadOnly</c> is turned on - and since
+  ///   the header master check is still alive, select all works while individual rows silently do not (a shape whose
+  ///   cause is hard to find).
   /// </remarks>
   TGridCheckMode = (
-    cmEdit,     /// 편집 경로를 따른다(기본). goReadOnly 면 바뀌지 않는다
-    cmAlways,   /// 조회 전용 그리드에서도 클릭하면 바뀐다
-    cmNever     /// 보여 주기만 한다
+    cmEdit,     /// Follows the edit path (default). Does not change if goReadOnly
+    cmAlways,   /// Changes on click even in a read-only grid
+    cmNever     /// Only displays
   );
 
-  /// <summary>머리글 글자를 어디에 맞출지.</summary>
+  /// <summary>Where to align the header text.</summary>
   TGridTitleAlign = (
-    gtaAuto,     /// 컬럼 Alignment 를 따라간다(기본)
+    gtaAuto,     /// Follows the column Alignment (default)
     gtaLeft,
     gtaCenter,
     gtaRight
   );
 
-  /// <summary>이 컬럼의 셀을 <b>몇 번 눌러</b> 편집을 시작할지.</summary>
+  /// <summary>How many presses start editing in this column's cells.</summary>
   /// <remarks>
-  ///   그리드 전체의 <c>AutoEdit</c> 를 컬럼 하나가 덮어쓴다. 비고처럼 자주 고치는 열은
-  ///   한 번에 열리고, 코드처럼 실수로 열리면 안 되는 열은 두 번 눌러야 열리게 둘 수 있다.
+  ///   One column overrides the grid wide <c>AutoEdit</c>. A column often edited, such as remarks, opens on one press,
+  ///   and a column that must not open by mistake, such as a code, can need two presses.
   /// </remarks>
   TGridEditTrigger = (
-    etDefault,   /// 그리드의 AutoEdit 를 따른다(기본)
-    etClick,     /// 한 번 눌러 편집
-    etDblClick   /// 두 번 눌러 편집(더블클릭·Enter·F2)
+    etDefault,   /// Follows the grid's AutoEdit (default)
+    etClick,     /// Edit on one press
+    etDblClick   /// Edit on two presses (double click, Enter, F2)
   );
 
-  /// <summary>이 컬럼의 셀을 <b>값이 같은 이웃 행끼리 자동으로 세로 병합</b>할지.</summary>
+  /// <summary>Whether this column's cells are merged vertically automatically between neighboring rows with the same
+/// value.</summary>
   /// <remarks>
-  ///   부서·팀처럼 정렬하면 같은 값이 잇달아 나오는 열에 쓴다. 병합은 <b>화면 순서</b>
-  ///   기준이라 정렬·필터를 바꾸면 따라 바뀐다.
-  ///   <para><c>amEqualWithinLeft</c> 는 계층 병합이다 — 팀 열이 부서 열 안에서만 합쳐지게
-  ///   하려면 팀 열을 이것으로 둔다. 같은 팀 이름이 다른 부서에 있어도 부서 경계를 넘어
-  ///   합쳐지지 않는다.</para>
+  ///   For columns where equal values come in a row when sorted, such as department or team. Merging is based on
+  ///   screen order, so it changes with sort and filter.
+  ///   <para><c>amEqualWithinLeft</c> is hierarchical merging - set it on the team column to merge teams only within
+  ///   a department column. The same team name in another department does not merge across the department
+  ///   boundary.</para>
   /// </remarks>
   TGridAutoMerge = (
-    amNone,             /// 병합하지 않는다(기본)
-    amEqual,            /// 위 행과 값이 같으면 병합
-    amEqualWithinLeft   /// 위 행과 값이 같고, 왼쪽의 자동 병합 열도 그 두 행에서 합쳐져 있을 때만
+    amNone,             /// Does not merge (default)
+    amEqual,            /// Merges if the value equals the row above
+    amEqualWithinLeft   /// Only when the value equals the row above and the automatic merge columns to the left are also merged for the two
+/// rows
   );
 
   /// <summary>
-  ///   셀 편집기 종류
+  ///   Cell editor kind
   /// </summary>
   TEditorKind = (
-    ekText,       // 기본 텍스트 (TGridTextEdit)
-    ekCombo,      // 드롭다운 콤보박스 (PickList + 자유 입력)
-    ekDropDown,   // 드롭다운 전용 (PickList에서만 선택)
-    ekCheckBox,   // YES/빈값 토글 (에디터 없이 즉시 전환)
-    ekSpin,       // 숫자 스핀(Min/Max/Increment, ▲▼)
-    ekDate,       // 날짜 + 달력 드롭다운(TDateTimePicker)
-    ekProgress,   // 진행바(표시 전용, 읽기전용)
-    ekButton,     // 셀 버튼(클릭 시 OnCellButtonClick)
-    ekMemo,       // 멀티라인 드롭다운 에디터 (TMemo 인플레이스)
-    ekImage       // 이미지(셀 값=파일 경로, 표시 전용·읽기전용)
+    ekText,       // basic text (TGridTextEdit)
+    ekCombo,      // drop-down combo box (PickList + free input)
+    ekDropDown,   // drop-down only (choose only from PickList)
+    ekCheckBox,   // YES/empty toggle (switches at once without an editor)
+    ekSpin,       // numeric spin (Min/Max/Increment, ▲▼)
+    ekDate,       // date + calendar drop-down (TDateTimePicker)
+    ekProgress,   // progress bar (display only, read only)
+    ekButton,     // cell button (OnCellButtonClick on click)
+    ekMemo,       // multiline drop-down editor (TMemo in place)
+    ekImage       // image (cell value = file path, display only and read only)
   );
 
   /// <summary>
-  ///   NULL 셀 표시 스타일
+  ///   NULL cell display style
   /// </summary>
   TNullStyle = (
-    nsNone,       // 빈 셀로 표시 (기존)
-    nsText,       // <NULL> 텍스트만 (NullFont 색상)
-    nsHighlight   // 빨간 배경 + <NULL> 텍스트
+    nsNone,       // shown as an empty cell (existing)
+    nsText,       // <NULL> text only (NullFont color)
+    nsHighlight   // red background + <NULL> text
   );
 
   /// <summary>
-  ///   셀 병합 범위
+  ///   Cell merge range
   /// </summary>
   TMergeRange = record
-    Col: Integer;       // 앵커 컬럼
-    Row: Integer;       // 앵커 행 (visual)
+    Col: Integer;       // anchor column
+    Row: Integer;       // anchor row (visual)
     ColSpan: Integer;   // >= 1
     RowSpan: Integer;   // >= 1
   end;
 
   /// <summary>
-  ///   <b>96DPI 논리 단위</b>로 계산한 인쇄 배치 — 공용 인쇄 인프라(<c>Vcl.Printers</c>)용.
+  ///   Print layout computed in 96 DPI logical units - for the common print infrastructure (<c>Vcl.Printers</c>).
   /// </summary>
   /// <remarks>
-  ///   주의: D2D 캔버스는 프린터 해상도로 만들되 DPI 를 알고 있어 <b>확대를 스스로 하므로</b>,
-  ///   여기서는 화면에 그릴 때와 같은 논리 좌표만 다루면 된다 — 폰트를 대상 PPI 로
-  ///   환산하던 계산이 통째로 사라진다.
+  ///   Warning: the D2D canvas is made at printer resolution but knows the DPI and scales by itself, so here only the
+  ///   same logical coordinates as drawing on screen are handled - the calculation that converted fonts to the target
+  ///   PPI disappears entirely.
   /// </remarks>
   TGridPrintLayoutF = record
-    /// <summary>인쇄 대상(보이는) 컬럼 인덱스.</summary>
+    /// <summary>Indexes of the printed (visible) columns.</summary>
     VisCols: TArray<Integer>;
-    /// <summary>각 컬럼의 인쇄 폭(논리 단위, 페이지 폭에 비례 배분).</summary>
+    /// <summary>Print width of each column (logical units, distributed in proportion to the page width).</summary>
     ColWidths: TArray<Single>;
     RowH: Single;
     HeaderH: Single;
     FooterH: Single;
     TitleH: Single;
-    /// <summary>여백을 뺀 인쇄 영역(논리 단위).</summary>
+    /// <summary>Print area without margins (logical units).</summary>
     Content: TRectF;
     RowsPerPage: Integer;
     TotalPages: Integer;
   end;
 
-  /// <summary>푸터에 표시할 집계 함수.</summary>
+  /// <summary>Aggregate function to show in the footer.</summary>
   TFooterFunction = (
-    /// <summary>집계하지 않음(기본).</summary>
+    /// <summary>No aggregate (default).</summary>
     ffNone,
-    /// <summary>행 개수.</summary>
+    /// <summary>Row count.</summary>
     ffCount,
-    /// <summary>합계.</summary>
+    /// <summary>Sum.</summary>
     ffSum,
-    /// <summary>평균.</summary>
+    /// <summary>Average.</summary>
     ffAverage,
-    /// <summary>최댓값.</summary>
+    /// <summary>Maximum value.</summary>
     ffMax,
-    /// <summary>최솟값.</summary>
+    /// <summary>Minimum value.</summary>
     ffMin
   );
 
-  /// <summary>칸이 보이는 필드의 값이 무엇인지.</summary>
+  /// <summary>What the value of the field a cell shows is.</summary>
   TGridValueKind = (
-    /// <summary>수도 날짜도 아니다 — 칸의 글이 곧 값이다.</summary>
+    /// <summary>Neither number nor date - the cell's text is the value.</summary>
     gvkText,
-    /// <summary>수나 날짜의 필드인데 비어 있다(Null).</summary>
+    /// <summary>A number or date field that is empty (Null).</summary>
     gvkEmpty,
-    /// <summary>정수, 금액, 십진수.</summary>
+    /// <summary>Integer, currency, decimal.</summary>
     gvkDecimal,
-    /// <summary>실수.</summary>
+    /// <summary>Real number.</summary>
     gvkReal,
-    /// <summary>날짜.</summary>
+    /// <summary>Date.</summary>
     gvkDate
   );
 
-  /// <summary>칸이 보이는 필드의 값. 칸의 글은 서식에 맞춰 반올림되어 있어 셈에 쓸 수 없다.</summary>
+  /// <summary>Value of the field the cell shows. The cell's text is rounded to the format and cannot be used for
+/// calculation.</summary>
   TGridCellValue = record
     Kind: TGridValueKind;
-    /// <summary><c>gvkDecimal</c> 의 값.</summary>
+    /// <summary>Value of <c>gvkDecimal</c>.</summary>
     Exact: TDecimal;
-    /// <summary><c>gvkReal</c> 의 값, 또는 <c>gvkDate</c> 의 <c>TDateTime</c>.</summary>
+    /// <summary>Value of <c>gvkReal</c>, or the <c>TDateTime</c> of <c>gvkDate</c>.</summary>
     Real: Double;
-    /// <summary>서식을 입힌 글. 비어 있으면 빈 글.</summary>
-    /// <param name="AFormat"><c>FormatFloat</c> 나 <c>FormatDateTime</c> 의 서식.</param>
+    /// <summary>Formatted text. Empty string if empty.</summary>
+    /// <param name="AFormat">Format of <c>FormatFloat</c> or <c>FormatDateTime</c>.</param>
     function  Format(const AFormat: string): string;
-    /// <summary>서식 없는 글: 수는 구분 기호 없이, 실수는 유효 숫자 15자리까지, 날짜는 <c>yyyy-mm-dd hh:nn:ss</c>.</summary>
-    /// <param name="ADecimalPoint">소수점. 파일에는 점, 클립보드에는 이 PC 의 것을 쓴다.</param>
+    /// <summary>Unformatted text: numbers without separators, reals to 15 significant digits, dates as
+/// <c>yyyy-mm-dd hh:nn:ss</c>.</summary>
+    /// <param name="ADecimalPoint">Decimal point. A period for files, this PC's one for the clipboard.</param>
     function  PlainText(ADecimalPoint: Char = '.'): string;
-    /// <summary>견줄 수 있는 수로. 비어 있거나 글이거나 수가 아니면(NaN) False.</summary>
+    /// <summary>As a comparable number. False if empty, text or not a number (NaN).</summary>
     function  TryToDouble(out AValue: Double): Boolean;
   end;
 
-  /// <summary>한 열의 합계 — 바닥글과 묶음 소계가 함께 쓴다.</summary>
-  /// <remarks>실수 필드만 <c>Double</c> 로 더한다. 나머지는 십진수로 더해 끝자리까지 맞다.</remarks>
+  /// <summary>Sum of one column - used by both footer and group subtotals.</summary>
+  /// <remarks>Only real fields are added in <c>Double</c>. The rest are added in decimal, correct to the last
+  /// digit.</remarks>
   TGridTotal = record
-    { 실수 필드의 열 }
+    { Columns of real fields }
     IsReal: Boolean;
     Reals: TRealTotal;
-    { 그 밖의 열 }
+    { Other columns }
     Exact: TDecimalTotal;
-    /// <summary>수로 읽지 못한 칸(빈칸은 빼고).</summary>
+    /// <summary>Cells that could not be read as numbers (excluding blanks).</summary>
     Unread: Integer;
-    /// <summary>따로 센 것을 합친다.</summary>
+    /// <summary>Merges separately counted ones.</summary>
     procedure Merge(const AOther: TGridTotal);
-    /// <summary>합계·평균·최댓값·최솟값의 글. 센 수가 없으면 빈 글.</summary>
-    /// <param name="AFormat">열의 서식. 비어 있으면 천 단위 쉼표와 소수 둘째 자리까지.</param>
+    /// <summary>Text of sum, average, maximum and minimum. Empty string if nothing was counted.</summary>
+    /// <param name="AFormat">Column format. If empty, thousands commas and up to two decimals.</param>
     function  Text(AFunction: TFooterFunction; const AFormat: string): string;
-    /// <summary>합계·평균·최댓값·최솟값. 센 수가 없으면 <c>gvkEmpty</c>.</summary>
+    /// <summary>Sum, average, maximum and minimum. <c>gvkEmpty</c> if nothing was counted.</summary>
     function  Value(AFunction: TFooterFunction): TGridCellValue;
   end;
 
   /// <summary>
-  ///   집계 함수를 푸터에 붙일 <b>짧은 표시</b>로 바꿉니다.
+  ///   Turns the aggregate function into a short label to attach in the footer.
   /// </summary>
   TFooterFunctionHelper = record helper for TFooterFunction
-    /// <summary>'SUM'·'AVG'·'CNT'·'MAX'·'MIN'. <c>ffNone</c> 이면 빈 문자열.</summary>
-    /// <returns>집계 종류 약어.</returns>
+    /// <summary>'SUM', 'AVG', 'CNT', 'MAX', 'MIN'. Empty string for <c>ffNone</c>.</summary>
+    /// <returns>Abbreviation of the aggregate kind.</returns>
     function ToString: string;
   end;
 
-  /// <summary>왼쪽 인디케이터 칸에 무엇을 그릴지.</summary>
+  /// <summary>What to draw in the left indicator column.</summary>
   TIndicatorMode = (
-    /// <summary>아무것도 그리지 않음(현재 행 표시만).</summary>
+    /// <summary>Draws nothing (only the current row mark).</summary>
     imNone,
-    /// <summary>행 번호(1부터).</summary>
+    /// <summary>Row number (from 1).</summary>
     imRowNumber
   );
 
   /// <summary>
-  ///   인디케이터 행 번호 표시 모드
+  ///   Indicator row number display mode
   /// </summary>
   TIndicatorNumberMode = (
-    inmAll,         // 모든 행 번호 표시
-    inmInterval,    // 간격별 표시 (1, 5, 10, 15...)
-    inmCurrentOnly  // 현재 행만 표시
+    inmAll,         // all row numbers
+    inmInterval,    // at intervals (1, 5, 10, 15...)
+    inmCurrentOnly  // current row only
   );
 
   /// <summary>
-  ///   인디케이터 설정. 모드, 번호 표시, 폰트, 너비를 통합 관리합니다.
+  ///   Indicator settings. Manages mode, number display, font and width together.
   /// </summary>
   TIndicator = class(TProperty)
   private
@@ -463,38 +473,38 @@ type
     procedure Assign(ASource: TPersistent); override;
 
     /// <summary>
-    ///   인디케이터 전용 폰트
+    ///   Indicator font
     /// </summary>
     property Font: TFont read FFont;
     /// <summary>
-    ///   인디케이터 표시 모드 (없음 / 행 번호)
+    ///   Indicator display mode (none / row number)
     /// </summary>
     property Mode: TIndicatorMode read FMode write SetMode;
     /// <summary>
-    ///   행 번호 간격 (inmInterval 모드, 기본 5)
+    ///   Row number interval (inmInterval mode, default 5)
     /// </summary>
     property NumberInterval: Integer read FNumberInterval write SetNumberInterval;
     /// <summary>
-    ///   행 번호 표시 모드 (전체 / 간격 / 현재만)
+    ///   Row number display mode (all / interval / current only)
     /// </summary>
     property NumberMode: TIndicatorNumberMode read FNumberMode write SetNumberMode;
     /// <summary>
-    ///   인디케이터 헤더 클릭 시 전체 선택 여부 (기본: True)
+    ///   Whether clicking the indicator header selects all (default: True)
     /// </summary>
     property SelectAllOnHeaderClick: Boolean read FSelectAllOnHeaderClick write FSelectAllOnHeaderClick;
     /// <summary>
-    ///   컬럼 헤더 클릭 시 해당 컬럼 전체 선택 여부 (기본: True)
+    ///   Whether clicking a column header selects the whole column (default: True)
     /// </summary>
     property SelectColumnOnHeaderClick: Boolean read FSelectColumnOnHeaderClick write FSelectColumnOnHeaderClick;
     /// <summary>
-    ///   인디케이터 컬럼 너비 (96DPI 논리값, 기본 40)
+    ///   Indicator column width (96 DPI logical value, default 40)
     /// </summary>
     property Width: Integer read FWidth write SetWidth;
   end;
 
   /// <summary>
-  ///   그룹화 표시 옵션 그룹 프로퍼티. 값은 소유 그리드의 필드/세터에 위임한다.
-  ///   (group-by-box 밴드·닫기 버튼, 그룹 요약, 고정 그룹 헤더, 스크롤바 그룹 마커)
+  ///   Group property of grouping display options. Values are delegated to the owning grid's fields and setters.
+  ///   (group-by-box band and close button, group summary, pinned group header, scrollbar group markers)
   /// </summary>
   TGridGrouping = class(TProperty)
   private
@@ -513,45 +523,44 @@ type
     constructor Create(AGrid: TCustomGrid); reintroduce;
   published
     /// <summary>
-    ///   컬럼 헤더 위에 그룹박스 밴드를 표시합니다. True면 밴드 높이(30px 96DPI)만큼
-    ///   헤더와 데이터 영역이 아래로 내려갑니다. 헤더에서 드래그한 컬럼을 밴드 위로
-    ///   드롭하면 GroupByColumn으로 그룹화됩니다. 기본값: False.
+    ///   Shows a group box band above the column header. If True, the header and data area move down by the band
+    ///   height (30px at 96 DPI). Dropping a column dragged from the header onto the band groups it with
+    ///   GroupByColumn. Default: False.
     /// </summary>
     property ShowByBox: Boolean read GetShowByBox write SetShowByBox default False;
     /// <summary>
-    ///   group-by-box 밴드 우측에 닫기 버튼을 표시합니다. 호버 시 강조되고 클릭하면
-    ///   전체 그룹을 해제(ClearGrouping)합니다. ShowByBox=True·그룹 1개 이상일 때만
-    ///   나타납니다. 기본값: False.
+    ///   Shows a close button on the right of the group-by-box band. Highlighted on hover, and clicking it removes all
+    ///   groups (ClearGrouping). Appears only when ShowByBox=True and there is at least one group. Default: False.
     /// </summary>
     property ShowByBoxCloseButton: Boolean read GetShowByBoxCloseButton write SetShowByBoxCloseButton default False;
     /// <summary>
-    ///   그룹 헤더 행에 각 그룹의 집계 요약(컬럼 FooterFunction 재사용)을 컬럼 위치에
-    ///   맞춰 표시합니다. FooterFunction이 ffNone이 아닌 컬럼만 대상이며, 그룹 기준
-    ///   컬럼은 제외합니다. 그룹화되지 않았으면 무영향. 기본값: True.
+    ///   Shows on group header rows each group's aggregate summary (reusing the columns' FooterFunction) aligned to
+    ///   the column positions. Only columns whose FooterFunction is not ffNone, excluding the grouping column. No
+    ///   effect if not grouped. Default: True.
     /// </summary>
     property ShowSummaries: Boolean read GetShowSummaries write SetShowSummaries default True;
     /// <summary>
-    ///   그룹화 상태에서 스크롤할 때, 현재 화면 최상단 행이 속한 그룹의 헤더를
-    ///   데이터 영역 상단에 고정 표시합니다(중첩 그룹은 레벨별로 스택). 기본값: False.
+    ///   While scrolling in a grouped state, pins the header of the group the top visible row belongs to at the top
+    ///   of the data area (nested groups stack per level). Default: False.
     /// </summary>
     property StickyHeaders: Boolean read GetStickyHeaders write SetStickyHeaders default False;
     /// <summary>
-    ///   그룹화 상태에서 수직 스크롤바 트랙에 각 그룹(레벨0)의 시작 위치를 마커로 표시합니다.
-    ///   전체 데이터에서 그룹 경계를 한눈에 파악할 수 있습니다. 기본값: True.
+    ///   In a grouped state, marks the start position of each group (level 0) on the vertical scrollbar track. Group
+    ///   boundaries in the whole data can be seen at a glance. Default: True.
     /// </summary>
     property ShowMarkers: Boolean read GetShowMarkers write SetShowMarkers default True;
   end;
 
-  /// <summary>셀 좌표 (Col, Row). 실제 정의는 <c>Vcl.GridSelection</c> 에 있다.</summary>
+  /// <summary>Cell coordinates (Col, Row). The actual definition is in <c>Vcl.GridSelection</c>.</summary>
   TCellCoord = Vcl.GridSelection.TCellCoord;
-  /// <summary>사각 셀 범위. 실제 정의는 <c>Vcl.GridSelection</c> 에 있다.</summary>
+  /// <summary>Rectangular cell range. The actual definition is in <c>Vcl.GridSelection</c>.</summary>
   TGridRange = Vcl.GridSelection.TGridRange;
 
-  /// <summary>선택 단위.</summary>
+  /// <summary>Selection unit.</summary>
   /// <remarks>
-  ///   <c>smCell</c> 은 항상 셀 하나다(<c>goMultiSelect</c> 를 무시한다).
-  ///   <c>smRow</c> 는 행 단위이며 <c>goMultiSelect</c> 가 다중 행을 켠다.
-  ///   <c>smRange</c> 는 엑셀식 범위 선택으로 항상 다중이다.
+  ///   <c>smCell</c> is always one cell (ignores <c>goMultiSelect</c>).
+  ///   <c>smRow</c> is by row, and <c>goMultiSelect</c> turns on multiple rows.
+  ///   <c>smRange</c> is Excel style range selection and is always multiple.
   /// </remarks>
   TSelectionMode = (
     smCell,
@@ -560,9 +569,9 @@ type
   );
 
   /// <summary>
-  ///   스크롤바 표시 모드.
-  ///   sbsOverlay: 콘텐츠 영역을 차지하지 않고(오버레이), 내용이 넘치며
-  ///   마우스가 그리드 위에 있을 때만 표시(자동 숨김).
+  ///   Scrollbar display mode.
+  ///   sbsOverlay: does not take up content area (overlay) and is shown only when content overflows and the mouse is
+  ///   over the grid (auto hide).
   /// </summary>
   TScrollBarStyle = (
     sbsAuto,
@@ -571,117 +580,117 @@ type
     sbsOverlay
   );
 
-  /// <summary>내보낼 때 화면의 무엇까지 함께 낼지.</summary>
+  /// <summary>How much of the screen to include when exporting.</summary>
   /// <remarks>
-  ///   주의: <b>기본은 아무것도 켜지 않는다</b> — 데이터 행만 낸다.
-  ///   화면에서 지역별로 묶고 소계까지 본 뒤 내보내도 <b>묶임도 소계도 없는 평평한
-  ///   목록</b>이 나온다 — 그것이 계약이고, 그대로 두어야 이미 쓰는 곳이 깨지지 않는다.
-  ///   <para>화면과 같은 모양이 필요하면 여기서 골라 켠다.</para>
+  ///   Warning: by default nothing is on - only data rows are output.
+  ///   Even if you group by region, see subtotals and then export, a flat list without grouping or subtotals comes out
+  ///   - that is the contract, and it must stay so that existing users do not break.
+  ///   <para>If you need the same shape as the screen, choose and turn it on here.</para>
   /// </remarks>
   TGridExportOption = (
-    /// <summary>그룹 머리글 행을 낸다(첫 열에 <c>제목: 값 (개수)</c>).</summary>
+    /// <summary>Outputs group header rows (in the first column <c>Title: value (count)</c>).</summary>
     geoGroupHeaders,
-    /// <summary>그룹 소계 행을 낸다(집계가 있는 열에 값).</summary>
+    /// <summary>Outputs group subtotal rows (values in columns with aggregates).</summary>
     geoGroupFooters,
-    /// <summary>맨 끝에 전체 합계 행을 하나 낸다(<c>FooterFunction</c> 기준).</summary>
+    /// <summary>Outputs one grand total row at the very end (based on <c>FooterFunction</c>).</summary>
     geoTotals
   );
-  /// <summary>내보내기에 더할 요소들(<see cref="TGridExportOption"/> 집합).</summary>
+  /// <summary>Elements to add to the export (set of <see cref="TGridExportOption"/>).</summary>
   TGridExportOptions = set of TGridExportOption;
 
-  /// <summary>그리드 동작·표시 스위치 하나.</summary>
+  /// <summary>One grid behavior or display switch.</summary>
   TGridOption = (
-    /// <summary>편집을 막는다.</summary>
+    /// <summary>Blocks editing.</summary>
     goReadOnly,
-    /// <summary>머리글을 눌러 정렬할 수 있게 한다. <b>기본 꺼짐</b>.</summary>
+    /// <summary>Allows sorting by pressing the header. Off by default.</summary>
     /// <remarks>
-    ///   주의: <b>opt-in 이다</b>. 머리글을 누르면 표의 순서가 바뀌는 것은
-    ///   <b>되돌릴 수 없는</b> 종류의 놀람이다 — 입력 순서가 뜻을 갖는 표(작업 순서·전표
-    ///   줄번호)에서 무심코 누르면 그 뜻이 사라지고, 실행취소로도 돌아오지 않는다.
-    ///   <para>표의 순서가 바뀌어도 되는 화면에서만 켠다.</para>
+    ///   Warning: it is opt-in. Pressing a header changing the table's order is an irreversible kind of surprise - in
+    ///   tables where input order has meaning (work order, voucher line numbers), pressing it carelessly destroys that
+    ///   meaning, and undo does not bring it back.
+    ///   <para>Turn it on only on screens where the order may change.</para>
     /// </remarks>
     goSorting,
-    /// <summary>머리글 필터 단추를 쓸 수 있게 한다. <b>기본 꺼짐</b>.</summary>
+    /// <summary>Allows using the header filter button. Off by default.</summary>
     /// <remarks>
-    ///   주의: <b>opt-in 이다</b>. 필터는 <b>행을 숨긴다</b> — 켜 둔 줄
-    ///   모르고 거른 사용자는 데이터가 없어졌다고 여긴다. 필터를 쓸 화면에서만 켠다.
-    ///   <para>고유 값이 많은 열에서는 <see cref="FilterValueLimit"/>·
-    ///   <see cref="OnGetFilterValues"/> 를 함께 본다.</para>
+    ///   Warning: it is opt-in. A filter hides rows - a user who filtered without knowing it was on thinks the data
+    ///   disappeared. Turn it on only on screens that use filters.
+    ///   <para>For columns with many distinct values, see also <see cref="FilterValueLimit"/> and
+    ///   <see cref="OnGetFilterValues"/>.</para>
     /// </remarks>
     goFiltering,
-    /// <summary>머리글 경계를 끌어 컬럼 폭을 바꿀 수 있게 한다.</summary>
+    /// <summary>Allows changing column width by dragging the header boundary.</summary>
     goColResize,
-    /// <summary>여러 행을 함께 고를 수 있게 한다.</summary>
+    /// <summary>Allows selecting several rows together.</summary>
     goMultiSelect,
-    /// <summary>한 줄 걸러 배경색을 달리 칠한다.</summary>
+    /// <summary>Paints every other row in a different background color.</summary>
     goAlternateRows,
-    /// <summary>격자선을 그린다.</summary>
+    /// <summary>Draws grid lines.</summary>
     goGridLines,
-    /// <summary>세로 격자선을 마지막 행 아래까지 이어 그린다.</summary>
+    /// <summary>Continues the vertical grid lines below the last row.</summary>
     goGridLinesFullHeight,
 
     /// <summary>
-    ///   격자선을 <b>가로만</b> 긋습니다(<c>goGridLines</c> 와 함께 켜야 합니다).
+    ///   Draws only horizontal grid lines (must be turned on together with <c>goGridLines</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: 숫자 표에서 <b>세로선은 자릿수를 읽는 눈길을 끊는다</b> — 금액을 위아래로
-    ///   훑을 때 세로줄이 매번 시선을 가로막는다. 가로선만 두면 줄을 따라가기 쉽고
-    ///   열은 정렬만으로 갈린다.
-    ///   <para>기존 화면은 바뀌지 않는다 — 켜야 달라지는 <b>더하기 옵션</b>이다.</para>
+    ///   Warning: in a number table, vertical lines break the eye's reading of digits - scanning amounts up and down,
+    ///   the vertical line interrupts every time. With only horizontal lines rows are easy to follow and columns are
+    ///   told apart by alignment alone.
+    ///   <para>Existing screens do not change - it is an additive option that changes things only when turned on.</para>
     /// </remarks>
     goGridLinesHorzOnly,
     /// <summary>
-    ///   현재 행/칸 <b>테두리</b>를 그리지 않습니다. <b>기본 꺼짐</b>(=테두리를 그린다).
+    ///   Does not draw the border of the current row or cell. Off by default (= the border is drawn).
     /// </summary>
     /// <remarks>
-    ///   <c>smRow</c> 처럼 <b>선택 배경</b>이 이미 「지금 이 줄」을 말해 주는 표에서 켠다.
-    ///   줄 높이가 낮고 줄 수가 많은 시세·관심종목 판에서는 1px 사각이 격자선·묶음선과
-    ///   섞여 <b>줄이 잘린 것처럼</b> 보인다.
-    ///   <para>주의: <c>smCell</c> 에서는 켜지 말 것 — 그 모드에서 <b>현재 칸</b>을 알리는
-    ///   표시는 이 테두리뿐이라, 끄면 <b>어디에 입력되는지 알 수 없어진다</b>.</para>
-    ///   <para>주의: 테마로는 끌 수 없다. 선택된 줄에서는 테두리 색이 <c>grid.focus.border</c>
-    ///   가 아니라 <c>SelectionFont</c>(글자색)로 바뀌므로, 그 색을 배경과 같게 맞추면
-    ///   <b>글자까지 사라진다</b>. 그래서 색이 아니라 스위치로 연다.</para>
-    ///   <para>범위 선택 테두리(<c>PaintSelectionBorder</c>)는 별개다 — 이 옵션은
-    ///   <b>현재 행/칸 테두리</b>에만 해당한다.</para>
+    ///   Turn it on in tables where the selection background already says "this line now", as with <c>smRow</c>.
+    ///   In quote or watch list panels with low row height and many rows, a 1px rectangle mixes with grid lines and
+    ///   group lines and rows look cut.
+    ///   <para>Warning: do not turn it on with <c>smCell</c> - in that mode this border is the only mark of the current
+    ///   cell, so turning it off makes it impossible to know where input goes.</para>
+    ///   <para>Warning: it cannot be turned off through the theme. On the selected line the border color changes from
+    ///   <c>grid.focus.border</c> to <c>SelectionFont</c> (text color), so matching that color to the background
+    ///   makes even the text disappear. Hence it is exposed as a switch, not a color.</para>
+    ///   <para>The range selection border (<c>PaintSelectionBorder</c>) is separate - this option applies only to the
+    ///   current row or cell border.</para>
     /// </remarks>
     goHideFocusRect,
-    /// <summary>컨트롤 바깥 테두리를 그린다.</summary>
+    /// <summary>Draws the outer border of the control.</summary>
     goBorder,
-    /// <summary>왼쪽 인디케이터 칸을 표시한다.</summary>
+    /// <summary>Shows the left indicator column.</summary>
     goIndicator,
-    /// <summary>현재 행을 화살표로 가리킨다.</summary>
+    /// <summary>Points at the current row with an arrow.</summary>
     goRowPointer,
     /// <summary>
-    ///   글자를 누르면 <b>현재 컬럼</b>에서 그 글자로 시작하는 행으로 건너뛴다(증분 검색).
+    ///   Typing a character jumps to the row starting with it in the current column (incremental search).
     /// </summary>
     /// <remarks>
-    ///   주의: 켜면 타이핑이 <b>편집 시작</b>이 아니라 검색이 된다 — 편집 가능한 그리드에서는
-    ///   둘을 함께 쓸 수 없다. 목록으로 쓰는(읽기 전용) 그리드에 알맞다.
-    ///   <para>같은 글자를 거듭 누르면 다음 후보로 순환하고, 1초가 지나면 모아 둔 글자를 버린다
-    ///   (윈도우 목록의 관용).</para>
-    ///   <para>주의: <see cref="TCustomGrid.ShowFindPanel"/> 과는 다른 기능이다 — 그쪽은 찾기 칸에
-    ///   친 글자와 <b>맞는 곳을 전부 강조</b>하고, 이쪽은 행을 <b>옮긴다</b>.</para>
+    ///   Warning: when on, typing is search, not starting an edit - the two cannot be used together in an editable
+    ///   grid. Suits grids used as lists (read only).
+    ///   <para>Pressing the same character repeatedly cycles to the next candidate, and after 1 second the collected
+    ///   characters are discarded (the Windows list convention).</para>
+    ///   <para>Warning: a different feature from <see cref="TCustomGrid.ShowFindPanel"/> - that one highlights every
+    ///   match of the text typed in the find box, while this one moves rows.</para>
     /// </remarks>
     goIncrementalSearch
   );
 
-  /// <summary><see cref="TGridOption"/> 의 집합.</summary>
+  /// <summary>Set of <see cref="TGridOption"/>.</summary>
   TGridOptions = set of TGridOption;
 
   /// <summary>
-  ///   정렬 단계 하나. 여러 개를 쌓으면 1순위 → 2순위 순으로 비교합니다
-  ///   (앞 단계 값이 같을 때만 다음 단계를 봅니다).
+  ///   One sort level. Stacking several compares in order 1st, then 2nd (the next level is looked at only when the
+  ///   earlier values are equal).
   /// </summary>
   TSortKey = record
-    /// <summary>정렬 기준 컬럼 인덱스.</summary>
+    /// <summary>Index of the column to sort by.</summary>
     ColIndex: Integer;
-    /// <summary>정렬 방향.</summary>
+    /// <summary>Sort direction.</summary>
     Order: TSortOrder;
   end;
 
   /// <summary>
-  ///   컬럼 필터. 제외할 값 목록을 관리합니다.
+  ///   Column filter. Manages the list of values to exclude.
   /// </summary>
   TColumnFilter = class
     ColIndex: Integer;
@@ -691,16 +700,16 @@ type
     destructor Destroy; override;
   end;
 
-  /// <summary>그리드 색 팔레트의 밝기.</summary>
+  /// <summary>Brightness of the grid color palette.</summary>
   TGridTheme = (
-    /// <summary>어두운 배경.</summary>
+    /// <summary>Dark background.</summary>
     gtDark,
-    /// <summary>밝은 배경.</summary>
+    /// <summary>Light background.</summary>
     gtLight
   );
 
   /// <summary>
-  ///   그리드가 쓰는 색 묶음. 지정하지 않으면 전역 테마에서 채워집니다.
+  ///   Color set the grid uses. If not specified it is filled from the global theme.
   /// </summary>
   TGridColors = record
     AltRow: TColor;
@@ -720,7 +729,8 @@ type
     ModifiedBg: TColor;
     NullBg: TColor;
     NullFont: TColor;
-    /// <summary>값이 아닌 안내·보조 글자(빈 표, 필터 줄, 새 항목 행, 둘째 줄, 미리보기 줄).</summary>
+    /// <summary>Guide and secondary text that is not a value (empty table, filter row, new item row, second line, preview
+/// line).</summary>
     HintFont: TColor;
     ScrollThumb: TColor;
     ScrollThumbHover: TColor;
@@ -731,11 +741,11 @@ type
 
 
   /// <summary>
-  ///   행 아래 <b>미리보기 밴드</b>에 넣을 글자를 앱이 공급하는 이벤트.
+  ///   Event by which the app supplies text for the preview band below a row.
   /// </summary>
-  /// <param name="Sender">그리드.</param>
-  /// <param name="ADataRow"><b>데이터 행</b> 인덱스 — 정렬·필터가 걸려도 같은 레코드를 가리킨다.</param>
-  /// <param name="AText">밴드에 그릴 글자. 비워 두면 그 행은 밴드가 비어 보인다.</param>
+  /// <param name="Sender">The grid.</param>
+  /// <param name="ADataRow">Data row index - points to the same record even when sorted or filtered.</param>
+  /// <param name="AText">Text to draw in the band. If left empty the band of that row looks empty.</param>
   TGetRowPreviewEvent = procedure(Sender: TObject; ADataRow: Integer; var AText: string) of object;
 
   TGetCellTextEvent = procedure(Sender: TObject; ACol, ARow: Integer; var AText: string) of object;
@@ -743,133 +753,134 @@ type
   THeaderClickEvent = procedure(Sender: TObject; ACol: Integer) of object;
   THeaderRightClickEvent = procedure(Sender: TObject; ACol: Integer; const AScreenPt: TPoint; var AHandled: Boolean) of object;
   TCellClickEvent = procedure(Sender: TObject; ACol, ARow: Integer) of object;
-  /// <summary>마스터 행에 딸린 디테일 행 수를 묻는다. 0 이면 펼칠 것이 없다.</summary>
+  /// <summary>Asks the number of detail rows attached to a master row. 0 means nothing to expand.</summary>
   /// <remarks>
-  ///   주의: <c>AMasterRow</c> 는 <b>데이터 행</b>이다 — 정렬·필터가 걸려도 앱이 같은 레코드를
-  ///   본다. 뷰 행을 넘기면 앱이 정렬 상태를 알아야 하고, 그리드가 정렬을 바꿀 때마다 앱의
-  ///   캐시가 틀어진다.
+  ///   Warning: <c>AMasterRow</c> is a data row - the app sees the same record even when sorted or filtered. If the
+  ///   view row were passed, the app would have to know the sort state, and every time the grid changed the sort the
+  ///   app's cache would go wrong.
   /// </remarks>
   TGridDetailCountEvent = procedure(Sender: TObject; AMasterRow: Integer;
     var ACount: Integer) of object;
 
-  /// <summary>디테일 셀의 표시 텍스트를 묻는다.</summary>
+  /// <summary>Asks the display text of a detail cell.</summary>
   TGridDetailTextEvent = procedure(Sender: TObject; AMasterRow, ADetailRow,
     ACol: Integer; var AText: string) of object;
-  /// <summary>채우기 핸들 드래그가 끝났을 때 — 실제 채우기는 앱이 한다.</summary>
+  /// <summary>When dragging the fill handle ends - the app does the actual filling.</summary>
   /// <remarks>
-  ///   주의: 그리드는 값을 건드리지 않는다. 무엇을 어떻게 채울지(복사인지 등차수열인지,
-  ///   날짜를 며칠씩 늘릴지)는 앱의 도메인 규칙이라 컴포넌트가 정할 일이 아니다.
-  ///   <c>ATarget</c> 은 <c>ASource</c> 를 <b>포함</b>한다 — 새로 채울 칸만 원하면 빼면 된다.
+  ///   Warning: the grid does not touch values. What to fill and how (copy or arithmetic series, how many days to add
+  ///   to dates) is the app's domain rule, not for the component to decide.
+  ///   <c>ATarget</c> includes <c>ASource</c> - subtract it if you want only the newly filled cells.
   ///
-  ///   <c>AShift</c> 로 드래그를 시작할 때 누르고 있던 보조키가 온다. 엑셀은 Ctrl 로
-  ///   '복사'와 '연속 채우기'를 가르는데, 어느 쪽을 어떻게 할지는 앱이 정한다.
+  ///   <c>AShift</c> carries the modifier keys held when the drag started. Excel tells "copy" and "series fill" apart
+  ///   with Ctrl, but which does what is the app's decision.
   ///
-  ///   그리드가 이 호출을 실행취소 묶음으로 감싸므로, 여기서 <c>Cells</c> 에 쓴 값들은
-  ///   Ctrl+Z 한 번에 함께 되돌아간다.
+  ///   The grid wraps this call in an undo batch, so values written to <c>Cells</c> here are undone together with one
+  ///   Ctrl+Z.
   /// </remarks>
   TGridFillRangeEvent = procedure(Sender: TObject; const ASource, ATarget: TGridRange;
     AShift: TShiftState) of object;
   TNextCellEvent = procedure(Sender: TObject; AFromCol, AFromRow: Integer; ABackwards: Boolean;
     var ACol, ARow: Integer) of object;
   TCanEditEvent = procedure(Sender: TObject; ACol, ARow: Integer; var ACanEdit: Boolean) of object;
-  /// <summary>체크 셀을 <b>이 행에서</b> 바꿀 수 있는지 묻는다. False 면 흐리게 그리고 클릭·머리글 전체 선택에서 뺀다.</summary>
-  /// <param name="ADataRow"><b>데이터 행</b> 인덱스.</param>
+  /// <summary>Asks whether a check cell can be changed in this row. If False it is drawn faint and left out of clicks
+/// and header select all.</summary>
+  /// <param name="ADataRow">Data row index.</param>
   TCanCheckEvent = procedure(Sender: TObject; ACol, ADataRow: Integer; var ACanCheck: Boolean) of object;
-  /// <summary>사용자가 체크 열의 체크를 바꿨다 — 칸 하나든 머리글 전체 선택이든 <b>한 번</b>만 알린다.</summary>
-  /// <param name="ACol">체크가 바뀐 열.</param>
+  /// <summary>The user changed a check in a check column - whether one cell or header select all, reported
+/// once.</summary>
+  /// <param name="ACol">Column whose check changed.</param>
   TGridCheckChangeEvent = procedure(Sender: TObject; ACol: Integer) of object;
   TSortCompareEvent = procedure(Sender: TObject; ACol, ARow1, ARow2: Integer; var ACompare: Integer) of object;
   /// <summary>
-  ///   정렬을 <b>통째로</b> 앱에 맡기는 이벤트. <c>AMap</c> 은 표시 순서대로의 데이터
-  ///   행 번호 배열이며, 이것을 다시 놓아 돌려주면 그리드는 그대로 그린다.
+  ///   Event that leaves sorting entirely to the app. <c>AMap</c> is an array of data row numbers in display order;
+  ///   put it in the new order and return it, and the grid draws it as is.
   /// </summary>
   /// <remarks>
-  ///   주의: <see cref="TSortCompareEvent"/> 는 <b>쌍 단위</b>라 비교만 갈아 끼울 뿐
-  ///   정렬 자체는 그리드가 한다 — 가상 모드에서 10만 행이면 <c>OnGetCellText</c> 가
-  ///   대략 N log N × 2 번 불린다. 서버가 이미 <c>ORDER BY</c> 로 정렬해 주는 구조에서는
-  ///   그 일이 통째로 낭비다.
-  ///   <para><c>AHandled := True</c> 로 두면 그리드는 <b>정렬하지 않고</b> 넘겨받은
-  ///   순서를 그대로 쓴다. 배열을 손대지 않고 True 만 세우면 "원본 순서 그대로" 가 된다.</para>
+  ///   Warning: <see cref="TSortCompareEvent"/> works pair by pair, so it only swaps the comparison while the grid
+  ///   does the sorting - in virtual mode with 100,000 rows <c>OnGetCellText</c> is called roughly N log N × 2
+  ///   times. In a structure where the server already sorts with <c>ORDER BY</c>, that work is entirely wasted.
+  ///   <para>With <c>AHandled := True</c> the grid does not sort and uses the given order as is. Setting only True
+  ///   without touching the array gives "the original order".</para>
   /// </remarks>
   TGridSortRowsEvent = procedure(Sender: TObject; const AKeys: TArray<TSortKey>;
     var AMap: TArray<Integer>; var AHandled: Boolean) of object;
-  /// <summary>칸의 상태(델파이의 <c>Vcl.Grids.TGridDrawState</c>) — <c>TDBGrid.OnDrawColumnCell</c> 이 받는다.</summary>
+  /// <summary>State of a cell (Delphi's <c>Vcl.Grids.TGridDrawState</c>) - received by
+/// <c>TDBGrid.OnDrawColumnCell</c>.</summary>
   TGridDrawStateKind = (gdSelected, gdFocused, gdFixed, gdRowSelected, gdHotTrack, gdPressed);
   TGridDrawState = set of TGridDrawStateKind;
 
   TDrawCellEvent = procedure(Sender: TObject; AD2D: TD2DCanvas; ACol, ARow: Integer; ARect: TRect; var AHandled: Boolean) of object;
 
-  /// <summary>컬럼 머리글에 무엇을 적을지.</summary>
+  /// <summary>What to write in column headers.</summary>
   TGridHeaderStyle = (
-    /// <summary>컬럼 제목만(기본).</summary>
+    /// <summary>Column title only (default).</summary>
     ghsTitle,
-    /// <summary>엑셀식 열 글자만 — <c>A</c>, <c>B</c>, <c>C</c> …</summary>
+    /// <summary>Excel style column letters only - <c>A</c>, <c>B</c>, <c>C</c> ...</summary>
     ghsLetter,
-    /// <summary>열 글자와 제목을 함께 — <c>A · 담당자</c>.</summary>
+    /// <summary>Column letter and title together - <c>A · Owner</c>.</summary>
     ghsBoth
   );
 
   /// <summary>
-  ///   가상 모드에서 셀 서식을 묻는다. 서식을 줄 셀에서만 <paramref name="AStyle"/> 의
-  ///   <c>Flags</c> 를 채운다.
+  ///   Asks for the cell format in virtual mode. Fill the <c>Flags</c> of <paramref name="AStyle"/> only for cells
+  ///   that get formatting.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>그릴 때마다</b> 보이는 셀 수만큼 불린다 — 여기서 계산하거나 조회하지 말고
-  ///   이미 손에 있는 값으로 답한다.
+  ///   Warning: called on every draw as many times as there are visible cells - do not compute or query here; answer
+  ///   with values already at hand.
   /// </remarks>
   TGetCellStyleEvent = procedure(Sender: TObject; ACol, ADataRow: Integer;
     var AStyle: TGridCellStyle) of object;
   TDrawIndicatorEvent = procedure(Sender: TObject; AD2D: TD2DCanvas; ARow: Integer; ARect: TRect; var AHandled: Boolean) of object;
   TGetRowHeightEvent = procedure(Sender: TObject; ARow: Integer; var AHeight: Integer) of object;
   TEditEvent = procedure(Sender: TObject; ACol, ARow: Integer; var AHandled: Boolean) of object;
-  /// <summary>편집기 값을 셀에 쓰기 <b>직전</b> — 앱이 업무 규칙으로 거부할 수 있다.</summary>
-  /// <param name="ADataRow"><b>데이터 행</b> 인덱스(정렬·필터와 무관하게 같은 레코드).</param>
-  /// <param name="AValue">편집기가 돌려준 저장값(룩업 컬럼은 코드).</param>
-  /// <param name="AErrorText">거부 사유. 비워 두면 기본 문구.</param>
-  /// <param name="AAccept">False 로 두면 편집기를 열어 둔 채 사유를 보인다.</param>
+  /// <summary>Right before the editor value is written to the cell - the app may reject it by business rules.</summary>
+  /// <param name="ADataRow">Data row index (the same record regardless of sort and filter).</param>
+  /// <param name="AValue">Stored value returned by the editor (the code for lookup columns).</param>
+  /// <param name="AErrorText">Reason for rejection. If left empty, the default text.</param>
+  /// <param name="AAccept">If set to False the editor stays open and shows the reason.</param>
   TValidateEditEvent = procedure(Sender: TObject; ACol, ADataRow: Integer; const AValue: string;
     var AErrorText: string; var AAccept: Boolean) of object;
-  /// <summary>값이 셀에 들어간 <b>직후</b>. 저장·재계산·다른 셀 갱신을 거는 자리.</summary>
-  /// <param name="ADataRow"><b>데이터 행</b> 인덱스.</param>
+  /// <summary>Right after the value has gone into the cell. The place to hook saving, recalculation and updating other
+/// cells.</summary>
+  /// <param name="ADataRow">Data row index.</param>
   TEditCommittedEvent = procedure(Sender: TObject; ACol, ADataRow: Integer;
     const AOldValue, ANewValue: string) of object;
   TCellButtonEvent = procedure(Sender: TObject; ACol, ARow: Integer) of object;
 
-  /// <summary>룩업 목록을 앱이 직접 채운다. <c>'CODE=명칭'</c> 형태로 담는다.</summary>
-  /// <param name="ACol">대상 컬럼 인덱스.</param>
-  /// <param name="AList">채울 목록. 진입 시 비어 있다.</param>
+  /// <summary>The app fills the lookup list itself. Entries have the form <c>'CODE=name'</c>.</summary>
+  /// <param name="ACol">Target column index.</param>
+  /// <param name="AList">List to fill. Empty on entry.</param>
   TGridLookupEvent = procedure(Sender: TObject; ACol: Integer; AList: TStrings) of object;
 
   /// <summary>
-  ///   사용자가 인디케이터를 끌어 행 순서를 바꾸려 한다. 가상 모드에서 <b>대신 옮겨 달라는
-  ///   요청</b>이다.
+  ///   The user is trying to change row order by dragging the indicator. In virtual mode it is a request to move it
+  ///   for them.
   /// </summary>
-  /// <param name="AFrom">끌기 시작한 행(화면 인덱스).</param>
-  /// <param name="ATo">놓은 행(화면 인덱스).</param>
-  /// <param name="AHandled">앱이 실제로 옮겼으면 <c>True</c> 로 세운다.</param>
+  /// <param name="AFrom">Row where the drag started (screen index).</param>
+  /// <param name="ATo">Row where it was dropped (screen index).</param>
+  /// <param name="AHandled">Set <c>True</c> if the app actually moved it.</param>
   /// <remarks>
-  ///   주의: 가상 모드(<c>gdmVirtual</c>)에서는 행을 그리드가 소유하지 않으므로 <b>그리드가
-  ///   직접 옮길 수 없다</b>. 그렇다고 끌기 자체를 막아 두면 소유자가 대신 옮길 창구도
-  ///   함께 사라진다 — 그래서 <b>요청만 하고 실제 이동은 앱이 한다</b>.
-  ///   이 이벤트를 붙여야 가상 모드에서 <c>AllowRowMove</c> 가 뜻을 갖는다.
-  ///   <para>앱은 자기 자료를 옮긴 뒤 <c>AHandled := True</c> 로 두고, 필요하면
-  ///   <c>Invalidate</c> 로 다시 그리게 한다. <c>False</c> 로 두면 아무 일도 없었던
-  ///   것으로 처리된다(실행 취소 이력에도 남지 않는다).</para>
+  ///   Warning: in virtual mode (<c>gdmVirtual</c>) the grid does not own the rows, so it cannot move them itself.
+  ///   But blocking dragging altogether would also remove the way for the owner to move them - so it only requests,
+  ///   and the app does the actual move. <c>AllowRowMove</c> has meaning in virtual mode only with this event
+  ///   attached.
+  ///   <para>The app moves its own data, sets <c>AHandled := True</c> and if needed calls <c>Invalidate</c> to redraw.
+  ///   Leaving <c>False</c> treats it as if nothing happened (nothing is left in the undo history either).</para>
   /// </remarks>
   TGridRowMoveRequestEvent = procedure(Sender: TObject; AFrom, ATo: Integer;
     var AHandled: Boolean) of object;
 
   /// <summary>
-  ///   인플레이스 편집기가 셀 하나를 편집하는 데 필요한 정보 묶음.
+  ///   Information bundle the in-place editor needs to edit one cell.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>편집기를 컬럼에서 떼어내기 위한 것이다.</b> <see cref="TGridColumn"/> 을
-  ///   통째로 넘기면 "행 = 레코드" 축을 쓰지 않는 컨트롤(세로 그리드 등)이 같은
-  ///   편집기를 재사용할 수 없다. 편집기가 실제로 읽는 속성만 담는다.
+  ///   Warning: it is for detaching the editor from the column. Passing the whole <see cref="TGridColumn"/> would
+  ///   keep controls that do not use the "row = record" axis (vertical grid and so on) from reusing the same editor.
+  ///   It holds only the properties the editor actually reads.
   ///
-  ///   <para>주의: <c>LookupList</c>/<c>PickList</c> 는 <b>참조만</b> 담는다 — 소유하지 않고,
-  ///   <c>Activate</c> 호출이 끝난 뒤에는 유효를 보장하지 않는다. 편집기가 나중에 쓸 값은
-  ///   반드시 값으로 복사해 둔다.</para>
+  ///   <para>Warning: <c>LookupList</c>/<c>PickList</c> are held by reference only - not owned, and not guaranteed
+  ///   valid after the <c>Activate</c> call ends. Values the editor uses later must be copied by value.</para>
   /// </remarks>
   TInplaceEditContext = record
     Alignment: TAlignment;
@@ -877,13 +888,14 @@ type
     DisplayFormat: string;
     EditMask: string;
     EditorKind: TEditorKind;
-    /// <summary>사용자 정의 편집기 이름(<see cref="TGridColumn.EditorName"/>). 비어 있으면 EditorKind 를 쓴 것.</summary>
+    /// <summary>Name of a custom editor (<see cref="TGridColumn.EditorName"/>). Empty means EditorKind was used.</summary>
     EditorName: string;
-    /// <summary>목록에서 고르면 곧바로 확정할지(<see cref="TGridColumn.CommitOnPick"/>).</summary>
+    /// <summary>Whether to commit as soon as something is picked from the list
+/// (<see cref="TGridColumn.CommitOnPick"/>).</summary>
     CommitOnPick: Boolean;
     Increment: Double;
     LookupList: TStrings;
-    { 앱이 정한 쪽만 범위다. 정하지 않은 쪽의 MinValue·MaxValue 는 뜻이 없다 }
+    { Only the side the app set is a range. MinValue or MaxValue of an unset side has no meaning }
     HasMaxValue: Boolean;
     HasMinValue: Boolean;
     MaxValue: Double;
@@ -891,10 +903,10 @@ type
     PickList: TStrings;
   end;
 
-  /// <summary>컬럼(행)의 <c>MinValue</c>·<c>MaxValue</c> 와, 그것을 앱이 정했는지.</summary>
+  /// <summary>A column's (row's) <c>MinValue</c> and <c>MaxValue</c>, and whether the app set them.</summary>
   /// <remarks>
-  ///   주의: 정하지 않아도 0 과 100 으로 읽힌다(진행 막대가 그리는 범위). 그 수로 친 값을 막으면 정한 적 없는 한계가
-  ///   값을 바꾸므로, 숫자 편집기는 정한 쪽만 본다.
+  ///   Warning: even unset they read as 0 and 100 (the range a progress bar draws). Blocking typed values with those
+  ///   numbers would let a limit nobody set change the value, so the number editor looks only at the set side.
   /// </remarks>
   TCellLimits = record
   private
@@ -905,9 +917,9 @@ type
     procedure SetMax(AValue: Double);
     procedure SetMin(AValue: Double);
   public
-    /// <summary>정하지 않은 0..100 으로 되돌린다.</summary>
+    /// <summary>Reverts to the unset 0..100.</summary>
     procedure Reset;
-    /// <summary>편집기가 볼 범위를 적는다. 둘이 같으면 범위가 없다.</summary>
+    /// <summary>Records the range for the editor to see. If the two are equal there is no range.</summary>
     procedure PutInto(var AContext: TInplaceEditContext);
     property Max: Double read FMax write SetMax;
     property MaxGiven: Boolean read FMaxGiven;
@@ -915,23 +927,23 @@ type
     property MinGiven: Boolean read FMinGiven;
   end;
 
-  /// <summary>셀 툴팁을 언제 낼지.</summary>
+  /// <summary>When to show the cell tooltip.</summary>
   TCellHintMode = (
-    /// 내지 않는다(기본).
+    /// Not shown (default).
     chmNone,
-    /// <b>글자가 잘렸을 때만</b>. 헤더 툴팁과 같은 규칙이다.
+    /// Only when the text is truncated. Same rule as the header tooltip.
     chmWhenTruncated,
-    /// 늘 낸다.
+    /// Always shown.
     chmAlways
   );
 
   /// <summary>
-  ///   그리드 컬럼 하나. 폼 디자이너의 컬렉션 편집기에서 만들고 고칩니다.
+  ///   One grid column. Created and edited in the collection editor of the form designer.
   /// </summary>
   /// <remarks>
-  ///   화면 표시(<see cref="Title"/>·<see cref="Width"/>), 값 해석(<see cref="ColumnType"/>),
-  ///   편집기 선택(<see cref="EditorKind"/>), 집계(<see cref="FooterFunction"/>)를 한 자리에
-  ///   모아 둡니다.
+  ///   Gathers screen display (<see cref="Title"/>, <see cref="Width"/>), value interpretation
+  ///   (<see cref="ColumnType"/>), editor selection (<see cref="EditorKind"/>) and aggregation
+  ///   (<see cref="FooterFunction"/>) in one place.
   /// </remarks>
   TGridColumn = class(TCollectionItem)
   private
@@ -941,7 +953,7 @@ type
     FCheckKeyColumn: Integer;
     FCheckMode: TGridCheckMode;
     FCheckOnSpace: Boolean;
-    { 체크된 행의 키(CheckKeyColumn 이 가리키는 열의 값). 처음 체크할 때 만든다. }
+    { Keys of checked rows (values of the column CheckKeyColumn points to). Created at the first check. }
     FCheckedKeys: TDictionary<string, Boolean>;
     FCommitOnPick: Boolean;
     FTitleAlignment: TGridTitleAlign;
@@ -967,12 +979,12 @@ type
     FLookupCursor: IDataCursor;
     FLookupDisplayField: string;
     FLookupKeyField: string;
-    { 주의: 목록을 이미 확정했는가. Count 로는 "정말 빈 소스"와 "아직 안 읽음"을 가를 수 없어,
-      Count 를 보면 매 페인트마다 다시 읽는다. }
+    { Warning: whether the list has been settled. Count cannot tell "a truly empty source" from "not yet read", so looking
+      at Count would read it again on every paint. }
     FLookupLoaded: Boolean;
-    { 주의: 그 목록을 우리가 채웠는가(커서·이벤트). 앱이 손수 넣은 목록은 지우면 안 된다. }
+    { Warning: whether we filled that list (cursor, event). A list the app put in by hand must not be deleted. }
     FLookupOwned: Boolean;
-    { 코드 → LookupList 인덱스(첫 항목이 이긴다 — IndexOfName 과 같다). 목록이 바뀌면 버린다. }
+    { Code to LookupList index (the first entry wins - same as IndexOfName). Discarded when the list changes. }
     FLookupIndex: TDictionary<string, Integer>;
     FLookupIndexCount: Integer;
     FLookupIndexMode: string;
@@ -1003,9 +1015,9 @@ type
     procedure SetSubTextColumn(AValue: Integer);
     procedure SetSubTextFontDelta(AValue: Integer);
     procedure SetCheckKeyColumn(AValue: Integer);
-    { 키 하나의 체크를 바꾼다. 실제로 바뀌었으면 True — 알리는 일은 부른 쪽의 몫이다. }
+    { Changes the check of one key. True if actually changed - notifying is the caller's job. }
     function  StoreKeyCheck(const AKey: string; AChecked: Boolean): Boolean;
-    { 기억한 체크가 코드로 바뀌었다 — 머리글 상태 캐시를 낡게 하고 다시 그린다. }
+    { The remembered checks were changed by code - makes the header state cache stale and repaints. }
     procedure CheckedKeysChanged;
     function  GetKeyChecked(const AKey: string): Boolean;
     procedure SetKeyChecked(const AKey: string; AValue: Boolean);
@@ -1026,20 +1038,22 @@ type
     procedure SetTitle(const AValue: string);
     procedure SetVisible(AValue: Boolean);
     procedure SetWidth(AValue: Integer);
-    /// <summary>룩업 캐시를 무효로 돌린다. 우리가 채운 목록만 지운다.</summary>
+    /// <summary>Invalidates the lookup cache. Deletes only lists we filled.</summary>
     procedure InvalidateLookup;
-    /// <summary>룩업 목록을 확정했다고 표시한다.</summary>
-    /// <param name="AOwned">우리가(커서·이벤트) 채웠으면 True, 앱이 넣은 것이면 False.</param>
+    /// <summary>Marks the lookup list as settled.</summary>
+    /// <param name="AOwned">True if we (cursor, event) filled it, False if the app put it in.</param>
     procedure SetLookupLoaded(AOwned: Boolean);
     procedure LookupListChanged(ASender: TObject);
     function  LookupIndexKey(const AName: string): string;
     function  LookupIndexMode: string;
-    /// <summary>LookupList 에서 코드의 표시값을 찾습니다 — IndexOfName 과 같은 판정을 사전으로 합니다.</summary>
+    /// <summary>Finds the display value of a code in LookupList - decides the same as IndexOfName, but with a
+/// dictionary.</summary>
     /// <remarks>
-    ///   주의: 셀마다 IndexOfName(선형 + 로캘 비교)을 부르면 1,000 항목 목록으로 10만 셀이 5.5초 걸린다.
-    ///   대소문자 무시는 목록의 CaseSensitive·UseLocale 을 따라 AnsiUpperCase/UpperCase 로 접는다.
-    ///   로캘 비교가 대소문자 말고도 같다고 보는 글자(무시 문자 등)는 사전이 구별하므로 드물게
-    ///   IndexOfName 과 다를 수 있다 — 코드 값에는 사실상 나오지 않는다.
+    ///   Warning: calling IndexOfName (linear + locale comparison) per cell takes seconds for 100,000 cells with a
+    ///   1,000 item list. Case insensitivity folds with AnsiUpperCase/UpperCase following the list's CaseSensitive and
+    ///   UseLocale. Characters that locale comparison considers equal besides case (ignorable characters and so on)
+    ///   are distinguished by the dictionary, so it can rarely differ from IndexOfName - in practice not in code
+    ///   values.
     /// </remarks>
     function  FindLookupDisplay(const AValue: string; out ADisplay: string): Boolean;
   protected
@@ -1050,434 +1064,453 @@ type
     destructor Destroy; override;
 
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>이 컬럼을 인플레이스 편집기용 컨텍스트로 옮긴다.</summary>
-    /// <returns>편집기가 읽는 속성만 담은 값 묶음.</returns>
+    /// <summary>Moves this column into a context for the in-place editor.</summary>
+    /// <returns>A value bundle holding only the properties the editor reads.</returns>
     function  ToEditContext: TInplaceEditContext;
 
     /// <summary>
-    ///   체크된 행의 키들 — <b>지금 그리드에 있는 행</b>만, 데이터 행 순서로(<see cref="CheckKeyColumn"/>).
+    ///   Keys of the checked rows - only rows now in the grid, in data row order (<see cref="CheckKeyColumn"/>).
     /// </summary>
-    /// <returns>키 배열. 키로 기억하는 열이 아니면 빈 배열.</returns>
+    /// <returns>Array of keys. Empty array if the column does not remember by key.</returns>
     /// <remarks>
-    ///   주의: 기억은 하고 있어도 <b>지금 목록에 없는 키는 돌려주지 않는다</b> — 조회 조건을 바꿔 화면에서 사라진
-    ///   행까지 「고른 것」으로 처리(삭제·일괄 변경)하면 사용자가 보지 못한 행이 바뀐다.
-    ///   그리드의 거르기(필터)에 가려진 행은 그리드에 있는 행이므로 들어간다 — 보통 체크 열과 같다.
+    ///   Warning: even if remembered, keys not in the current list are not returned - if rows that disappeared from
+    ///   the screen after the query condition changed were also processed as "selected" (delete, bulk change), rows
+    ///   the user did not see would change.
+    ///   Rows hidden by the grid's filter are rows in the grid, so they are included - same as an ordinary check
+    ///   column.
     /// </remarks>
     function  CheckedKeys: TArray<string>;
-    /// <summary>체크를 이 키들<b>만</b>으로 바꿉니다(먼저 모두 지웁니다). 빈 키는 버립니다.</summary>
+    /// <summary>Changes the checks to only these keys (clears all first). Empty keys are discarded.</summary>
     procedure SetCheckedKeys(const AKeys: TArray<string>);
-    /// <summary>기억한 체크를 모두 지웁니다(목록에 없는 키까지).</summary>
+    /// <summary>Clears all remembered checks (including keys not in the list).</summary>
     procedure ClearCheckedKeys;
-    /// <summary>지금 그리드에 없는 키의 체크를 잊습니다 — 다시 조회한 뒤, 사라졌다 돌아온 행이 체크된 채 나타나지 않게.</summary>
+    /// <summary>Forgets checks of keys not now in the grid - so that after re-querying, rows that disappeared and came
+/// back do not appear checked.</summary>
     procedure ForgetAbsentCheckedKeys;
-    /// <summary>그 키의 행이 체크됐는지. 쓰면 그 키의 체크를 바꿉니다(행이 지금 없어도 기억합니다).</summary>
+    /// <summary>Whether the row of that key is checked. Writing changes the check of that key (remembered even if the row
+/// is not there now).</summary>
     property KeyChecked[const AKey: string]: Boolean read GetKeyChecked write SetKeyChecked;
 
-    /// <summary>이 컬럼이 속한 그리드. 컬렉션이 아직 붙지 않았으면 nil.</summary>
+    /// <summary>The grid this column belongs to. nil if the collection is not attached yet.</summary>
     property Grid: TCustomGrid read GetGrid;
     /// <summary>
-    ///   이 컬럼의 현재 정렬 방향. 정렬은 <see cref="TCustomGrid.SortKeys"/> 가 정합니다.
+    ///   Current sort direction of this column. Sorting is decided by <see cref="TCustomGrid.SortKeys"/>.
     /// </summary>
     property SortOrder: TSortOrder read FSortOrder write FSortOrder;
     /// <summary>
-    ///   룩업 목록을 읽어 올 커서. 데이터셋·JSON·REST 어느 쪽이든 같은 방식으로 물린다.
-    ///   <see cref="LookupKeyField"/> 와 함께 지정해야 동작한다.
+    ///   Cursor to read the lookup list from. A dataset, JSON or REST source all attach the same way.
+    ///   It works only when set together with <see cref="LookupKeyField"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>참조만</b> 담는다. 인터페이스라 참조 카운팅이 붙으므로, 앱이 커서를 놓아도
-    ///   컬럼이 붙들고 있는 동안에는 살아 있다. nil 을 넣거나 컬럼이 사라져야 놓인다.
-    ///   주의: <see cref="LookupList"/> 를 직접 채워 두었다면 <b>그쪽이 이긴다</b> — 커서를 읽지 않는다.
-    ///   주의: 목록은 처음 필요할 때 한 번만 읽는다 — 데이터셋이라면 <b>Open 한 뒤에</b> 물리거나,
-    ///   나중에 열었다면 <see cref="TCustomGrid.RefreshLookup"/> 을 불러야 한다.
+    ///   Warning: only a reference is held. Being an interface it is reference counted, so even if the app releases
+    ///   the cursor it stays alive while the column holds it. It is released only when nil is put in or the column
+    ///   goes away.
+    ///   Warning: if <see cref="LookupList"/> was filled by hand, that one wins - the cursor is not read.
+    ///   Warning: the list is read once, when first needed - for a dataset attach it after <c>Open</c>,
+    ///   or if opened later call <see cref="TCustomGrid.RefreshLookup"/>.
     /// </remarks>
     property LookupCursor: IDataCursor read FLookupCursor write SetLookupCursor;
-    /// <summary>저장할 값이 들어 있는 필드명(대소문자 무시).</summary>
+    /// <summary>Name of the field holding the value to store (case insensitive).</summary>
     property LookupKeyField: string read FLookupKeyField write SetLookupKeyField;
-    /// <summary>화면에 보여줄 값이 들어 있는 필드명. 비우면 키 필드를 쓴다.</summary>
+    /// <summary>Name of the field holding the value to show on screen. If empty the key field is used.</summary>
     property LookupDisplayField: string read FLookupDisplayField write SetLookupDisplayField;
-    /// <summary>룩업 목록이 이미 확정됐는지.</summary>
+    /// <summary>Whether the lookup list has already been settled.</summary>
     property LookupLoaded: Boolean read FLookupLoaded;
-    /// <summary><c>DataField</c> 의 델파이 이름(<c>TDBGrid</c> 의 <c>Columns[I].FieldName</c>).</summary>
+    /// <summary>Delphi name of <c>DataField</c> (<c>Columns[I].FieldName</c> of <c>TDBGrid</c>).</summary>
     property FieldName: string read FDataField write SetDataField;
   published
-    /// <summary>셀 텍스트 가로 정렬(기본 왼쪽). 숫자 컬럼은 보통 오른쪽으로 둡니다.</summary>
+    /// <summary>Horizontal alignment of cell text (default left). Number columns are usually set to right.</summary>
     property Alignment: TAlignment read FAlignment write SetAlignment default taLeftJustify;
     /// <summary>
-    ///   값이 같은 이웃 행끼리 이 열의 셀을 자동으로 세로 병합할지(기본 <c>amNone</c>).
+    ///   Whether to merge this column's cells vertically between neighboring rows with the same value (default
+    ///   <c>amNone</c>).
     /// </summary>
     /// <remarks>
-    ///   <para>병합은 <b>보이는 행</b>에 대해 그릴 때마다 다시 셈한다 — 정렬·필터·그룹을 바꾸면
-    ///   그 결과에 맞춰 바뀌고, 그룹 머리글·새 항목 행에서 끊긴다. 빈 값끼리는 합치지 않는다.</para>
-    ///   <para>주의: 병합된 칸을 편집하면 <b>그 범위의 모든 행</b>에 같은 값이 들어간다(실행취소 한 번).
-    ///   앵커 한 칸만 바꾸면 그 순간 병합이 갈라져 나머지 행이 옛 값으로 드러나기 때문이다.</para>
-    ///   <para>주의: 컬럼을 여러 줄로 쌓는 그리드(<c>RowLineCount &gt; 1</c>)에서는 무시한다 —
-    ///   그 배치의 병합은 행 안의 격자에서만 일어난다.</para>
-    ///   <para>수동 <c>MergeCells</c> 와 함께 쓸 수 있다. 같은 칸에 둘이 겹치면 수동이 이긴다.</para>
+    ///   <para>Merging is recomputed for the visible rows on every draw - it follows sort, filter and grouping, and is
+    ///   broken at group headers and the new item row. Empty values are not merged together.</para>
+    ///   <para>Warning: editing a merged cell puts the same value into all rows of that range (one undo step).
+    ///   Changing only the anchor cell would split the merge at once and reveal the old values in the other
+    ///   rows.</para>
+    ///   <para>Warning: ignored in grids that stack columns in several lines (<c>RowLineCount &gt; 1</c>) - merging in
+    ///   that layout happens only in the lattice inside a row.</para>
+    ///   <para>Can be used together with manual <c>MergeCells</c>. Where both cover the same cell, manual wins.</para>
     /// </remarks>
     property AutoMerge: TGridAutoMerge read FAutoMerge write SetAutoMerge default amNone;
 
     /// <summary>
-    ///   <c>ekCheckBox</c> 셀을 언제 눌러 바꿀 수 있는지. 기본 <c>cmEdit</c>.
+    ///   When an <c>ekCheckBox</c> cell can be pressed to change it. Default <c>cmEdit</c>.
     /// </summary>
     /// <remarks>
-    ///   조회 전용 그리드에 <b>고르기용 체크</b>를 두려면 <c>cmAlways</c> 로 둡니다 —
-    ///   그리드 전체를 편집 가능하게 열 필요가 없습니다.
-    ///   <para>주의: <c>cmAlways</c> 는 <c>goReadOnly</c> 와 컬럼 <c>ReadOnly</c> 를 모두 넘어섭니다.
-    ///   그 자체가 이 값의 목적입니다.</para>
+    ///   To put a selection check in a read-only grid, set <c>cmAlways</c> - no need to open the whole grid for
+    ///   editing.
+    ///   <para>Warning: <c>cmAlways</c> overrides both <c>goReadOnly</c> and the column's <c>ReadOnly</c>.
+    ///   That is the very purpose of this value.</para>
     /// </remarks>
     property CheckMode: TGridCheckMode read FCheckMode write FCheckMode default cmEdit;
     /// <summary>
-    ///   True 면 이 열에서 <b>한 행만</b> 켜진다(라디오). 한 행을 켜면 켜져 있던 다른 행은 꺼진다.
+    ///   If True only one row is on in this column (radio). Turning one row on turns off the other row that was on.
     /// </summary>
     /// <remarks>
-    ///   「대표 연락처」·「기본 주소」처럼 여럿 중 하나를 고르는 열에 쓴다. 글리프도 원형으로 그린다.
-    ///   <para>주의: 켜진 행을 다시 눌러도 꺼지지 않는다 — 라디오와 같다. 비우려면 Delete 로 값을 지운다.</para>
-    ///   <para>주의: 머리글 전체 선택(<c>ShowHeaderCheckBox</c>)은 무시한다 — 전부 켜는 것이 뜻이 없다.</para>
-    ///   <para>다른 행을 끄는 것도 <see cref="TCustomGrid.OnEditCommitted"/> 로 행마다 알리고
-    ///   실행취소 한 번에 함께 되돌아간다.</para>
+    ///   For columns where one is chosen among many, such as "main contact" or "default address". The glyph is drawn
+    ///   round.
+    ///   <para>Warning: pressing the row that is on does not turn it off - like a radio. To empty it, clear the value
+    ///   with Delete.</para>
+    ///   <para>Warning: header select all (<c>ShowHeaderCheckBox</c>) is ignored - turning everything on is
+    ///   meaningless.</para>
+    ///   <para>Turning off the other rows is also reported per row through <see cref="TCustomGrid.OnEditCommitted"/>,
+    ///   and they are undone together in one undo step.</para>
     /// </remarks>
     property CheckExclusive: Boolean read FCheckExclusive write FCheckExclusive default False;
     /// <summary>
-    ///   체크를 <b>행의 키로 기억</b>할 때, 그 키가 들어 있는 컬럼의 번호. 기본 <c>-1</c>(기억하지 않음 — 체크는 셀 값).
+    ///   When checks are remembered by the row's key, the number of the column holding that key. Default <c>-1</c>
+    ///   (not remembered - the check is the cell value).
     /// </summary>
     /// <remarks>
-    ///   주면 이 체크 열은 셀 값을 쓰지 않습니다 — 체크는 「그 행의 키가 체크된 키 모음에 있는가」입니다. 그래서
-    ///   <b>다시 조회해 행이 통째로 바뀌어도</b> 같은 키의 행은 체크된 채 나타납니다. 고르기용 체크 열에 씁니다
-    ///   (<c>CheckMode = cmAlways</c> 와 함께).
-    ///   <para>읽고 비우는 것은 <see cref="CheckedKeys"/>·<see cref="ClearCheckedKeys"/>, 사용자가 바꾼 때는
-    ///   <see cref="TCustomGrid.OnCheckChange"/>.</para>
-    ///   <para>주의: <b>키가 빈 행은 체크할 수 없다</b> — 합계 행처럼 레코드가 아닌 행이 그렇게 빠진다
-    ///   (머리글 전체 선택에서도 빠진다). 키가 있는데도 빼야 하는 행은 <see cref="TCustomGrid.OnCanCheck"/> 로 막는다.</para>
-    ///   <para>주의: 체크는 데이터가 아니라 <b>고른 표시</b>다 — 실행 취소와 변경 추적에 남지 않는다.</para>
-    ///   <para>주의: 자기 자신이나 범위 밖의 번호, 또 키로 기억하는 다른 체크 열을 가리키면 없는 것으로 친다.</para>
+    ///   When given, this check column does not use the cell value - a check means "the row's key is in the set of
+    ///   checked keys". So even when a re-query replaces all rows, rows with the same key appear checked. Used for
+    ///   selection check columns (with <c>CheckMode = cmAlways</c>).
+    ///   <para>Read and clear with <see cref="CheckedKeys"/> and <see cref="ClearCheckedKeys"/>; when the user changes
+    ///   them, <see cref="TCustomGrid.OnCheckChange"/>.</para>
+    ///   <para>Warning: a row with an empty key cannot be checked - non-record rows such as total rows drop out that
+    ///   way (and out of header select all). Block rows that have a key but must be left out with
+    ///   <see cref="TCustomGrid.OnCanCheck"/>.</para>
+    ///   <para>Warning: a check is not data but a selection mark - it is not kept in undo or change tracking.</para>
+    ///   <para>Warning: pointing at itself, an out of range number or another check column that remembers by key
+    ///   counts as none.</para>
     /// </remarks>
     property CheckKeyColumn: Integer read FCheckKeyColumn write SetCheckKeyColumn default -1;
     /// <summary>
-    ///   True 면 포커스가 <b>다른 열</b>에 있어도 Space 가 그 행의 이 열 체크를 바꿉니다. 기본 False.
+    ///   If True, Space changes this column's check of the row even when focus is in another column. Default False.
     /// </summary>
     /// <remarks>
-    ///   고르기용 체크 열에 씁니다 — 목록을 방향키로 오르내리며 Space 로 고릅니다. 체크 열에 포커스가 있을 때의
-    ///   Space 는 이 값과 무관하게 늘 그 칸을 바꿉니다.
-    ///   <para>주의: 켠 열이 여럿이면 앞의 것이 받는다. 켜 두면 Space 로는 셀 편집을 시작하지 않는다.</para>
+    ///   For selection check columns - go up and down the list with arrows and pick with Space. Space when focus is on
+    ///   a check column always changes that cell regardless of this value.
+    ///   <para>Warning: with several columns turned on, the first one takes it. While on, Space does not start cell
+    ///   editing.</para>
     /// </remarks>
     property CheckOnSpace: Boolean read FCheckOnSpace write FCheckOnSpace default False;
     /// <summary>
-    ///   True 면 콤보·드롭다운 칸에서 <b>목록의 항목을 고르는 것으로 편집이 끝납니다</b>. 기본 False.
+    ///   If True, picking an item from the list ends editing in combo and drop-down cells. Default False.
     /// </summary>
     /// <remarks>
-    ///   기본(False)은 고른 값이 편집기에 담긴 채 남아 Enter 를 한 번 더 눌러야 확정됩니다. 켜면
-    ///   <para>· 목록의 줄을 <b>마우스로 누르면</b> 그 값으로 확정하고 그 칸에 머뭅니다.</para>
-    ///   <para>· 목록이 열린 채 <b>Enter</b> 를 누르면 목록을 닫고 확정한 뒤, 편집 중 Enter 와 같이 옮깁니다
-    ///   (<c>grid.editEnterAction</c>). 이름을 쳐 넣고 Enter 한 번이면 끝납니다.</para>
-    ///   <para>주의: 목록이 닫힌 채 방향키·글자로 값을 바꾸는 것은 확정이 아니다 — 훑어보는 중이다.</para>
+    ///   By default (False) the picked value stays in the editor and Enter must be pressed once more to commit. When
+    ///   on:
+    ///   <para>· Pressing a list line with the mouse commits that value and stays in the cell.</para>
+    ///   <para>· Pressing Enter with the list open closes it, commits and then moves as Enter during editing does
+    ///   (<c>grid.editEnterAction</c>). Type a name and one Enter finishes it.</para>
+    ///   <para>Warning: changing the value with arrows or letters while the list is closed is not committing - you are
+    ///   browsing.</para>
     /// </remarks>
     property CommitOnPick: Boolean read FCommitOnPick write FCommitOnPick default False;
 
     /// <summary>
-    ///   머리글 글자 맞춤. 기본 <c>gtaAuto</c> — <see cref="Alignment"/> 를 따라갑니다.
+    ///   Header text alignment. Default <c>gtaAuto</c> - follows <see cref="Alignment"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: 숫자 컬럼은 값이 오른쪽인데 머리글만 왼쪽이면 눈이 두 줄을 따로 읽게 된다 —
-    ///   표에서 숫자를 훑는 일이 그만큼 느려진다.
-    ///   <para>주의: 기본이 <c>gtaAuto</c> 라 오른쪽 맞춤 컬럼의 머리글은 오른쪽으로 간다.
-    ///   늘 왼쪽에 두려면 <c>gtaLeft</c> 를 지정한다.</para>
+    ///   Warning: in a number column, values on the right with only the header on the left make the eye read two
+    ///   columns separately - scanning numbers in the table gets that much slower.
+    ///   <para>Warning: since the default is <c>gtaAuto</c>, headers of right aligned columns go right. To keep it
+    ///   always left, specify <c>gtaLeft</c>.</para>
     /// </remarks>
     property TitleAlignment: TGridTitleAlign read FTitleAlignment write FTitleAlignment default gtaAuto;
     /// <summary>
-    ///   나머지 공간을 자동으로 차지합니다. True이면 Width는 최소 너비로 사용됩니다.
+    ///   Takes the remaining space automatically. If True, Width is used as the minimum width.
     /// </summary>
     property AutoWidth: Boolean read FAutoWidth write FAutoWidth default False;
     /// <summary>
-    ///   이 컬럼을 그룹 기준으로 묶을 수 있는지 여부. False이면 group-by-box 드롭·
-    ///   GroupByColumn 호출이 모두 무시됩니다. (기본: True)
+    ///   Whether this column can be grouped by. If False, group-by-box drops and GroupByColumn calls are all ignored.
+    ///   (Default: True)
     /// </summary>
     property CanGroup: Boolean read FCanGroup write FCanGroup default True;
     /// <summary>
-    ///   이 컬럼이 담는 값의 종류. 정렬 비교와 기본 정렬(맞춤)이 여기에 따릅니다.
+    ///   Kind of value this column holds. Sort comparison and default alignment follow it.
     /// </summary>
     property ColumnType: TColumnType read FColumnType write SetColumnType default ctText;
-    /// <summary>바인딩할 데이터셋 필드명(TDBGrid 전용). 비워두면 비바운드(계산) 컬럼.</summary>
+    /// <summary>Name of the dataset field to bind (TDBGrid only). If empty, an unbound (calculated) column.</summary>
     property DataField: string read FDataField write SetDataField;
     /// <summary>
-    ///   표시 형식 (FormatFloat/FormatDateTime 패턴). 비어있으면 원본 텍스트 사용.
+    ///   Display format (FormatFloat/FormatDateTime pattern). If empty the raw text is used.
     /// </summary>
     property DisplayFormat: string read FDisplayFormat write SetDisplayFormat;
     /// <summary>
-    ///   편집 마스크 (TMaskEdit 형식). 비어있으면 자유 입력.
+    ///   Edit mask (TMaskEdit format). If empty, free input.
     /// </summary>
     property EditMask: string read FEditMask write FEditMask;
     /// <summary>
-    ///   셀 편집기 종류. ekCheckBox는 클릭 시 즉시 토글됩니다.
+    ///   Cell editor kind. ekCheckBox toggles immediately on click.
     /// </summary>
-    /// <remarks>주의: <see cref="EditorName"/> 이 비어 있지 않으면 <b>그쪽이 이깁니다.</b></remarks>
+    /// <remarks>Warning: if <see cref="EditorName"/> is not empty, that one wins.</remarks>
     property EditorKind: TEditorKind read FEditorKind write FEditorKind default ekText;
     /// <summary>
-    ///   <see cref="TGridEditors"/> 에 등록된 <b>사용자 정의 편집기</b>의 이름.
-    ///   비어 있으면(기본) <see cref="EditorKind"/> 를 씁니다.
+    ///   Name of a custom editor registered in <see cref="TGridEditors"/>.
+    ///   If empty (default) <see cref="EditorKind"/> is used.
     /// </summary>
     /// <remarks>
-    ///   대소문자를 가리지 않습니다. 등록되지 않은 이름을 넣으면 **조용히 무시**되고
-    ///   <c>EditorKind</c> 로 되돌아갑니다 — 편집기를 등록하는 유닛을 앱의 <c>uses</c> 에
-    ///   넣었는지 확인하십시오(등록은 보통 그 유닛의 <c>initialization</c> 에서 일어납니다).
+    ///   Case insensitive. An unregistered name is silently ignored and it falls back to <c>EditorKind</c> - check
+    ///   that the unit registering the editor is in the app's <c>uses</c> (registration usually happens in that unit's
+    ///   <c>initialization</c>).
     /// </remarks>
     property EditorName: string read FEditorName write FEditorName;
     /// <summary>
-    ///   이 컬럼의 머리글에 필터 단추를 둘지(기본 True).
+    ///   Whether this column's header has a filter button (default True).
     /// </summary>
     /// <remarks>
-    ///   그리드 <c>Options</c> 에 <c>goFiltering</c> 이 없으면 이 값과 무관하게 필터가 없습니다.
+    ///   Without <c>goFiltering</c> in the grid's <c>Options</c> there is no filter regardless of this value.
     /// </remarks>
     property Filterable: Boolean read FFilterable write FFilterable default True;
     /// <summary>
-    ///   이 컬럼의 셀을 몇 번 눌러 편집을 시작할지. <c>etDefault</c>(기본)면 그리드의
-    ///   <c>AutoEdit</c> 를 따른다.
+    ///   How many presses start editing in this column's cells. With <c>etDefault</c> (default) it follows the grid's
+    ///   <c>AutoEdit</c>.
     /// </summary>
     /// <remarks>
-    ///   Enter·F2·글자 입력으로 여는 편집은 이 값과 무관하게 언제나 된다 — 이 값은
-    ///   <b>마우스로 몇 번 눌러야 열리는가</b>만 정한다.
+    ///   Editing opened by Enter, F2 or typing always works regardless of this value - this value only decides how
+    ///   many mouse presses open it.
     /// </remarks>
     property EditTrigger: TGridEditTrigger read FEditTrigger write FEditTrigger default etDefault;
     /// <summary>
-    ///   찾기(Ctrl+F)가 이 컬럼을 뒤질지(기본 True). 코드·내부 키처럼 사용자가 검색할 일이
-    ///   없는 열은 끄면 엉뚱한 일치가 줄어든다.
+    ///   Whether Find (Ctrl+F) searches this column (default True). Turning off columns users never search, such as
+    ///   codes and internal keys, reduces unexpected matches.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>보이는 글자에만</b> 영향을 준다 — 필터·정렬·내보내기는 이 값을 보지 않는다.
-    ///   숨긴 컬럼(<c>Visible = False</c>)은 이 값과 무관하게 찾지 않는다.
+    ///   Warning: affects only visible text - filter, sort and export do not look at this value. Hidden columns
+    ///   (<c>Visible = False</c>) are not searched regardless of it.
     /// </remarks>
     property Searchable: Boolean read FSearchable write FSearchable default True;
     /// <summary>
-    ///   <b>저장값 → 표시값</b> 대응표(<c>코드=명칭</c> 한 줄에 하나). 비어 있으면 룩업 없음.
+    ///   Stored value to display value table (<c>code=name</c>, one per line). Empty means no lookup.
     /// </summary>
     /// <remarks>
-    ///   업무 화면에서 흔한 "코드는 저장하고 명칭을 보여 주는" 컬럼을 위한 것이다.
+    ///   For the column common in business screens that "stores a code and shows a name".
     ///   <code>
     ///   Col.LookupList.Text := 'A=우수'#13#10'B=보통'#13#10'C=미흡';
-    ///   Col.EditorKind := ekDropDown;   // 드롭다운에 명칭이 뜨고, 고르면 코드가 저장된다
+    ///   Col.EditorKind := ekDropDown;   // the drop-down shows names, picking stores the code
     ///   </code>
-    ///   <para>주의: 대응표에 없는 코드는 <b>코드 그대로</b> 보여 준다 — 값을 감추면 데이터가
-    ///   잘못된 것을 알아챌 수 없다.</para>
-    ///   <para>찾기·필터·내보내기는 화면에 보이는 <b>표시값</b>을 기준으로 동작한다.</para>
+    ///   <para>Warning: a code not in the table is shown as the code itself - hiding the value would keep you from
+    ///   noticing bad data.</para>
+    ///   <para>Find, filter and export work on the display value shown on screen.</para>
     /// </remarks>
     property LookupList: TStrings read FLookupList write SetLookupList;
     /// <summary>
-    ///   <c>ekCombo</c>/<c>ekDropDown</c> 편집기가 보여 줄 선택 목록(한 줄에 하나).
+    ///   Choice list the <c>ekCombo</c>/<c>ekDropDown</c> editor shows (one per line).
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="LookupList"/> 와 다릅니다 — 이쪽은 <b>고른 글자가 그대로 저장</b>되고,
-    ///   저쪽은 코드로 바꿔 저장합니다.
+    ///   Warning: different from <see cref="LookupList"/> - here the picked text is stored as is, while there it is
+    ///   converted to the code before storing.
     /// </remarks>
     property PickList: TStrings read FPickList write SetPickList;
     /// <summary>
-    ///   푸터에 표시할 집계(기본 <c>ffNone</c> = 집계 없음).
-    ///   <c>ShowFooter</c> 가 켜져 있어야 보입니다.
+    ///   Aggregate to show in the footer (default <c>ffNone</c> = no aggregate).
+    ///   Visible only when <c>ShowFooter</c> is on.
     /// </summary>
     property FooterFunction: TFooterFunction read FFooterFunction write SetFooterFunction default ffNone;
     /// <summary>
-    ///   푸터 칸에 보일 글. 비어 있지 않으면 <see cref="FooterFunction"/> 의 집계 대신 이 글이 보입니다("합계",
-    ///   "3건", 앱이 따로 낸 금액). 열의 <see cref="Alignment"/> 를 따르고, 내보내기·접근성도 이 글을 씁니다.
+    ///   Text to show in the footer cell. If not empty it is shown instead of the <see cref="FooterFunction"/>
+    ///   aggregate ("합계", "3건", an amount the app computed separately). It follows the column's
+    ///   <see cref="Alignment"/>, and export and accessibility use this text too.
     /// </summary>
     property FooterText: string read FFooterText write SetFooterText;
-    /// <summary>푸터 칸을 굵은 글씨로 그릴지(기본 False).</summary>
+    /// <summary>Whether to draw the footer cell in bold (default False).</summary>
     property FooterBold: Boolean read FFooterBold write SetFooterBold default False;
     /// <summary>
-    ///   헤더 셀에 좌상단→우하단 대각선을 그린다(비활성/플레이스홀더 표시 등).
-    ///   (기본: False)
+    ///   Draws a diagonal line from top left to bottom right in the header cell (to mark disabled or placeholder and
+    ///   so on). (Default: False)
     /// </summary>
     property HeaderDiagonal: Boolean read FHeaderDiagonal write FHeaderDiagonal default False;
     /// <summary>
-    ///   같은 이름을 가진 이웃 컬럼끼리 <b>한 칸 위에 묶음 머리글</b>을 얹습니다.
-    ///   비우면 묶지 않습니다.
+    ///   Puts a band header one level above neighboring columns that share the same name.
+    ///   If empty they are not grouped.
     /// </summary>
     property HeaderGroup: string read FHeaderGroup write SetHeaderGroup;
     /// <summary>
-    ///   컬럼이 줄어들 수 있는 하한(96DPI 논리 px, 기본 30). <c>AutoWidth</c> 일 때 특히 중요합니다.
+    ///   Lower limit a column can shrink to (96 DPI logical px, default 30). Especially important with
+    ///   <c>AutoWidth</c>.
     /// </summary>
     property MinWidth: Integer read FMinWidth write FMinWidth default 30;
 
     /// <summary>
-    ///   셀 <b>둘째 줄</b>에 쓸 다른 컬럼의 인덱스. -1(기본)이면 한 줄로 그린다.
+    ///   Index of another column to use for the second line of the cell. -1 (default) draws one line.
     /// </summary>
     /// <remarks>
-    ///   <para>한 칸에 두 줄을 쌓는다(예: 위 한글명, 아래 영문명). <b>머리글은 한 줄</b>
-    ///   그대로다 — 밴드로 쌓으면 머리글까지 두 단이 되는 것과 다르다.</para>
-    ///   <para>주의: 값을 따로 받지 않고 <b>컬럼을 가리킨다</b> — 그래야 가상 모드든 데이터셋
-    ///   모드든 룩업이든 같은 경로(<c>GetCell</c>)로 읽혀 데이터가 두 벌이 되지 않는다.
-    ///   가리킬 컬럼은 대개 <c>Visible := False</c> 로 두어 가로로는 나오지 않게 한다.</para>
-    ///   <para>주의: 가리킨 컬럼의 값이 비면 <b>한 줄로</b> 그린다(빈 줄을 남기지 않는다).</para>
-    ///   <para>주의: 찾기 강조·정렬·말줄임은 두 줄 모두 <b>기존 경로를 그대로</b> 탄다 —
-    ///   <c>OnDrawCell</c> 로 직접 그리면 그리드가 해 주던 강조가 조용히 사라진다.</para>
-    ///   <para>주의: <b>보이는 것에만</b> 영향을 준다 — 내보내기·인쇄는 컬럼 단위로 값을 읽으므로
-    ///   둘째 줄은 따라가지 않는다(가리킨 컬럼을 보이게 두면 그쪽이 한 열로 나간다).</para>
+    ///   <para>Stacks two lines in one cell (for example the Korean name above and the English name below). The header
+    ///   stays one line - unlike stacking with bands, which makes the header two levels too.</para>
+    ///   <para>Warning: it takes no separate value but points to a column - that way virtual mode, dataset mode and
+    ///   lookups are all read through the same path (<c>GetCell</c>) and the data does not exist twice. The pointed
+    ///   column is usually set to <c>Visible := False</c> so it does not appear horizontally.</para>
+    ///   <para>Warning: if the pointed column's value is empty, one line is drawn (no blank line is left).</para>
+    ///   <para>Warning: find highlight, alignment and ellipsis on both lines go through the existing paths - drawing
+    ///   yourself with <c>OnDrawCell</c> silently loses the highlight the grid gave.</para>
+    ///   <para>Warning: affects only what is visible - export and printing read values by column, so the second line
+    ///   does not follow (if the pointed column is visible it goes out as its own column).</para>
     /// </remarks>
     property SubTextColumn: Integer read FSubTextColumn write SetSubTextColumn default -1;
-    /// <summary>둘째 줄 글자색. <c>clNone</c>(기본)이면 테마의 보조 글자색.</summary>
+    /// <summary>Text color of the second line. <c>clNone</c> (default) is the theme's secondary text color.</summary>
     property SubTextColor: TColor read FSubTextColor write SetSubTextColor default clNone;
-    /// <summary>둘째 줄 글꼴 크기 차(pt). 기본 -1 — 한 단계 작게 그린다.</summary>
+    /// <summary>Font size difference of the second line (pt). Default -1 - drawn one step smaller.</summary>
     property SubTextFontDelta: Integer read FSubTextFontDelta write SetSubTextFontDelta default -1;
-    /// <summary>이 컬럼만 편집을 막습니다. 그리드 전체는 <c>goReadOnly</c> 로 막습니다.</summary>
+    /// <summary>Blocks editing of this column only. Block the whole grid with <c>goReadOnly</c>.</summary>
     property ReadOnly: Boolean read FReadOnly write FReadOnly default False;
     /// <summary>
-    ///   셀 텍스트가 잘릴 때 툴팁으로 표시 (기본: False)
+    ///   Shows a tooltip when the cell text is truncated (default: False)
     /// </summary>
     property ShowCellHint: Boolean read FShowCellHint write FShowCellHint default False;
-    /// <summary>셀 툴팁을 언제 낼지. 기본 <c>chmNone</c>.</summary>
+    /// <summary>When to show the cell tooltip. Default <c>chmNone</c>.</summary>
     /// <remarks>
-    ///   <para>주의: <c>chmWhenTruncated</c> 는 <b>그린 그대로</b>를 기준으로 판단한다 —
-    ///   들여쓰기·체크박스·아이콘·패딩·둘째 줄 글꼴을 모두 뺀 <b>실제 가용 폭</b>과 견준다
-    ///   (<see cref="TCustomGrid.CellTextAvailWidth"/>). 헤더 툴팁이 이미 같은 규칙이다.</para>
-    ///   <para>주의: <b>앱이 바깥에서 이 판단을 대신할 수 없다</b> — 트리의 들여쓰기 폭도,
-    ///   둘째 줄의 글꼴 계산도 컨트롤 안에만 있다. 앱이 어림하면 경계에서 어긋나
-    ///   필요한 자리에 안 뜨거나 멀쩡한 자리에 뜬다.</para>
-    ///   <para>잘린 줄이 하나라도 있으면 <b>그 셀의 모든 줄</b>을 한 줄씩 담아 낸다
-    ///   (한글은 들어가는데 영문만 잘리는 경우가 흔하다).</para>
-    ///   <para><see cref="ShowCellHint"/> 는 <c>chmAlways</c> 와 같은 뜻으로 계속 동작한다.</para>
+    ///   <para>Warning: <c>chmWhenTruncated</c> judges by what is drawn - it compares with the actual available width
+    ///   minus indentation, check box, icon, padding and the second line font
+    ///   (<see cref="TCustomGrid.CellTextAvailWidth"/>). The header tooltip already follows the same rule.</para>
+    ///   <para>Warning: the app cannot make this judgment from outside - both the tree indentation width and the
+    ///   second line font calculation exist only inside the control. An app estimating would be off at the edges and
+    ///   show none where needed or show one where fine.</para>
+    ///   <para>If even one line is truncated, all lines of the cell are included, one per line (it is common for the
+    ///   Korean to fit while only the English is cut).</para>
+    ///   <para><see cref="ShowCellHint"/> keeps working with the same meaning as <c>chmAlways</c>.</para>
     /// </remarks>
     property CellHintMode: TCellHintMode read FCellHintMode write FCellHintMode default chmNone;
     /// <summary>
-    ///   ekCheckBox 컬럼의 헤더에 마스터 체크박스를 표시한다(전체 선택/취소).
-    ///   헤더 클릭 시 모든 행의 체크 상태를 일괄 토글하며, 체크박스는 전체/일부/
-    ///   없음 상태를 반영한다. (기본: False)
+    ///   Shows a master check box in the header of an ekCheckBox column (select all or none).
+    ///   Clicking the header toggles the check state of all rows at once, and the check box reflects the all, some or
+    ///   none state. (Default: False)
     /// </summary>
     property ShowHeaderCheckBox: Boolean read FShowHeaderCheckBox write FShowHeaderCheckBox default False;
     /// <summary>
-    ///   머리글을 눌러 이 컬럼으로 정렬할 수 있는지(기본 True).
+    ///   Whether pressing the header can sort by this column (default True).
     /// </summary>
-    /// <remarks>그리드 <c>Options</c> 에 <c>goSorting</c> 이 없으면 이 값과 무관하게 정렬하지 않습니다.</remarks>
+    /// <remarks>Without <c>goSorting</c> in the grid's <c>Options</c> it does not sort regardless of this
+    /// value.</remarks>
     property Sortable: Boolean read FSortable write FSortable default True;
-    /// <summary>머리글에 표시할 텍스트.</summary>
+    /// <summary>Text shown in the header.</summary>
     property Title: string read FTitle write SetTitle;
-    /// <summary>False 면 컬럼을 감춥니다. 데이터는 그대로 남습니다.</summary>
+    /// <summary>False hides the column. The data stays.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
     /// <summary>
-    ///   컬럼 너비(96DPI 논리 px, 기본 100). <c>AutoWidth</c> 가 True 면 최소 너비로 쓰입니다.
+    ///   Column width (96 DPI logical px, default 100). Used as the minimum width if <c>AutoWidth</c> is True.
     /// </summary>
     property Width: Integer read FWidth write SetWidth default 100;
     /// <summary>
-    ///   ekButton 셀 버튼 캡션 (기본: '...')
+    ///   Caption of the ekButton cell button (default: '...')
     /// </summary>
     property ButtonCaption: string read FButtonCaption write FButtonCaption;
     /// <summary>
-    ///   ekSpin 증감 단계 (기본: 1)
+    ///   ekSpin increment step (default: 1)
     /// </summary>
     property Increment: Double read FIncrement write FIncrement;
     /// <summary>
-    ///   ekSpin/ekProgress 최댓값 (기본: 100)
+    ///   Maximum of ekSpin/ekProgress (default: 100)
     /// </summary>
     /// <remarks>
-    ///   ekSpin 은 정한 때에만 막습니다. 넘는 수를 치면 셀이 열린 채 까닭을 보입니다. 정하지 않으면 필드의 범위를 따르고, 그것도 없으면
-    ///   범위가 없습니다. <c>MinValue</c> 와 같은 수로 정하면 범위가 없습니다. ekProgress 는 정하지 않아도 0..100 입니다.
+    ///   ekSpin blocks only when set. Typing a larger number leaves the cell open and shows the reason. When not set
+    ///   it follows the field's range, and without that there is no range. Setting it to the same number as
+    ///   <c>MinValue</c> means no range. ekProgress is 0..100 even when not set.
     /// </remarks>
     property MaxValue: Double read GetMaxValue write SetMaxValue stored IsMaxValueStored;
     /// <summary>
-    ///   ekSpin/ekProgress 최솟값 (기본: 0). ekSpin 은 정한 때에만 막습니다(<see cref="MaxValue"/> 참조).
+    ///   Minimum of ekSpin/ekProgress (default: 0). ekSpin blocks only when set (see <see cref="MaxValue"/>).
     /// </summary>
     property MinValue: Double read GetMinValue write SetMinValue stored IsMinValueStored;
   end;
 
   /// <summary>
-  ///   셀 인플레이스 에디터 공통 인터페이스. 종류별 TGrid* 서브클래스가 구현한다.
-  ///   구현 객체는 모두 TComponent 계열이라 참조 카운팅에 관여하지 않는다(수명은 Owner=grid).
+  ///   Common interface of in-place cell editors. Implemented by the TGrid* subclass per kind.
+  ///   All implementing objects are TComponent based, so reference counting is not involved (lifetime is
+  ///   Owner=grid).
   /// </summary>
   IGridInplaceEditor = interface
     ['{5F2A0E10-1C4B-4E7A-9B3D-8C2F6A1D0E11}']
-    /// <summary>셀 영역에 맞춰 컨트롤을 배치·초기화·표시·포커스한다.</summary>
-    /// <param name="ACellRect">편집기가 덮을 셀 영역(컨트롤 좌표).</param>
-    /// <param name="AContext">편집 대상의 타입·서식·목록 정보.</param>
-    /// <param name="AText">초기 표시 텍스트.</param>
+    /// <summary>Places, initializes, shows and focuses the control to fit the cell area.</summary>
+    /// <param name="ACellRect">Cell area the editor covers (control coordinates).</param>
+    /// <param name="AContext">Type, format and list information of the edit target.</param>
+    /// <param name="AText">Initial display text.</param>
     procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext;
       const AText: string);
-    /// <summary>편집 진입 직후 후처리(콤보 자동 드롭다운 등). 없으면 no-op.</summary>
+    /// <summary>Post processing right after entering edit (auto drop-down of a combo and so on). No-op if none.</summary>
     procedure PostActivate;
-    /// <summary>커밋할 값을 회수한다. 검증 실패면 AAccepted:=False(커밋 취소).</summary>
+    /// <summary>Retrieves the value to commit. AAccepted:=False if validation fails (cancels the commit).</summary>
     function  GetValue(out AAccepted: Boolean): string;
-    /// <summary>편집을 종료하고 컨트롤을 숨긴다.</summary>
+    /// <summary>Ends editing and hides the control.</summary>
     procedure Deactivate;
-    /// <summary>이 편집기가 지금 자체 팝업(드롭다운·달력)을 띄우고 있는가.</summary>
+    /// <summary>Whether this editor is showing its own popup (drop-down, calendar) now.</summary>
     /// <remarks>
-    ///   주의: <c>TPopupControl.ShowAt</c> 은 <c>SetForegroundWindow</c> 로 포커스를 팝업 안으로
-    ///   옮긴다. 그러면 편집기가 포커스를 잃어 그리드의 <c>EditorExit</c> 가 편집을 닫아
-    ///   버린다 — <b>목록을 고를 새도 없이 사라진다.</b> Enter/Esc 도 마찬가지로 그리드가
-    ///   먼저 가로채면 목록 선택이 되지 않는다.
+    ///   Warning: <c>TPopupControl.ShowAt</c> moves focus into the popup with <c>SetForegroundWindow</c>. Then the
+    ///   editor loses focus and the grid's <c>EditorExit</c> closes the edit - the list vanishes before you can pick.
+    ///   Likewise, if the grid intercepts Enter and Esc first, the list cannot be picked from.
     ///
-    ///   상태를 아는 것은 편집기 자신이므로 판단을 여기에 둔다. 그리드가 콤보·달력을
-    ///   타입으로 특수 취급하면 편집기를 늘릴 때마다 그리드를 고쳐야 한다.
+    ///   The editor itself knows its state, so the judgment is put here. If the grid treated combos and calendars
+    ///   specially by type, the grid would have to be changed every time an editor is added.
     /// </remarks>
-    /// <returns>팝업이 열려 있으면 True.</returns>
+    /// <returns>True if a popup is open.</returns>
     function  IsModalActive: Boolean;
   end;
 
   /// <summary>
-  ///   셀을 열지 않고도 그 셀에 글이 들어갈 수 있는지 답하는 편집기(선택 구현).
+  ///   Editor that can answer whether text can go into a cell without opening it (optional).
   /// </summary>
   /// <remarks>
-  ///   붙여넣기와 <see cref="TCustomGrid.EditCellValue"/> 는 편집기를 열지 않는다. 편집기가 스스로 거절하는 값이 있으면
-  ///   여기서도 같은 규칙으로 거절해야 그 길로 새지 않는다.
+  ///   Pasting and <see cref="TCustomGrid.EditCellValue"/> do not open the editor. If the editor refuses some values
+  ///   by itself, it must refuse by the same rule here so nothing slips through that way.
   /// </remarks>
   IGridCellRule = interface
     ['{9A6E0C35-5D1B-4C8F-A2E7-40B3D9F1682C}']
-    /// <summary>이 셀에 넣을 수 없는 까닭. 넣을 수 있으면 빈 글.</summary>
-    /// <remarks>주의: 다른 셀을 편집하는 중에도 불린다. 편집기의 상태를 보거나 바꾸지 않는다.</remarks>
+    /// <summary>Why it cannot be put into this cell. Empty string if it can.</summary>
+    /// <remarks>Warning: also called while another cell is being edited. Do not look at or change the editor's
+    /// state.</remarks>
     function  CellError(const AContext: TInplaceEditContext; const AText: string): string;
   end;
 
   /// <summary>
-  ///   편집기가 그리드에 <b>편집 종료</b>를 알리는 통로.
+  ///   Channel through which an editor tells the grid to end editing.
   /// </summary>
   /// <remarks>
-  ///   주의: 기본 편집기 10종은 그리드가 자기 <c>OnExit</c>/<c>OnKeyDown</c> 에 직접 배선하므로
-  ///   이것이 필요 없다. 그러나 <see cref="TGridEditors"/> 로 <b>등록된</b> 편집기는 그리드가
-  ///   컨트롤 타입을 모르므로 그 배선을 할 수 없다 — <b>편집기 쪽이 이 통로로 알려야 한다.</b>
-  ///   알리지 않으면 Enter·Esc·포커스 이탈에서 편집이 닫히지 않는다(다른 셀을 누르는 등
-  ///   그리드 자신의 이벤트로는 닫힌다).
+  ///   Warning: the grid wires the ten built in editors directly to its <c>OnExit</c>/<c>OnKeyDown</c>, so they do
+  ///   not need this. But for editors registered with <see cref="TGridEditors"/> the grid does not know the control
+  ///   type and cannot wire them - the editor must report through this channel. Otherwise editing does not close on
+  ///   Enter, Esc or focus leaving (it does close on the grid's own events such as pressing another cell).
   /// </remarks>
   IGridEditorHost = interface
     ['{2B9D4C61-7A55-4F0E-8D31-3E6C90A4B712}']
-    /// <summary>편집 값을 확정하고 편집기를 닫는다(Enter·포커스 이탈).</summary>
+    /// <summary>Commits the edited value and closes the editor (Enter, focus leaving).</summary>
     procedure EditorCommit;
-    /// <summary>편집을 버리고 편집기를 닫는다(Esc).</summary>
+    /// <summary>Discards the edit and closes the editor (Esc).</summary>
     procedure EditorCancel;
   end;
 
   /// <summary>
-  ///   호스트(<see cref="IGridEditorHost"/>)를 받아 두는 편집기. <b>선택 구현</b>이다.
+  ///   Editor that accepts the host (<see cref="IGridEditorHost"/>). Optional.
   /// </summary>
   /// <remarks>
-  ///   그리드는 팩토리로 편집기를 만든 직후 <c>Supports</c> 로 이 인터페이스를 물어보고,
-  ///   구현했으면 자기 자신을 넘긴다. 편집기는 그 참조를 보관했다가 Enter·Esc·포커스 이탈에서
-  ///   <c>EditorCommit</c>/<c>EditorCancel</c> 을 부르면 된다.
-  ///   <para>주의: 호스트 참조는 <b>약한 뜻</b>으로 쓴다 — 그리드가 편집기의 Owner 라 수명이 항상
-  ///   그리드가 더 길다. 그래도 <c>Deactivate</c> 이후 부르지 않도록 주의한다.</para>
+  ///   Right after creating an editor with the factory the grid asks for this interface with <c>Supports</c> and, if
+  ///   implemented, passes itself. The editor keeps the reference and calls <c>EditorCommit</c>/<c>EditorCancel</c>
+  ///   on Enter, Esc and focus leaving.
+  ///   <para>Warning: use the host reference weakly - the grid is the editor's Owner, so the grid always lives
+  ///   longer. Still, take care not to call after <c>Deactivate</c>.</para>
   /// </remarks>
   IGridEditorHostAware = interface
     ['{7C4E1F83-06B2-4A9D-B5E0-1F28D3C6A055}']
-    /// <summary>그리드가 자기 자신을 넘긴다. 편집기를 만든 직후 <b>한 번</b> 호출된다.</summary>
+    /// <summary>The grid passes itself. Called once right after creating the editor.</summary>
     procedure SetEditorHost(const AHost: IGridEditorHost);
   end;
 
   /// <summary>
-  ///   사용자 정의 셀 편집기를 만드는 팩토리.
+  ///   Factory that creates a custom cell editor.
   /// </summary>
-  /// <param name="AOwner">편집기를 소유할 그리드. 만든 컨트롤의 <c>Owner</c> 로 넘기면
-  ///   수명이 그리드에 묶인다. <b>Parent 도 이것으로 지정한다.</b></param>
-  /// <returns>새로 만든 편집기.</returns>
+  /// <param name="AOwner">Grid that will own the editor. Passing it as the created control's <c>Owner</c> ties the
+  ///   lifetime to the grid. Set the Parent with it too.</param>
+  /// <returns>The newly created editor.</returns>
   /// <remarks>
-  ///   주의: 한 그리드당 **한 번만** 호출되고 결과가 캐시된다 — 셀마다 만들지 않는다.
-  ///   컨트롤은 <c>Visible := False</c> 로 만들고 <see cref="IGridInplaceEditor.Activate"/>
-  ///   에서 보이게 한다.
+  ///   Warning: called only once per grid and the result is cached - not created per cell.
+  ///   Create the control with <c>Visible := False</c> and show it in <see cref="IGridInplaceEditor.Activate"/>.
   /// </remarks>
   TGridEditorFactory = reference to function(AOwner: TWinControl): IGridInplaceEditor;
 
   /// <summary>
-  ///   셀 편집기 등록소 — <see cref="TGridColumn.EditorName"/> 이 여기서 편집기를 찾는다.
+  ///   Cell editor registry - <see cref="TGridColumn.EditorName"/> looks editors up here.
   /// </summary>
   /// <remarks>
-  ///   주의: <see cref="TEditorKind"/> 는 <b>닫힌 열거형</b>이라 새 편집기를 넣으려면 그리드
-  ///   엔진을 손대야 한다. 이 등록소는 그 제약을 없앤다 — 앱이나 별도 유닛이
-  ///   <c>Register</c> 로 얹으면 그리드는 이름으로만 찾는다(엔진은 어떤 편집기가 있는지 모른다).
-  ///   <para>주의: <b>기존 <c>EditorKind</c> 는 그대로 동작한다.</b> 컬럼에 <c>EditorName</c> 이
-  ///   비어 있으면 열거형 경로(10종)를 탄다 — 이미 저장된 <c>.dfm</c> 이 깨지지 않는다.</para>
-  ///   <para>이름은 <b>대소문자를 가리지 않는다.</b></para>
+  ///   Warning: <see cref="TEditorKind"/> is a closed enumeration, so adding a new editor would require changing the
+  ///   grid engine. This registry removes that constraint - the app or a separate unit adds with <c>Register</c>, and
+  ///   the grid looks it up by name only (the engine does not know which editors exist).
+  ///   <para>Warning: the existing <c>EditorKind</c> works as before. If a column's <c>EditorName</c> is empty it
+  ///   takes the enumeration path (ten kinds) - saved <c>.dfm</c> files do not break.</para>
+  ///   <para>Names are case insensitive.</para>
   ///   <example>
   ///   <code>
   ///   TGridEditors.Register('color',
@@ -1496,25 +1529,25 @@ type
     class constructor Create;
     class destructor Destroy;
   public
-    /// <summary>편집기를 이름으로 등록한다. 같은 이름이 이미 있으면 <b>덮어쓴다</b>.</summary>
-    /// <param name="AName">컬럼의 <c>EditorName</c> 에 적을 이름. 빈 문자열이면 무시된다.</param>
-    /// <param name="AFactory">편집기 팩토리. nil 이면 무시된다.</param>
+    /// <summary>Registers an editor by name. An existing same name is overwritten.</summary>
+    /// <param name="AName">Name to write in the column's <c>EditorName</c>. An empty string is ignored.</param>
+    /// <param name="AFactory">Editor factory. Ignored if nil.</param>
     class procedure Register(const AName: string; const AFactory: TGridEditorFactory); static;
-    /// <summary>등록을 해제한다. 없는 이름이면 아무 일도 하지 않는다.</summary>
-    /// <remarks>주의: 이미 만들어져 그리드가 들고 있는 인스턴스는 회수되지 않는다 —
-    ///   해제는 보통 <c>finalization</c> 에서만 쓴다.</remarks>
+    /// <summary>Unregisters. Does nothing for a name that does not exist.</summary>
+    /// <remarks>Warning: instances already created and held by grids are not reclaimed - unregistering is usually
+    ///   only used in <c>finalization</c>.</remarks>
     class procedure Unregister(const AName: string); static;
-    /// <summary>이름으로 팩토리를 찾는다.</summary>
-    /// <param name="AName">찾을 이름(대소문자 무시).</param>
-    /// <param name="AFactory">찾은 팩토리.</param>
-    /// <returns>있으면 True.</returns>
+    /// <summary>Finds a factory by name.</summary>
+    /// <param name="AName">Name to find (case insensitive).</param>
+    /// <param name="AFactory">The factory found.</param>
+    /// <returns>True if found.</returns>
     class function  Find(const AName: string; out AFactory: TGridEditorFactory): Boolean; static;
-    /// <summary>등록된 이름을 모두 돌려준다(디자이너 드롭다운·진단용).</summary>
+    /// <summary>Returns all registered names (for designer drop-downs and diagnostics).</summary>
     class function  Names: TArray<string>; static;
   end;
 
   /// <summary>
-  ///   <see cref="TGridColumn"/> 의 컬렉션. 폼 디자이너에서 컬럼을 만들고 편집합니다.
+  ///   Collection of <see cref="TGridColumn"/>. Columns are created and edited in the form designer.
   /// </summary>
   TGridColumnClass = class of TGridColumn;
 
@@ -1525,38 +1558,39 @@ type
   protected
     procedure Update(AItem: TCollectionItem); override;
     /// <summary>
-    ///   컬럼이 <b>들어오거나 빠질 때</b> 그리드에 알린다.
+    ///   Tells the grid when a column comes in or goes out.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>Update</c> 는 항목의 <b>값</b>이 바뀔 때만 온다 — 추가·삭제는 오지 않는다.
-    ///   컬럼과 <b>나란한 배열</b>을 들고 있는 파생(밴드 그리드의 밴드 소속)은 이 통지가
-    ///   없으면 컬럼 하나를 지운 순간 뒤쪽 소속이 통째로 한 칸씩 밀린다.
+    ///   Warning: <c>Update</c> comes only when an item's value changes - not on add or delete. Descendants holding an
+    ///   array parallel to the columns (band membership of the band grid) would shift all later membership by one the
+    ///   moment one column is deleted without this notification.
     /// </remarks>
     procedure Notify(AItem: TCollectionItem; AAction: TCollectionNotification); override;
   public
     constructor Create(AOwner: TCustomGrid; AColumnClass: TGridColumnClass = nil);
 
-    /// <summary>빈 컬럼을 추가합니다.</summary>
-    /// <returns>추가된 컬럼.</returns>
+    /// <summary>Adds an empty column.</summary>
+    /// <returns>The added column.</returns>
     function Add: TGridColumn;
-    /// <summary>제목·너비를 지정해 컬럼을 추가합니다.</summary>
-    /// <param name="ATitle">머리글 텍스트.</param>
-    /// <param name="AWidth">컬럼 너비(96DPI 논리 px, 기본 100).</param>
-    /// <returns>추가된 컬럼.</returns>
+    /// <summary>Adds a column with title and width.</summary>
+    /// <param name="ATitle">Header text.</param>
+    /// <param name="AWidth">Column width (96 DPI logical px, default 100).</param>
+    /// <returns>The added column.</returns>
     function AddColumn(const ATitle: string; AWidth: Integer = 100): TGridColumn; overload;
-    /// <summary>제목·값 종류·너비를 지정해 컬럼을 추가합니다.</summary>
-    /// <param name="ATitle">머리글 텍스트.</param>
-    /// <param name="AColumnType">값의 종류. 정렬 비교와 기본 정렬(맞춤)이 여기에 따릅니다.</param>
-    /// <param name="AWidth">컬럼 너비(96DPI 논리 px, 기본 100).</param>
-    /// <returns>추가된 컬럼.</returns>
+    /// <summary>Adds a column with title, value kind and width.</summary>
+    /// <param name="ATitle">Header text.</param>
+    /// <param name="AColumnType">Kind of value. Sort comparison and default alignment follow it.</param>
+    /// <param name="AWidth">Column width (96 DPI logical px, default 100).</param>
+    /// <returns>The added column.</returns>
     function AddColumn(const ATitle: string; AColumnType: TColumnType; AWidth: Integer = 100): TGridColumn; overload;
 
-    /// <summary>인덱스로 컬럼에 접근합니다.</summary>
+    /// <summary>Accesses a column by index.</summary>
     property Items[AIndex: Integer]: TGridColumn read GetItem write SetItem; default;
   end;
 
   /// <summary>
-  ///   조건부 서식 컬럼 통계 캐시 레코드 (DataBar·ColorScale·TopBottom 성능 최적화)
+  ///   Column statistics cache record of conditional formatting (performance optimization of DataBar, ColorScale,
+  ///   TopBottom)
   /// </summary>
   TRuleStats = record
     MinV: Double;
@@ -1566,54 +1600,54 @@ type
   end;
 
   /// <summary>
-  ///   디스플레이 행 종류. 그룹 활성 시에만 사용합니다.
+  ///   Display row kind. Used only when grouping is active.
   /// </summary>
   TDisplayRowKind = (
-    drData,         // 일반 데이터 행
-    drGroupHeader,  // 그룹 헤더 행
-    drGroupFooter,  // 그룹 푸터(소계) 행 — 펼친 그룹의 끝에 요약 표시
-    drDetailHeader, // 디테일 컬럼 제목 한 줄
-    drDetail        // 디테일 데이터 행
+    drData,         // ordinary data row
+    drGroupHeader,  // group header row
+    drGroupFooter,  // group footer (subtotal) row - summary shown at the end of an expanded group
+    drDetailHeader, // one line of detail column titles
+    drDetail        // detail data row
   );
 
   /// <summary>
-  ///   그룹화 디스플레이 행 레코드. 그룹헤더 또는 데이터행을 표현합니다.
+  ///   Grouped display row record. Represents a group header or data row.
   /// </summary>
   TDisplayRow = record
     Kind: TDisplayRowKind;
-    DataRow: Integer;      // drData: 실제 데이터행 인덱스
-    Level: Integer;        // drGroupHeader: 중첩 레벨(0..)
-    GroupCol: Integer;     // drGroupHeader: 그룹 기준 컬럼
-    GroupValue: string;    // drGroupHeader: 그룹 키값
-    ChildCount: Integer;   // drGroupHeader: 하위 데이터행 수
-    PathKey: string;       // drGroupHeader: 고유 경로키(접힘 상태 식별용)
-    /// <summary>drDetail: 마스터 안에서 몇 번째 디테일 행인지(0-based).</summary>
+    DataRow: Integer;      // drData: actual data row index
+    Level: Integer;        // drGroupHeader: nesting level (0..)
+    GroupCol: Integer;     // drGroupHeader: grouping column
+    GroupValue: string;    // drGroupHeader: group key value
+    ChildCount: Integer;   // drGroupHeader: number of data rows below
+    PathKey: string;       // drGroupHeader: unique path key (identifies the collapsed state)
+    /// <summary>drDetail: which detail row within the master (0-based).</summary>
     /// <remarks>
-    ///   주의: <c>drDetailHeader</c>·<c>drDetail</c> 의 <c>DataRow</c> 는 <b>마스터 데이터 행</b>이다.
+    ///   Warning: <c>DataRow</c> of <c>drDetailHeader</c> and <c>drDetail</c> is the master data row.
     /// </remarks>
     DetailRow: Integer;
   end;
 
-  /// <summary>사용자 지정 메뉴 항목이 나타날 자리.</summary>
+  /// <summary>Where a custom menu item appears.</summary>
   TGridMenuLocation = (
-    /// <summary>컬럼 머리글에서 우클릭했을 때.</summary>
+    /// <summary>When right clicking a column header.</summary>
     gmlHeader,
-    /// <summary>데이터 영역에서 우클릭했을 때.</summary>
+    /// <summary>When right clicking the data area.</summary>
     gmlBody,
-    /// <summary>푸터에서 우클릭했을 때.</summary>
+    /// <summary>When right clicking the footer.</summary>
     gmlFooter
   );
 
-  /// <summary><see cref="TGridMenuLocation"/> 의 집합.</summary>
+  /// <summary>Set of <see cref="TGridMenuLocation"/>.</summary>
   TGridMenuLocations = set of TGridMenuLocation;
 
   /// <summary>
-  ///   사용자 지정 메뉴 항목 클릭 이벤트. ACol/ARow 는 클릭 시점의 컨텍스트(없으면 -1).
+  ///   Click event of a custom menu item. ACol/ARow are the context at click time (-1 if none).
   /// </summary>
   TGridMenuClickEvent = procedure(Sender: TObject; ACol, ARow: Integer) of object;
 
   /// <summary>
-  ///   그리드 컨텍스트 메뉴에 추가할 사용자 지정 항목. Locations 로 표시 위치를 지정합니다.
+  ///   Custom item to add to the grid context menu. Locations specifies where it appears.
   /// </summary>
   TGridMenuItem = class(TCollectionItem)
   private
@@ -1628,164 +1662,164 @@ type
     constructor Create(ACollection: TCollection); override;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>메뉴 표시 텍스트. '-' 이면 구분선으로 표시됩니다.</summary>
+    /// <summary>Menu display text. '-' shows as a separator.</summary>
     property Caption: string read FCaption write FCaption;
-    /// <summary>False 면 회색으로 그려지고 고를 수 없습니다.</summary>
+    /// <summary>When False it is drawn gray and cannot be chosen.</summary>
     property Enabled: Boolean read FEnabled write FEnabled default True;
-    /// <summary>이 항목이 나타날 메뉴 위치 집합(헤더/본문/푸터). 기본: [gmlBody].</summary>
+    /// <summary>Set of menu positions where this item appears (header/body/footer). Default: [gmlBody].</summary>
     property Locations: TGridMenuLocations read FLocations write FLocations default [gmlBody];
-    /// <summary>호출측이 자유롭게 쓰는 사용자 데이터. 컴포넌트는 해석하지 않습니다.</summary>
+    /// <summary>User data the caller uses freely. The component does not interpret it.</summary>
     property Tag: Integer read FTag write FTag default 0;
     /// <summary>
-    ///   항목을 눌렀을 때 발생합니다. 우클릭한 자리의 컬럼·행 번호가 인자로 넘어옵니다
-    ///   (자리를 특정할 수 없으면 -1).
+    ///   Raised when the item is pressed. The column and row numbers of the right clicked place are passed as
+    ///   arguments (-1 if the place cannot be identified).
     /// </summary>
     property OnClick: TGridMenuClickEvent read FOnClick write FOnClick;
   end;
 
   /// <summary>
-  ///   <see cref="TGridMenuItem"/> 의 컬렉션. 그리드 기본 컨텍스트 메뉴에 <b>덧붙일</b>
-  ///   항목을 담습니다.
+  ///   Collection of <see cref="TGridMenuItem"/>. Holds items to append to the grid's default context menu.
   /// </summary>
   TGridMenuItems = class(TControlOwnedCollection)
   private
     function GetItem(AIndex: Integer): TGridMenuItem;
     procedure SetItem(AIndex: Integer; AValue: TGridMenuItem);
   public
-    /// <summary>빈 메뉴 항목을 추가합니다.</summary>
-    /// <returns>추가된 메뉴 항목.</returns>
+    /// <summary>Adds an empty menu item.</summary>
+    /// <returns>The added menu item.</returns>
     function Add: TGridMenuItem; overload;
-    /// <summary>캡션·클릭 핸들러를 지정해 메뉴 항목을 추가합니다(코드 조립용).</summary>
-    /// <param name="ACaption">메뉴 텍스트.</param>
-    /// <param name="AOnClick">클릭 핸들러.</param>
-    /// <param name="ALocations">이 항목이 나타날 위치(기본 본문).</param>
-    /// <returns>추가된 메뉴 항목.</returns>
+    /// <summary>Adds a menu item with caption and click handler (for assembling in code).</summary>
+    /// <param name="ACaption">Menu text.</param>
+    /// <param name="AOnClick">Click handler.</param>
+    /// <param name="ALocations">Where this item appears (default body).</param>
+    /// <returns>The added menu item.</returns>
     function Add(const ACaption: string; AOnClick: TGridMenuClickEvent = nil;
       ALocations: TGridMenuLocations = [gmlBody]): TGridMenuItem; overload;
-    /// <summary>인덱스로 메뉴 항목에 접근합니다.</summary>
+    /// <summary>Accesses a menu item by index.</summary>
     property Items[AIndex: Integer]: TGridMenuItem read GetItem write SetItem; default;
   end;
 
-  /// <summary>셀이 어느 영역에 속하는지 — 렌더 패스를 가르는 값.</summary>
+  /// <summary>Which area a cell belongs to - the value that separates render passes.</summary>
   TGridFixedKind = (
-    /// <summary>가로 스크롤되는 가운데 영역.</summary>
+    /// <summary>The middle area scrolled horizontally.</summary>
     gfkNone,
-    /// <summary>좌측 고정(<c>FixedCols</c>).</summary>
+    /// <summary>Fixed on the left (<c>FixedCols</c>).</summary>
     gfkLeft,
-    /// <summary>우측 고정(<c>FixedColsRight</c>).</summary>
+    /// <summary>Fixed on the right (<c>FixedColsRight</c>).</summary>
     gfkRight
   );
 
   /// <summary>
-  ///   셀 하나가 놓일 자리. 렌더·히트테스트·좌표 계산이 공통으로 보는 <b>유일한</b> 배치 정보.
+  ///   Where one cell goes. The only layout information that rendering, hit testing and coordinate calculation all
+  ///   look at.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>행에 무관하다.</b> 컬럼 배치만 담기 때문에 한 번 만들어 캐시할 수 있다. 실제 픽셀
-  ///   Y 는 렌더가 <c>행 상단 + Line × 줄 높이</c> 로 계산한다 — 여기에 Y 를 담으면 행마다
-  ///   목록을 다시 만들어야 한다.
+  ///   Warning: independent of the row. It holds only column layout, so it can be built once and cached. The renderer
+  ///   computes the actual pixel Y as <c>row top + Line × line height</c> - holding Y here would mean rebuilding the
+  ///   list for each row.
   ///
-  ///   <para><c>X</c> 는 <b>그 패스의 기준점부터</b>의 오프셋이다(스크롤 미반영). 렌더가
-  ///   패스별 기준점만 더하면 되므로 스크롤할 때 목록을 다시 만들 필요가 없다.</para>
+  ///   <para><c>X</c> is the offset from the origin of that pass (scroll not applied). The renderer only adds the
+  ///   pass's origin, so the list need not be rebuilt when scrolling.</para>
   /// </remarks>
   TGridCellSlot = record
-    /// <summary>컬럼 인덱스.</summary>
+    /// <summary>Column index.</summary>
     Col: Integer;
-    /// <summary>행 안에서 몇 번째 줄인지. 평면 그리드는 항상 0.</summary>
+    /// <summary>Which line within the row. Always 0 in a flat grid.</summary>
     Line: Integer;
-    /// <summary>이 셀이 차지하는 줄 수. 평면 그리드는 항상 1.</summary>
+    /// <summary>Number of lines this cell takes. Always 1 in a flat grid.</summary>
     LineSpan: Integer;
-    /// <summary>패스 기준점부터의 좌측 오프셋.</summary>
+    /// <summary>Left offset from the pass origin.</summary>
     X: Integer;
     Width: Integer;
     Fixed: TGridFixedKind;
   end;
 
   /// <summary>
-  ///   한 데이터 행을 그리는 동안 <b>셀마다 다시 계산하지 않아도 되는</b> 값 묶음.
+  ///   Values that need not be recomputed per cell while drawing one data row.
   /// </summary>
   /// <remarks>
-  ///   주의: 셀 렌더가 <b>패스마다 복제</b>돼 있던 것을 하나로 합치려고 만들었다(스크롤 영역 ·
-  ///   좌측 고정 · 우측 고정). 복제 시절에는 한쪽만 고쳐지는 일이 실제로 있었다 —
-  ///   삭제 행 취소선이 고정 컬럼에만 그려지지 않았다.
+  ///   Warning: made to merge the cell rendering that had been duplicated per pass (scroll area, left fixed, right
+  ///   fixed) into one. While duplicated, only one side did get fixed - the strikeout of deleted rows was not drawn
+  ///   in fixed columns.
   /// </remarks>
-  /// <summary>칸의 내용을 누가 그리는지.</summary>
+  /// <summary>Who draws the cell content.</summary>
   TGridCellPainter = (
-    /// <summary>그리드가 그린다.</summary>
+    /// <summary>The grid draws.</summary>
     gcpGrid,
-    /// <summary>그리드가 그리고, 행을 다 그린 뒤 처리기가 그 위에 그린다.</summary>
+    /// <summary>The grid draws, and after the row is drawn the handler draws on top.</summary>
     gcpGridThenHandler,
-    /// <summary>처리기가 그린다. 그리드는 선택 표시도 없는 바탕만 칠한다.</summary>
+    /// <summary>The handler draws. The grid paints only the background, without selection marks.</summary>
     gcpHandler
   );
 
-  /// <summary>처리기가 그릴 칸 하나.</summary>
+  /// <summary>One cell for the handler to draw.</summary>
   TGridHandledCell = record
     Col: Integer;
-    /// <summary>화면 행 번호.</summary>
+    /// <summary>Screen row number.</summary>
     Row: Integer;
-    /// <summary>데이터 행 번호.</summary>
+    /// <summary>Data row number.</summary>
     DataRow: Integer;
-    /// <summary>칸. 격자선은 들지 않는다.</summary>
+    /// <summary>The cell. Grid lines not included.</summary>
     Bounds: TRect;
-    /// <summary>그려도 되는 자리 — 격자선은 들고, 고정 컬럼에 가린 부분은 빠진다.</summary>
+    /// <summary>The area that may be drawn - includes grid lines, excludes the part hidden by fixed columns.</summary>
     Clip: TRect;
-    /// <summary>선택 강조가 칠해졌는지.</summary>
+    /// <summary>Whether the selection highlight has been painted.</summary>
     Selected: Boolean;
-    /// <summary>그 강조가 행 선택의 것인지.</summary>
+    /// <summary>Whether that highlight is that of row selection.</summary>
     RowSelected: Boolean;
-    /// <summary>그리드가 칠한 바탕색·글자색·글꼴 모양.</summary>
+    /// <summary>Background color, text color and font style the grid painted.</summary>
     Ground: TColor;
     FontColor: TColor;
     FontStyle: TFontStyles;
   end;
 
   TRowPaintCtx = record
-    /// <summary>화면 행 번호(그룹 모드에서는 표시 행).</summary>
+    /// <summary>Screen row number (the display row in group mode).</summary>
     Row: Integer;
-    /// <summary>데이터 행 번호(<c>MapRow</c> 결과).</summary>
+    /// <summary>Data row number (result of <c>MapRow</c>).</summary>
     DataRow: Integer;
-    /// <summary>행 상단 Y.</summary>
+    /// <summary>Row top Y.</summary>
     Y: Integer;
-    /// <summary>행 높이.</summary>
+    /// <summary>Row height.</summary>
     Height: Integer;
     RowSelected: Boolean;
-    /// <summary>선택 강조를 지금 보여야 하는지(<c>HideSelection</c> 반영).</summary>
+    /// <summary>Whether the selection highlight should be shown now (reflects <c>HideSelection</c>).</summary>
     SelVisible: Boolean;
-    /// <summary>이 행에 걸린 병합이 하나라도 있는지.</summary>
+    /// <summary>Whether any merge is applied to this row.</summary>
     HasRowMerge: Boolean;
     RowState: TGridRowState;
     BgColor: TColor;
     FontColor: TColor;
-    /// <summary>그룹 모드 들여쓰기 폭(px). 0 이면 들여쓰기 없음.</summary>
+    /// <summary>Indent width of group mode (px). 0 means no indent.</summary>
     GroupIndent: Integer;
-    /// <summary>들여쓰기를 적용할 첫 보이는 컬럼. 없으면 -1.</summary>
+    /// <summary>First visible column to apply the indent to. -1 if none.</summary>
     FirstVisCol: Integer;
-    /// <summary>지금 그리는 컬럼들이 보이는 자리(스크롤 영역이나 고정 영역).</summary>
+    /// <summary>The place where the columns being drawn now are visible (scroll area or fixed area).</summary>
     Pane: TRect;
   end;
 
   /// <summary>
-  ///   D2D 로 그리는 데이터 그리드의 공통 베이스. 팔레트에 올라가는 것은
-  ///   <see cref="TGrid"/> 이고, 파생(트리 목록·DB 그리드·밴드 그리드)이 이 클래스를 나눠 씁니다.
+  ///   Common base of the data grid drawn with D2D. What goes on the palette is <see cref="TGrid"/>, and the
+  ///   descendants (tree list, DB grid, band grid) share this class.
   /// </summary>
   /// <remarks>
-  ///   <para>내용을 담는 방식은 <see cref="DataMode"/> 가 정합니다 — 기본
-  ///   <c>gdmInternal</c> 은 내부 배열(<see cref="Cells"/>)을 읽고, <c>gdmVirtual</c> 은
-  ///   그릴 때마다 <see cref="OnGetCellText"/> 로 묻습니다.</para>
-  ///   <para>주의: 가상 모드로 쓸 거면 <b><see cref="DataMode"/> 를 먼저 세우십시오</b> —
-  ///   콜백만 지정하면 기본값 <c>gdmInternal</c> 이 내부 배열을 읽어 화면이 조용히 빈칸으로
-  ///   나옵니다.</para>
-  ///   <para>대량으로 채울 때는 <see cref="BeginUpdate"/>/<see cref="EndUpdate"/> 로 감싸십시오.</para>
+  ///   <para>How content is held is decided by <see cref="DataMode"/> - the default <c>gdmInternal</c> reads the
+  ///   internal array (<see cref="Cells"/>), and <c>gdmVirtual</c> asks <see cref="OnGetCellText"/> on every
+  ///   draw.</para>
+  ///   <para>Warning: if using virtual mode, set <see cref="DataMode"/> first - assigning only the callback leaves
+  ///   the default <c>gdmInternal</c> reading the internal array, and the screen comes out silently blank.</para>
+  ///   <para>Wrap bulk filling in <see cref="BeginUpdate"/>/<see cref="EndUpdate"/>.</para>
   /// </remarks>
   TCustomGrid = class(TCustomControl, IPrintable, IGridEditorHost, IEditTarget, IUndoTarget, IExportTarget,
     ILineSized, ICommandProvider, IDefaultMenu)
   private
-    { 다음 HideEditor(True) 는 값만 쓰고 편집기를 열어 둔다(FinishEdit 를 제자리에서) }
+    { The next HideEditor(True) only writes the value and leaves the editor open (FinishEdit in place) }
     FEditorStays: Boolean;
-    { 값을 쓰는 사이 누가 편집을 끝내려 했다 — 행이 지워지거나 다시 정렬됐다. 열어 두면 안 된다 }
+    { While writing the value someone tried to end editing - the row is being deleted or re-sorted. Must not leave it
+      open }
     FEditEnded: Boolean;
-    FTypedKeptBack: Boolean;   // 취소로 포커스가 떠나는 중 — 고치던 칸을 그대로 둔다
-    { IPrintable — PreparePrint 가 계산해 두면 PrintPage 가 페이지마다 다시 쓴다. }
+    FTypedKeptBack: Boolean;   // focus is leaving because of Cancel - leave the cell being edited as is
+    { IPrintable - PreparePrint computes it and PrintPage reuses it for every page. }
     FPrintLayoutF: TGridPrintLayoutF;
     FPrintTitle: string;
 
@@ -1795,7 +1829,7 @@ type
     FAutoFitMaxWidth: Integer;
     FEmptyText: string;
     FShowEmptyText: Boolean;
-    { 로딩 오버레이 — Loading=True 인 동안 데이터 영역을 덮고 입력을 막는다. }
+    { Loading overlay - covers the data area and blocks input while Loading=True. }
     FLoading: Boolean;
     FLoadingAngle: Integer;
     FLoadingSpinnerRect: TRect;
@@ -1806,10 +1840,10 @@ type
     FChangeTracker: TChangeTracker;
     FCol: Integer;
     FColors: TGridColors;
-    { 마지막으로 테마·시트에서 계산한 값. 앱이 Colors 에 대입했을 때 '어느 멤버를
-      일부러 바꿨는지' 를 이것과의 차이로 판별한다. }
+    { The value computed last from theme and sheet. When the app assigns to Colors, which members it changed on purpose
+      is told from the difference with this. }
     FThemeColors: TGridColors;
-    { 머리글·셀 부분 스타일(::header, ::item)의 글꼴 — InitThemeColors 가 채운다 }
+    { Font of the header and cell part styles (::header, ::item) - filled by InitThemeColors }
     FHeaderPartStyle: TResolvedStyle;
     FItemPartStyle: TResolvedStyle;
     FGridLineWidth: Single;
@@ -1828,47 +1862,50 @@ type
     FDragInsertPos: Integer;
     FDraggingCol: Integer;
     FDragStartX: Integer;
-    FDragX: Integer;          // 컬럼 드래그 중 현재 마우스 X(고스트 위치용)
-    FDragY: Integer;          // 컬럼 드래그 중 현재 마우스 Y(group-by-box 드롭 판정용)
-    FHoverBtnCol: Integer;    // ekButton 호버 셀(컬럼/뷰행, -1 없음)
+    FDragX: Integer;          // current mouse X during column drag (for the ghost position)
+    FDragY: Integer;          // current mouse Y during column drag (for deciding the group-by-box drop)
+    FHoverBtnCol: Integer;    // hovered ekButton cell (column/view row, -1 none)
     FHoverBtnRow: Integer;
-    { 마우스가 얹힌 데이터 행(뷰행, -1 없음).
-      주의: hot 추적은 헤더 열·ekButton 셀만이 아니라 <b>주 표면인 데이터 행</b>에도 둔다.
-        파생 5종(TreeList·BandGrid·DbGrid·DbTreeList·DbBandGrid)이 이것을 그대로 물려받는다. }
+    { Data row under the mouse (view row, -1 none).
+      Warning: hot tracking is on not only header columns and ekButton cells but also the main surface, data rows.
+        The five descendants (TreeList, BandGrid, DbGrid, DbTreeList, DbBandGrid) inherit it as is. }
     FHoverRow: Integer;
-    FPressBtnCol: Integer;    // ekButton 눌림 셀(컬럼/뷰행, -1 없음)
+    FPressBtnCol: Integer;    // pressed ekButton cell (column/view row, -1 none)
     FPressBtnRow: Integer;
     FEditing: Boolean;
-    { OnValidateEdit 가 거부한 사유 — 편집기 아래에 그려 둔다. 다음 확정 시도·취소에서 비운다. }
+    { The reason OnValidateEdit rejected - drawn below the editor. Cleared on the next commit attempt or cancel. }
     FEditErrorText: string;
-    { 까닭 뒤에 덧붙여 보이는 말: 어떻게 되돌리는가. 까닭을 묻는 쪽에는 주지 않는다 }
+    { Words appended after the reason: how to revert. Not given to whoever asks for the reason }
     FEditErrorHint: string;
-    { 편집기를 연 직후의 값 — 닫을 때 이것과 같으면 손대지 않은 편집이다(HideEditor 참조). }
+    { Value right after opening the editor - if equal to this at close, the edit was not touched (see HideEditor). }
     FEditInitialValue: string;
     FEditInitialKnown: Boolean;
-    { 편집기가 포커스를 잃어 닫히는 중 — 그리드가 포커스를 도로 가져오지 않는다(EditorExit 참조). }
+    { The editor is closing because it lost focus - the grid does not take focus back (see EditorExit). }
     FEditorLosingFocus: Boolean;
     FRefocusingEditor: Boolean;
     FEditCol: Integer;
     FEditRow: Integer;
-    FEditDataRow: Integer;   { 편집 시작 시점의 데이터 행 — 편집 중 정렬/필터가 뷰 매핑을 바꿔도 원래 행에 커밋 }
-    { 글자를 쳐서 편집을 시작하는 중 — 콤보는 목록을 스스로 펼치지 않고, 친 글자가 걸러진 목록을 연다. }
+    FEditDataRow: Integer;   { Data row at edit start - commits to the original row even if sorting or filtering changes the view mapping during
+      editing }
+    { Starting an edit by typing a character - the combo does not open its list itself, and the typed character opens the
+      filtered list. }
     FEditStartedByTyping: Boolean;
-    { 편집을 시작한 글자는 OnKeyPress 가 이미 보았다. 편집기에 닿을 때 다시 알리지 않는다 }
+    { OnKeyPress already saw the character that started the edit. Not reported again when it reaches the editor }
     FToldChar: Char;
-    FEditSession: Cardinal;  { 편집을 시작할 때마다 오른다 — HideEditor 가 커밋 도중 새 편집이 시작됐는지 알아본다 }
+    FEditSession: Cardinal;  { Increases at every edit start - HideEditor uses it to detect that a new edit began during commit }
     FInplaceEditors: array[TEditorKind] of IGridInplaceEditor;
-    { 이름으로 등록된 사용자 편집기의 <b>이 그리드 전용</b> 인스턴스. 처음 쓰는 순간 팩토리로
-      만들어 여기 캐시한다 — 셀마다 만들지 않는다. 키는 소문자(대소문자 무시). }
+    { Instances of user editors registered by name, for this grid only. Created with the factory at first use and cached
+      here - not created per cell. Keys are lower case (case insensitive). }
     FNamedEditors: TDictionary<string, IGridInplaceEditor>;
-    { goIncrementalSearch — 모아 둔 글자와 마지막 입력 시각. 시간이 지나면 버퍼를 버린다. }
+    { goIncrementalSearch - the collected characters and the time of the last input. The buffer is discarded after the
+      time passes. }
     FIncSearch: string;
     FIncSearchTick: Cardinal;
-    FRowPreviewHeight: Integer;               // 미리보기 밴드 높이(96DPI 논리 px). 0=끔
-    FOnGetRowPreview: TGetRowPreviewEvent;  // 밴드에 넣을 글자를 앱이 공급
-    { 터치 팬(끌어서 스크롤) — 직전 접점 좌표와 세로 이동의 잔여 픽셀.
-      주의: 그리드의 세로 스크롤 단위는 <b>행</b>이라 픽셀을 그대로 옮길 수 없다. 남는 픽셀을
-      모아 두었다가 한 행 높이를 넘을 때 옮긴다 — 안 그러면 느린 끌기가 아예 먹지 않는다. }
+    FRowPreviewHeight: Integer;               // preview band height (96 DPI logical px). 0=off
+    FOnGetRowPreview: TGetRowPreviewEvent;  // the app supplies the text for the band
+    { Touch pan (drag to scroll) - the previous contact point and the remaining pixels of vertical movement.
+      Warning: the grid's vertical scroll unit is the row, so pixels cannot be moved directly. Remaining pixels are
+      accumulated and moved when they exceed one row height - otherwise slow dragging does not work at all. }
     FPanActive: Boolean;
     FPanLastX: Integer;
     FPanLastY: Integer;
@@ -1880,10 +1917,9 @@ type
     FHeaderClickCol: Integer;
     FHeaderHeight: Integer;
     FHoverHeaderCol: Integer;
-    { PERF: paint 프레임 동안 레이아웃 값 캐싱. Paint 진입 시 1회 계산하고
-      FPaintCacheValid=True 로 표시 — 프레임 내내 ContentTop/DataBottom/
-      IndicatorOffset/FixedColsWidth 가 불변이므로 PaintRow/PaintHeader/
-      PaintFooter 의 반복 호출에서 재계산을 생략한다. Paint 종료 시 해제. }
+    { PERF: caches layout values during a paint frame. Computed once on entering Paint and marked
+      FPaintCacheValid=True - ContentTop/DataBottom/IndicatorOffset/FixedColsWidth do not change during the frame, so
+      repeated calls from PaintRow/PaintHeader/PaintFooter skip recomputation. Released when Paint ends. }
     FPaintCacheValid: Boolean;
     FCachedContentTop: Integer;
     FCachedDataBottom: Integer;
@@ -1891,18 +1927,19 @@ type
     FCachedFixedColsWidth: Integer;
     FCachedFixedRightWidth: Integer;
     FCachedFixedRightStart: Integer;
-    /// <summary>컬럼 배치 슬롯 캐시. <c>FCellSlotsValid</c> 가 False 면 다시 만든다.</summary>
+    /// <summary>Column layout slot cache. Rebuilt if <c>FCellSlotsValid</c> is False.</summary>
     FCellSlots: TArray<TGridCellSlot>;
     FCellSlotsValid: Boolean;
-    { 슬롯을 만든 때의 배율. 슬롯은 배율을 곱한 픽셀 폭을 담으므로, 배율이 달라지면 무효다. }
+    { Scale at which the slots were made. Slots hold pixel widths multiplied by the scale, so they are invalid if the
+      scale differs. }
     FCellSlotsPPI: Integer;
     FMerges: TList<TMergeRange>;
-    { 자동 병합 — 컬럼 AutoMerge 로 그릴 때마다 보이는 행에 대해 다시 셈한 범위(화면 행 좌표).
-      읽는 쪽은 FMerges 와 이것을 합쳐 본다(MergeCount/MergeItem). }
+    { Automatic merge - ranges recomputed for visible rows on each draw by column AutoMerge (screen row coordinates).
+      Readers see FMerges and this together (MergeCount/MergeItem). }
     FAutoMerges: TList<TMergeRange>;
     FIndicatorDragAnchor: Integer;
     FIndicatorDragging: Boolean;
-    { 행 순서 드래그 — AllowRowMove 가 켜졌을 때만 인디케이터 드래그가 이동이 된다. }
+    { Row order drag - indicator dragging moves rows only when AllowRowMove is on. }
     FAllowRowMove: Boolean;
     FRowMoveFrom: Integer;
     FRowMoveTo: Integer;
@@ -1913,7 +1950,7 @@ type
     FHintRow: Integer;
     FHScrollBarStyle: TScrollBarStyle;
     FHScrollHover: Boolean;
-    FMouseOver: Boolean;          // 그리드 위 마우스 호버(sbsOverlay 스크롤바 표시용)
+    FMouseOver: Boolean;          // mouse hover over the grid (for showing the sbsOverlay scrollbar)
     FVScrollBarStyle: TScrollBarStyle;
     FVScrollHover: Boolean;
     FBorderEdges: TBorderEdges;
@@ -1945,36 +1982,42 @@ type
     FShowingFilterPopup: Boolean;
     FStyleRules: TGridStyleRules;
     FRuleStatsCache: TDictionary<Integer, TRuleStats>;
-    { 규칙 통계 캐시를 채울 때의 데이터 스탬프·행 수·규칙 버전 — 셋이 같으면 다시 쓴다(내부 모드). }
+    { Data stamp, row count and rule version at the time the rule statistics cache was filled - reused if all three are
+      the same (internal mode). }
     FRuleStatsRows: Integer;
     FRuleStatsRulesVer: Cardinal;
     FRuleStatsStamp: Cardinal;
-    { 바닥글 집계 캐시(내부 모드 전용) — 키=컬럼 인덱스, 값=집계 글과 세지 못한 셀 수. FDataStamp·행 수가 같을 때만 유효하다. }
+    { Footer aggregate cache (internal mode only) - key=column index, value=aggregate text and number of cells not
+      counted. Valid only while FDataStamp and the row count are the same. }
     FFooterCache: TDictionary<Integer, TPair<string, Integer>>;
     FFooterCacheRows: Integer;
     FFooterCacheStamp: Cardinal;
-    { 가상 모드에서도 바닥글 값을 캐시하는가. 값을 쥔 쪽이 바뀔 때마다 NotifyDataChanged 로 알려 줄 때만 켠다. }
+    { Whether to cache footer values in virtual mode too. Turn on only when whoever holds the values reports every change
+      with NotifyDataChanged. }
     FFooterCacheInVirtualMode: Boolean;
-    { 헤더 마스터 체크 상태 캐시(내부 모드·OnCanCheck 미지정 시) — 키=컬럼, 값=0/1/2. 바닥글 캐시와 같은 규칙. }
+    { Header master check state cache (internal mode, without OnCanCheck) - key=column, value=0/1/2. Same rule as the
+      footer cache. }
     FHeaderCheckCache: TDictionary<Integer, Integer>;
     FHeaderCheckRows: Integer;
-    { 체크를 키로 기억하는 열(TGridColumn.CheckKeyColumn)이 하나라도 있었는가 — GetCell 의 빠른 갈림. }
+    { Whether there has been any column that remembers checks by key (TGridColumn.CheckKeyColumn) - fast branch of
+      GetCell. }
     FHasKeyedChecks: Boolean;
     FHeaderCheckStamp: Cardinal;
-    { 그룹 정렬·집계를 마지막으로 끝냈을 때의 데이터 스탬프와 키 서명 — 접기/펼치기만 바뀌었으면
-      정렬·집계를 건너뛰고 표시 행만 다시 낸다. FGroupChildCounts·FGroupEmitFooters 가 그 결과다. }
+    { Data stamp and key signature when group sort and aggregation last finished - if only collapse and expand changed,
+      sort and aggregation are skipped and only display rows are rebuilt. FGroupChildCounts and FGroupEmitFooters are
+      the result. }
     FGroupBuildStamp: Cardinal;
     FGroupBuildSig: string;
     FGroupChildCounts: TDictionary<string, Integer>;
     FGroupEmitFooters: Boolean;
-    { 내부 데이터·보기(필터·그룹)가 바뀔 때마다 오른다. DataChanged 참조. }
+    { Increases whenever internal data or view (filter, group) changes. See DataChanged. }
     FDataStamp: Cardinal;
     FSortKeys: TList<TSortKey>;
     FSortMap: TList<Integer>;
-    { 묶음 갱신(BeginUpdate) 안에서 정렬을 다시 걸어야 할 일이 생겼다 — EndUpdate 가 한 번 건다. }
+    { Something requiring a re-sort happened inside a batch update (BeginUpdate) - EndUpdate sorts once. }
     FSortPending: Boolean;
-    FMovingColumn: Boolean;   // MoveColumn 이 컬렉션의 순서를 바꾸는 중(TGridColumn.SetIndex 참조)
-    FSelectionNotifyPending: Boolean;   // 묶음 중에 선택이 비워졌다 — EndUpdate 에서 한 번 알린다
+    FMovingColumn: Boolean;   // MoveColumn is changing the collection order (see TGridColumn.SetIndex)
+    FSelectionNotifyPending: Boolean;   // selection was emptied during a batch - reported once in EndUpdate
     FFilteredMap: TList<Integer>;
     FFilters: TObjectDictionary<Integer, TColumnFilter>;
     FTheme: TGridTheme;
@@ -1986,75 +2029,75 @@ type
     FVScrollDragStartTopRow: Integer;
     FVScrollDragStartY: Integer;
 
-    { 그룹화 — gdmInternal 전용. IsGrouped=False이면 진입 안 함. }
+    { Grouping - gdmInternal only. Not entered if IsGrouped=False. }
     FGroupColumns: TList<Integer>;
     FDisplayRows: TList<TDisplayRow>;
     FCollapsedGroups: TDictionary<string, Boolean>;
-    { 그룹 요약 — 키=PathKey + #2 + 컬럼인덱스 → 서식화된 집계 문자열. BuildDisplayRows에서 채움 }
+    { Group summary - key=PathKey + #2 + column index to formatted aggregate string. Filled by BuildDisplayRows }
     FGroupAggCache: TDictionary<string, string>;
-    { 같은 열쇠 → 서식 없는 집계. 내보내기가 쓴다 }
+    { Same key to unformatted aggregate. Used by export }
     FGroupAggPlain: TDictionary<string, string>;
     FShowGroupSummaries: Boolean;
-    FStickyGroupHeaders: Boolean;   // 스크롤 시 현재 그룹 헤더를 상단 고정
-    FShowGroupMarkers: Boolean;     // 수직 스크롤바에 그룹 시작 위치 마커 표시
-    FGrouping: TGridGrouping;     // 위 그룹화 표시 플래그를 묶는 그룹 프로퍼티(위임)
-    FGroupMarkerHint: THintWindow;   // 스크롤바 그룹 마커 툴팁(테마 힌트)
-    { 잘린 글자 툴팁 — <b>셀 자리</b>에 띄운다(커서를 따라가지 않는다). }
+    FStickyGroupHeaders: Boolean;   // pins the current group header at the top when scrolling
+    FShowGroupMarkers: Boolean;     // shows group start positions as markers on the vertical scrollbar
+    FGrouping: TGridGrouping;     // group property that bundles the grouping display flags above (delegation)
+    FGroupMarkerHint: THintWindow;   // tooltip of the scrollbar group markers (theme hint)
+    { Truncated text tooltip - shown at the cell's place (does not follow the cursor). }
     FCellHint: THintWindow;
-    { 풍선이 떠 있는 동안만 도는 타이머(Vcl.Timers.TTimer) — 표가 안 보이게 되면 감춘다 }
+    { Timer (Vcl.Timers.TTimer) that runs only while the balloon is up - hides it when the table becomes invisible }
     FCellHintWatch: TComponent;
     FCellHintText: string;
     FCellHintCol: Integer;
-    FGroupMarkerHintText: string;      // 현재 표시 중인 마커 힌트(중복 표시 방지)
+    FGroupMarkerHintText: string;      // marker hint currently shown (prevents duplicates)
 
-    { 컨텍스트(우클릭) 메뉴 }
+    { Context (right click) menu }
     FCustomMenuItems: TGridMenuItems;
     FDefaultPopupMenus: Boolean;
-    { 마지막으로 메뉴를 연 자리 — 앱의 PopupMenu 에 기본 항목을 합칠 때 쓴다 }
+    { Where the menu was last opened - used when merging default items into the app's PopupMenu }
     FMenuLocation: TGridMenuLocation;
     FMenuCol: Integer;
     FMenuRow: Integer;
 
-    { ekImage 비트맵 캐시 — 키=파일경로. 디바이스 로스 시 무효화 }
+    { ekImage bitmap cache - key=file path. Invalidated on device loss }
     FImageCache: TDictionary<string, ID2D1Bitmap>;
     FImageCacheGen: Cardinal;
 
-    { BLOB 셀 바이너리 저장소 — 키=셀좌표(컬럼,데이터행). 셀 문자열은 마커만 보관 }
+    { BLOB cell binary store - key=cell coordinates (column, data row). The cell string holds only a marker }
     FCellBlobs: TDictionary<Int64, TBytes>;
-    { 그룹박스 밴드 UI — ShowGroupByBox=True일 때만 활성 }
+    { Group box band UI - active only when ShowGroupByBox=True }
     FShowGroupByBox: Boolean;
     FGroupChipRects: TArray<TRect>;
     FGroupChipCloseRects: TArray<TRect>;
-    FShowGroupByBoxClose: Boolean;  // 밴드 우측 닫기(전체 그룹 해제) 버튼 표시
+    FShowGroupByBoxClose: Boolean;  // shows the close (remove all groups) button on the right of the band
     FGroupByCloseHover: Boolean;
     FGroupByCloseRect: TRect;
 
-    { 필터 행 — 헤더 바로 아래의 조건 입력 행. ShowFilterRow=True 일 때만 활성. }
+    { Filter row - the condition input row right below the header. Active only when ShowFilterRow=True. }
     FShowFooterFunction: Boolean;
     FExportOptions: TGridExportOptions;
     FShowNewItemRow: Boolean;
     FShowFilterRow: Boolean;
-    FFilterExprs: TDictionary<Integer, string>;   // 컬럼 → 조건식
-    FFilterEdit: TObject;                         // TEdit — 클릭한 컬럼 위로 옮겨 다닌다
+    FFilterExprs: TDictionary<Integer, string>;   // column to condition expression
+    FFilterEdit: TObject;                         // TEdit - moves over the clicked column
     FFilterEditCol: Integer;
-    FFilterTree: TFilterNode;                   // 필터 빌더 조건 트리(루트는 항상 그룹)
-    FFilterEvalRow: Integer;                      // 트리 평가 콜백이 지금 보는 행(클로저 재사용용)
-    FFilterEvalValueProc: TFilterValueProc;     // 행 루프마다 새로 만들지 않는다 — 최초 1회만 생성
+    FFilterTree: TFilterNode;                   // filter builder condition tree (the root is always a group)
+    FFilterEvalRow: Integer;                      // the row the tree evaluation callback is looking at now (for closure reuse)
+    FFilterEvalValueProc: TFilterValueProc;     // not created anew in each row loop - created only once
     FFilterEvalKindProc: TFilterColumnKindProc;
     FFilterEvalNumberProc: TFilterNumberProc;
     FShowFilterPanel: Boolean;
     FFilterPanelClearRect: TRect;
 
-    { 찾기 패널 — ShowFindPanel=True 일 때만 활성. 그룹박스 바로 아래에 놓인다. }
+    { Find panel - active only when ShowFindPanel=True. Placed right below the group box. }
     FShowFindPanel: Boolean;
     FFindText: string;
-    FFindEdit: TObject;             // TEdit — 순환 uses 를 피해 TObject 로 보관
+    FFindEdit: TObject;             // TEdit - held as TObject to avoid a circular uses
     FFindCloseRect: TRect;
     FFindCloseHover: Boolean;
-    FFindMatchInfo: string;         // '3 / 17' 같은 진행 표시
-    FFindHighlightColor: TColor;    // 일치 글자색
+    FFindMatchInfo: string;         // progress display such as '3 / 17'
+    FFindHighlightColor: TColor;    // matched text color
 
-    { 마우스 드래그 셀 선택 }
+    { Mouse drag cell selection }
     FDetailColumns: TGridColumns;
     FDetailSlots: TArray<TGridCellSlot>;
     FDetailSlotsValid: Boolean;
@@ -2065,9 +2108,9 @@ type
     FCellDragging: Boolean;
     FCellDragAnchorCol: Integer;
     FCellDragAnchorRow: Integer;
-    /// Ctrl 드래그 — 기존 선택을 지우지 않고 더한다.
+    /// Ctrl drag - adds without clearing the existing selection.
     FCellDragAdditive: Boolean;
-    /// 더하기 드래그에서 직전에 더한 범위. 다음 갱신 때 이것만 빼고 새로 더한다.
+    /// Range added last in an additive drag. On the next update only this is removed and added anew.
     FCellDragLastRange: TGridRange;
     FAutoEditPending: Boolean;
     FAutoScrollTimer: UINT_PTR;
@@ -2075,13 +2118,13 @@ type
     FLastDragX: Integer;
     FLastDragY: Integer;
 
-    { 채우기 핸들 드래그 }
+    { Fill handle drag }
     FFillDragging: Boolean;
-    /// 드래그를 시작할 때 누르고 있던 보조키 — OnFillRange 로 넘긴다.
+    /// Modifier keys held when the drag started - passed to OnFillRange.
     FFillShift: TShiftState;
-    /// 드래그를 시작한 원본 범위.
+    /// Source range where the drag started.
     FFillSource: TGridRange;
-    /// 지금 마우스 위치가 가리키는 대상 범위. 원본을 포함한다.
+    /// Target range the current mouse position points to. Includes the source.
     FFillTarget: TGridRange;
 
     FOnCanCheck: TCanCheckEvent;
@@ -2098,16 +2141,16 @@ type
     FOnGetDetailText: TGridDetailTextEvent;
     FOnGetLookupValues: TGridLookupEvent;
 
-    { 실행취소 }
+    { Undo }
     FUndo: TGridUndoStack;
     FUndoEnabled: Boolean;
-    /// 열려 있는 묶음 깊이 — 0 이면 기록하지 않는다.
+    /// Depth of open batches - nothing is recorded if 0.
     FUndoBatchDepth: Integer;
-    /// 지금 모으는 중인 묶음.
+    /// Batch being collected now.
     FUndoBatch: TList<TGridCellEdit>;
-    /// 묶음 안에서 일어난 행 조작(과 그 앞까지의 셀 변경) — 닫을 때 한 걸음으로 쌓는다.
+    /// Row operations inside the batch (and cell changes before them) - stacked as one step when closed.
     FUndoBatchSteps: TList<TGridUndoEntry>;
-    /// 되돌리는 중 — 이때의 쓰기는 다시 기록하지 않는다.
+    /// Undoing - writes at this time are not recorded again.
     FUndoApplying: Boolean;
     FOnGetRowHeight: TGetRowHeightEvent;
     FOnDrawCell: TDrawCellEvent;
@@ -2135,40 +2178,40 @@ type
     function  GetRuleStats(ARuleIndex: Integer): TRuleStats;
     function  InterpolateColor(AColor1, AColor2: TColor; AT: Double): TColor;
     function  EvalDataBar(ACol, ADataRow: Integer; out AFraction: Single; out ABarColor: TColor): Boolean;
-    /// <summary>바닥글 집계값 — 내부 모드에서는 데이터가 바뀌기 전까지 캐시를 돌려줍니다.</summary>
+    /// <summary>Footer aggregate value - in internal mode returns the cache until the data changes.</summary>
     /// <remarks>
-    ///   주의: 그릴 때마다 전 행을 훑으면 10만 행에서 그리기 1회가 3.5ms 대 18.8ms 다(호버로 다시
-    ///   그릴 때도). 가상 모드는 데이터가 앱 쪽에 있어 바뀐 줄 알 수 없으므로
-    ///   캐시하지 않는다.
+    ///   Warning: scanning all rows on every draw makes drawing much slower with many rows (on hover redraws too).
+    ///   In virtual mode the data is on the app's side and changes cannot be known, so it is not cached.
     /// </remarks>
     function CalcFooterValue(ACol: Integer): string;
     function ComputeFooterValue(ACol: Integer; out AUnread: Integer): string;
     function ReadFooter(ACol: Integer; out AUnread: Integer): string;
     procedure AddCellTo(var ATotal: TGridTotal; ACol, ADataRow: Integer);
-    { 합계를 보일 서식: 열의 것, 없으면 필드의 것 }
+    { Format to show the total: the column's, else the field's }
     function TotalFormat(ACol: Integer): string;
     function TotalOf(ACol: Integer): TGridTotal;
-    { 합계 행의 값을 파일에 쓸 글로 }
+    { Total row value as text to write to a file }
     function PlainFooterValue(ACol: Integer): string;
-    { 셈과 견주기에 쓰는 칸의 글: 필드의 값이 있으면 그것을 서식 없이, 없으면 칸의 글 }
+    { Cell text used for calculation and comparison: the field's value unformatted if present, else the cell text }
     function CellValueText(ACol, ADataRow: Integer): string;
-    { 수(ADate 면 날짜)의 필드를 보이는 열이면 그 값. 비어 있거나 글을 읽어야 하면 False }
+    { The value if the column shows a number (date if ADate) field. False if empty or the text must be read }
     function TryGetFieldNumber(ACol, ADataRow: Integer; ADate: Boolean; out AValue: Double): Boolean;
-    { 칸의 수. 글도 읽어 본다 }
+    { The number of a cell. Text is read too }
     function TryGetCellNumber(ACol, ADataRow: Integer; out AValue: Double): Boolean;
-    /// <summary>내부 데이터나 보기(필터·그룹·열)가 바뀌었음을 표시합니다 — 파생 캐시를 낡게 합니다.</summary>
+    /// <summary>Marks that internal data or view (filter, group, columns) changed - makes derived caches stale.</summary>
     /// <remarks>
-    ///   주의: <b>행·셀을 바꾸는 경로는 반드시 이것을 부른다.</b> 빠지면 바닥글이 옛 합계를 보인다.
-    ///   지금 부르는 곳: SetCell·AddRow·SetRowCells·SetRowCount·InsertRowAt·InsertEditableRow·
-    ///   DeleteRow·DeleteRowsCore·MoveRow·MoveColumn·RestoreRow·DiscardAllChanges·Clear·SetDataMode·
-    ///   RebuildFilterMap·RebuildRows·BuildDisplayRows·컬럼 컬렉션 Update.
+    ///   Warning: every path that changes rows or cells must call this. If missing, the footer shows the old total.
+    ///   Callers now: SetCell, AddRow, SetRowCells, SetRowCount, InsertRowAt, InsertEditableRow,
+    ///   DeleteRow, DeleteRowsCore, MoveRow, MoveColumn, RestoreRow, DiscardAllChanges, Clear, SetDataMode,
+    ///   RebuildFilterMap, RebuildRows, BuildDisplayRows, column collection Update.
     /// </remarks>
     procedure DataChanged; inline;
-    /// <summary>오름차순·유일·범위 안의 데이터 행들을 한 번에 지웁니다(실행취소 기록 포함).</summary>
+    /// <summary>Deletes at once ascending, unique, in-range data rows (including the undo record).</summary>
     procedure DeleteRowsCore(const ARows: TArray<Integer>);
     function  NormalizeDeleteRows(const ADataRows: TArray<Integer>): TArray<Integer>;
     procedure BuildDisplayRows;
-    /// <summary>BuildDisplayRows 의 뒷단 — 이미 정렬된 FSortMap 과 FGroupChildCounts 로 표시 행만 냅니다.</summary>
+    /// <summary>Back end of BuildDisplayRows - emits only display rows from the already sorted FSortMap and
+/// FGroupChildCounts.</summary>
     procedure EmitGroupDisplayRows;
     function  GroupBuildSignature: string;
     function  IsGroupRow(AVisualRow: Integer): Boolean;
@@ -2182,334 +2225,349 @@ type
     function  GetGroupedColumnCount: Integer;
     function  GroupBoxChipHit(AX, AY: Integer; out AChipIndex: Integer; out AIsClose: Boolean): Boolean;
     function  GroupBoxHeight: Integer;
-    /// <summary>열 경계 드래그를 감지하는 좌우 폭(현재 DPI).</summary>
+    /// <summary>Width on each side for detecting column boundary drag (current DPI).</summary>
     /// <remarks>
-    ///   주의: <b>상수가 아니라 함수인 것이 요점이다.</b> 상수(4)면 고배율에서 <b>그대로 4px</b>
-    ///   이라 — 열은 1.5배로 넓어지는데 경계를 잡는 띠만 좁은 채라 끌기가 어렵다.
-    ///   함수라서 부르는 자리가 전부 배율을 따라간다.
+    ///   Warning: the point is that it is a function, not a constant. With a constant (4) it stays 4px at high scale -
+    ///   columns widen 1.5 times but only the band that grabs the boundary stays narrow, so dragging is hard.
+    ///   Being a function, every call site follows the scale.
     /// </remarks>
     function  ResizeHitZone: Integer;
-    /// <summary>머리글 정렬 버튼이 차지하는 폭(현재 DPI).</summary>
+    /// <summary>Width the header sort button takes (current DPI).</summary>
     /// <remarks>
-    ///   주의: <b>그리는 자리와 누르는 자리가 이 하나를 같이 봐야 한다.</b> 따로 상수를
-    ///   쓰면 <b>고배율에서 보이는 자리와 눌리는 자리가 어긋난다</b>.
+    ///   Warning: the drawn place and the pressed place must both look at this one. With separate constants, what is
+    ///   seen and what is pressed diverge at high scale.
     /// </remarks>
     function  SortBtnW: Integer;
-    /// <summary>머리글 필터 버튼이 차지하는 폭(현재 DPI).</summary>
-    /// <remarks>주의: <see cref="SortBtnW"/> 와 같은 이유로 함수다.</remarks>
+    /// <summary>Width the header filter button takes (current DPI).</summary>
+    /// <remarks>Warning: a function for the same reason as <see cref="SortBtnW"/>.</remarks>
     function  FilterBtnW: Integer;
-    /// <summary>그 컬럼 머리글에 필터 단추가 있는가(<c>goFiltering</c> + <c>Filterable</c>).</summary>
+    /// <summary>Whether that column header has a filter button (<c>goFiltering</c> + <c>Filterable</c>).</summary>
     function  HasFilterBtn(AColIndex: Integer): Boolean;
     /// <summary>
-    ///   머리글 칸 안에서 정렬 단추가 비켜 서야 할 폭 — 필터 단추가 있으면 그 폭, 없으면 0.
+    ///   Width the sort button must step aside by within the header cell - the filter button's width if there is one,
+    ///   otherwise 0.
     /// </summary>
     function  SortBtnShift(AColIndex: Integer): Integer;
-    /// <summary>자동 맞춤이 글자 폭에 더하는 여백(현재 DPI).</summary>
+    /// <summary>Margin auto fit adds to the text width (current DPI).</summary>
     /// <remarks>
-    ///   주의: <c>AutoFitPadding</c> 프로퍼티는 <b>96DPI 논리값</b>이다. 글자 폭은 이미
-    ///   물리 픽셀이므로 더하기 전에 여기서 배율을 맞춘다 — 안 맞추면 고배율에서
-    ///   여백만 상대적으로 좁아져 글자가 열 경계에 붙는다.
+    ///   Warning: the <c>AutoFitPadding</c> property is a 96 DPI logical value. The text width is already physical
+    ///   pixels, so scale it here before adding - otherwise at high scale only the margin gets relatively narrow and
+    ///   text sticks to the column boundary.
     /// </remarks>
     function  ScaledAutoFitPadding: Integer;
-    /// <summary>96DPI 논리값을 이 그리드의 현재 배율로 올린다.</summary>
+    /// <summary>Scales a 96 DPI logical value up to this grid's current scale.</summary>
     /// <remarks>
-    ///   주의: 그리기·재기·히트테스트가 <b>모두</b> 이것을 거쳐야 한다. 한쪽만 올리면
-    ///   보이는 자리와 눌리는 자리가 갈리는데, 개발은 96DPI 에서 하므로 드러나지 않는다.
+    ///   Warning: drawing, measuring and hit testing must all go through this. Scaling only one side splits what is
+    ///   seen from what is pressed, and since development is at 96 DPI it does not show.
     /// </remarks>
     function  Sc96(AValue: Integer): Integer; inline;
     procedure PaintGroupByBox;
     procedure SetShowGroupByBox(AValue: Boolean);
     procedure SetShowGroupSummaries(AValue: Boolean);
-    /// <summary>그 셀의 체크를 눌러 바꿀 수 있는지.</summary>
+    /// <summary>Whether the cell's check can be pressed to change it.</summary>
     /// <remarks>
-    ///   주의: <b>편집 가능 여부와 별개</b>다. 고르기용 체크는 편집이 아니라서, 조회 전용
-    ///   그리드에서도 열려 있어야 하는 경우가 흔하다(<c>cmAlways</c>).
-    ///   <para>주의: 판정을 여기 하나로 모은다 — 그리지는 클릭 처리와 UIA 가 각자 판단하면
-    ///   「보이는데 안 눌리는」 상태가 생긴다.</para>
+    ///   Warning: separate from editability. A selection check is not editing, so it often has to be open in read-only
+    ///   grids too (<c>cmAlways</c>).
+    ///   <para>Warning: the judgment is gathered here alone - if drawing, click handling and UIA each judge
+    ///   separately, a "visible but not pressable" state arises.</para>
     /// </remarks>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="ARow">화면 행 인덱스.</param>
-    /// <returns>바꿀 수 있으면 True.</returns>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="ARow">Screen row index.</param>
+    /// <returns>True if it can be changed.</returns>
     function  CanToggleCheck(ACol, ARow: Integer): Boolean;
-    /// <summary>선택을 둘 이상 담을 수 있는 상태인지.</summary>
+    /// <summary>Whether the state allows holding two or more selections.</summary>
     /// <remarks>
-    ///   주의: <c>smCell</c> 은 <c>goMultiSelect</c> 와 무관하게 항상 셀 하나다. 다중이 필요하면
-    ///   <c>smRange</c> 를 쓴다. <c>goMultiSelect</c> 는 <c>smRow</c> 의 다중 행만 켠다.
+    ///   Warning: <c>smCell</c> is always one cell regardless of <c>goMultiSelect</c>. If multiple is needed use
+    ///   <c>smRange</c>. <c>goMultiSelect</c> only turns on multiple rows of <c>smRow</c>.
     /// </remarks>
-    /// <returns>다중 선택이 허용되면 True.</returns>
+    /// <returns>True if multiple selection is allowed.</returns>
     function IsMultiSelect: Boolean;
-    /// <summary>엑셀식 사각 범위 선택 모드인지.</summary>
-    /// <returns><c>SelectionMode</c> 가 <c>smRange</c> 이면 True.</returns>
+    /// <summary>Whether it is in Excel style rectangular range selection mode.</summary>
+    /// <returns>True if <c>SelectionMode</c> is <c>smRange</c>.</returns>
     function IsRangeSelect: Boolean;
-    /// <summary>컬럼 하나를 통째로 선택한다. Shift/Ctrl 조합을 해석한다.</summary>
-    /// <param name="ACol">대상 컬럼.</param>
-    /// <param name="AShift">누른 보조키. Shift=앵커 컬럼부터 범위, Ctrl=선택에 추가.</param>
+    /// <summary>Selects a whole column. Interprets Shift/Ctrl combinations.</summary>
+    /// <param name="ACol">Target column.</param>
+    /// <param name="AShift">Modifier keys pressed. Shift=range from the anchor column, Ctrl=add to the
+    /// selection.</param>
     procedure SelectColumnRange(ACol: Integer; AShift: TShiftState);
     function FindMerge(ACol, ARow: Integer; out AMerge: TMergeRange): Boolean;
-    /// <summary>셀 하나가 선택 상태인지 — 셀 선택 모드에서의 판정.</summary>
+    /// <summary>Whether one cell is selected - the judgment in cell selection mode.</summary>
     /// <remarks>
-    ///   주의: 셀 렌더와 머지 셀 렌더가 <b>같은 규칙</b>을 써야 한다. 규칙이 두 곳에 있으면
-    ///   갈라진다 — 실제로 머지 셀만 셀 선택을 못 그려 "클릭이 안 된다"로 보였다.
+    ///   Warning: cell rendering and merged cell rendering must use the same rule. With the rule in two places they
+    ///   diverge - merged cells alone failed to draw cell selection and looked like "clicking does not work".
     /// </remarks>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="ARow">표시 행 인덱스.</param>
-    /// <returns>선택 상태이면 True. 행 선택 모드이면 항상 False.</returns>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="ARow">Display row index.</param>
+    /// <returns>True if selected. Always False in row selection mode.</returns>
     function IsCellSelected(ACol, ARow: Integer): Boolean;
-    /// <summary>범위 선택 안의 <b>활성 셀</b>인지 — 선택색으로 칠하지 않고 비워 둘 셀.</summary>
+    /// <summary>Whether it is the active cell within a range selection - the cell to leave unpainted rather than in the
+/// selection color.</summary>
     /// <remarks>
-    ///   엑셀은 범위를 파랗게 칠하되 기준이 되는 셀 하나만 비워 둔다. 그것이 없으면 어디서
-    ///   입력이 시작되는지 보이지 않는다. 일반 셀과 머지 셀 두 렌더가 같이 쓴다.
+    ///   Excel paints the range blue but leaves the one reference cell unpainted. Without it you cannot see where
+    ///   input starts. Both the ordinary cell and merged cell renderers use it.
     /// </remarks>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="ARow">표시 행 인덱스.</param>
-    /// <returns>비워 둘 활성 셀이면 True. 선택이 셀 하나뿐이면 False.</returns>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="ARow">Display row index.</param>
+    /// <returns>True if it is the active cell to leave empty. False if the selection is a single cell.</returns>
     function IsRangeActiveCell(ACol, ARow: Integer): Boolean;
-    /// <summary>머지가 가로로 덮는 폭(앵커 줄의 컬럼 폭 합).</summary>
-    /// <param name="AMerge">대상 머지.</param>
+    /// <summary>Horizontal width a merge covers (sum of column widths of the anchor line).</summary>
+    /// <param name="AMerge">Target merge.</param>
     function MergeSpanWidth(const AMerge: TMergeRange): Integer;
     function MergedCellRect(const AMerge: TMergeRange): TRect;
     procedure PaintMergedCells;
-    /// <summary>고정 영역과 스크롤 영역 사이 경계선을 긋는다.</summary>
+    /// <summary>Draws the boundary line between the fixed area and the scroll area.</summary>
     /// <remarks>
-    ///   주의: 행마다 긋지 않는다. 머지 셀은 행 렌더를 건너뛰고 나중에 따로 그려지므로,
-    ///   행 단위로 그으면 병합·값 유무에 따라 같은 자리에 쌓이는 획 수가 달라져
-    ///   굵기가 들쭉날쭉해 보인다.
+    ///   Warning: not drawn per row. Merged cells skip row rendering and are drawn separately later, so drawing per
+    ///   row changes the number of strokes stacked at the same place depending on merges and values, making the
+    ///   thickness look uneven.
     /// </remarks>
-    /// <param name="ATop">경계선 시작 Y.</param>
-    /// <param name="ABottom">경계선 끝 Y.</param>
+    /// <param name="ATop">Start Y of the boundary line.</param>
+    /// <param name="ABottom">End Y of the boundary line.</param>
     procedure PaintFixedSeparators(ATop, ABottom: Integer);
-    /// <summary>디테일 제목 줄·데이터 행을 그린다.</summary>
-    /// <param name="ACanvas">캔버스.</param>
-    /// <param name="ARow">표시 행 인덱스.</param>
-    /// <param name="AY">행 상단 Y.</param>
+    /// <summary>Draws the detail title line and data rows.</summary>
+    /// <param name="ACanvas">Canvas.</param>
+    /// <param name="ARow">Display row index.</param>
+    /// <param name="AY">Row top Y.</param>
     procedure PaintDetailRow(ARow, AY: Integer);
-    /// <summary>마스터 행의 디테일 펼침 토글 사각형. 펼칠 것이 없으면 빈 사각형.</summary>
-    /// <param name="AVisualRow">표시 행 인덱스.</param>
+    /// <summary>Rectangle of a master row's detail expand toggle. Empty rectangle if there is nothing to expand.</summary>
+    /// <param name="AVisualRow">Display row index.</param>
     function  DetailToggleRect(AVisualRow: Integer): TRect;
-    /// <summary>좌표에 있는 디테일 펼침 토글의 표시 행. 없으면 -1.</summary>
-    /// <param name="AX">컨트롤 좌표 X.</param>
-    /// <param name="AY">컨트롤 좌표 Y.</param>
+    /// <summary>Display row of the detail expand toggle at the coordinates. -1 if none.</summary>
+    /// <param name="AX">Control coordinate X.</param>
+    /// <param name="AY">Control coordinate Y.</param>
     function  DetailToggleAt(AX, AY: Integer): Integer;
-    /// <summary>병합이 여러 행에 걸치는가. 그런 칸은 행 선택에서 묶음의 이름표로 본다 — 어느 행을 골라도 칠하지도 두르지도 않는다.</summary>
+    /// <summary>Whether a merge spans several rows. Such a cell is seen in row selection as the label of the group - it is
+/// neither painted nor outlined whichever row is selected.</summary>
     function  MergeSpansRows(const AMerge: TMergeRange): Boolean;
-    /// <summary>행 선택 테두리의 구간들 — 여러 행에 걸친 병합 칸을 뺀, 이어진 열마다 하나.</summary>
+    /// <summary>Segments of the row selection border - excluding merged cells spanning several rows, one per run of
+/// consecutive columns.</summary>
     function  RowFrameParts(ARow: Integer): TArray<TRect>;
     procedure PaintFocusCell;
-    /// <summary>채우기 핸들의 사각형. 핸들을 띄우지 않는 상태면 빈 사각형.</summary>
-    /// <returns>컨트롤 좌표 기준 핸들 영역.</returns>
+    /// <summary>Rectangle of the fill handle. Empty rectangle if the handle is not to be shown.</summary>
+    /// <returns>Handle area in control coordinates.</returns>
     function FillHandleRect: TRect;
-    /// <summary>채우기 핸들을 띄울 상태인지.</summary>
+    /// <summary>Whether the fill handle is to be shown.</summary>
     /// <remarks>
-    ///   주의: <c>OnFillRange</c> 가 없으면 띄우지 않는다. 끌어도 아무 일이 없는 핸들은 거짓말이다.
+    ///   Warning: not shown without <c>OnFillRange</c>. A handle that does nothing when dragged is a lie.
     /// </remarks>
-    /// <returns>핸들을 그릴 수 있으면 True.</returns>
+    /// <returns>True if the handle can be drawn.</returns>
     function CanShowFillHandle: Boolean;
-    /// <summary>드래그 위치로 채우기 대상 범위를 구한다.</summary>
+    /// <summary>Gets the fill target range from the drag position.</summary>
     /// <remarks>
-    ///   원본과 지금 가리키는 칸을 모두 감싸는 사각형이다 — 가로·세로가 함께 늘어나므로
-    ///   대각선으로 끌면 한 번에 넓어진다.
+    ///   The rectangle enclosing both the source and the cell now pointed at - it grows horizontally and vertically
+    ///   together, so dragging diagonally widens at once.
     /// </remarks>
-    /// <param name="AX">컨트롤 좌표 X.</param>
-    /// <param name="AY">컨트롤 좌표 Y.</param>
-    /// <returns>원본을 포함한 대상 범위.</returns>
+    /// <param name="AX">Control coordinate X.</param>
+    /// <param name="AY">Control coordinate Y.</param>
+    /// <returns>Target range including the source.</returns>
     function FillTargetAt(AX, AY: Integer): TGridRange;
-    /// <summary>채우기 핸들과 드래그 중인 대상 범위 윤곽을 그린다.</summary>
+    /// <summary>Draws the fill handle and the outline of the target range being dragged.</summary>
     procedure PaintFillHandle;
-    /// <summary>진행 중인 드래그의 대상을 마지막 마우스 위치로 다시 계산한다.</summary>
+    /// <summary>Recomputes the target of the drag in progress from the last mouse position.</summary>
     /// <remarks>
-    ///   주의: 자동 스크롤 타이머와 MouseMove 가 함께 쓴다. 드래그 종류를 여기 한 곳에서만
-    ///   가려야 새 드래그를 붙일 때 스크롤 쪽을 빠뜨리지 않는다 — 실제로 채우기 드래그를
-    ///   붙였을 때 자동 스크롤이 빠져 있었다.
+    ///   Warning: used by both the auto scroll timer and MouseMove. The drag kind must be told apart only here so the
+    ///   scroll side is not missed when adding a new drag - when the fill drag was added, auto scroll was in fact
+    ///   missing.
     /// </remarks>
     procedure UpdateActiveDragTarget;
-    /// <summary>채우기 드래그가 끝났음을 알린다. <c>OnFillRange</c> 를 발생시킨다.</summary>
-    /// <param name="ASource">드래그를 시작한 범위.</param>
-    /// <param name="ATarget">채울 범위. <c>ASource</c> 를 포함한다.</param>
-    /// <param name="AShift">드래그를 시작할 때 누르고 있던 보조키.</param>
+    /// <summary>Reports that the fill drag ended. Raises <c>OnFillRange</c>.</summary>
+    /// <param name="ASource">Range where the drag started.</param>
+    /// <param name="ATarget">Range to fill. Includes <c>ASource</c>.</param>
+    /// <param name="AShift">Modifier keys held when the drag started.</param>
     procedure DoFillRange(const ASource, ATarget: TGridRange; AShift: TShiftState); virtual;
-    /// <summary>실행취소 묶음에 셀 변경 하나를 담는다. 묶음이 열려 있을 때만 기록한다.</summary>
-    /// <param name="ACol">컬럼.</param>
-    /// <param name="ARow">데이터 행.</param>
-    /// <param name="AOldValue">바뀌기 전 값.</param>
-    /// <param name="ANewValue">바뀐 뒤 값.</param>
+    /// <summary>Puts one cell change into the undo batch. Recorded only when a batch is open.</summary>
+    /// <param name="ACol">Column.</param>
+    /// <param name="ARow">Data row.</param>
+    /// <param name="AOldValue">Value before the change.</param>
+    /// <param name="ANewValue">Value after the change.</param>
     procedure RecordUndo(ACol, ARow: Integer; const AOldValue, ANewValue: string);
     procedure ApplyUndoBlob(ACol, ARow: Integer; const AData: TBytes);
-    /// <summary>묶음 하나를 셀에 되쓴다.</summary>
-    /// <param name="ABatch">적용할 묶음.</param>
-    /// <param name="AUseOld">True 면 <c>OldValue</c>(되돌리기), False 면 <c>NewValue</c>(다시하기).</param>
+    /// <summary>Writes one batch back into the cells.</summary>
+    /// <param name="ABatch">Batch to apply.</param>
+    /// <param name="AUseOld">True for <c>OldValue</c> (undo), False for <c>NewValue</c> (redo).</param>
     procedure ApplyUndoBatch(const ABatch: TGridUndoBatch; AUseOld: Boolean);
     procedure ApplyUndoEntry(const AEntry: TGridUndoEntry; AUndoing: Boolean);
-    /// <summary>되돌리기·다시하기가 셀 하나를 되쓴다. 변경 추적 중이면 추적기도 맞춘다.</summary>
-    /// <param name="ACol">컬럼.</param>
-    /// <param name="ARow">데이터 행.</param>
-    /// <param name="AValue">쓸 값.</param>
+    /// <summary>Undo and redo write back one cell. When change tracking, adjusts the tracker too.</summary>
+    /// <param name="ACol">Column.</param>
+    /// <param name="ARow">Data row.</param>
+    /// <param name="AValue">Value to write.</param>
     procedure ApplyUndoCell(ACol, ARow: Integer; const AValue: string);
-    /// <summary><c>InsertRow</c> 의 본체 — 화면 위치를 지정할 수 있다(되살리기용).</summary>
-    /// <param name="AIndex">끼워 넣을 데이터 행.</param>
-    /// <param name="AViewIndex">화면 위치. -1 이면 <c>AddToSortMap</c> 규칙.</param>
+    /// <summary>Body of <c>InsertRow</c> - can specify the screen position (for restoring).</summary>
+    /// <param name="AIndex">Data row to insert.</param>
+    /// <param name="AViewIndex">Screen position. -1 uses the <c>AddToSortMap</c> rule.</param>
     procedure InsertRowAt(AIndex, AViewIndex: Integer);
-    /// <summary>새로 생긴 데이터 행을 화면 순서 목록(FSortMap)에 넣는다.</summary>
-    /// <param name="ADataRow">넣을 데이터 행. 뒤쪽 항목은 이미 한 칸씩 밀려 있어야 한다.</param>
-    /// <param name="AViewIndex">놓을 화면 위치. -1 이면 정렬이 없을 때 데이터 위치, 있으면 맨 끝.</param>
+    /// <summary>Puts a new data row into the screen order list (FSortMap).</summary>
+    /// <param name="ADataRow">Data row to put in. The later entries must already have been shifted by one.</param>
+    /// <param name="AViewIndex">Screen position to place it. -1 means the data position when there is no sort, the
+    /// very end when there is.</param>
     procedure AddToSortMap(ADataRow, AViewIndex: Integer);
-    /// <summary>묶음에 모인 셀 변경을 한 걸음으로 떼어 <c>FUndoBatchSteps</c> 끝에 붙인다.</summary>
+    /// <summary>Detaches the cell changes collected in the batch as one step and appends it to
+/// <c>FUndoBatchSteps</c>.</summary>
     procedure FlushUndoCells;
-    /// <summary>조작 하나를 쌓는다. 묶음이 열려 있으면 닫을 때까지 모아 둔다.</summary>
-    /// <param name="AEntry">쌓을 조작.</param>
+    /// <summary>Stacks one operation. If a batch is open it is collected until closed.</summary>
+    /// <param name="AEntry">Operation to stack.</param>
     procedure PushUndoEntry(const AEntry: TGridUndoEntry);
     function  SnapshotRow(ADataRow: Integer): TGridRowSnapshot;
     procedure RestoreRow(const ASnapshot: TGridRowSnapshot);
-    /// <summary>지운 행 여럿을 한 번에 되살립니다 — 배열 순서대로 <see cref="RestoreRow"/> 를 부른 것과 같습니다.</summary>
+    /// <summary>Restores several deleted rows at once - the same as calling <see cref="RestoreRow"/> in array
+/// order.</summary>
     procedure RestoreRows(const ASnapshots: TArray<TGridRowSnapshot>);
     procedure RecordRowsDeleted(const ARows: TArray<TGridRowSnapshot>);
     procedure RecordRowInserted(ADataRow: Integer);
     procedure RecordRowMoved(AFrom, ATo: Integer);
-    /// <summary>선택 범위마다 바깥 테두리를 그린다. 엑셀처럼 선택 덩어리를 한눈에 보이게 한다.</summary>
+    /// <summary>Draws the outer border of each selection range. Shows the selected chunk at a glance like Excel.</summary>
     /// <remarks>
-    ///   주의: 사각형은 <c>CellRect</c> 로 구한다. 스크롤·고정 컬럼·다중 줄 규칙이 이미 거기
-    ///   들어 있어, 여기서 다시 계산하면 둘이 갈라진다.
+    ///   Warning: rectangles are obtained with <c>CellRect</c>. Scroll, fixed column and multi line rules are already
+    ///   in there, so recomputing here would make the two diverge.
     /// </remarks>
-    /// <summary>데이터 영역에서 컨트롤 테두리(<c>goBorder</c>·<c>BorderEdges</c>)가 덮는 변을 뺀 사각형.</summary>
+    /// <summary>The data area rectangle minus the sides covered by the control border (<c>goBorder</c>,
+    /// <c>BorderEdges</c>).</summary>
     /// <remarks>
-    ///   주의: <b>테두리는 셀보다 <u>나중에</u> 그려진다</b>(Paint 끝의 <c>goBorder</c>·<c>BorderEdges</c> 블록) —
-    ///   그래서 데이터 영역의 맨 왼쪽·맨 위에 걸친 선은 테두리에 <b>덮여 사라진다</b>.
-    ///   실측 결함: 첫 열의 셀을 고르면 <b>포커스 사각의 왼쪽 변이 안 보였다</b>
-    ///   (위·아래·오른쪽은 보인다). <c>goBorder</c> 를 켠 그리드에서만 나타나 오래 숨어 있었다.
-    ///   주의: 그래서 포커스·선택 테두리를 이 두께만큼 <b>안으로 들여</b> 그린다.
+    ///   Warning: the border is drawn after the cells (the <c>goBorder</c> and <c>BorderEdges</c> blocks at the end of
+    ///   Paint) - so a line on the far left or top of the data area is covered by the border and disappears.
+    ///   Defect seen: selecting a cell of the first column, the left side of the focus rectangle was not visible (top,
+    ///   bottom and right were). It appeared only in grids with <c>goBorder</c> on and stayed hidden long.
+    ///   Warning: so focus and selection borders are drawn inset by this thickness.
     /// </remarks>
     function  FrameClip: TRect;
     procedure PaintSelectionBorder;
     procedure SetNullStyle(AValue: TNullStyle);
     function ColAtX(AX: Integer): Integer;
     /// <summary>
-    ///   좌표에 있는 컬럼 — <b>행 안의 줄까지</b> 본다.
+    ///   Column at the coordinates - looks down to the line within the row.
     /// </summary>
     /// <remarks>
-    ///   주의: 컬럼을 여러 줄로 쌓으면 같은 X 에 컬럼이 둘 이상 있다. <c>ColAtX</c> 는 X 만 보므로
-    ///   첫 줄만 잡힌다 — 데이터 영역 클릭은 반드시 이쪽을 써야 한다.
+    ///   Warning: when columns are stacked in several lines there are two or more columns at the same X. <c>ColAtX</c>
+    ///   looks only at X so only the first line is hit - data area clicks must use this one.
     /// </remarks>
-    /// <param name="AX">컨트롤 좌표 X.</param>
-    /// <param name="AY">컨트롤 좌표 Y.</param>
-    /// <returns>컬럼 인덱스. 없으면 -1.</returns>
+    /// <param name="AX">Control coordinate X.</param>
+    /// <param name="AY">Control coordinate Y.</param>
+    /// <returns>Column index. -1 if none.</returns>
     /// <summary>
-    ///   같은 줄에서 좌/우로 이웃한 컬럼.
+    ///   Column neighboring left or right on the same line.
     /// </summary>
     /// <remarks>
-    ///   주의: 컬럼 <b>인덱스</b> 순으로 찾는다. 슬롯의 X 는 패스(스크롤·좌측 고정·우측 고정)마다
-    ///   0 부터 다시 세므로, 패스를 넘나들며 X 를 비교하면 순서가 뒤집힌다.
-    ///   <para>숨은 컬럼은 슬롯에 없으므로 자연히 건너뛴다.</para>
+    ///   Warning: searched in column index order. A slot's X restarts from 0 in each pass (scroll, left fixed, right
+    ///   fixed), so comparing X across passes reverses the order.
+    ///   <para>Hidden columns have no slot, so they are skipped naturally.</para>
     /// </remarks>
-    /// <param name="ACol">현재 컬럼.</param>
-    /// <param name="ADelta">+1 이면 오른쪽, -1 이면 왼쪽.</param>
-    /// <returns>옮겨갈 컬럼. 더 갈 곳이 없으면 <paramref name="ACol"/> 그대로.</returns>
+    /// <param name="ACol">Current column.</param>
+    /// <param name="ADelta">+1 is right, -1 is left.</param>
+    /// <returns>Column to move to. <paramref name="ACol"/> itself if there is nowhere further.</returns>
     function NextCellCol(ACol, ADelta: Integer): Integer;
     /// <summary>
-    ///   같은 행 안에서 위/아래 <b>줄</b>로 옮긴다.
+    ///   Moves to the line above or below within the same row.
     /// </summary>
     /// <remarks>
-    ///   평면 그리드는 줄이 하나라 항상 False — 호출측은 그때 행을 옮기면 된다.
-    ///   세로로 늘어난 컬럼(여러 줄을 덮는 컬럼)은 위아래가 자기 자신이라 역시 False다.
+    ///   A flat grid has one line so this is always False - the caller then moves rows.
+    ///   A column stretched vertically (covering several lines) has itself above and below, so also False.
     /// </remarks>
-    /// <param name="ACol">현재 컬럼.</param>
-    /// <param name="ADelta">+1 이면 아래, -1 이면 위.</param>
-    /// <param name="ANewCol">옮겨갈 컬럼.</param>
-    /// <returns>같은 행 안에서 옮길 곳이 있으면 True.</returns>
+    /// <param name="ACol">Current column.</param>
+    /// <param name="ADelta">+1 is down, -1 is up.</param>
+    /// <param name="ANewCol">Column to move to.</param>
+    /// <returns>True if there is somewhere to move within the same row.</returns>
     function NextCellLine(ACol, ADelta: Integer; out ANewCol: Integer): Boolean;
     /// <summary>
-    ///   지정한 줄에서 <b>가로로 가장 가까운</b> 컬럼.
+    ///   Column horizontally nearest on the specified line.
     /// </summary>
     /// <remarks>
-    ///   주의: 행 경계를 넘을 때 쓴다. 컬럼을 그대로 두고 행만 옮기면 화면상 두 칸 아래로 튄다 —
-    ///   둘째 줄에서 아래를 누르면 다음 행의 <b>첫 줄</b>이 바로 아래 칸이다.
-    ///   <para>자기 자신도 후보다 — 세로로 늘어난 컬럼은 대상 줄도 덮으므로 제자리가 맞다.</para>
+    ///   Warning: used when crossing a row boundary. Keeping the column and moving only the row jumps two cells down
+    ///   on screen - pressing down on the second line, the first line of the next row is the cell directly below.
+    ///   <para>Itself is also a candidate - a vertically stretched column covers the target line too, so staying in
+    ///   place is right.</para>
     /// </remarks>
-    /// <param name="ACol">기준 컬럼(가로 위치를 여기서 딴다).</param>
-    /// <param name="ATargetLine">옮겨갈 줄.</param>
-    /// <returns>컬럼 인덱스. 찾지 못하면 -1.</returns>
+    /// <param name="ACol">Reference column (the horizontal position is taken from it).</param>
+    /// <param name="ATargetLine">Line to move to.</param>
+    /// <returns>Column index. -1 if not found.</returns>
     function NearestColInLine(ACol, ATargetLine: Integer): Integer;
     function DataRight: Integer;
-    /// <summary>수직 스크롤바 띠 폭(px). 공용 규격(TScrollBarRenderer)에서 가져오며 DPI 스케일된다.</summary>
+    /// <summary>Width of the vertical scrollbar strip (px). Taken from the common spec (TScrollBarRenderer) and DPI
+/// scaled.</summary>
     function VScrollW: Integer;
     function GetEffectiveHScrollHeight: Integer;
     procedure ApplyFilters;
     procedure RebuildFilterMap;
-    { RebuildFilterMap 의 행 루프에서 FFilterTree 판정만 떼어낸 헬퍼 — 행 번호는 필드
-      (FFilterEvalRow)로 넘긴다. 클로저를 행마다 새로 만들면 캡처 프레임이 행 수만큼
-      할당되고, 루프 변수를 캡처하면 반복마다 슬롯을 공유하는 함정도 있다. }
+    { Helper that splits only the FFilterTree judgment out of the row loop of RebuildFilterMap - the row number is passed
+      in a field (FFilterEvalRow). Creating a closure per row would allocate a capture frame per row, and capturing the
+      loop variable has the trap of iterations sharing a slot. }
     function  EvaluateFilterTreeRow(ARow: Integer): Boolean;
-    /// <summary>트리 평가에 쓰는 콜백 두 개를 최초 1회만 만든다(필드 캡처라 행마다 만들 이유가 없다).</summary>
+    /// <summary>Creates the two callbacks used for tree evaluation only once (they capture fields, so no reason to create
+/// per row).</summary>
     procedure EnsureFilterEvalProcs;
-    /// <summary>필터가 이 컬럼을 어떤 값으로 견줄지 — 컬럼 타입을 모델의 종류로 옮긴다.</summary>
+    /// <summary>As what value the filter compares this column - maps the column type to the model's kind.</summary>
     function  FilterColumnKind(ACol: Integer): TFilterColumnKind;
-    /// <summary>필터 요약에 쓸 컬럼 이름. 범위를 벗어나면 빈 문자열.</summary>
+    /// <summary>Column name to use in the filter summary. Empty string if out of range.</summary>
     function  FilterColumnName(ACol: Integer): string;
-    /// <summary>빌더 트리를 비운다 — 자식을 지우고 루트 결합 방식도 fgkAnd 로 되돌린다.</summary>
+    /// <summary>Empties the builder tree - deletes children and resets the root combine mode to fgkAnd.</summary>
     procedure ResetFilterTreeNodes;
     procedure DoSort;
     procedure ClearSelectionAndNotify;
     procedure UpdateActiveFiltersFlag;
     function FindSortKeyIndex(AColIndex: Integer): Integer;
     function FixedColsWidth: Integer;
-    /// <summary>우측 고정 컬럼들의 폭 합. 고정이 없으면 0.</summary>
+    /// <summary>Sum of widths of the right fixed columns. 0 if none fixed.</summary>
     function FixedColsRightWidth: Integer;
     /// <summary>
-    ///   우측 고정이 시작되는 컬럼 인덱스. 이 값 이상이면 우측 고정 컬럼이다.
+    ///   Column index where right fixing starts. At or above this value it is a right fixed column.
     /// </summary>
-    /// <returns>고정이 없으면 <c>FColumns.Count</c>(=해당 없음).</returns>
+    /// <returns><c>FColumns.Count</c> if none fixed (= not applicable).</returns>
     function FixedRightStartIndex: Integer;
     function FooterAreaHeight: Integer;
     function HasHeaderGroups: Boolean;
     function IsFixedCol(AColIndex: Integer): Boolean;
     procedure CreateInplaceEditors;
     procedure EditorExit(Sender: TObject);
-    /// <summary>지금 열린 편집기가 자체 팝업을 띄우고 있는가.</summary>
-    /// <returns>팝업이 열려 있으면 True.</returns>
+    /// <summary>Whether the currently open editor is showing its own popup.</summary>
+    /// <returns>True if a popup is open.</returns>
     function  EditorHasPopup: Boolean;
     procedure IndicatorChanged(Sender: TObject);
     procedure EditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-    { 지금 칸을 고치는 편집기이거나 그 안의 컨트롤인가 }
+    { Is it the editor editing the cell now, or a control inside it }
     function  EditorHolds(AControl: Vcl.Base.Controls.TControl): Boolean;
-    { 편집기가 치던 것을 값으로 확정한다(FinishEdit) }
+    { The editor commits what was being typed as the value (FinishEdit) }
     function  FinishEditor: Boolean;
     procedure EditorKeyPress(Sender: TObject; var Key: Char);
-    { 편집기에 친 글자도 그리드의 OnKeyPress 가 본다 }
+    { Characters typed into the editor are also seen by the grid's OnKeyPress }
     procedure TellEditorChar(Sender: TObject; var Key: Char);
     procedure NamedEditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure MemoEditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     function  GetEffectiveEditorKind(ACol: Integer): TEditorKind;
 
-    { IGridEditorHost — 등록된 사용자 편집기가 편집 종료를 알리는 통로.
-      기본 편집기 10종은 OnExit/OnKeyDown 배선을 쓰므로 이 경로를 타지 않는다. }
+    { IGridEditorHost - the channel through which registered user editors report the end of editing.
+      The ten built in editors use OnExit/OnKeyDown wiring and do not take this path. }
     procedure EditorCommit;
     procedure EditorCancel;
-    /// <summary>저장값을 화면에 보일 문구로 바꾼다 — 룩업 치환 · 표시 서식.</summary>
+    /// <summary>Turns a stored value into the text shown on screen - lookup substitution and display format.</summary>
     /// <param name="ADataRow">
-    ///   셀 서식(<c>csfNumberFormat</c>)까지 보려면 데이터 행을 준다. <c>-1</c>(기본)이면
-    ///   컬럼 서식만 본다 — 행을 모르는 자리(머리글 폭 재기 등)를 위한 것이다.
+    ///   Give the data row to also see the cell format (<c>csfNumberFormat</c>). <c>-1</c> (default) looks only at
+    ///   the column format - for places that do not know the row (measuring header width and so on).
     /// </param>
     function FormatDisplayValue(const AValue: string; AColumn: TGridColumn;
       ADataRow: Integer = -1): string;
     procedure SetEditTracking(AValue: Boolean);
     procedure ToggleBoolean;
-    { 그 칸의 체크를 뒤집는다(ACol 열, ARow 화면 행). 바꿨으면 True. ToggleBoolean 은 포커스 칸으로 이것을 부른다. }
+    { Flips the check of that cell (column ACol, screen row ARow). True if changed. ToggleBoolean calls this for the
+      focus cell. }
     function ToggleCheckAt(ACol, ARow: Integer): Boolean;
-    { 이 열이 체크를 키로 기억하는가. 그렇다면 AKeyCol 에 키가 든 열. }
+    { Does this column remember checks by key. If so, AKeyCol is the column holding the key. }
     function KeyedCheckColumn(ACol: Integer; out AKeyCol: Integer): Boolean;
     procedure DoCheckChange(ACol: Integer);
     function GetActualRowHeight(ARow: Integer): Integer;
-    { 두 줄(SubTextColumn) 컬럼이 하나라도 보이면 필요한 기본 행 높이. 없으면 0. }
+    { Default row height needed if any two line (SubTextColumn) column is visible. 0 if none. }
     function SubTextRowHeight: Integer;
-    /// <summary>잘린 줄이 있으면 그 셀의 전체 글자를 툴팁 글로 돌려준다(없으면 빈 문자열).</summary>
-    /// <param name="ACol">컬럼.</param>
-    /// <param name="ARow">화면 행.</param>
-    /// <returns>줄바꿈으로 이은 전체 글자. 잘린 줄이 없으면 빈 문자열.</returns>
+    /// <summary>If there is a truncated line, returns the cell's whole text as tooltip text (empty string if
+/// none).</summary>
+    /// <param name="ACol">Column.</param>
+    /// <param name="ARow">Screen row.</param>
+    /// <returns>The whole text joined with line breaks. Empty string if no line is truncated.</returns>
     function TruncatedCellHint(ACol, ARow: Integer): string;
     function GetCell(ACol, ARow: Integer): string;
     function GetRowCount: Integer;
-    /// <summary>헤더 마스터 체크 상태(0=없음 1=일부 2=전체) — 내부 모드에서는 데이터가 바뀌기 전까지 캐시를 돌려줍니다.</summary>
+    /// <summary>Header master check state (0=none 1=some 2=all) - in internal mode returns the cache until the data
+/// changes.</summary>
     /// <remarks>
-    ///   주의: 그릴 때마다 전 행을 훑으면 10만 행에서 호출 1회 3.7ms 다. 헤더는 호버로도
-    ///   다시 그려진다. 체크 변경은 SetCell 을 거치므로 DataChanged 가 캐시를 낡게 한다.
+    ///   Warning: scanning all rows on every draw is slow with many rows. The header is redrawn on hover too. A check
+    ///   change goes through SetCell, so DataChanged makes the cache stale.
     /// </remarks>
     function HeaderCheckState(ACol: Integer): Integer;
     function ComputeHeaderCheckState(ACol: Integer): Integer;
@@ -2525,35 +2583,35 @@ type
     procedure InvalidateHeaderBand;
     procedure InvalidateHScrollBand;
     procedure InvalidateVScrollBand;
-    /// <summary>선택된 셀을 데이터 좌표로 훑는다. 돌려주는 값은 훑은 셀 수.</summary>
-    /// <remarks>그룹 머리글·소계 행은 건너뛴다. 내부 모드가 아니면 0.</remarks>
+    /// <summary>Scans the selected cells in data coordinates. Returns the number of cells scanned.</summary>
+    /// <remarks>Group header and subtotal rows are skipped. 0 if not in internal mode.</remarks>
     function  EnumSelectedCells(AProc: TProc<Integer, Integer>): Integer;
     /// <summary>
-    ///   데이터 셀 하나를 배경·강조·조건부 서식·내용까지 모두 그린다.
+    ///   Draws one data cell entirely: background, highlight, conditional formatting and content.
     /// </summary>
     /// <remarks>
-    ///   주의: 스크롤 영역·좌측 고정·우측 고정 <b>세 패스가 공유</b>한다 — 패스마다 복제하지 않는다.
+    ///   Warning: shared by the three passes (scroll area, left fixed, right fixed) - do not duplicate it per pass.
     /// </remarks>
-    /// <param name="ACanvas">셀 내용 렌더에 넘길 캔버스.</param>
-    /// <param name="ACtx">행 단위로 한 번만 계산한 값들.</param>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="AX">셀 좌측 X.</param>
-    /// <param name="AWidth">셀 폭.</param>
+    /// <param name="ACanvas">Canvas to pass to cell content rendering.</param>
+    /// <param name="ACtx">Values computed only once per row.</param>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="AX">Left X of the cell.</param>
+    /// <param name="AWidth">Cell width.</param>
     /// <param name="AFillBg">
-    ///   True 면 행 배경색을 먼저 칠한다. 고정 영역은 스크롤된 셀이 밑으로 지나가므로
-    ///   반드시 True 여야 한다.
+    ///   True paints the row background first. The fixed area has scrolled cells passing underneath, so it must be
+    ///   True there.
     /// </param>
     procedure PaintDataCell(const ACtx: TRowPaintCtx;
       ACol, AX, AWidth: Integer; AFillBg: Boolean);
-    /// <summary>푸터 셀 하나(집계값)를 그린다. 세 패스가 공유한다.</summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="AX">셀 좌측 X.</param>
-    /// <param name="AWidth">셀 폭.</param>
-    /// <param name="ATop">푸터 상단 Y.</param>
-    /// <param name="ABottom">푸터 하단 Y.</param>
+    /// <summary>Draws one footer cell (aggregate value). Shared by the three passes.</summary>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="AX">Left X of the cell.</param>
+    /// <param name="AWidth">Cell width.</param>
+    /// <param name="ATop">Footer top Y.</param>
+    /// <param name="ABottom">Footer bottom Y.</param>
     procedure PaintFooterCell(ACol, AX, AWidth, ATop, ABottom: Integer);
     procedure PaintCell(ACol, ARow, AX, AY, AW, AH: Integer);
-    { 선택도 호버도 아닌 행의 바탕색 }
+    { Background color of rows that are neither selected nor hovered }
     function  RowGround(ARow: Integer): TColor;
     procedure PaintFooter;
     procedure PaintHeader;
@@ -2603,24 +2661,24 @@ type
     procedure SetTheme(AValue: TGridTheme);
     procedure SetTopRow(AValue: Integer);
     /// <summary>
-    ///   ekImage 셀의 이미지 파일을 고른다(셀 값 = 파일 경로).
+    ///   Picks the image file of an ekImage cell (cell value = file path).
     /// </summary>
     /// <remarks>
-    ///   에디터 객체를 두지 않고 체크박스처럼 "즉시 동작"으로 처리한다 — 인플레이스 편집기가
-    ///   모달 대화상자를 띄우면 포커스·수명 규칙이 어긋난다. 앱이 자체 선택 UI 를 쓰려면
-    ///   <c>OnEdit</c> 에서 <c>Handled</c> 로 가로채면 된다.
+    ///   Handled as an "immediate action" like a check box without an editor object - if an in-place editor showed a
+    ///   modal dialog, the focus and lifetime rules would break. An app wanting its own picker UI can intercept it in
+    ///   <c>OnEdit</c> with <c>Handled</c>.
     /// </remarks>
     procedure PickImageFile;
     function TotalColumnsWidth: Integer;
     procedure UpdateIndicatorOffset;
     procedure UpdateScrollBars;
     function VScrollBarLeft: Integer;
-    /// <summary>가로 스크롤 위치를 옮긴다. 범위를 넘지 않게 자르고 다시 그린다.</summary>
-    /// <param name="AValue">원하는 스크롤 위치(px).</param>
+    /// <summary>Moves the horizontal scroll position. Clamps to the range and repaints.</summary>
+    /// <param name="AValue">Desired scroll position (px).</param>
     procedure ScrollHorzTo(AValue: Integer);
     function VScrollBarState: TScrollBarState;
-    /// <summary>가로 스크롤바의 현재 상태. 그리기와 판정이 같은 값을 쓰게 한다.</summary>
-    /// <returns>렌더러에 넘길 상태.</returns>
+    /// <summary>Current state of the horizontal scrollbar. Makes drawing and judging use the same values.</summary>
+    /// <returns>State to pass to the renderer.</returns>
     function HScrollBarState: TScrollBarState;
     function HScrollHitBounds(out ATop, ABot: Integer): Boolean;
 
@@ -2634,36 +2692,38 @@ type
     procedure SetShowEmptyText(AValue: Boolean);
     procedure PaintEmptyText;
     procedure PaintLoadingOverlay;
-    /// <summary>이 컬럼을 한 번 눌러 편집을 열지 — 컬럼 <c>EditTrigger</c> 가 그리드 <c>AutoEdit</c> 를 덮어쓴다.</summary>
+    /// <summary>Whether one press opens editing in this column - the column's <c>EditTrigger</c> overrides the grid's
+/// <c>AutoEdit</c>.</summary>
     function  EffectiveAutoEdit(ACol: Integer): Boolean;
-    /// <summary>화면 행의 셀에 글자가 있는지. 그룹 헤더·새 항목 행은 비어 있는 것으로 본다.</summary>
+    /// <summary>Whether the cell of a screen row has text. Group header and new item rows count as empty.</summary>
     function  IsCellFilled(ACol, AVisualRow: Integer): Boolean;
-    /// <summary>Ctrl+↑↓ — Excel 규칙으로 데이터 블록의 끝 행을 찾는다.</summary>
+    /// <summary>Ctrl+Up/Down - finds the end row of the data block by Excel rules.</summary>
     function  BlockEdgeRow(ACol, ARow, ADir: Integer): Integer;
-    /// <summary>Ctrl+←→ — Excel 규칙으로 데이터 블록의 끝 컬럼을 찾는다(보이는 컬럼만).</summary>
+    /// <summary>Ctrl+Left/Right - finds the end column of the data block by Excel rules (visible columns only).</summary>
     function  BlockEdgeCol(ACol, ARow, ADir: Integer): Integer;
     procedure WMDestroy(var Message: TWMDestroy); message WM_DESTROY;
     procedure UpdateDragSelection;
     procedure WMChar(var Message: TWMChar); message WM_CHAR;
-    /// <summary>이 컨트롤 위에서 제스처가 시작될 때 — 팬을 받겠다고 윈도우에 알린다.</summary>
+    /// <summary>When a gesture starts on this control - tells Windows it will take pans.</summary>
     procedure WMGestureNotify(var AMsg: TMessage); message WM_GESTURENOTIFY;
-    /// <summary>팬 제스처를 행·가로 스크롤로 옮긴다.</summary>
+    /// <summary>Turns a pan gesture into row and horizontal scrolling.</summary>
     procedure WMGesture(var AMsg: TMessage); message WM_GESTURE;
     /// <summary>
-    ///   <c>goIncrementalSearch</c> 의 본체 — 누른 글자를 모아 현재 컬럼에서 그 글자로
-    ///   시작하는 행으로 옮긴다.
+    ///   Body of <c>goIncrementalSearch</c> - collects typed characters and moves to the row starting with them in the
+    ///   current column.
     /// </summary>
-    /// <param name="AChar">방금 누른 글자.</param>
+    /// <param name="AChar">The character just typed.</param>
     procedure IncrementalSearchChar(AChar: Char);
-    /// <summary>이 행에 붙는 미리보기 밴드의 높이(device px). 0 이면 밴드 없음.</summary>
+    /// <summary>Height of the preview band attached to this row (device px). 0 means no band.</summary>
     function  PreviewBandHeight(ARow: Integer): Integer;
-    /// <summary>미리보기 밴드에 그릴 글자 — <see cref="OnGetRowPreview"/> 에 묻는다.</summary>
+    /// <summary>Text to draw in the preview band - asks <see cref="OnGetRowPreview"/>.</summary>
     function  RowPreviewText(ARow: Integer): string;
     procedure WMGetDlgCode(var Message: TWMGetDlgCode); message WM_GETDLGCODE;
     procedure WMGridShowEditor(var Message: TMessage); message WM_GRID_SHOWEDITOR;
     /// <summary>
-    ///   폼 디자이너에서 머리글의 열 경계를 끌어 폭을 정하고, 열 머리글을 눌러 고르거나 끌어 순서를 바꾸게 —
-    ///   그 자리에서만 마우스를 받는다(나머지는 디자이너 몫: 그리드 고르기·옮기기).
+    ///   So that in the form designer header column boundaries can be dragged to set widths and headers pressed to
+    ///   select or dragged to reorder - takes the mouse only at those places (the rest is the designer's: selecting
+    ///   and moving the grid).
     /// </summary>
     procedure CMDesignHitTest(var AMsg: TCMDesignHitTest); message CM_DESIGNHITTEST;
     procedure WMTimer(var Message: TWMTimer); message WM_TIMER;
@@ -2683,448 +2743,466 @@ type
     procedure FontApplied; override;
     function  IsDefaultColor(AValue: TColor): Boolean; override;
     /// <summary>
-    ///   이 컬럼에 쓸 편집기를 정한다 — <see cref="TGridColumn.EditorName"/> 이 등록소
-    ///   (<see cref="TGridEditors"/>)에서 찾아지면 그것을, 아니면
-    ///   <see cref="GetEffectiveEditorKind"/> 의 기본 편집기를 돌려준다.
+    ///   Decides the editor to use for this column - if <see cref="TGridColumn.EditorName"/> is found in the registry
+    ///   (<see cref="TGridEditors"/>) returns that, otherwise the default editor of
+    ///   <see cref="GetEffectiveEditorKind"/>.
     /// </summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <returns>편집기. 편집기가 없는 종류(체크박스·진행바 등)면 nil.</returns>
-    /// <remarks>주의: 등록되지 않은 이름은 <b>조용히 무시</b>하고 기본 경로로 되돌아간다 —
-    ///   이름 하나 틀렸다고 셀 편집이 통째로 막히면 원인을 찾기 어렵다.
-    ///   <para>가상이다 — 편집기를 제 메서드로 만드는 파생 그리드(델파이의 <c>CreateEditor</c>)가 재정의한다.</para></remarks>
+    /// <param name="ACol">Column index.</param>
+    /// <returns>The editor. nil for kinds without an editor (check box, progress bar and so on).</returns>
+    /// <remarks>Warning: an unregistered name is silently ignored and it falls back to the default path - blocking
+    ///   cell editing entirely over one wrong name would make the cause hard to find.
+    ///   <para>Virtual - descendant grids that create editors with their own method (Delphi's <c>CreateEditor</c>)
+    ///   override it.</para></remarks>
     function  ResolveInplaceEditor(ACol: Integer): IGridInplaceEditor; virtual;
-    /// <summary>선택된 칸의 편집을 시작한다. 고칠 수 없는 칸이거나 이미 편집 중이면 아무 일도 하지 않는다.</summary>
+    /// <summary>Starts editing the selected cell. Does nothing if the cell cannot be edited or is already being
+/// edited.</summary>
     procedure ShowEditor;
-    /// <summary>편집을 끝낸다. 검증이 거부하면 편집기가 남는다(<see cref="IsEditing"/>).</summary>
-    /// <param name="AAccept">True 면 값을 셀에 쓰고, False 면 버린다.</param>
+    /// <summary>Ends editing. If validation rejects, the editor stays (<see cref="IsEditing"/>).</summary>
+    /// <param name="AAccept">True writes the value into the cell, False discards it.</param>
     procedure HideEditor(AAccept: Boolean);
-    /// <summary>편집 중인 칸의 값을 코드로 바꾸고 편집기의 글도 맞춘 뒤 부른다. 지금 글이 「손대지 않은 글」이 되어, 그 뒤
-    ///   사용자가 처음 값으로 되돌려 쳐도 고친 것으로 친다.</summary>
+    /// <summary>Call after changing the value of the cell being edited in code and matching the editor's text. The current
+///   text becomes the "untouched text", so if the user later types it back to the first value it still counts as
+///   edited.</summary>
     procedure EditorTextWasSet;
-    /// <summary>칸이 편집 중인가.</summary>
+    /// <summary>Whether a cell is being edited.</summary>
     property IsEditing: Boolean read FEditing;
     function  DrawsLiteralText: Boolean; override;
     procedure CancelPointerTracking; override;
-    /// <summary>머리글 열 경계(크기 조절 자리)에 있는 열. 없으면 -1. MouseDown 의 크기 조절 시작과 같은 판정.</summary>
+    /// <summary>Column at the header column boundary (resize place). -1 if none. The same judgment as the resize start in
+/// MouseDown.</summary>
     function  ColResizeEdgeAt(X, Y: Integer): Integer;
-    /// <summary>끌던 열을 AX 에서 놓으면 들어갈 자리(그 열의 앞). 파생이 놓을 수 있는 자리를 좁힌다.</summary>
+    /// <summary>Where the dragged column would go if dropped at AX (before that column). Descendants narrow the droppable
+/// places.</summary>
     function  FindInsertCol(AX: Integer): Integer; virtual;
-    /// <summary>머리글을 끌어 이 열을 옮길 수 있는가. 기본은 모두 True.</summary>
+    /// <summary>Whether this column can be moved by dragging the header. By default all True.</summary>
     function  CanMoveColumn(ACol: Integer): Boolean; virtual;
-    /// <summary>누른 마우스가 지금 하고 있는 일.</summary>
+    /// <summary>What the pressed mouse is doing now.</summary>
     function  PointerAction: TGridPointerAction;
-    /// <summary>누른 마우스가 할 일이 정해졌다(<see cref="PointerAction"/>). OnMouseDown 보다 먼저 온다.</summary>
+    /// <summary>What the pressed mouse will do has been decided (<see cref="PointerAction"/>). Comes before
+/// OnMouseDown.</summary>
     procedure PointerActionStarted; virtual;
-    { 마우스를 누른 자리에서 끌기를 시작한다 — 그다음은 MouseMove·MouseUp 이 맡는다. 인디케이터가 없는 파생 그리드가
-      제 손잡이 자리(고정 열)에서 쓴다. }
+    { Starts dragging where the mouse was pressed - MouseMove and MouseUp take over from there. Used by descendant grids
+      without an indicator at their own handle place (fixed column). }
     procedure StartSizingColumn(ACol, AX: Integer);
     procedure StartSizingRow(ARow, AY: Integer);
     procedure StartMovingColumn(ACol, AX, AY: Integer);
     procedure StartMovingRow(ARow: Integer);
-    /// <summary>행이 옮겨진 뒤 — 끌기·Alt+화살표·<c>MoveRow</c>·실행 취소 모두. 데이터 행 번호다.</summary>
+    /// <summary>After a row was moved - drag, Alt+arrow, <c>MoveRow</c> and undo all. Data row numbers.</summary>
     procedure RowWasMoved(AFrom, ATo: Integer); virtual;
-    /// <summary>한 행의 높이가 바뀐 뒤. 데이터 행 번호다.</summary>
+    /// <summary>After the height of one row changed. Data row number.</summary>
     procedure RowHeightWasSet(ARow: Integer); virtual;
-    /// <summary>행 수·열 수·열 폭 가운데 무엇이 바뀌었을 수 있다 — 바뀌는 길은 모두 여기를 지난다(묶음 갱신 중에는 끝에
-    ///   한 번). 무엇이 달라졌는지는 파생이 견준다.</summary>
+    /// <summary>Row count, column count or column width may have changed - every changing path passes here (once at the
+///   end during batch updates). Descendants compare what differs.</summary>
     procedure LayoutMayHaveChanged; virtual;
-    /// <summary>현재 칸을 옮긴다. 정렬·필터 중에는 화면 행이다.</summary>
-    /// <param name="AKeepAnchor">True 면 선택의 기준 칸을 두고 그 칸부터 새 칸까지 고른다(Shift+이동과 같다).</param>
-    /// <param name="AShow">True 면 새 칸이 보이게 굴린다.</param>
+    /// <summary>Moves the current cell. A screen row while sorted or filtered.</summary>
+    /// <param name="AKeepAnchor">True keeps the selection anchor cell and selects from it to the new cell (same as
+    /// Shift+move).</param>
+    /// <param name="AShow">True scrolls so the new cell is visible.</param>
     procedure MoveCurrentTo(ACol, ARow: Integer; AKeepAnchor, AShow: Boolean);
-    /// <summary>디자인 중 열 머리글 → 그 열.</summary>
+    /// <summary>Column header during design to that column.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
-    /// <summary>True — 열 끌기는 그리드 자신의 끌기(삽입 표시·밴드)를 쓴다.</summary>
+    /// <summary>True - column dragging uses the grid's own drag (insertion mark, bands).</summary>
     function  DesignOwnsMouse: Boolean; override;
     /// <summary>
-    ///   <see cref="OnRowMoveRequest"/> 를 발생시킵니다(가상 모드 전용).
+    ///   Raises <see cref="OnRowMoveRequest"/> (virtual mode only).
     /// </summary>
-    /// <param name="AFrom">끌기 시작한 행.</param>
-    /// <param name="ATo">놓은 행.</param>
-    /// <param name="AHandled">앱이 실제로 옮겼으면 True 로 돌아옵니다.</param>
+    /// <param name="AFrom">Row where the drag started.</param>
+    /// <param name="ATo">Row where it was dropped.</param>
+    /// <param name="AHandled">Comes back True if the app actually moved it.</param>
     procedure DoRowMoveRequest(AFrom, ATo: Integer; var AHandled: Boolean); virtual;
 
-    /// <summary>그 셀에서 <b>글자가 실제로 쓸 수 있는</b> 가로 폭(px).</summary>
-    /// <param name="ACol">컬럼.</param>
-    /// <param name="ARow">화면 행.</param>
-    /// <returns>패딩을 뺀 가용 폭. 파생이 들여쓰기 등을 더 뺀다.</returns>
+    /// <summary>Horizontal width the text can actually use in that cell (px).</summary>
+    /// <param name="ACol">Column.</param>
+    /// <param name="ARow">Screen row.</param>
+    /// <returns>Available width minus padding. Descendants further subtract indentation and so on.</returns>
     /// <remarks>
-    ///   주의: <b>그리는 쪽과 판단하는 쪽이 같은 값을 봐야 한다.</b> 가용 폭 계산이 두 곳에
-    ///   생기면 반드시 어긋나고, 그때 증상은 <b>툴팁이 어긋나게 뜨는 것</b>이라 눈으로
-    ///   알아채기 어렵다. <c>TTreeList</c> 가 이것을 재정의해 들여쓰기·체크박스·아이콘을 뺀다.
+    ///   Warning: the drawing side and the judging side must see the same value. With the available width computed in
+    ///   two places they will diverge, and the symptom is the tooltip appearing wrongly, hard to notice by eye.
+    ///   <c>TTreeList</c> overrides this to subtract indentation, check box and icon.
     /// </remarks>
     function CellTextAvailWidth(ACol, ARow: Integer): Integer; virtual;
-    /// <summary>그 셀에서 <b>글자가 시작하는</b> 가로 좌표(컨트롤 기준).</summary>
-    /// <param name="ACol">컬럼.</param>
-    /// <param name="ARow">화면 행.</param>
-    /// <returns>글자 왼쪽 x. 파생이 들여쓰기 등을 더한다.</returns>
+    /// <summary>Horizontal coordinate where the text starts in that cell (control based).</summary>
+    /// <param name="ACol">Column.</param>
+    /// <param name="ARow">Screen row.</param>
+    /// <returns>Left x of the text. Descendants add indentation and so on.</returns>
     /// <remarks>
-    ///   주의: <see cref="CellTextAvailWidth"/> 와 <b>짝</b>이다 — 하나는 폭, 하나는 시작점.
-    ///   툴팁을 글자 위에 정확히 얹으려면 둘이 다 필요하고, 둘이 같은 규칙을 봐야 한다.
+    ///   Warning: a pair with <see cref="CellTextAvailWidth"/> - one the width, one the start point.
+    ///   Both are needed to put a tooltip exactly over the text, and both must see the same rule.
     /// </remarks>
     function CellTextLeft(ACol, ARow: Integer): Integer; virtual;
-    /// <summary>잘린 글자 툴팁을 그 셀 자리에 띄운다(빈 글이면 감춘다).</summary>
-    /// <param name="ACol">컬럼. -1 이면 감춘다.</param>
-    /// <param name="ARow">화면 행.</param>
-    /// <param name="AText">보일 글. 빈 문자열이면 감춘다.</param>
+    /// <summary>Shows the truncated text tooltip at the cell's place (hides if the text is empty).</summary>
+    /// <param name="ACol">Column. -1 hides.</param>
+    /// <param name="ARow">Screen row.</param>
+    /// <param name="AText">Text to show. An empty string hides.</param>
     procedure ShowCellHintAt(ACol, ARow: Integer; const AText: string);
-    /// <summary>마스터-디테일이 켜진 상태인지(이벤트와 디테일 컬럼이 모두 있어야 한다).</summary>
+    /// <summary>Whether master-detail is on (both the events and detail columns are needed).</summary>
     /// <remarks>
-    ///   주의: 스위치를 따로 두지 않는다 — 채울 사람이 없으면 펼칠 것도 없다
-    ///   (채우기 핸들이 <c>OnFillRange</c> 유무로 켜지는 것과 같은 규칙).
+    ///   Warning: there is no separate switch - without someone to fill it there is nothing to expand (the same rule
+    ///   as the fill handle being turned on by the presence of <c>OnFillRange</c>).
     /// </remarks>
-    /// <returns>디테일을 펼칠 수 있으면 True.</returns>
+    /// <returns>True if detail can be expanded.</returns>
     function  HasDetails: Boolean;
-    /// <summary>화면 행이 데이터 행과 1:1 이 아닌 상태인지(그룹화 또는 마스터-디테일).</summary>
-    /// <returns>표시 행 목록을 써야 하면 True.</returns>
+    /// <summary>Whether screen rows are not 1:1 with data rows (grouping or master-detail).</summary>
+    /// <returns>True if the display row list must be used.</returns>
     function  UseDisplayRows: Boolean;
-    /// <summary>디테일 펼침 상태를 담는 키. <b>데이터 행</b> 기준이다.</summary>
+    /// <summary>Key holding the detail expanded state. Based on the data row.</summary>
     /// <remarks>
-    ///   주의: 뷰 인덱스로 잡으면 정렬 한 번에 엉뚱한 행이 펼쳐진다. 그룹 경로키와 섞이지
-    ///   않도록 접두어를 둔다.
+    ///   Warning: keyed by view index, one sort would expand the wrong row. A prefix is added so it does not mix with
+    ///   group path keys.
     /// </remarks>
-    /// <param name="AMasterDataRow">마스터 데이터 행.</param>
+    /// <param name="AMasterDataRow">Master data row.</param>
     function  DetailPathKey(AMasterDataRow: Integer): string;
-    /// <summary>그 마스터 행의 디테일이 펼쳐져 있는지.</summary>
-    /// <param name="AMasterDataRow">마스터 데이터 행.</param>
+    /// <summary>Whether that master row's detail is expanded.</summary>
+    /// <param name="AMasterDataRow">Master data row.</param>
     function  IsDetailExpanded(AMasterDataRow: Integer): Boolean;
-    /// <summary>표시 행이 디테일(제목 줄 포함)인지.</summary>
-    /// <param name="AVisualRow">표시 행 인덱스.</param>
+    /// <summary>Whether a display row is detail (including the title line).</summary>
+    /// <param name="AVisualRow">Display row index.</param>
     function  IsDetailRow(AVisualRow: Integer): Boolean;
-    /// <summary>표시 행 목록을 다시 만든다. 그룹화·마스터-디테일 어느 쪽이든 이것을 부른다.</summary>
+    /// <summary>Rebuilds the display row list. Both grouping and master-detail call this.</summary>
     procedure RebuildRows;
-    /// <summary>펼쳐진 마스터 행 아래에 디테일 제목·데이터 행을 붙인다.</summary>
-    /// <param name="AMasterDataRow">마스터 데이터 행.</param>
+    /// <summary>Appends detail title and data rows below an expanded master row.</summary>
+    /// <param name="AMasterDataRow">Master data row.</param>
     procedure AppendDetailRows(AMasterDataRow: Integer);
-    /// <summary>마스터 데이터 행에 딸린 디테일 행 수. 음수는 0 으로 본다.</summary>
-    /// <param name="AMasterDataRow">마스터 <b>데이터</b> 행.</param>
-    /// <returns>디테일 행 수. 없으면 0.</returns>
+    /// <summary>Number of detail rows attached to a master data row. Negative counts as 0.</summary>
+    /// <param name="AMasterDataRow">Master data row.</param>
+    /// <returns>Number of detail rows. 0 if none.</returns>
     function  DetailRowCount(AMasterDataRow: Integer): Integer;
-    /// <summary>디테일 셀의 표시 텍스트.</summary>
-    /// <param name="AMasterDataRow">마스터 <b>데이터</b> 행.</param>
-    /// <param name="ADetailRow">디테일 안의 행 인덱스.</param>
-    /// <param name="ACol">디테일 컬럼 인덱스.</param>
-    /// <returns>표시할 문자열. 이벤트가 없으면 빈 문자열.</returns>
+    /// <summary>Display text of a detail cell.</summary>
+    /// <param name="AMasterDataRow">Master data row.</param>
+    /// <param name="ADetailRow">Row index within the detail.</param>
+    /// <param name="ACol">Detail column index.</param>
+    /// <returns>String to show. Empty string if there is no event.</returns>
     function  DetailCellText(AMasterDataRow, ADetailRow, ACol: Integer): string;
-    /// <summary>컬럼을 다른 위치로 옮깁니다. 행 데이터·정렬 키도 함께 따라갑니다.</summary>
+    /// <summary>Moves a column to another position. Row data and sort keys follow.</summary>
     /// <remarks>
-    ///   주의: 파생이 컬럼과 나란한 배열을 들고 있으면(밴드 소속 등) 반드시 재정의해 같이
-    ///   섞어야 합니다. 그러지 않으면 컬럼을 옮길 때마다 그 정보가 엉뚱한 컬럼에 붙습니다.
+    ///   Warning: descendants holding an array parallel to the columns (band membership and so on) must override this
+    ///   and shuffle it too. Otherwise every column move attaches that information to the wrong column.
     /// </remarks>
-    /// <param name="AFromIndex">옮길 컬럼.</param>
-    /// <param name="AToIndex">옮겨 갈 자리.</param>
+    /// <param name="AFromIndex">Column to move.</param>
+    /// <param name="AToIndex">Where to move it.</param>
     procedure MoveColumn(AFromIndex, AToIndex: Integer); virtual;
     /// <summary>
-    ///   컬럼 배치를 만든다. 파생 클래스가 다른 배치(밴드·다중 줄)를 제공하려면 여기를 재정의한다.
+    ///   Builds the column layout. Descendants providing another layout (bands, multiple lines) override here.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>이 그리드가 여는 유일한 배치 훅이다.</b> 렌더·히트테스트·좌표 계산은 결과 목록만
-    ///   보므로, 재정의하는 쪽은 긴 렌더 함수를 복제할 필요가 없다.
+    ///   Warning: the only layout hook this grid opens. Rendering, hit testing and coordinate calculation look only at
+    ///   the result list, so overriders need not duplicate long render functions.
     /// </remarks>
-    /// <param name="ASlots">채울 목록. 호출 전에 비워진다.</param>
+    /// <param name="ASlots">List to fill. Cleared before the call.</param>
     procedure BuildCellSlots(var ASlots: TArray<TGridCellSlot>); virtual;
-    /// <summary>배치 슬롯을 무효화한다 — 다음 접근에서 다시 만들어진다.</summary>
+    /// <summary>Invalidates the layout slots - rebuilt on next access.</summary>
     procedure InvalidateCellSlots;
     /// <summary>
-    ///   행 수·가시 행·스크롤 범위를 다시 계산한다. 파생이 레이아웃을 바꾼 뒤 호출한다.
+    ///   Recomputes row count, visible rows and scroll range. Call after a descendant changes the layout.
     /// </summary>
     procedure UpdateMetrics;
-    /// <summary>슬롯 목록(필요하면 다시 만든다).</summary>
+    /// <summary>Slot list (rebuilt if needed).</summary>
     function  CellSlots: TArray<TGridCellSlot>;
-    /// <summary>컬럼에 해당하는 슬롯을 찾는다. 숨은 컬럼이면 False.</summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="ASlot">찾은 슬롯.</param>
+    /// <summary>Finds the slot of a column. False for a hidden column.</summary>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="ASlot">The slot found.</param>
     function  SlotOfColumn(ACol: Integer; out ASlot: TGridCellSlot): Boolean;
-    /// <summary>그 행에서 컬럼이 차지하는 슬롯. 디테일 행이면 디테일 슬롯에서 찾는다.</summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="AVisualRow">표시 행 인덱스.</param>
-    /// <param name="ASlot">찾은 슬롯.</param>
-    /// <returns>찾았으면 True.</returns>
+    /// <summary>Slot the column takes in that row. For a detail row it is found in the detail slots.</summary>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="AVisualRow">Display row index.</param>
+    /// <param name="ASlot">The slot found.</param>
+    /// <returns>True if found.</returns>
     function  SlotOfColumnInRow(ACol, AVisualRow: Integer; out ASlot: TGridCellSlot): Boolean;
     /// <summary>
-    ///   그 행이 쓰는 셀 슬롯. 디테일 행이면 디테일 슬롯을 준다.
+    ///   Cell slots that row uses. A detail row gets the detail slots.
     /// </summary>
     /// <remarks>
-    ///   주의: 행 종류에 따라 슬롯이 다르다는 사실을 아는 곳은 <b>여기 하나</b>여야 한다.
-    ///   이 분기가 CellRect·히트테스트·렌더·키보드에 흩어지면 한 곳을 놓쳐 화면과 클릭이
-    ///   조용히 어긋난다.
+    ///   Warning: this must be the only place that knows slots differ by row kind. If this branch is scattered over
+    ///   CellRect, hit testing, rendering and keyboard, one gets missed and screen and click silently diverge.
     /// </remarks>
-    /// <param name="AVisualRow">표시 행 인덱스.</param>
-    /// <returns>그 행에 쓸 슬롯 배열.</returns>
+    /// <param name="AVisualRow">Display row index.</param>
+    /// <returns>Slot array to use for that row.</returns>
     function  SlotsForRow(AVisualRow: Integer): TArray<TGridCellSlot>;
-    /// <summary>디테일 행 배치를 만든다.</summary>
-    /// <param name="ASlots">채울 목록.</param>
+    /// <summary>Builds the detail row layout.</summary>
+    /// <param name="ASlots">List to fill.</param>
     procedure BuildDetailCellSlots(var ASlots: TArray<TGridCellSlot>); virtual;
-    /// <summary>디테일 슬롯(캐시). 무효화되면 다시 만든다.</summary>
-    /// <returns>디테일 컬럼 배치.</returns>
+    /// <summary>Detail slots (cached). Rebuilt when invalidated.</summary>
+    /// <returns>Detail column layout.</returns>
     function  DetailCellSlots: TArray<TGridCellSlot>;
-    /// <summary>슬롯의 화면 X — 패스 기준점과 스크롤을 반영한다.</summary>
-    /// <param name="ASlot">대상 슬롯.</param>
+    /// <summary>Screen X of a slot - reflects the pass origin and scroll.</summary>
+    /// <param name="ASlot">Target slot.</param>
     function  SlotScreenX(const ASlot: TGridCellSlot): Integer;
-    /// <summary>그 고정 방향에 속한 슬롯이 하나라도 있는지.</summary>
+    /// <summary>Whether there is any slot belonging to that fixed direction.</summary>
     /// <remarks>
-    ///   주의: 렌더 패스를 여는 판정은 <b>슬롯</b>으로 해야 한다. 컬럼 개수(<c>FixedCols</c>)로
-    ///   가르면 파생 그리드가 다른 규칙으로 고정을 정했을 때(밴드 단위 고정) 슬롯에는
-    ///   고정 컬럼이 있는데 그리는 쪽이 통째로 건너뛴다 — 그 자리가 백지로 남는다.
+    ///   Warning: the judgment to open a render pass must be made by slots. Deciding by column count
+    ///   (<c>FixedCols</c>), when a descendant grid fixes by another rule (band level fixing) the slots have fixed
+    ///   columns but the drawing side skips them entirely - that place stays blank.
     /// </remarks>
-    /// <param name="AKind">고정 방향.</param>
+    /// <param name="AKind">Fixed direction.</param>
     function  HasFixedSlots(AKind: TGridFixedKind): Boolean;
     /// <summary>
-    ///   좌표에 있는 <b>컬럼 헤더</b> — 세로 위치까지 본다.
+    ///   Column header at the coordinates - looks at the vertical position too.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>ColAtX</c> 는 X 만 본다. 컬럼을 여러 줄로 쌓으면 같은 X 에 헤더가 둘 이상이라
-    ///   늘 첫 줄만 잡힌다 — 둘째 줄 헤더에는 호버가 걸리지 않아 정렬·필터 버튼이 아예
-    ///   나타나지 않았다. 헤더 영역 판정은 반드시 이쪽을 쓴다.
+    ///   Warning: <c>ColAtX</c> looks only at X. With columns stacked in several lines there are two or more headers
+    ///   at the same X and only the first line is ever hit - hover did not catch second line headers, so the sort and
+    ///   filter buttons never appeared. Header area judgment must use this one.
     ///
-    ///   사각형은 그리는 쪽과 같은 규칙(<c>SlotScreenX</c> + <c>ColumnHeaderTop/Bottom</c>)으로
-    ///   구한다.
+    ///   The rectangle is obtained by the same rule as the drawing side (<c>SlotScreenX</c> +
+    ///   <c>ColumnHeaderTop/Bottom</c>).
     /// </remarks>
-    /// <param name="AX">컨트롤 좌표 X.</param>
-    /// <param name="AY">컨트롤 좌표 Y.</param>
-    /// <returns>컬럼 인덱스. 헤더 영역이 아니거나 빈자리면 -1.</returns>
+    /// <param name="AX">Control coordinate X.</param>
+    /// <param name="AY">Control coordinate Y.</param>
+    /// <returns>Column index. -1 if not the header area or an empty spot.</returns>
     function  HeaderColAtPos(AX, AY: Integer): Integer;
-    /// <summary>좌표에 있는 컬럼 — 행 안의 줄까지 본다. <c>ColAtX</c> 는 첫 줄만 잡는다.</summary>
-    /// <param name="AX">컨트롤 좌표 X.</param>
-    /// <param name="AY">컨트롤 좌표 Y.</param>
-    /// <returns>컬럼 인덱스. 없으면 -1.</returns>
+    /// <summary>Column at the coordinates - looks down to the line within the row. <c>ColAtX</c> hits only the first
+/// line.</summary>
+    /// <param name="AX">Control coordinate X.</param>
+    /// <param name="AY">Control coordinate Y.</param>
+    /// <returns>Column index. -1 if none.</returns>
     function  CellColAtPos(AX, AY: Integer): Integer;
-    /// <summary>컬럼들의 클래스. 생성자에서 불린다.</summary>
+    /// <summary>Class of the columns. Called from the constructor.</summary>
     function  ColumnClass: TGridColumnClass; virtual;
-    /// <summary>자료 영역의 칸을 왼쪽 단추로 눌렀다. 기반은 <see cref="OnCellClick"/> 을 부른다.</summary>
-    /// <param name="ACol">현재 컬럼.</param>
-    /// <param name="ADataRow">데이터 행.</param>
-    /// <param name="AOnColumn">컬럼 위를 눌렀는지. False 면 인디케이터나 마지막 컬럼 오른쪽이다.</param>
+    /// <summary>A cell of the data area was pressed with the left button. The base calls <see cref="OnCellClick"/>.</summary>
+    /// <param name="ACol">Current column.</param>
+    /// <param name="ADataRow">Data row.</param>
+    /// <param name="AOnColumn">Whether a column was pressed. False means the indicator or right of the last
+    /// column.</param>
     procedure CellPressed(ACol, ADataRow: Integer; AOnColumn: Boolean); virtual;
-    /// <summary>컬럼 머리글을 왼쪽 단추로 눌렀다 — 필터 단추와 폭 조절 경계는 빼고.</summary>
+    /// <summary>A column header was pressed with the left button - excluding the filter button and the width adjusting
+/// boundary.</summary>
     procedure HeaderPressed(ACol: Integer); virtual;
-    /// <summary>이 데이터 행의 칸을 누가 그리는지. 칸마다 묻는다.</summary>
+    /// <summary>Who draws the cells of this data row. Asked per cell.</summary>
     function  CellPainter(ADataRow: Integer): TGridCellPainter; virtual;
-    /// <summary>처리기가 그릴 칸. 그리는 것은 <see cref="PaintHandledCells"/> 에서 한다.</summary>
+    /// <summary>Cell for the handler to draw. The drawing is done in <see cref="PaintHandledCells"/>.</summary>
     procedure QueueHandledCell(const ACell: TGridHandledCell); virtual;
     /// <summary>
-    ///   보이는 행을 다 그렸다 — 모아 둔 칸을 그린다. 한꺼번에 그려야 Direct2D 와 GDI 가 한 번만 바뀐다
-    ///   (<c>Vcl.CanvasFrame</c>: 바뀔 때마다 화면을 읽는다).
+    ///   All visible rows have been drawn - draws the collected cells. Drawing them all at once makes Direct2D and GDI
+    ///   switch only once (<c>Vcl.CanvasFrame</c>: every switch reads the screen).
     /// </summary>
     procedure PaintHandledCells; virtual;
     /// <summary>
-    ///   칸에 보이는 것이 한 줄의 글뿐이면 그 글.
+    ///   If the cell shows just one line of text, that text.
     /// </summary>
-    /// <returns>체크·진행바·그림·단추·두 줄·찾기 강조·NULL 표시처럼 글만으로 그릴 수 없으면 False.</returns>
+    /// <returns>False if it cannot be drawn with text alone, such as check, progress bar, picture, button, two lines,
+    /// find highlight or NULL mark.</returns>
     function  PlainCellText(ACol, ADataRow: Integer; out AText: string): Boolean;
-    /// <summary>칸의 내용을 <c>Canvas.Font</c> 로 다시 그린다(그리는 중에만). 바탕은 칠하지 않는다.</summary>
+    /// <summary>Redraws the cell content with <c>Canvas.Font</c> (only while drawing). The background is not
+/// painted.</summary>
     procedure PaintCellAgain(ACol, ARow: Integer; const ARect, AClip: TRect);
-    /// <summary>행의 글꼴(<c>::item</c> 까지 입힌 것).</summary>
+    /// <summary>Font of the row (with <c>::item</c> applied).</summary>
     procedure AssignItemFont(AFont: TFont);
-    /// <summary>컬럼 헤더 한 칸의 사각형. 그리는 쪽과 같은 규칙으로 구한다.</summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <returns>컨트롤 좌표 사각형. 슬롯이 없으면 빈 사각형.</returns>
+    /// <summary>Rectangle of one column header cell. Obtained by the same rule as the drawing side.</summary>
+    /// <param name="ACol">Column index.</param>
+    /// <returns>Rectangle in control coordinates. Empty rectangle if there is no slot.</returns>
     function  HeaderColRect(ACol: Integer): TRect;
     /// <summary>
-    ///   한 데이터 행이 몇 줄인지. 평면 그리드는 항상 1.
+    ///   How many lines one data row has. Always 1 in a flat grid.
     /// </summary>
-    /// <remarks>행 높이는 <c>기존 행 높이 × 이 값</c> 이 된다.</remarks>
+    /// <remarks>Row height becomes <c>existing row height × this value</c>.</remarks>
     function  RowLineCount: Integer; virtual;
     /// <summary>
-    ///   행 안에서 <c>ALine</c> 부터 <c>ASpan</c> 줄이 차지하는 세로 구간.
+    ///   Vertical segment taken by <c>ASpan</c> lines from <c>ALine</c> within a row.
     /// </summary>
     /// <remarks>
-    ///   주의: 줄 높이 규칙은 <b>여기 하나뿐</b>이어야 한다. <c>CellRect</c>·
-    ///   <c>CellColAtPos</c>·<c>MergedCellRect</c>·<c>PaintRow</c> 가 각자
-    ///   <c>행높이 div 줄수</c> 를 계산하면 — 줄마다 높이를 달리할 때 네 곳을 모두
-    ///   손대야 하고, 하나만 놓쳐도 화면과 클릭이 조용히 어긋난다.
+    ///   Warning: the line height rule must be only here. If <c>CellRect</c>, <c>CellColAtPos</c>,
+    ///   <c>MergedCellRect</c> and <c>PaintRow</c> each computed <c>row height div line count</c>, then giving lines
+    ///   different heights would require changing all four places, and missing one silently makes screen and click
+    ///   diverge.
     ///
-    ///   기본은 균등 분할이다. 파생이 줄마다 다른 높이를 주려면 이것만 재정의하면 된다.
+    ///   The default is equal division. A descendant giving each line a different height only needs to override this.
     /// </remarks>
-    /// <param name="ARowHeight">행 전체 높이(px).</param>
-    /// <param name="ALine">시작 줄(0-based).</param>
-    /// <param name="ASpan">차지하는 줄 수(1 이상).</param>
-    /// <param name="AOffset">행 상단 기준 오프셋(px).</param>
-    /// <param name="AHeight">구간 높이(px). 최소 1.</param>
+    /// <param name="ARowHeight">Whole row height (px).</param>
+    /// <param name="ALine">Start line (0-based).</param>
+    /// <param name="ASpan">Number of lines taken (1 or more).</param>
+    /// <param name="AOffset">Offset from the row top (px).</param>
+    /// <param name="AHeight">Segment height (px). At least 1.</param>
     procedure LineBounds(ARowHeight, ALine, ASpan: Integer; out AOffset, AHeight: Integer); virtual;
-    /// <summary>슬롯이 차지하는 줄에 맞춰 행 렌더 컨텍스트의 Y·높이를 채운다.</summary>
-    /// <param name="ACtx">채울 컨텍스트.</param>
-    /// <param name="ARowY">행 상단 Y.</param>
-    /// <param name="ARowHeight">행 전체 높이.</param>
-    /// <param name="ASlot">대상 슬롯.</param>
-    /// <param name="AMultiLine">다중 줄 그리드인지. False 면 행 전체를 쓴다.</param>
+    /// <summary>Fills Y and height of the row render context to match the lines the slot takes.</summary>
+    /// <param name="ACtx">Context to fill.</param>
+    /// <param name="ARowY">Row top Y.</param>
+    /// <param name="ARowHeight">Whole row height.</param>
+    /// <param name="ASlot">Target slot.</param>
+    /// <param name="AMultiLine">Whether it is a multi line grid. If False the whole row is used.</param>
     procedure SetRowCtxLine(var ACtx: TRowPaintCtx; ARowY, ARowHeight: Integer;
       const ASlot: TGridCellSlot; AMultiLine: Boolean);
-    /// <summary>세로 좌표가 행 안에서 몇 번째 줄인지. <c>LineBounds</c> 와 짝을 이룬다.</summary>
-    /// <param name="ARowHeight">행 전체 높이(px).</param>
-    /// <param name="AOffset">행 상단 기준 오프셋(px).</param>
-    /// <returns>줄 인덱스(0-based). 범위를 벗어나면 가장 가까운 줄로 자른다.</returns>
+    /// <summary>Which line within a row a vertical coordinate is. Pairs with <c>LineBounds</c>.</summary>
+    /// <param name="ARowHeight">Whole row height (px).</param>
+    /// <param name="AOffset">Offset from the row top (px).</param>
+    /// <returns>Line index (0-based). Out of range is clamped to the nearest line.</returns>
     function  LineAtOffset(ARowHeight, AOffset: Integer): Integer; virtual;
     /// <summary>
-    ///   헤더 전체 높이(밴드 줄 포함). 평면 그리드는 <c>HeaderHeight</c> 그대로다.
+    ///   Whole header height (including band lines). A flat grid is just <c>HeaderHeight</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 밴드 계층이 깊어지면 헤더가 그만큼 높아져야 한다. <c>ContentTop</c> 등 헤더 아래
-    ///   좌표를 쓰는 곳은 <c>FHeaderHeight</c> 가 아니라 이 함수를 봐야 한다.
+    ///   Warning: as the band hierarchy deepens the header must get that much taller. Places using coordinates below
+    ///   the header, such as <c>ContentTop</c>, must look at this function, not <c>FHeaderHeight</c>.
     /// </remarks>
     function  HeaderTotalHeight: Integer; virtual;
     /// <summary>
-    ///   헤더 안에서 밴드 줄들이 차지하는 높이. 컬럼 헤더는 그 아래에 놓인다.
+    ///   Height the band lines take within the header. Column headers go below it.
     /// </summary>
     /// <remarks>
-    ///   평면 그리드는 <c>HeaderGroup</c> 이 하나라도 있으면 헤더의 절반을 쓴다(기존 동작).
+    ///   A flat grid uses half the header if there is any <c>HeaderGroup</c> (existing behavior).
     /// </remarks>
     function  HeaderBandsHeight: Integer; virtual;
     /// <summary>
-    ///   헤더의 밴드 영역을 그린다. 평면 그리드는 <c>HeaderGroup</c> 한 줄을 그린다.
+    ///   Draws the band area of the header. A flat grid draws the one <c>HeaderGroup</c> line.
     /// </summary>
-    /// <param name="ACanvas">캔버스.</param>
-    /// <param name="ATop">밴드 영역 상단 Y.</param>
-    /// <param name="ABottom">밴드 영역 하단 Y.</param>
-    /// <param name="AKind">지금 그리는 패스(스크롤·좌측 고정·우측 고정).</param>
-    /// <param name="ABaseX">이 패스의 기준 X — 슬롯의 X 를 여기에 더한다.</param>
-    /// <param name="AClipLeft">클립 좌측 경계.</param>
-    /// <param name="AClipRight">클립 우측 경계.</param>
+    /// <param name="ACanvas">Canvas.</param>
+    /// <param name="ATop">Top Y of the band area.</param>
+    /// <param name="ABottom">Bottom Y of the band area.</param>
+    /// <param name="AKind">The pass being drawn (scroll, left fixed, right fixed).</param>
+    /// <param name="ABaseX">Base X of this pass - a slot's X is added to it.</param>
+    /// <param name="AClipLeft">Left clip boundary.</param>
+    /// <param name="AClipRight">Right clip boundary.</param>
     procedure PaintHeaderBandArea(ATop, ABottom: Integer;
       AKind: TGridFixedKind; ABaseX, AClipLeft, AClipRight: Integer); virtual;
     /// <summary>
-    ///   컬럼 헤더 셀의 상단 Y. 기본은 밴드 영역 <b>아래</b>다.
+    ///   Top Y of a column header cell. By default below the band area.
     /// </summary>
     /// <remarks>
-    ///   주의: 밴드에 속하지 않은 컬럼은 위쪽 밴드 영역까지 헤더를 늘려야 한다 — 그러지 않으면
-    ///   그 컬럼 위에 밴드 줄 수만큼 <b>빈칸</b>이 남고, 계층이 깊을수록 커진다.
+    ///   Warning: a column not belonging to a band must extend its header up into the band area - otherwise blank
+    ///   space as many as the band lines remains above that column, growing with a deeper hierarchy.
     /// </remarks>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="ABandTop">밴드 영역 상단(= 헤더 전체의 상단).</param>
-    /// <param name="AColTop">밴드 영역 아래, 컬럼 헤더가 놓이는 기본 상단.</param>
-    /// <returns>이 컬럼 헤더를 그리기 시작할 Y.</returns>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="ABandTop">Top of the band area (= top of the whole header).</param>
+    /// <param name="AColTop">Default top, below the band area, where column headers go.</param>
+    /// <returns>Y at which to start drawing this column header.</returns>
     function  ColumnHeaderTop(ACol, ABandTop, AColTop: Integer): Integer; virtual;
     /// <summary>
-    ///   컬럼 헤더 셀의 하단 Y. 기본은 헤더 영역의 바닥이다.
+    ///   Bottom Y of a column header cell. By default the bottom of the header area.
     /// </summary>
     /// <remarks>
-    ///   컬럼을 여러 줄로 쌓는 파생은 <b>줄 하나 높이</b>로 끊는다 — 그러지 않으면 위 줄의
-    ///   헤더가 아래 줄까지 덮는다.
+    ///   A descendant stacking columns in several lines cuts at one line height - otherwise the upper line's header
+    ///   covers the lower line.
     /// </remarks>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="AColTop">이 컬럼 헤더의 상단(<see cref="ColumnHeaderTop"/> 결과).</param>
-    /// <param name="AColBot">헤더 영역의 바닥.</param>
-    /// <returns>이 컬럼 헤더가 끝날 Y.</returns>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="AColTop">Top of this column header (result of <see cref="ColumnHeaderTop"/>).</param>
+    /// <param name="AColBot">Bottom of the header area.</param>
+    /// <returns>Y where this column header ends.</returns>
     function  ColumnHeaderBottom(ACol, AColTop, AColBot: Integer): Integer; virtual;
     /// <summary>
-    ///   좌표가 <b>밴드 영역</b>(컬럼 헤더 위쪽)인지.
+    ///   Whether the coordinates are in the band area (above the column headers).
     /// </summary>
     /// <remarks>
-    ///   주의: 밴드 줄에서 정렬·필터·리사이즈가 걸리면 안 된다 — 그 줄은 컬럼이 아니라 묶음을
-    ///   가리킨다. 헤더 판정이 <c>Y &lt; ContentTop</c> 하나뿐이라 밴드 줄까지 컬럼 헤더로
-    ///   취급되던 것을 여기서 가른다.
+    ///   Warning: sort, filter and resize must not trigger on a band line - that line refers to a group, not a column.
+    ///   Header judgment was only <c>Y &lt; ContentTop</c>, so band lines were treated as column headers; this
+    ///   separates them.
     ///
-    ///   <para>밴드에 속하지 않아 헤더가 위까지 올라온 컬럼은 <b>컬럼 헤더로 본다</b> —
-    ///   화면에서 그 자리는 실제로 컬럼 헤더다.</para>
+    ///   <para>A column not belonging to a band whose header rises to the top counts as a column header - on screen
+    ///   that spot really is a column header.</para>
     /// </remarks>
-    /// <param name="AX">컨트롤 좌표 X.</param>
-    /// <param name="AY">컨트롤 좌표 Y.</param>
+    /// <param name="AX">Control coordinate X.</param>
+    /// <param name="AY">Control coordinate Y.</param>
     function  IsBandAreaPos(AX, AY: Integer): Boolean;
 
     /// <summary>
-    ///   셀의 화면 사각형 (서브클래스 — 드래그 핸들/변경 표시 등에 사용).
+    ///   Screen rectangle of a cell (for subclasses - used for drag handles, change marks and so on).
     /// </summary>
     function GetCellBoundingRect(ACol, ARow: Integer): TRect;
     /// <summary>
-    ///   셀에 적용할 조건부 서식 스타일을 평가합니다.
+    ///   Evaluates the conditional formatting style to apply to a cell.
     /// </summary>
-    /// <param name="ACol">평가할 컬럼 인덱스</param>
-    /// <param name="ADataRow">데이터 행 인덱스 (MapRow 적용 후)</param>
-    /// <param name="ABg">배경색 반환 (clDefault = 미변경)</param>
-    /// <param name="AFg">폰트색 반환 (clDefault = 미변경)</param>
-    /// <param name="AStyle">폰트 스타일 반환</param>
-    /// <returns>하나라도 규칙이 매칭되면 True</returns>
+    /// <param name="ACol">Column index to evaluate</param>
+    /// <param name="ADataRow">Data row index (after MapRow)</param>
+    /// <param name="ABg">Returns the background color (clDefault = unchanged)</param>
+    /// <param name="AFg">Returns the font color (clDefault = unchanged)</param>
+    /// <param name="AStyle">Returns the font style</param>
+    /// <returns>True if at least one rule matches</returns>
     function  EvalCellStyle(ACol, ADataRow: Integer;
       out ABg, AFg: TColor; out AStyle: TFontStyles): Boolean;
-    /// <summary>조건부 서식 규칙만 평가한다 — 셀 지정 서식은 보지 않는다.</summary>
+    /// <summary>Evaluates only the conditional formatting rules - does not look at cell assigned formats.</summary>
     /// <remarks>
-    ///   주의: <see cref="EvalCellStyle"/> 가 이것을 먼저 부르고 그 위에 셀 지정을 덮는다.
-    ///   둘을 한 함수에 두면 조건부 규칙이 없을 때의 early-out 이 셀 지정까지 건너뛴다.
+    ///   Warning: <see cref="EvalCellStyle"/> calls this first and overlays the cell assignment on it. Putting both in
+    ///   one function would make the early-out for no conditional rules skip cell assignments too.
     /// </remarks>
     function  EvalRuleStyle(ACol, ADataRow: Integer;
       out ABg, AFg: TColor; out AStyle: TFontStyles): Boolean;
     /// <summary>
-    ///   셀에 <b>지정된</b> 서식을 푼다 — 내부 모드의 저장분에 <c>OnGetCellStyle</c> 을 덧씌운다.
+    ///   Resolves the format assigned to a cell - overlays <c>OnGetCellStyle</c> on the stored one of internal mode.
     /// </summary>
     function  ResolveCellStyle(ACol, ADataRow: Integer): TGridCellStyle;
-    /// <summary>셀이 실제로 쓸 가로 맞춤 — 셀 지정이 없으면 컬럼 값.</summary>
+    /// <summary>Horizontal alignment the cell actually uses - the column value if there is no cell assignment.</summary>
     function  CellAlignment(ACol, ADataRow: Integer): TAlignment;
     /// <summary>
-    ///   셀 서식이 하나라도 걸려 있는가 — 아니면 그리기 경로가 조회 비용을 아예 치르지 않는다.
+    ///   Is any cell format applied - if not, the drawing path pays no lookup cost at all.
     /// </summary>
-    /// <remarks>주의: 이벤트만 걸린 경우도 <b>있는 것</b>이다. 저장분만 보면 가상 모드가 통째로 빠진다.</remarks>
+    /// <remarks>Warning: having only the event attached also counts as having one. Looking only at the stored ones
+    /// would miss virtual mode entirely.</remarks>
     function  HasAnyCellStyle: Boolean; inline;
     /// <summary>
-    ///   화면 (X, Y) 좌표에 있는 행 인덱스 — RowAtY 의 protected 노출.
+    ///   Row index at screen (X, Y) coordinates - protected exposure of RowAtY.
     /// </summary>
     function GetRowAt(AY: Integer): Integer;
     /// <summary>
-    ///   화면 X 좌표에 있는 컬럼 인덱스.
+    ///   Column index at screen X coordinate.
     /// </summary>
     function GetColAt(AX: Integer): Integer;
 
     function ColLeft(AColIndex: Integer): Integer;
     function ContentTop: Integer;
-    /// <summary>실제로 고정되는 행 수 — <c>FixedRows</c> 를 데이터 행 수로 자르고, 그룹 모드면 0.</summary>
+    /// <summary>Number of rows actually fixed - <c>FixedRows</c> clamped to the data row count, 0 in group mode.</summary>
     function EffectiveFixedRows: Integer;
-    /// <summary>고정 행 띠가 시작하는 Y(머리글·필터 행 바로 아래). 고정 행이 없으면 <c>ContentTop</c> 과 같다.</summary>
+    /// <summary>Y where the fixed row strip starts (right below the header and filter row). Same as <c>ContentTop</c> if
+/// there are no fixed rows.</summary>
     function FixedRowsTop: Integer;
-    /// <summary>고정 행 띠의 높이(픽셀). 고정 행이 없으면 0.</summary>
+    /// <summary>Height of the fixed row strip (pixels). 0 if there are no fixed rows.</summary>
     function FixedRowsHeight: Integer;
-    /// <summary>스크롤 영역의 첫 행 — <c>FTopRow</c> 를 고정 행 수 아래로 못 내려가게 한 값.</summary>
+    /// <summary>First row of the scroll area - <c>FTopRow</c> kept from going below the fixed row count.</summary>
     function FirstScrollRow: Integer;
-    /// <summary>수동 병합 + 자동 병합의 총 개수. 읽는 쪽은 이것으로 순회한다.</summary>
+    /// <summary>Total number of manual plus automatic merges. Readers iterate with this.</summary>
     function MergeCount: Integer;
-    /// <summary>수동 병합을 먼저, 이어서 자동 병합을 돌려준다.</summary>
+    /// <summary>Returns manual merges first, then automatic ones.</summary>
     function MergeItem(AIndex: Integer): TMergeRange;
-    /// <summary>AutoMerge 를 켠 컬럼이 하나라도 있는지.</summary>
+    /// <summary>Whether there is any column with AutoMerge on.</summary>
     function HasAnyAutoMerge: Boolean;
-    /// <summary>같은 자동 병합 묶음에 드는지 — 값이 같고(빈 값 제외), 계층 모드면 왼쪽 열도 같은 묶음.</summary>
+    /// <summary>Whether they belong to the same auto merge group - same value (excluding empty), and in hierarchical mode
+/// the left columns also in the same group.</summary>
     function AutoMergeEqual(ACol, ARow1, ARow2: Integer): Boolean;
-    /// <summary><c>ACol</c> 왼쪽에서 가장 가까운, 보이는 자동 병합 컬럼. 없으면 -1.</summary>
+    /// <summary>Nearest visible auto merge column to the left of <c>ACol</c>. -1 if none.</summary>
     function LeftAutoMergeColumn(ACol: Integer): Integer;
-    /// <summary>보이는 행 구간에 대해 자동 병합 범위를 다시 셈한다. Paint 가 부른다.</summary>
+    /// <summary>Recomputes automatic merge ranges for the visible row range. Called by Paint.</summary>
     procedure RebuildAutoMerges;
-    /// <summary>한 띠(고정 행 띠·스크롤 띠) 안의 보이는 행에 대해 자동 병합 범위를 셈한다.</summary>
+    /// <summary>Computes automatic merge ranges for the visible rows within one strip (fixed row strip, scroll
+/// strip).</summary>
     procedure BuildAutoMergeBand(AFirst, ALast: Integer);
-    /// <summary>자동 병합 범위만 찾는다(편집 값을 범위 전체에 퍼뜨릴 때).</summary>
+    /// <summary>Finds only the automatic merge range (when spreading an edited value over the whole range).</summary>
     function FindAutoMerge(ACol, ARow: Integer; out AMerge: TMergeRange): Boolean;
-    /// <summary><c>OnValidateEdit</c> 를 묻는다. 핸들러가 없으면 True.</summary>
+    /// <summary>Asks <c>OnValidateEdit</c>. True if there is no handler.</summary>
     function DoValidateEdit(ACol, ADataRow: Integer; const AValue: string; out AErrorText: string): Boolean;
-    { 열지 않은 셀에 넣을 글을 그 셀의 편집기와 앱의 검증이 받는가. 받지 않으면 까닭이 있다 }
+    { Do the cell's editor and the app's validation accept text for a cell that was not opened. If not, there is a
+      reason }
     function AcceptsValue(ACol, ADataRow: Integer; const AValue: string; out AError: string): Boolean;
-    { 행이 어떤 상태든 이 셀이 이 값을 받는가 — AcceptsValue 에서 RowWriteError 를 뺀 것 }
+    { Does this cell accept this value whatever state the row is in - AcceptsValue without RowWriteError }
     function AcceptsText(ACol, ADataRow: Integer; const AValue: string; out AError: string): Boolean;
-    { 읽기 전용이거나 OnCanEdit 가 막아 값과 상관없이 쓸 수 없는 셀 }
+    { A cell that cannot be written whatever the value, because it is read-only or OnCanEdit blocks it }
     function CellWriteBlocked(ACol, ADataRow: Integer): Boolean;
-    { AStopped: 마지막 셀에서 붙여넣기를 멈췄다 }
+    { AStopped: pasting stopped at the last cell }
     function RefusedText(const ACells: TArray<TGridRefusedCell>; AStopped: Boolean): string;
-    { 셀마다 한 줄. 많으면 앞의 몇 개와 남은 수 }
+    { One line per cell. If many, the first few and the number remaining }
     function RefusedList(const ACells: TArray<TGridRefusedCell>; AStopped: Boolean): string;
-    { PasteFromClipboard 가 클립보드의 글로 부른다. AAsk: 사용자가 시킨 일이라 물어봐도 된다 }
+    { PasteFromClipboard calls it with the clipboard text. AAsk: the user asked for it, so asking is allowed }
     function PasteText(const AText: string; AAsk: Boolean = False): Integer;
-    { 행이 저장되는 레코드인가. 그러면 여러 행에 쓰는 일은 WriteRows 를 거치고, 모자란 줄도 알린다 }
+    { Whether rows are stored records. Then writing to several rows goes through WriteRows, and missing lines are
+      reported too }
     function SavesRecords: Boolean; virtual;
-    { 레코드가 아직 없는 맨 아래 새 행 }
+    { The new row at the very bottom that has no record yet }
     function IsAppendRow(ADataRow: Integer): Boolean; virtual;
-    { 둘 이상의 행에 닿는 쓰기를 통째로 맡는다. 데이터 그리드는 모두 저장하거나 하나도 바꾸지 않는다.
-      False 면 맡지 않았다: 호출한 쪽이 ACells(바뀌는 셀만 남아 있을 수 있다)를 한 셀씩 쓴다. ARefused 는 이미 거절한 셀 }
+    { Takes over wholly a write that touches two or more rows. The data grid saves all or changes none.
+      False means it did not take it: the caller writes ACells (only the changing cells may remain) one cell at a
+      time. ARefused are cells already refused }
     function WriteRows(var ACells: TArray<TGridCellWrite>; var ARefused: TArray<TGridRefusedCell>; ADroppedLines: Integer;
       AAsk: Boolean; out AChanged: Integer): Boolean; virtual;
-    { ACells 가 둘 이상의 행에 닿고 그 행이 레코드면 WriteRows 에 맡긴다 }
+    { If ACells touches two or more rows and the rows are records, leaves it to WriteRows }
     function WroteRows(var ACells: TArray<TGridCellWrite>; var ARefused: TArray<TGridRefusedCell>; ADroppedLines: Integer;
       AAsk: Boolean; out AChanged: Integer): Boolean;
-    /// <summary><c>OnEditCommitted</c> 를 쏜다. 값이 실제로 셀에 들어간 뒤에만 부른다.</summary>
+    /// <summary>Fires <c>OnEditCommitted</c>. Call only after the value has actually gone into the cell.</summary>
     procedure DoEditCommitted(ACol, ADataRow: Integer; const AOldValue, ANewValue: string);
-    /// <summary>거부된 편집기에 포커스를 되돌린다. 재진입은 한 번만.</summary>
+    /// <summary>Returns focus to the rejected editor. Re-entry only once.</summary>
     procedure RefocusEditor;
-    /// <summary>거부 사유를 편집기 아래에 그린다.</summary>
+    /// <summary>Draws the rejection reason below the editor.</summary>
     procedure PaintEditError;
-    /// <summary><c>OnCanCheck</c> 를 묻는다. 핸들러가 없거나 데이터 행이 아니면 True.</summary>
+    /// <summary>Asks <c>OnCanCheck</c>. True if there is no handler or it is not a data row.</summary>
     function  CanCheckRow(ACol, ADataRow: Integer): Boolean;
     function IndicatorOffset: Integer;
     procedure ShowFilterPopup(ACol: Integer; const AScreenPt: TPoint);
-    { 스크롤 상태 접근 — 서브클래스(TDataGrid 등)에서 NavBar 수평 스크롤에 사용 }
+    { Scroll state access - used by subclasses (TDataGrid and so on) for NavBar horizontal scrolling }
     function GetScrollLeft: Integer;
     procedure SetScrollLeftValue(AValue: Integer);
     function GetScrollDragging: Boolean;
@@ -3142,7 +3220,7 @@ type
     function GetTotalColumnsWidth: Integer;
     function GetIndicatorOffset: Integer;
     function GetDataRight: Integer;
-    /// <summary>행이 그려지는 자리의 아래 끝(그 아래는 푸터·가로 막대).</summary>
+    /// <summary>Bottom end of where rows are drawn (below it are the footer and horizontal bar).</summary>
     function DataBottom: Integer;
 
     procedure CreateParams(var Params: TCreateParams); override;
@@ -3152,33 +3230,38 @@ type
     function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     /// <summary>
-    ///   그리드가 키로 하는 일(칸 옮기기·편집 열기·지우기 …). <c>KeyDown</c> 이 <c>OnKeyDown</c> 을 부른 <b>뒤</b>에 온다 — 핸들러가
-    ///   <c>Key</c> 를 0 으로 만들었거나 포커스를 옮겼으면 오지 않는다. 파생 그리드의 제 키도 여기에 둔다.
+    ///   What the grid does with keys (moving cells, opening edit, deleting ...). Comes after <c>KeyDown</c> calls
+    ///   <c>OnKeyDown</c> - it does not come if the handler set <c>Key</c> to 0 or moved focus. Descendant grids put
+    ///   their own keys here too.
     /// </summary>
     procedure TakeGridKey(var Key: Word; Shift: TShiftState); virtual;
-    /// <summary>실수(<c>Double</c>) 필드를 보이는 열인지. 그러면 합계와 표시 서식도 실수로 한다.</summary>
+    /// <summary>Whether it is a column showing a real (<c>Double</c>) field. Then totals and display format are done in
+/// real too.</summary>
     function IsRealColumn(ACol: Integer): Boolean; virtual;
-    { 이 열의 셀을 여는 편집기에 줄 것. 데이터 그리드는 필드의 범위를 더한다 }
+    { What to give the editor that opens this column's cells. The data grid adds the field's range }
     function EditContext(ACol: Integer): TInplaceEditContext; virtual;
-    { 지금 이 행에 쓸 수 없는 까닭. 쓸 수 있으면 빈 글. 데이터 그리드는 레코드 하나만 편집한다 }
+    { Why this row cannot be written now. Empty string if it can. The data grid edits only one record }
     function RowWriteError(ADataRow: Integer): string; virtual;
-    /// <summary>열이 수나 날짜의 필드를 보이면 그 종류. 그러면 정렬, 필터, 복사, 내보내기는 칸의 글이 아니라 값으로 한다.</summary>
-    /// <param name="ACol">열.</param>
-    /// <returns><c>gvkText</c>(기본)면 칸의 글이 곧 값이다. 앱이 글을 정하는 열도 그렇다.</returns>
+    /// <summary>If the column shows a number or date field, its kind. Then sort, filter, copy and export use the value,
+/// not the cell text.</summary>
+    /// <param name="ACol">Column.</param>
+    /// <returns><c>gvkText</c> (default) means the cell text is the value. So is a column whose text the app
+    /// sets.</returns>
     function ColumnValueKind(ACol: Integer): TGridValueKind; virtual;
     /// <summary>
-    ///   칸이 보이는 필드의 값을 읽는다. 합계와 조건 서식은 늘, 정렬, 필터, 복사, 내보내기는
-    ///   <see cref="ColumnValueKind"/> 가 <c>gvkText</c> 가 아닐 때 쓴다.
+    ///   Reads the value of the field the cell shows. Totals and conditional formatting always use it; sort, filter,
+    ///   copy and export use it when <see cref="ColumnValueKind"/> is not <c>gvkText</c>.
     /// </summary>
-    /// <param name="ACol">열.</param>
-    /// <param name="ADataRow">데이터 행.</param>
-    /// <param name="AValue">읽은 값.</param>
-    /// <returns>False 면(기본) 그리드가 칸의 글을 읽는다.</returns>
+    /// <param name="ACol">Column.</param>
+    /// <param name="ADataRow">Data row.</param>
+    /// <param name="AValue">The value read.</param>
+    /// <returns>If False (default) the grid reads the cell text.</returns>
     function ReadCellValue(ACol, ADataRow: Integer; out AValue: TGridCellValue): Boolean; virtual;
-    /// <summary>칸의 글(<c>GetCell</c>)에 이미 입혀진 서식. 데이터 그리드는 필드의 <c>DisplayFormat</c>.</summary>
-    /// <param name="ACol">열.</param>
+    /// <summary>Format already applied to the cell text (<c>GetCell</c>). The data grid: the field's
+/// <c>DisplayFormat</c>.</summary>
+    /// <param name="ACol">Column.</param>
     function ShownFormat(ACol: Integer): string; virtual;
-    /// <summary>지금 칸의 글자를 고칠 수 있는가. False 면 편집기를 열지 않는다.</summary>
+    /// <summary>Whether the cell's text can be changed now. If False the editor is not opened.</summary>
     function CanEdit: Boolean; virtual;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
@@ -3188,194 +3271,198 @@ type
     procedure Resize; override;
 
     /// <summary>
-    ///   현재 행(Row)을 변경합니다. 서브클래스(예: data-aware 그리드)에서
-    ///   행 이동 시 추가 동작(예: 미수정 삽입행 자동 취소)을 넣기 위해 override합니다.
+    ///   Changes the current row (Row). Subclasses (for example data-aware grids) override it to add behavior when
+    ///   moving rows (for example auto cancelling an unmodified inserted row).
     /// </summary>
     procedure SetRow(AValue: Integer); virtual;
 
     /// <summary>
-    ///   테마 변경 후 호출됩니다. 서브클래스에서 추가 테마 처리 시 override합니다.
+    ///   Called after a theme change. Subclasses override it for extra theme handling.
     /// </summary>
     /// <summary>
-    ///   <c>OnSelectionChanged</c> 를 내는 보호된 가상 디스패처.
+    ///   Protected virtual dispatcher that raises <c>OnSelectionChanged</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>선택을 바꾸는 곳이 35군데인데 알리는 곳은 8군데였다.</b> 특히 정렬·필터는
-    ///   뷰 좌표가 뒤집히므로 선택을 <b>비우면서도</b> 알리지 않았다 — 그것을 보고
-    ///   "선택한 행 삭제" 버튼을 켜고 끄는 앱은 정렬 뒤에도 버튼이 켜진 채 남는다.
-    ///   눌러도 아무 일이 없으니 사용자에게는 그리드가 고장난 것으로 보인다.
-    ///   <para>발화를 한 곳으로 모아 두면 빠진 자리를 찾기도 쉬워진다.</para>
+    ///   Warning: there were 35 places that change the selection but only 8 that reported it. Sort and filter in
+    ///   particular flip view coordinates, so they emptied the selection without reporting - an app enabling and
+    ///   disabling a "delete selected rows" button from it keeps the button on after sorting. Pressing it does
+    ///   nothing, so the user sees a broken grid.
+    ///   <para>Gathering the firing in one place also makes missed spots easy to find.</para>
     /// </remarks>
     procedure DoSelectionChanged; virtual;
     /// <summary>
-    ///   맨 위 행이 바뀐 뒤(세로로 굴린 뒤) 불린다. 기본은 하는 일이 없다 — 파생이 재정의한다
-    ///   (델파이 격자의 <c>TopLeftChanged</c> 가 여기에 걸린다).
+    ///   Called after the top row changes (after vertical scrolling). By default does nothing - descendants override
+    ///   it (the Delphi grid's <c>TopLeftChanged</c> hooks here).
     /// </summary>
     procedure TopRowChanged; virtual;
     /// <summary>
-    ///   컬럼이 들어오거나 빠졌을 때 불린다. 컬럼과 나란한 배열을 들고 있는 파생이
-    ///   재정의해 그 배열을 함께 맞춘다.
+    ///   Called when a column comes in or goes out. Descendants holding an array parallel to the columns override it
+    ///   to adjust that array too.
     /// </summary>
-    /// <param name="AColumn">대상 컬럼. <c>cnDeleting</c> 이면 아직 컬렉션에 있다.</param>
-    /// <param name="AAction">추가인지 삭제인지.</param>
+    /// <param name="AColumn">Target column. With <c>cnDeleting</c> it is still in the collection.</param>
+    /// <param name="AAction">Whether it is an add or a delete.</param>
     procedure ColumnNotify(AColumn: TGridColumn; AAction: TCollectionNotification); virtual;
-    /// <summary>정렬 키대로 행을 정렬하려는 참이다. 파생이 스스로 정렬했으면 <c>AHandled</c> 를 True 로 한다.</summary>
-    /// <param name="AHandled">True 로 하면 기반의 정렬(정렬 맵)을 건너뛴다.</param>
+    /// <summary>About to sort rows by the sort keys. A descendant that sorted by itself sets <c>AHandled</c> to
+/// True.</summary>
+    /// <param name="AHandled">True skips the base sort (sort map).</param>
     /// <remarks>
-    ///   주의: 머리글 정렬 단추는 <c>SortByColumn</c> 을 거치지 않고 정렬 키를 고친 뒤 정렬을 부른다. 행이 평면이
-    ///   아닌 파생(트리)이 <c>SortByColumn</c> 만 재정의해 두면 머리글 클릭에서는 기반의 평면 정렬이 돈다.
+    ///   Warning: the header sort button changes the sort keys and calls sort without going through
+    ///   <c>SortByColumn</c>. If a descendant whose rows are not flat (a tree) overrides only <c>SortByColumn</c>,
+    ///   the base flat sort runs on header click.
     /// </remarks>
     procedure CustomSort(var AHandled: Boolean); virtual;
-    /// <summary>열이 지워지려 한다 — 그 열 번호로 묶인 정렬·필터·그룹·셀 값을 정리하고 뒤의 번호를 당긴다.</summary>
-    /// <param name="AIndex">지워질 열의 인덱스(아직 컬렉션에 있다).</param>
+    /// <summary>A column is about to be removed - clean up sort, filter, group and cell values tied to that column number
+/// and shift down the later numbers.</summary>
+    /// <param name="AIndex">Index of the column to be removed (still in the collection).</param>
     procedure ColumnRemoving(AIndex: Integer);
     procedure DoThemeChanged; virtual;
 
     /// <summary>
-    ///   전역 테마 변경 옵저버 — gtDark/gtLight 동기화 후 색상 재적용·재페인트.
+    ///   Global theme change observer - after syncing gtDark/gtLight, reapplies colors and repaints.
     /// </summary>
     procedure ThemeChanged; override;
 
     /// <summary>
-    ///   툴바 등 상단 추가 영역의 높이를 반환합니다.
+    ///   Returns the height of the extra top area such as a toolbar.
     /// </summary>
     function GetExtraTopHeight: Integer; virtual;
-    /// <summary>찾기 패널 높이(꺼져 있으면 0). 그룹박스 <b>아래</b>에 놓인다.</summary>
+    /// <summary>Find panel height (0 when off). Placed below the group box.</summary>
     function FindPanelHeight: Integer;
     { ILineSized }
     function HeightForLines(ACount: Integer): Integer;
     function UsualLines: Integer;
 
-    /// <summary>필터 행 높이(꺼져 있으면 0). 헤더 <b>아래</b>에 놓인다.</summary>
+    /// <summary>Filter row height (0 when off). Placed below the header.</summary>
     function FilterRowHeight: Integer;
-    /// <summary>하단 필터 요약 패널 높이(꺼져 있거나 필터가 없으면 0).</summary>
+    /// <summary>Height of the bottom filter summary panel (0 when off or there is no filter).</summary>
     function FilterPanelHeight: Integer;
-    /// <summary>필터 행을 그립니다(컬럼별 조건 칸 + 깔때기 표시).</summary>
+    /// <summary>Draws the filter row (per column condition cells + funnel mark).</summary>
     procedure PaintFilterRow;
-    /// <summary>하단 필터 요약 패널을 그립니다(현재 조건 + 지우기).</summary>
+    /// <summary>Draws the bottom filter summary panel (current conditions + clear).</summary>
     procedure PaintFilterPanel;
     procedure SetShowFooterFunction(AValue: Boolean);
     procedure SetShowFilterRow(AValue: Boolean);
     procedure SetShowFilterPanel(AValue: Boolean);
-    /// <summary>필터 행의 <paramref name="ACol"/> 칸에 입력란을 띄웁니다.</summary>
+    /// <summary>Shows an input box in cell <paramref name="ACol"/> of the filter row.</summary>
     procedure BeginFilterEdit(ACol: Integer);
-    /// <summary>입력 중이던 조건을 확정하고 입력란을 감춥니다.</summary>
+    /// <summary>Commits the condition being typed and hides the input box.</summary>
     procedure EndFilterEdit(AAccept: Boolean);
     procedure FilterEditKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
-    /// <summary>입력란이 포커스를 잃으면 조건을 확정합니다(Enter 와 같은 결과).</summary>
+    /// <summary>Commits the condition when the input box loses focus (same result as Enter).</summary>
     procedure FilterEditExit(ASender: TObject);
     /// <summary>
-    ///   입력란 텍스트가 바뀔 때마다 조건을 <b>즉시</b> 반영합니다(입력란은 열어 둔 채).
+    ///   Applies the condition immediately whenever the input box text changes (the input box stays open).
     /// </summary>
     procedure FilterEditChanged(ASender: TObject);
-    /// <summary>지연된 필터 편집 시작(MouseDown 이 끝난 뒤 실행된다).</summary>
+    /// <summary>Deferred filter edit start (runs after MouseDown ends).</summary>
     procedure CMGridFilterEdit(var AMsg: TMessage); message CM_SCGRID_FILTEREDIT;
-    /// <summary>현재 조건들을 사람이 읽는 한 줄로 만듭니다(하단 패널용).</summary>
+    /// <summary>Makes the current conditions into one human readable line (for the bottom panel).</summary>
     function FilterSummary: string;
     /// <summary>
-    ///   컨텍스트 메뉴에 <b>열 선택</b> 서브메뉴(컬럼별 체크 항목)를 붙입니다.
+    ///   Attaches a column chooser submenu (a check item per column) to the context menu.
     /// </summary>
-    /// <param name="AMenu">항목을 추가할 팝업 메뉴(<c>TPopupMenu</c>).</param>
+    /// <param name="AMenu">Popup menu (<c>TPopupMenu</c>) to add items to.</param>
     procedure AddColumnChooserMenu(AMenu: TObject);
-    /// <summary>조건식 하나로 셀 텍스트를 판정합니다.</summary>
+    /// <summary>Judges the cell text with one condition expression.</summary>
     function MatchesFilterExpr(const AText, AValueText, AExpr: string; AColumnType: TColumnType): Boolean;
     /// <summary>
-    ///   이 컬럼의 셀에서 <b>강조할 글자</b>. 찾기 검색어가 우선이고, 없으면 필터 행에
-    ///   걸린 <b>부분일치 조건</b>을 쓴다. 강조할 것이 없으면 빈 문자열.
+    ///   Text to highlight in this column's cells. The find term takes priority, otherwise the partial match
+    ///   condition on the filter row is used. Empty string if nothing to highlight.
     /// </summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <returns>강조할 부분 문자열.</returns>
+    /// <param name="ACol">Column index.</param>
+    /// <returns>Substring to highlight.</returns>
     /// <remarks>
-    ///   비교 연산자(<c>&gt;100</c>)나 범위(<c>10..20</c>) 조건은 강조하지 않는다 —
-    ///   셀 안에 그 글자가 있는 것이 아니라 값을 견준 결과라서 강조할 자리가 없다.
+    ///   Comparison operator (<c>&gt;100</c>) or range (<c>10..20</c>) conditions are not highlighted - the text is
+    ///   not in the cell; it is the result of comparing values, so there is nowhere to highlight.
     /// </remarks>
     function CellHighlightText(ACol: Integer): string;
-    /// <summary>새 항목 행을 실제로 표시할 수 있는 상태인지(내부 데이터 + 비그룹).</summary>
+    /// <summary>Whether the new item row can actually be shown (internal data + not grouped).</summary>
     function NewItemRowEnabled: Boolean;
-    /// <summary>가장 왼쪽에 보이는 컬럼 인덱스. 보이는 컬럼이 없으면 -1.</summary>
+    /// <summary>Index of the leftmost visible column. -1 if there is no visible column.</summary>
     /// <summary>
-    ///   이 컬럼이 <b>화면에 실제로 나오는가</b>. 복사·붙여넣기·내보내기가 이것을 본다.
+    ///   Does this column actually appear on screen. Copy, paste and export look at this.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>Columns[i].Visible</c> 과 다르다. 파생이 <b>다른 이유로도</b> 컬럼을 화면에서
-    ///   뺄 수 있기 때문이다 — 밴드 그리드는 밴드를 접거나 숨기면 그 안의 컬럼이 사라진다.
-    ///   <c>Visible</c> 만 보면 <b>화면에 없는 열이 복사·내보내기에 섞이고</b>, 더 나쁘게는
-    ///   <b>붙여넣기가 보이지도 않는 열에 값을 쓴다</b>.
+    ///   Warning: different from <c>Columns[i].Visible</c>. A descendant can remove a column from the screen for other
+    ///   reasons too - in the band grid, collapsing or hiding a band makes its columns disappear.
+    ///   Looking only at <c>Visible</c> mixes columns not on screen into copy and export, and worse, paste writes
+    ///   values into invisible columns.
     /// </remarks>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <returns>화면에 나오면 True.</returns>
+    /// <param name="ACol">Column index.</param>
+    /// <returns>True if it appears on screen.</returns>
     function IsColumnDisplayed(ACol: Integer): Boolean; virtual;
     function FirstVisibleColumn: Integer;
-    /// <summary>ACol 에서 ADelta(+1/-1) 쪽으로 가장 가까운 <b>보이는</b> 열. 없으면 -1.</summary>
+    /// <summary>Nearest visible column from ACol toward ADelta (+1/-1). -1 if none.</summary>
     function DisplayedColFrom(ACol, ADelta: Integer): Integer;
-    /// <summary>선택과 앵커를 현재 칸(FCol, FRow) 하나로 맞춘다 — 키보드 이동이 하는 것과 같다.</summary>
+    /// <summary>Sets selection and anchor to the single current cell (FCol, FRow) - the same as keyboard movement
+/// does.</summary>
     procedure SyncSelectionToCurrent;
     /// <summary>
-    ///   지금 행을 끌어 옮길 수 있는 상태인지 — 순서가 <b>의미를 갖는</b> 때만 참이다.
+    ///   Whether rows can be dragged to move now - true only when order has meaning.
     /// </summary>
     function CanMoveRows: Boolean;
     procedure SetShowNewItemRow(AValue: Boolean);
-    /// <summary>찾기 패널을 그립니다(배경·닫기 버튼·일치 개수).</summary>
+    /// <summary>Draws the find panel (background, close button, match count).</summary>
     procedure PaintFindPanel;
-    /// <summary>찾기 입력란을 만들고 패널 안에 배치합니다.</summary>
+    /// <summary>Creates the find input box and places it in the panel.</summary>
     procedure UpdateFindEditBounds;
     procedure SetShowFindPanel(AValue: Boolean);
     procedure SetRowPreviewHeight(AValue: Integer);
     procedure SetFindText(const AValue: string);
-    /// <summary>입력란 텍스트가 바뀌면 증분 검색을 수행합니다.</summary>
+    /// <summary>Performs incremental search when the input box text changes.</summary>
     procedure FindEditChanged(ASender: TObject);
-    /// <summary>입력란에서 Enter/Esc/F3 를 처리합니다.</summary>
+    /// <summary>Handles Enter/Esc/F3 in the input box.</summary>
     procedure FindEditKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
     /// <summary>
-    ///   <paramref name="AForward"/> 방향으로 다음 일치를 찾아 이동합니다(순환).
+    ///   Finds the next match in the <paramref name="AForward"/> direction and moves (cycles).
     /// </summary>
     function FindStep(AForward: Boolean): Boolean;
-    /// <summary>일치 개수와 현재 위치를 다시 계산해 패널 표시 문자열을 갱신합니다.</summary>
+    /// <summary>Recomputes the match count and current position and updates the panel display string.</summary>
     procedure UpdateFindMatchInfo;
     /// <summary>
-    ///   내비게이션 바 등 하단 추가 영역의 높이를 반환합니다.
+    ///   Returns the height of the extra bottom area such as a navigation bar.
     /// </summary>
     function GetExtraBottomHeight: Integer; virtual;
     /// <summary>
-    ///   상단 추가 영역을 그립니다.
+    ///   Draws the extra top area.
     /// </summary>
     procedure DoPaintExtraTop; virtual;
     /// <summary>
-    ///   하단 추가 영역을 그립니다.
+    ///   Draws the extra bottom area.
     /// </summary>
     procedure DoPaintExtraBottom; virtual;
     /// <summary>
-    ///   행 선택 강조(<c>smRow</c>)를 <b>행 전체 폭</b>에 칠할지 여부. 기본 True.
-    ///   False 를 반환하면 행 배경·행 글자색이 선택색으로 바뀌지 않고,
-    ///   <see cref="SelectionCoversColumn"/> 가 True 인 컬럼만 셀 단위로 강조된다.
-    ///   <see cref="TTreeList"/> 가 "선택막대를 항목 이름 열에만" 적용하려고 사용한다.
+    ///   Whether to paint the row selection highlight (<c>smRow</c>) over the whole row width. Default True.
+    ///   Returning False leaves row background and text color unchanged by the selection, and only columns for which
+    ///   <see cref="SelectionCoversColumn"/> is True are highlighted per cell.
+    ///   <see cref="TTreeList"/> uses it to apply "the selection bar only to the item name column".
     /// </summary>
     function  SelectionCoversWholeRow: Boolean; virtual;
     /// <summary>
-    ///   행 선택 강조를 이 컬럼에도 칠할지 여부. 기본 True(모든 컬럼).
+    ///   Whether to paint the row selection highlight on this column too. Default True (all columns).
     /// </summary>
-    /// <param name="ACol">컬럼 인덱스(0-based).</param>
+    /// <param name="ACol">Column index (0-based).</param>
     function  SelectionCoversColumn(ACol: Integer): Boolean; virtual;
     /// <summary>
-    ///   상단/하단 추가 영역의 마우스 다운 처리. True 반환 시 기본 처리 건너뜁니다.
+    ///   Mouse down handling of the extra top and bottom areas. Returning True skips default handling.
     /// </summary>
     function DoExtraMouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer): Boolean; virtual;
     /// <summary>
-    ///   상단/하단 추가 영역의 마우스 이동 처리. True 반환 시 기본 처리 건너뜁니다.
+    ///   Mouse move handling of the extra top and bottom areas. Returning True skips default handling.
     /// </summary>
     function DoExtraMouseMove(AShift: TShiftState; AX, AY: Integer): Boolean; virtual;
     /// <summary>
-    ///   상단/하단 추가 영역의 마우스 업 처리.
+    ///   Mouse up handling of the extra top and bottom areas.
     /// </summary>
     procedure DoExtraMouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); virtual;
     /// <summary>
-    ///   헤더 컨텍스트 메뉴를 표시합니다.
+    ///   Shows the header context menu.
     /// </summary>
     /// <param name="ACol">
-    ///   대상 컬럼 인덱스
+    ///   Target column index
     /// </param>
     /// <param name="AScreenPt">
-    ///   화면 좌표
+    ///   Screen coordinates
     /// </param>
     function  GetImageBitmap(const APath: string): ID2D1Bitmap;
     procedure OpenBlobViewer(ACol, ADataRow: Integer);
@@ -3384,1419 +3471,1456 @@ type
     procedure SetCustomMenuItems(AValue: TGridMenuItems);
     procedure DoHeaderContextMenu(ACol: Integer; const AScreenPt: TPoint); virtual;
     /// <summary>
-    ///   데이터 영역 컨텍스트 메뉴를 표시합니다.
+    ///   Shows the data area context menu.
     /// </summary>
     /// <param name="ARow">
-    ///   대상 행 인덱스
+    ///   Target row index
     /// </param>
     /// <param name="AScreenPt">
-    ///   화면 좌표
+    ///   Screen coordinates
     /// </param>
     procedure DoDataContextMenu(ARow: Integer; const AScreenPt: TPoint); virtual;
     procedure DoFooterContextMenu(ACol: Integer; const AScreenPt: TPoint); virtual;
     /// <summary>
-    ///   컬럼의 룩업 목록이 아직 확정되지 않았으면 공급원에서 채운다. 이미 확정됐으면
-    ///   아무것도 하지 않는다(핫패스에서 매번 불려도 싸다).
+    ///   If the column's lookup list is not settled yet, fills it from the source. Does nothing if already settled
+    ///   (cheap even when called every time on a hot path).
     /// </summary>
-    /// <param name="AColumn">대상 컬럼. nil 이면 무시한다.</param>
+    /// <param name="AColumn">Target column. nil is ignored.</param>
     procedure EnsureLookupLoaded(AColumn: TGridColumn);
-    /// <summary>컬럼의 <c>LookupCursor</c> 를 훑어 <c>LookupList</c> 를 채운다.</summary>
-    /// <param name="AColumn">대상 컬럼. 커서와 키 필드가 있어야 한다.</param>
+    /// <summary>Scans the column's <c>LookupCursor</c> and fills <c>LookupList</c>.</summary>
+    /// <param name="AColumn">Target column. Must have a cursor and key field.</param>
     procedure LoadLookupFromCursor(AColumn: TGridColumn);
   public
-    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.KeyHints"/>.</summary>
     procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
-    /// <summary>받겠다고 하는 키. Esc 는 <b>쓸 일이 있을 때만</b>(찾기 판이 열려 있을 때) — 그 밖에는 대화상자의 취소로 간다.
-    ///   편집 중의 Esc 는 편집기가 받는다.</summary>
+    /// <summary>Keys it says it will take. Esc only when there is a use for it (the find panel open) - otherwise it goes
+    ///   to the dialog's cancel. Esc during editing is taken by the editor.</summary>
     function WantKeys: TWantKeys; override;
-    { 칸 편집기가 스스로 받지 않는 Enter·Esc(날짜, 앱이 등록한 편집기)도 다른 칸처럼 확정·취소다 }
+    { Enter and Esc that the cell editor does not take itself (date, app registered editor) also commit and cancel like
+      other cells }
     function TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean; override;
     function  HoldsTyped: Boolean; override;
     procedure KeepBackTyped(AOn: Boolean); override;
     procedure DropTyped; override;
-    { 편집기의 글이 열 때와 다른가 }
+    { Does the editor's text differ from when opened }
     function  EditorChanged: Boolean;
-    { 레코드를 취소했다 — 고치던 칸도 버린다 }
+    { The record was cancelled - the cell being edited is discarded too }
     procedure RecordCancelled;
-    { 고치던 칸을 확정한다. False 면 값이 거부되어 편집기가 남았다. }
+    { Commits the cell being edited. False means the value was rejected and the editor remains. }
     function FinishEdit: Boolean; override;
     function TellWayBack(const AHint: string): Boolean; override;
-    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.InputUnread"/>.</summary>
     function InputUnread(out AReason: string): Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   셀 편집 중이면 편집기를 닫습니다. 편집 중이 아니면 아무 일도 하지 않습니다.
+    ///   Closes the editor if a cell is being edited. Does nothing if not.
     /// </summary>
-    /// <param name="AAccept">True 면 입력한 값을 반영하고, False 면 버립니다.</param>
+    /// <param name="AAccept">True applies the typed value, False discards it.</param>
     /// <remarks>
-    ///   주의: <b>데이터가 밑에서 바뀌는 쪽</b>이 부르는 길이다. 데이터셋이 닫히거나 레코드
-    ///   창이 움직이면 편집기가 가리키던 행은 더 이상 같은 레코드가 아니므로, 그대로 두면
-    ///   확인 키 한 번에 <b>엉뚱한 레코드</b>가 고쳐진다. 그때는 <c>AAccept = False</c> 로
-    ///   닫는 것이 맞다 — 치던 값을 잃는 편이 남의 행을 덮어쓰는 것보다 낫다.
+    ///   Warning: the path called by whoever changes data underneath. When a dataset closes or the record window
+    ///   moves, the row the editor pointed at is no longer the same record, so leaving it lets one confirm key change
+    ///   the wrong record. Closing with <c>AAccept = False</c> is right then - losing what was typed is better than
+    ///   overwriting another row.
     /// </remarks>
     procedure CloseEdit(AAccept: Boolean);
 
     /// <summary>
-    ///   셀 편집기가 열려 있는가(델파이 그리드와 같은 이름). True 를 넣으면 현재 셀의 편집기를 열고,
-    ///   False 를 넣으면 입력한 값을 반영하고 닫는다(<see cref="CloseEdit"/>(True)).
+    ///   Whether the cell editor is open (same name as in the Delphi grid). Setting True opens the editor of the
+    ///   current cell, setting False applies the typed value and closes (<see cref="CloseEdit"/>(True)).
     /// </summary>
     property EditorMode: Boolean read FEditing write SetEditorMode;
 
     /// <summary>
-    ///   컬럼 너비를 데이터에 맞게 자동 조정합니다.
+    ///   Auto adjusts column width to the data.
     /// </summary>
     procedure AutoFitColumn(AColIndex: Integer);
     /// <summary>
-    ///   셀 값을 샘플링해 컬럼의 데이터 타입(ctNumber/ctDate/ctBoolean)을 추론합니다.
-    ///   이미 ctText 가 아니면 건너뜁니다. DeclType 이 비어있어 좌측정렬되던 컬럼을
-    ///   실제 값에 따라 올바른 정렬로 자동 교정합니다.
+    ///   Infers a column's data type (ctNumber/ctDate/ctBoolean) by sampling cell values. Skips if not already
+    ///   ctText. Automatically corrects columns that were left aligned because DeclType was empty to the right
+    ///   alignment according to actual values.
     /// </summary>
     procedure InferColumnType(AColIndex: Integer);
     /// <summary>
-    ///   InferColumnType 과 AutoFitColumn 을 동일한 샘플 행 1회 스캔으로 함께 수행합니다.
-    ///   두 메서드를 따로 호출한 것과 결과는 동일하나 행 스캔 횟수가 절반입니다.
+    ///   Performs InferColumnType and AutoFitColumn together in one scan of the same sample rows. The result is the
+    ///   same as calling the two methods separately, but the number of row scans is halved.
     /// </summary>
     procedure InferTypeAndAutoFit(AColIndex: Integer);
-    /// <summary>맨 아래에 빈 행을 더합니다(내부 모드 전용).</summary>
-    /// <returns>추가된 행의 데이터 인덱스.</returns>
+    /// <summary>Adds an empty row at the very bottom (internal mode only).</summary>
+    /// <returns>Data index of the added row.</returns>
     /// <remarks>
-    ///   주의: <b><c>BeginUpdate</c>~<c>EndUpdate</c> 안에서 더한 행은 실행 취소에 쌓이지 않는다</b> — 그 꼴은
-    ///   데이터를 채우는 코드라서, 쌓으면 채운 직후의 Ctrl+Z 가 방금 채운 행을 지운다. 묶음 밖에서 더한 행은
-    ///   쌓인다. 묶음 안에서도 되돌릴 수 있어야 하면 <see cref="BeginUndoBatch"/> 로 감싼다.
+    ///   Warning: rows added inside <c>BeginUpdate</c>~<c>EndUpdate</c> are not stacked in undo - that shape is data
+    ///   filling code, and stacking would make Ctrl+Z right after filling delete the rows just filled. Rows added
+    ///   outside a batch are stacked. To be undoable inside a batch too, wrap in <see cref="BeginUndoBatch"/>.
     /// </remarks>
     function AddRow: Integer;
     /// <summary>
-    ///   맨 아래에 빈 행을 더하되, 변경 추적 중이면 그 행을 「삽입된 행」으로 기록합니다.
+    ///   Adds an empty row at the very bottom, and if change tracking, records it as an "inserted row".
     /// </summary>
-    /// <returns>추가된 행의 데이터 인덱스. 가상 모드면 -1.</returns>
+    /// <returns>Data index of the added row. -1 in virtual mode.</returns>
     /// <remarks>
-    ///   주의: 사용자 조작으로 행을 늘릴 때는 <see cref="AddRow"/> 가 아니라 이것을 쓴다.
-    ///   <c>AddRow</c> 는 데이터 적재용이라 추적기에 남기지 않는다 — 편집 추적 중인 그리드에서
-    ///   그것으로 늘린 행은 화면에는 보이는데 저장할 때 INSERT 가 빠진다.
-    ///   변경 추적(<see cref="EditTracking"/>)이 꺼져 있으면 <c>AddRow</c> 와 같습니다.
+    ///   Warning: when adding rows by user action use this, not <see cref="AddRow"/>. <c>AddRow</c> is for loading
+    ///   data and leaves nothing in the tracker - a row added with it in an edit tracked grid shows on screen but its
+    ///   INSERT is missing on save.
+    ///   When change tracking (<see cref="EditTracking"/>) is off it is the same as <c>AddRow</c>.
     /// </remarks>
     function AddEditableRow: Integer;
     /// <summary>
-    ///   한 행 전체 셀을 배열째 설정합니다 (내부 모드 전용).
-    ///   셀 단위 SetCell 반복과 동일한 최종 상태를 만들되 가상 setter 호출을 제거합니다.
+    ///   Sets all cells of one row by array (internal mode only). Produces the same final state as repeating SetCell
+    ///   per cell but removes the virtual setter calls.
     /// </summary>
     procedure SetRowCells(ARow: Integer; const AValues: TArray<string>);
     /// <summary>
-    ///   BLOB 셀의 바이너리를 설정합니다(ARow=데이터행 인덱스). 셀 표시 문자열은
-    ///   '(BLOB n bytes)' 마커로 갱신됩니다. 빈 배열이면 BLOB 을 제거합니다.
+    ///   Sets the binary of a BLOB cell (ARow=data row index). The cell display string is updated to the
+    ///   '(BLOB n bytes)' marker. An empty array removes the BLOB.
     /// </summary>
     procedure SetCellBlob(ACol, ARow: Integer; const AData: TBytes);
-    /// <summary>지정 셀의 BLOB 바이너리를 반환합니다(없으면 빈 배열).</summary>
+    /// <summary>Returns the BLOB binary of the specified cell (empty array if none).</summary>
     function  GetCellBlob(ACol, ARow: Integer): TBytes;
-    /// <summary>지정 셀에 BLOB 바이너리가 저장되어 있는지 여부.</summary>
+    /// <summary>Whether BLOB binary is stored in the specified cell.</summary>
     function  HasCellBlob(ACol, ARow: Integer): Boolean;
-    /// <summary>마스터 행의 디테일을 펼치거나 접습니다.</summary>
+    /// <summary>Expands or collapses the detail of a master row.</summary>
     /// <remarks>
-    ///   주의: <b>데이터 행</b>을 넘깁니다. 뷰 행을 넘기면 정렬이 바뀔 때 엉뚱한 행이 펼쳐집니다
-    ///   — 화면에서 고른 행이라면 <c>MapRow</c> 를 거치십시오.
+    ///   Warning: pass a data row. Passing a view row expands the wrong row when the sort changes - for a row chosen
+    ///   on screen, go through <c>MapRow</c>.
     /// </remarks>
-    /// <param name="AMasterDataRow">마스터 데이터 행.</param>
+    /// <param name="AMasterDataRow">Master data row.</param>
     procedure ToggleDetail(AMasterDataRow: Integer);
     /// <summary>
-    ///   대량으로 채우는 동안 다시 그리기·배치 재계산을 미룹니다.
+    ///   Defers repaint and layout recalculation while bulk filling.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="EndUpdate"/> 와 반드시 짝지으십시오 — 중첩 호출은 세어서 마지막
-    ///   <c>EndUpdate</c> 에서 한 번만 갱신합니다.
+    ///   Warning: always pair with <see cref="EndUpdate"/> - nested calls are counted and update only once at the last
+    ///   <c>EndUpdate</c>.
     /// </remarks>
     procedure BeginUpdate;
     /// <summary>
-    ///   특정 행만 다시 그립니다.
+    ///   Repaints only a particular row.
     /// </summary>
     procedure InvalidateRow(ARow: Integer);
     /// <summary>
-    ///   특정 셀만 다시 그립니다.
+    ///   Repaints only a particular cell.
     /// </summary>
     procedure InvalidateCell(ACol, ARow: Integer);
-    /// <summary>모든 행과 셀 내용을 지웁니다. 컬럼 정의는 남습니다.</summary>
+    /// <summary>Clears all rows and cell contents. Column definitions remain.</summary>
     procedure Clear;
-    /// <summary>병합된 셀을 모두 풀어 원래 격자로 되돌립니다.</summary>
+    /// <summary>Unmerges all merged cells back to the original lattice.</summary>
     procedure ClearMerges;
-    /// <summary>선택 영역(없으면 현재 셀)을 탭 구분 텍스트로 클립보드에 복사합니다.</summary>
+    /// <summary>Copies the selection (or the current cell if none) to the clipboard as tab separated text.</summary>
     procedure CopyToClipboard;
     /// <summary>
-    ///   클립보드의 표 형식 텍스트를 <b>현재 셀부터</b> 붙여넣습니다(Ctrl+V).
+    ///   Pastes tabular clipboard text starting at the current cell (Ctrl+V).
     /// </summary>
-    /// <returns>실제로 값이 바뀐 셀 수. 0 이면 붙일 것이 없었거나 전부 막혀 있었습니다.</returns>
+    /// <returns>Number of cells whose value actually changed. 0 means nothing to paste or everything was
+    /// blocked.</returns>
     /// <remarks>
-    ///   탭이 열, 줄바꿈이 행 구분이다 — 엑셀·구글시트에서 복사한 범위가 그대로 들어온다.
-    ///   큰따옴표로 감싼 값(탭·줄바꿈이 든 값, 안의 <c>""</c> 는 <c>"</c>)은 풀어서 넣으므로
-    ///   엑셀이 여러 줄 셀을 복사한 것도 한 셀로 들어온다.
-    ///   <para>편집이 막힌 곳은 <b>건너뛴다</b>(읽기 전용 그리드·컬럼, <c>OnCanEdit</c> 거부,
-    ///   표시 전용 에디터). 붙일 자리가 모자라면 <see cref="OnPasteOverflow"/> 에 묻고, 답이
-    ///   없으면 <b>있는 만큼만</b> 채운다 — 실수로 붙여넣었을 때 데이터가 불어나는 편이 되돌리기
-    ///   어렵다. 늘린 행은 <see cref="AddEditableRow"/> 로 만들어 변경 추적에도 남는다.</para>
-    ///   <para>셀 편집기나 <c>OnValidateEdit</c> 가 거절하는 값(범위를 넘는 수, 숫자가 아닌 글)은 넣지 않고 나머지를 마저
-    ///   붙인 뒤, 들어가지 못한 셀과 까닭을 예외 하나로 알린다.</para>
-    ///   <para>값은 <see cref="EditCellValue"/> 를 거치므로 변경 추적(<see cref="ChangeTracker"/>)에
-    ///   기록되고, 늘린 행까지 포함해 실행취소 한 번으로 돌아간다.</para>
-    ///   주의: 따옴표로 <b>시작</b>하지만 닫히지 않는 값은 끝까지 한 셀로 읽힌다(엑셀과 같은 규칙).
-    ///   <para>데이터 그리드에서 둘 이상의 행에 닿으면 창을 띄우지 않고 <c>OnConfirmSaveRows</c> 에 묻는다. 처리기가 없으면 아무것도
-    ///   바꾸지 않고 <see cref="EGridRowsNotSaved"/> 를 낸다. 사용자가 시킨 붙여넣기는 <see cref="EditPaste"/> 로 부른다.</para>
+    ///   Tabs separate columns and line breaks rows - ranges copied from Excel or Google Sheets come in as is.
+    ///   Values wrapped in double quotes (containing tabs or line breaks, with inner <c>""</c> meaning <c>"</c>) are
+    ///   unwrapped, so multi line cells copied by Excel come in as one cell.
+    ///   <para>Blocked places are skipped (read-only grid or column, <c>OnCanEdit</c> refusal, display-only editors).
+    ///   If there is not enough room it asks <see cref="OnPasteOverflow"/>, and with no answer fills only what there
+    ///   is - data swelling on an accidental paste is harder to undo. Added rows are made with
+    ///   <see cref="AddEditableRow"/>, so they stay in change tracking.</para>
+    ///   <para>Values the cell editor or <c>OnValidateEdit</c> refuses (numbers out of range, non-numeric text) are
+    ///   not put in; the rest are pasted and then the cells that did not go in and why are reported in one
+    ///   exception.</para>
+    ///   <para>Values go through <see cref="EditCellValue"/>, so they are recorded in change tracking
+    ///   (<see cref="ChangeTracker"/>), and everything including added rows is undone in one undo step.</para>
+    ///   Warning: a value that starts with a quote but is not closed is read as one cell to the end (the same rule as
+    ///   Excel).
+    ///   <para>In the data grid, when it touches two or more rows it does not show a window but asks
+    ///   <c>OnConfirmSaveRows</c>. Without a handler nothing changes and <see cref="EGridRowsNotSaved"/> is raised.
+    ///   Call a paste the user asked for through <see cref="EditPaste"/>.</para>
     /// </remarks>
-    /// <exception cref="EGridPasteRefused">들어가지 못한 셀이 있을 때. 다른 셀은 이미 들어갔다.</exception>
-    /// <exception cref="EGridRowsNotSaved">데이터 그리드에서 여러 행을 저장하지 않았을 때. 바뀐 행은 없다.</exception>
+    /// <exception cref="EGridPasteRefused">When there are cells that could not go in. Other cells have already gone
+    /// in.</exception>
+    /// <exception cref="EGridRowsNotSaved">When the data grid did not save several rows. No row changed.</exception>
     function  PasteFromClipboard: Integer;
     /// <summary>
-    ///   사용자 편집과 같은 경로로 셀 하나에 값을 씁니다 — 편집 가능 여부 확인, 변경 추적,
-    ///   실행취소 기록, <c>OnEditCommitted</c> 까지 한 번에 합니다.
+    ///   Writes a value into one cell through the same path as a user edit - editability check, change tracking, undo
+    ///   record and <c>OnEditCommitted</c> all at once.
     /// </summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="ADataRow">주의: <b>데이터 행</b> 인덱스.</param>
-    /// <param name="AValue">쓸 값.</param>
-    /// <returns>값이 실제로 바뀌었으면 True. 막혔거나 같은 값이면 False.</returns>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="ADataRow">Warning: data row index.</param>
+    /// <param name="AValue">Value to write.</param>
+    /// <returns>True if the value actually changed. False if blocked or the same value.</returns>
     /// <remarks>
-    ///   막는 조건: <c>goReadOnly</c>, 컬럼 <c>ReadOnly</c>, 표시 전용 에디터(진행률·버튼·이미지),
-    ///   <c>OnCanEdit</c> 거부, 셀 편집기가 받지 않는 값(열의 <c>MinValue</c>·<c>MaxValue</c> 를 넘는 수),
-    ///   <c>OnValidateEdit</c> 거부. 여러 셀을 쓸 때는 <see cref="BeginUndoBatch"/> 로 감싸면
-    ///   실행취소 한 번에 모두 돌아간다(감싸지 않으면 셀마다 한 걸음).
-    ///   주의: <c>Cells[..] :=</c> 는 이 중 아무것도 하지 않는다 — 데이터 적재용이다.
+    ///   Blocking conditions: <c>goReadOnly</c>, column <c>ReadOnly</c>, display-only editor (progress, button,
+    ///   image), <c>OnCanEdit</c> refusal, a value the cell editor does not accept (a number beyond the column's
+    ///   <c>MinValue</c>/<c>MaxValue</c>), <c>OnValidateEdit</c> refusal. When writing several cells, wrapping in
+    ///   <see cref="BeginUndoBatch"/> returns them all in one undo step (otherwise one step per cell).
+    ///   Warning: <c>Cells[..] :=</c> does none of this - it is for loading data.
     /// </remarks>
-    /// <summary>셀 값을 복사·내보내기로 내보낼 때의 글 — NULL 은 빈 글, 룩업은 명칭.</summary>
+    /// <summary>Text of a cell value when sent out by copy or export - NULL is empty, lookup is the name.</summary>
     function  CellTransferText(ACol, ADataRow: Integer): string;
-    /// <summary>복사할 때의 글 — 수와 날짜의 필드는 서식 없는 값을, 그 밖은 <c>CellTransferText</c>.</summary>
+    /// <summary>Text when copying - number and date fields give the unformatted value, others
+/// <c>CellTransferText</c>.</summary>
     function  CellCopyText(ACol, ADataRow: Integer): string;
-    /// <summary>화면에 보이는 열을 화면 차례로 — 줄, 고정 구역(왼쪽·가운데·오른쪽), 왼쪽부터.</summary>
+    /// <summary>Visible columns in screen order - line, fixed zone (left, middle, right), from the left.</summary>
     function  ColumnsInScreenOrder: TArray<Integer>;
-    /// <summary>붙여넣은 글을 셀에 둘 값으로 — 룩업 컬럼은 명칭을 코드로 되돌린다.</summary>
+    /// <summary>Turns pasted text into the value to put in a cell - a lookup column turns the name back into the
+/// code.</summary>
     function  PastedToStored(ACol: Integer; const AText: string): string;
     function  EditCellValue(ACol, ADataRow: Integer; const AValue: string): Boolean; overload;
-    /// <summary>같은 일을 하고, 값이 거절되었으면 그 까닭도 준다.</summary>
-    /// <param name="AError">편집기의 규칙이나 <c>OnValidateEdit</c> 가 거절한 까닭. 고칠 수 없는 셀이거나 같은 값이면 빈 글.</param>
+    /// <summary>Does the same, and if the value was refused gives the reason too.</summary>
+    /// <param name="AError">Reason the editor's rule or <c>OnValidateEdit</c> refused. Empty if the cell cannot be
+    /// edited or the value is the same.</param>
     function  EditCellValue(ACol, ADataRow: Integer; const AValue: string; out AError: string): Boolean; overload;
-    /// <summary>Tab 이나 Shift+Tab 으로 그리드를 떠난다 — 칸 이동이 끝난 자리, 또는 Ctrl 을 함께 눌렀을 때.</summary>
-    /// <returns>떠났으면 True. Ctrl 없이 끝에 닿은 것은 폼의 <c>KeyEntry</c> 가 켜져 있을 때만 떠난다.</returns>
+    /// <summary>Leaves the grid with Tab or Shift+Tab - where cell movement ended, or when Ctrl is held.</summary>
+    /// <returns>True if it left. Reaching the end without Ctrl leaves only when the form's <c>KeyEntry</c> is
+    /// on.</returns>
     function  LeaveByTab(AShift: TShiftState): Boolean;
     /// <summary>
-    ///   칸을 마친 키(Tab, 편집 뒤의 Enter)가 갈 칸. 앱의 <see cref="OnNextCell"/> 에 묻는다.
+    ///   Cell that the key finishing a cell (Tab, Enter after editing) goes to. Asks the app's
+    ///   <see cref="OnNextCell"/>.
     /// </summary>
-    /// <returns>False 면 갈 칸이 없다 — 나갈 자리였으면 이미 다음 입력 칸으로 나갔다.</returns>
+    /// <returns>False means there is no cell to go to - if it was the place to leave, it has already moved to the
+    /// next input cell.</returns>
     function  NextCellByKey(AKey: Word; AShift: TShiftState; out ACol, ARow: Integer): Boolean;
     procedure StepByKey(AKey: Word; AShift: TShiftState);
-    /// <summary>F4·Alt+↓: 칸을 고치기 시작하고 그 편집기의 목록·달력·팔레트를 펼친다.</summary>
+    /// <summary>F4 and Alt+Down: starts editing the cell and opens that editor's list, calendar or palette.</summary>
     function  OpenCellByKey: Boolean;
-    /// <summary>지금 칸의 편집기가 펼칠 것을 가졌고 칸을 고칠 수 있는가.</summary>
+    /// <summary>Whether the current cell's editor has something to drop down and the cell can be edited.</summary>
     function  OpensByKey: Boolean;
-    // IEditTarget — 툴바·메뉴가 포커스된 컨트롤에 표준 편집을 시킬 때 쓴다.
-    /// <summary>복사할 수 있고 편집이 허용될 때 참. 잘라내기는 행 삭제까지 하므로 편집이 막힌 그리드에서는 거짓이다.</summary>
+    // IEditTarget - used when a toolbar or menu asks the focused control for standard editing.
+    /// <summary>True when copying is possible and editing is allowed. Cut goes as far as deleting rows, so it is false
+    /// in a grid where editing is blocked.</summary>
     function  CanCut: Boolean;
-    /// <summary>컬럼과 행이 하나라도 있으면 참.</summary>
+    /// <summary>True if there is at least one column and row.</summary>
     function  CanCopy: Boolean;
-    /// <summary>편집이 허용되고 클립보드에 유니코드 텍스트가 있을 때 참.</summary>
+    /// <summary>True when editing is allowed and the clipboard has Unicode text.</summary>
     function  CanPaste: Boolean;
-    /// <summary>편집이 허용되고 선택된 행이 있을 때 참.</summary>
+    /// <summary>True when editing is allowed and there is a selected row.</summary>
     function  CanDelete: Boolean;
-    /// <summary>행이 하나라도 있으면 참.</summary>
+    /// <summary>True if there is at least one row.</summary>
     function  CanSelectAll: Boolean;
-    /// <summary><see cref="CopyToClipboard"/> 로 복사한 뒤 <see cref="EditDelete"/> 로 선택된 행을 지운다.</summary>
-    /// <remarks>주의: 셀 내용이 아니라 <b>선택된 행을 통째로</b> 지운다. 선택된 행이 없으면 복사만 된다.</remarks>
+    /// <summary>Copies with <see cref="CopyToClipboard"/> and then deletes the selected rows with
+/// <see cref="EditDelete"/>.</summary>
+    /// <remarks>Warning: deletes the selected rows entirely, not the cell contents. With no selected row it only
+    /// copies.</remarks>
     procedure EditCut;
-    /// <summary><see cref="CopyToClipboard"/> 를 부른다.</summary>
+    /// <summary>Calls <see cref="CopyToClipboard"/>.</summary>
     procedure EditCopy;
-    /// <summary>사용자가 시킨 붙여넣기(Ctrl+V, 메뉴, 툴바). <see cref="PasteFromClipboard"/> 와 같되, 데이터 그리드에서 여러 행에
-    ///   닿으면 저장하기 전에 확인 창으로 묻는다.</summary>
+    /// <summary>Paste the user asked for (Ctrl+V, menu, toolbar). Same as <see cref="PasteFromClipboard"/>, but in the
+    ///   data grid, when it touches several rows it asks with a confirm window before saving.</summary>
     procedure EditPaste;
-    /// <summary>선택된 행을 모두 지운다. 행마다 <c>DeleteRow</c> 를 부르므로 되돌리기에 한 걸음씩 남는다.</summary>
+    /// <summary>Deletes all selected rows. Calls <c>DeleteRow</c> per row, so one undo step each remains.</summary>
     procedure EditDelete;
-    /// <summary><c>SelectAll</c> 을 부른다.</summary>
+    /// <summary>Calls <c>SelectAll</c>.</summary>
     procedure EditSelectAll;
 
-    /// <summary>행을 삭제합니다.</summary>
-    /// <param name="AIndex">주의: <b>데이터 행</b> 인덱스다(뷰 행이 아니다). 커서 위치를 지우려면
-    ///   <see cref="DeleteCurrentRow"/> 를 쓴다.</param>
+    /// <summary>Deletes a row.</summary>
+    /// <param name="AIndex">Warning: a data row index (not a view row). To delete the cursor position use
+    ///   <see cref="DeleteCurrentRow"/>.</param>
     procedure DeleteRow(AIndex: Integer);
     /// <summary>
-    ///   현재 커서가 놓인 행을 삭제합니다. 정렬·필터가 걸려 있어도 <b>화면에서 보이는 그 행</b>이
-    ///   지워집니다.
+    ///   Deletes the row under the current cursor. Even with sort or filter applied, the row visible on screen is
+    ///   deleted.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="DeleteRow"/> 는 <b>데이터 행</b>을 받고 <see cref="Row"/> 는 <b>뷰 행</b>이라
-    ///   둘을 그대로 이으면 정렬·필터 상태에서 엉뚱한 레코드가 지워진다. 그 변환을 여기서 한다.
+    ///   Warning: <see cref="DeleteRow"/> takes a data row and <see cref="Row"/> is a view row, so connecting them
+    ///   directly deletes the wrong record under sort or filter. This does that conversion.
     /// </remarks>
-    /// <returns>지웠으면 True. 유효한 행이 없으면 False.</returns>
+    /// <returns>True if deleted. False if there is no valid row.</returns>
     function  DeleteCurrentRow: Boolean;
     /// <summary>
-    ///   여러 데이터 행을 한꺼번에 지웁니다. 실행취소 <b>한 번</b>으로 모두 제자리에 돌아옵니다.
+    ///   Deletes several data rows at once. One undo returns them all to their places.
     /// </summary>
-    /// <param name="ADataRows">주의: <b>데이터 행</b> 인덱스들. 순서·중복·범위 밖 값은 알아서 거릅니다.</param>
+    /// <param name="ADataRows">Warning: data row indexes. Order, duplicates and out of range values are filtered
+    /// automatically.</param>
     /// <remarks>
-    ///   주의: <see cref="DeleteRow"/> 를 반복해 부르면 행마다 실행취소 걸음이 하나씩 생겨, 열 줄을
-    ///   지운 뒤 Ctrl+Z 를 열 번 눌러야 한다. 또 작은 인덱스부터 지우면 뒤 인덱스가 당겨져
-    ///   엉뚱한 행이 지워진다 — 이 메서드는 큰 것부터 지운다. 가상 모드에서는 아무 일도 하지 않습니다.
+    ///   Warning: calling <see cref="DeleteRow"/> repeatedly creates one undo step per row, so after deleting ten
+    ///   lines Ctrl+Z must be pressed ten times. Also deleting from the small index first pulls the later indexes and
+    ///   deletes wrong rows - this method deletes from the largest. Does nothing in virtual mode.
     /// </remarks>
     procedure DeleteRows(const ADataRows: TArray<Integer>);
     /// <summary>
-    ///   선택된 행들의 데이터 인덱스를 오름차순으로 돌려줍니다.
+    ///   Returns the data indexes of the selected rows in ascending order.
     /// </summary>
     /// <returns>
-    ///   행 선택이 있으면 그 행들, 셀 범위 선택이 있으면 범위가 걸친 행들, 둘 다 없으면 현재 행.
-    ///   그룹 머리글처럼 데이터가 없는 행은 뺍니다. 중복은 없습니다.
+    ///   If there is a row selection, those rows; if a cell range selection, the rows the range spans; if neither, the
+    ///   current row. Rows without data such as group headers are left out. No duplicates.
     /// </returns>
     /// <remarks>
-    ///   주의: <see cref="SelectedRow"/> 는 <b>뷰 행</b>이다. 지우기·내보내기처럼 데이터를 다룰 때는
-    ///   이 결과를 쓴다 — 정렬·필터 상태에서 뷰 행을 그대로 넘기면 다른 레코드를 건드린다.
+    ///   Warning: <see cref="SelectedRow"/> is a view row. When handling data such as delete or export use this result
+    ///   - passing a view row as is under sort or filter touches another record.
     /// </remarks>
     function  SelectedDataRows: TArray<Integer>;
     /// <summary>
-    ///   지금 칸에 바로 윗줄의 값을 넣는다 — 사람이 친 것처럼 검증을 거치고 실행취소에 남는다. 치던 글은 그 값으로 바뀐다.
-    ///   키에 걸려면 <c>Application.FieldKeys</c> 에 둔다.
+    ///   Puts the value of the line just above into the current cell - validated like typed by a person and left in
+    ///   undo. Text being typed changes to that value. To bind it to a key, put it in
+    ///   <c>Application.FieldKeys</c>.
     /// </summary>
-    /// <returns>들어갔으면 True. 첫 줄이거나 고칠 수 없는 칸이거나 검증이 거부하면 False.</returns>
+    /// <returns>True if it went in. False on the first line, a cell that cannot be edited or refusal by
+    /// validation.</returns>
     function  CopyFromAbove: Boolean;
-    /// <summary><see cref="BeginUpdate"/> 로 미뤄 둔 갱신을 수행합니다.</summary>
+    /// <summary>Performs the updates deferred by <see cref="BeginUpdate"/>.</summary>
     procedure EndUpdate;
-    /// <summary>지정한 자리에 빈 행을 끼워 넣습니다(내부 모드 전용).</summary>
-    /// <param name="AIndex">끼워 넣을 데이터 행 인덱스. 행 수와 같으면 맨 뒤에 붙습니다.</param>
+    /// <summary>Inserts an empty row at the specified place (internal mode only).</summary>
+    /// <param name="AIndex">Data row index to insert at. Equal to the row count appends at the end.</param>
     procedure InsertRow(AIndex: Integer);
-    /// <summary>CSV 파일을 읽어 현재 내용을 대체합니다.</summary>
-    /// <param name="AFileName">읽을 파일 경로.</param>
+    /// <summary>Reads a CSV file and replaces the current content.</summary>
+    /// <param name="AFileName">Path of the file to read.</param>
     procedure LoadFromFile(const AFileName: string);
-    /// <summary>스트림에서 CSV 를 읽어 현재 내용을 대체합니다.</summary>
-    /// <param name="AStream">읽을 스트림(현재 위치부터 끝까지).</param>
+    /// <summary>Reads CSV from a stream and replaces the current content.</summary>
+    /// <param name="AStream">Stream to read (from the current position to the end).</param>
     procedure LoadFromStream(AStream: TStream);
     /// <summary>
-    ///   셀을 병합합니다.
+    ///   Merges cells.
     /// </summary>
     /// <remarks>
-    ///   주의: <b><c>ARowSpan</c> 의 뜻이 배치에 따라 다릅니다.</b> 평면 그리드에서는 <b>데이터 행
-    ///   수</b>이고, 컬럼을 여러 줄로 쌓는 그리드에서는 <b>한 데이터 행 안의 줄 수</b>입니다 —
-    ///   병합은 행을 가로지르지 않고 행 안의 격자에서만 일어납니다.
+    ///   Warning: the meaning of <c>ARowSpan</c> differs by layout. In a flat grid it is the number of data rows, and
+    ///   in a grid stacking columns in several lines it is the number of lines within one data row - merging does not
+    ///   cross rows and happens only in the lattice within a row.
     /// </remarks>
-    /// <param name="ACol">앵커 컬럼.</param>
-    /// <param name="ARow">앵커 행.</param>
-    /// <param name="AColSpan">가로로 합칠 컬럼 수(1 이상).</param>
-    /// <param name="ARowSpan">세로로 합칠 행 수(평면) 또는 줄 수(다중 줄). 1 이상.</param>
+    /// <param name="ACol">Anchor column.</param>
+    /// <param name="ARow">Anchor row.</param>
+    /// <param name="AColSpan">Number of columns to merge horizontally (1 or more).</param>
+    /// <param name="ARowSpan">Number of rows (flat) or lines (multi line) to merge vertically. 1 or more.</param>
     procedure MergeCells(ACol, ARow, AColSpan, ARowSpan: Integer);
 
-    /// <summary>화면(뷰) 행 번호를 <b>데이터 행 번호</b>로 옮깁니다.</summary>
-    /// <param name="AVisualRow">화면에 보이는 순서의 행 번호.</param>
-    /// <returns>데이터 행 번호. 그룹 머리글·소계처럼 데이터가 없는 행이면 <c>-1</c>.</returns>
+    /// <summary>Converts a screen (view) row number into a data row number.</summary>
+    /// <param name="AVisualRow">Row number in the order visible on screen.</param>
+    /// <returns>Data row number. <c>-1</c> for rows without data such as group headers and subtotals.</returns>
     /// <remarks>
-    ///   주의: 정렬·필터·그룹이 걸리면 화면 행과 데이터 행이 <b>다르다</b>. 화면에서 고른 행으로
-    ///   <c>Cells</c>·<see cref="SetCellStyle"/> 같은 데이터 API 를 부르려면 반드시 이걸 거친다.
-    ///   <para>주의: 앱이 부를 수 있도록 <b>public</b> 이다.</para>
+    ///   Warning: with sort, filter or group the screen row and data row differ. To call data APIs such as
+    ///   <c>Cells</c> or <see cref="SetCellStyle"/> with a row chosen on screen, always go through this.
+    ///   <para>Warning: it is public so the app can call it.</para>
     /// </remarks>
     function  MapRow(AVisualRow: Integer): Integer;
-    /// <summary>데이터 행 수 — 필터·그룹·새 항목 행과 무관하게 그리드(내부 모드)나 소유자(가상 모드)가 가진 행.</summary>
-    /// <returns>내부 모드는 저장된 행 수, 가상 모드는 알려 준 행 수.</returns>
+    /// <summary>Number of data rows - rows held by the grid (internal mode) or owner (virtual mode), regardless of
+/// filter, group and new item row.</summary>
+    /// <returns>The number of stored rows in internal mode, the reported number in virtual mode.</returns>
     /// <remarks>
-    ///   주의: <see cref="RowCount"/> 는 <b>화면</b> 행 수다 — 필터가 모두 가리면 0, 새 항목 행이 켜져 있으면 빈 표에서도
-    ///   1 이다. 「잃을 데이터가 있는가」는 이것으로 묻는다.
+    ///   Warning: <see cref="RowCount"/> is the screen row count - 0 if the filter hides everything, and 1 even on an
+    ///   empty table if the new item row is on. Ask "is there data to lose" with this.
     /// </remarks>
     function  DataRowCount: Integer;
 
-    /// <summary>컬럼 번호를 엑셀식 열 글자로 바꿉니다 — <c>0</c>→<c>A</c>, <c>25</c>→<c>Z</c>, <c>26</c>→<c>AA</c>.</summary>
+    /// <summary>Turns a column number into Excel style column letters - <c>0</c>→<c>A</c>, <c>25</c>→<c>Z</c>,
+/// <c>26</c>→<c>AA</c>.</summary>
     /// <remarks>
-    ///   주의: 엑셀의 열 이름은 26진수가 <b>아니다</b>. 0 에 해당하는 글자가 없어(A 가 1)
-    ///   자리를 넘길 때마다 1 을 더 빼야 한다 — 그래서 <c>Z</c> 다음이 <c>AA</c> 다.
+    ///   Warning: Excel column names are not base 26. There is no letter for 0 (A is 1), so 1 more must be subtracted
+    ///   at each carry - that is why after <c>Z</c> comes <c>AA</c>.
     /// </remarks>
     class function ColumnLetter(AIndex: Integer): string; static;
-    /// <summary>셀을 엑셀식 주소로 적습니다 — 컬럼 2 · 데이터 행 4 이면 <c>C5</c>.</summary>
-    /// <param name="ACol">컬럼 번호(0-based).</param>
-    /// <param name="ADataRow">데이터 행 번호(0-based). 화면 행이라면 <see cref="MapRow"/> 를 먼저 거친다.</param>
-    /// <remarks>주의: 행 번호는 <b>1부터</b> 적는다(엑셀 관행). 열은 글자라 0-based 여부가 드러나지 않는다.</remarks>
+    /// <summary>Writes a cell as an Excel style address - column 2, data row 4 gives <c>C5</c>.</summary>
+    /// <param name="ACol">Column number (0-based).</param>
+    /// <param name="ADataRow">Data row number (0-based). For a screen row go through <see cref="MapRow"/>
+    /// first.</param>
+    /// <remarks>Warning: row numbers are written from 1 (Excel custom). Columns are letters, so 0-basedness does not
+    /// show.</remarks>
     class function CellReference(ACol, ADataRow: Integer): string; static;
 
-    /// <summary>셀 하나에 직접 서식을 지정합니다(엑셀식 「셀 서식」).</summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="ADataRow">데이터 행 인덱스(화면 행이 아니다 — 필요하면 <c>MapRow</c> 로 바꾼다).</param>
-    /// <param name="AStyle">지정할 서식. <c>Flags</c> 에 든 항목만 적용된다.</param>
+    /// <summary>Assigns a format directly to one cell (Excel style "Format Cells").</summary>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="ADataRow">Data row index (not a screen row - convert with <c>MapRow</c> if needed).</param>
+    /// <param name="AStyle">Format to assign. Only items in <c>Flags</c> apply.</param>
     /// <remarks>
-    ///   주의: <b>내부 모드(<c>gdmInternal</c>) 전용</b>이다. 가상 모드는 행을 앱이 들고 있으므로
-    ///   <see cref="OnGetCellStyle"/> 로 답한다 — 값(<c>OnGetCellText</c>)과 같은 갈래다.
-    ///   가상 모드에서 부르면 아무 일도 하지 않는다.
-    ///   <para>서식은 행 객체에 매달리므로 정렬·필터·행 삽입·삭제를 그대로 따라간다.</para>
+    ///   Warning: internal mode (<c>gdmInternal</c>) only. In virtual mode the app holds the rows, so it answers with
+    ///   <see cref="OnGetCellStyle"/> - the same branch as values (<c>OnGetCellText</c>). Calling it in virtual mode
+    ///   does nothing.
+    ///   <para>The format hangs on the row object, so it follows sort, filter and row insert and delete as is.</para>
     /// </remarks>
     procedure SetCellStyle(ACol, ADataRow: Integer; const AStyle: TGridCellStyle);
-    /// <summary>셀에 지정된 서식을 읽습니다. 없으면 빈 서식(<c>IsEmpty</c>)을 돌려줍니다.</summary>
+    /// <summary>Reads the format assigned to a cell. Returns an empty format (<c>IsEmpty</c>) if none.</summary>
     function  GetCellStyle(ACol, ADataRow: Integer): TGridCellStyle;
-    /// <summary>셀 하나의 서식 지정을 지웁니다.</summary>
+    /// <summary>Clears the format assignment of one cell.</summary>
     procedure ClearCellStyle(ACol, ADataRow: Integer);
-    /// <summary>그리드 전체의 셀 서식 지정을 지웁니다. 조건부 서식 규칙은 건드리지 않습니다.</summary>
+    /// <summary>Clears cell format assignments of the whole grid. Conditional formatting rules are not touched.</summary>
     procedure ClearCellStyles;
     /// <summary>
-    ///   <b>지금 선택된 범위</b> 전체에 서식을 지정합니다 — 엑셀에서 범위를 잡고
-    ///   서식을 주는 동작에 해당합니다.
+    ///   Assigns a format to the whole currently selected range - corresponds to selecting a range in Excel and
+    ///   formatting it.
     /// </summary>
-    /// <param name="AStyle">지정할 서식. <c>Flags</c> 에 든 항목만 적용된다.</param>
-    /// <returns>서식을 지정한 셀 수.</returns>
-    /// <remarks>불연속 선택(사각형 여러 개)도 그대로 처리한다.</remarks>
+    /// <param name="AStyle">Format to assign. Only items in <c>Flags</c> apply.</param>
+    /// <returns>Number of cells formatted.</returns>
+    /// <remarks>Discontinuous selections (several rectangles) are handled as is.</remarks>
     function  SetSelectionStyle(const AStyle: TGridCellStyle): Integer;
-    /// <summary><b>지금 선택된 범위</b>의 셀 서식 지정을 지웁니다.</summary>
-    /// <returns>지운 셀 수.</returns>
+    /// <summary>Clears the cell format assignments of the currently selected range.</summary>
+    /// <returns>Number of cells cleared.</returns>
     /// <remarks>
-    ///   주의: <see cref="SetSelectionStyle"/> 에 빈 서식을 넘기는 것으로는 지워지지 않는다 —
-    ///   그쪽은 <b>지정된 항목만</b> 덮으므로 빈 서식은 아무 일도 하지 않는다.
+    ///   Warning: passing an empty format to <see cref="SetSelectionStyle"/> does not clear - that one covers only the
+    ///   assigned items, so an empty format does nothing.
     /// </remarks>
     function  ClearSelectionStyle: Integer;
 
-    /// <summary>현재 내용을 CSV 파일로 저장합니다.</summary>
-    /// <param name="AFileName">저장할 경로.</param>
+    /// <summary>Saves the current content to a CSV file.</summary>
+    /// <param name="AFileName">Path to save to.</param>
     procedure SaveToFile(const AFileName: string);
-    /// <summary>현재 내용을 CSV 로 스트림에 씁니다.</summary>
-    /// <param name="AStream">쓸 스트림.</param>
+    /// <summary>Writes the current content to a stream as CSV.</summary>
+    /// <param name="AStream">Stream to write to.</param>
     procedure SaveToStream(AStream: TStream);
     /// <summary>
-    ///   보이는 컬럼만 RFC4180 CSV 형식으로 파일에 내보냅니다. UTF-8 BOM으로 저장합니다 (Excel 한글 호환).
+    ///   Exports only visible columns to a file in RFC4180 CSV format. Saved with a UTF-8 BOM (compatible with Korean
+    ///   in Excel).
     /// </summary>
-    /// <param name="AFileName">저장할 파일 경로</param>
-    /// <param name="ADelimiter">필드 구분자 (기본값: 쉼표). 필드에 구분자·따옴표·개행이 포함되면 자동으로 인용부호 처리합니다.</param>
+    /// <param name="AFileName">Path of the file to save</param>
+    /// <param name="ADelimiter">Field delimiter (default: comma). Fields containing the delimiter, quotes or line
+    /// breaks are quoted automatically.</param>
     procedure ExportToCSV(const AFileName: string; ADelimiter: Char = ',');
 
-    /// <summary>내보낼 때 그룹 머리글·소계·합계를 함께 낼지.</summary>
+    /// <summary>Whether to output group headers, subtotals and totals when exporting.</summary>
     /// <remarks>
-    ///   주의: 기본은 <c>[]</c> — 데이터 행만 낸다. 화면과 같은 모양으로 내보내려면
-    ///   <c>[geoGroupHeaders, geoGroupFooters]</c> 를 켠다.
-    ///   <para>그룹이 걸려 있지 않으면 앞의 둘은 아무 효과가 없다.
-    ///   <c>geoTotals</c> 는 <see cref="TGridColumn.FooterFunction"/> 이 설정된 열이
-    ///   있을 때만 값이 채워진다.</para>
+    ///   Warning: the default is <c>[]</c> - only data rows. To export in the same shape as the screen turn on
+    ///   <c>[geoGroupHeaders, geoGroupFooters]</c>.
+    ///   <para>Without grouping the first two have no effect. <c>geoTotals</c> gets values only when there is a column
+    ///   with <see cref="TGridColumn.FooterFunction"/> set.</para>
     /// </remarks>
     property ExportOptions: TGridExportOptions read FExportOptions write FExportOptions default [];
     /// <summary>
-    ///   보이는 컬럼만 HTML 표 형식으로 파일에 내보냅니다. UTF-8로 저장합니다.
+    ///   Exports only visible columns to a file as an HTML table. Saved as UTF-8.
     /// </summary>
-    /// <param name="AFileName">저장할 파일 경로</param>
-    /// <param name="AApplyStyles">True이면 조건부 서식 색상·스타일을 인라인 style 속성으로 적용합니다.</param>
+    /// <param name="AFileName">Path of the file to save</param>
+    /// <param name="AApplyStyles">If True, conditional formatting colors and styles are applied as inline style
+    /// attributes.</param>
     procedure ExportToHtml(const AFileName: string; AApplyStyles: Boolean = True);
     /// <summary>
-    ///   보이는 컬럼만 XLSX 형식으로 파일에 내보냅니다.
-    ///   숫자로 변환 가능한 셀은 숫자 셀로, 그 외는 문자열 셀로 기록합니다.
+    ///   Exports only visible columns to a file in XLSX format. Cells convertible to numbers are written as number
+    ///   cells, others as string cells.
     /// </summary>
-    /// <param name="AFileName">저장할 파일 경로</param>
-    /// <param name="ASheetName">시트 이름 (기본값: Sheet1)</param>
-    /// <exception cref="EExportError">워크북 생성·저장 실패 시 발생</exception>
+    /// <param name="AFileName">Path of the file to save</param>
+    /// <param name="ASheetName">Sheet name (default: Sheet1)</param>
+    /// <exception cref="EExportError">Raised when creating or saving the workbook fails</exception>
     procedure ExportToXlsx(const AFileName: string; const ASheetName: string = 'Sheet1');
-    /// <summary>이 형식으로 내보낼 수 있는가(IExportTarget).</summary>
+    /// <summary>Whether it can be exported in this format (IExportTarget).</summary>
     function  CanExport(AFormat: TExportFormat): Boolean;
-    /// <summary>파일로 내보낸다(IExportTarget).</summary>
+    /// <summary>Exports to a file (IExportTarget).</summary>
     procedure ExportFile(AFormat: TExportFormat; const AFileName: string);
-    /// <summary>xlsx 시트 하나를 읽어 그리드를 <b>통째로 채웁니다</b>(기존 내용은 지워집니다).</summary>
-    /// <param name="AFileName">읽을 xlsx 경로.</param>
-    /// <param name="ASheetIndex">시트 번호(0 = 첫 시트).</param>
+    /// <summary>Reads one xlsx sheet and fills the grid entirely (existing content is erased).</summary>
+    /// <param name="AFileName">Path of the xlsx to read.</param>
+    /// <param name="ASheetIndex">Sheet number (0 = first sheet).</param>
     /// <param name="AFirstRowIsHeader">
-    ///   True(기본)면 첫 행을 컬럼 제목으로 쓰고 데이터는 둘째 행부터 채운다.
-    ///   False 면 컬럼 제목을 <c>A</c>, <c>B</c>, <c>C</c> … 로 붙이고 첫 행부터 데이터로 본다.
+    ///   True (default) uses the first row as column titles and fills data from the second row. False titles the
+    ///   columns <c>A</c>, <c>B</c>, <c>C</c> ... and treats the first row as data.
     /// </param>
-    /// <returns>채운 데이터 행 수.</returns>
-    /// <exception cref="EXlsxImportError">파일·시트를 열 수 없거나 시트가 한도를 넘을 때.</exception>
+    /// <returns>Number of data rows filled.</returns>
+    /// <exception cref="EXlsxImportError">When the file or sheet cannot be opened or the sheet exceeds the
+    /// limit.</exception>
     /// <remarks>
-    ///   주의: <b>내부 모드(<c>gdmInternal</c>) 전용</b>이다. 가상 모드는 데이터를 앱이 들고 있으므로
-    ///   그리드가 채울 자리가 없다 — 그때는 <c>TXlsxImport.ReadSheet</c> 를 앱이 직접 부른다.
-    ///   <para>엑셀의 병합 칸은 <see cref="MergeCells"/> 로 그대로 옮긴다. 정렬·필터·그룹은
-    ///   가져오기 전에 풀어 둔다 — 화면 순서와 데이터 순서가 어긋난 채로 채우면
-    ///   엉뚱한 자리에 병합이 생긴다.</para>
+    ///   Warning: internal mode (<c>gdmInternal</c>) only. In virtual mode the app holds the data, so there is nowhere
+    ///   for the grid to fill - then the app calls <c>TXlsxImport.ReadSheet</c> itself.
+    ///   <para>Excel merged cells are carried over with <see cref="MergeCells"/>. Sort, filter and group are cleared
+    ///   before importing - filling while screen order and data order differ puts merges in wrong places.</para>
     /// </remarks>
     function  ImportFromXlsx(const AFileName: string; ASheetIndex: Integer = 0;
       AFirstRowIsHeader: Boolean = True): Integer;
     /// <summary>
-    ///   보이는 컬럼·데이터 행을 FBExport 소스(IExportSource)로 구성합니다.
-    ///   TDataExport 로 임의 포맷(csv/tsv/json/xlsx/...)으로 내보낼 수 있습니다.
-    ///   그룹 헤더 행은 제외하며, 수와 날짜의 필드는 서식 없는 값을, 그 밖은 표시 텍스트를 줍니다(NULL 은 IsNull 로 판별).
-    ///   소스는 그리드를 직접 순회하는 스트리밍 커서이므로 행을 메모리에 적재하지 않습니다 —
-    ///   소스 사용(내보내기 완료) 전에 그리드를 해제하거나 데이터를 변경하지 마십시오.
+    ///   Makes the visible columns and data rows into an FBExport source (IExportSource). TDataExport can export it in
+    ///   any format (csv/tsv/json/xlsx/...). Group header rows are excluded; number and date fields give unformatted
+    ///   values, others display text (NULL is told by IsNull).
+    ///   The source is a streaming cursor that iterates the grid directly, so rows are not loaded into memory - do not
+    ///   free the grid or change data before you finish using the source (finish exporting).
     /// </summary>
     function BuildExportSource: IExportSource;
     /// <summary>
-    ///   기본 프린터로 그리드를 인쇄합니다.
-    ///   매 페이지 컬럼 헤더를 반복하고 하단에 페이지 번호를 표시합니다.
+    ///   Prints the grid on the default printer. Repeats column headers on every page and shows the page number at the
+    ///   bottom.
     /// </summary>
-    /// <param name="ATitle">페이지 상단 제목. 빈 문자열이면 생략됩니다.</param>
+    /// <param name="ATitle">Title at the top of the page. Omitted if an empty string.</param>
     /// <remarks>
-    ///   공용 인쇄 인프라(<c>Vcl.Printers</c>)를 거친다 — 벡터(XPS) 백엔드가 쓸 수 있으면
-    ///   그쪽으로, 아니면 D2D 래스터로 나간다. 화면과 <b>같은 렌더 경로</b>다.
+    ///   Goes through the common print infrastructure (<c>Vcl.Printers</c>) - if the vector (XPS) backend is usable it
+    ///   goes that way, otherwise D2D raster. The same render path as the screen.
     /// </remarks>
     procedure Print(const ATitle: string = '');
 
     /// <summary>
-    ///   인쇄 미리보기 창을 띄웁니다 — 종이에 나갈 모습을 페이지 단위로 보고 바로 인쇄합니다.
+    ///   Shows the print preview window - see page by page how it will go to paper and print right away.
     /// </summary>
-    /// <param name="ATitle">페이지 상단 제목. 빈 문자열이면 생략됩니다.</param>
+    /// <param name="ATitle">Title at the top of the page. Omitted if an empty string.</param>
     /// <remarks>
-    ///   공용 미리보기 창(<c>Vcl.PrintPreview</c>)을 쓴다 — 미리보기와 인쇄가 같은
-    ///   <see cref="PrintPage"/> 를 거치므로 화면과 종이가 어긋나지 않는다.
+    ///   Uses the common preview window (<c>Vcl.PrintPreview</c>) - preview and printing go through the same
+    ///   <see cref="PrintPage"/>, so screen and paper do not diverge.
     /// </remarks>
     procedure PrintPreview(const ATitle: string = '');
 
-    { IPrintable — 공용 인쇄 인프라(Vcl.Printers) 계약. D2D 로 종이에 그린다. }
+    { IPrintable - contract of the common print infrastructure (Vcl.Printers). Draws on paper with D2D. }
 
     /// <summary>
-    ///   주어진 지면에 맞춰 인쇄 배치를 계산하고 총 페이지 수를 돌려줍니다(<c>IPrintable</c>).
+    ///   Computes the print layout for the given paper and returns the total page count (<c>IPrintable</c>).
     /// </summary>
-    /// <param name="APage">지면 정보(96DPI 논리 단위).</param>
-    /// <returns>총 페이지 수. 보이는 컬럼이나 행이 없으면 0.</returns>
+    /// <param name="APage">Paper information (96 DPI logical units).</param>
+    /// <returns>Total page count. 0 if there is no visible column or row.</returns>
     function  PreparePrint(const APage: TPrintPageInfo): Integer;
 
     /// <summary>
-    ///   계산된 배치로 한 페이지를 캔버스에 그립니다(<c>IPrintable</c>).
+    ///   Draws one page on the canvas with the computed layout (<c>IPrintable</c>).
     /// </summary>
-    /// <param name="ACanvas">그릴 캔버스. 좌표는 96DPI 논리 단위다.</param>
-    /// <param name="APage">그릴 페이지 정보.</param>
-    /// <remarks>반드시 <see cref="PreparePrint"/> 뒤에 호출된다 — 배치를 다시 계산하지 않는다.</remarks>
+    /// <param name="ACanvas">Canvas to draw on. Coordinates are 96 DPI logical units.</param>
+    /// <param name="APage">Information of the page to draw.</param>
+    /// <remarks>Always called after <see cref="PreparePrint"/> - the layout is not recomputed.</remarks>
     procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
 
-    /// <summary>모든 행을 선택합니다. <c>goMultiSelect</c> 가 없으면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Selects all rows. Does nothing without <c>goMultiSelect</c>.</summary>
     procedure SelectAll;
-    /// <summary>지정한 셀이 속한 병합을 풀어 원래 격자로 되돌립니다.</summary>
+    /// <summary>Unmerges the merge containing the specified cell back to the original lattice.</summary>
     procedure UnmergeCells(ACol, ARow: Integer);
 
     /// <summary>
-    ///   특정 컬럼의 필터를 해제합니다. 그 컬럼의 체크리스트 필터와 빌더 트리의 조건을
-    ///   모두 없앱니다(<c>IsColumnFiltered</c> 가 True 를 돌려주는 근거를 전부 지웁니다).
-    ///   필터 행에 친 조건식은 화면에 남아 있으므로 건드리지 않습니다.
-    ///   지운 것이 있을 때만 필터를 다시 적용하고 <c>OnFilterChanged</c> 를 발생시킵니다.
+    ///   Clears the filter of a particular column. Removes both that column's checklist filter and the builder tree
+    ///   conditions (erases every ground for <c>IsColumnFiltered</c> returning True).
+    ///   Condition expressions typed in the filter row remain on screen and are not touched.
+    ///   Only if something was removed is the filter reapplied and <c>OnFilterChanged</c> raised.
     /// </summary>
-    /// <param name="ACol">해제할 컬럼 인덱스.</param>
+    /// <param name="ACol">Column index to clear.</param>
     procedure ClearFilter(ACol: Integer);
-    /// <summary>컬럼 필터나 필터식이 하나라도 걸려 있는지. 값은 캐시되어 있어 호출이 싸다.</summary>
+    /// <summary>Whether any column filter or filter expression is applied. The value is cached, so calls are
+/// cheap.</summary>
     function  HasActiveFilters: Boolean;
     /// <summary>
-    ///   세 가지 필터를 모두 해제합니다 — 컬럼 체크리스트, 필터 행의 조건식, 빌더 트리.
-    ///   필터 행 편집기가 열려 있으면 편집을 취소하고 닫습니다(화면에 남은 글자와 실제
-    ///   상태가 어긋나지 않게 하기 위함). 필터를 다시 적용하고 <c>OnFilterChanged</c> 를
-    ///   발생시킵니다.
+    ///   Clears all three filters - column checklists, filter row conditions, builder tree.
+    ///   If the filter row editor is open, the edit is cancelled and closed (so the remaining text on screen does not
+    ///   disagree with the actual state). Reapplies the filter and raises <c>OnFilterChanged</c>.
     /// </summary>
     /// <remarks>
-    ///   빌더 트리만 남기고 싶으면 이 메서드가 아니라 개별 해제 수단을 쓰십시오 —
-    ///   빌더 트리만 지우려면 <c>ClearFilterTree</c> 입니다.
+    ///   To keep only the builder tree, use the individual clearing means instead of this method -
+    ///   to clear only the builder tree it is <c>ClearFilterTree</c>.
     /// </remarks>
     procedure ClearAllFilters;
-    /// <summary>정렬을 모두 풀어 데이터 순서 그대로 보이게 합니다.</summary>
+    /// <summary>Removes all sorting so data order shows as is.</summary>
     /// <remarks>
-    ///   주의: <c>SortByColumn(-1, soNone)</c> 으로는 풀리지 않는다 — 그쪽은 <b>키를 하나 더하는</b>
-    ///   메서드라 컬럼이 없는 정렬 키가 남는다. 필터·그룹에는 각각 <c>ClearAllFilters</c>·
-    ///   <c>ClearGrouping</c> 이 있는데 정렬만 없었다.
+    ///   Warning: <c>SortByColumn(-1, soNone)</c> does not remove it - that method adds one key, so a sort key without
+    ///   a column remains. Filter and group have <c>ClearAllFilters</c> and <c>ClearGrouping</c> respectively, only
+    ///   sort had none.
     /// </remarks>
     procedure ClearSorting;
     /// <summary>
-    ///   특정 컬럼의 고유 값 목록을 반환합니다 (정렬됨).
+    ///   Returns the list of distinct values of a particular column (sorted).
     /// </summary>
     function GetDistinctValues(ACol: Integer): TArray<string>; overload;
     /// <summary>
-    ///   특정 컬럼의 고유 값 목록을 반환합니다(정렬됨). <see cref="FilterValueLimit"/> 에
-    ///   걸려 잘렸는지 함께 알려 줍니다.
+    ///   Returns the list of distinct values of a particular column (sorted). Also tells whether it was truncated by
+    ///   <see cref="FilterValueLimit"/>.
     /// </summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="ATruncated">상한에 걸려 <b>일부만</b> 모았으면 True.</param>
-    /// <returns>고유 값 목록(오름차순).</returns>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="ATruncated">True if the limit was hit and only some were collected.</param>
+    /// <returns>List of distinct values (ascending).</returns>
     function GetDistinctValues(ACol: Integer; out ATruncated: Boolean): TArray<string>; overload;
     /// <summary>
-    ///   특정 컬럼에 활성 필터가 있는지 반환합니다. 컬럼 체크리스트뿐 아니라 빌더 트리가
-    ///   그 컬럼을 보는 조건을 들고 있어도 True 입니다(헤더의 필터 표시가 이 값을 씁니다).
-    ///   필터 행의 조건식은 화면에 그대로 보이므로 여기에 포함하지 않습니다.
+    ///   Returns whether a particular column has an active filter. True not only for a column checklist but also when
+    ///   the builder tree holds a condition looking at that column (the header filter mark uses this value).
+    ///   Filter row condition expressions are visible on screen as is, so they are not included here.
     /// </summary>
-    /// <param name="ACol">확인할 컬럼 인덱스.</param>
-    /// <returns>필터가 걸려 있으면 True.</returns>
+    /// <param name="ACol">Column index to check.</param>
+    /// <returns>True if a filter is applied.</returns>
     function IsColumnFiltered(ACol: Integer): Boolean;
     /// <summary>
-    ///   특정 컬럼에 제외할 값 목록으로 필터를 설정합니다.
+    ///   Sets a filter with a list of values to exclude on a particular column.
     /// </summary>
     procedure SetColumnFilter(ACol: Integer; const AExcluded: TArray<string>);
 
     /// <summary>
-    ///   필터 빌더 조건 트리의 루트(항상 그룹). 자식이 없으면 필터가 걸리지 않은 것입니다.
+    ///   Root of the filter builder condition tree (always a group). Without children no filter is applied.
     /// </summary>
     /// <remarks>
-    ///   주의: 이 트리는 체크리스트·필터 행과 <b>AND</b> 로 묶입니다 — 셋 중 하나라도 통과하지
-    ///   못하면 그 행은 걸러집니다. 트리를 직접 바꾼 뒤에는
-    ///   <see cref="ApplyFilters"/> 를 불러 다시 적용하십시오.
-    ///   주의: 여기서 얻은 <b>자식 노드 참조는 오래 들고 있지 마십시오</b> —
-    ///   <see cref="ShowFilterBuilder"/> · <see cref="LoadFilterTree"/> ·
-    ///   <see cref="ClearFilterTree"/> 가 기존 자식을 전부 해제합니다. 루트 자체는 그리드가
-    ///   사는 동안 같은 인스턴스로 남습니다.
+    ///   Warning: this tree is combined with the checklist and filter row by AND - a row failing any of the three is
+    ///   filtered out. After changing the tree directly, call <see cref="ApplyFilters"/> to reapply.
+    ///   Warning: do not hold child node references obtained here for long - <see cref="ShowFilterBuilder"/>,
+    ///   <see cref="LoadFilterTree"/> and <see cref="ClearFilterTree"/> free all existing children. The root itself
+    ///   stays the same instance while the grid lives.
     /// </remarks>
     property FilterTree: TFilterNode read FFilterTree;
-    /// <summary>필터 빌더 트리를 비웁니다. 체크리스트·필터 행은 건드리지 않습니다.</summary>
+    /// <summary>Empties the filter builder tree. Checklists and the filter row are not touched.</summary>
     procedure ClearFilterTree;
-    /// <summary>필터 빌더 트리를 JSON 으로 저장합니다.</summary>
+    /// <summary>Saves the filter builder tree as JSON.</summary>
     function  SaveFilterTree: string;
     /// <summary>
-    ///   JSON 에서 필터 빌더 트리를 되읽습니다. 형식이 어긋나면 기존 트리를 그대로 두고
-    ///   로그만 남깁니다.
+    ///   Reads the filter builder tree back from JSON. If the format is wrong, the existing tree is left and only a
+    ///   log is written.
     /// </summary>
-    /// <param name="AJson">읽을 JSON.</param>
+    /// <param name="AJson">JSON to read.</param>
     procedure LoadFilterTree(const AJson: string);
     /// <summary>
-    ///   필터 빌더 다이얼로그를 엽니다. 확인을 누르면 트리를 반영하고 필터를 다시 적용합니다.
+    ///   Opens the filter builder dialog. Pressing OK applies the tree and reapplies the filter.
     /// </summary>
-    /// <returns>사용자가 확인을 눌렀으면 True.</returns>
+    /// <returns>True if the user pressed OK.</returns>
     function  ShowFilterBuilder: Boolean;
 
     /// <summary>
-    ///   편집 가능 행을 삽입합니다 (ChangeTracker에 rsInserted 기록).
+    ///   Inserts an editable row (recorded as rsInserted in the ChangeTracker).
     /// </summary>
     procedure InsertEditableRow(AIndex: Integer);
     /// <summary>
-    ///   행을 삭제 마킹합니다 (실제 삭제 없이 rsDeleted 표시).
+    ///   Marks a row as deleted (shows rsDeleted without actually deleting).
     /// </summary>
     procedure DeleteEditableRow(AIndex: Integer);
     /// <summary>
-    ///   삭제 마킹된 행을 복원합니다.
+    ///   Restores a row marked as deleted.
     /// </summary>
     procedure UndeleteRow(AIndex: Integer);
     /// <summary>
-    ///   모든 변경을 되돌립니다 (셀 OldValue 복원, 삽입 행 제거).
+    ///   Reverts all changes (restores cell OldValue, removes inserted rows).
     /// </summary>
     procedure DiscardAllChanges;
 
     /// <summary>
-    ///   화면 행(visual) → 데이터 행(data) 매핑. 정렬/필터 적용 시 차이가 있음.
-    ///   ChangeTracker.GetRowState/IsCellModified 호출 시 변환 필수.
+    ///   Maps a screen row (visual) to a data row. They differ when sort or filter is applied.
+    ///   Conversion is required when calling ChangeTracker.GetRowState/IsCellModified.
     /// </summary>
     function VisualToDataRow(AVisualRow: Integer): Integer;
 
     /// <summary>
-    ///   지정 셀이 화면에 보이도록 수직·수평 스크롤합니다. 현재 셀(Col/Row)·선택 상태는
-    ///   바꾸지 않습니다(스크롤만 수행) — 선택까지 옮기려면 Col/Row 를 설정하십시오.
-    ///   범위를 벗어난 좌표는 무시합니다.
+    ///   Scrolls vertically and horizontally so the specified cell is visible. The current cell (Col/Row) and
+    ///   selection are not changed (only scrolls) - to move the selection too, set Col/Row.
+    ///   Out of range coordinates are ignored.
     /// </summary>
-    /// <param name="ACol">대상 컬럼 인덱스.</param>
-    /// <param name="AVisualRow">대상 화면 행(visual) 인덱스.</param>
+    /// <param name="ACol">Target column index.</param>
+    /// <param name="AVisualRow">Target screen row (visual) index.</param>
     procedure MakeCellVisible(ACol, AVisualRow: Integer);
 
     /// <summary>
-    ///   행별 높이 (0이면 DefaultRowHeight 사용). 쓰기는 96DPI 논리값입니다.
+    ///   Per row height (DefaultRowHeight is used if 0). Writing takes a 96 DPI logical value.
     /// </summary>
     /// <remarks>
-    ///   주의: 읽기는 <b>화면 px</b>다 — 배율·줄 수·미리보기 밴드까지 더한 실제 높이라 쓴 값과 다르다.
-    ///   <c>ActualRowHeight[R] := ActualRowHeight[R]</c> 처럼 되돌려 쓰지 않는다.
+    ///   Warning: reading gives screen px - the actual height including scale, line count and preview band, which
+    ///   differs from the written value. Do not write back as in <c>ActualRowHeight[R] := ActualRowHeight[R]</c>.
     /// </remarks>
     property ActualRowHeight[ARow: Integer]: Integer read GetActualRowHeight write SetActualRowHeight;
     /// <summary>
-    ///   셀 텍스트(내부 모드). <c>ARow</c> 는 <b>데이터 행</b>이지 화면 행이 아닙니다.
+    ///   Cell text (internal mode). <c>ARow</c> is a data row, not a screen row.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="DataMode"/> 가 <c>gdmVirtual</c> 이면 여기에 넣어도 화면에 나오지 않습니다 —
-    ///   그 모드는 <see cref="OnGetCellText"/> 로 묻습니다.
+    ///   Warning: if <see cref="DataMode"/> is <c>gdmVirtual</c>, putting it here does not show on screen - that mode
+    ///   asks <see cref="OnGetCellText"/>.
     /// </remarks>
     property Cells[ACol, ARow: Integer]: string read GetCell write SetCell;
-    /// <summary>컬럼의 바닥글 집계 값(합계·평균 등). 집계가 없는 컬럼은 빈 문자열.</summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
+    /// <summary>Footer aggregate value of a column (sum, average and so on). Empty string for a column without an
+/// aggregate.</summary>
+    /// <param name="ACol">Column index.</param>
     /// <remarks>
-    ///   숫자는 <c>TryReadNumber</c> 로 읽는다("1,234" 도 1234). 필터를 지난 모든 행이 대상이고, 그룹을 접어도 바뀌지
-    ///   않는다. 숫자로 읽지 못한 셀은 빠진다 — 몇 개인지는 <see cref="FooterUnreadCount"/>.
+    ///   Numbers are read with <c>TryReadNumber</c> ("1,234" is 1234 too). All rows passing the filter are included,
+    ///   and collapsing groups does not change it. Cells that cannot be read as numbers are left out - how many is
+    ///   <see cref="FooterUnreadCount"/>.
     /// </remarks>
     function  FooterValue(ACol: Integer): string;
-    /// <summary>글이 있는데 숫자로 읽지 못해 바닥글 집계(합계·평균·최대·최소)에서 빠진 셀의 수. 빈 셀은 세지 않는다.</summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
+    /// <summary>Number of cells that have text but could not be read as numbers and were left out of the footer
+/// aggregates (sum, average, maximum, minimum). Empty cells are not counted.</summary>
+    /// <param name="ACol">Column index.</param>
     function  FooterUnreadCount(ACol: Integer): Integer;
-    /// <summary>그리드 밖에 있는 데이터(가상 모드)가 바뀌었음을 알린다 — 캐시해 둔 집계를 버리게 한다.</summary>
-    /// <remarks>다시 그리지는 않는다. 화면도 바꾸려면 <c>Invalidate</c> 를 함께 부른다.</remarks>
+    /// <summary>Tells that data outside the grid (virtual mode) changed - makes it discard cached aggregates.</summary>
+    /// <remarks>Does not repaint. To change the screen too, call <c>Invalidate</c> as well.</remarks>
     procedure NotifyDataChanged;
     /// <summary>
-    ///   가상 모드에서도 바닥글 집계와 조건부 서식 통계(데이터 막대·색 눈금·상하위)를 캐시할지. 기본 False.
+    ///   Whether to cache footer aggregates and conditional formatting statistics (data bars, color scales,
+    ///   top/bottom) in virtual mode too. Default False.
     /// </summary>
     /// <remarks>
-    ///   주의: 가상 모드는 값이 그리드 밖에 있어, 그리드는 값이 언제 바뀌는지 모른다. 그래서 기본은 그릴 때마다
-    ///   모든 행을 다시 집계한다(행이 많으면 스크롤·호버마다 전 행을 돈다). 값이 바뀔 때마다
-    ///   <see cref="NotifyDataChanged"/> 를 부르는 쪽만 이것을 켠다 — 켜 놓고 알리지 않으면 옛 집계가 남는다.
+    ///   Warning: in virtual mode the values are outside the grid, so the grid does not know when they change. So by
+    ///   default it re-aggregates all rows on every draw (with many rows it goes over all of them on each scroll and
+    ///   hover). Turn this on only if you call <see cref="NotifyDataChanged"/> whenever values change - turning it on
+    ///   without reporting leaves old aggregates.
     /// </remarks>
     property FooterCacheInVirtualMode: Boolean read FFooterCacheInVirtualMode write FFooterCacheInVirtualMode;
     /// <summary>
-    ///   셀 변경 추적기. <see cref="EditTracking"/> 이 True 일 때만 만들어집니다(아니면 nil).
+    ///   Cell change tracker. Created only when <see cref="EditTracking"/> is True (otherwise nil).
     /// </summary>
     property ChangeTracker: TChangeTracker read FChangeTracker;
-    /// <summary>현재 셀의 컬럼 인덱스.</summary>
+    /// <summary>Column index of the current cell.</summary>
     property Col: Integer read FCol write SetCol;
     /// <summary>
-    ///   그리드 색상 묶음. 대입하면 <b>바꾼 멤버만</b> 앱 지정값으로 고정되고, 나머지는
-    ///   계속 테마·스타일 시트를 따라갑니다.
+    ///   Grid color set. When assigned, only the members you changed are fixed as app specified values, and the rest
+    ///   keep following the theme and style sheet.
     /// </summary>
     /// <remarks>
-    ///   주의: 대입 시점의 테마 계산값과 다른 멤버를 '앱이 일부러 바꾼 것' 으로 기억해 테마가
-    ///   바뀌어도 유지한다(그러지 않으면 대입한 값이 다음 테마 변경 때 조용히 사라진다). 따라서
-    ///   <c>LC := Grid.Colors; LC.Background := clWhite; Grid.Colors := LC;</c> 는
-    ///   Background 하나만 고정하고 나머지 21개는 테마를 계속 따른다.
-    ///   여러 컨트롤에 한꺼번에 적용할 색은 이 프로퍼티가 아니라 스타일 시트
-    ///   (<c>TGrid::header { bg: ... }</c>)를 쓴다.
-    ///   주의: getter 가 값을 복사해 돌려주므로 <c>Grid.Colors.Background := clWhite;</c> 는
-    ///   <b>컴파일되지 않는다</b>(E2064). 의도한 제약이다 — 필드를 그대로 노출하면 그
-    ///   대입이 세터를 거치지 않아 오버라이드로 기록되지 않고 다음 테마 변경 때 조용히
-    ///   사라진다. 레코드를 받아 고치고 통째로 되돌려 준다.
+    ///   Warning: members differing from the theme computed values at assignment time are remembered as "changed by
+    ///   the app on purpose" and kept even when the theme changes (otherwise the assigned values would silently vanish
+    ///   at the next theme change). So
+    ///   <c>LC := Grid.Colors; LC.Background := clWhite; Grid.Colors := LC;</c> fixes only Background and the other 21
+    ///   keep following the theme.
+    ///   For colors to apply to several controls at once use a style sheet (<c>TGrid::header { bg: ... }</c>), not
+    ///   this property.
+    ///   Warning: the getter returns a copy of the value, so <c>Grid.Colors.Background := clWhite;</c> does not compile
+    ///   (E2064). An intended restriction - exposing the field directly would let that assignment bypass the setter,
+    ///   not be recorded as an override and silently vanish at the next theme change. Take the record, change it and
+    ///   give it back whole.
     /// </remarks>
     property Colors: TGridColors read GetColors write SetColors;
     /// <summary>
-    ///   편집 추적 모드. True이면 ChangeTracker를 생성하고 셀 변경을 추적합니다.
+    ///   Edit tracking mode. If True, a ChangeTracker is created and cell changes are tracked.
     /// </summary>
     property EditTracking: Boolean read FEditTracking write SetEditTracking;
     /// <summary>
-    ///   현재 셀의 행. <b>화면 행</b>(정렬·필터 적용 후) 기준입니다.
+    ///   Row of the current cell. Based on screen rows (after sort and filter).
     /// </summary>
     /// <remarks>
-    ///   주의: <c>Cells[]</c>·<c>DeleteRow</c> 는 <b>데이터 행</b>을 받습니다 — 이 값을 그대로
-    ///   넘기면 정렬·필터 상태에서 엉뚱한 레코드를 건드립니다. <c>MapRow</c> 를 거치십시오.
+    ///   Warning: <c>Cells[]</c> and <c>DeleteRow</c> take data rows - passing this value as is touches the wrong
+    ///   record under sort or filter. Go through <c>MapRow</c>.
     /// </remarks>
     property Row: Integer read FRow write SetRow;
-    /// <summary>데이터 행 수. 대입하면 늘리거나 잘라 냅니다(내부 모드).</summary>
+    /// <summary>Number of data rows. Assigning grows or truncates (internal mode).</summary>
     property RowCount: Integer read GetRowCount write SetRowCount;
     /// <summary>
-    ///   선택된 셀 개수 (셀 선택 모드)
+    ///   Number of selected cells (cell selection mode)
     /// </summary>
     property SelectedCellCount: Integer read GetSelectedCellCount;
     /// <summary>
-    ///   선택된 셀 좌표 (셀 선택 모드).
-    ///   경고: O(N) lookup — 반복 순회 시 GetSelectedCellsSnapshot 사용 권장.
+    ///   Coordinates of a selected cell (cell selection mode).
+    ///   Warning: O(N) lookup - for repeated iteration GetSelectedCellsSnapshot is recommended.
     /// </summary>
     property SelectedCells[AIndex: Integer]: TCellCoord read GetSelectedCell;
-    /// <summary>선택을 이루는 사각 범위 수. 전체 선택이어도 보통 1 이다.</summary>
+    /// <summary>Number of rectangular ranges making up the selection. Usually 1 even with select all.</summary>
     property SelectedRangeCount: Integer read GetSelectedRangeCount;
     /// <summary>
-    ///   선택을 이루는 사각 범위. 범위끼리 겹치지 않으므로 그대로 순회해도 셀이 중복되지 않는다.
+    ///   A rectangular range of the selection. Ranges do not overlap, so iterating them does not duplicate cells.
     /// </summary>
     property SelectedRanges[AIndex: Integer]: TGridRange read GetSelectedRange;
-    /// <summary>선택 전체를 감싸는 최소 사각형. 선택이 없으면 빈 범위.</summary>
+    /// <summary>Smallest rectangle enclosing the whole selection. Empty range if nothing is selected.</summary>
     property Selection: TGridRange read GetSelectionBounds;
-    /// <summary>기존 선택을 버리고 사각 범위 하나를 선택합니다.</summary>
-    /// <param name="ALeft">한쪽 컬럼.</param>
-    /// <param name="ATop">한쪽 행(뷰 인덱스).</param>
-    /// <param name="ARight">반대쪽 컬럼.</param>
-    /// <param name="ABottom">반대쪽 행(뷰 인덱스).</param>
+    /// <summary>Discards the existing selection and selects one rectangular range.</summary>
+    /// <param name="ALeft">One column.</param>
+    /// <param name="ATop">One row (view index).</param>
+    /// <param name="ARight">Opposite column.</param>
+    /// <param name="ABottom">Opposite row (view index).</param>
     procedure SelectRange(ALeft, ATop, ARight, ABottom: Integer);
-    /// <summary>사각 범위를 기존 선택에 더합니다. 겹치는 부분은 중복되지 않습니다.</summary>
-    /// <param name="ALeft">한쪽 컬럼.</param>
-    /// <param name="ATop">한쪽 행(뷰 인덱스).</param>
-    /// <param name="ARight">반대쪽 컬럼.</param>
-    /// <param name="ABottom">반대쪽 행(뷰 인덱스).</param>
+    /// <summary>Adds a rectangular range to the existing selection. Overlapping parts are not duplicated.</summary>
+    /// <param name="ALeft">One column.</param>
+    /// <param name="ATop">One row (view index).</param>
+    /// <param name="ARight">Opposite column.</param>
+    /// <param name="ABottom">Opposite row (view index).</param>
     procedure AddSelectedRange(ALeft, ATop, ARight, ABottom: Integer);
     /// <summary>
-    ///   선택된 셀 전체를 한 번에 TArray&lt;TCellCoord&gt; 로 반환.
-    ///   SelectedCells[i] 를 루프로 읽으면 O(N²) — 이 메서드는 O(N) 보장.
+    ///   Returns all selected cells at once as TArray&lt;TCellCoord&gt;.
+    ///   Reading SelectedCells[i] in a loop is O(N²) - this method guarantees O(N).
     /// </summary>
     function GetSelectedCellsSnapshot: TArray<TCellCoord>;
-    /// <summary>컬럼을 그룹 키로 추가합니다. gdmInternal 전용. 중복 무시.</summary>
+    /// <summary>Adds a column as a group key. gdmInternal only. Duplicates ignored.</summary>
     procedure GroupByColumn(AColIndex: Integer);
-    /// <summary>그룹 키 컬럼을 해제합니다.</summary>
+    /// <summary>Removes a group key column.</summary>
     procedure UngroupColumn(AColIndex: Integer);
-    /// <summary>모든 그룹화를 해제하고 일반 정렬로 복귀합니다.</summary>
+    /// <summary>Removes all grouping and returns to ordinary sorting.</summary>
     procedure ClearGrouping;
     /// <summary>
-    ///   지금 이 그리드에서 <b>그룹화가 가능한가</b>. 그룹 상자 표시·드롭 처리·우클릭
-    ///   메뉴·<see cref="LoadLayout"/> 이 모두 이 하나를 본다.
+    ///   Whether grouping is possible in this grid now. Showing the group box, drop handling, the right click menu and
+    ///   <see cref="LoadLayout"/> all look at this one.
     /// </summary>
     /// <remarks>
-    ///   주의: 판정이 흩어져 있어서 <b>가상 모드에서 그룹 상자만 떠 있었다</b> —
-    ///   <c>GroupByColumn</c> 은 즉시 나가는데 상자는 <c>DataMode</c> 를 보지 않아,
-    ///   "여기로 끌어 놓으세요" 라고 적힌 자리에 컬럼을 놓아도 아무 일도 없었다.
-    ///   같은 뿌리로 <c>LoadLayout</c> 의 그룹 복원도 조용히 실패했다.
-    ///   <para>가상 모드는 행을 그리드가 소유하지 않아 묶을 대상이 없다 — 못 하는 일에
-    ///   자리를 내주지 않는다.</para>
+    ///   Warning: the judgment used to be scattered, so in virtual mode only the group box showed -
+    ///   <c>GroupByColumn</c> exits at once but the box did not look at <c>DataMode</c>, so dropping a column where it
+    ///   said "drag here" did nothing. From the same root, group restore of <c>LoadLayout</c> also failed silently.
+    ///   <para>In virtual mode the grid does not own rows, so there is nothing to group - no space is given to what
+    ///   cannot be done.</para>
     /// </remarks>
-    /// <returns>그룹화를 받을 수 있으면 True.</returns>
+    /// <returns>True if grouping can be accepted.</returns>
     function  CanGroup: Boolean;
-    /// <summary><c>TGridAction</c> 이 이 그리드를 대상으로 삼는가. 셀이 그리드의 것이 아닌 파생 클래스는 False.</summary>
+    /// <summary>Whether <c>TGridAction</c> targets this grid. False for descendants whose cells are not the
+/// grid's.</summary>
     function  TakesGridCommands: Boolean; virtual;
-    /// <summary>이 그리드가 툴바와 기본 메뉴에 내놓는 명령 목록을 채운다(<c>ICommandProvider</c>).</summary>
-    /// <param name="AList">채울 목록.</param>
+    /// <summary>Fills the list of commands this grid offers to toolbars and default menus
+/// (<c>ICommandProvider</c>).</summary>
+    /// <param name="AList">List to fill.</param>
     procedure ListCommands(AList: TControlCommands); virtual;
-    /// <summary>False — 누른 자리(헤더·본문·요약 줄)에 맞는 메뉴를 스스로 띄운다.</summary>
+    /// <summary>False - shows by itself the menu matching the pressed place (header, body, summary line).</summary>
     function  ShowsDefaultMenu: Boolean;
-    /// <summary>마지막으로 누른 자리의 기본 메뉴 항목을 더한다(<c>IDefaultMenu</c>).</summary>
+    /// <summary>Adds the default menu items of the last pressed place (<c>IDefaultMenu</c>).</summary>
     function  FillDefaultMenu(AMenu: TPopupMenu; const ASpot: TPoint): TObject;
-    /// <summary>현재 그룹화 활성 여부 (gdmInternal + FGroupColumns.Count > 0).</summary>
+    /// <summary>Whether grouping is active now (gdmInternal + FGroupColumns.Count > 0).</summary>
     function  IsGrouped: Boolean;
     /// <summary>
-    ///   그 행이 <b>새 항목 입력용 빈 행</b>인지(맨 아래 한 줄). 데이터 행이 아닙니다.
+    ///   Whether that row is the empty row for entering a new item (one line at the very bottom). Not a data row.
     /// </summary>
-    /// <param name="ARow">뷰 행 인덱스.</param>
-    /// <returns>새 항목 행이면 True.</returns>
+    /// <param name="ARow">View row index.</param>
+    /// <returns>True for the new item row.</returns>
     function  IsNewItemRow(ARow: Integer): Boolean;
     /// <summary>
-    ///   행을 <paramref name="AFrom"/> 에서 <paramref name="ATo"/> 위치로 옮깁니다.
+    ///   Moves a row from position <paramref name="AFrom"/> to <paramref name="ATo"/>.
     /// </summary>
-    /// <param name="AFrom">옮길 행(뷰=데이터 인덱스, 정렬·필터가 없을 때만 유효).</param>
-    /// <param name="ATo">놓을 자리.</param>
-    /// <returns>실제로 옮겼으면 True.</returns>
+    /// <param name="AFrom">Row to move (view = data index, valid only without sort or filter).</param>
+    /// <param name="ATo">Where to put it.</param>
+    /// <returns>True if actually moved.</returns>
     /// <remarks>
-    ///   정렬·필터·그룹이 걸려 있으면 화면 순서가 저장 순서와 다르므로 아무 것도 하지 않는다 —
-    ///   그 상태에서 옮기면 사용자가 본 위치와 다른 곳에 놓인다.
+    ///   With sort, filter or group applied, screen order differs from stored order, so it does nothing - moving in
+    ///   that state would put it somewhere other than where the user saw.
     /// </remarks>
     function  MoveRow(AFrom, ATo: Integer): Boolean;
     /// <summary>
-    ///   현재 행을 위(<c>-1</c>)나 아래(<c>+1</c>)로 한 칸 옮기고 커서가 따라갑니다.
-    ///   Alt+↑/↓ 가 부르는 것과 같은 동작입니다.
+    ///   Moves the current row up (<c>-1</c>) or down (<c>+1</c>) by one and the cursor follows.
+    ///   The same action Alt+Up/Down calls.
     /// </summary>
-    /// <param name="ADelta">옮길 칸 수. 음수면 위로.</param>
-    /// <returns>옮겼으면 True. <c>AllowRowMove</c> 가 꺼져 있거나 정렬·필터·그룹이 걸려 있거나
-    ///   끝에 닿았으면 False.</returns>
+    /// <param name="ADelta">Number of rows to move. Negative is up.</param>
+    /// <returns>True if moved. False if <c>AllowRowMove</c> is off, sort, filter or group is applied, or the end was
+    ///   reached.</returns>
     /// <remarks>
-    ///   주의: 가상 모드에서는 <see cref="OnRowMoveRequest"/> 가 처리해야 옮겨진다 — 그리드가
-    ///   행을 소유하지 않아서다. 새 항목 행은 옮기지 않는다.
+    ///   Warning: in virtual mode <see cref="OnRowMoveRequest"/> must handle it for the move to happen - because the
+    ///   grid does not own the rows. The new item row is not moved.
     /// </remarks>
     function  MoveCurrentRow(ADelta: Integer): Boolean;
     /// <summary>
-    ///   <see cref="MoveCurrentRow"/> 가 지금 성공할 수 있는 상태인지 묻습니다. 버튼·메뉴의 활성
-    ///   상태를 정할 때 씁니다.
+    ///   Asks whether <see cref="MoveCurrentRow"/> could succeed now. Used to set the enabled state of buttons and
+    ///   menus.
     /// </summary>
-    /// <param name="ADelta">옮길 칸 수. 음수면 위로. 0 이면 False.</param>
-    /// <returns>현재 행을 그만큼 옮길 수 있으면 True.</returns>
+    /// <param name="ADelta">Number of rows to move. Negative is up. False if 0.</param>
+    /// <returns>True if the current row can be moved that far.</returns>
     /// <remarks>
-    ///   주의: <c>AllowRowMove</c> 가 꺼져 있으면 늘 False 다 — 행 이동 버튼을 달았는데 눌러도
-    ///   아무 일이 없다면 그것부터 본다.
+    ///   Warning: always False if <c>AllowRowMove</c> is off - if you added row move buttons and pressing does
+    ///   nothing, check that first.
     /// </remarks>
     function  CanMoveCurrentRow(ADelta: Integer): Boolean;
 
     /// <summary>
-    ///   클라이언트 좌표에 있는 셀의 사각형을 돌려줍니다(클라이언트 좌표 기준).
+    ///   Returns the rectangle of a cell (in client coordinates).
     /// </summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="ARow">행 인덱스(화면 순서).</param>
-    /// <returns>셀 사각형. 화면 밖이거나 인덱스가 잘못됐으면 빈 사각형.</returns>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="ARow">Row index (screen order).</param>
+    /// <returns>Cell rectangle. Empty rectangle if off screen or the index is wrong.</returns>
     /// <remarks>
-    ///   끌어다 놓기에서 <b>놓을 자리 표시선</b>을 앱이 그릴 때 쓴다. 앱이 <c>OnDrawCell</c> 에서
-    ///   사각형을 기록해 역산하면 <b>줄 높이가 일정하다는 가정</b>에 기대게 되어 그리드가
-    ///   그것을 바꿀 때 조용히 깨진다.
+    ///   Used when the app draws a drop position indicator line in drag and drop. If the app records rectangles in
+    ///   <c>OnDrawCell</c> and works backwards, it relies on the assumption of a constant line height, which breaks
+    ///   silently when the grid changes it.
     /// </remarks>
     function  CellRect(ACol, ARow: Integer): TRect;
 
     /// <summary>
-    ///   클라이언트 좌표에 있는 행의 인덱스(화면 순서)를 돌려줍니다.
+    ///   Returns the index (screen order) of the row at the client coordinates.
     /// </summary>
-    /// <param name="AX">클라이언트 X. 자료 영역 밖이면 -1 을 돌려줍니다.</param>
-    /// <param name="AY">클라이언트 Y.</param>
-    /// <returns>행 인덱스. 그 자리에 행이 없으면 -1.</returns>
+    /// <param name="AX">Client X. Returns -1 outside the data area.</param>
+    /// <param name="AY">Client Y.</param>
+    /// <returns>Row index. -1 if there is no row at that place.</returns>
     /// <remarks>
-    ///   주의: <c>AX</c> 를 함께 받는 것은 <b>자료 영역 밖을 걸러 내기</b> 위해서다.
-    ///   인디케이터·스크롤바 위에서도 행 번호를 돌려주면 앱이 엉뚱한 자리에 놓는다.
+    ///   Warning: <c>AX</c> is taken too in order to filter out places outside the data area. Returning a row number
+    ///   over the indicator or scrollbar would make the app drop in the wrong place.
     /// </remarks>
     function  RowAtPos(AX, AY: Integer): Integer;
 
-    /// <summary>모든 그룹을 펼칩니다.</summary>
+    /// <summary>Expands all groups.</summary>
     procedure ExpandAllGroups;
-    /// <summary>모든 그룹을 접습니다.</summary>
+    /// <summary>Collapses all groups.</summary>
     procedure CollapseAllGroups;
-    /// <summary>현재 그룹화된 컬럼 수.</summary>
+    /// <summary>Number of columns grouped now.</summary>
     property GroupedColumnCount: Integer read GetGroupedColumnCount;
-    /// <summary><paramref name="AIndex"/> 번째 그룹 키 컬럼의 인덱스. 없으면 -1.</summary>
-    /// <param name="AIndex">그룹 키 순번(0 = 가장 바깥 그룹).</param>
-    /// <returns>컬럼 인덱스, 범위를 벗어나면 -1.</returns>
+    /// <summary>Index of the <paramref name="AIndex"/>th group key column. -1 if none.</summary>
+    /// <param name="AIndex">Group key ordinal (0 = outermost group).</param>
+    /// <returns>Column index, -1 if out of range.</returns>
     function  GroupedColumn(AIndex: Integer): Integer;
 
     /// <summary>
-    ///   찾기 패널을 열고 입력란에 포커스를 줍니다(Ctrl+F 와 같은 동작).
+    ///   Opens the find panel and focuses the input box (same as Ctrl+F).
     /// </summary>
     procedure ShowFind;
-    /// <summary>찾기 패널을 닫고 강조를 지웁니다(Esc 와 같은 동작).</summary>
+    /// <summary>Closes the find panel and clears highlights (same as Esc).</summary>
     procedure HideFind;
     /// <summary>
-    ///   현재 선택 위치 <b>다음</b>의 일치 셀로 이동합니다. 끝에 닿으면 처음으로 돌아갑니다.
+    ///   Moves to the matching cell after the current selection. Wraps to the beginning at the end.
     /// </summary>
-    /// <returns>일치를 찾아 이동했으면 True.</returns>
+    /// <returns>True if a match was found and moved to.</returns>
     function  FindNext: Boolean;
-    /// <summary>현재 선택 위치 <b>이전</b>의 일치 셀로 이동합니다. 처음에 닿으면 끝으로 돌아갑니다.</summary>
-    /// <returns>일치를 찾아 이동했으면 True.</returns>
+    /// <summary>Moves to the matching cell before the current selection. Wraps to the end at the beginning.</summary>
+    /// <returns>True if a match was found and moved to.</returns>
     function  FindPrevious: Boolean;
     /// <summary>
-    ///   셀 텍스트가 현재 <see cref="FindText"/> 와 일치하는지(대소문자 무시 부분일치).
+    ///   Whether the cell text matches the current <see cref="FindText"/> (case insensitive partial match).
     /// </summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="ARow">화면에 보이는 순서의 행(<see cref="Row"/> 와 같은 번호).</param>
-    /// <returns>검색어가 비어 있지 않고 셀 텍스트에 포함되면 True.</returns>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="ARow">Row in screen order (same numbering as <see cref="Row"/>).</param>
+    /// <returns>True if the search term is not empty and is contained in the cell text.</returns>
     function  IsFindMatch(ACol, ARow: Integer): Boolean;
 
     /// <summary>
-    ///   찾기 검색어. 값을 넣으면 <b>즉시</b> 일치 셀이 강조되고 첫 일치로 이동합니다
-    ///   (증분 검색). 빈 문자열이면 강조가 사라집니다.
+    ///   Find term. Setting it immediately highlights matching cells and moves to the first match (incremental
+    ///   search). An empty string removes the highlight.
     /// </summary>
     property FindText: string read FFindText write SetFindText;
 
     /// <summary>
-    ///   컬럼 폭·순서·표시·정렬·그룹 상태를 JSON 한 덩어리로 뽑습니다.
+    ///   Extracts column width, order, visibility, sort and group state as one JSON chunk.
     /// </summary>
     /// <returns>
-    ///   <see cref="LoadLayout"/> 에 그대로 되돌려 줄 수 있는 JSON. 설정 파일에 담아 두는 용도입니다.
+    ///   JSON that can be given back to <see cref="LoadLayout"/> as is. Meant to be kept in a settings file.
     /// </returns>
     /// <remarks>
-    ///   주의: 파생이 자기 상태를 얹을 수 있게 <c>virtual</c> 이다 — 밴드 그리드는 밴드의
-    ///   접힘·순서·고정을 여기에 더한다. 그러지 않으면 컬럼 폭·순서는 돌아오는데
-    ///   <b>밴드만 펼쳐진 채</b> 복원돼 더 헷갈린다.
+    ///   Warning: <c>virtual</c> so descendants can add their state - the band grid adds band collapse, order and
+    ///   fixing here. Otherwise column width and order come back while only the bands are restored expanded, which is
+    ///   more confusing.
     /// </remarks>
     function  SaveLayout: string; virtual;
     /// <summary>
-    ///   <see cref="SaveLayout"/> 이 만든 JSON 을 읽어 컬럼 폭·순서·표시·정렬·그룹을 되돌립니다.
+    ///   Reads JSON made by <see cref="SaveLayout"/> and restores column width, order, visibility, sort and group.
     /// </summary>
-    /// <param name="AJson">저장해 둔 배치 JSON. 빈 문자열이면 아무 일도 하지 않습니다.</param>
+    /// <param name="AJson">Saved layout JSON. Does nothing if an empty string.</param>
     /// <remarks>
-    ///   JSON 에 없는 컬럼은 <b>건드리지 않는다</b> — 저장 이후 새로 추가된 컬럼이 사라지지 않게
-    ///   하기 위해서다. 반대로 JSON 에만 있고 지금은 없는 키는 조용히 무시한다.
+    ///   Columns not in the JSON are not touched - so that columns added after saving do not disappear. Conversely,
+    ///   keys only in the JSON and not present now are silently ignored.
     /// </remarks>
     procedure LoadLayout(const AJson: string); virtual;
     /// <summary>
-    ///   선택된 행 개수 (행 선택 모드)
+    ///   Number of selected rows (row selection mode)
     /// </summary>
     property SelectedRowCount: Integer read GetSelectedRowCount;
     /// <summary>
-    ///   선택된 행 인덱스 (행 선택 모드)
+    ///   Selected row index (row selection mode)
     /// </summary>
     property SelectedRow[AIndex: Integer]: Integer read GetSelectedRow;
-    /// <summary>지정한 표시 행이 선택 집합에 들어 있는지(행 선택 모드).</summary>
-    /// <param name="ARow">표시 행 인덱스.</param>
-    /// <returns>선택돼 있으면 True.</returns>
-    /// <remarks>주의: <see cref="Row"/>(현재 행)와는 다르다 — 현재 행이라고 선택 집합에 들어 있는 것은
-    ///   아니다(<c>goMultiSelect</c> 없이 쓰면 집합은 늘 비어 있다).</remarks>
+    /// <summary>Whether the specified display row is in the selection set (row selection mode).</summary>
+    /// <param name="ARow">Display row index.</param>
+    /// <returns>True if selected.</returns>
+    /// <remarks>Warning: different from <see cref="Row"/> (the current row) - being the current row does not put it
+    ///   in the selection set (without <c>goMultiSelect</c> the set is always empty).</remarks>
     function  IsRowSelected(ARow: Integer): Boolean;
     /// <summary>
-    ///   지정한 표시 행을 선택 집합에 넣거나 뺀다(행 선택 모드).
+    ///   Puts or removes the specified display row in the selection set (row selection mode).
     /// </summary>
-    /// <param name="ARow">표시 행 인덱스. 범위를 벗어나면 아무 일도 하지 않는다.</param>
-    /// <param name="AValue">True=선택, False=해제.</param>
+    /// <param name="ARow">Display row index. Out of range does nothing.</param>
+    /// <param name="AValue">True=select, False=deselect.</param>
     /// <remarks>
-    ///   주의: 다시 그리지도, <see cref="OnSelectionChanged"/> 를 내지도 <b>않는다</b> — 여러 행을
-    ///   한 번에 세우는 복원 루프에서 매 행마다 화면과 이벤트가 흔들리지 않게 하기 위함이다.
-    ///   루프를 마친 뒤 호출측이 <c>Invalidate</c> 를 부른다.
+    ///   Warning: neither repaints nor raises <see cref="OnSelectionChanged"/> - so that screen and events do not
+    ///   shake on every row in a restore loop setting many rows. The caller calls <c>Invalidate</c> after the loop.
     /// </remarks>
     procedure SetRowSelected(ARow: Integer; AValue: Boolean);
     /// <summary>
-    ///   컬럼 인덱스와 정렬 방향으로 정렬합니다.
+    ///   Sorts by column index and sort direction.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>virtual</c> 인 이유 — <c>TTreeList</c> 는 행 순서를 뒤섞는 <c>FSortMap</c> 을 쓸 수
-    ///   없다(가시 행 인덱스가 곧 트리의 평탄화 인덱스다). 트리는 이 메서드를 재정의해
-    ///   <b>형제 노드끼리</b> 정렬한다.
+    ///   Warning: why it is <c>virtual</c> - <c>TTreeList</c> cannot use <c>FSortMap</c>, which shuffles row order
+    ///   (the visible row index is the tree's flattened index). The tree overrides this method and sorts sibling nodes
+    ///   among themselves.
     /// </remarks>
     procedure SortByColumn(AColIndex: Integer; AOrder: TSortOrder); virtual;
     /// <summary>
-    ///   다중 정렬 단계 목록. 앞에 있는 것이 1순위입니다.
+    ///   List of multi sort levels. The first one has top priority.
     /// </summary>
-    /// <remarks>주의: 목록만 고쳐도 다시 정렬되지 않습니다 — <see cref="SortByColumn"/> 을 쓰십시오.</remarks>
+    /// <remarks>Warning: changing the list alone does not re-sort - use <see cref="SortByColumn"/>.</remarks>
     property SortKeys: TList<TSortKey> read FSortKeys;
-    /// <summary>화면 맨 위에 보이는 행(화면 행 기준). 대입하면 그 행으로 스크롤합니다.</summary>
+    /// <summary>Row visible at the top of the screen (screen row based). Assigning scrolls to that row.</summary>
     property TopRow: Integer read FTopRow write SetTopRow;
 
-    /// <summary>필터가 바뀌어 보이는 행 집합이 달라졌을 때 발생합니다.</summary>
+    /// <summary>Raised when the filter changes and the set of visible rows differs.</summary>
     property OnFilterChanged: TNotifyEvent read FOnFilterChanged write FOnFilterChanged;
     /// <summary>
-    ///   세로 스크롤이 <b>맨 아래에 닿았을 때</b> 발생합니다. 다음 페이지를 이어 붙이는
-    ///   무한 스크롤에 씁니다.
+    ///   Raised when vertical scrolling reaches the bottom. Used for infinite scroll that appends the next page.
     /// </summary>
     property OnScrollEnd: TNotifyEvent read FOnScrollEnd write FOnScrollEnd;
-    /// <summary>화면에 한 번에 보이는 행 수(부분적으로 보이는 행 제외).</summary>
+    /// <summary>Number of rows visible on screen at once (excluding partially visible rows).</summary>
     property VisibleRowCount: Integer read FVisibleRowCount;
 
     /// <summary>
-    ///   교대 행 배경색 간격. N행마다 배경색 변경 (기본 1 = 매 행)
+    ///   Alternating row background interval. Changes background every N rows (default 1 = every row)
     /// </summary>
     property AlternateRowInterval: Integer read FAlternateRowInterval write FAlternateRowInterval default 1;
     /// <summary>
-    ///   줄무늬(<c>goAlternateRows</c>)를 자료 아래 빈 자리까지 이어 그릴지. 기본 True. False 면 자료가 있는 행만
-    ///   칠해, 행이 적을 때 빈 행이 더 있는 것처럼 보이지 않습니다.
+    ///   Whether to continue the stripes (<c>goAlternateRows</c>) into the empty space below the data. Default True.
+    ///   False paints only rows with data, so with few rows it does not look as if there are more empty rows.
     /// </summary>
     property AlternateEmptyRows: Boolean read FAlternateEmptyRows write SetAlternateEmptyRows default True;
     /// <summary>
-    ///   셀 클릭 시 즉시 편집 모드 진입 (기본: False)
+    ///   Enters edit mode immediately on cell click (default: False)
     /// </summary>
     property AutoEdit: Boolean read FAutoEdit write FAutoEdit default False;
     /// <summary>
-    ///   데이터 행이 하나도 없을 때 데이터 영역 가운데에 보일 안내문. 비워 두면(기본)
-    ///   언어 자원 <c>grid.empty</c>(「표시할 데이터가 없습니다」)를 쓴다.
+    ///   Notice to show in the middle of the data area when there is not a single data row. If empty (default) the
+    ///   language resource <c>grid.empty</c> ("표시할 데이터가 없습니다") is used.
     /// </summary>
     /// <remarks>
-    ///   빈 화면은 「아직 안 불러온 것」과 「불러왔는데 없는 것」을 가르지 못한다 — 이 글자가
-    ///   그 둘을 가른다. 조회 중에는 <see cref="Loading"/> 이 이 글자를 가린다.
-    ///   <para>새 항목 행이 켜져 있으면 그 줄 아래에 그린다.</para>
+    ///   A blank screen cannot tell "not loaded yet" from "loaded but nothing there" - this text separates the two.
+    ///   During a query <see cref="Loading"/> covers this text.
+    ///   <para>If the new item row is on, it is drawn below that line.</para>
     /// </remarks>
     property EmptyText: string read FEmptyText write SetEmptyText;
-    /// <summary>데이터가 없을 때 <see cref="EmptyText"/> 를 보일지(기본 True).</summary>
+    /// <summary>Whether to show <see cref="EmptyText"/> when there is no data (default True).</summary>
     property ShowEmptyText: Boolean read FShowEmptyText write SetShowEmptyText default True;
     /// <summary>
-    ///   True 면 데이터 영역을 반투명하게 덮고 회전 표시와 <see cref="LoadingText"/> 를 보이며
-    ///   마우스·키보드 입력을 막습니다. 조회를 시작할 때 켜고 끝나면 끕니다.
+    ///   If True, covers the data area semi-transparently, shows a spinner and <see cref="LoadingText"/>, and blocks
+    ///   mouse and keyboard input. Turn on when a query starts and off when it ends.
     /// </summary>
     /// <remarks>
-    ///   주의: 켜는 순간 진행 중이던 셀 편집은 <b>버려진다</b> — 조회 결과가 덮어쓸 값을 확정해
-    ///   두면 어느 쪽이 남을지 알 수 없다.
-    ///   <para>스크롤바·머리글은 덮지 않는다. 휠 스크롤은 된다.</para>
-    ///   <para>워커 스레드에서 조회한다면 이 값은 메인 스레드에서만 바꾼다(<c>TThread.Queue</c>).</para>
+    ///   Warning: the moment it is turned on, a cell edit in progress is discarded - committing a value the query
+    ///   result will overwrite leaves it unclear which remains.
+    ///   <para>Scrollbars and headers are not covered. Wheel scrolling works.</para>
+    ///   <para>If querying on a worker thread, change this value only on the main thread
+    ///   (<c>TThread.Queue</c>).</para>
     /// </remarks>
     property Loading: Boolean read FLoading write SetLoading default False;
-    /// <summary>로딩 오버레이의 글자. 비워 두면 언어 자원 <c>grid.loading</c>(「불러오는 중...」).</summary>
+    /// <summary>Text of the loading overlay. If empty the language resource <c>grid.loading</c>
+/// ("불러오는 중...").</summary>
     property LoadingText: string read FLoadingText write SetLoadingText;
     /// <summary>
-    ///   True이면 Tab 키가 그리드 밖으로 포커스를 이동합니다. False이면 셀 간 이동.
+    ///   If True the Tab key moves focus out of the grid. If False it moves between cells.
     /// </summary>
     property TabNavigatesOut: Boolean read FTabNavigatesOut write FTabNavigatesOut default False;
     /// <summary>
-    ///   자동 맞춤 최대 너비 (기본값: 500)
+    ///   Maximum width for auto fit (default: 500)
     /// </summary>
     property AutoFitMaxWidth: Integer read FAutoFitMaxWidth write FAutoFitMaxWidth default 500;
-    /// <summary>자동 맞춤이 글자 폭에 더하는 여백. <b>96DPI 기준 논리값</b>.</summary>
-    /// <remarks>주의: 물리 픽셀을 넣지 않는다 — 쓰는 자리에서 현재 배율로 올린다.</remarks>
+    /// <summary>Margin auto fit adds to the text width. A logical value based on 96 DPI.</summary>
+    /// <remarks>Warning: do not put physical pixels - it is scaled up to the current scale where used.</remarks>
     property AutoFitPadding: Integer read FAutoFitPadding write FAutoFitPadding default 12;
-    /// <summary>컬럼 정의. 폼 디자이너의 컬렉션 편집기에서 편집합니다.</summary>
+    /// <summary>Column definitions. Edited in the form designer's collection editor.</summary>
     property Columns: TGridColumns read FColumns write SetColumns stored IsColumnsStored;
     /// <summary>
-    ///   셀 내용을 어디서 가져올지(기본 <c>gdmInternal</c>).
+    ///   Where cell content comes from (default <c>gdmInternal</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="OnGetCellText"/> 를 걸어도 이 값이 <c>gdmVirtual</c> 이 아니면
-    ///   <b>호출되지 않습니다</b> — 기본값은 내부 배열을 읽으므로 화면이 조용히 빈칸으로 나옵니다.
+    ///   Warning: even with <see cref="OnGetCellText"/> attached, it is not called unless this value is
+    ///   <c>gdmVirtual</c> - the default reads the internal array, so the screen comes out silently blank.
     /// </remarks>
     property DataMode: TGridDataMode read FDataMode write SetDataMode default gdmInternal;
-    /// <summary>컬럼을 새로 만들 때 쓸 기본 너비(96DPI 논리 px, 기본 100).</summary>
+    /// <summary>Default width used when creating a new column (96 DPI logical px, default 100).</summary>
     property DefaultColWidth: Integer read FDefaultColWidth write FDefaultColWidth default 100;
     /// <summary>
-    ///   고정 컬럼 수. 왼쪽부터 지정 개수만큼 스크롤에 영향받지 않습니다.
+    ///   Number of fixed columns. That many from the left are unaffected by scrolling.
     /// </summary>
     property FixedCols: Integer read FFixedCols write SetFixedCols default 0;
     /// <summary>
-    ///   오른쪽 끝에 고정할 컬럼 수. 지정 개수만큼 가로 스크롤에 영향받지 않습니다.
+    ///   Number of columns to fix at the right end. That many are unaffected by horizontal scrolling.
     /// </summary>
     /// <remarks>
-    ///   합계·상태처럼 <b>항상 보여야 하는 컬럼</b>을 오른쪽에 붙일 때 씁니다.
-    ///   좌우 고정 수의 합이 보이는 컬럼 수 이상이면 스크롤할 것이 남지 않으므로
-    ///   <b>우측 고정을 무시</b>합니다(좌측이 우선).
+    ///   Used to attach columns that must always be visible, such as total or status, on the right.
+    ///   If the sum of left and right fixed counts is at least the number of visible columns, there is nothing left to
+    ///   scroll, so the right fixing is ignored (left takes priority).
     /// </remarks>
     property FixedColsRight: Integer read FFixedColsRight write SetFixedColsRight default 0;
     /// <summary>
-    ///   위쪽에 고정할 행 수. 지정 개수만큼 머리글 바로 아래에 붙어 세로 스크롤에 영향받지 않습니다.
+    ///   Number of rows to fix at the top. That many stick right below the header and are unaffected by vertical
+    ///   scrolling.
     /// </summary>
     /// <remarks>
-    ///   Excel 의 「틀 고정」처럼 <b>화면 순서의 첫 N 행</b>이 고정됩니다 — 정렬·필터를 걸면
-    ///   그 결과의 첫 N 행이 고정 행이 됩니다(특정 레코드를 못 박는 것이 아닙니다).
-    ///   <para>주의: 그룹 모드에서는 무시합니다 — 그룹 머리글이 첫 행이 되어 뜻이 없습니다.
-    ///   새 항목 행은 세지 않습니다.</para>
-    ///   <para>고정 행이 데이터 영역을 다 차지하면 스크롤 영역이 0 이 되므로, 보이는 행 수보다
-    ///   작게 두십시오.</para>
+    ///   Like Excel's "Freeze Panes", the first N rows in screen order are fixed - with sort or filter, the first N
+    ///   rows of the result become fixed rows (it does not pin particular records).
+    ///   <para>Warning: ignored in group mode - a group header would be the first row, which is meaningless.
+    ///   The new item row is not counted.</para>
+    ///   <para>If fixed rows fill the whole data area the scroll area becomes 0, so keep it smaller than the number of
+    ///   visible rows.</para>
     /// </remarks>
     property FixedRows: Integer read FFixedRows write SetFixedRows default 0;
-    /// <summary>컬럼 머리글에 무엇을 적을지. 기본 <c>ghsTitle</c>(제목만).</summary>
+    /// <summary>What to write in column headers. Default <c>ghsTitle</c> (title only).</summary>
     /// <remarks>
-    ///   주의: <c>ghsLetter</c>·<c>ghsBoth</c> 는 <b>보이는 순서</b>가 아니라 <b>컬럼 번호</b>로 글자를
-    ///   붙인다. 열을 숨기거나 끌어 옮겨도 같은 열은 같은 글자를 지킨다 — 주소가 자리에 따라
-    ///   바뀌면 「C열」이라고 말할 수가 없다.
+    ///   Warning: <c>ghsLetter</c> and <c>ghsBoth</c> assign letters by column number, not visible order. Hiding or
+    ///   dragging columns keeps the same letter for the same column - if the address changed with position you could
+    ///   not say "column C".
     /// </remarks>
     property HeaderStyle: TGridHeaderStyle read FHeaderStyle write SetHeaderStyle default ghsTitle;
     /// <summary>
-    ///   행 높이(96DPI 논리 px, 기본 24). 행별로 달리 주려면 <c>ActualRowHeight[]</c> 를 씁니다.
+    ///   Row height (96 DPI logical px, default 24). To give rows different heights use <c>ActualRowHeight[]</c>.
     /// </summary>
     property DefaultRowHeight: Integer read FDefaultRowHeight write SetDefaultRowHeight default 24;
-    /// <summary>푸터 줄 높이(96DPI 논리 px, 기본 24).</summary>
+    /// <summary>Footer line height (96 DPI logical px, default 24).</summary>
     property FooterHeight: Integer read FFooterHeight write SetFooterHeight default 28;
-    /// <summary>머리글 줄 높이(96DPI 논리 px). 기본은 SC 공용 표준 높이입니다.</summary>
+    /// <summary>Header line height (96 DPI logical px). The default is the SC common standard height.</summary>
     property HeaderHeight: Integer read FHeaderHeight write SetHeaderHeight default HEADER_HEIGHT;
-    /// <summary>개별로 그을 가장자리 집합(기본 빈 집합 = 쓰지 않음).</summary>
+    /// <summary>Set of edges to draw individually (default empty set = not used).</summary>
     /// <remarks>
-    ///   주의: <c>goBorder</c> 와 <b>직교</b>한다 — 그쪽은 네 변을 한꺼번에만 그린다.
-    ///   한 변씩 고르려면 <c>goBorder</c> 를 끄고 이 집합을 채운다.
-    ///   예: 위는 툴바가, 아래는 푸터가 이미 선을 긋는 자리에서 좌우만 두를 때
+    ///   Warning: orthogonal to <c>goBorder</c> - that one draws only all four sides at once.
+    ///   To choose sides one by one, turn <c>goBorder</c> off and fill this set.
+    ///   Example: to outline only left and right where a toolbar already draws the top and a footer the bottom,
     ///   <c>BorderEdges := [beLeft, beRight]</c>.
-    ///   <para>주의: <c>TBorderedControl.BorderEdges</c> 와 <b>같은 규칙</b>이다 — 그쪽을 쓰던
-    ///   눈이 여기서도 그대로 통해야 한다. 이 컨트롤은 그 자손이 아니라서(그래서 <c>Border</c>
-    ///   프로퍼티도 없다) 같은 것을 따로 둔다.</para>
-    ///   <para>주의: 색은 격자선 색(<c>Colors.GridLine</c>)을 쓴다 — <c>goBorder</c> 의 테두리와
-    ///   같은 색이라야 둘을 섞어 써도 한 벌로 보인다.</para>
+    ///   <para>Warning: the same rule as <c>TBorderedControl.BorderEdges</c> - the habit from that one must work here
+    ///   too. This control is not its descendant (so it has no <c>Border</c> property either), so the same thing is
+    ///   kept separately.</para>
+    ///   <para>Warning: the color is the grid line color (<c>Colors.GridLine</c>) - it must be the same color as the
+    ///   <c>goBorder</c> border so that mixing the two looks like one set.</para>
     /// </remarks>
     property BorderEdges: TBorderEdges read FBorderEdges write SetBorderEdges default [];
     /// <summary>
-    ///   인디케이터 설정 (모드, 번호 표시, 폰트, 너비)
+    ///   Indicator settings (mode, number display, font, width)
     /// </summary>
     property Indicator: TIndicator read FIndicator;
     /// <summary>
-    ///   조건부 서식 규칙 목록. 값 기반으로 셀/행 배경·폰트색·굵게·기울임을 지정합니다.
+    ///   List of conditional formatting rules. Sets cell/row background, font color, bold and italic by value.
     /// </summary>
     property ConditionalFormats: TGridStyleRules read FStyleRules;
     /// <summary>
-    ///   우클릭 시 헤더/본문/푸터에 기본 컨텍스트 메뉴(정렬·그룹화·복사·집계 등)를 표시합니다.
-    ///   VCL PopupMenu 가 지정되면 그쪽이 우선합니다. (기본: True)
+    ///   Shows the default context menu (sort, group, copy, aggregate and so on) on header, body and footer on right
+    ///   click. If a VCL PopupMenu is assigned, that takes priority. (Default: True)
     /// </summary>
     property DefaultPopupMenus: Boolean read FDefaultPopupMenus write FDefaultPopupMenus default True;
     /// <summary>
-    ///   사용자 지정 컨텍스트 메뉴 항목. 각 항목의 Locations(헤더/본문/푸터)에 따라
-    ///   기본 메뉴 아래에 추가되어 표시됩니다.
+    ///   Custom context menu items. Each item is added below the default menu according to its Locations
+    ///   (header/body/footer).
     /// </summary>
     property CustomMenuItems: TGridMenuItems read FCustomMenuItems write SetCustomMenuItems stored IsCustomMenuItemsStored;
     /// <summary>
-    ///   그리드 동작·표시 스위치 묶음. 정렬·필터·다중선택·격자선 등을 켜고 끕니다.
+    ///   Set of grid behavior and display switches. Turns sort, filter, multi select, grid lines and so on on and off.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>정렬(<c>goSorting</c>)·필터(<c>goFiltering</c>)는
-    ///   기본이 <u>꺼짐</u>이다.</b> 둘 다 <b>사용자가 표를 바꾸는</b> 동작이라 화면을
-    ///   만든 쪽이 의도해서 켜야 한다.
-    ///   <para>주의: <c>Options</c> 를 <c>.dfm</c> 에 적지 않은 폼은 <b>정렬·필터가 꺼진
-    ///   채</b>다. 필요하면 폼에서 명시적으로 켠다.</para>
-    ///   <para>왼쪽 인디케이터 칸(<c>goIndicator</c>)은 반대로 기본이 <u>켜짐</u>이다 — 현재 행 표시와 행 고르기가
-    ///   거기서 이루어진다. 필요 없는 화면은 <c>Options</c> 에서 뺀다.</para>
+    ///   Warning: sort (<c>goSorting</c>) and filter (<c>goFiltering</c>) are off by default. Both are actions by
+    ///   which the user changes the table, so whoever builds the screen must turn them on intentionally.
+    ///   <para>Warning: a form that does not write <c>Options</c> in <c>.dfm</c> has sort and filter off. Turn them on
+    ///   explicitly in the form if needed.</para>
+    ///   <para>The left indicator column (<c>goIndicator</c>) is on by default instead - the current row mark and row
+    ///   selection happen there. Remove it from <c>Options</c> on screens that do not need it.</para>
     /// </remarks>
     property Options: TGridOptions read FOptions write SetOptions
       default [goColResize, goAlternateRows, goGridLines, goIndicator, goRowPointer];
     /// <summary>
-    ///   가로 스크롤바 표시 방식. 기본은 <c>sbsAuto</c> — 스크롤이 필요할 때만 띠 높이를
-    ///   예약합니다.
+    ///   How the horizontal scrollbar is shown. Default <c>sbsAuto</c> - reserves strip height only when scrolling is
+    ///   needed.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>sbsOverlay</c> 는 높이를 차지하지 않는 대신 그 자리의 콘텐츠를 <b>가립니다</b>.
-    ///   마지막 행을 편집하면 가로바가 그 위를 덮으므로, 편집 가능한 그리드에는 권하지
-    ///   않습니다.
+    ///   Warning: <c>sbsOverlay</c> takes no height but covers the content at that place.
+    ///   Editing the last row, the horizontal bar covers it, so it is not recommended for editable grids.
     /// </remarks>
     property HScrollBarStyle: TScrollBarStyle read FHScrollBarStyle write SetHScrollBarStyle default sbsAuto;
     /// <summary>
-    ///   세로 스크롤바 표시 방식. 기본은 <c>sbsAuto</c> — 스크롤이 필요할 때만 띠 폭을
-    ///   예약합니다.
+    ///   How the vertical scrollbar is shown. Default <c>sbsAuto</c> - reserves strip width only when scrolling is
+    ///   needed.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>sbsOverlay</c> 는 폭을 차지하지 않는 대신 그 자리의 콘텐츠를 <b>가립니다</b>.
-    ///   오른쪽 끝 열의 값이 바 밑에 들어갑니다.
+    ///   Warning: <c>sbsOverlay</c> takes no width but covers the content at that place.
+    ///   Values of the rightmost column go under the bar.
     /// </remarks>
     property VScrollBarStyle: TScrollBarStyle read FVScrollBarStyle write SetVScrollBarStyle default sbsAuto;
     /// <summary>
-    ///   데이터 행의 세로(높이) 리사이즈 허용 여부. False면 행 경계 드래그/커서 비활성. (기본 True)
+    ///   Whether vertical (height) resizing of data rows is allowed. If False, row boundary drag and cursor are
+    ///   disabled. (Default True)
     /// </summary>
     property RowResizable: Boolean read FRowResizable write FRowResizable default True;
     /// <summary>
-    ///   선택 단위 — 셀 하나(기본) 또는 행 전체.
+    ///   Selection unit - one cell (default) or a whole row.
     /// </summary>
-    /// <remarks>여러 행을 고르려면 <c>Options</c> 에 <c>goMultiSelect</c> 도 필요합니다.</remarks>
+    /// <remarks>To select several rows, <c>goMultiSelect</c> in <c>Options</c> is also needed.</remarks>
     property SelectionMode: TSelectionMode read FSelectionMode write SetSelectionMode default smCell;
     /// <summary>
-    ///   터치 스크린에서 <b>손가락으로 끌어</b> 스크롤할 수 있게 합니다(기본 True).
+    ///   Allows scrolling by dragging with a finger on a touch screen (default True).
     /// </summary>
     /// <remarks>
-    ///   주의: 끄면 손가락 끌기가 <b>마우스 드래그로 변환</b>되어 셀 범위 선택이 됩니다 —
-    ///   그것을 원하는 화면(터치로 범위를 고르는 입력 화면)에서만 끄십시오.
-    ///   <para>세로는 행 단위로 움직입니다. 한 행 높이에 못 미치는 이동은 모아 두었다가
-    ///   넘는 순간 옮기므로 천천히 끌어도 반응합니다.</para>
+    ///   Warning: when off, finger drag is converted to mouse drag and becomes cell range selection - turn off only on
+    ///   screens that want that (input screens selecting ranges by touch).
+    ///   <para>Vertical moves by row. Movement short of one row height is accumulated and moved when it exceeds it, so
+    ///   dragging slowly also responds.</para>
     /// </remarks>
     property TouchScroll: Boolean read FTouchScroll write FTouchScroll default True;
     /// <summary>
-    ///   각 데이터 행 <b>아래</b>에 붙는 미리보기 밴드의 높이(96DPI 논리 px). <c>0</c>(기본)이면 없음.
+    ///   Height of the preview band attached below each data row (96 DPI logical px). <c>0</c> (default) means none.
     /// </summary>
     /// <remarks>
-    ///   긴 설명·비고를 <b>컬럼 폭에 묶이지 않고</b> 행 전체 폭으로 보여 주는 자리입니다
-    ///   (DevExpress 의 Preview Section 에 해당). 글자는 <see cref="OnGetRowPreview"/> 가 공급합니다.
-    ///   <para>주의: 밴드는 <b>셀이 아닙니다</b> — 셀 사각형·편집기·클릭 판정은 밴드를 뺀 자리만
-    ///   차지합니다. 밴드를 눌러도 편집기가 열리지 않습니다.</para>
-    ///   <para>그룹 머리글·디테일 행에는 붙지 않습니다.</para>
+    ///   A place to show long descriptions and remarks over the whole row width without being bound to column width
+    ///   (corresponds to DevExpress's Preview Section). <see cref="OnGetRowPreview"/> supplies the text.
+    ///   <para>Warning: the band is not a cell - cell rectangles, editors and click judgment take only the place
+    ///   excluding the band. Pressing the band does not open an editor.</para>
+    ///   <para>Not attached to group headers or detail rows.</para>
     /// </remarks>
     property RowPreviewHeight: Integer read FRowPreviewHeight write SetRowPreviewHeight default 0;
-    /// <summary>미리보기 밴드에 넣을 글자를 공급합니다. 지정하지 않으면 밴드가 비어 보입니다.</summary>
+    /// <summary>Supplies the text to put in the preview band. If not assigned the band looks empty.</summary>
     property OnGetRowPreview: TGetRowPreviewEvent read FOnGetRowPreview write FOnGetRowPreview;
     /// <summary>
-    ///   True 면 그리드가 포커스를 잃었을 때 셀/행 선택 강조를 숨깁니다.
-    ///   포커스가 있을 때만 셀 선택기가 보이도록 합니다 (기본 False).
+    ///   If True, hides the cell/row selection highlight when the grid loses focus.
+    ///   Shows the cell selector only while focused (default False).
     /// </summary>
     property HideSelection: Boolean read FHideSelection write FHideSelection default False;
     /// <summary>
-    ///   NULL 셀 표시 스타일
+    ///   NULL cell display style
     /// </summary>
     property NullStyle: TNullStyle read FNullStyle write SetNullStyle default nsHighlight;
     /// <summary>
-    ///   푸터 줄을 표시할지. 컬럼의 <c>FooterFunction</c> 집계가 여기에 나옵니다.
+    ///   Whether to show the footer line. The column's <c>FooterFunction</c> aggregate appears there.
     /// </summary>
     property ShowFooter: Boolean read FShowFooter write SetShowFooter default False;
     /// <summary>
-    ///   푸터 집계값 왼쪽에 <b>어떤 집계인지</b>(SUM/AVG/CNT/MAX/MIN) 표시할지. 기본 False.
+    ///   Whether to show which aggregate it is (SUM/AVG/CNT/MAX/MIN) to the left of the footer value. Default False.
     /// </summary>
     /// <remarks>
-    ///   값만 보면 합계인지 평균인지 알 수 없어 넣었지만, 세 글자라도 좁은 숫자 컬럼에서는
-    ///   자리를 크게 먹는다 — 그래서 기본은 꺼 두고 필요한 화면에서만 켠다.
-    ///   칸이 좁아 값과 겹칠 상황에서는 이 값과 무관하게 생략한다(집계값이 잘리는 쪽이 더 나쁘다).
+    ///   Added because the value alone does not tell sum from average, but even three letters take much space in a
+    ///   narrow number column - so it is off by default and turned on only on screens that need it.
+    ///   When the cell is narrow and it would overlap the value, it is omitted regardless of this value (cutting the
+    ///   aggregate value is worse).
     /// </remarks>
     property ShowFooterFunction: Boolean read FShowFooterFunction write SetShowFooterFunction default False;
-    /// <summary>컬럼 머리글 줄을 표시할지.</summary>
+    /// <summary>Whether to show the column header line.</summary>
     property ShowHeader: Boolean read FShowHeader write SetShowHeader default True;
     /// <summary>
-    ///   그룹화 표시 옵션 그룹(밴드·닫기 버튼·요약·고정 헤더·스크롤바 마커).
-    ///   하위 프로퍼티는 TGridGrouping 참조.
+    ///   Group of grouping display options (band, close button, summary, pinned header, scrollbar markers).
+    ///   For the sub-properties see TGridGrouping.
     /// </summary>
     property Grouping: TGridGrouping read FGrouping;
     /// <summary>
-    ///   찾기 패널 표시 여부. 기본 False — <c>Ctrl+F</c> 로 열리고 <c>Esc</c> 로 닫힙니다.
+    ///   Whether to show the find panel. Default False - opens with <c>Ctrl+F</c> and closes with <c>Esc</c>.
     /// </summary>
     /// <remarks>
-    ///   패널은 그룹박스 바로 아래, 헤더 위에 놓인다. 검색어를 입력하면 일치하는 셀이
-    ///   즉시 강조되고(증분 검색) <c>Enter</c>/<c>F3</c> 로 다음, <c>Shift+</c> 조합으로
-    ///   이전 일치로 이동한다.
+    ///   The panel sits right below the group box, above the header. Typing a search term highlights matching cells
+    ///   immediately (incremental search), and <c>Enter</c>/<c>F3</c> move to the next match, combined with
+    ///   <c>Shift+</c> to the previous.
     /// </remarks>
     property ShowFindPanel: Boolean read FShowFindPanel write SetShowFindPanel default False;
     /// <summary>
-    ///   찾기 일치 <b>글자</b>의 색. 기본 <c>clRed</c>.
+    ///   Color of the find matched characters. Default <c>clRed</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 배경을 반전시키지 않고 글자색만 바꾼다 — 반전은 셀 전체가 물들어 어떤 글자가
-    ///   걸렸는지 되레 알아보기 어렵고, 다른 컨트롤(자동완성·검색 제안)의 관례와도 어긋난다.
+    ///   Warning: only the text color changes, the background is not inverted - inversion colors the whole cell,
+    ///   making it harder to see which characters matched, and goes against the convention of other controls
+    ///   (autocomplete, search suggestions).
     /// </remarks>
     property FindHighlightColor: TColor read FFindHighlightColor write FFindHighlightColor default clRed;
     /// <summary>
-    ///   인디케이터를 끌어 <b>행 순서를 바꿀</b> 수 있게 할지. 기본 False.
+    ///   Whether dragging the indicator can change row order. Default False.
     /// </summary>
     /// <remarks>
-    ///   켜면 인디케이터 드래그가 "행 이동"이 된다 — 끄면 기존대로 "행 범위 선택"이다.
-    ///   둘은 같은 제스처라 동시에 가질 수 없다.
-    ///   <para>정렬·필터·그룹이 걸려 있으면 이 값과 무관하게 이동하지 않는다. 화면 순서가
-    ///   저장 순서와 달라, 옮기면 사용자가 본 자리와 다른 곳에 놓이기 때문이다.</para>
-    ///   <para>켜면 <b>Alt+↑/↓</b> 로도 현재 행을 한 칸씩 옮긴다(<see cref="MoveCurrentRow"/>).
-    ///   마우스 없이 순서를 바꾸는 길이자 스크린리더 사용자의 유일한 길이다.</para>
+    ///   When on, indicator dragging becomes "move row" - when off it is "select row range" as before.
+    ///   The two are the same gesture and cannot be had at once.
+    ///   <para>With sort, filter or group applied it does not move regardless of this value. Screen order differs from
+    ///   stored order, so moving would put it somewhere other than where the user saw.</para>
+    ///   <para>When on, Alt+Up/Down also move the current row by one (<see cref="MoveCurrentRow"/>).
+    ///   It is the way to change order without a mouse and the only way for screen reader users.</para>
     /// </remarks>
     property AllowRowMove: Boolean read FAllowRowMove write FAllowRowMove default False;
     /// <summary>
-    ///   맨 아래에 <b>새 행 입력 줄</b>을 둘지. 거기에 입력하면 행이 하나 생깁니다.
+    ///   Whether to have a new row input line at the very bottom. Typing there creates a row.
     /// </summary>
     property ShowNewItemRow: Boolean read FShowNewItemRow write SetShowNewItemRow default False;
     /// <summary>
-    ///   머리글 아래에 <b>컬럼별 필터 입력 줄</b>을 둘지. 입력하는 대로 걸러집니다.
+    ///   Whether to have a per column filter input line below the header. Filters as you type.
     /// </summary>
     property ShowFilterRow: Boolean read FShowFilterRow write SetShowFilterRow default False;
     /// <summary>
-    ///   하단에 <b>현재 필터 요약</b> 패널을 표시할지. 기본 False.
-    ///   조건이 하나도 없으면 켜져 있어도 자리를 차지하지 않습니다.
+    ///   Whether to show the current filter summary panel at the bottom. Default False.
+    ///   With no condition at all it takes no space even when on.
     /// </summary>
     property ShowFilterPanel: Boolean read FShowFilterPanel write SetShowFilterPanel default False;
     property TabStop default True;
     /// <summary>
-    ///   그리드 자체 명암 테마. 생성 시 전역 테마에 맞춰 초기화됩니다.
+    ///   The grid's own light/dark theme. Initialized to match the global theme on creation.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>전역 테마와 다르게 지정하면 인플레이스 편집기의 색은 따라오지 않습니다.</b>
-    ///   편집기(텍스트·콤보·스핀·달력·메모)는 다른 SC 컨트롤과 마찬가지로 전역 테마와
-    ///   스타일 캐스케이드에서 색을 뽑기 때문에, 그리드에만 있는 이 속성을 알지 못합니다.
-    ///   셀은 어두운데 편집을 시작하면 밝은 입력란이 뜨는 식으로 어긋납니다.
+    ///   Warning: if set differently from the global theme, the colors of in-place editors do not follow.
+    ///   The editors (text, combo, spin, calendar, memo) take colors from the global theme and style cascade like other
+    ///   SC controls, so they do not know this property which exists only on the grid.
+    ///   It goes wrong in ways like a dark cell and a bright input box when editing starts.
     ///
-    ///   앱 전체를 한 테마로 쓰면 이 문제는 생기지 않습니다. 화면마다 다른 명암이
-    ///   필요하면 이 속성 대신 전역 테마를 바꾸십시오.
-    ///   <para>주의: 생성자와 테마 변경이 전역 테마에서 값을 정하므로, 그 값과 같으면 <c>.dfm</c> 에 쓰지 않는다.</para>
+    ///   Using one theme for the whole app, this problem does not occur. If screens need different light or dark,
+    ///   change the global theme instead of this property.
+    ///   <para>Warning: the constructor and theme changes set the value from the global theme, so if equal to it, it
+    ///   is not written to <c>.dfm</c>.</para>
     /// </remarks>
     property Theme: TGridTheme read FTheme write SetTheme stored IsThemeStored nodefault;
 
     /// <summary>
-    ///   셀 편집을 시작하기 <b>직전</b>에 발생합니다. <c>AAllow := False</c> 로 막을 수 있습니다.
+    ///   Raised right before cell editing starts. Can be blocked with <c>AAllow := False</c>.
     /// </summary>
     property OnCanEdit: TCanEditEvent read FOnCanEdit write FOnCanEdit;
     /// <summary>
-    ///   Tab 이나 편집을 마친 Enter 로 다음 칸에 가기 직전. <c>ACol</c>, <c>ARow</c> 에 갈 칸이 들어 있고 바꿀 수 있다 —
-    ///   자동으로 계산되는 칸을 건너뛰거나, 마지막 열에서 다음 줄의 코드 칸으로 보낸다.
+    ///   Right before going to the next cell by Tab or Enter after editing. <c>ACol</c> and <c>ARow</c> hold the cell
+    ///   to go to and can be changed - to skip automatically calculated cells or send from the last column to the code
+    ///   cell of the next line.
     /// </summary>
     /// <remarks>
-    ///   줄 번호는 <c>Row</c> 와 같은 <b>화면 줄</b>이다. 갈 칸이 없으면 -1 이 온다. -1 을 넣으면 그리드를 떠나 다음
-    ///   입력 칸으로 간다. 방향키와 마우스로 옮길 때는 나지 않는다.
+    ///   The row number is a screen row like <c>Row</c>. -1 arrives if there is no cell to go to. Putting -1 leaves
+    ///   the grid and goes to the next input cell. Not raised when moving with arrow keys and mouse.
     /// </remarks>
     property OnNextCell: TNextCellEvent read FOnNextCell write FOnNextCell;
     /// <summary>
-    ///   체크 셀을 <b>이 행에서</b> 바꿀 수 있는지 묻습니다. False 로 두면 흐리게 그리고,
-    ///   클릭해도 바뀌지 않으며, 머리글 전체 선택에서도 빠집니다.
+    ///   Asks whether a check cell can be changed in this row. Leaving False draws it faint, clicking does not change
+    ///   it, and header select all leaves it out.
     /// </summary>
     /// <remarks>
-    ///   <see cref="OnCanEdit"/> 와 다릅니다 — 그쪽은 <c>cmEdit</c> 모드의 편집 관문이고, 이쪽은
-    ///   <c>cmAlways</c> 를 포함해 <b>체크 자체</b>의 행별 관문입니다. 「마감된 행은 못 고른다」에
-    ///   씁니다. 그릴 때마다 행마다 묻으므로 가볍게 답해야 합니다.
+    ///   Different from <see cref="OnCanEdit"/> - that is the edit gate of <c>cmEdit</c> mode, while this is a per row
+    ///   gate of the check itself, including <c>cmAlways</c>. Used for "closed rows cannot be picked". Asked per row
+    ///   on every draw, so answer lightly.
     /// </remarks>
     property OnCanCheck: TCanCheckEvent read FOnCanCheck write FOnCanCheck;
     /// <summary>
-    ///   <b>사용자가</b> 체크 열의 체크를 바꾼 뒤에 발생합니다 — 칸을 누르거나 Space 로 바꾼 것도, 머리글의 전체 선택도
-    ///   <b>한 번</b>입니다.
+    ///   Raised after the user changes the check of a check column - pressing a cell or Space, and header select all,
+    ///   each counts once.
     /// </summary>
     /// <remarks>
-    ///   고른 건수를 보이거나 단추를 켜고 끄는 자리입니다. <see cref="OnEditCommitted"/> 는 바뀐 칸마다 오므로
-    ///   전체 선택 한 번에 행 수만큼 불립니다 — 그것을 세어 모을 필요가 없습니다.
-    ///   <para>주의: 코드가 바꾼 것(<c>Cells[]</c> 대입, <see cref="TGridColumn.SetCheckedKeys"/> 등)은 알리지 않는다.</para>
+    ///   A place to show the selected count or enable buttons. <see cref="OnEditCommitted"/> comes per changed cell,
+    ///   so it is called as many times as there are rows for one select all - no need to count and collect those.
+    ///   <para>Warning: changes by code (<c>Cells[]</c> assignment, <see cref="TGridColumn.SetCheckedKeys"/> and so
+    ///   on) are not reported.</para>
     /// </remarks>
     property OnCheckChange: TGridCheckChangeEvent read FOnCheckChange write FOnCheckChange;
     /// <summary>
-    ///   ekButton 셀 버튼 클릭 시 발생합니다. 룩업 창을 띄워 값을 고르는 자리입니다.
+    ///   Raised when an ekButton cell button is clicked. A place to show a lookup window and pick a value.
     /// </summary>
     /// <remarks>
-    ///   코드와 명칭처럼 <b>여러 셀을 한 번에</b> 쓰면 <c>BeginUndoBatch</c>/<c>EndUndoBatch</c> 로
-    ///   감싸십시오 — 그래야 실행취소 한 번에 함께 되돌아갑니다. <c>ARow</c> 는 화면 행이므로
-    ///   <c>Cells[]</c> 에 쓰기 전에 <c>VisualToDataRow</c> 로 데이터 행으로 바꿉니다.
+    ///   If writing several cells at once, such as code and name, wrap with <c>BeginUndoBatch</c>/<c>EndUndoBatch</c>
+    ///   - that way one undo reverts them together. <c>ARow</c> is a screen row, so convert it to a data row with
+    ///   <c>VisualToDataRow</c> before writing to <c>Cells[]</c>.
     /// </remarks>
     property OnCellButtonClick: TCellButtonEvent read FOnCellButtonClick write FOnCellButtonClick;
-    /// <summary>셀을 눌렀을 때 발생합니다. 컬럼·행 번호가 인자로 넘어옵니다.</summary>
+    /// <summary>Raised when a cell is pressed. The column and row numbers are passed as arguments.</summary>
     property OnCellClick: TCellClickEvent read FOnCellClick write FOnCellClick;
     /// <summary>
-    ///   셀을 그리기 직전에 발생합니다. 직접 그린 뒤 처리했다고 표시하면 기본 렌더를 건너뜁니다.
+    ///   Raised right before drawing a cell. Drawing yourself and marking it handled skips the default rendering.
     /// </summary>
     property OnDrawCell: TDrawCellEvent read FOnDrawCell write FOnDrawCell;
-    /// <summary>왼쪽 인디케이터 칸을 그리기 직전에 발생합니다(직접 그릴 자리).</summary>
+    /// <summary>Raised right before drawing the left indicator cell (a place to draw yourself).</summary>
     property OnDrawIndicator: TDrawIndicatorEvent read FOnDrawIndicator write FOnDrawIndicator;
     /// <summary>
-    ///   <b>가상 모드</b>에서 셀 서식을 묻습니다. 내부 모드에서는 <see cref="SetCellStyle"/> 를
-    ///   쓰고 이 이벤트는 필요 없습니다.
+    ///   Asks the cell format in virtual mode. In internal mode use <see cref="SetCellStyle"/> and this event is not
+    ///   needed.
     /// </summary>
     /// <remarks>
-    ///   주의: 내부 모드에서도 이 이벤트가 걸려 있으면 <b>지정된 서식 위에 덧씌워</b> 불린다 —
-    ///   행마다 다른 규칙을 코드로 얹을 수 있게 하려는 것이다. 조건부 서식보다 우선한다.
+    ///   Warning: even in internal mode, if this event is attached it is called to overlay on the assigned format - to
+    ///   let code add different rules per row. It takes priority over conditional formatting.
     /// </remarks>
     property OnGetCellStyle: TGetCellStyleEvent read FOnGetCellStyle write FOnGetCellStyle;
     /// <summary>
-    ///   셀 편집이 <b>시작되기 직전</b>에 발생합니다. <c>AHandled := True</c> 로 두면 그리드의
-    ///   인플레이스 편집기를 띄우지 않으므로, 대화상자 같은 것으로 직접 편집할 때 씁니다.
+    ///   Raised right before cell editing starts. Setting <c>AHandled := True</c> does not show the grid's in-place
+    ///   editor, so use it to edit yourself with a dialog or the like.
     /// </summary>
     /// <remarks>
-    ///   주의: 확정 시점의 이벤트가 <b>아닙니다</b> — 새 값은 넘어오지 않습니다. 확정 전 검증은 <see cref="OnValidateEdit"/>, 확정 후 처리는
-    ///   <see cref="OnEditCommitted"/> 입니다.
+    ///   Warning: not a commit time event - the new value is not passed. Validation before commit is
+    ///   <see cref="OnValidateEdit"/>, processing after commit is <see cref="OnEditCommitted"/>.
     /// </remarks>
     property OnEdit: TEditEvent read FOnEdit write FOnEdit;
     /// <summary>
-    ///   값이 셀에 들어간 <b>직후</b> 발생합니다. 저장·재계산·다른 셀 갱신을 거는 자리입니다.
+    ///   Raised right after a value goes into a cell. A place to hook saving, recalculation and updating other cells.
     /// </summary>
     /// <remarks>
-    ///   인플레이스 편집 확정, 체크 토글, Delete·Ctrl+0, 붙여넣기(셀마다), 이미지 경로 선택,
-    ///   BLOB 뷰어 편집, 자동 병합 전파(행마다)에서 발생합니다. <c>Cells[]</c> 직접 대입과
-    ///   실행취소·다시하기에서는 발생하지 않습니다 — 그것은 사용자의 편집이 아닙니다.
-    ///   <para>가상 모드에서는 <see cref="OnSetCellText"/> 가 값을 <b>돌려받는</b> 자리이고,
-    ///   이 이벤트는 그 뒤에 <b>알리는</b> 자리입니다.</para>
-    ///   <para>여러 필드를 한 번에 쓰는 룩업(코드+명칭)은 핸들러 안에서 <c>BeginUndoBatch</c>/
-    ///   <c>EndUndoBatch</c> 로 감싸 <c>Cells[]</c> 에 쓰면 실행취소 한 번으로 묶입니다.</para>
+    ///   Raised on in-place edit commit, check toggle, Delete and Ctrl+0, paste (per cell), image path selection, BLOB
+    ///   viewer edit and automatic merge propagation (per row). Not raised on direct <c>Cells[]</c> assignment or
+    ///   undo and redo - those are not user edits.
+    ///   <para>In virtual mode <see cref="OnSetCellText"/> is where the value is received back, and this event is
+    ///   where it is reported after that.</para>
+    ///   <para>A lookup writing several fields at once (code+name) is bundled into one undo step by writing to
+    ///   <c>Cells[]</c> wrapped in <c>BeginUndoBatch</c>/<c>EndUndoBatch</c> inside the handler.</para>
     /// </remarks>
     property OnEditCommitted: TEditCommittedEvent read FOnEditCommitted write FOnEditCommitted;
     /// <summary>
-    ///   편집기 값을 셀에 쓰기 <b>직전</b> 발생합니다. <c>AAccept := False</c> 로 두면 값을 버리지
-    ///   않고 <b>편집기를 열어 둔 채</b> <c>AErrorText</c> 를 그 아래에 보입니다.
+    ///   Raised right before writing the editor value into the cell. Setting <c>AAccept := False</c> does not discard
+    ///   the value but keeps the editor open and shows <c>AErrorText</c> below it.
     /// </summary>
     /// <remarks>
-    ///   「수량은 재고를 넘을 수 없다」 같은 업무 규칙을 거는 자리입니다. 거부하면 Enter·Tab·
-    ///   화살표·마우스 클릭으로 다른 칸에 갈 수 없고, 값을 고치거나 Esc 로 취소해야 합니다.
-    ///   <para>주의: 붙여넣기·체크 토글에는 묻지 않습니다 — 셀 단위로 막으려면 <see cref="OnCanEdit"/>.</para>
-    ///   <para>컨트롤이 파괴되는 중이면 묻지 않고 버립니다 — 닫히는 창을 막을 수는 없습니다.</para>
+    ///   A place to hook business rules such as "quantity cannot exceed stock". When rejected you cannot go to another
+    ///   cell by Enter, Tab, arrows or mouse click, and must fix the value or cancel with Esc.
+    ///   <para>Warning: not asked for paste or check toggle - to block per cell use <see cref="OnCanEdit"/>.</para>
+    ///   <para>If the control is being destroyed it discards without asking - a closing window cannot be
+    ///   stopped.</para>
     /// </remarks>
     property OnValidateEdit: TValidateEditEvent read FOnValidateEdit write FOnValidateEdit;
     /// <summary>
-    ///   선택 우하단 채우기 핸들을 끌어 놓았을 때 발생합니다. 값 채우기는 앱이 수행합니다.
-    ///   이 이벤트를 연결해야 핸들이 표시됩니다.
+    ///   Raised when the fill handle at the bottom right of the selection is dragged and dropped. The app does the
+    ///   value filling. The handle is shown only when this event is attached.
     /// </summary>
     property OnFillRange: TGridFillRangeEvent read FOnFillRange write FOnFillRange;
-    /// <summary>디테일 컬럼. 마스터와 구성이 다른 것이 정상이라 따로 둡니다.</summary>
+    /// <summary>Detail columns. Kept separately since it is normal for them to differ from the master.</summary>
     property DetailColumns: TGridColumns read FDetailColumns write SetDetailColumns stored IsDetailColumnsStored;
-    /// <summary>디테일 행을 왼쪽으로 들여쓸 폭(96DPI 논리값). 기본 24.</summary>
+    /// <summary>Width to indent detail rows from the left (96 DPI logical value). Default 24.</summary>
     property DetailIndent: Integer read FDetailIndent write SetDetailIndent default 24;
-    /// <summary>디테일 행 높이(96DPI 논리값). 0 이면 마스터 행 높이를 씁니다.</summary>
+    /// <summary>Detail row height (96 DPI logical value). 0 uses the master row height.</summary>
     property DetailRowHeight: Integer read FDetailRowHeight write SetDetailRowHeight default 0;
-    /// <summary>디테일 컬럼 제목 줄을 표시할지. 기본 True.</summary>
+    /// <summary>Whether to show the detail column title line. Default True.</summary>
     property ShowDetailHeader: Boolean read FShowDetailHeader write SetShowDetailHeader default True;
     /// <summary>
-    ///   마스터 행에 딸린 디테일 행 수를 묻습니다. 이 이벤트를 연결해야 마스터-디테일이
-    ///   켜집니다.
+    ///   Asks the number of detail rows attached to a master row. Master-detail is turned on only when this event is
+    ///   attached.
     /// </summary>
     property OnGetDetailCount: TGridDetailCountEvent read FOnGetDetailCount
       write SetOnGetDetailCount;
-    /// <summary>디테일 셀의 표시 텍스트를 묻습니다.</summary>
+    /// <summary>Asks the display text of a detail cell.</summary>
     property OnGetDetailText: TGridDetailTextEvent read FOnGetDetailText write FOnGetDetailText;
     /// <summary>
-    ///   룩업 목록을 앱이 직접 채웁니다. 컬럼의 <c>LookupList</c> 가 비어 있고,
-    ///   <c>LookupCursor</c> 가 없거나 <c>LookupKeyField</c> 가 비어 있을 때 호출됩니다.
+    ///   The app fills the lookup list itself. Called when the column's <c>LookupList</c> is empty and there is no
+    ///   <c>LookupCursor</c> or <c>LookupKeyField</c> is empty.
     /// </summary>
     property OnGetLookupValues: TGridLookupEvent read FOnGetLookupValues write FOnGetLookupValues;
     /// <summary>
-    ///   그 컬럼의 룩업 캐시를 비웁니다. 다음에 필요할 때 공급원에서 다시 읽습니다.
+    ///   Clears that column's lookup cache. Read again from the source when next needed.
     /// </summary>
-    /// <param name="ACol">컬럼 인덱스. 범위 밖이면 무시합니다.</param>
-    /// <remarks>앱이 직접 채운 목록은 지우지 않습니다 — 공급원 판정만 다시 합니다.</remarks>
+    /// <param name="ACol">Column index. Ignored if out of range.</param>
+    /// <remarks>Lists the app filled itself are not erased - only the source judgment is redone.</remarks>
     procedure RefreshLookup(ACol: Integer);
-    /// <summary>모든 컬럼의 룩업 캐시를 비웁니다.</summary>
+    /// <summary>Clears the lookup cache of all columns.</summary>
     procedure RefreshAllLookups;
     /// <summary>
-    ///   실행취소를 기록할지 여부. 내부 데이터 모드(<c>gdmInternal</c>)에서만 동작합니다.
+    ///   Whether to record undo. Works only in internal data mode (<c>gdmInternal</c>).
     /// </summary>
     /// <remarks>
-    ///   가상 모드는 데이터를 앱이 들고 있어 그리드가 되돌릴 수 없습니다.
-    ///   data-aware 파생은 데이터셋 자체의 편집 수명주기가 있으므로 그쪽을 쓰십시오.
+    ///   In virtual mode the app holds the data, so the grid cannot revert it.
+    ///   Data-aware descendants have the dataset's own edit lifecycle, so use that.
     /// </remarks>
     property UndoEnabled: Boolean read FUndoEnabled write FUndoEnabled default True;
-    /// <summary>되돌릴 것이 남아 있는지.</summary>
-    /// <returns>실행취소가 가능하면 True.</returns>
+    /// <summary>Whether there is something left to undo.</summary>
+    /// <returns>True if undo is possible.</returns>
     function CanUndo: Boolean;
-    /// <summary>다시할 것이 남아 있는지.</summary>
-    /// <returns>다시하기가 가능하면 True.</returns>
+    /// <summary>Whether there is something left to redo.</summary>
+    /// <returns>True if redo is possible.</returns>
     function CanRedo: Boolean;
-    /// <summary>가장 최근 조작을 되돌립니다. Ctrl+Z 와 같습니다.</summary>
-    /// <returns>되돌렸으면 True.</returns>
+    /// <summary>Reverts the most recent operation. Same as Ctrl+Z.</summary>
+    /// <returns>True if reverted.</returns>
     function Undo: Boolean;
-    /// <summary>되돌린 조작을 다시 적용합니다. Ctrl+Y 와 같습니다.</summary>
-    /// <returns>다시했으면 True.</returns>
+    /// <summary>Applies the undone operation again. Same as Ctrl+Y.</summary>
+    /// <returns>True if redone.</returns>
     function Redo: Boolean;
-    /// <summary><see cref="Undo"/> 를 부른다(<c>IUndoTarget</c>).</summary>
+    /// <summary>Calls <see cref="Undo"/> (<c>IUndoTarget</c>).</summary>
     procedure EditUndo;
-    /// <summary><see cref="Redo"/> 를 부른다(<c>IUndoTarget</c>).</summary>
+    /// <summary>Calls <see cref="Redo"/> (<c>IUndoTarget</c>).</summary>
     procedure EditRedo;
-    /// <summary>실행취소·다시하기 기록을 모두 지웁니다.</summary>
+    /// <summary>Erases all undo and redo records.</summary>
     procedure ClearUndo;
     /// <summary>
-    ///   실행취소 묶음을 엽니다. 닫을 때까지의 셀 변경이 <b>한 번에</b> 되돌아갑니다.
+    ///   Opens an undo batch. Cell changes until it is closed are undone at once.
     /// </summary>
     /// <remarks>
-    ///   주의: 반드시 <c>try..finally</c> 로 <c>EndUndoBatch</c> 와 짝을 맞추십시오. 중첩해도
-    ///   안전하며, 가장 바깥 짝이 닫힐 때 한 묶음으로 쌓입니다.
-    ///   묶음을 열지 않고 <c>Cells</c> 에 쓴 값은 기록되지 않습니다 — 데이터 적재를
-    ///   실행취소 기록으로 채우지 않으려는 것입니다.
+    ///   Warning: always pair with <c>EndUndoBatch</c> using <c>try..finally</c>. Nesting is safe; when the outermost
+    ///   pair closes it is stacked as one batch.
+    ///   Values written to <c>Cells</c> without opening a batch are not recorded - so that data loading does not fill
+    ///   the undo record.
     /// </remarks>
     procedure BeginUndoBatch;
-    /// <summary>실행취소 묶음을 닫고 쌓습니다. 담긴 변경이 없으면 아무것도 쌓지 않습니다.</summary>
+    /// <summary>Closes the undo batch and stacks it. Stacks nothing if it holds no change.</summary>
     procedure EndUndoBatch;
     /// <summary>
-    ///   셀 힌트 텍스트 커스터마이즈. ShowCellHint가 켜진 컬럼에서 호출됩니다.
+    ///   Customizes cell hint text. Called in columns where ShowCellHint is on.
     /// </summary>
     property OnGetCellHint: TGetCellTextEvent read FOnGetCellHint write FOnGetCellHint;
     /// <summary>
-    ///   가상 모드에서 셀 텍스트를 <b>묻는</b> 콜백.
+    ///   Callback that asks cell text in virtual mode.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="DataMode"/> 가 <c>gdmVirtual</c> 일 때만 호출됩니다 — 기본
-    ///   <c>gdmInternal</c> 로 두면 이 핸들러는 영영 불리지 않고 화면이 빈칸으로 나옵니다.
-    ///   주의: 그릴 때마다 불리므로 <b>빠르게</b> 반환하십시오.
+    ///   Warning: called only when <see cref="DataMode"/> is <c>gdmVirtual</c> - left at the default
+    ///   <c>gdmInternal</c>, this handler is never called and the screen comes out blank.
+    ///   Warning: called on every draw, so return quickly.
     /// </remarks>
     property OnGetCellText: TGetCellTextEvent read FOnGetCellText write FOnGetCellText;
-    /// <summary>컬럼 머리글을 눌렀을 때 발생합니다(정렬 처리보다 먼저).</summary>
+    /// <summary>Raised when a column header is pressed (before sort handling).</summary>
     property OnHeaderClick: THeaderClickEvent read FOnHeaderClick write FOnHeaderClick;
     /// <summary>
-    ///   헤더 우클릭 — 핸들러가 처리하면 AHandled := True 로 설정 (기본 컨텍스트 메뉴 차단).
+    ///   Header right click - if the handler handles it, set AHandled := True (blocks the default context menu).
     /// </summary>
     property OnHeaderRightClick: THeaderRightClickEvent read FOnHeaderRightClick write FOnHeaderRightClick;
-    /// <summary>현재 셀이나 선택 행 집합이 바뀔 때 발생합니다.</summary>
+    /// <summary>Raised when the current cell or the set of selected rows changes.</summary>
     property OnSelectionChanged: TNotifyEvent read FOnSelectionChanged write FOnSelectionChanged;
     /// <summary>
-    ///   가상 모드에서 편집한 값을 <b>돌려주는</b> 콜백. 저장은 호출측 책임입니다.
+    ///   Callback that returns the value edited in virtual mode. Saving is the caller's responsibility.
     /// </summary>
     property OnSetCellText: TSetCellTextEvent read FOnSetCellText write FOnSetCellText;
     /// <summary>
-    ///   행 높이를 묻는 콜백. 지정하지 않으면 <see cref="DefaultRowHeight"/> 를 씁니다.
-    ///   받는 높이와 돌려줄 높이는 <b>화면 px</b>(이미 배율에 올라간 값)입니다.
+    ///   Callback that asks the row height. If not assigned <see cref="DefaultRowHeight"/> is used.
+    ///   The height received and the height to return are screen px (already scaled).
     /// </summary>
     property OnGetRowHeight: TGetRowHeightEvent read FOnGetRowHeight write FOnGetRowHeight;
     /// <summary>
-    ///   필터 드롭다운이 모을 <b>고유 값의 최대 개수</b>. 기본 1000. 0 이면 무제한.
+    ///   Maximum number of distinct values the filter drop-down collects. Default 1000. 0 is unlimited.
     /// </summary>
     /// <remarks>
-    ///   주의: 상한이 없으면 필터 화살표를 누를 때 <b>전 행을 훑는다</b>. 가상
-    ///   모드면 앱 콜백이 행 수만큼 불려 큰 데이터에서는 그대로 정지한다.
-    ///   <para>넘치면 목록을 자르고 검색 안내를 바꿔 <b>잘렸다는 사실을 알린다</b> —
-    ///   말없이 자르면 사용자는 없는 값을 찾다가 필터가 고장났다고 여긴다.</para>
-    ///   <para>고유 값이 애초에 많은 열(주문번호 등)은 <see cref="OnGetFilterValues"/>
-    ///   로 앱이 공급하는 편이 맞다.</para>
+    ///   Warning: without a limit, pressing a filter arrow scans all rows. In virtual mode the app callback is called
+    ///   as many times as there are rows, and with large data it simply stops.
+    ///   <para>If it overflows, the list is cut and the search guide changes to report that it was cut - cutting
+    ///   silently makes the user look for a missing value and think the filter is broken.</para>
+    ///   <para>For columns with many distinct values from the start (order numbers and so on), it is better for the
+    ///   app to supply them with <see cref="OnGetFilterValues"/>.</para>
     /// </remarks>
     property FilterValueLimit: Integer read FFilterValueLimit write FFilterValueLimit default 1000;
-    /// <summary>필터 드롭다운 값 목록을 앱이 공급합니다. <c>AHandled</c> 를 세우면 그리드는 모으지 않습니다.</summary>
+    /// <summary>The app supplies the value list of the filter drop-down. If <c>AHandled</c> is set the grid does not
+/// collect.</summary>
     property OnGetFilterValues: TGridFilterValuesEvent read FOnGetFilterValues write FOnGetFilterValues;
-    /// <summary>붙여넣기가 행이 모자라 잘렸을 때 발생합니다. 처리하지 않으면 경고를 로그에 남깁니다.</summary>
+    /// <summary>Raised when a paste was cut because there were not enough rows. If not handled, a warning is left in the
+/// log.</summary>
     property OnPasteOverflow: TGridPasteOverflowEvent read FOnPasteOverflow write FOnPasteOverflow;
     /// <summary>
-    ///   가상 모드에서 행을 끌어 옮길 때, <b>대신 옮겨 달라</b>고 요청합니다.
+    ///   In virtual mode, when dragging rows to move, requests that they be moved for it.
     /// </summary>
     /// <remarks>
-    ///   주의: 이 이벤트를 붙여야 가상 모드(<c>gdmVirtual</c>)에서 <c>AllowRowMove</c> 가
-    ///   뜻을 갖는다. 안 붙이면 그리드가 옮길 방법이 없어 끌기 자체가 시작되지 않는다.
-    ///   내부 모드(<c>gdmInternal</c>)에서는 그리드가 직접 옮기므로 불리지 않는다.
+    ///   Warning: only with this event attached does <c>AllowRowMove</c> have meaning in virtual mode
+    ///   (<c>gdmVirtual</c>). Without it the grid has no way to move them, so dragging does not even start.
+    ///   In internal mode (<c>gdmInternal</c>) the grid moves them itself, so it is not called.
     /// </remarks>
     property OnRowMoveRequest: TGridRowMoveRequestEvent
       read FOnRowMoveRequest write FOnRowMoveRequest;
     /// <summary>
-    ///   정렬을 통째로 앱에 맡깁니다. 서버가 이미 정렬해 주는 구조에서 씁니다.
+    ///   Leaves sorting entirely to the app. Used in structures where the server already sorts.
     /// </summary>
     /// <remarks>
-    ///   주의: 이 핸들러가 <c>AHandled</c> 를 세우면 <see cref="OnSortCompare"/> 는
-    ///   <b>불리지 않는다</b> — 그리드가 비교 자체를 하지 않기 때문이다.
+    ///   Warning: if this handler sets <c>AHandled</c>, <see cref="OnSortCompare"/> is not called - because the grid
+    ///   does no comparison at all.
     /// </remarks>
     property OnSortRows: TGridSortRowsEvent read FOnSortRows write FOnSortRows;
     /// <summary>
-    ///   정렬 비교를 직접 하고 싶을 때 지정합니다. 처리했다고 표시하면 기본 비교를 건너뜁니다.
+    ///   Assign to do the sort comparison yourself. Marking it handled skips the default comparison.
     /// </summary>
     property OnSortCompare: TSortCompareEvent read FOnSortCompare write FOnSortCompare;
   published
-    { 상속 프로퍼티 재노출 — public 이 아니라 published 여야 오브젝트 인스펙터에 보이고
-      .dfm 에 저장된다. }
+    { Re-exposes inherited properties: they must be published, not public, to show in the Object Inspector and be saved
+      in the .dfm. }
     property Align;
     property Anchors;
     property Font;
@@ -4810,76 +4934,83 @@ type
     property OnMouseDown;
     property OnMouseMove;
     property OnMouseUp;
-    { 델파이 모양의 휠 이벤트 — 올리지 않으면 폼 파일이 바닥(TControl)의 OnMouseWheel 을 찾는다.
-      OnMouseWheel 이 처리하지 않은 한 칸마다 OnMouseWheelDown·OnMouseWheelUp 이 오고, 거기서도 처리하지 않으면 굴린다. }
+    { Delphi shaped wheel events - if not published, the form file looks for the floor (TControl) OnMouseWheel.
+      For each notch not handled by OnMouseWheel, OnMouseWheelDown and OnMouseWheelUp come, and if not handled there
+      either, it scrolls. }
     property OnMouseWheel;
     property OnMouseWheelDown;
     property OnMouseWheelUp;
   end;
 
   /// <summary>
-  ///   팔레트에 올라가는 데이터 그리드. <see cref="TCustomGrid"/> 의 기능을 그대로 쓰고
-  ///   프로퍼티를 디자이너에 노출합니다.
+  ///   Data grid that goes on the palette. Uses the features of <see cref="TCustomGrid"/> as is and exposes the
+  ///   properties to the designer.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TGrid = class(TCustomGrid, IAccessibleControl, IAccessibleEditable,
     IAccessibleGrid, IAccessibleScroll, IAccessibleMultiSelect,
     IAccessibleSelectionEdit, IAccessibleFocus, IAccessibleSelectionState)
   protected
-    /// <summary>지정 셀의 UIA 요소 하나를 만든다.</summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <param name="AVisualRow">가시(정렬·필터 적용) 행 인덱스.</param>
-    /// <param name="ASelected">선택 상태. 호출자가 정한다.</param>
-    /// <returns>채워진 요소.</returns>
+    /// <summary>Creates one UIA element of the specified cell.</summary>
+    /// <param name="ACol">Column index.</param>
+    /// <param name="AVisualRow">Visible (sort and filter applied) row index.</param>
+    /// <param name="ASelected">Selection state. The caller decides.</param>
+    /// <returns>The filled element.</returns>
     /// <remarks>
-    ///   주의: 셀 요소 구성은 여기 한 곳이다. <c>UIAElements</c>(가시 범위)와
-    ///   <c>UIASelectedElements</c>(스크롤 밖 선택 포함)가 같은 모양을 내야 하는데,
-    ///   두 벌이면 한쪽만 고쳐져 자동화가 보는 셀과 화면이 갈라진다.
+    ///   Warning: the cell element is composed only here. <c>UIAElements</c> (visible range) and
+    ///   <c>UIASelectedElements</c> (including selection scrolled out) must produce the same shape, and with two
+    ///   copies only one gets fixed and the cells automation sees diverge from the screen.
     /// </remarks>
     function  BuildCellElement(ACol, AVisualRow: Integer; ASelected: Boolean): TUIAElement;
 
-    { IAccessibleSelectionState — 선택 셀은 스크롤 밖이어도 보고한다. }
+    { IAccessibleSelectionState - selected cells are reported even when scrolled out. }
     function  UIASelectedElements: TUIAElements;
-    /// <summary>UIA 요소 Id → (가시행, 컬럼) 역산. 헤더 요소 Id 는 False. 유효하지 않으면 False.</summary>
+    /// <summary>Reverse computes UIA element Id to (visible row, column). False for header element Ids. False if
+/// invalid.</summary>
     function  UIADecodeId(const AId: Integer; out ARow, ACol: Integer): Boolean;
-    /// <summary>UIA 요소 Id 가 컬럼 헤더 아이템이면 컬럼 인덱스를 반환한다(헤더 컨테이너는 False).</summary>
+    /// <summary>If the UIA element Id is a column header item, returns the column index (False for the header
+/// container).</summary>
     function  UIADecodeHeaderId(const AId: Integer; out ACol: Integer): Boolean;
-    /// <summary>UIA AutomationId 의 그리드 이름(컴포넌트 Name, 없으면 grid).</summary>
+    /// <summary>Grid name of the UIA AutomationId (component Name, grid if none).</summary>
     function  UIAGridKey: string;
-    /// <summary>UIA AutomationId 의 열 키(DataField, 없으면 c+순번).</summary>
+    /// <summary>Column key of the UIA AutomationId (DataField, c+ordinal if none).</summary>
     function  UIAColumnKey(ACol: Integer): string;
-    /// <summary>지정 컬럼 헤더를 클릭한 것처럼 정렬을 순환 전환한다(없음→오름차순→내림차순→없음).</summary>
+    /// <summary>Cycles sorting as if the specified column header was clicked (none to ascending to descending to
+/// none).</summary>
     procedure UIAHeaderSort(const ACol: Integer);
-    /// <summary>지정 (가시행, 컬럼) 셀이 편집 가능한지(그리드/컬럼 읽기전용·BLOB·그룹행 판정). DB 파생이 확장한다.</summary>
+    /// <summary>Whether the specified (visible row, column) cell is editable (judges grid/column read-only, BLOB, group
+/// row). DB descendants extend it.</summary>
     function  UIACellEditable(const ARow, ACol: Integer): Boolean; virtual;
 
-    // IAccessibleEditable — 셀 값 쓰기(ValuePattern.SetValue).
+    // IAccessibleEditable - writing cell values (ValuePattern.SetValue).
     procedure UIAElementSetValue(const AId: Integer; const AValue: string);
 
-    // IAccessibleMultiSelect / IAccessibleSelectionEdit — Selection 패턴(다중 선택).
+    // IAccessibleMultiSelect / IAccessibleSelectionEdit - Selection pattern (multi select).
     function  UIACanSelectMultiple: Boolean;
     function  UIAElementAddToSelection(const AId: Integer): Boolean;
     function  UIAElementRemoveFromSelection(const AId: Integer): Boolean;
 
-    // IAccessibleFocus — 셀 단위 키보드 포커스.
+    // IAccessibleFocus - per cell keyboard focus.
     procedure UIAElementSetFocus(const AId: Integer);
-    /// <summary>선택 집합은 그대로 두고 현재 셀만 지정 Id 의 (가시행, 컬럼)으로 옮긴다.</summary>
-    /// <param name="AId">대상 셀 요소 Id.</param>
+    /// <summary>Leaves the selection set as is and moves only the current cell to the (visible row, column) of the
+/// specified Id.</summary>
+    /// <param name="AId">Target cell element Id.</param>
     procedure UIAMoveCurrentCell(const AId: Integer);
 
-    // IAccessibleGrid — IGridProvider 의 총 행/열 수 + 화면 밖 셀 실체화.
+    // IAccessibleGrid - total row and column counts of IGridProvider + realizing off screen cells.
     function  UIAGridRowCount: Integer;
     function  UIAGridColumnCount: Integer;
     procedure UIAGridScrollCellIntoView(const ARow, ACol: Integer);
 
-    // IAccessibleScroll — Scroll/ScrollItem 패턴.
+    // IAccessibleScroll - Scroll/ScrollItem patterns.
     function  UIAScrollInfo: TUIAScrollInfo;
     procedure UIAScroll(const AHorz, AVert: TUIAScrollAmount);
     procedure UIAScrollToPercent(const AHorzPercent, AVertPercent: Double);
     procedure UIAElementScrollIntoView(const AId: Integer);
 
-    // IAccessibleControl — UIA 복합(그리드 FragmentRoot + 셀 프래그먼트) 노출.
-    // 트리 파생(TTreeList)이 역할·요소 스냅샷·확장 동작을 확장할 수 있도록 일부를 virtual 로 노출한다.
+    // IAccessibleControl - exposes the UIA composite (grid FragmentRoot + cell fragments).
+    // Some are exposed as virtual so tree descendants (TTreeList) can extend role, element snapshot and expand
+    // behavior.
     function  UIARole: TUIARole; virtual;
     function  UIAName: string;
     function  UIAValue: string;
@@ -4938,11 +5069,11 @@ type
     property TabStop;
     property Theme;
     property ConditionalFormats;
-    /// <summary>디테일 컬럼. 디자이너의 컬렉션 편집기에서 짠다.</summary>
+    /// <summary>Detail columns. Built in the designer's collection editor.</summary>
     property DetailColumns;
-    /// <summary>생성자가 셀 힌트를 켜 둔다 — 그 값이면 <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>The constructor turns cell hints on - if that value, it is not written to <c>.dfm</c>.</summary>
     property ParentShowHint default False;
-    /// <summary>잘린 셀 글자를 힌트로 보일지. 기본 True.</summary>
+    /// <summary>Whether to show truncated cell text as a hint. Default True.</summary>
     property ShowHint default True;
 
     property OnCanCheck;
@@ -4973,18 +5104,18 @@ type
     property OnSortRows;
   end;
 
-// 변경→SQL 생성(BuildChangeSQLList)은 DB 전용이라 SCGridSql 유닛으로 분리됨.
+// Change to SQL generation (BuildChangeSQLList) is DB only, so it is split into the SCGridSql unit.
 
-/// <summary>체크박스 셀의 값이 <b>켜짐</b>인가.</summary>
-/// <param name="AText">셀 값. <c>'1'</c> · <c>'true'</c> · <c>'YES'</c> 가 켜짐이다(대소문자 무시).</param>
-/// <returns>켜짐이면 <c>True</c>.</returns>
+/// <summary>Is the value of a check box cell on.</summary>
+/// <param name="AText">Cell value. <c>'1'</c>, <c>'true'</c> and <c>'YES'</c> are on (case insensitive).</param>
+/// <returns><c>True</c> if on.</returns>
 /// <remarks>
-///   주의: <b>같은 판정을 앱에서 다시 적지 말 것.</b> 여러 곳에 따로 적으면 그중 하나가
-///   <c>'YES'</c> 를 빠뜨려, <b>켤 수는 있는데 끌 수 없고</b>(<c>ToggleBoolean</c>)
-///   <b>UIA 가 체크 상태를 반대로 보고하는</b> 결함이 된다. 여기가 유일한 정의다.
-///   주의: <c>OnSetCellText</c> 로 받은 값을 해석할 때 쓴다 — 그리드는 켤 때 <c>'1'</c>, 끌 때
-///   <c>'0'</c> 을 넘기지만 머리글 전체 선택은 <c>'YES'</c>/빈값을 넘긴다. 두 경로를 한
-///   함수로 받아야 어긋나지 않는다.
+///   Warning: do not write the same judgment again in the app. Written separately in several places, one of them
+///   leaves out <c>'YES'</c>, giving a defect where it can be turned on but not off (<c>ToggleBoolean</c>) and UIA
+///   reports the check state reversed. This is the only definition.
+///   Warning: use it to interpret values received by <c>OnSetCellText</c> - the grid passes <c>'1'</c> when turning on
+///   and <c>'0'</c> when turning off, but header select all passes <c>'YES'</c>/empty. Both paths must be received
+///   by one function so they do not diverge.
 /// </remarks>
 function GridIsChecked(const AText: string): Boolean;
 

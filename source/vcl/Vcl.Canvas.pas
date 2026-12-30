@@ -12,158 +12,164 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>ARGB 패킹 색 — <c>$AARRGGBB</c>. 알파를 색과 함께 운반한다.
-  ///   VCL <c>TColor</c>(<c>$00BBGGRR</c>, 알파 없음)와는 <b>바이트 순서와 알파 유무가 모두 다르다</b> —
-  ///   변환은 반드시 <see cref="ToArgb"/> 를 거칠 것.
+  /// <summary>ARGB packed color, <c>$AARRGGBB</c>. Carries alpha together with the color.
+  ///   It differs from the VCL <c>TColor</c> (<c>$00BBGGRR</c>, no alpha) in both byte order and the presence of
+  ///   alpha: conversion must go through <see cref="ToArgb"/>.
   ///
-  ///   <para><b>왜 <c>type Cardinal</c> 이 아니라 record 인가</b> — 구상 캔버스는 정수/<c>TColor</c>
-  ///   오버로드를 나란히 갖는다. 별칭 정수형이면 <c>TColor</c>(=<c>Integer</c>)가 ARGB 파라미터로
-  ///   조용히 암시 변환되어, 좌표가 <c>Single</c> 인 호출에서 실수 오버로드가 선택되고
-  ///   <c>clRed</c> 같은 VCL 색이 ARGB 로 오독된다(색이 뒤집히고 알파가 0 이 되는데 컴파일은
-  ///   통과한다). record 는 그 변환 경로를 막아 <see cref="ToArgb"/> 를 거치도록 강제한다.</para>
+  ///   <para>Why it is a record and not <c>type Cardinal</c>: the concrete canvas has integer and <c>TColor</c>
+  ///   overloads side by side. With an alias integer type, <c>TColor</c> (= <c>Integer</c>) would silently convert
+  ///   implicitly to an ARGB parameter, so in a call with <c>Single</c> coordinates the float overload would be
+  ///   chosen and a VCL color such as <c>clRed</c> misread as ARGB (colors reversed and alpha 0, yet it compiles).
+  ///   A record blocks that conversion path and forces going through <see cref="ToArgb"/>.</para>
   /// </summary>
   TColorArgb = record
-    /// <summary>패킹된 <c>$AARRGGBB</c> 원시 값.</summary>
+    /// <summary>The raw packed <c>$AARRGGBB</c> value.</summary>
     Value: Cardinal;
 
-    { ---- 생성 (class function) ---- }
+    { ---- Creation (class function) ---- }
 
-    /// <summary>VCL <c>TColor</c> 를 불투명(alpha=255) ARGB 로 변환한다.
-    ///   시스템 색(<c>clWindow</c> 등)은 <c>ColorToRGB</c> 로 실제 RGB 로 해석한 뒤 R/B 를 스왑한다.</summary>
-    /// <param name="AColor">VCL 색(시스템 색 포함).</param>
-    /// <returns>alpha=255 인 ARGB 색.</returns>
+    /// <summary>Converts a VCL <c>TColor</c> to opaque (alpha=255) ARGB.
+    ///   System colors (<c>clWindow</c> and so on) are resolved to real RGB with <c>ColorToRGB</c>, then R/B are
+    ///   swapped.</summary>
+    /// <param name="AColor">VCL color (including system colors).</param>
+    /// <returns>ARGB color with alpha=255.</returns>
     class function FromColor(AColor: TColor): TColorArgb; static;
-    /// <summary>R/G/B(각 0~255)로 불투명(alpha=255) 색을 만든다.</summary>
+    /// <summary>Makes an opaque (alpha=255) color from R/G/B (each 0 to 255).</summary>
     class function FromRGB(AR, AG, AB: Byte): TColorArgb; static;
-    /// <summary>R/G/B/A(각 0~255)로 색을 만든다.</summary>
+    /// <summary>Makes a color from R/G/B/A (each 0 to 255).</summary>
     class function FromRGBA(AR, AG, AB, AA: Byte): TColorArgb; static;
-    /// <summary>A/R/G/B(각 0~255)로 색을 만든다. 성분을 직접 패킹하는 기본 생성자.</summary>
+    /// <summary>Makes a color from A/R/G/B (each 0 to 255). The base constructor that packs the components
+/// directly.</summary>
     class function FromARGB(AA, AR, AG, AB: Byte): TColorArgb; static;
-    /// <summary>이미 <c>$AARRGGBB</c> 로 패킹된 원시 값을 그대로 감싼다.</summary>
+    /// <summary>Wraps a raw value already packed as <c>$AARRGGBB</c> as it is.</summary>
     class function FromValue(AValue: Cardinal): TColorArgb; static;
-    /// <summary>HSV 색공간에서 색을 만든다.</summary>
-    /// <param name="AH">색상(Hue) 0~360. 범위를 벗어나면 360 주기로 감싼다.</param>
-    /// <param name="ASat">채도(Saturation) 0~1. 범위를 벗어나면 클램프.</param>
-    /// <param name="AV">명도(Value) 0~1. 범위를 벗어나면 클램프.</param>
-    /// <param name="AAlpha">알파 0~255(기본 255).</param>
+    /// <summary>Makes a color from the HSV color space.</summary>
+    /// <param name="AH">Hue 0 to 360. Out of range wraps with a period of 360.</param>
+    /// <param name="ASat">Saturation 0 to 1. Clamped if out of range.</param>
+    /// <param name="AV">Value 0 to 1. Clamped if out of range.</param>
+    /// <param name="AAlpha">Alpha 0 to 255 (default 255).</param>
     class function FromHSV(AH, ASat, AV: Single; AAlpha: Byte = 255): TColorArgb; static;
-    /// <summary>HSL 색공간에서 색을 만든다.</summary>
-    /// <param name="AH">색상(Hue) 0~360. 범위를 벗어나면 360 주기로 감싼다.</param>
-    /// <param name="ASat">채도(Saturation) 0~1.</param>
-    /// <param name="AL">밝기(Lightness) 0~1.</param>
-    /// <param name="AAlpha">알파 0~255(기본 255).</param>
+    /// <summary>Makes a color from the HSL color space.</summary>
+    /// <param name="AH">Hue 0 to 360. Out of range wraps with a period of 360.</param>
+    /// <param name="ASat">Saturation 0 to 1.</param>
+    /// <param name="AL">Lightness 0 to 1.</param>
+    /// <param name="AAlpha">Alpha 0 to 255 (default 255).</param>
     class function FromHSL(AH, ASat, AL: Single; AAlpha: Byte = 255): TColorArgb; static;
-    /// <summary>16진 색 문자열을 파싱한다. <c>#RGB</c> / <c>#RRGGBB</c> / <c>#AARRGGBB</c> 및
-    ///   <c>#</c> 없는 <c>RRGGBB</c> 형태를 허용한다. 3·6자리는 불투명(alpha=255)으로 해석한다.</summary>
-    /// <param name="AHex">색 문자열(선행 <c>#</c> 선택).</param>
-    /// <returns>파싱한 색. <b>형식이 잘못되면 완전 투명(<c>Value=0</c>)</b>을 반환한다(예외를 던지지 않는다).</returns>
+    /// <summary>Parses a hex color string. Accepts <c>#RGB</c> / <c>#RRGGBB</c> / <c>#AARRGGBB</c> and
+    ///   <c>RRGGBB</c> without <c>#</c>. 3 and 6 digits are read as opaque (alpha=255).</summary>
+    /// <param name="AHex">Color string (leading <c>#</c> optional).</param>
+    /// <returns>The parsed color. If the format is wrong, fully transparent (<c>Value=0</c>) is returned (no
+    ///   exception is raised).</returns>
     class function FromHex(const AHex: string): TColorArgb; static;
-    /// <summary>회색조 색을 만든다(R=G=B=<c>AGray</c>).</summary>
-    /// <param name="AGray">회색 값 0~255.</param>
-    /// <param name="AAlpha">알파 0~255(기본 255).</param>
+    /// <summary>Makes a gray color (R=G=B=<c>AGray</c>).</summary>
+    /// <param name="AGray">Gray value 0 to 255.</param>
+    /// <param name="AAlpha">Alpha 0 to 255 (default 255).</param>
     class function FromGray(AGray: Byte; AAlpha: Byte = 255): TColorArgb; static;
 
-    { ---- 상수 ---- }
+    { ---- Constants ---- }
 
-    /// <summary>완전 투명(<c>Value=0</c>).</summary>
+    /// <summary>Fully transparent (<c>Value=0</c>).</summary>
     class function Transparent: TColorArgb; static;
-    /// <summary>불투명 흰색(<c>$FFFFFFFF</c>).</summary>
+    /// <summary>Opaque white (<c>$FFFFFFFF</c>).</summary>
     class function White: TColorArgb; static;
-    /// <summary>불투명 검정(<c>$FF000000</c>).</summary>
+    /// <summary>Opaque black (<c>$FF000000</c>).</summary>
     class function Black: TColorArgb; static;
 
-    { ---- 성분 ---- }
+    { ---- Components ---- }
 
-    /// <summary>알파 성분(0~255).</summary>
+    /// <summary>Alpha component (0 to 255).</summary>
     function  A: Byte;
-    /// <summary>빨강 성분(0~255).</summary>
+    /// <summary>Red component (0 to 255).</summary>
     function  R: Byte;
-    /// <summary>초록 성분(0~255).</summary>
+    /// <summary>Green component (0 to 255).</summary>
     function  G: Byte;
-    /// <summary>파랑 성분(0~255).</summary>
+    /// <summary>Blue component (0 to 255).</summary>
     function  B: Byte;
-    /// <summary>알파를 0.0~1.0 실수로.</summary>
+    /// <summary>Alpha as a real number 0.0 to 1.0.</summary>
     function  AlphaF: Single;
-    /// <summary>빨강을 0.0~1.0 실수로.</summary>
+    /// <summary>Red as a real number 0.0 to 1.0.</summary>
     function  RedF: Single;
-    /// <summary>초록을 0.0~1.0 실수로.</summary>
+    /// <summary>Green as a real number 0.0 to 1.0.</summary>
     function  GreenF: Single;
-    /// <summary>파랑을 0.0~1.0 실수로.</summary>
+    /// <summary>Blue as a real number 0.0 to 1.0.</summary>
     function  BlueF: Single;
 
-    { ---- 변환/출력 ---- }
+    { ---- Conversion/output ---- }
 
-    /// <summary>알파를 버리고 VCL <c>TColor</c> 로. 알파까지 필요하면 <see cref="SplitArgb"/> 를 쓸 것.</summary>
+    /// <summary>To a VCL <c>TColor</c>, dropping alpha. Use <see cref="SplitArgb"/> if alpha is needed too.</summary>
     function  ToColor: TColor;
-    /// <summary>16진 문자열로 출력한다.</summary>
-    /// <param name="AWithAlpha">True 면 <c>#AARRGGBB</c>(8자리), False 면 <c>#RRGGBB</c>(6자리, 알파 생략).</param>
+    /// <summary>Outputs as a hex string.</summary>
+    /// <param name="AWithAlpha">True gives <c>#AARRGGBB</c> (8 digits), False <c>#RRGGBB</c> (6 digits, alpha
+    ///   omitted).</param>
     function  ToHex(AWithAlpha: Boolean = False): string;
-    /// <summary>HSV 성분으로 분해한다.</summary>
-    /// <param name="AH">색상 0~360.</param>
-    /// <param name="ASat">채도 0~1.</param>
-    /// <param name="AV">명도 0~1.</param>
+    /// <summary>Splits into HSV components.</summary>
+    /// <param name="AH">Hue 0 to 360.</param>
+    /// <param name="ASat">Saturation 0 to 1.</param>
+    /// <param name="AV">Value 0 to 1.</param>
     procedure ToHSV(out AH, ASat, AV: Single);
-    /// <summary>HSL 성분으로 분해한다.</summary>
-    /// <param name="AH">색상 0~360.</param>
-    /// <param name="ASat">채도 0~1.</param>
-    /// <param name="AL">밝기 0~1.</param>
+    /// <summary>Splits into HSL components.</summary>
+    /// <param name="AH">Hue 0 to 360.</param>
+    /// <param name="ASat">Saturation 0 to 1.</param>
+    /// <param name="AL">Lightness 0 to 1.</param>
     procedure ToHSL(out AH, ASat, AL: Single);
 
-    { ---- 조작 (TColorArgb 반환) ---- }
+    { ---- Manipulation (returns TColorArgb) ---- }
 
-    /// <summary>알파만 <c>AAlpha</c>(0~255)로 교체한 색.</summary>
+    /// <summary>The color with only alpha replaced by <c>AAlpha</c> (0 to 255).</summary>
     function  WithAlpha(AAlpha: Byte): TColorArgb;
-    /// <summary>알파만 <c>AAlpha</c>(0.0~1.0)로 교체한 색.</summary>
+    /// <summary>The color with only alpha replaced by <c>AAlpha</c> (0.0 to 1.0).</summary>
     function  WithAlphaF(AAlpha: Single): TColorArgb;
-    /// <summary>불투명도(0.0~1.0)를 지정한 색. <see cref="WithAlphaF"/> 와 동일.</summary>
+    /// <summary>The color with the given opacity (0.0 to 1.0). The same as <see cref="WithAlphaF"/>.</summary>
     function  WithOpacity(AOpacity: Single): TColorArgb;
-    /// <summary>빨강 성분만 교체한 색.</summary>
+    /// <summary>The color with only the red component replaced.</summary>
     function  WithRed(AValue: Byte): TColorArgb;
-    /// <summary>초록 성분만 교체한 색.</summary>
+    /// <summary>The color with only the green component replaced.</summary>
     function  WithGreen(AValue: Byte): TColorArgb;
-    /// <summary>파랑 성분만 교체한 색.</summary>
+    /// <summary>The color with only the blue component replaced.</summary>
     function  WithBlue(AValue: Byte): TColorArgb;
-    /// <summary>HSL 밝기를 <c>AAmount</c>(0~1)만큼 올린 색(색상·채도·알파 유지).</summary>
+    /// <summary>The color with HSL lightness raised by <c>AAmount</c> (0 to 1) (hue, saturation and alpha
+/// kept).</summary>
     function  Lighten(AAmount: Single): TColorArgb;
-    /// <summary>HSL 밝기를 <c>AAmount</c>(0~1)만큼 내린 색(색상·채도·알파 유지).</summary>
+    /// <summary>The color with HSL lightness lowered by <c>AAmount</c> (0 to 1) (hue, saturation and alpha
+/// kept).</summary>
     function  Darken(AAmount: Single): TColorArgb;
-    /// <summary>HSL 채도를 <c>AAmount</c>(0~1)만큼 올린 색.</summary>
+    /// <summary>The color with HSL saturation raised by <c>AAmount</c> (0 to 1).</summary>
     function  Saturate(AAmount: Single): TColorArgb;
-    /// <summary>HSL 채도를 <c>AAmount</c>(0~1)만큼 내린 색.</summary>
+    /// <summary>The color with HSL saturation lowered by <c>AAmount</c> (0 to 1).</summary>
     function  Desaturate(AAmount: Single): TColorArgb;
-    /// <summary>휘도 기반 회색조로 변환한 색(알파 유지).</summary>
+    /// <summary>The color converted to luminance-based grayscale (alpha kept).</summary>
     function  Grayscale: TColorArgb;
-    /// <summary>RGB 를 반전한 색(알파 유지).</summary>
+    /// <summary>The color with RGB inverted (alpha kept).</summary>
     function  Invert: TColorArgb;
-    /// <summary>RGB 에 알파를 곱한 프리멀티플라이드 색(알파 값은 유지).</summary>
+    /// <summary>Premultiplied color with RGB multiplied by alpha (the alpha value is kept).</summary>
     function  Premultiply: TColorArgb;
 
-    { ---- 혼합 ---- }
+    { ---- Blending ---- }
 
-    /// <summary>다른 색과 선형 보간한다(모든 성분·알파).</summary>
-    /// <param name="AOther">대상 색.</param>
-    /// <param name="AT">보간 계수 0~1. 0 이면 자신, 1 이면 <c>AOther</c>.</param>
+    /// <summary>Linearly interpolates with another color (all components and alpha).</summary>
+    /// <param name="AOther">Target color.</param>
+    /// <param name="AT">Interpolation factor 0 to 1. 0 gives itself, 1 gives <c>AOther</c>.</param>
     function  Blend(const AOther: TColorArgb; AT: Single): TColorArgb;
-    /// <summary><see cref="Blend"/> 의 별칭.</summary>
+    /// <summary>Alias of <see cref="Blend"/>.</summary>
     function  Mix(const AOther: TColorArgb; AT: Single): TColorArgb;
-    /// <summary><c>AOver</c> 를 자신 위에 source-over 합성한다(알파 기반).</summary>
-    /// <param name="AOver">위에 얹을 색.</param>
+    /// <summary>Composites <c>AOver</c> on top of itself with source-over (alpha based).</summary>
+    /// <param name="AOver">Color laid on top.</param>
     function  AlphaBlend(const AOver: TColorArgb): TColorArgb;
-    /// <summary>자신을 <c>ABg</c> 위에 source-over 합성한다.</summary>
-    /// <param name="ABg">바탕 색.</param>
+    /// <summary>Composites itself on top of <c>ABg</c> with source-over.</summary>
+    /// <param name="ABg">Background color.</param>
     function  Over(const ABg: TColorArgb): TColorArgb;
 
-    { ---- 분석 ---- }
+    { ---- Analysis ---- }
 
-    /// <summary>WCAG 상대 휘도(0~1). sRGB 선형화 후 0.2126/0.7152/0.0722 가중.</summary>
+    /// <summary>WCAG relative luminance (0 to 1). Weighted 0.2126/0.7152/0.0722 after sRGB linearization.</summary>
     function  Luminance: Single;
-    /// <summary>어두운 색인지(휘도가 WCAG 흑/백 분기점 미만).</summary>
+    /// <summary>Whether it is a dark color (luminance below the WCAG black/white split point).</summary>
     function  IsDark: Boolean;
-    /// <summary>밝은 색인지(<see cref="IsDark"/> 의 반대).</summary>
+    /// <summary>Whether it is a light color (the opposite of <see cref="IsDark"/>).</summary>
     function  IsLight: Boolean;
-    /// <summary>다른 색과의 WCAG 명암비 <c>(L1+0.05)/(L2+0.05)</c>(1.0~21.0).</summary>
+    /// <summary>WCAG contrast ratio with another color, <c>(L1+0.05)/(L2+0.05)</c> (1.0 to 21.0).</summary>
     function  ContrastRatio(const AOther: TColorArgb): Single;
-    /// <summary>다른 색과 값이 같은지.</summary>
+    /// <summary>Whether the value equals another color.</summary>
     function  Equals(const AOther: TColorArgb): Boolean;
 
     class operator Equal(const ALeft, ARight: TColorArgb): Boolean;
@@ -171,187 +177,187 @@ type
   end;
 
 const
-  /// <summary>완전 투명(색 없음, <c>Value=0</c>). 델파이 <c>clNone</c>/<c>clDefault</c> 대응 편의 상수.</summary>
-  argbNone: TColorArgb = (Value: $00000000);         // 투명(색 없음)
-  /// <summary>완전 투명(<c>Value=0</c>). <c>argbNone</c> 과 동일 값.</summary>
-  argbTransparent: TColorArgb = (Value: $00000000);  // 투명
-    { ---- 기본 16색 (델파이 clXxx → sclXxx) ---- }
-    argbBlack: TColorArgb = (Value: $FF000000);   // 델파이 clBlack (#000000)
-    argbMaroon: TColorArgb = (Value: $FF800000);   // 델파이 clMaroon (#800000)
-    argbGreen: TColorArgb = (Value: $FF008000);   // 델파이 clGreen (#008000)
-    argbOlive: TColorArgb = (Value: $FF808000);   // 델파이 clOlive (#808000)
-    argbNavy: TColorArgb = (Value: $FF000080);   // 델파이 clNavy (#000080)
-    argbPurple: TColorArgb = (Value: $FF800080);   // 델파이 clPurple (#800080)
-    argbTeal: TColorArgb = (Value: $FF008080);   // 델파이 clTeal (#008080)
-    argbGray: TColorArgb = (Value: $FF808080);   // 델파이 clGray (#808080)
-    argbSilver: TColorArgb = (Value: $FFC0C0C0);   // 델파이 clSilver (#C0C0C0)
-    argbRed: TColorArgb = (Value: $FFFF0000);   // 델파이 clRed (#FF0000)
-    argbLime: TColorArgb = (Value: $FF00FF00);   // 델파이 clLime (#00FF00)
-    argbYellow: TColorArgb = (Value: $FFFFFF00);   // 델파이 clYellow (#FFFF00)
-    argbBlue: TColorArgb = (Value: $FF0000FF);   // 델파이 clBlue (#0000FF)
-    argbFuchsia: TColorArgb = (Value: $FFFF00FF);   // 델파이 clFuchsia (#FF00FF)
-    argbAqua: TColorArgb = (Value: $FF00FFFF);   // 델파이 clAqua (#00FFFF)
-    argbWhite: TColorArgb = (Value: $FFFFFFFF);   // 델파이 clWhite (#FFFFFF)
+  /// <summary>Fully transparent (no color, <c>Value=0</c>). Convenience constant matching Delphi
+/// <c>clNone</c>/<c>clDefault</c>.</summary>
+  argbNone: TColorArgb = (Value: $00000000);         // Transparent (no color)
+  /// <summary>Fully transparent (<c>Value=0</c>). The same value as <c>argbNone</c>.</summary>
+  argbTransparent: TColorArgb = (Value: $00000000);  // Transparent
+    { ---- Basic 16 colors (Delphi clXxx → sclXxx) ---- }
+    argbBlack: TColorArgb = (Value: $FF000000);   // Delphi clBlack (#000000)
+    argbMaroon: TColorArgb = (Value: $FF800000);   // Delphi clMaroon (#800000)
+    argbGreen: TColorArgb = (Value: $FF008000);   // Delphi clGreen (#008000)
+    argbOlive: TColorArgb = (Value: $FF808000);   // Delphi clOlive (#808000)
+    argbNavy: TColorArgb = (Value: $FF000080);   // Delphi clNavy (#000080)
+    argbPurple: TColorArgb = (Value: $FF800080);   // Delphi clPurple (#800080)
+    argbTeal: TColorArgb = (Value: $FF008080);   // Delphi clTeal (#008080)
+    argbGray: TColorArgb = (Value: $FF808080);   // Delphi clGray (#808080)
+    argbSilver: TColorArgb = (Value: $FFC0C0C0);   // Delphi clSilver (#C0C0C0)
+    argbRed: TColorArgb = (Value: $FFFF0000);   // Delphi clRed (#FF0000)
+    argbLime: TColorArgb = (Value: $FF00FF00);   // Delphi clLime (#00FF00)
+    argbYellow: TColorArgb = (Value: $FFFFFF00);   // Delphi clYellow (#FFFF00)
+    argbBlue: TColorArgb = (Value: $FF0000FF);   // Delphi clBlue (#0000FF)
+    argbFuchsia: TColorArgb = (Value: $FFFF00FF);   // Delphi clFuchsia (#FF00FF)
+    argbAqua: TColorArgb = (Value: $FF00FFFF);   // Delphi clAqua (#00FFFF)
+    argbWhite: TColorArgb = (Value: $FFFFFFFF);   // Delphi clWhite (#FFFFFF)
 
-    { ---- 편의색 ---- }
-    argbMoneyGreen: TColorArgb = (Value: $FFC0DCC0);   // 델파이 clMoneyGreen (#C0DCC0)
-    argbSkyBlue: TColorArgb = (Value: $FFA6CAF0);   // 델파이 clSkyBlue (#A6CAF0)
-    argbCream: TColorArgb = (Value: $FFFFFBF0);   // 델파이 clCream (#FFFBF0)
-    argbMedGray: TColorArgb = (Value: $FFA0A0A0);   // 델파이 clMedGray (#A0A0A0)
+    { ---- Convenience colors ---- }
+    argbMoneyGreen: TColorArgb = (Value: $FFC0DCC0);   // Delphi clMoneyGreen (#C0DCC0)
+    argbSkyBlue: TColorArgb = (Value: $FFA6CAF0);   // Delphi clSkyBlue (#A6CAF0)
+    argbCream: TColorArgb = (Value: $FFFFFBF0);   // Delphi clCream (#FFFBF0)
+    argbMedGray: TColorArgb = (Value: $FFA0A0A0);   // Delphi clMedGray (#A0A0A0)
 
-    { ---- 웹 컬러 (델파이 clWebXxx → sclWebXxx) ---- }
-    argbWebSnow: TColorArgb = (Value: $FFFFFAFA);   // 델파이 clWebSnow (#FFFAFA)
-    argbWebFloralWhite: TColorArgb = (Value: $FFFFFAF0);   // 델파이 clWebFloralWhite (#FFFAF0)
-    argbWebLavenderBlush: TColorArgb = (Value: $FFFFF0F5);   // 델파이 clWebLavenderBlush (#FFF0F5)
-    argbWebOldLace: TColorArgb = (Value: $FFFDF5E6);   // 델파이 clWebOldLace (#FDF5E6)
-    argbWebIvory: TColorArgb = (Value: $FFFFFFF0);   // 델파이 clWebIvory (#FFFFF0)
-    argbWebCornSilk: TColorArgb = (Value: $FFFFF8DC);   // 델파이 clWebCornSilk (#FFF8DC)
-    argbWebBeige: TColorArgb = (Value: $FFF5F5DC);   // 델파이 clWebBeige (#F5F5DC)
-    argbWebAntiqueWhite: TColorArgb = (Value: $FFFAEBD7);   // 델파이 clWebAntiqueWhite (#FAEBD7)
-    argbWebWheat: TColorArgb = (Value: $FFF5DEB3);   // 델파이 clWebWheat (#F5DEB3)
-    argbWebAliceBlue: TColorArgb = (Value: $FFF0F8FF);   // 델파이 clWebAliceBlue (#F0F8FF)
-    argbWebGhostWhite: TColorArgb = (Value: $FFF8F8FF);   // 델파이 clWebGhostWhite (#F8F8FF)
-    argbWebLavender: TColorArgb = (Value: $FFE6E6FA);   // 델파이 clWebLavender (#E6E6FA)
-    argbWebSeashell: TColorArgb = (Value: $FFFFF5EE);   // 델파이 clWebSeashell (#FFF5EE)
-    argbWebLightYellow: TColorArgb = (Value: $FFFFFFE0);   // 델파이 clWebLightYellow (#FFFFE0)
-    argbWebPapayaWhip: TColorArgb = (Value: $FFFFEFD5);   // 델파이 clWebPapayaWhip (#FFEFD5)
-    argbWebNavajoWhite: TColorArgb = (Value: $FFFFDEAD);   // 델파이 clWebNavajoWhite (#FFDEAD)
-    argbWebMoccasin: TColorArgb = (Value: $FFFFE4B5);   // 델파이 clWebMoccasin (#FFE4B5)
-    argbWebBurlywood: TColorArgb = (Value: $FFDEB887);   // 델파이 clWebBurlywood (#DEB887)
-    argbWebAzure: TColorArgb = (Value: $FFF0FFFF);   // 델파이 clWebAzure (#F0FFFF)
-    argbWebMintcream: TColorArgb = (Value: $FFF5FFFA);   // 델파이 clWebMintcream (#F5FFFA)
-    argbWebHoneydew: TColorArgb = (Value: $FFF0FFF0);   // 델파이 clWebHoneydew (#F0FFF0)
-    argbWebLinen: TColorArgb = (Value: $FFFAF0E6);   // 델파이 clWebLinen (#FAF0E6)
-    argbWebLemonChiffon: TColorArgb = (Value: $FFFFFACD);   // 델파이 clWebLemonChiffon (#FFFACD)
-    argbWebBlanchedAlmond: TColorArgb = (Value: $FFFFEBCD);   // 델파이 clWebBlanchedAlmond (#FFEBCD)
-    argbWebBisque: TColorArgb = (Value: $FFFFE4C4);   // 델파이 clWebBisque (#FFE4C4)
-    argbWebPeachPuff: TColorArgb = (Value: $FFFFDAB9);   // 델파이 clWebPeachPuff (#FFDAB9)
-    argbWebTan: TColorArgb = (Value: $FFD2B48C);   // 델파이 clWebTan (#D2B48C)
-    argbWebYellow: TColorArgb = (Value: $FFFFFF00);   // 델파이 clWebYellow (#FFFF00)
-    argbWebDarkOrange: TColorArgb = (Value: $FFFF8C00);   // 델파이 clWebDarkOrange (#FF8C00)
-    argbWebRed: TColorArgb = (Value: $FFFF0000);   // 델파이 clWebRed (#FF0000)
-    argbWebDarkRed: TColorArgb = (Value: $FF8B0000);   // 델파이 clWebDarkRed (#8B0000)
-    argbWebMaroon: TColorArgb = (Value: $FF800000);   // 델파이 clWebMaroon (#800000)
-    argbWebIndianRed: TColorArgb = (Value: $FFCD5C5C);   // 델파이 clWebIndianRed (#CD5C5C)
-    argbWebSalmon: TColorArgb = (Value: $FFFA8072);   // 델파이 clWebSalmon (#FA8072)
-    argbWebCoral: TColorArgb = (Value: $FFFF7F50);   // 델파이 clWebCoral (#FF7F50)
-    argbWebGold: TColorArgb = (Value: $FFFFD700);   // 델파이 clWebGold (#FFD700)
-    argbWebTomato: TColorArgb = (Value: $FFFF6347);   // 델파이 clWebTomato (#FF6347)
-    argbWebCrimson: TColorArgb = (Value: $FFDC143C);   // 델파이 clWebCrimson (#DC143C)
-    argbWebBrown: TColorArgb = (Value: $FFA52A2A);   // 델파이 clWebBrown (#A52A2A)
-    argbWebChocolate: TColorArgb = (Value: $FFD2691E);   // 델파이 clWebChocolate (#D2691E)
-    argbWebSandyBrown: TColorArgb = (Value: $FFF4A460);   // 델파이 clWebSandyBrown (#F4A460)
-    argbWebLightSalmon: TColorArgb = (Value: $FFFFA07A);   // 델파이 clWebLightSalmon (#FFA07A)
-    argbWebLightCoral: TColorArgb = (Value: $FFF08080);   // 델파이 clWebLightCoral (#F08080)
-    argbWebOrange: TColorArgb = (Value: $FFFFA500);   // 델파이 clWebOrange (#FFA500)
-    argbWebOrangeRed: TColorArgb = (Value: $FFFF4500);   // 델파이 clWebOrangeRed (#FF4500)
-    argbWebFirebrick: TColorArgb = (Value: $FFB22222);   // 델파이 clWebFirebrick (#B22222)
-    argbWebSaddleBrown: TColorArgb = (Value: $FF8B4513);   // 델파이 clWebSaddleBrown (#8B4513)
-    argbWebSienna: TColorArgb = (Value: $FFA0522D);   // 델파이 clWebSienna (#A0522D)
-    argbWebPeru: TColorArgb = (Value: $FFCD853F);   // 델파이 clWebPeru (#CD853F)
-    argbWebDarkSalmon: TColorArgb = (Value: $FFE9967A);   // 델파이 clWebDarkSalmon (#E9967A)
-    argbWebRosyBrown: TColorArgb = (Value: $FFBC8F8F);   // 델파이 clWebRosyBrown (#BC8F8F)
-    argbWebPaleGoldenrod: TColorArgb = (Value: $FFEEE8AA);   // 델파이 clWebPaleGoldenrod (#EEE8AA)
-    argbWebLightGoldenrodYellow: TColorArgb = (Value: $FFFAFAD2);   // 델파이 clWebLightGoldenrodYellow (#FAFAD2)
-    argbWebOlive: TColorArgb = (Value: $FF808000);   // 델파이 clWebOlive (#808000)
-    argbWebForestGreen: TColorArgb = (Value: $FF228B22);   // 델파이 clWebForestGreen (#228B22)
-    argbWebGreenYellow: TColorArgb = (Value: $FFADFF2F);   // 델파이 clWebGreenYellow (#ADFF2F)
-    argbWebChartreuse: TColorArgb = (Value: $FF7FFF00);   // 델파이 clWebChartreuse (#7FFF00)
-    argbWebLightGreen: TColorArgb = (Value: $FF90EE90);   // 델파이 clWebLightGreen (#90EE90)
-    argbWebAquamarine: TColorArgb = (Value: $FF7FFFD4);   // 델파이 clWebAquamarine (#7FFFD4)
-    argbWebSeaGreen: TColorArgb = (Value: $FF2E8B57);   // 델파이 clWebSeaGreen (#2E8B57)
-    argbWebGoldenRod: TColorArgb = (Value: $FFDAA520);   // 델파이 clWebGoldenRod (#DAA520)
-    argbWebKhaki: TColorArgb = (Value: $FFF0E68C);   // 델파이 clWebKhaki (#F0E68C)
-    argbWebOliveDrab: TColorArgb = (Value: $FF6B8E23);   // 델파이 clWebOliveDrab (#6B8E23)
-    argbWebGreen: TColorArgb = (Value: $FF008000);   // 델파이 clWebGreen (#008000)
-    argbWebYellowGreen: TColorArgb = (Value: $FF9ACD32);   // 델파이 clWebYellowGreen (#9ACD32)
-    argbWebLawnGreen: TColorArgb = (Value: $FF7CFC00);   // 델파이 clWebLawnGreen (#7CFC00)
-    argbWebPaleGreen: TColorArgb = (Value: $FF98FB98);   // 델파이 clWebPaleGreen (#98FB98)
-    argbWebMediumAquamarine: TColorArgb = (Value: $FF66CDAA);   // 델파이 clWebMediumAquamarine (#66CDAA)
-    argbWebMediumSeaGreen: TColorArgb = (Value: $FF3CB371);   // 델파이 clWebMediumSeaGreen (#3CB371)
-    argbWebDarkGoldenRod: TColorArgb = (Value: $FFB8860B);   // 델파이 clWebDarkGoldenRod (#B8860B)
-    argbWebDarkKhaki: TColorArgb = (Value: $FFBDB76B);   // 델파이 clWebDarkKhaki (#BDB76B)
-    argbWebDarkOliveGreen: TColorArgb = (Value: $FF556B2F);   // 델파이 clWebDarkOliveGreen (#556B2F)
-    argbWebDarkgreen: TColorArgb = (Value: $FF006400);   // 델파이 clWebDarkgreen (#006400)
-    argbWebLimeGreen: TColorArgb = (Value: $FF32CD32);   // 델파이 clWebLimeGreen (#32CD32)
-    argbWebLime: TColorArgb = (Value: $FF00FF00);   // 델파이 clWebLime (#00FF00)
-    argbWebSpringGreen: TColorArgb = (Value: $FF00FF7F);   // 델파이 clWebSpringGreen (#00FF7F)
-    argbWebMediumSpringGreen: TColorArgb = (Value: $FF00FA9A);   // 델파이 clWebMediumSpringGreen (#00FA9A)
-    argbWebDarkSeaGreen: TColorArgb = (Value: $FF8FBC8F);   // 델파이 clWebDarkSeaGreen (#8FBC8F)
-    argbWebLightSeaGreen: TColorArgb = (Value: $FF20B2AA);   // 델파이 clWebLightSeaGreen (#20B2AA)
-    argbWebPaleTurquoise: TColorArgb = (Value: $FFAFEEEE);   // 델파이 clWebPaleTurquoise (#AFEEEE)
-    argbWebLightCyan: TColorArgb = (Value: $FFE0FFFF);   // 델파이 clWebLightCyan (#E0FFFF)
-    argbWebLightBlue: TColorArgb = (Value: $FFADD8E6);   // 델파이 clWebLightBlue (#ADD8E6)
-    argbWebLightSkyBlue: TColorArgb = (Value: $FF87CEFA);   // 델파이 clWebLightSkyBlue (#87CEFA)
-    argbWebCornFlowerBlue: TColorArgb = (Value: $FF6495ED);   // 델파이 clWebCornFlowerBlue (#6495ED)
-    argbWebDarkBlue: TColorArgb = (Value: $FF00008B);   // 델파이 clWebDarkBlue (#00008B)
-    argbWebIndigo: TColorArgb = (Value: $FF4B0082);   // 델파이 clWebIndigo (#4B0082)
-    argbWebMediumTurquoise: TColorArgb = (Value: $FF48D1CC);   // 델파이 clWebMediumTurquoise (#48D1CC)
-    argbWebTurquoise: TColorArgb = (Value: $FF40E0D0);   // 델파이 clWebTurquoise (#40E0D0)
-    argbWebCyan: TColorArgb = (Value: $FF00FFFF);   // 델파이 clWebCyan (#00FFFF)
-    argbWebAqua: TColorArgb = (Value: $FF00FFFF);   // 델파이 clWebAqua (#00FFFF)
-    argbWebPowderBlue: TColorArgb = (Value: $FFB0E0E6);   // 델파이 clWebPowderBlue (#B0E0E6)
-    argbWebSkyBlue: TColorArgb = (Value: $FF87CEEB);   // 델파이 clWebSkyBlue (#87CEEB)
-    argbWebRoyalBlue: TColorArgb = (Value: $FF4169E1);   // 델파이 clWebRoyalBlue (#4169E1)
-    argbWebMediumBlue: TColorArgb = (Value: $FF0000CD);   // 델파이 clWebMediumBlue (#0000CD)
-    argbWebMidnightBlue: TColorArgb = (Value: $FF191970);   // 델파이 clWebMidnightBlue (#191970)
-    argbWebDarkTurquoise: TColorArgb = (Value: $FF00CED1);   // 델파이 clWebDarkTurquoise (#00CED1)
-    argbWebCadetBlue: TColorArgb = (Value: $FF5F9EA0);   // 델파이 clWebCadetBlue (#5F9EA0)
-    argbWebDarkCyan: TColorArgb = (Value: $FF008B8B);   // 델파이 clWebDarkCyan (#008B8B)
-    argbWebTeal: TColorArgb = (Value: $FF008080);   // 델파이 clWebTeal (#008080)
-    argbWebDeepskyBlue: TColorArgb = (Value: $FF00BFFF);   // 델파이 clWebDeepskyBlue (#00BFFF)
-    argbWebDodgerBlue: TColorArgb = (Value: $FF1E90FF);   // 델파이 clWebDodgerBlue (#1E90FF)
-    argbWebBlue: TColorArgb = (Value: $FF0000FF);   // 델파이 clWebBlue (#0000FF)
-    argbWebNavy: TColorArgb = (Value: $FF000080);   // 델파이 clWebNavy (#000080)
-    argbWebDarkViolet: TColorArgb = (Value: $FF9400D3);   // 델파이 clWebDarkViolet (#9400D3)
-    argbWebDarkOrchid: TColorArgb = (Value: $FF9932CC);   // 델파이 clWebDarkOrchid (#9932CC)
-    argbWebMagenta: TColorArgb = (Value: $FFFF00FF);   // 델파이 clWebMagenta (#FF00FF)
-    argbWebFuchsia: TColorArgb = (Value: $FFFF00FF);   // 델파이 clWebFuchsia (#FF00FF)
-    argbWebDarkMagenta: TColorArgb = (Value: $FF8B008B);   // 델파이 clWebDarkMagenta (#8B008B)
-    argbWebMediumVioletRed: TColorArgb = (Value: $FFC71585);   // 델파이 clWebMediumVioletRed (#C71585)
-    argbWebPaleVioletRed: TColorArgb = (Value: $FFDB7093);   // 델파이 clWebPaleVioletRed (#DB7093)
-    argbWebBlueViolet: TColorArgb = (Value: $FF8A2BE2);   // 델파이 clWebBlueViolet (#8A2BE2)
-    argbWebMediumOrchid: TColorArgb = (Value: $FFBA55D3);   // 델파이 clWebMediumOrchid (#BA55D3)
-    argbWebMediumPurple: TColorArgb = (Value: $FF9370DB);   // 델파이 clWebMediumPurple (#9370DB)
-    argbWebPurple: TColorArgb = (Value: $FF800080);   // 델파이 clWebPurple (#800080)
-    argbWebDeepPink: TColorArgb = (Value: $FFFF1493);   // 델파이 clWebDeepPink (#FF1493)
-    argbWebLightPink: TColorArgb = (Value: $FFFFB6C1);   // 델파이 clWebLightPink (#FFB6C1)
-    argbWebViolet: TColorArgb = (Value: $FFEE82EE);   // 델파이 clWebViolet (#EE82EE)
-    argbWebOrchid: TColorArgb = (Value: $FFDA70D6);   // 델파이 clWebOrchid (#DA70D6)
-    argbWebPlum: TColorArgb = (Value: $FFDDA0DD);   // 델파이 clWebPlum (#DDA0DD)
-    argbWebThistle: TColorArgb = (Value: $FFD8BFD8);   // 델파이 clWebThistle (#D8BFD8)
-    argbWebHotPink: TColorArgb = (Value: $FFFF69B4);   // 델파이 clWebHotPink (#FF69B4)
-    argbWebPink: TColorArgb = (Value: $FFFFC0CB);   // 델파이 clWebPink (#FFC0CB)
-    argbWebLightSteelBlue: TColorArgb = (Value: $FFB0C4DE);   // 델파이 clWebLightSteelBlue (#B0C4DE)
-    argbWebMediumSlateBlue: TColorArgb = (Value: $FF7B68EE);   // 델파이 clWebMediumSlateBlue (#7B68EE)
-    argbWebLightSlateGray: TColorArgb = (Value: $FF778899);   // 델파이 clWebLightSlateGray (#778899)
-    argbWebWhite: TColorArgb = (Value: $FFFFFFFF);   // 델파이 clWebWhite (#FFFFFF)
-    argbWebLightgrey: TColorArgb = (Value: $FFD3D3D3);   // 델파이 clWebLightgrey (#D3D3D3)
-    argbWebGray: TColorArgb = (Value: $FF808080);   // 델파이 clWebGray (#808080)
-    argbWebSteelBlue: TColorArgb = (Value: $FF4682B4);   // 델파이 clWebSteelBlue (#4682B4)
-    argbWebSlateBlue: TColorArgb = (Value: $FF6A5ACD);   // 델파이 clWebSlateBlue (#6A5ACD)
-    argbWebSlateGray: TColorArgb = (Value: $FF708090);   // 델파이 clWebSlateGray (#708090)
-    argbWebWhiteSmoke: TColorArgb = (Value: $FFF5F5F5);   // 델파이 clWebWhiteSmoke (#F5F5F5)
-    argbWebSilver: TColorArgb = (Value: $FFC0C0C0);   // 델파이 clWebSilver (#C0C0C0)
-    argbWebDimGray: TColorArgb = (Value: $FF696969);   // 델파이 clWebDimGray (#696969)
-    argbWebMistyRose: TColorArgb = (Value: $FFFFE4E1);   // 델파이 clWebMistyRose (#FFE4E1)
-    argbWebDarkSlateBlue: TColorArgb = (Value: $FF483D8B);   // 델파이 clWebDarkSlateBlue (#483D8B)
-    argbWebDarkSlategray: TColorArgb = (Value: $FF2F4F4F);   // 델파이 clWebDarkSlategray (#2F4F4F)
-    argbWebGainsboro: TColorArgb = (Value: $FFDCDCDC);   // 델파이 clWebGainsboro (#DCDCDC)
-    argbWebDarkGray: TColorArgb = (Value: $FFA9A9A9);   // 델파이 clWebDarkGray (#A9A9A9)
-    argbWebBlack: TColorArgb = (Value: $FF000000);   // 델파이 clWebBlack (#000000)
+    { ---- Web colors (Delphi clWebXxx → sclWebXxx) ---- }
+    argbWebSnow: TColorArgb = (Value: $FFFFFAFA);   // Delphi clWebSnow (#FFFAFA)
+    argbWebFloralWhite: TColorArgb = (Value: $FFFFFAF0);   // Delphi clWebFloralWhite (#FFFAF0)
+    argbWebLavenderBlush: TColorArgb = (Value: $FFFFF0F5);   // Delphi clWebLavenderBlush (#FFF0F5)
+    argbWebOldLace: TColorArgb = (Value: $FFFDF5E6);   // Delphi clWebOldLace (#FDF5E6)
+    argbWebIvory: TColorArgb = (Value: $FFFFFFF0);   // Delphi clWebIvory (#FFFFF0)
+    argbWebCornSilk: TColorArgb = (Value: $FFFFF8DC);   // Delphi clWebCornSilk (#FFF8DC)
+    argbWebBeige: TColorArgb = (Value: $FFF5F5DC);   // Delphi clWebBeige (#F5F5DC)
+    argbWebAntiqueWhite: TColorArgb = (Value: $FFFAEBD7);   // Delphi clWebAntiqueWhite (#FAEBD7)
+    argbWebWheat: TColorArgb = (Value: $FFF5DEB3);   // Delphi clWebWheat (#F5DEB3)
+    argbWebAliceBlue: TColorArgb = (Value: $FFF0F8FF);   // Delphi clWebAliceBlue (#F0F8FF)
+    argbWebGhostWhite: TColorArgb = (Value: $FFF8F8FF);   // Delphi clWebGhostWhite (#F8F8FF)
+    argbWebLavender: TColorArgb = (Value: $FFE6E6FA);   // Delphi clWebLavender (#E6E6FA)
+    argbWebSeashell: TColorArgb = (Value: $FFFFF5EE);   // Delphi clWebSeashell (#FFF5EE)
+    argbWebLightYellow: TColorArgb = (Value: $FFFFFFE0);   // Delphi clWebLightYellow (#FFFFE0)
+    argbWebPapayaWhip: TColorArgb = (Value: $FFFFEFD5);   // Delphi clWebPapayaWhip (#FFEFD5)
+    argbWebNavajoWhite: TColorArgb = (Value: $FFFFDEAD);   // Delphi clWebNavajoWhite (#FFDEAD)
+    argbWebMoccasin: TColorArgb = (Value: $FFFFE4B5);   // Delphi clWebMoccasin (#FFE4B5)
+    argbWebBurlywood: TColorArgb = (Value: $FFDEB887);   // Delphi clWebBurlywood (#DEB887)
+    argbWebAzure: TColorArgb = (Value: $FFF0FFFF);   // Delphi clWebAzure (#F0FFFF)
+    argbWebMintcream: TColorArgb = (Value: $FFF5FFFA);   // Delphi clWebMintcream (#F5FFFA)
+    argbWebHoneydew: TColorArgb = (Value: $FFF0FFF0);   // Delphi clWebHoneydew (#F0FFF0)
+    argbWebLinen: TColorArgb = (Value: $FFFAF0E6);   // Delphi clWebLinen (#FAF0E6)
+    argbWebLemonChiffon: TColorArgb = (Value: $FFFFFACD);   // Delphi clWebLemonChiffon (#FFFACD)
+    argbWebBlanchedAlmond: TColorArgb = (Value: $FFFFEBCD);   // Delphi clWebBlanchedAlmond (#FFEBCD)
+    argbWebBisque: TColorArgb = (Value: $FFFFE4C4);   // Delphi clWebBisque (#FFE4C4)
+    argbWebPeachPuff: TColorArgb = (Value: $FFFFDAB9);   // Delphi clWebPeachPuff (#FFDAB9)
+    argbWebTan: TColorArgb = (Value: $FFD2B48C);   // Delphi clWebTan (#D2B48C)
+    argbWebYellow: TColorArgb = (Value: $FFFFFF00);   // Delphi clWebYellow (#FFFF00)
+    argbWebDarkOrange: TColorArgb = (Value: $FFFF8C00);   // Delphi clWebDarkOrange (#FF8C00)
+    argbWebRed: TColorArgb = (Value: $FFFF0000);   // Delphi clWebRed (#FF0000)
+    argbWebDarkRed: TColorArgb = (Value: $FF8B0000);   // Delphi clWebDarkRed (#8B0000)
+    argbWebMaroon: TColorArgb = (Value: $FF800000);   // Delphi clWebMaroon (#800000)
+    argbWebIndianRed: TColorArgb = (Value: $FFCD5C5C);   // Delphi clWebIndianRed (#CD5C5C)
+    argbWebSalmon: TColorArgb = (Value: $FFFA8072);   // Delphi clWebSalmon (#FA8072)
+    argbWebCoral: TColorArgb = (Value: $FFFF7F50);   // Delphi clWebCoral (#FF7F50)
+    argbWebGold: TColorArgb = (Value: $FFFFD700);   // Delphi clWebGold (#FFD700)
+    argbWebTomato: TColorArgb = (Value: $FFFF6347);   // Delphi clWebTomato (#FF6347)
+    argbWebCrimson: TColorArgb = (Value: $FFDC143C);   // Delphi clWebCrimson (#DC143C)
+    argbWebBrown: TColorArgb = (Value: $FFA52A2A);   // Delphi clWebBrown (#A52A2A)
+    argbWebChocolate: TColorArgb = (Value: $FFD2691E);   // Delphi clWebChocolate (#D2691E)
+    argbWebSandyBrown: TColorArgb = (Value: $FFF4A460);   // Delphi clWebSandyBrown (#F4A460)
+    argbWebLightSalmon: TColorArgb = (Value: $FFFFA07A);   // Delphi clWebLightSalmon (#FFA07A)
+    argbWebLightCoral: TColorArgb = (Value: $FFF08080);   // Delphi clWebLightCoral (#F08080)
+    argbWebOrange: TColorArgb = (Value: $FFFFA500);   // Delphi clWebOrange (#FFA500)
+    argbWebOrangeRed: TColorArgb = (Value: $FFFF4500);   // Delphi clWebOrangeRed (#FF4500)
+    argbWebFirebrick: TColorArgb = (Value: $FFB22222);   // Delphi clWebFirebrick (#B22222)
+    argbWebSaddleBrown: TColorArgb = (Value: $FF8B4513);   // Delphi clWebSaddleBrown (#8B4513)
+    argbWebSienna: TColorArgb = (Value: $FFA0522D);   // Delphi clWebSienna (#A0522D)
+    argbWebPeru: TColorArgb = (Value: $FFCD853F);   // Delphi clWebPeru (#CD853F)
+    argbWebDarkSalmon: TColorArgb = (Value: $FFE9967A);   // Delphi clWebDarkSalmon (#E9967A)
+    argbWebRosyBrown: TColorArgb = (Value: $FFBC8F8F);   // Delphi clWebRosyBrown (#BC8F8F)
+    argbWebPaleGoldenrod: TColorArgb = (Value: $FFEEE8AA);   // Delphi clWebPaleGoldenrod (#EEE8AA)
+    argbWebLightGoldenrodYellow: TColorArgb = (Value: $FFFAFAD2);   // Delphi clWebLightGoldenrodYellow (#FAFAD2)
+    argbWebOlive: TColorArgb = (Value: $FF808000);   // Delphi clWebOlive (#808000)
+    argbWebForestGreen: TColorArgb = (Value: $FF228B22);   // Delphi clWebForestGreen (#228B22)
+    argbWebGreenYellow: TColorArgb = (Value: $FFADFF2F);   // Delphi clWebGreenYellow (#ADFF2F)
+    argbWebChartreuse: TColorArgb = (Value: $FF7FFF00);   // Delphi clWebChartreuse (#7FFF00)
+    argbWebLightGreen: TColorArgb = (Value: $FF90EE90);   // Delphi clWebLightGreen (#90EE90)
+    argbWebAquamarine: TColorArgb = (Value: $FF7FFFD4);   // Delphi clWebAquamarine (#7FFFD4)
+    argbWebSeaGreen: TColorArgb = (Value: $FF2E8B57);   // Delphi clWebSeaGreen (#2E8B57)
+    argbWebGoldenRod: TColorArgb = (Value: $FFDAA520);   // Delphi clWebGoldenRod (#DAA520)
+    argbWebKhaki: TColorArgb = (Value: $FFF0E68C);   // Delphi clWebKhaki (#F0E68C)
+    argbWebOliveDrab: TColorArgb = (Value: $FF6B8E23);   // Delphi clWebOliveDrab (#6B8E23)
+    argbWebGreen: TColorArgb = (Value: $FF008000);   // Delphi clWebGreen (#008000)
+    argbWebYellowGreen: TColorArgb = (Value: $FF9ACD32);   // Delphi clWebYellowGreen (#9ACD32)
+    argbWebLawnGreen: TColorArgb = (Value: $FF7CFC00);   // Delphi clWebLawnGreen (#7CFC00)
+    argbWebPaleGreen: TColorArgb = (Value: $FF98FB98);   // Delphi clWebPaleGreen (#98FB98)
+    argbWebMediumAquamarine: TColorArgb = (Value: $FF66CDAA);   // Delphi clWebMediumAquamarine (#66CDAA)
+    argbWebMediumSeaGreen: TColorArgb = (Value: $FF3CB371);   // Delphi clWebMediumSeaGreen (#3CB371)
+    argbWebDarkGoldenRod: TColorArgb = (Value: $FFB8860B);   // Delphi clWebDarkGoldenRod (#B8860B)
+    argbWebDarkKhaki: TColorArgb = (Value: $FFBDB76B);   // Delphi clWebDarkKhaki (#BDB76B)
+    argbWebDarkOliveGreen: TColorArgb = (Value: $FF556B2F);   // Delphi clWebDarkOliveGreen (#556B2F)
+    argbWebDarkgreen: TColorArgb = (Value: $FF006400);   // Delphi clWebDarkgreen (#006400)
+    argbWebLimeGreen: TColorArgb = (Value: $FF32CD32);   // Delphi clWebLimeGreen (#32CD32)
+    argbWebLime: TColorArgb = (Value: $FF00FF00);   // Delphi clWebLime (#00FF00)
+    argbWebSpringGreen: TColorArgb = (Value: $FF00FF7F);   // Delphi clWebSpringGreen (#00FF7F)
+    argbWebMediumSpringGreen: TColorArgb = (Value: $FF00FA9A);   // Delphi clWebMediumSpringGreen (#00FA9A)
+    argbWebDarkSeaGreen: TColorArgb = (Value: $FF8FBC8F);   // Delphi clWebDarkSeaGreen (#8FBC8F)
+    argbWebLightSeaGreen: TColorArgb = (Value: $FF20B2AA);   // Delphi clWebLightSeaGreen (#20B2AA)
+    argbWebPaleTurquoise: TColorArgb = (Value: $FFAFEEEE);   // Delphi clWebPaleTurquoise (#AFEEEE)
+    argbWebLightCyan: TColorArgb = (Value: $FFE0FFFF);   // Delphi clWebLightCyan (#E0FFFF)
+    argbWebLightBlue: TColorArgb = (Value: $FFADD8E6);   // Delphi clWebLightBlue (#ADD8E6)
+    argbWebLightSkyBlue: TColorArgb = (Value: $FF87CEFA);   // Delphi clWebLightSkyBlue (#87CEFA)
+    argbWebCornFlowerBlue: TColorArgb = (Value: $FF6495ED);   // Delphi clWebCornFlowerBlue (#6495ED)
+    argbWebDarkBlue: TColorArgb = (Value: $FF00008B);   // Delphi clWebDarkBlue (#00008B)
+    argbWebIndigo: TColorArgb = (Value: $FF4B0082);   // Delphi clWebIndigo (#4B0082)
+    argbWebMediumTurquoise: TColorArgb = (Value: $FF48D1CC);   // Delphi clWebMediumTurquoise (#48D1CC)
+    argbWebTurquoise: TColorArgb = (Value: $FF40E0D0);   // Delphi clWebTurquoise (#40E0D0)
+    argbWebCyan: TColorArgb = (Value: $FF00FFFF);   // Delphi clWebCyan (#00FFFF)
+    argbWebAqua: TColorArgb = (Value: $FF00FFFF);   // Delphi clWebAqua (#00FFFF)
+    argbWebPowderBlue: TColorArgb = (Value: $FFB0E0E6);   // Delphi clWebPowderBlue (#B0E0E6)
+    argbWebSkyBlue: TColorArgb = (Value: $FF87CEEB);   // Delphi clWebSkyBlue (#87CEEB)
+    argbWebRoyalBlue: TColorArgb = (Value: $FF4169E1);   // Delphi clWebRoyalBlue (#4169E1)
+    argbWebMediumBlue: TColorArgb = (Value: $FF0000CD);   // Delphi clWebMediumBlue (#0000CD)
+    argbWebMidnightBlue: TColorArgb = (Value: $FF191970);   // Delphi clWebMidnightBlue (#191970)
+    argbWebDarkTurquoise: TColorArgb = (Value: $FF00CED1);   // Delphi clWebDarkTurquoise (#00CED1)
+    argbWebCadetBlue: TColorArgb = (Value: $FF5F9EA0);   // Delphi clWebCadetBlue (#5F9EA0)
+    argbWebDarkCyan: TColorArgb = (Value: $FF008B8B);   // Delphi clWebDarkCyan (#008B8B)
+    argbWebTeal: TColorArgb = (Value: $FF008080);   // Delphi clWebTeal (#008080)
+    argbWebDeepskyBlue: TColorArgb = (Value: $FF00BFFF);   // Delphi clWebDeepskyBlue (#00BFFF)
+    argbWebDodgerBlue: TColorArgb = (Value: $FF1E90FF);   // Delphi clWebDodgerBlue (#1E90FF)
+    argbWebBlue: TColorArgb = (Value: $FF0000FF);   // Delphi clWebBlue (#0000FF)
+    argbWebNavy: TColorArgb = (Value: $FF000080);   // Delphi clWebNavy (#000080)
+    argbWebDarkViolet: TColorArgb = (Value: $FF9400D3);   // Delphi clWebDarkViolet (#9400D3)
+    argbWebDarkOrchid: TColorArgb = (Value: $FF9932CC);   // Delphi clWebDarkOrchid (#9932CC)
+    argbWebMagenta: TColorArgb = (Value: $FFFF00FF);   // Delphi clWebMagenta (#FF00FF)
+    argbWebFuchsia: TColorArgb = (Value: $FFFF00FF);   // Delphi clWebFuchsia (#FF00FF)
+    argbWebDarkMagenta: TColorArgb = (Value: $FF8B008B);   // Delphi clWebDarkMagenta (#8B008B)
+    argbWebMediumVioletRed: TColorArgb = (Value: $FFC71585);   // Delphi clWebMediumVioletRed (#C71585)
+    argbWebPaleVioletRed: TColorArgb = (Value: $FFDB7093);   // Delphi clWebPaleVioletRed (#DB7093)
+    argbWebBlueViolet: TColorArgb = (Value: $FF8A2BE2);   // Delphi clWebBlueViolet (#8A2BE2)
+    argbWebMediumOrchid: TColorArgb = (Value: $FFBA55D3);   // Delphi clWebMediumOrchid (#BA55D3)
+    argbWebMediumPurple: TColorArgb = (Value: $FF9370DB);   // Delphi clWebMediumPurple (#9370DB)
+    argbWebPurple: TColorArgb = (Value: $FF800080);   // Delphi clWebPurple (#800080)
+    argbWebDeepPink: TColorArgb = (Value: $FFFF1493);   // Delphi clWebDeepPink (#FF1493)
+    argbWebLightPink: TColorArgb = (Value: $FFFFB6C1);   // Delphi clWebLightPink (#FFB6C1)
+    argbWebViolet: TColorArgb = (Value: $FFEE82EE);   // Delphi clWebViolet (#EE82EE)
+    argbWebOrchid: TColorArgb = (Value: $FFDA70D6);   // Delphi clWebOrchid (#DA70D6)
+    argbWebPlum: TColorArgb = (Value: $FFDDA0DD);   // Delphi clWebPlum (#DDA0DD)
+    argbWebThistle: TColorArgb = (Value: $FFD8BFD8);   // Delphi clWebThistle (#D8BFD8)
+    argbWebHotPink: TColorArgb = (Value: $FFFF69B4);   // Delphi clWebHotPink (#FF69B4)
+    argbWebPink: TColorArgb = (Value: $FFFFC0CB);   // Delphi clWebPink (#FFC0CB)
+    argbWebLightSteelBlue: TColorArgb = (Value: $FFB0C4DE);   // Delphi clWebLightSteelBlue (#B0C4DE)
+    argbWebMediumSlateBlue: TColorArgb = (Value: $FF7B68EE);   // Delphi clWebMediumSlateBlue (#7B68EE)
+    argbWebLightSlateGray: TColorArgb = (Value: $FF778899);   // Delphi clWebLightSlateGray (#778899)
+    argbWebWhite: TColorArgb = (Value: $FFFFFFFF);   // Delphi clWebWhite (#FFFFFF)
+    argbWebLightgrey: TColorArgb = (Value: $FFD3D3D3);   // Delphi clWebLightgrey (#D3D3D3)
+    argbWebGray: TColorArgb = (Value: $FF808080);   // Delphi clWebGray (#808080)
+    argbWebSteelBlue: TColorArgb = (Value: $FF4682B4);   // Delphi clWebSteelBlue (#4682B4)
+    argbWebSlateBlue: TColorArgb = (Value: $FF6A5ACD);   // Delphi clWebSlateBlue (#6A5ACD)
+    argbWebSlateGray: TColorArgb = (Value: $FF708090);   // Delphi clWebSlateGray (#708090)
+    argbWebWhiteSmoke: TColorArgb = (Value: $FFF5F5F5);   // Delphi clWebWhiteSmoke (#F5F5F5)
+    argbWebSilver: TColorArgb = (Value: $FFC0C0C0);   // Delphi clWebSilver (#C0C0C0)
+    argbWebDimGray: TColorArgb = (Value: $FF696969);   // Delphi clWebDimGray (#696969)
+    argbWebMistyRose: TColorArgb = (Value: $FFFFE4E1);   // Delphi clWebMistyRose (#FFE4E1)
+    argbWebDarkSlateBlue: TColorArgb = (Value: $FF483D8B);   // Delphi clWebDarkSlateBlue (#483D8B)
+    argbWebDarkSlategray: TColorArgb = (Value: $FF2F4F4F);   // Delphi clWebDarkSlategray (#2F4F4F)
+    argbWebGainsboro: TColorArgb = (Value: $FFDCDCDC);   // Delphi clWebGainsboro (#DCDCDC)
+    argbWebDarkGray: TColorArgb = (Value: $FFA9A9A9);   // Delphi clWebDarkGray (#A9A9A9)
+    argbWebBlack: TColorArgb = (Value: $FF000000);   // Delphi clWebBlack (#000000)
 
 type
-  /// <summary>텍스트 세로 정렬 기준점.</summary>
+  /// <summary>Reference point of vertical text alignment.</summary>
   /// <remarks>
-  ///   주의: <b>이것이 있어야 <c>Vcl.StdCtrls</c> 가 끌려 들어오지 않는다</b>.
-  ///   <c>TLabel.Layout</c> 이 RTL 의 <c>TTextLayout</c> 을 공개하면 그 타입이
-  ///   <c>Vcl.StdCtrls</c> 에만 있어, <b>값을 주려는 모든 앱</b>이 표준 VCL 컨트롤 유닛을
-  ///   함께 uses 해야 한다 — SC 컨트롤로 지은 화면에 <c>TButton</c>·<c>TLabel</c> 이 이름으로
-  ///   닿게 된다.
-  ///   주의: <b>이름이 <c>TD2DTextLayout</c> 이 아닌 까닭</b>: 그 이름은 <c>Vcl.Direct2D</c> 가
-  ///   DirectWrite 레이아웃 <b>객체</b>에 이미 쓰고 있다. 두 유닛을 함께 uses 하는 곳이
-  ///   많아 충돌한다. 그래서 가로 정렬 <c>TAlignment</c> 과 <b>짝</b>이 되는 이름을 골랐다.
+  ///   Warning: this is what keeps <c>Vcl.StdCtrls</c> from being dragged in. If <c>TLabel.Layout</c> published
+  ///   the RTL's <c>TTextLayout</c>, that type exists only in <c>Vcl.StdCtrls</c>, so every app that wants to give
+  ///   a value would have to use the standard VCL control unit too, and in a screen built with SC controls
+  ///   <c>TButton</c> and <c>TLabel</c> would become reachable by name.
+  ///   Warning: why the name is not <c>TD2DTextLayout</c>: <c>Vcl.Direct2D</c> already uses that name for the
+  ///   DirectWrite layout object. Many places use both units, so it would collide. So a name that pairs with the
+  ///   horizontal alignment <c>TAlignment</c> was chosen.
   /// </remarks>
   TVertAlign = (
     svaTop,
@@ -359,67 +365,67 @@ type
     svaBottom
   );
 
-  /// <summary>비트맵 브러시의 경계 밖 처리 방식.</summary>
+  /// <summary>How a bitmap brush handles outside its bounds.</summary>
   TBitmapExtend = (
     beClamp,
     beWrap,
     beMirror
   );
 
-  { ---- 그라디언트 정지점 · 글꼴 메트릭 ----
-    주의: D2D 타입이 하나도 없는 순수 값이라 Vcl.Direct2D 가 아니라 여기 둔다 — D2D 유닛에
-    두면 이것을 주고받는 API 를 백엔드 중립 계약으로 올릴 수 없다
-    (올리면 Vcl.Canvas 가 Vcl.Direct2D 를 물어 순환). TStrokeStyle 과 같은 사정이다. }
+  { ---- Gradient stops · font metrics ----
+    Warning: they are pure values with no D2D types at all, so they are here and not in Vcl.Direct2D: placed in the
+    D2D unit, the APIs that pass them could not be raised to the backend-neutral contract
+    (raising them would make Vcl.Canvas pull in Vcl.Direct2D, a cycle). The same situation as TStrokeStyle. }
 
-  /// <summary>그라디언트 색 정지점.</summary>
+  /// <summary>Gradient color stop.</summary>
   TGradientStop = record
-    /// <summary>정지점의 색상.</summary>
+    /// <summary>Color of the stop.</summary>
     Color: TColor;
-    /// <summary>정지점의 알파값. 0.0(완전 투명) ~ 1.0(완전 불투명).</summary>
+    /// <summary>Alpha value of the stop. 0.0 (fully transparent) to 1.0 (fully opaque).</summary>
     Alpha: Single;
-    /// <summary>그라디언트 축 위의 위치. 0.0(시작점) ~ 1.0(끝점).</summary>
+    /// <summary>Position on the gradient axis. 0.0 (start point) to 1.0 (end point).</summary>
     Offset: Single;
   end;
 
   /// <summary>
-  ///   현재 폰트의 수직 메트릭(px). IDWriteFontFace 의 디자인 단위 값을 폰트 크기로
-  ///   스케일한 것이므로 글리프 내용에 좌우되지 않는다('Ag' 같은 문자열을 레이아웃해
-  ///   재는 방식과 다르다).
+  ///   Vertical metrics (px) of the current font. They are the design unit values of IDWriteFontFace scaled by the
+  ///   font size, so they do not depend on glyph content (unlike measuring by laying out a string such as 'Ag').
   /// </summary>
   TFontMetrics = record
-    /// <summary>베이스라인 위 상승 높이(px).</summary>
+    /// <summary>Ascent height above the baseline (px).</summary>
     Ascent: Single;
-    /// <summary>베이스라인 아래 하강 깊이(px).</summary>
+    /// <summary>Descent depth below the baseline (px).</summary>
     Descent: Single;
-    /// <summary>권장 줄 간격(px) — Ascent+Descent 에 더해지는 여백.</summary>
+    /// <summary>Recommended line gap (px): space added to Ascent+Descent.</summary>
     LineGap: Single;
-    /// <summary>권장 줄 높이(px) = Ascent + Descent + LineGap.</summary>
+    /// <summary>Recommended line height (px) = Ascent + Descent + LineGap.</summary>
     LineHeight: Single;
-    /// <summary>소문자 x 높이(px).</summary>
+    /// <summary>x height of lowercase letters (px).</summary>
     XHeight: Single;
-    /// <summary>대문자 높이(px).</summary>
+    /// <summary>Height of capital letters (px).</summary>
     CapHeight: Single;
-    /// <summary>박스 top 에서 베이스라인까지의 거리(px) = Ascent + LineGap. 호출자가
-    ///   "top + Height − Descent" 를 매번 다시 계산하지 않도록 미리 더해 둔 편의 필드.</summary>
+    /// <summary>Distance from the box top to the baseline (px) = Ascent + LineGap. A convenience field added up
+    ///   beforehand so callers do not compute "top + Height − Descent" every time.</summary>
     Baseline: Single;
-    /// <summary>밑줄이 베이스라인에서 아래로 떨어지는 거리(px, 양수 = 아래쪽).
-    ///   DWRITE_FONT_METRICS.underlinePosition(음수, em 단위)을 부호 반전 후 스케일한 값 —
-    ///   "Ascent + Descent/3" 같은 휴리스틱 대신 폰트가 스스로 알려주는 값이다.</summary>
+    /// <summary>Distance the underline drops below the baseline (px, positive = downward).
+    ///   The value of DWRITE_FONT_METRICS.underlinePosition (negative, em units) with the sign flipped and scaled:
+    ///   a value the font itself reports instead of a heuristic such as "Ascent + Descent/3".</summary>
     UnderlinePosition: Single;
-    /// <summary>권장 밑줄 두께(px). DWRITE_FONT_METRICS.underlineThickness 스케일 값.</summary>
+    /// <summary>Recommended underline thickness (px). Scaled value of DWRITE_FONT_METRICS.underlineThickness.</summary>
     UnderlineThickness: Single;
-    /// <summary>취소선이 베이스라인에서 위로 떠 있는 거리(px, 양수 = 위쪽).
-    ///   DWRITE_FONT_METRICS.strikethroughPosition 스케일 값.</summary>
+    /// <summary>Distance the strikethrough sits above the baseline (px, positive = upward).
+    ///   Scaled value of DWRITE_FONT_METRICS.strikethroughPosition.</summary>
     StrikethroughPosition: Single;
-    /// <summary>권장 취소선 두께(px). DWRITE_FONT_METRICS.strikethroughThickness 스케일 값.</summary>
+    /// <summary>Recommended strikethrough thickness (px). Scaled value of
+/// DWRITE_FONT_METRICS.strikethroughThickness.</summary>
     StrikethroughThickness: Single;
   end;
 
-  { ---- 선·화살표 모양 ----
-    주의: <b>Vcl.Direct2D 가 아니라 여기 둔다</b>. D2D 타입이 하나도 섞이지 않은 순수
-    값 타입이라, D2D 유닛에 두면 이것을 인자로 받는 그리기 API 를 백엔드 중립
-    계약으로 올릴 수 없다 — 올리는 순간 Vcl.Canvas 가 Vcl.Direct2D 를 물어 순환이 된다. }
-  /// <summary>선 끝 모양.</summary>
+  { ---- Line and arrow shapes ----
+    Warning: they are here, not in Vcl.Direct2D. They are pure value types with no D2D types mixed in, so placed
+    in the D2D unit, drawing APIs that take them as arguments could not be raised to the backend-neutral contract:
+    the moment they were raised, Vcl.Canvas would pull in Vcl.Direct2D and make a cycle. }
+  /// <summary>Line end cap shape.</summary>
   TCapStyle = (
     csFlat,
     csSquare,
@@ -427,49 +433,49 @@ type
     csTriangle
   );
 
-  /// <summary>선 이음새 모양.</summary>
+  /// <summary>Line join shape.</summary>
   TLineJoin = (
     ljMiter,
     ljBevel,
     ljRound
   );
 
-  /// <summary>스트로크 스타일. DashPattern 이 비면 실선.</summary>
+  /// <summary>Stroke style. A solid line when DashPattern is empty.</summary>
   /// <remarks>
-  ///   대시 캡(dash cap)은 별도 필드 없이 <c>StartCap</c> 을 그대로 재사용한다
-  ///   (GetStrokeStyle 에서 <c>LProps.dashCap := CCap[AStroke.StartCap]</c>) — 대시 조각의
-  ///   양 끝 모양을 선 시작 캡과 다르게 지정할 필요가 실제로 없어 필드를 늘리지 않은
-  ///   의도적 선택이며 버그가 아니다.
-  ///   <c>class operator Initialize</c> 가 <c>SolidStroke</c> 와 동일한 기본값(캡=csFlat,
-  ///   조인=ljMiter, MiterLimit=10)으로 초기화하므로 <c>var LS: TStrokeStyle;</c> 처럼 바로
-  ///   선언해도 안전하지만, 대시 패턴까지 채우려면 <c>SolidStroke</c>/<c>DashStroke</c> 로
-  ///   생성하는 것을 권장한다.
+  ///   The dash cap has no separate field and reuses <c>StartCap</c> as it is
+  ///   (<c>LProps.dashCap := CCap[AStroke.StartCap]</c> in GetStrokeStyle): there is no real need to give the two
+  ///   ends of a dash a shape different from the line start cap, so no field was added. This is a deliberate choice
+  ///   and not a bug.
+  ///   <c>class operator Initialize</c> initializes to the same defaults as <c>SolidStroke</c> (cap=csFlat,
+  ///   join=ljMiter, MiterLimit=10), so declaring <c>var LS: TStrokeStyle;</c> directly is safe, but to fill in a
+  ///   dash pattern too, creating with <c>SolidStroke</c>/<c>DashStroke</c> is recommended.
   /// </remarks>
   TStrokeStyle = record
-    /// <summary>대시 온/오프 길이 배열(선 굵기의 배수). 비어 있으면 실선.</summary>
+    /// <summary>Array of dash on/off lengths (multiples of the line width). A solid line when empty.</summary>
     DashPattern: TArray<Single>;
-    /// <summary>대시 패턴의 시작 오프셋(선 굵기의 배수).</summary>
+    /// <summary>Start offset of the dash pattern (multiple of the line width).</summary>
     DashOffset: Single;
-    /// <summary>선의 시작 끝 모양.</summary>
+    /// <summary>Shape of the starting end of the line.</summary>
     StartCap: TCapStyle;
-    /// <summary>선의 끝 끝 모양.</summary>
+    /// <summary>Shape of the finishing end of the line.</summary>
     EndCap: TCapStyle;
-    /// <summary>선분이 꺾이는 지점의 이음새 모양.</summary>
+    /// <summary>Join shape where the line segments bend.</summary>
     LineJoin: TLineJoin;
-    /// <summary>ljMiter 일 때 뾰족함을 제한하는 배수.</summary>
+    /// <summary>Multiple limiting the sharpness when ljMiter.</summary>
     MiterLimit: Single;
-    /// <summary>기본값(SolidStroke 와 동일)으로 초기화 — 초기화 없는 var 선언 시 MiterLimit
-    /// 등 스칼라 필드가 쓰레기값으로 남아 CreateStrokeStyle 이 실패하는 문제(M-3)를 막는다.</summary>
+    /// <summary>Initializes to the defaults (the same as SolidStroke): prevents the problem (M-3) where scalar fields
+    /// such as MiterLimit stay garbage with a var declaration without initialization and CreateStrokeStyle
+    /// fails.</summary>
     class operator Initialize(out ADest: TStrokeStyle);
   end;
-  /// <summary>2×3 아핀 변환 행렬 — 이동·회전·확대의 공통 표현.</summary>
+  /// <summary>2×3 affine transform matrix: the common representation of translation, rotation and scaling.</summary>
   /// <remarks>
-  ///   <para>점 <c>(x, y)</c> 는 <c>(x*M11 + y*M21 + DX, x*M12 + y*M22 + DY)</c> 로 옮겨진다.
-  ///   D2D 의 <c>D2D_MATRIX_3X2_F</c> · PDF 의 <c>cm</c> · SVG 의 <c>matrix(...)</c> 가
-  ///   모두 이 순서라 백엔드마다 성분을 재배열할 일이 없다.</para>
+  ///   <para>A point <c>(x, y)</c> moves to <c>(x*M11 + y*M21 + DX, x*M12 + y*M22 + DY)</c>.
+  ///   D2D's <c>D2D_MATRIX_3X2_F</c>, PDF's <c>cm</c> and SVG's <c>matrix(...)</c> all use this order, so no backend
+  ///   needs to rearrange components.</para>
   ///
-  ///   <para>주의: <b>회전 방향은 화면 좌표계 기준 시계방향</b>이 양수다(y 축이 아래로 향하므로
-  ///   수학 관례와 반대로 보인다). GDI 의 <c>lfEscapement</c> 는 반시계라 부호가 뒤집힌다.</para>
+  ///   <para>Warning: a positive rotation is clockwise in screen coordinates (the y axis points down, so it looks
+  ///   opposite to the math convention). GDI's <c>lfEscapement</c> is counterclockwise, so the sign flips.</para>
   /// </remarks>
   TMatrix = record
     M11: Single;
@@ -479,101 +485,103 @@ type
     DX: Single;
     DY: Single;
 
-    /// <summary>항등 행렬 — 아무것도 바꾸지 않는다.</summary>
+    /// <summary>Identity matrix: changes nothing.</summary>
     class function Identity: TMatrix; static;
-    /// <summary>평행이동 행렬.</summary>
+    /// <summary>Translation matrix.</summary>
     class function Translation(ADX, ADY: Single): TMatrix; static;
-    /// <summary>원점(0,0) 기준 확대·축소 행렬.</summary>
+    /// <summary>Scaling matrix about the origin (0,0).</summary>
     class function Scaling(ASX, ASY: Single): TMatrix; static;
-    /// <summary>(ACX, ACY) 를 중심으로 도 단위 시계방향 회전 행렬.</summary>
+    /// <summary>Clockwise rotation matrix in degrees about (ACX, ACY).</summary>
     class function Rotation(ADegrees, ACX, ACY: Single): TMatrix; static;
 
-    /// <summary>이 행렬을 먼저, <c>AOuter</c> 를 나중에 적용하는 합성 행렬.</summary>
-    /// <remarks>주의: 순서가 곧 의미다 — <c>안쪽.Concat(바깥쪽)</c> 이라야 「중첩」이 된다.
-    ///   뒤집으면 회전 중심이 엉뚱한 곳으로 간다.</remarks>
+    /// <summary>Composite matrix that applies this matrix first and <c>AOuter</c> afterwards.</summary>
+    /// <remarks>Warning: the order is the meaning: it must be <c>inner.Concat(outer)</c> to be "nesting".
+    ///   Reversing it moves the rotation center to the wrong place.</remarks>
     function Concat(const AOuter: TMatrix): TMatrix;
   end;
 
   /// <summary>
-  ///   백엔드 중립 드로잉 표면. 같은 렌더링 코드가 <b>래스터(D2D)</b>와 <b>벡터(SVG)</b>
-  ///   백엔드를 갈아끼울 수 있게 한다.
+  ///   Backend-neutral drawing surface. Lets the same rendering code swap between raster (D2D) and vector (SVG)
+  ///   backends.
   ///
-  ///   <para><b>왜 인터페이스가 아니라 추상 클래스인가</b> — 캔버스는 소유 컨트롤이 객체 참조로
-  ///   생성·해제하면서 렌더러에는 "빌려주는" 형태로 넘긴다. 인터페이스로 만들면 참조 카운팅이
-  ///   이 소유권 모델과 충돌해(임시 참조 해제 시 조기 Destroy → 소유자의 Free 와 이중 해제)
-  ///   RC 를 무력화하는 우회 베이스가 따로 필요해진다. 인터페이스의 고유 장점(서로 다른 상속
-  ///   계층의 타입도 구현 가능)은 여기서 쓰이지 않으므로, 추상 클래스가 더 단순하고
-  ///   호출 비용도 낮다(렌더 루프에서 FillRect 가 수천 번 불린다).</para>
+  ///   <para>Why it is an abstract class and not an interface: the owning control creates and frees the canvas as
+  ///   an object reference and "lends" it to the renderer. As an interface, reference counting would conflict with
+  ///   this ownership model (early Destroy on release of a temporary reference → double free with the owner's Free)
+  ///   and a workaround base that disables RC would be needed. The unique advantage of interfaces (types from
+  ///   different inheritance hierarchies can implement them) is not used here, so an abstract class is simpler and
+  ///   cheaper to call (FillRect is called thousands of times in a render loop).</para>
   ///
-  ///   <para>좌표는 <c>Single</c>, 색은 ARGB 패킹으로 통일한다. 정수 좌표·<c>TColor</c>+알파
-  ///   분리 방식은 이 경계를 통과하지 않는다 — 둘 다 손실 방향 변환이기 때문이다.
-  ///   D2D 자체가 실수 네이티브(<c>D2D1RectF</c>)라 실수 좌표는 변환을 늘리는 게 아니라 줄인다.</para>
+  ///   <para>Coordinates are <c>Single</c> and colors are ARGB packed. Integer coordinates and separate
+  ///   <c>TColor</c>+alpha do not pass this boundary: both are lossy conversions.
+  ///   D2D itself is float native (<c>D2D1RectF</c>), so float coordinates reduce conversions rather than add
+  ///   them.</para>
   ///
-  ///   <para>편의를 위한 정수/<c>TColor</c> 오버로드는 <b>구상 클래스에</b> 둔다. 여기에 두면
-  ///   백엔드 수만큼 구현 비용이 곱해지고, 스칼라 인자에서 오버로드 해소가 모호해진다.</para>
+  ///   <para>Convenience overloads for integer/<c>TColor</c> are put on the concrete class. Putting them here would
+  ///   multiply the implementation cost by the number of backends and make overload resolution ambiguous for scalar
+  ///   arguments.</para>
   /// </summary>
-  /// <summary>캔버스가 발급한 그림 손잡이. 0 은 「없음」.</summary>
+  /// <summary>Picture handle issued by a canvas. 0 means "none".</summary>
   /// <remarks>
-  ///   주의: <b>발급한 캔버스에서만 뜻이 있다.</b> 다른 캔버스에 넘기면 엉뚱한 그림이
-  ///   그려지거나 아무것도 안 그려진다 — 값이 그냥 정수라 컴파일러가 못 막는다.
+  ///   Warning: it is meaningful only on the canvas that issued it. Passing it to another canvas draws the wrong
+  ///   picture or nothing; the value is just an integer, so the compiler cannot stop it.
   /// </remarks>
   TCanvasImage = type Integer;
 
-  /// <summary>넘기는 화소가 메모리에 놓인 방식.</summary>
+  /// <summary>How the pixels passed are laid out in memory.</summary>
   /// <remarks>
-  ///   주의: <b>윈도 비트맵은 BGR 이다.</b> RGB 로 알고 넘기면 빨강과 파랑이 맞바뀌는데,
-  ///   그림이 그럴듯해 보여서 눈으로 잘 안 걸린다.
+  ///   Warning: Windows bitmaps are BGR. Passing them as RGB swaps red and blue, and the picture looks plausible,
+  ///   so it is hard to spot by eye.
   /// </remarks>
   TCanvasPixelFormat = (
-    /// <summary>B,G,R,A 4바이트 — 윈도 <c>pf32bit</c> 와 <c>TColorArgb</c> 배열이 이 순서다.</summary>
-    /// <remarks>알파는 <b>곱하지 않은</b> 것으로 본다.</remarks>
+    /// <summary>4 bytes B,G,R,A: the order of Windows <c>pf32bit</c> and <c>TColorArgb</c> arrays.</summary>
+    /// <remarks>Alpha is taken as not premultiplied.</remarks>
     scpfBgra32,
-    /// <summary>B,G,R,A 4바이트인데 색이 <b>이미 알파로 곱해진</b> 것(PBGRA).</summary>
+    /// <summary>4 bytes B,G,R,A with the colors already multiplied by alpha (PBGRA).</summary>
     /// <remarks>
-    ///   주의: <b>WIC 디코드 결과가 이것이다.</b> <c>scpfBgra32</c> 로 넘기면 백엔드가 한 번 더
-    ///   곱해 <b>반투명이 어두워진다</b> — 그림이 그럴듯해서 눈으로 잘 안 걸린다.
-    ///   D2D 는 이 형식을 그대로 쓰고, 문서 백엔드(PDF·SVG)는 되돌려서 싣는다.
+    ///   Warning: this is what a WIC decode gives. Passing it as <c>scpfBgra32</c> makes the backend multiply once
+    ///   more and translucent parts get darker; the picture looks plausible, so it is hard to spot by eye.
+    ///   D2D uses this format as it is, and the document backends (PDF, SVG) convert it back before embedding.
     /// </remarks>
     scpfPBgra32,
-    /// <summary>R,G,B,A 4바이트.</summary>
+    /// <summary>4 bytes R,G,B,A.</summary>
     scpfRgba32,
-    /// <summary>B,G,R 3바이트 — 윈도 <c>pf24bit</c>.</summary>
+    /// <summary>3 bytes B,G,R: Windows <c>pf24bit</c>.</summary>
     scpfBgr24,
-    /// <summary>R,G,B 3바이트.</summary>
+    /// <summary>3 bytes R,G,B.</summary>
     scpfRgb24,
-    /// <summary>회색조 1바이트.</summary>
+    /// <summary>1 byte grayscale.</summary>
     scpfGray8,
-    /// <summary>B,G,R,<b>X</b> 4바이트 — 넷째 바이트를 <b>알파가 아니라 버리는 칸</b>으로 본다.</summary>
+    /// <summary>4 bytes B,G,R,X: the fourth byte is treated as a discarded slot, not alpha.</summary>
     /// <remarks>
-    ///   주의: <b>VCL <c>TBitmap</c>(<c>pf32bit</c>)이 정확히 이것이다.</b> 자리는 4바이트인데
-    ///   GDI 가 그린 픽셀의 넷째 바이트는 <b>0 으로 남는 일이 흔하다</b>. 그것을 알파로 읽으면
-    ///   「완전 투명」이 되어 <b>그림이 통째로 사라진다</b>.
-    ///   <para>부르는 쪽마다 <c>or $FF000000</c> 으로 알파를 강제해 이 개념을 <b>손으로
-    ///   되풀이</b>하지 않고, 형식으로 말한다.</para>
-    ///   <para>주의: <b>「불투명」이라는 뜻이지 「알파 1.0」이 아니다.</b> 백엔드는 넷째 바이트를
-    ///   <b>읽지 않고</b> 255 로 친다.</para>
+    ///   Warning: the VCL <c>TBitmap</c> (<c>pf32bit</c>) is exactly this. The place is 4 bytes, but the fourth byte
+    ///   of pixels drawn by GDI often stays 0. Reading it as alpha makes it "fully transparent" and the whole
+    ///   picture disappears.
+    ///   <para>Instead of each caller forcing alpha with <c>or $FF000000</c> and repeating this concept by hand, it
+    ///   is stated by the format.</para>
+    ///   <para>Warning: it means "opaque", not "alpha 1.0". The backend does not read the fourth byte and takes it
+    ///   as 255.</para>
     /// </remarks>
     scpfBgrx32
   );
 
   TCanvasBase = class;
 
-  { ---- 상주 그리기 상태 ----
+  { ---- Persistent drawing state ----
 
-    주의: <b>왜 두 벌인가.</b> 위젯을 그릴 때는 모양마다 색이 달라 인자로 받는 편이 짧다
-    (<c>FillRect(r, clRed)</c>). 그런데 문서를 조판해 그릴 때는 <b>한 스타일이 수백 호출에
-    걸친다</b> — 글자 한 줄, 표 테두리 한 벌, 밑줄 한 줄이 모두 같은 색·같은 굵기다.
-    그 자리에서 호출마다 색을 다시 조립하는 것은 되풀이일 뿐 아니라 <b>한 곳만 틀려도
-    눈으로 안 걸리는</b> 종류의 실수를 부른다.
+    Warning: why there are two sets. When drawing widgets each shape has a different color, so taking it as an
+    argument is shorter (<c>FillRect(r, clRed)</c>). But when typesetting and drawing a document, one style spans
+    hundreds of calls: a line of text, a set of table borders and an underline all have the same color and
+    thickness. Reassembling the color at every call there is not only repetition but invites the kind of mistake
+    that goes unseen even if only one place is wrong.
 
-    주의: <b>글꼴도 상주 상태다.</b> <c>SetFont</c> 와 <c>FontFamily</c>/<c>FontSize</c> 가
-    그것이다 — 펜·브러시도 같은 방식으로 둔다.
+    Warning: the font is persistent state too: <c>SetFont</c> and <c>FontFamily</c>/<c>FontSize</c> are that, and the
+    pen and brush are handled the same way.
 
-    주의: <b>아래는 전부 기존 가상 메서드 위에 얹은 편의층이다.</b> 백엔드는 한 줄도 고치지
-    않는다. 새 백엔드도 <c>DrawLineEx</c>·<c>FillRect</c>·<c>DrawText</c> 만 구현하면
-    상주 상태가 공짜로 따라온다. }
+    Warning: everything below is a convenience layer on top of the existing virtual methods. Not one line of a
+    backend changes. A new backend gets the persistent state for free by implementing only <c>DrawLineEx</c>,
+    <c>FillRect</c> and <c>DrawText</c>. }
 
-  /// <summary>캔버스에 상주하는 선 그리기 상태.</summary>
+  /// <summary>Persistent line drawing state of the canvas.</summary>
   TCanvasPen = class(TObject)
   private
     FColor: TColor;
@@ -583,17 +591,18 @@ type
   public
     constructor Create;
 
-    /// <summary>선 색.</summary>
+    /// <summary>Line color.</summary>
     property Color: TColor read FColor write FColor;
-    /// <summary>선 모양(실선·대시·캡·조인). <see cref="SolidStroke"/>/<see cref="DashStroke"/> 로 만든다.</summary>
+    /// <summary>Line shape (solid, dash, caps, join). Made with <see cref="SolidStroke"/>/<see cref="DashStroke"/>.
+/// </summary>
     property Stroke: TStrokeStyle read FStroke write FStroke;
-    /// <summary>False 면 선을 <b>긋지 않는다</b>(GDI 의 <c>psClear</c> 자리).</summary>
+    /// <summary>If False no line is drawn (the place of GDI's <c>psClear</c>).</summary>
     property Visible: Boolean read FVisible write FVisible;
-    /// <summary>선 굵기(px).</summary>
+    /// <summary>Line width (px).</summary>
     property Width: Single read FWidth write FWidth;
   end;
 
-  /// <summary>캔버스에 상주하는 채우기 상태.</summary>
+  /// <summary>Persistent fill state of the canvas.</summary>
   TCanvasBrush = class(TObject)
   private
     FColor: TColor;
@@ -601,19 +610,19 @@ type
   public
     constructor Create;
 
-    /// <summary>채움 색.</summary>
+    /// <summary>Fill color.</summary>
     property Color: TColor read FColor write FColor;
-    /// <summary>False 면 <b>채우지 않는다</b>(GDI 의 <c>bsClear</c> 자리).</summary>
+    /// <summary>If False, nothing is filled (the place of GDI's <c>bsClear</c>).</summary>
     property Visible: Boolean read FVisible write FVisible;
   end;
 
-  /// <summary>캔버스에 상주하는 글꼴 상태.</summary>
-  /// <remarks>주의: 가족·크기·굵게·기울임은 <b>여기에 따로 담지 않는다</b> — 캔버스의
-  ///   <see cref="TCanvasBase.SetFont"/> 가 단일 원본이고 이 객체는 그것을 읽고 쓸 뿐이다.
-  ///   따로 담아 두면 <c>SetFont</c> 를 직접 부른 코드와 값이 갈라진다.</remarks>
+  /// <summary>Persistent font state of the canvas.</summary>
+  /// <remarks>Warning: family, size, bold and italic are not held here separately: the canvas's
+  ///   <see cref="TCanvasBase.SetFont"/> is the single source and this object only reads and writes it.
+  ///   Holding them separately would make the values diverge from code that calls <c>SetFont</c> directly.</remarks>
   TCanvasFont = class(TObject)
   private
-    FCanvas: TCanvasBase;   { 소유자. 수명은 캔버스가 쥔다 }
+    FCanvas: TCanvasBase;   { Owner. The canvas holds the lifetime }
     FColor: TColor;
     FStrikeOut: Boolean;
     FUnderline: Boolean;
@@ -626,26 +635,27 @@ type
   public
     constructor Create(const ACanvas: TCanvasBase);
 
-    /// <summary>글꼴 색. 인자 없는 <c>DrawText</c>/<c>TextOut</c> 이 이 색으로 쓴다.</summary>
+    /// <summary>Font color. <c>DrawText</c>/<c>TextOut</c> without arguments write with this color.</summary>
     property Color: TColor read FColor write FColor;
-    /// <summary>글꼴 가족.</summary>
+    /// <summary>Font family.</summary>
     property Name: string read GetName write SetName;
-    /// <summary>글꼴 크기(pt).</summary>
+    /// <summary>Font size (pt).</summary>
     property Size: Single read GetSize write SetSize;
-    /// <summary>굵게·기울임·밑줄·취소선.</summary>
+    /// <summary>Bold, italic, underline, strikethrough.</summary>
     /// <remarks>
-    ///   <para>밑줄·취소선은 <c>SetFont</c> 계약 밖이라 여기에 담고, 글자를 쓸 때 글꼴이
-    ///   알려 준 위치·두께(<see cref="TFontMetrics"/>)로 직접 긋는다.</para>
+    ///   <para>Underline and strikethrough are outside the <c>SetFont</c> contract, so they are held here and drawn
+    ///   directly at the position and thickness the font reports (<see cref="TFontMetrics"/>) when writing text.
+    ///   </para>
     ///
-    ///   <para>주의: <b>그래서 <c>SetFont</c> 는 굵게·기울임만 되돌리고 밑줄·취소선은 남긴다.</b>
-    ///   비대칭이라 놓치기 쉽다 — 앞에서 밑줄을 켠 채 <c>SetFont</c> 로 글꼴만 바꾸면
-    ///   <b>밑줄이 따라온다</b>. 네 가지를 한 번에 정하려면 <c>SetFont</c> 가 아니라
-    ///   <b>이 프로퍼티</b>에 대입한다.</para>
+    ///   <para>Warning: so <c>SetFont</c> only reverts bold and italic and leaves underline and strikethrough.
+    ///   The asymmetry is easy to miss: if underline was turned on earlier and only the font is changed with
+    ///   <c>SetFont</c>, the underline comes along. To set all four at once, assign to this property rather than
+    ///   using <c>SetFont</c>.</para>
     /// </remarks>
     property Style: TFontStyles read GetStyle write SetStyle;
   end;
 
-  /// <summary><see cref="TCanvasBase.PushState"/> 가 담아 두는 상주 그리기 상태 한 벌.</summary>
+  /// <summary>One set of persistent drawing state held by <see cref="TCanvasBase.PushState"/>.</summary>
   TCanvasState = record
     BrushColor: TColor;
     BrushVisible: Boolean;
@@ -661,13 +671,14 @@ type
   end;
 
 const
-  /// <summary><c>DrawGlowText</c> 가 받는 흐림(표준편차)의 상한.</summary>
+  /// <summary>Upper limit of the blur (standard deviation) <c>DrawGlowText</c> accepts.</summary>
   GLOW_BLUR_MAX = 1000;
-  /// <summary><c>DrawGlowText</c> 가 받는 빛 세기의 상한.</summary>
+  /// <summary>Upper limit of the glow intensity <c>DrawGlowText</c> accepts.</summary>
   GLOW_INTENSITY_MAX = 8;
 
 type
-  /// <summary>백엔드별 그리기 연산 위에 공통 편의 메서드와 펜·브러시·글꼴 상태를 제공하는 추상 캔버스.</summary>
+  /// <summary>Abstract canvas providing common convenience methods and pen, brush and font state on top of the
+/// per-backend drawing operations.</summary>
   TCanvasBase = class abstract
   strict private
     class var FNextId: Integer;
@@ -681,667 +692,685 @@ type
     FId: Cardinal;
     procedure DrawBitmapBuffered(ABitmap: TBitmap; const ADest: TRect;
       ASmooth, AForceOpaque: Boolean);
-    /// <summary>점들을 하나의 경로로 쌓는다(정수 좌표 +0.5 관례 포함).</summary>
-    /// <param name="APoints">꼭짓점들. 비어 있지 않아야 한다 — 부르는 쪽이 검사한다.</param>
-    /// <param name="AClose">True 면 마지막에 <c>ClosePath</c>.</param>
+    /// <summary>Builds up the points as one path (including the integer coordinate +0.5 convention).</summary>
+    /// <param name="APoints">Vertices. Must not be empty; the caller checks.</param>
+    /// <param name="AClose">If True, <c>ClosePath</c> at the end.</param>
     procedure PathFromPoints(const APoints: array of TPoint; AClose: Boolean);
   protected
     procedure SetBoldWeight(AWeight: Integer); virtual;
-    /// <summary><see cref="DrawGlowText"/> 의 빛만 그린다(글자는 부르는 쪽이 그 위에 그린다).</summary>
+    /// <summary>Draws only the glow of <see cref="DrawGlowText"/> (the caller draws the text on top).</summary>
     /// <remarks>
-    ///   값은 이미 걸러져 온다: 글자는 비어 있지 않고, <c>ABlur</c> 는 0 보다 크고 <c>GLOW_BLUR_MAX</c> 이하,
-    ///   <c>AIntensity</c> 는 0 보다 크고 <c>GLOW_INTENSITY_MAX</c> 이하다.
-    ///   주의: 기반은 아무것도 그리지 않는다 — 흐림을 못 하는 면에서는 글자만 나온다.
+    ///   The values arrive already filtered: the text is not empty, <c>ABlur</c> is greater than 0 and at most
+    ///   <c>GLOW_BLUR_MAX</c>, and <c>AIntensity</c> is greater than 0 and at most <c>GLOW_INTENSITY_MAX</c>.
+    ///   Warning: the base draws nothing: on a surface that cannot blur, only the text appears.
     /// </remarks>
     procedure DrawTextGlow(const ARect: TRect; const AText: string; AAlignment: TAlignment;
       AGlowColor: TColor; ABlur, AIntensity, AAlpha: Single; APadding: Integer; ATrimming: Boolean;
       AUnderline, AStrikeOut: Boolean); virtual;
   public
-    /// <summary>인스턴스마다 다른 번호. <b>절대 재사용되지 않는다.</b></summary>
+    /// <summary>A number that differs per instance. Never reused.</summary>
     /// <remarks>
-    ///   주의: <b>캔버스를 포인터로 식별하지 말 것.</b> 해제된 캔버스의 <b>주소가 재사용</b>되면
-    ///   「같은 캔버스」로 오판해, 그 캔버스가 발급했던 손잡이를 새 캔버스에 대고 쓰게 된다 —
-    ///   목록이 비어 있으므로 <b>아무것도 안 그려지고</b> 예외도 나지 않는다.
-    ///   (리포트 그림 캐시가 이것 때문에 두 번째 그리기부터 그림을 빠뜨렸다.
-    ///   앞선 판은 <c>ID2D1RenderTarget</c> 참조를 들고 있어 우연히 안전했다.)
+    ///   Warning: do not identify a canvas by pointer. If the address of a freed canvas is reused, it is misjudged as
+    ///   "the same canvas" and handles issued by the old one are used on the new one: the list is empty, so nothing
+    ///   is drawn and no exception is raised.
+    ///   (The report picture cache dropped pictures from the second drawing on because of this. The earlier version
+    ///   was safe by chance because it held a <c>ID2D1RenderTarget</c> reference.)
     /// </remarks>
     property Id: Cardinal read FId;
 
     constructor Create;
     destructor Destroy; override;
 
-    { ---- 상주 그리기 상태 ----
-      선언부 위쪽 「상주 그리기 상태」 주석 참조. 전부 아래 가상 메서드 위에 얹혀 있다. }
+    { ---- Persistent drawing state ----
+      See the "Persistent drawing state" comment above the declaration. All of it rests on the virtual methods
+      below. }
 
-    /// <summary>상주 선 상태. <c>DrawRect</c>·<c>PenLineTo</c> 등 인자 없는 판이 이것을 읽는다.</summary>
+    /// <summary>Persistent line state. Argument-less versions such as <c>DrawRect</c> and <c>PenLineTo</c> read this.
+/// </summary>
     property Pen: TCanvasPen read FPen;
-    /// <summary>상주 채움 상태. <c>FillRect</c> 등 인자 없는 판이 이것을 읽는다.</summary>
+    /// <summary>Persistent fill state. Argument-less versions such as <c>FillRect</c> read this.</summary>
     property Brush: TCanvasBrush read FBrush;
-    /// <summary>상주 글꼴 상태. <c>SetFont</c> 를 읽고 쓰는 창구이며 색·밑줄·취소선을 더 얹는다.</summary>
+    /// <summary>Persistent font state. A window that reads and writes <c>SetFont</c> and adds color, underline and
+/// strikethrough.</summary>
     property Font: TCanvasFont read FFont;
 
-    /// <summary>굵은 글자의 굵기(<c>SetFont</c> 의 <c>ABold</c>, <c>fsBold</c>). 기본 600.</summary>
-    /// <remarks>600(Semibold)은 Windows 11 화면의 강조 글자다. 문서를 그리는 쪽은 700(Bold)을 고르면 델파이·Word 와 같은
-    ///   굵기가 된다. 주의: 둘이 다른 것은 Semibold 를 따로 가진 글꼴(Segoe UI, Cascadia Code …)뿐이다 — 맑은 고딕·Arial 처럼
-    ///   없는 글꼴은 600 에도 Bold 가 나온다. 잰 값도 함께 바뀌므로 재기 전에 정한다.</remarks>
+    /// <summary>Weight of bold text (<c>ABold</c> of <c>SetFont</c>, <c>fsBold</c>). The default is 600.</summary>
+    /// <remarks>600 (Semibold) is the emphasis text of Windows 11 screens. Code drawing documents can choose 700
+    ///   (Bold) to get the same weight as Delphi and Word. Warning: the two differ only for fonts that have a separate
+    ///   Semibold (Segoe UI, Cascadia Code …): fonts without it, such as Malgun Gothic and Arial, give Bold at 600
+    ///   too. Measured values change with it, so set it before measuring.</remarks>
     property BoldWeight: Integer read FBoldWeight write SetBoldWeight;
 
-    /// <summary><see cref="Pen"/>·<see cref="Brush"/>·<see cref="Font"/> 와 펜 위치를 한 벌로
-    ///   담아 둔다. <see cref="PopState"/> 로 되돌린다.</summary>
+    /// <summary>Holds <see cref="Pen"/>, <see cref="Brush"/>, <see cref="Font"/> and the pen position as one set.
+    ///   Restore with <see cref="PopState"/>.</summary>
     /// <remarks>
-    ///   <para>주의: <b>반드시 <c>try..finally</c> 로 짝을 맞춘다.</b> push 와 pop 사이에서 예외가
-    ///   빠져나가면 그 상태가 <b>다음에 그리는 것으로 새어 나간다</b> — 엉뚱한 색·굵기로
-    ///   그려지는데 예외는 이미 지나가 버려 원인을 짚기 어렵다.</para>
+    ///   <para>Warning: always pair them with <c>try..finally</c>. If an exception escapes between push and pop, the
+    ///   state leaks into what is drawn next: it draws with the wrong color and thickness after the exception has
+    ///   passed, so the cause is hard to pin down.</para>
     ///
-    ///   <para><c>PushClip</c>·<c>PushTransform</c> 과 <b>다른 스택</b>이다. 클립·변환은
-    ///   그리기 대상(백엔드)의 상태이고 이것은 <b>그리는 도구</b>의 상태다.</para>
+    ///   <para>It is a different stack from <c>PushClip</c> and <c>PushTransform</c>. Clip and transform are state of
+    ///   the drawing target (backend), while this is the state of the drawing tools.</para>
     /// </remarks>
     procedure PushState;
-    /// <summary>마지막 <see cref="PushState"/> 시점의 상태로 되돌린다.</summary>
-    /// <remarks>주의: 쌓인 것이 없으면 <b>아무것도 하지 않는다</b>. 짝이 안 맞는 pop 이 있는
-    ///   그림은 이미 틀린 것이지만, 여기서 예외를 던지면 그리는 도중에 화면이 통째로
-    ///   사라져 더 나쁜 결말이 된다.</remarks>
+    /// <summary>Restores the state at the last <see cref="PushState"/>.</summary>
+    /// <remarks>Warning: if nothing was pushed, nothing happens. A picture with an unmatched pop is already wrong,
+    ///   but raising an exception here would make the whole screen disappear while drawing, a worse ending.</remarks>
     procedure PopState;
-    /// <summary>지금 쌓여 있는 상태 수. 짝이 맞는지 확인할 때 쓴다.</summary>
+    /// <summary>Number of states currently pushed. Used to check that the pairs match.</summary>
     function  StateDepth: Integer;
 
-    /// <summary>펜 위치를 옮긴다(긋지 않는다).</summary>
-    /// <remarks>주의: 경로를 쌓는 <see cref="MoveTo"/> 와 <b>다른 것</b>이다 — 그쪽은
-    ///   <c>FillPath</c>/<c>StrokePath</c> 로 닫는 경로 버퍼를 만들고, 이쪽은 <c>PenLineTo</c>
-    ///   한 번마다 <b>곧바로 한 도막을 긋는다</b>.</remarks>
-    /// <param name="AX">옮길 X.</param>
-    /// <param name="AY">옮길 Y.</param>
+    /// <summary>Moves the pen position (does not draw).</summary>
+    /// <remarks>Warning: it differs from <see cref="MoveTo"/>, which builds a path: that one makes a path buffer
+    ///   closed by <c>FillPath</c>/<c>StrokePath</c>, while this one draws a segment at once for every
+    ///   <c>PenLineTo</c>.</remarks>
+    /// <param name="AX">X to move to.</param>
+    /// <param name="AY">Y to move to.</param>
     procedure PenMoveTo(AX, AY: Integer);
-    /// <summary>펜 위치에서 (AX, AY) 까지 <see cref="Pen"/> 으로 긋고 펜 위치를 옮긴다.</summary>
-    /// <param name="AX">끝점 X.</param>
-    /// <param name="AY">끝점 Y.</param>
+    /// <summary>Draws with <see cref="Pen"/> from the pen position to (AX, AY) and moves the pen position.</summary>
+    /// <param name="AX">End point X.</param>
+    /// <param name="AY">End point Y.</param>
     procedure PenLineTo(AX, AY: Integer);
 
-    /// <summary><see cref="Brush"/> 로 채우고 <see cref="Pen"/> 으로 두른다.</summary>
-    /// <param name="ARect">대상 사각형.</param>
+    /// <summary>Fills with <see cref="Brush"/> and outlines with <see cref="Pen"/>.</summary>
+    /// <param name="ARect">Target rectangle.</param>
     procedure PaintRect(const ARect: TRect);
-    /// <summary><see cref="Brush"/> 로 채우고 <see cref="Pen"/> 으로 두른 타원.</summary>
-    /// <param name="ARect">타원이 들어갈 사각형.</param>
+    /// <summary>Ellipse filled with <see cref="Brush"/> and outlined with <see cref="Pen"/>.</summary>
+    /// <param name="ARect">Rectangle the ellipse goes into.</param>
     procedure PaintEllipse(const ARect: TRect);
-    /// <summary><see cref="Brush"/> 로 채우고 <see cref="Pen"/> 으로 두른 다각형.</summary>
-    /// <param name="APoints">꼭짓점들. 마지막 점은 첫 점과 자동으로 이어진다.</param>
-    /// <remarks>주의: <b>펜 위치를 옮기지 않는다</b> — GDI 의 <c>Polygon</c> 과 같다.
-    ///   테두리는 <b>한 경로</b>로 긋는다(대시가 이어지고 이음새가 먹는다).</remarks>
+    /// <summary>Polygon filled with <see cref="Brush"/> and outlined with <see cref="Pen"/>.</summary>
+    /// <param name="APoints">Vertices. The last point is joined to the first automatically.</param>
+    /// <remarks>Warning: the pen position is not moved, the same as GDI's <c>Polygon</c>.
+    ///   The outline is drawn as one path (dashes continue and joins apply).</remarks>
     procedure PaintPolygon(const APoints: array of TPoint);
-    /// <summary><see cref="Pen"/> 으로 꺾은선을 긋는다(닫지 않는다).</summary>
-    /// <param name="APoints">꼭짓점들.</param>
-    /// <remarks>주의: <b>펜 위치를 옮기지 않는다</b> — GDI 의 <c>Polyline</c> 과 같다.</remarks>
+    /// <summary>Draws a polyline with <see cref="Pen"/> (not closed).</summary>
+    /// <param name="APoints">Vertices.</param>
+    /// <remarks>Warning: the pen position is not moved, the same as GDI's <c>Polyline</c>.</remarks>
     procedure PenPolyline(const APoints: array of TPoint);
 
-    /// <summary><see cref="Font"/> 로 글자를 쓴다. <c>AY</c> 는 <b>상단 기준</b>이고, 기준선은 언제나
-    ///   <c>AY + GetFontMetrics.Ascent</c> 다(GDI 의 <c>TextOut</c> 과 같다).</summary>
-    /// <remarks>밑줄·취소선은 글꼴이 알려 준 위치·두께로 직접 긋는다.
-    ///   <para>주의: <c>DrawText</c> 와 다르다 — 그쪽은 글꼴의 줄 사이 여백(LineGap)을 글자 <b>위</b>에 넣고 그린다.
-    ///   <see cref="TextExtent"/> 로 잰 상자에 맞는 것은 이 메서드다.</para></remarks>
-    /// <param name="AX">왼쪽.</param>
-    /// <param name="AY">상단.</param>
-    /// <param name="AText">쓸 글자.</param>
+    /// <summary>Writes text with <see cref="Font"/>. <c>AY</c> is relative to the top, and the baseline is always
+    ///   <c>AY + GetFontMetrics.Ascent</c> (the same as GDI's <c>TextOut</c>).</summary>
+    /// <remarks>Underline and strikethrough are drawn directly at the position and thickness the font reports.
+    ///   <para>Warning: it differs from <c>DrawText</c>, which puts the font's line gap (LineGap) above the text and
+    ///   draws. The one that fits a box measured with <see cref="TextExtent"/> is this method.</para></remarks>
+    /// <param name="AX">Left.</param>
+    /// <param name="AY">Top.</param>
+    /// <param name="AText">Text to write.</param>
     procedure TextOut(AX, AY: Integer; const AText: string);
-    /// <summary>현재 글꼴로 글자를 재어 정수 크기로 돌려준다.</summary>
-    /// <remarks>주의: 높이는 <c>MeasureText.cy</c>(=줄 간격이 섞인 레이아웃 높이)가 아니라
-    ///   <b>Ascent+Descent</b> 다. 상자 높이를 이 값으로 잡는 자리가 많아, 줄 간격이 섞이면
-    ///   글꼴마다 몇 픽셀씩 커진다.</remarks>
-    /// <param name="AText">잴 글자.</param>
-    /// <returns>정수 픽셀 크기.</returns>
+    /// <summary>Measures text with the current font and returns integer sizes.</summary>
+    /// <remarks>Warning: the height is not <c>MeasureText.cy</c> (a layout height mixed with line spacing) but
+    ///   Ascent+Descent. Many places set the box height from this value, and with line spacing mixed in it would grow
+    ///   by several pixels per font.</remarks>
+    /// <param name="AText">Text to measure.</param>
+    /// <returns>Size in integer pixels.</returns>
     function  TextExtent(const AText: string): TSize;
   public
-    { 주의: 아래 메서드 중 일부에 붙은 overload 는 이 클래스 안에 동명 메서드가 있어서가 아니라,
-      구상 캔버스(TD2DCanvas)가 기존 정수/TColor 시그니처를 같은 이름으로 함께 갖기
-      때문이다 — 델파이는 상속 경계를 넘어 오버로드하려면 베이스 쪽도 overload 여야 한다.
-      이것이 없으면 구상 클래스의 기존 API 가 베이스 메서드를 '가리는'(hide) 것이 되어
-      백엔드 중립 경로에서 호출되지 않는다. }
+    { Warning: some of the methods below have overload not because this class has methods of the same name, but
+      because the concrete canvas (TD2DCanvas) also has the existing integer/TColor signatures under the same
+      names: Delphi requires the base to be overload too in order to overload across the inheritance boundary.
+      Without it, the concrete class's existing API would hide the base method and the backend-neutral path would
+      not call it. }
 
-    /// <summary>그리기 시작. 대상이 없거나 디바이스 손실이면 False — 호출자는 이번 프레임을 건너뛴다.</summary>
+    /// <summary>Starts drawing. False if there is no target or the device is lost; the caller skips this frame.
+/// </summary>
     function  BeginDraw: Boolean; overload; virtual; abstract;
-    /// <summary>그리기 종료. 미해제 클립은 구현이 방어적으로 정리한다.</summary>
+    /// <summary>Ends drawing. The implementation defensively cleans up unreleased clips.</summary>
     procedure EndDraw; virtual; abstract;
-    /// <summary>전체 표면을 지정 색으로 채운다.</summary>
+    /// <summary>Fills the whole surface with the given color.</summary>
     procedure Clear(const AColor: TColorArgb); overload; virtual; abstract;
 
-    /// <summary>단색 사각형 채우기.</summary>
+    /// <summary>Solid rectangle fill.</summary>
     procedure FillRect(const ARect: TRectF; const AColor: TColorArgb); overload; virtual; abstract;
-    /// <summary>사각형 테두리만 그리기(채움 없음).</summary>
+    /// <summary>Draws only the rectangle outline (no fill).</summary>
     procedure StrokeRect(const ARect: TRectF; const AColor: TColorArgb; AWidth: Single); virtual; abstract;
-    /// <summary>직선 세그먼트.</summary>
+    /// <summary>Straight line segment.</summary>
     procedure DrawLine(AX1, AY1, AX2, AY2: Single; const AColor: TColorArgb; AWidth: Single); overload; virtual; abstract;
-    /// <summary>단색 원 채우기.</summary>
+    /// <summary>Solid circle fill.</summary>
     procedure FillCircle(ACX, ACY, AR: Single; const AColor: TColorArgb); overload; virtual; abstract;
 
-    /// <summary>사각형을 2색 선형 그라디언트로 채운다.</summary>
+    /// <summary>Fills a rectangle with a two-color linear gradient.</summary>
     procedure FillRectGradient(const ARect: TRectF; const AColor1, AColor2: TColorArgb;
       AVertical: Boolean = True); virtual; abstract;
-    /// <summary>현재 경로를 2색 선형 그라디언트로 채운다.</summary>
-    /// <param name="ABounds">그라디언트 축을 정하는 기준 사각형.</param>
+    /// <summary>Fills the current path with a two-color linear gradient.</summary>
+    /// <param name="ABounds">Reference rectangle that decides the gradient axis.</param>
     procedure FillPathGradient(const AColor1, AColor2: TColorArgb; const ABounds: TRectF;
       AVertical: Boolean = True); virtual; abstract;
 
-    /// <summary>새 경로 시작(이전 경로 버퍼를 비운다).</summary>
+    /// <summary>Starts a new path (clears the previous path buffer).</summary>
     procedure BeginPath; virtual; abstract;
-    /// <summary>새 서브패스의 시작점으로 이동.</summary>
+    /// <summary>Moves to the start point of a new subpath.</summary>
     procedure MoveTo(AX, AY: Single); virtual; abstract;
-    /// <summary>현재 점에서 직선 연결.</summary>
+    /// <summary>Connects a straight line from the current point.</summary>
     procedure LineTo(AX, AY: Single); virtual; abstract;
-    /// <summary>3차 베지어 곡선 연결.</summary>
+    /// <summary>Connects a cubic Bézier curve.</summary>
     procedure BezierTo(ACX1, ACY1, ACX2, ACY2, AX, AY: Single); virtual; abstract;
-    /// <summary>경로에 원호 세그먼트 추가(각도는 라디안).</summary>
+    /// <summary>Adds an arc segment to the path (angles in radians).</summary>
     procedure PathArc(ACx, ACy, AR: Single; AStartRad, ASweepRad: Single); virtual; abstract;
-    /// <summary>현재 서브패스를 닫는다.</summary>
+    /// <summary>Closes the current subpath.</summary>
     procedure ClosePath; virtual; abstract;
-    /// <summary>현재 경로를 단색으로 채운다.</summary>
+    /// <summary>Fills the current path with a solid color.</summary>
     procedure FillPath(const AColor: TColorArgb); virtual; abstract;
-    /// <summary>현재 경로를 단색으로 스트로크한다.</summary>
+    /// <summary>Strokes the current path with a solid color.</summary>
     procedure StrokePath(const AColor: TColorArgb; AWidth: Single); virtual; abstract;
-    /// <summary>현재 경로를 2색 선형 그라디언트로 스트로크한다.</summary>
+    /// <summary>Strokes the current path with a two-color linear gradient.</summary>
     procedure StrokePathGradient(const AColor1, AColor2: TColorArgb; const ABounds: TRectF;
       AVertical: Boolean; AWidth: Single); virtual; abstract;
-    /// <summary>현재 경로를 파선/점선으로 스트로크한다.</summary>
-    /// <param name="ADotted">True 면 점선, False 면 파선.</param>
+    /// <summary>Strokes the current path dashed or dotted.</summary>
+    /// <param name="ADotted">True for dotted, False for dashed.</param>
     procedure StrokePathDashed(const AColor: TColorArgb; AWidth: Single; ADotted: Boolean); virtual; abstract;
 
-    { ---- 경로 조합 (위의 원시 기능으로 만든 구상 메서드 — 백엔드마다 구현하지 않는다) ---- }
+    { ---- Path combinations (concrete methods made from the primitives above, not implemented per backend) ---- }
 
     /// <summary>
-    ///   점들을 현재 경로에 잇는다. <paramref name="ASmooth"/> 면 곡선으로 잇는다.
+    ///   Connects the points to the current path. With <paramref name="ASmooth"/> they are joined with a curve.
     /// </summary>
-    /// <param name="APts">이을 점들. 비어 있으면 아무것도 하지 않는다.</param>
+    /// <param name="APts">Points to connect. Nothing is done if empty.</param>
     /// <param name="ASmooth">
-    ///   True 면 Catmull-Rom 을 <b>3차 베지어로 변환</b>해 잇는다. 점이 3개 미만이면 무시된다.
+    ///   If True, Catmull-Rom is converted to cubic Béziers to connect them. Ignored if there are fewer than 3
+    ///   points.
     /// </param>
     /// <remarks>
-    ///   <para><c>BeginPath</c> 는 호출자가 부른다 — 다른 경로 조각과 이어 붙일 수 있어야 하기
-    ///   때문이다.</para>
-    ///   <para>주의: 곡선을 잘게 샘플링해 직선으로 잇지 않는다. 샘플 간격이 몇 픽셀인 작은 그래프에서는
-    ///   그 직선들이 그대로 각져 보인다. 베지어로 넘기면 백엔드가 해상도에 맞춰 곡선을 만든다.
-    ///   Catmull-Rom 구간 p1→p2 의 제어점은 c1 = p1+(p2-p0)/6, c2 = p2-(p3-p1)/6.</para>
+    ///   <para><c>BeginPath</c> is called by the caller, because it must be possible to join it with other path
+    ///   pieces.</para>
+    ///   <para>Warning: the curve is not finely sampled and joined with straight lines. In a small graph where the
+    ///   sample spacing is a few pixels, those lines look angular as they are. Passing Béziers lets the backend make
+    ///   the curve for the resolution. The control points of the Catmull-Rom segment p1→p2 are
+    ///   c1 = p1+(p2-p0)/6, c2 = p2-(p3-p1)/6.</para>
     /// </remarks>
     procedure PathPolyline(const APts: TArray<TPointF>; ASmooth: Boolean = False);
 
     /// <summary>
-    ///   가운데가 빈 부채꼴 띠(도넛 조각)를 현재 경로에 넣고 닫는다.
+    ///   Puts an annular sector (a donut slice) with an empty middle into the current path and closes it.
     /// </summary>
-    /// <param name="ACx">중심 X.</param>
-    /// <param name="ACy">중심 Y.</param>
-    /// <param name="AOuter">바깥 반지름.</param>
-    /// <param name="AInner">안쪽 반지름. <b>0 이면 부채꼴</b>(파이 조각)이 된다.</param>
-    /// <param name="AStartRad">시작 각(라디안). 3시 방향이 0, 시계 방향이 양수.</param>
-    /// <param name="ASweepRad">도는 각(라디안).</param>
+    /// <param name="ACx">Center X.</param>
+    /// <param name="ACy">Center Y.</param>
+    /// <param name="AOuter">Outer radius.</param>
+    /// <param name="AInner">Inner radius. If 0 it becomes a sector (pie slice).</param>
+    /// <param name="AStartRad">Start angle (radians). 3 o'clock is 0 and clockwise is positive.</param>
+    /// <param name="ASweepRad">Sweep angle (radians).</param>
     /// <remarks>
-    ///   <c>BeginPath</c> 는 호출자가 부른다. 파이·도넛 조각, 게이지 구간 띠, 진행률 링이
-    ///   모두 이 하나로 그려진다.
+    ///   <c>BeginPath</c> is called by the caller. Pie and donut slices, gauge range bands and progress rings are all
+    ///   drawn with this one.
     /// </remarks>
     procedure PathArcBand(ACx, ACy, AOuter, AInner, AStartRad, ASweepRad: Single);
 
-    /// <summary>이후 <c>DrawText</c>/<c>MeasureText</c> 에 쓸 글꼴 지정. <c>ASize</c> 는 pt 단위.</summary>
-    /// <remarks><c>AItalic</c> 은 <c>ICPCanvas</c> 원본에 없던 파라미터다 — 기존 SC 구상 캔버스의
-    ///   <c>SetFont</c> 가 이미 4개 파라미터를 받고 있어, 베이스를 3개로 두면 두 시그니처가
-    ///   기본값 때문에 서로 모호해진다(<c>SetFont(F, 10, True)</c> 가 양쪽에 매치). 백엔드 구현
-    ///   비용이 사실상 0 이라 베이스에 흡수하는 쪽이 낫다.</remarks>
+    /// <summary>Specifies the font for later <c>DrawText</c>/<c>MeasureText</c>. <c>ASize</c> is in pt.</summary>
+    /// <remarks><c>AItalic</c> is a parameter that the original <c>ICPCanvas</c> did not have: <c>SetFont</c> of the
+    ///   existing concrete SC canvas already takes 4 parameters, so keeping the base at 3 would make the two
+    ///   signatures ambiguous because of default values (<c>SetFont(F, 10, True)</c> matches both). The cost of the
+    ///   backend implementation is practically 0, so absorbing it into the base is better.</remarks>
     procedure SetFont(const AFamily: string; ASize: Single; ABold: Boolean = False;
       AItalic: Boolean = False); virtual; abstract;
-    /// <summary>현재 글꼴 기준 텍스트 크기(px).</summary>
+    /// <summary>Text size (px) with the current font.</summary>
     function  MeasureText(const AText: string): TSizeF; virtual; abstract;
-    /// <summary>텍스트를 그린다. <c>AY</c> 는 <b>상단(top) 기준</b>이며 베이스라인이 아니다.</summary>
-    /// <param name="AAngle">회전각(도). 0 이면 회전 없음.</param>
+    /// <summary>Draws text. <c>AY</c> is relative to the top, not the baseline.</summary>
+    /// <param name="AAngle">Rotation angle (degrees). 0 means no rotation.</param>
     procedure DrawText(const AText: string; AX, AY: Single; const AColor: TColorArgb;
       AAlign: TAlignment = taLeftJustify; AAngle: Single = 0); overload; virtual; abstract;
 
-    /// <summary>사각형 클립을 스택에 push.</summary>
+    /// <summary>Pushes a rectangular clip onto the stack.</summary>
     procedure PushClip(const ARect: TRectF); overload; virtual; abstract;
 
     /// <summary>
-    ///   <b>현재 경로 버퍼</b>를 클립 모양으로 스택에 push 한다 — 사각형이 아닌 클립.
+    ///   Pushes the current path buffer onto the stack as a clip shape: a non-rectangular clip.
     /// </summary>
     /// <remarks>
-    ///   <para><c>BeginPath</c>…<c>ClosePath</c> 로 만든 모양을 그대로 클립으로 쓴다.
-    ///   타원·삼각형·마름모처럼 경계 사각형이 곧 클립이 아닌 도형에 필요하다 —
-    ///   사각형으로 클립하면 도형 밖 모서리에 내용이 <b>비어져 나온다</b>.</para>
+    ///   <para>The shape made with <c>BeginPath</c>…<c>ClosePath</c> is used as the clip as it is. It is needed for
+    ///   shapes whose bounding rectangle is not the clip itself, such as ellipses, triangles and diamonds: clipping
+    ///   with a rectangle lets the content stick out at the corners outside the shape.</para>
     ///
-    ///   <para>주의: <c>PushClip</c> 과 <b>같은 LIFO 스택</b>이다. 어느 쪽으로 push 했든
-    ///   <see cref="PopClip"/> 하나로 닫는다.</para>
+    ///   <para>Warning: it is the same LIFO stack as <c>PushClip</c>. Whichever pushed, one <see cref="PopClip"/>
+    ///   closes it.</para>
     ///
-    ///   <para>주의: <b>실패해도 스택에는 반드시 쌓는다.</b> 경로가 비었거나 백엔드가
-    ///   지원하지 않아도 push 한 것으로 세지 않으면 뒤따르는 <c>PopClip</c> 이 남의
-    ///   클립을 벗겨, <b>엉뚱한 자리가 잘리거나 새어 나온다</b>.</para>
+    ///   <para>Warning: it must push onto the stack even on failure. If an empty path or an unsupporting backend is
+    ///   not counted as a push, the following <c>PopClip</c> peels off someone else's clip and the wrong place gets
+    ///   cut or leaks.</para>
     ///
-    ///   <para>주의: 경로 버퍼는 이 호출로 <b>소모되지 않는다</b> — push 한 뒤 같은 경로를
-    ///   그대로 <c>FillPath</c> 로 칠할 수 있다.</para>
+    ///   <para>Warning: this call does not consume the path buffer: after pushing, the same path can be painted with
+    ///   <c>FillPath</c>.</para>
     /// </remarks>
     procedure PushClipPath; virtual; abstract;
 
-    /// <summary>이후 그리는 것에 전체 투명도를 먹인다. <see cref="PopClip"/> 으로 닫는다.</summary>
-    /// <param name="AOpacity">0(완전 투명) ~ 1(불투명).</param>
+    /// <summary>Applies overall opacity to what is drawn afterwards. Close with <see cref="PopClip"/>.</summary>
+    /// <param name="AOpacity">0 (fully transparent) to 1 (opaque).</param>
     /// <remarks>
-    ///   <para>주의: <c>PushClip</c> 과 <b>같은 LIFO 스택</b>이다 — 닫는 것은 <c>PopClip</c> 하나다.</para>
+    ///   <para>Warning: it is the same LIFO stack as <c>PushClip</c>: the one that closes it is <c>PopClip</c>.
+    ///   </para>
     ///
-    ///   <para>주의: 기반 구현은 <b>아무것도 하지 않되 스택에는 쌓는다</b>. 레이어가 없는 백엔드에서
-    ///   내용이 불투명하게 나오는 것은 받아들이지만, push 를 세지 않으면 뒤따르는 <c>PopClip</c>
-    ///   이 남의 클립을 벗겨 <b>엉뚱한 자리가 잘린다</b> — 그쪽이 훨씬 나쁜 결말이다.</para>
+    ///   <para>Warning: the base implementation does nothing but still pushes onto the stack. Opaque output on a
+    ///   backend without layers is accepted, but if the push were not counted, the following <c>PopClip</c> would
+    ///   peel off someone else's clip and cut the wrong place, a far worse ending.</para>
     /// </remarks>
     procedure PushOpacity(AOpacity: Single); virtual;
 
-    /// <summary>모서리가 둥근 사각형으로 클립을 push 한다. <see cref="PopClip"/> 으로 닫는다.</summary>
-    /// <param name="ARect">클립 영역.</param>
-    /// <param name="ARadius">모서리 반경(px). 0 이면 <see cref="PushClip"/> 과 같다.</param>
+    /// <summary>Pushes a clip of a rounded rectangle. Close with <see cref="PopClip"/>.</summary>
+    /// <param name="ARect">Clip area.</param>
+    /// <param name="ARadius">Corner radius (px). 0 is the same as <see cref="PushClip"/>.</param>
     /// <remarks>
-    ///   주의: <b>이 호출 뒤 경로 버퍼의 내용은 정해져 있지 않다</b> — 기반 구현은 버퍼에
-    ///   둥근 사각형을 그려 쓰고, D2D 는 네이티브 레이어라 버퍼를 건드리지 않는다.
-    ///   호출 전에 만든 경로를 호출 뒤에 쓰면 <b>백엔드마다 다른 그림</b>이 된다.
-    ///   경로가 필요하면 이 호출 <b>뒤에</b> 다시 만들 것.
+    ///   Warning: the content of the path buffer is undefined after this call: the base implementation draws a
+    ///   rounded rectangle into the buffer, while D2D uses a native layer and does not touch it.
+    ///   Using a path made before the call after it gives a different picture per backend.
+    ///   If a path is needed, make it again after this call.
     /// </remarks>
     procedure PushClipRoundRect(const ARect: TRectF; ARadius: Single); virtual;
 
-    /// <summary>가장 최근 <c>PushClip</c>/<c>PushClipPath</c> 를 pop.</summary>
+    /// <summary>Pops the most recent <c>PushClip</c>/<c>PushClipPath</c>.</summary>
     procedure PopClip; virtual; abstract;
 
-    /// <summary>현재 변환에 <c>AMatrix</c> 를 <b>곱해</b> push 한다(덮어쓰지 않는다).</summary>
+    /// <summary>Pushes <c>AMatrix</c> multiplied onto the current transform (does not overwrite it).</summary>
     /// <remarks>
-    ///   <para>주의: <b>클립과 변환은 제대로 중첩해야 한다.</b> D2D 는 둘을 별도 스택으로
-    ///   들지만 문서 백엔드(PDF·SVG)는 <b>한 스택</b>이다 — PDF 의 <c>q</c>/<c>Q</c> 가
-    ///   클립과 좌표계를 함께 저장·복원하기 때문이다. 그래서 교차(<c>PushClip</c> →
-    ///   <c>PushTransform</c> → <c>PopClip</c> → <c>PopTransform</c>)하면 <b>PDF·SVG 에서만</b>
-    ///   좌표계가 어긋난다. 연 순서의 역순으로 닫을 것.</para>
+    ///   <para>Warning: clips and transforms must be properly nested. D2D keeps them as separate stacks, but the
+    ///   document backends (PDF, SVG) have one stack, because PDF's <c>q</c>/<c>Q</c> saves and restores clip and
+    ///   coordinate system together. So crossing them (<c>PushClip</c> → <c>PushTransform</c> → <c>PopClip</c> →
+    ///   <c>PopTransform</c>) puts the coordinate system out of step only in PDF and SVG. Close in the reverse order
+    ///   of opening.</para>
     ///
-    ///   <para>주의: 실패해도 스택에는 쌓는다 — <see cref="PushClipPath"/> 와 같은 이유.</para>
+    ///   <para>Warning: it pushes onto the stack even on failure, for the same reason as
+    ///   <see cref="PushClipPath"/>.</para>
     /// </remarks>
     procedure PushTransform(const AMatrix: TMatrix); overload; virtual; abstract;
-    /// <summary>가장 최근 <c>PushTransform</c> 을 되돌린다.</summary>
+    /// <summary>Reverts the most recent <c>PushTransform</c>.</summary>
     procedure PopTransform; virtual; abstract;
 
-    /// <summary>(ACX, ACY) 를 중심으로 <c>ADegrees</c> 만큼(시계방향) 회전시켜 push.</summary>
+    /// <summary>Pushes a rotation by <c>ADegrees</c> (clockwise) about (ACX, ACY).</summary>
     procedure RotateAround(ACX, ACY, ADegrees: Single); overload; virtual;
-    /// <summary>평행이동을 push.</summary>
+    /// <summary>Pushes a translation.</summary>
     procedure TranslateBy(ADX, ADY: Single); virtual;
-    /// <summary>원점(0,0) 기준 확대·축소를 push.</summary>
+    /// <summary>Pushes a scaling about the origin (0,0).</summary>
     procedure ScaleBy(ASX, ASY: Single); virtual;
 
-    /// <summary>픽셀 그리드를 그린다(heatmap 용).</summary>
-    /// <param name="ARgba">좌상단부터 행 우선으로 채운 <c>AGridW * AGridH</c> 개 색. 반투명한 색은 RGB 에 알파를
-    ///   미리 곱해 넘긴다(premultiplied).</param>
-    /// <param name="ASmooth">True 면 보간 확대, False 면 최근접(픽셀 경계 유지).</param>
+    /// <summary>Draws a pixel grid (for heatmaps).</summary>
+    /// <param name="ARgba"><c>AGridW * AGridH</c> colors filled row by row from the top left. Pass translucent
+    ///   colors with RGB already multiplied by alpha (premultiplied).</param>
+    /// <param name="ASmooth">True for interpolated scaling, False for nearest neighbor (keeps pixel edges).</param>
     /// <remarks>
-    ///   주의: <b>그림에는 쓰지 말 것</b> — 부를 때마다 화소 전체를 넘기므로, 문서 백엔드는
-    ///   같은 그림을 <b>그릴 때마다 새로 싣는다</b>. 그림은
-    ///   <see cref="CreateImage"/>/<see cref="DrawImage"/> 로 <b>한 번 등록해 여러 번</b> 그린다.
-    ///   셀 하나가 곧 색인 격자(열지도·범례)에는 이쪽이 맞다 — SVG 백엔드는 보이는 칸이 적으면
-    ///   셀마다 사각형을, 많으면 그림 한 장을 낸다.
+    ///   Warning: do not use it for pictures: every call passes all the pixels, so the document backends embed the
+    ///   same picture anew each time it is drawn. Draw pictures by registering them once with
+    ///   <see cref="CreateImage"/>/<see cref="DrawImage"/> and drawing them many times.
+    ///   This one suits index grids where one cell is the meaning (heatmap, legend): the SVG backend emits a
+    ///   rectangle per cell when few cells are visible and a single picture when there are many.
     /// </remarks>
     procedure DrawPixels(const ARect: TRectF; const ARgba: TArray<TColorArgb>;
       AGridW, AGridH: Integer; ASmooth: Boolean); virtual; abstract;
 
     /// <summary>
-    ///   화소로 그림을 등록하고 <b>손잡이</b>를 받는다.
+    ///   Registers a picture from pixels and receives a handle.
     /// </summary>
-    /// <param name="AWidth">가로 화소 수.</param>
-    /// <param name="AHeight">세로 화소 수.</param>
-    /// <param name="APixels">첫 행의 첫 화소를 가리키는 포인터.</param>
+    /// <param name="AWidth">Number of pixels across.</param>
+    /// <param name="AHeight">Number of pixels down.</param>
+    /// <param name="APixels">Pointer to the first pixel of the first row.</param>
     /// <param name="AStride">
-    ///   한 행의 바이트 수. <b>음수면 아래에서 위로</b> 쌓인 것이다(윈도 DIB 가 그렇다) —
-    ///   그때 <c>APixels</c> 는 <b>마지막 행</b>을 가리킨다.
+    ///   Bytes per row. If negative, the rows are stacked bottom-up (as in a Windows DIB); then <c>APixels</c> points
+    ///   to the last row.
     /// </param>
-    /// <param name="AFormat">화소가 메모리에 놓인 방식.</param>
-    /// <returns>이 캔버스에서만 뜻이 있는 손잡이. 실패하면 0.</returns>
+    /// <param name="AFormat">How the pixels are laid out in memory.</param>
+    /// <returns>A handle meaningful only on this canvas. 0 on failure.</returns>
     /// <remarks>
-    ///   <para>주의: <b>왜 손잡이인가</b> — 문서 백엔드(PDF·SVG)는 그림을 파일에 <b>싣는다</b>.
-    ///   그릴 때마다 화소를 넘기면 같은 그림이 <b>여러 벌</b> 실려 파일이 몇 배가 된다.
-    ///   한 번 등록해 여러 번 그리는 것이 이 계약의 존재 이유다.</para>
+    ///   <para>Warning: why a handle: the document backends (PDF, SVG) embed pictures in the file. Passing pixels at
+    ///   each drawing would embed several copies of the same picture and multiply the file size. Registering once
+    ///   and drawing many times is why this contract exists.</para>
     ///
-    ///   <para>주의: <b>수명은 캔버스가 맡는다.</b> 캔버스가 사라지면 등록한 그림도 사라진다.
-    ///   화면 캔버스처럼 오래 사는 것에서 그림을 계속 만들면 쌓이므로
-    ///   <see cref="ReleaseImage"/> 로 놓는다.</para>
+    ///   <para>Warning: the canvas manages the lifetime. When the canvas goes away, the registered pictures go too.
+    ///   Creating pictures continually on a long-lived canvas such as a screen canvas makes them pile up, so release
+    ///   them with <see cref="ReleaseImage"/>.</para>
     /// </remarks>
     function  CreateImage(AWidth, AHeight: Integer; APixels: PByte; AStride: Integer;
       AFormat: TCanvasPixelFormat): TCanvasImage; virtual; abstract;
 
-    /// <summary>등록한 그림을 사각형에 맞춰 그린다.</summary>
-    /// <param name="AImage"><see cref="CreateImage"/> 가 준 손잡이. 0 이면 아무것도 하지 않는다.</param>
-    /// <param name="ARect">놓을 자리. 비율은 <b>맞추지 않는다</b> — 부르는 쪽이 정한다.</param>
-    /// <param name="AOpacity">불투명도 0.0~1.0.</param>
-    /// <param name="ASmooth">True 면 보간 확대, False 면 최근접.</param>
+    /// <summary>Draws a registered picture fitted to a rectangle.</summary>
+    /// <param name="AImage">Handle given by <see cref="CreateImage"/>. Nothing is done if 0.</param>
+    /// <param name="ARect">Where to put it. The aspect ratio is not kept; the caller decides.</param>
+    /// <param name="AOpacity">Opacity 0.0 to 1.0.</param>
+    /// <param name="ASmooth">True for interpolated scaling, False for nearest neighbor.</param>
     procedure DrawImage(AImage: TCanvasImage; const ARect: TRectF;
       AOpacity: Single = 1.0; ASmooth: Boolean = True); virtual; abstract;
 
-    /// <summary>등록한 그림을 놓는다.</summary>
+    /// <summary>Releases a registered picture.</summary>
     /// <remarks>
-    ///   주의: <b>이미 문서에 실린 백엔드(PDF)는 아무것도 하지 않는다</b> — 실은 것을 되돌릴
-    ///   방법이 없다. 그래서 기본 구현이 비어 있고, 부르는 쪽은 언제나 불러도 된다.
+    ///   Warning: backends that already embedded it in a document (PDF) do nothing: there is no way to take back
+    ///   what was embedded. So the default implementation is empty, and the caller may always call it.
     /// </remarks>
     procedure ReleaseImage(AImage: TCanvasImage); virtual;
 
-    { ---- VCL 식 편의 계층 ----
+    { ---- VCL-style convenience layer ----
 
-      주의: <b>왜 이식 가능한 계약에 VCL 색·좌표가 섞여 있나</b> — 리포트 엔진의 그리기
-      코드가 <c>TD2DCanvas</c> 의 이 형태를 <b>211곳</b>에서 부른다. 그 계약을
-      <c>TCanvasBase</c> 로 넓히려면 둘 중 하나다: 호출부 211곳을 <c>TColorArgb</c>·
-      <c>TRectF</c> 로 손수 옮기거나, 이 계층을 여기 두거나.
-      앞쪽은 그리기 코드에서 색·좌표를 211번 바꾸는 일이라 <b>그럴듯하지만 다른 그림</b>이
-      나올 자리가 211개 생긴다 — 그것을 기계로 잡을 방법이 없다.
+      Warning: why VCL colors and coordinates are mixed into a portable contract: the report engine's drawing code
+      calls this shape of <c>TD2DCanvas</c> in 211 places. Widening that contract to <c>TCanvasBase</c> takes one of
+      two ways: move the 211 call sites by hand to <c>TColorArgb</c> and <c>TRectF</c>, or put this layer here.
+      The former changes colors and coordinates 211 times in drawing code, giving 211 places where a plausible but
+      different picture can come out, with no way to catch it mechanically.
 
-      주의: <b>구현은 한 곳뿐</b>이다. 여기서 원시 명령으로 풀어 두면 D2D·PDF·SVG 가 모두
-      같은 결과를 낸다. D2D 는 네이티브 구현을 <c>override</c> 로 유지해 품질을 잃지 않는다.
+      Warning: there is only one implementation. Reducing it here to primitive commands makes D2D, PDF and SVG give
+      the same result. D2D keeps its native implementation with <c>override</c> and loses no quality.
 
-      주의: <b>D2D 타입을 노출하는 것은 여기 올리지 않는다</b>(<c>DrawBitmap(ID2D1Bitmap)</c>·
-      <c>CreateBitmapFrom…</c>·<c>PushLayerGeometry</c>). 그것들을 쓰는 자리는
-      <see cref="CreateImage"/>/<see cref="DrawImage"/> 로 옮겨야 한다 — 이식할 수 없다. }
+      Warning: what exposes D2D types is not raised here (<c>DrawBitmap(ID2D1Bitmap)</c>,
+      <c>CreateBitmapFrom…</c>, <c>PushLayerGeometry</c>). Places using them must move to
+      <see cref="CreateImage"/>/<see cref="DrawImage"/>: they cannot be ported. }
 
-    /// <summary><see cref="Pen"/> 으로만 두른다(채우지 않는다).</summary>
-    /// <remarks>색 인자가 없는 판은 <b>상주 상태</b>를 읽는다 — 색·굵기·대시를 <c>Pen</c> 에서 가져온다.</remarks>
-    /// <param name="ARect">대상 사각형.</param>
+    /// <summary>Outlines with <see cref="Pen"/> only (no fill).</summary>
+    /// <remarks>The version without a color argument reads the persistent state: color, width and dash come from
+    ///   <c>Pen</c>.</remarks>
+    /// <param name="ARect">Target rectangle.</param>
     procedure DrawRect(const ARect: TRect); overload;
-    /// <summary>사각형 테두리(VCL 색).</summary>
+    /// <summary>Rectangle outline (VCL color).</summary>
     procedure DrawRect(const ARect: TRect; AColor: TColor; AAlpha: Single = 1.0;
       AWidth: Single = 1.0); overload; virtual;
-    /// <summary>사각형 테두리 — 실수 좌표판.</summary>
-    /// <remarks>좌표를 <b>주어진 그대로</b> 쓴다. 정수판처럼 획 폭의 절반을 안으로 들이지 않으므로,
-    /// 1px 선을 픽셀에 맞추려면 부르는 쪽이 x.5 좌표를 준다.</remarks>
-    /// <param name="ARect">획의 중심선이 지나는 사각형.</param>
-    /// <param name="AColor">선 색(알파 포함).</param>
-    /// <param name="AWidth">선 굵기(디바이스 독립 픽셀).</param>
+    /// <summary>Rectangle outline, floating-point version.</summary>
+    /// <remarks>The coordinates are used as given. Unlike the integer version, half the stroke width is not pulled
+    /// inward, so to fit a 1px line to pixels the caller gives x.5 coordinates.</remarks>
+    /// <param name="ARect">Rectangle the center line of the stroke passes through.</param>
+    /// <param name="AColor">Line color (including alpha).</param>
+    /// <param name="AWidth">Line width (device independent pixels).</param>
     procedure DrawRect(const ARect: TRectF; const AColor: TColorArgb; AWidth: Single = 1.0); overload; virtual;
-    /// <summary>가로선.</summary>
+    /// <summary>Horizontal line.</summary>
     procedure DrawHLine(AX1, AX2, AY: Integer; AColor: TColor; AAlpha: Single = 1.0;
       AWidth: Single = 1.0); virtual;
-    /// <summary>세로선.</summary>
+    /// <summary>Vertical line.</summary>
     procedure DrawVLine(AX, AY1, AY2: Integer; AColor: TColor; AAlpha: Single = 1.0;
       AWidth: Single = 1.0); virtual;
-    /// <summary>모서리가 둥근 사각형 채우기.</summary>
+    /// <summary>Rounded rectangle fill.</summary>
     procedure FillRoundRect(const ARect: TRect; ARadius: Integer; AColor: TColor;
       AAlpha: Single = 1.0); overload; virtual;
-    /// <summary>모서리가 둥근 사각형 테두리.</summary>
+    /// <summary>Rounded rectangle outline.</summary>
     procedure DrawRoundRectOutline(const ARect: TRect; ARadius: Integer; AColor: TColor;
       AAlpha: Single = 1.0; AWidth: Single = 1.0); overload; virtual;
-    /// <summary>타원 채우기.</summary>
+    /// <summary>Ellipse fill.</summary>
     procedure FillEllipse(const ARect: TRect; AColor: TColor; AAlpha: Single = 1.0);
       overload; virtual;
-    /// <summary>모서리가 둥근 사각형 채우기 — 실수 좌표판.</summary>
-    /// <remarks>정수판은 좌표를 픽셀 경계로 반올림하므로, 크기가 연속으로 변하는 것(진행 막대·
-    /// 슬라이더 트랙)을 그리면 한 픽셀씩 계단처럼 움직인다. 이 판은 부분 픽셀을 안티에일리어싱으로 그린다.</remarks>
-    /// <param name="ARect">채울 사각형.</param>
-    /// <param name="ARadius">모서리 반지름. 높이의 절반이면 알약 모양이 된다.</param>
-    /// <param name="AColor">채울 색(알파 포함).</param>
+    /// <summary>Rounded rectangle fill, floating-point version.</summary>
+    /// <remarks>The integer version rounds coordinates to pixel edges, so drawing things whose size changes
+    /// continuously (progress bar, slider track) moves in one-pixel steps. This version draws partial pixels with
+    /// antialiasing.</remarks>
+    /// <param name="ARect">Rectangle to fill.</param>
+    /// <param name="ARadius">Corner radius. Half the height gives a pill shape.</param>
+    /// <param name="AColor">Fill color (including alpha).</param>
     procedure FillRoundRect(const ARect: TRectF; ARadius: Single; const AColor: TColorArgb); overload; virtual;
-    /// <summary>모서리가 둥근 사각형 테두리 — 실수 좌표판.</summary>
-    /// <remarks>좌표를 <b>주어진 그대로</b> 쓴다(정수판의 반 획 인셋이 없다).</remarks>
-    /// <param name="ARect">획의 중심선이 지나는 사각형.</param>
-    /// <param name="ARadius">모서리 반지름.</param>
-    /// <param name="AColor">선 색(알파 포함).</param>
-    /// <param name="AWidth">선 굵기.</param>
+    /// <summary>Rounded rectangle outline, floating-point version.</summary>
+    /// <remarks>The coordinates are used as given (without the half-stroke inset of the integer version).</remarks>
+    /// <param name="ARect">Rectangle the center line of the stroke passes through.</param>
+    /// <param name="ARadius">Corner radius.</param>
+    /// <param name="AColor">Line color (including alpha).</param>
+    /// <param name="AWidth">Line width.</param>
     procedure DrawRoundRectOutline(const ARect: TRectF; ARadius: Single; const AColor: TColorArgb;
       AWidth: Single = 1.0); overload; virtual;
-    /// <summary>타원 채우기 — 실수 좌표판.</summary>
-    /// <param name="ARect">타원에 외접하는 사각형.</param>
-    /// <param name="AColor">채울 색(알파 포함).</param>
+    /// <summary>Ellipse fill, floating-point version.</summary>
+    /// <param name="ARect">Rectangle circumscribing the ellipse.</param>
+    /// <param name="AColor">Fill color (including alpha).</param>
     procedure FillEllipse(const ARect: TRectF; const AColor: TColorArgb); overload; virtual;
-    /// <summary>두 색 사이의 선형 그라디언트로 사각형 채우기.</summary>
+    /// <summary>Rectangle fill with a linear gradient between two colors.</summary>
     procedure FillGradientRect(const ARect: TRect; AFrom, ATo: TColor;
       AVertical: Boolean = True; AAlpha: Single = 1.0); overload; virtual;
-    /// <summary>다각형 채우기.</summary>
+    /// <summary>Polygon fill.</summary>
     procedure FillPolygon(const APoints: array of TPoint; AColor: TColor;
       AAlpha: Single = 1.0); overload; virtual;
-    /// <summary>다각형 테두리.</summary>
+    /// <summary>Polygon outline.</summary>
     procedure DrawPolygon(const APoints: array of TPoint; AColor: TColor;
       AAlpha: Single = 1.0; AWidth: Single = 1.0); overload; virtual;
-    /// <summary>호(도 단위, 화면 좌표계 시계 방향).</summary>
+    /// <summary>Arc (in degrees, clockwise in screen coordinates).</summary>
     procedure DrawArc(ACX, ACY: Single; AR: Single; AStartDeg, ASweepDeg: Single;
       AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0); overload; virtual;
-    /// <summary>체크 표시.</summary>
+    /// <summary>Check mark.</summary>
     procedure DrawCheckmark(ACX, ACY, ASize: Integer; AColor: TColor;
       AAlpha: Single = 1.0; AStrokeWidth: Single = 1.5); virtual;
-    /// <summary>점선 초점 사각형.</summary>
+    /// <summary>Dotted focus rectangle.</summary>
     procedure DrawFocusRect(const ARect: TRect; AColor: TColor;
       AAlpha: Single = 0.5); overload; virtual;
 
-    /// <summary>VCL <c>TBitmap</c> 을 대상 사각형에 맞춰 <b>불투명하게</b> 그린다.</summary>
-    /// <param name="ABitmap">그릴 비트맵. <c>nil</c> 이거나 크기가 0 이면 아무 일도 하지 않는다.</param>
-    /// <param name="ADest">놓을 자리. 비율은 맞추지 않는다.</param>
-    /// <param name="ASmooth">확대·축소 시 보간할지.</param>
+    /// <summary>Draws a VCL <c>TBitmap</c> fitted to the target rectangle, opaque.</summary>
+    /// <param name="ABitmap">Bitmap to draw. If <c>nil</c> or of size 0, nothing happens.</param>
+    /// <param name="ADest">Where to put it. The aspect ratio is not kept.</param>
+    /// <param name="ASmooth">Whether to interpolate when scaling.</param>
     /// <remarks>
-    ///   <para>주의: <b>알파를 강제로 채운다.</b> <c>pf32bit</c> 비트맵이라도 VCL/GDI 가 그린 픽셀의
-    ///   네 번째 바이트는 <c>0</c> 으로 남는 일이 흔하다. 그대로 넘기면 백엔드가 "완전 투명"으로
-    ///   읽어 <b>그림이 통째로 사라지는데 예외는 나지 않는다</b>. 알파가 실제로 실린 비트맵은
-    ///   <see cref="DrawBitmapAlpha"/> 를 쓴다.</para>
+    ///   <para>Warning: alpha is forced to be filled. Even in a <c>pf32bit</c> bitmap the fourth byte of pixels
+    ///   drawn by VCL/GDI often stays <c>0</c>. Passed as it is, the backend reads it as "fully transparent" and the
+    ///   picture disappears entirely with no exception. For a bitmap that really carries alpha use
+    ///   <see cref="DrawBitmapAlpha"/>.</para>
     ///
-    ///   <para>주의: <b>구현이 <see cref="DrawPixels"/> 가 아니라 <see cref="CreateImage"/> 인 이유</b> —
-    ///   <c>DrawPixels</c> 는 색인 격자용이라 SVG 백엔드가 작은 그림을 <b>셀마다 사각형</b>으로 내고,
-    ///   큰 그림도 그릴 때마다 새로 싣는다. D2D 의 같은 이름 메서드는 <c>DrawPixels</c> 로
-    ///   푸는데(그쪽에선 그냥 비트맵 업로드다) <b>그 구현을 여기로 옮겨오면 안 된다</b>.</para>
+    ///   <para>Warning: why the implementation is <see cref="CreateImage"/> and not <see cref="DrawPixels"/>:
+    ///   <c>DrawPixels</c> is for index grids, so the SVG backend emits a small picture as a rectangle per cell and
+    ///   embeds a large one anew at each drawing. The D2D method of the same name uses <c>DrawPixels</c> (there it is
+    ///   just a bitmap upload), and that implementation must not be moved here.</para>
     ///
-    ///   <para>주의: 한 번 그리고 <see cref="ReleaseImage"/> 로 놓는다 — 매 프레임 부르면 화소를
-    ///   매번 복사한다. 반복해 그릴 그림은 호출측이 손잡이를 캐시할 것.</para>
+    ///   <para>Warning: it draws once and releases with <see cref="ReleaseImage"/>, so calling it every frame copies
+    ///   the pixels every time. For a picture drawn repeatedly, the caller should cache the handle.</para>
     /// </remarks>
     procedure DrawBitmap(ABitmap: TBitmap; const ADest: TRect;
       ASmooth: Boolean = True); overload; virtual;
-    /// <summary>VCL <c>TBitmap</c> 을 <b>알파 채널을 보존해</b> 그린다.</summary>
-    /// <remarks>주의: GDI 로 그린 픽셀은 알파가 0 인 채 남는 일이 흔하다 — 그런 비트맵을 여기로
-    ///   보내면 <b>전부 투명해져 아무것도 안 나온다</b>. 불확실하면
-    ///   <see cref="DrawBitmap"/>(불투명 강제)을 쓸 것.</remarks>
+    /// <summary>Draws a VCL <c>TBitmap</c> preserving the alpha channel.</summary>
+    /// <remarks>Warning: pixels drawn with GDI often keep alpha 0: sending such a bitmap here makes it all
+    ///   transparent and nothing appears. If unsure, use <see cref="DrawBitmap"/> (forced opaque).</remarks>
     procedure DrawBitmapAlpha(ABitmap: TBitmap; const ADest: TRect;
       ASmooth: Boolean = True); virtual;
 
-    /// <summary>정지점 여럿으로 <b>축을 직접 지정한</b> 선형 그라디언트로 사각형을 채운다.</summary>
-    /// <param name="AStops">색 정지점(최소 2개). <c>Offset</c> 은 축 위 0.0~1.0.</param>
-    /// <param name="AStart">축의 시작점.</param>
-    /// <param name="AEnd">축의 끝점.</param>
+    /// <summary>Fills a rectangle with a linear gradient of several stops with the axis given directly.</summary>
+    /// <param name="AStops">Color stops (at least 2). <c>Offset</c> is 0.0 to 1.0 on the axis.</param>
+    /// <param name="AStart">Start point of the axis.</param>
+    /// <param name="AEnd">End point of the axis.</param>
     /// <remarks>
-    ///   주의: <b>기반 구현은 <u>가운데 정지점을 버린다</u></b> — 계약에 두 색짜리 그라디언트만
-    ///   있어서 처음과 끝만 쓴다. 정지점을 다 살려야 하는 백엔드는 <c>override</c> 한다
-    ///   (D2D 는 네이티브). CSS 의 여러 색 그라디언트가 <b>두 색으로 보이면</b> 여기다.
+    ///   Warning: the base implementation discards the middle stops: the contract has only two-color gradients, so
+    ///   only the first and last are used. A backend that must keep all stops overrides it (D2D is native). If a CSS
+    ///   multi-color gradient looks like two colors, it is here.
     /// </remarks>
     procedure FillGradientRectPoints(const ARect: TRect;
       const AStops: TArray<TGradientStop>; const AStart, AEnd: TPoint); virtual;
 
-    /// <summary>정지점 여럿의 방사형 그라디언트로 사각형을 채운다.</summary>
-    /// <remarks>주의: 기반 구현은 <b>세로 두 색 선형</b>으로 근사한다 — 계약에 방사형이 없다.
-    ///   모양이 중요한 백엔드는 <c>override</c> 한다.</remarks>
+    /// <summary>Fills a rectangle with a radial gradient of several stops.</summary>
+    /// <remarks>Warning: the base implementation approximates it with a vertical two-color linear one: the contract
+    ///   has no radial. A backend where the shape matters overrides it.</remarks>
     procedure FillRadialGradientEx(const ARect: TRect;
       const AStops: TArray<TGradientStop>; const ACenter: TPoint;
       ARadiusX, ARadiusY: Single); virtual;
 
-    /// <summary>등록한 그림을 <b>타일로 반복</b>해 사각형을 채운다.</summary>
-    /// <param name="ATile">한 장이 차지할 자리. 이 크기로 <c>ARect</c> 를 덮을 때까지 반복한다.</param>
-    /// <param name="AExtendX">가로로 넘칠 때 — 반복할지 가장자리를 늘일지.</param>
-    /// <param name="AExtendY">세로로 넘칠 때.</param>
+    /// <summary>Fills a rectangle by repeating a registered picture as tiles.</summary>
+    /// <param name="ATile">The place one copy takes. It is repeated at this size until <c>ARect</c> is covered.
+    ///   </param>
+    /// <param name="AExtendX">On horizontal overflow: whether to repeat or stretch the edge.</param>
+    /// <param name="AExtendY">On vertical overflow.</param>
     /// <remarks>
-    ///   주의: 기반 구현은 <b>클립 안에서 DrawImage 를 되풀이</b>한다 — 어느 백엔드에서나
-    ///   정확하지만 타일 수만큼 그리기가 늘어난다. 브러시로 한 번에 칠할 수 있는
-    ///   백엔드는 <c>override</c> 한다.
-    ///   주의: <b>타일 크기가 0 이면 무한 루프</b>가 된다 — 여기서 막는다.
+    ///   Warning: the base implementation repeats DrawImage inside a clip: it is correct on any backend, but drawing
+    ///   increases with the number of tiles. A backend that can paint at once with a brush overrides it.
+    ///   Warning: a tile size of 0 would be an infinite loop; it is blocked here.
     /// </remarks>
     procedure FillRectImageTiled(const ARect: TRect; AImage: TCanvasImage;
       const ATile: TRect; AExtendX: TBitmapExtend = beWrap;
       AExtendY: TBitmapExtend = beWrap; AAlpha: Single = 1.0); virtual;
 
-    /// <summary>현재 글꼴의 수직 메트릭(px).</summary>
-    /// <remarks>주의: 기반 구현은 <see cref="MeasureText"/> 로 <b>어림한다</b> — 글꼴이 스스로
-    ///   알려주는 값이 아니라 글자를 재어 나눈 값이다. 밑줄·취소선 위치가 미묘하게 다르다.
-    ///   정확한 값이 있는 백엔드는 <c>override</c> 한다(D2D 는 DirectWrite 에서 받는다).</remarks>
+    /// <summary>Vertical metrics (px) of the current font.</summary>
+    /// <remarks>Warning: the base implementation estimates with <see cref="MeasureText"/>: it is a value from
+    ///   measuring and dividing text, not one the font reports. Underline and strikethrough positions differ
+    ///   slightly. A backend with exact values overrides it (D2D gets them from DirectWrite).</remarks>
     function  GetFontMetrics: TFontMetrics; virtual;
-    /// <summary><c>DrawText</c> 가 첫 줄의 기준선을 <c>Ascent</c> 보다 얼마나 아래에 놓는가(px).</summary>
-    /// <remarks>글꼴의 줄 사이 여백(LineGap)과, 줄에 섞인 대체 글꼴이 줄을 키우는 만큼이다. 둘 다 없으면 0.</remarks>
-    /// <param name="AText">그릴 글자.</param>
+    /// <summary>How far below <c>Ascent</c> <c>DrawText</c> puts the baseline of the first line (px).</summary>
+    /// <remarks>It is the font's line gap (LineGap) plus however much a fallback font mixed into the line enlarges
+    ///   it. 0 if neither exists.</remarks>
+    /// <param name="AText">Text to draw.</param>
     function  LeadingAbove(const AText: string): Single; virtual;
 
-    /// <summary>마지막 <see cref="SetFont"/> 의 글꼴 가족. 세운 적 없으면 빈 문자열.</summary>
+    /// <summary>Font family of the last <see cref="SetFont"/>. An empty string if never set.</summary>
     function  FontFamily: string; virtual;
-    /// <summary>마지막 <see cref="SetFont"/> 의 크기(pt). 세운 적 없으면 0.</summary>
+    /// <summary>Size (pt) of the last <see cref="SetFont"/>. 0 if never set.</summary>
     function  FontSize: Single; virtual;
-    /// <summary>마지막 <see cref="SetFont"/> 의 굵게 여부. 세운 적 없으면 False.</summary>
-    /// <remarks>주의: <see cref="FontFamily"/>·<see cref="FontSize"/> 와 함께 <b>글꼴 상태를 온전히
-    ///   되돌리기 위해</b> 있다. 셋 중 하나라도 빠지면 저장·복원이 반쪽이 되어, 앞 요소의 굵기가
-    ///   다음 요소로 새어 나간다.</remarks>
+    /// <summary>Whether the last <see cref="SetFont"/> was bold. False if never set.</summary>
+    /// <remarks>Warning: together with <see cref="FontFamily"/> and <see cref="FontSize"/> it exists to restore the
+    ///   font state completely. Missing any of the three makes save/restore half done and the weight of the previous
+    ///   element leaks into the next.</remarks>
     function  FontBold: Boolean; virtual;
-    /// <summary>마지막 <see cref="SetFont"/> 의 기울임 여부. 세운 적 없으면 False.</summary>
+    /// <summary>Whether the last <see cref="SetFont"/> was italic. False if never set.</summary>
     function  FontItalic: Boolean; virtual;
 
-    /// <summary>현재 경로를 대시·캡·조인을 지정해 그린다.</summary>
-    /// <param name="AStroke"><see cref="SolidStroke"/>/<see cref="DashStroke"/> 로 만든 스타일.
-    ///   <c>DashPattern</c> 은 <b>선 굵기의 배수</b>다(px 가 아니다).</param>
+    /// <summary>Draws the current path with the given dash, caps and join.</summary>
+    /// <param name="AStroke">Style made with <see cref="SolidStroke"/>/<see cref="DashStroke"/>.
+    ///   <c>DashPattern</c> is in multiples of the line width (not px).</param>
     /// <remarks>
-    ///   주의: <b>기반 구현은 근사다</b> — 대시가 있으면 <see cref="StrokePathDashed"/> 로만 넘기므로
-    ///   패턴 길이·캡·조인이 반영되지 않는다. 정확히 그려야 하는 백엔드는 <c>override</c> 한다
-    ///   (D2D·PDF·SVG 는 모두 그렇게 했다). 근사로 두는 자리가 생기면 <b>그 백엔드에서만</b>
-    ///   선 모양이 달라지므로, 새 백엔드를 붙일 때 반드시 확인할 것.
+    ///   Warning: the base implementation is an approximation: if there are dashes it passes only to
+    ///   <see cref="StrokePathDashed"/>, so the pattern lengths, caps and join are not applied. A backend that must
+    ///   draw accurately overrides it (D2D, PDF and SVG all did). Where the approximation remains, the line shape
+    ///   differs only on that backend, so check this when adding a new backend.
     /// </remarks>
     procedure StrokePathEx(const AColor: TColorArgb; AWidth: Single;
       const AStroke: TStrokeStyle); virtual;
 
-    /// <summary>선(VCL 색·정수 좌표).</summary>
-    /// <remarks>주의: <b>0.5px 픽셀 중심 오프셋을 준다</b> — 정수 좌표 그대로 그리면 1px 선이
-    ///   두 행에 반씩 걸쳐 흐려진다. <see cref="DrawLineEx"/> 와 같은 좌표 규약이다.</remarks>
+    /// <summary>Line (VCL color, integer coordinates).</summary>
+    /// <remarks>Warning: it applies a 0.5px pixel-center offset: drawn at integer coordinates as they are, a 1px line
+    ///   straddles two rows and blurs. The same coordinate convention as <see cref="DrawLineEx"/>.</remarks>
     procedure DrawLine(AX1, AY1, AX2, AY2: Integer; AColor: TColor; AAlpha: Single = 1.0;
       AWidth: Single = 1.0); overload; virtual;
-    /// <summary>대시/캡/조인을 지정해 선을 그린다.</summary>
+    /// <summary>Draws a line with the given dash, cap and join.</summary>
     procedure DrawLineEx(AX1, AY1, AX2, AY2: Integer; AColor: TColor;
       const AStroke: TStrokeStyle; AAlpha: Single = 1.0; AWidth: Single = 1.0); virtual;
-    /// <summary>대시/캡/조인을 지정해 사각형 외곽선을 그린다.</summary>
+    /// <summary>Draws a rectangle outline with the given dash, cap and join.</summary>
     procedure DrawRectEx(const ARect: TRect; AColor: TColor;
       const AStroke: TStrokeStyle; AAlpha: Single = 1.0; AWidth: Single = 1.0); virtual;
-    /// <summary>대시/캡/조인을 지정해 둥근 사각형 외곽선을 그린다.</summary>
+    /// <summary>Draws a rounded rectangle outline with the given dash, cap and join.</summary>
     procedure DrawRoundRectOutlineEx(const ARect: TRect; ARadius: Integer; AColor: TColor;
       const AStroke: TStrokeStyle; AAlpha: Single = 1.0; AWidth: Single = 1.0); virtual;
-    /// <summary>타원 외곽선.</summary>
+    /// <summary>Ellipse outline.</summary>
     procedure DrawEllipse(const ARect: TRect; AColor: TColor; AAlpha: Single = 1.0;
       AWidth: Single = 1.0); overload; virtual;
-    /// <summary>타원 외곽선 — 실수 좌표판.</summary>
-    /// <remarks>좌표를 <b>주어진 그대로</b> 쓴다. 정수판은 획이 사각형 밖으로 나가 잘리지 않게
-    /// 반지름을 획 폭의 절반만큼 줄이지만, 이 판은 줄이지 않는다.</remarks>
-    /// <param name="ARect">획의 중심선이 지나는 타원의 외접 사각형.</param>
-    /// <param name="AColor">선 색(알파 포함).</param>
-    /// <param name="AWidth">선 굵기.</param>
+    /// <summary>Ellipse outline, floating-point version.</summary>
+    /// <remarks>The coordinates are used as given. The integer version reduces the radius by half the stroke width so
+    /// the stroke does not go outside the rectangle and get cut, but this version does not.</remarks>
+    /// <param name="ARect">Bounding rectangle of the ellipse the center line of the stroke passes through.</param>
+    /// <param name="AColor">Line color (including alpha).</param>
+    /// <param name="AWidth">Line width.</param>
     procedure DrawEllipse(const ARect: TRectF; const AColor: TColorArgb; AWidth: Single = 1.0); overload; virtual;
-    /// <summary><see cref="Brush"/> 로만 채운다(두르지 않는다).</summary>
-    /// <remarks>색 인자가 없는 판은 <b>상주 상태</b>를 읽는다. <c>Brush.Visible</c> 이 False 면 아무것도 하지 않는다.</remarks>
-    /// <param name="ARect">대상 사각형.</param>
+    /// <summary>Fills with <see cref="Brush"/> only (no outline).</summary>
+    /// <remarks>The version without a color argument reads the persistent state. Nothing is done if
+    ///   <c>Brush.Visible</c> is False.</remarks>
+    /// <param name="ARect">Target rectangle.</param>
     procedure FillRect(const ARect: TRect); overload;
-    /// <summary>사각형 채우기(VCL 색).</summary>
+    /// <summary>Rectangle fill (VCL color).</summary>
     procedure FillRect(const ARect: TRect; AColor: TColor; AAlpha: Single = 1.0);
       overload; virtual;
-    /// <summary>원 채우기(VCL 색).</summary>
+    /// <summary>Circle fill (VCL color).</summary>
     procedure FillCircle(ACX, ACY, ARadius: Integer; AColor: TColor;
       AAlpha: Single = 1.0); overload; virtual;
-    /// <summary>글자를 왼쪽 상단 기준으로 그린다(VCL 색).</summary>
-    /// <remarks>주의: 기반은 <c>&amp;</c> 를 <b>가속키로 해석하지 않는다</b> — 글자 하나에만
-    ///   밑줄을 긋는 수단이 계약에 없다. D2D 는 해석하도록 <c>override</c> 한다.</remarks>
+    /// <summary>Draws text relative to the top left (VCL color).</summary>
+    /// <remarks>Warning: the base does not interpret <c>&amp;</c> as an accelerator: the contract has no way to
+    ///   underline only one character. D2D overrides it to interpret it.</remarks>
     procedure DrawText(const AText: string; AX, AY: Integer; AColor: TColor;
       AAlpha: Single = 1.0); overload; virtual;
 
-    /// <summary>사각형 안에 글자를 그린다. 세로는 <b>항상 가운데</b>, 가로는 <c>AAlignment</c>.</summary>
-    /// <param name="APadding">좌우 <b>양쪽</b>에 들어가는 안쪽 여백. 글자가 들어갈 폭은
-    ///   <c>ARect.Width - 2 * APadding</c> 이다.</param>
-    /// <param name="ATrimming">True 면 한 줄로 두고 넘치면 <c>…</c> 로 줄인다.
-    ///   False 면 낱말 단위로 줄바꿈한다.</param>
-    /// <param name="AUnderline">글자 전체에 밑줄.</param>
-    /// <param name="AStrikeOut">글자 전체에 취소선.</param>
+    /// <summary>Draws text inside a rectangle. Vertically always centered, horizontally <c>AAlignment</c>.</summary>
+    /// <param name="APadding">Inner margin on both left and right. The width available for text is
+    ///   <c>ARect.Width - 2 * APadding</c>.</param>
+    /// <param name="ATrimming">If True, a single line cut to <c>…</c> when overflowing.
+    ///   If False, wraps by words.</param>
+    /// <param name="AUnderline">Underline the whole text.</param>
+    /// <param name="AStrikeOut">Strikethrough the whole text.</param>
     /// <remarks>
-    ///   <para>주의: <c>&amp;</c> 는 <b>지우기만</b> 한다 — 기반에는 글자 하나에만 밑줄을 긋는
-    ///   수단이 없다. 액셀러레이터 밑줄이 필요한 백엔드는 <c>override</c> 한다(D2D 가 그렇다).</para>
+    ///   <para>Warning: <c>&amp;</c> is only removed: the base has no way to underline only one character. A backend
+    ///   that needs the accelerator underline overrides it (D2D does).</para>
     ///
-    ///   <para>주의: 기반의 밑줄·취소선 위치는 <b>근사</b>다 — 글꼴 메트릭(underlinePosition 등)이
-    ///   계약에 없어 글자 높이의 비율로 놓는다.</para>
+    ///   <para>Warning: the underline and strikethrough positions of the base are approximations: font metrics
+    ///   (underlinePosition and so on) are not in the contract, so they are placed by a ratio of the text height.
+    ///   </para>
     /// </remarks>
     procedure DrawTextRect(const ARect: TRect; const AText: string; AAlignment: TAlignment;
       AColor: TColor; AAlpha: Single = 1.0; APadding: Integer = 4; ATrimming: Boolean = True;
       AUnderline: Boolean = False; AStrikeOut: Boolean = False); virtual;
 
-    /// <summary>글자를 그리고, 그 모양을 따라 번지는 빛(네온)을 뒤에 깐다. 흐림은 글꼴 높이에 맞춘다.</summary>
-    /// <param name="AColor">글자색.</param>
-    /// <param name="AGlowColor">빛의 색. <c>clNone</c> 이면 글자만 그린다.</param>
+    /// <summary>Draws text with a glow (neon) spreading along its shape behind it. The blur is matched to the font
+/// height.</summary>
+    /// <param name="AColor">Text color.</param>
+    /// <param name="AGlowColor">Glow color. With <c>clNone</c> only the text is drawn.</param>
     procedure DrawGlowText(const ARect: TRect; const AText: string; AAlignment: TAlignment;
       AColor, AGlowColor: TColor); overload;
-    /// <summary>글자를 그리고, 그 모양을 따라 번지는 빛(네온)을 뒤에 깐다.</summary>
-    /// <param name="ARect">글자가 놓일 자리. 글자는 <see cref="DrawTextRect"/> 와 똑같은 자리에 나오고,
-    ///   빛은 이 밖으로도 번진다(가두려면 <c>PushClip</c>).</param>
-    /// <param name="AColor">글자색.</param>
-    /// <param name="AGlowColor">빛의 색. <c>clNone</c> 이면 글자만 그린다.</param>
-    /// <param name="ABlur">가우시안 표준편차(캔버스 단위, <c>DrawShadow</c> 와 같다). 빛은 이것의 세 배까지 번진다.
-    ///   0 이하이거나 수가 아니면 글자만 그리고, <c>GLOW_BLUR_MAX</c> 를 넘으면 그 값으로 본다.</param>
-    /// <param name="AIntensity">빛의 세기. 1 은 흐린 그대로, 2 는 두 겹이다. 0 이하이거나 수가 아니면 글자만
-    ///   그리고, <c>GLOW_INTENSITY_MAX</c> 를 넘으면 그 값으로 본다.</param>
-    /// <param name="AAlpha">글자와 빛 모두의 불투명도.</param>
+    /// <summary>Draws text with a glow (neon) spreading along its shape behind it.</summary>
+    /// <param name="ARect">Where the text goes. The text comes out at the same place as with
+    ///   <see cref="DrawTextRect"/>, and the glow spreads outside it too (use <c>PushClip</c> to confine it).
+    ///   </param>
+    /// <param name="AColor">Text color.</param>
+    /// <param name="AGlowColor">Glow color. With <c>clNone</c> only the text is drawn.</param>
+    /// <param name="ABlur">Gaussian standard deviation (canvas units, the same as <c>DrawShadow</c>). The glow
+    ///   spreads up to three times this. If 0 or less, or not a number, only the text is drawn; above
+    ///   <c>GLOW_BLUR_MAX</c> it is taken as that value.</param>
+    /// <param name="AIntensity">Glow intensity. 1 is the blur as it is, 2 is two layers. If 0 or less, or not a
+    ///   number, only the text is drawn; above <c>GLOW_INTENSITY_MAX</c> it is taken as that value.</param>
+    /// <param name="AAlpha">Opacity of both text and glow.</param>
     /// <remarks>
-    ///   D2D 캔버스(화면·비트맵·인쇄)는 흐린 모양을 기억한다: 같은 글자·글꼴·크기면 색·세기·자리를 바꿔도
-    ///   다시 흐리지 않는다. SVG 는 <c>filter</c> 로 적는다. 그 밖의 면은 글자만 그린다.
+    ///   D2D canvases (screen, bitmap, printing) remember the blurred shape: with the same text, font and size,
+    ///   changing color, intensity or position does not blur again. SVG writes it with <c>filter</c>. Other surfaces
+    ///   draw only the text.
     /// </remarks>
     procedure DrawGlowText(const ARect: TRect; const AText: string; AAlignment: TAlignment;
       AColor, AGlowColor: TColor; ABlur: Single; AIntensity: Single = 1.0; AAlpha: Single = 1.0;
       APadding: Integer = 4; ATrimming: Boolean = True; AUnderline: Boolean = False;
       AStrikeOut: Boolean = False); overload;
 
-    /// <summary>글자 폭(정수, 올림).</summary>
-    /// <remarks>주의: <see cref="MeasureText"/> 로 재고 올린다 — 내림하면 마지막 글자가 잘린다.</remarks>
+    /// <summary>Text width (integer, rounded up).</summary>
+    /// <remarks>Warning: measured with <see cref="MeasureText"/> and rounded up: rounding down cuts off the last
+    ///   character.</remarks>
     function  TextWidth(const AText: string): Integer; virtual;
-    /// <summary>글자 높이(정수, 올림).</summary>
+    /// <summary>Text height (integer, rounded up).</summary>
     function  TextHeight(const AText: string): Integer; virtual;
 
-    /// <summary>주어진 폭 안에서 낱말 단위로 접었을 때의 전체 높이(px).</summary>
-    /// <param name="AText">잴 문자열.</param>
-    /// <param name="AMaxWidth">접을 폭(px).</param>
-    /// <returns>접힌 줄 수 × 줄 높이.</returns>
-    /// <remarks>주의: 기반 구현은 <see cref="DrawTextRect"/> 와 <b>같은 방식</b>으로 접는다 —
-    ///   둘이 갈라지면 잰 높이와 실제로 그려진 높이가 달라져 상자 밖으로 글자가 삐져나온다.
-    ///   DirectWrite 처럼 레이아웃 엔진이 있는 백엔드는 <c>override</c> 한다.</remarks>
+    /// <summary>Total height (px) when wrapped by words within the given width.</summary>
+    /// <param name="AText">String to measure.</param>
+    /// <param name="AMaxWidth">Wrap width (px).</param>
+    /// <returns>Number of wrapped lines × line height.</returns>
+    /// <remarks>Warning: the base implementation wraps the same way as <see cref="DrawTextRect"/>: if the two
+    ///   diverge, the measured height and the drawn height differ and text sticks out of the box.
+    ///   A backend with a layout engine such as DirectWrite overrides it.</remarks>
     function  TextHeightForWidth(const AText: string; AMaxWidth: Integer): Integer; virtual;
 
     /// <summary>
-    ///   글자마다의 <b>누적</b> 폭을 잰다. 결과 <c>[i]</c> 는 문자열 처음부터 <c>i+1</c> 번째
-    ///   글자까지의 폭(px)이며, 마지막 원소는 <see cref="MeasureText"/> 의 폭과 같다.
+    ///   Measures the cumulative width per character. Result <c>[i]</c> is the width (px) from the start of the string
+    ///   to the <c>i+1</c>th character, and the last element equals the width of <see cref="MeasureText"/>.
     /// </summary>
-    /// <param name="AText">잴 문자열. 비었으면 빈 배열.</param>
-    /// <returns>길이가 <c>Length(AText)</c> 인 누적 폭 배열.</returns>
+    /// <param name="AText">String to measure. An empty array if empty.</param>
+    /// <returns>Array of cumulative widths of length <c>Length(AText)</c>.</returns>
     /// <remarks>
-    ///   주의: <b>한 글자씩 재어 더하면 틀린다.</b> 커닝과 자간 때문에 부분 합이 전체와 같지
-    ///   않다(GDI 시절 <c>GetTextExtentExPoint</c> 주석이 «일부 장치에서 문자가 압축된다»고
-    ///   적어 둔 것이 이 이야기다). 줄바꿈 위치·캐럿 좌표·양쪽정렬이 전부 이 배열에 걸려
-    ///   있으므로 백엔드가 <b>한 번에</b> 재야 한다.
+    ///   Warning: measuring one character at a time and adding is wrong. Because of kerning and letter spacing a
+    ///   partial sum does not equal the whole (the <c>GetTextExtentExPoint</c> comment from the GDI days, saying
+    ///   "characters are compressed on some devices", is about this). Line break positions, caret coordinates and
+    ///   justification all hang on this array, so the backend must measure it at once.
     ///
-    ///   <para>기반 구현은 앞에서부터 잘라 가며 <c>MeasureText</c> 를 부른다 — 어느
-    ///   백엔드에서도 맞지만 글자 수의 제곱에 비례한다. 글자 단위 메트릭을 가진 백엔드는
-    ///   <c>override</c> 한다(D2D 는 DirectWrite 의 클러스터 메트릭을 한 번에 받는다).</para>
+    ///   <para>The base implementation calls <c>MeasureText</c> on growing prefixes: correct on any backend, but
+    ///   proportional to the square of the character count. A backend with per-character metrics overrides it (D2D
+    ///   gets DirectWrite cluster metrics at once).</para>
     /// </remarks>
     function  MeasureCharWidths(const AText: string): TArray<Single>; virtual;
 
-    /// <summary>주어진 폭에 들어가는 글자 수를 센다.</summary>
-    /// <param name="AText">잴 문자열.</param>
-    /// <param name="AMaxWidth">허용 폭(px).</param>
-    /// <returns>들어가는 글자 수. 한 글자도 못 넣으면 0, 전부 들어가면 <c>Length(AText)</c>.</returns>
-    /// <remarks><see cref="MeasureCharWidths"/> 위에서 판정하므로 백엔드가 따로 구현할 필요가 없다.</remarks>
+    /// <summary>Counts the characters that fit in the given width.</summary>
+    /// <param name="AText">String to measure.</param>
+    /// <param name="AMaxWidth">Allowed width (px).</param>
+    /// <returns>Number of characters that fit. 0 if not even one fits, <c>Length(AText)</c> if all fit.</returns>
+    /// <remarks>Judged on top of <see cref="MeasureCharWidths"/>, so backends need no separate implementation.
+    /// </remarks>
     function  MeasureFitCount(const AText: string; const AMaxWidth: Single): Integer; virtual;
   end;
 
-/// <summary>기본 실선 스트로크(flat cap, miter join).</summary>
+/// <summary>Default solid stroke (flat cap, miter join).</summary>
 function SolidStroke: TStrokeStyle;
-/// <summary>대시 스트로크. ADashes 는 선/공백 길이를 선 굵기 배수로 번갈아 지정한다(예: [4, 4]).</summary>
+/// <summary>Dash stroke. ADashes alternates line and gap lengths as multiples of the line width (for example
+/// [4, 4]).</summary>
 function DashStroke(const ADashes: array of Single): TStrokeStyle;
 
-/// <summary>VCL <c>TColor</c> + 별도 알파를 ARGB 패킹으로 변환한다.
-///   <para>두 색 모델의 <b>유일한 경계</b>이므로 여기만 정확하면 된다:</para>
+/// <summary>Converts a VCL <c>TColor</c> plus a separate alpha into ARGB packed form.
+///   <para>This is the only boundary between the two color models, so only this needs to be exact:</para>
 ///   <list type="bullet">
-///     <item><c>TColor</c> 는 <c>$00BBGGRR</c>, ARGB 는 <c>$AARRGGBB</c> — R/B 를 스왑한다.</item>
-///     <item><c>clBtnFace</c> 같은 시스템 색은 상위 바이트가 인덱스이므로
-///       <c>ColorToRGB</c> 로 먼저 실제 RGB 로 해석해야 한다.</item>
+///     <item><c>TColor</c> is <c>$00BBGGRR</c> and ARGB is <c>$AARRGGBB</c>: R/B are swapped.</item>
+///     <item>System colors such as <c>clBtnFace</c> have an index in the high byte, so they must first be resolved
+///       to real RGB with <c>ColorToRGB</c>.</item>
 ///   </list></summary>
-/// <param name="AColor">VCL 색(시스템 색 포함).</param>
-/// <param name="AAlpha">불투명도 0.0~1.0. 범위를 벗어나면 클램프한다.</param>
-/// <returns>ARGB 패킹 색.</returns>
+/// <param name="AColor">VCL color (including system colors).</param>
+/// <param name="AAlpha">Opacity 0.0 to 1.0. Clamped if out of range.</param>
+/// <returns>ARGB packed color.</returns>
 function ToArgb(AColor: TColor; AAlpha: Single = 1.0): TColorArgb;
 
-/// <summary>이미 <c>$AARRGGBB</c> 로 패킹된 원시 값을 그대로 감싼다.
-///   <b>VCL <c>TColor</c> 를 넘기면 안 된다</b> — 바이트 순서가 달라 색이 뒤집힌다.
-///   <c>TColor</c> 에서 만들 때는 반드시 <see cref="ToArgb"/> 를 쓸 것.</summary>
-/// <param name="AValue">ARGB 순으로 이미 패킹된 32비트 값.</param>
-/// <returns>같은 값을 담은 <c>TColorArgb</c>.</returns>
+/// <summary>Wraps a raw value already packed as <c>$AARRGGBB</c> as it is.
+///   Do not pass a VCL <c>TColor</c>: the byte order differs and colors are reversed.
+///   To make one from a <c>TColor</c>, always use <see cref="ToArgb"/>.</summary>
+/// <param name="AValue">32-bit value already packed in ARGB order.</param>
+/// <returns><c>TColorArgb</c> holding the same value.</returns>
 function Argb(AValue: Cardinal): TColorArgb;
 
-/// <summary>ARGB 패킹 색에서 VCL <c>TColor</c> 와 알파를 되돌린다.
-///   손실 방향이므로 <b>캔버스 경계에서는 쓰지 말고</b>, 기존 VCL API 와
-///   맞물리는 지점에서만 사용할 것.</summary>
-/// <param name="AArgb">ARGB 패킹 색.</param>
-/// <param name="AAlpha">추출된 불투명도 0.0~1.0.</param>
-/// <returns>알파를 제거한 VCL 색.</returns>
+/// <summary>Returns the VCL <c>TColor</c> and alpha from an ARGB packed color.
+///   It is a lossy direction, so do not use it at the canvas boundary; use it only where it meets an existing VCL
+///   API.</summary>
+/// <param name="AArgb">ARGB packed color.</param>
+/// <param name="AAlpha">Extracted opacity 0.0 to 1.0.</param>
+/// <returns>VCL color with alpha removed.</returns>
 function SplitArgb(AArgb: TColorArgb; out AAlpha: Single): TColor;
 
 implementation

@@ -1,11 +1,11 @@
 ﻿/// <summary>
-///   서명 대화상자 — 작은 서명패드 대신 <b>넓은 화면</b>에서 서명을 받습니다.
-///   받은 획은 부르는 쪽 패드로 그대로 옮겨집니다.
+///   Signature dialog: takes a signature on a large area instead of a small signature pad.
+///   The strokes taken are moved as is to the caller's pad.
 /// </summary>
 /// <remarks>
-///   주의: 폼에 심는 서명패드는 자리를 많이 줄 수 없어 글씨가 뭉개지기 쉽습니다. 이 창은
-///   같은 <see cref="Vcl.SignaturePad.TSignaturePad"/> 를 크게 띄워 같은 방식으로 받고,
-///   결과를 벡터로 돌려주므로 작은 패드에 옮겨 담아도 모양이 그대로입니다.
+///   Warning: a signature pad embedded in a form cannot be given much room, so writing gets mangled easily. This
+///   window shows the same <see cref="Vcl.SignaturePad.TSignaturePad"/> large, takes input the same way and returns
+///   the result as vectors, so the shape stays the same when copied into a small pad.
 /// </remarks>
 unit Vcl.SignatureDialog;
 
@@ -17,13 +17,13 @@ uses
   Vcl.WinControls,
   Vcl.Buttons,
   Vcl.DialogFooter,
-  Vcl.Forms,            // TDialog — 자체 대화상자의 바탕
+  Vcl.Forms,            // TDialog: the base of our own dialogs
   Vcl.SignaturePad,
-  Vcl.Themes;           // cdCompact — 대화상자 밀도
+  Vcl.Themes;           // cdCompact: dialog density
 {$ENDREGION}
 
 type
-  /// <summary>서명을 넓게 받는 대화상자.</summary>
+  /// <summary>Dialog taking a signature on a large area.</summary>
   TSignatureDialog = class(TReadyDialog)
   private
     FPad: TSignaturePad;
@@ -39,13 +39,13 @@ type
     procedure CreateControls; override;
   public
     /// <summary>
-    ///   서명 창을 띄우고 받은 획을 <paramref name="APad"/> 에 옮깁니다.
+    ///   Shows the signature window and moves the strokes received to <paramref name="APad"/>.
     /// </summary>
-    /// <param name="APad">결과를 받을 패드. 현재 획을 미리 채운 채로 열립니다.</param>
-    /// <returns>확인을 눌렀으면 True. 취소면 패드는 그대로 둡니다.</returns>
+    /// <param name="APad">Pad to receive the result. Opens with its current strokes filled in.</param>
+    /// <returns>True if OK was pressed. On cancel the pad is left as is.</returns>
     /// <remarks>
-    ///   주의: 취소하면 <b>아무것도 바꾸지 않습니다</b> — 창에서 지웠더라도 원래 서명이
-    ///   남습니다. 지우려면 패드에서 직접 지워야 합니다.
+    ///   Warning: cancelling changes nothing: even if erased in the window, the original signature remains.
+    ///   To erase it, erase it directly in the pad.
     /// </remarks>
     class function Execute(APad: TSignaturePad): Boolean; static;
   end;

@@ -1,31 +1,32 @@
 ﻿/// <summary>
-///   동기화 기본 자료형 모음. 락을 고를 때의 기준은 아래 표를 따른다.
+///   Collection of synchronization primitives. Choose a lock by the table below.
 /// </summary>
 /// <remarks>
 ///   <para>
-///     <c>TLock</c> — <b>새 코드의 기본값</b>. SRWLOCK 기반 8바이트 값 타입이라 힙 할당도
-///     생성/해제도 없고, 배타와 공유(읽기) 모드를 하나로 제공한다.
+///     <c>TLock</c>: the default for new code. An 8-byte value type based on SRWLOCK, with no heap allocation or
+///     create/free, providing both exclusive and shared (read) modes.
 ///   </para>
 ///   <para>
-///     <c>TCriticalSection</c>(RTL) — <b>재진입이 필요할 때만</b>. <c>TLock</c> 은 비재귀라
-///     같은 스레드가 중첩 획득하면 자기 자신에 데드락한다. 주의: 기존 <c>TCriticalSection</c> 코드를
-///     <c>TLock</c> 으로 <b>기계적으로 치환하면 안 된다</b> — 사용처마다 중첩 획득이 없는지
-///     확인해야 한다. 이 저장소에 <c>TCriticalSection</c> 사용처가 아직 남아 있는 이유다.
+///     <c>TCriticalSection</c> (RTL): only when reentrancy is needed. <c>TLock</c> is non-recursive, so a nested
+///     acquire on the same thread deadlocks against itself. Warning: do not mechanically replace existing
+///     <c>TCriticalSection</c> code with <c>TLock</c>: check each use for nested acquires. That is why uses of
+///     <c>TCriticalSection</c> still remain in this repository.
 ///   </para>
 ///   <para>
-///     <c>System.TMonitor</c>(RTL) — 이미 존재하는 객체를 락으로 쓸 때. 아무 <c>TObject</c> 에나
-///     걸 수 있으므로 <b>락 전용 객체를 따로 만들 필요가 없다</b>.
+///     <c>System.TMonitor</c> (RTL): to use an already existing object as the lock. It works on any <c>TObject</c>,
+///     so there is no need to create a separate lock object.
 ///   </para>
 ///   <para>
-///     여러 스레드가 함께 쓰는 사전·리스트·집합은 직접 잠그지 말고 <c>System.Generics.Concurrent</c> 를 쓴다.
+///     For dictionaries, lists and sets shared by several threads, do not lock them yourself; use
+///     <c>System.Generics.Concurrent</c>.
 ///   </para>
 ///   <para>
-///     <c>TLightweightMREW</c>(RTL) — 읽기/쓰기 락이 필요하고 인터페이스가 필요 없을 때.
-///     그 자체가 무할당 managed record 이므로 <c>TReadWriteLock</c> 으로 감싸지 말고 직접 쓴다.
+///     <c>TLightweightMREW</c> (RTL): when a read/write lock is needed and no interface is. It is itself an
+///     allocation-free managed record, so use it directly instead of wrapping it in <c>TReadWriteLock</c>.
 ///   </para>
 ///   <para>
-///     <c>TSafeObject</c> / <c>TReadWriteLock</c> — 락을 <b>인터페이스로 주고받아야</b> 할 때만.
-///     힙 할당과 참조 카운팅이 붙으므로 그 필요가 없으면 위의 값 타입을 쓴다.
+///     <c>TSafeObject</c> / <c>TReadWriteLock</c>: only when the lock must be passed around as an interface.
+///     They come with heap allocation and reference counting, so without that need use the value types above.
 ///   </para>
 /// </remarks>
 unit System.SyncObjsExt;
@@ -40,7 +41,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>동기화 자료형의 잘못된 사용(락 복사 등)에 발생합니다.</summary>
+  /// <summary>Raised on wrong use of a synchronization type (such as copying a lock).</summary>
   ELockError = class(Exception);
 
   { [platform] the system's slim reader/writer lock itself (System.Internal.OsApi; an SRWLOCK on Windows, what the
@@ -58,77 +59,79 @@ type
     function TryBeginWrite: Boolean; inline;
   end;
 
-  /// <summary>배타 락의 획득과 해제를 제공하는 인터페이스다.</summary>
+  /// <summary>Interface that provides acquiring and releasing an exclusive lock.</summary>
   ILockable = interface
     ['{51A17E76-B81B-4BB6-B13E-E76625FD1956}']
-    /// <summary>배타 락을 획득할 때까지 대기한다.</summary>
+    /// <summary>Waits until the exclusive lock is acquired.</summary>
     procedure Enter;
-    /// <summary>호출 스레드가 획득한 배타 락을 해제한다.</summary>
+    /// <summary>Releases the exclusive lock acquired by the calling thread.</summary>
     procedure Leave;
-    /// <summary>대기 없이 배타 락 획득을 시도한다.</summary>
-    /// <returns>즉시 획득하면 True, 획득할 수 없으면 False.</returns>
+    /// <summary>Tries to acquire the exclusive lock without waiting.</summary>
+    /// <returns>True if acquired immediately, False if it cannot be acquired.</returns>
     function  TryEnter: Boolean;
   end;
 
   /// <summary>
-  ///   다중 읽기 / 단일 쓰기 락 (readers-writers)
+  ///   Multiple-reader / single-writer lock (readers-writers)
   /// </summary>
   IReadWriteLock = interface
     ['{7F3A2C19-5D4B-4E8A-9C1F-2B6E8A0D4F35}']
-    /// <summary>공유 읽기 락을 획득할 때까지 대기한다. 여러 스레드가 동시에 보유할 수 있다.</summary>
+    /// <summary>Waits until a shared read lock is acquired. Several threads can hold it at once.</summary>
     procedure BeginRead;
-    /// <summary>다른 읽기와 쓰기가 끝날 때까지 대기한 뒤 쓰기 락을 배타적으로 획득한다.</summary>
+    /// <summary>Waits for other reads and writes to finish, then acquires the write lock exclusively.</summary>
     procedure BeginWrite;
-    /// <summary>공유 읽기 락 획득 한 건을 해제한다.</summary>
+    /// <summary>Releases one shared read lock acquisition.</summary>
     procedure EndRead;
-    /// <summary>배타 쓰기 락을 해제해 대기 중인 읽기나 쓰기가 진행할 수 있게 한다.</summary>
+    /// <summary>Releases the exclusive write lock so that waiting readers or writers can proceed.</summary>
     procedure EndWrite;
-    /// <summary>대기 없이 공유 읽기 락 획득을 시도한다.</summary>
-    /// <returns>즉시 획득하면 True, 획득할 수 없으면 False.</returns>
+    /// <summary>Tries to acquire a shared read lock without waiting.</summary>
+    /// <returns>True if acquired immediately, False if it cannot be acquired.</returns>
     function  TryBeginRead: Boolean;
-    /// <summary>대기 없이 배타 쓰기 락 획득을 시도한다.</summary>
-    /// <returns>즉시 획득하면 True, 획득할 수 없으면 False.</returns>
+    /// <summary>Tries to acquire the exclusive write lock without waiting.</summary>
+    /// <returns>True if acquired immediately, False if it cannot be acquired.</returns>
     function  TryBeginWrite: Boolean;
   end;
 
   /// <summary>
-  ///   Delphi System.SyncObjs 의 TConditionVariableCS 대역(FPC 에는 없다). 시스템 조건 변수
-  ///   (System.Internal.OsApi, Windows 는 SleepConditionVariableCS) 를 TRTLCriticalSection 과 함께 쓴다.
+  ///   Stand-in for TConditionVariableCS of Delphi's System.SyncObjs (FPC does not have it). Uses the system condition
+  ///   variable (System.Internal.OsApi; on Windows SleepConditionVariableCS) together with TRTLCriticalSection.
   /// </summary>
   TConditionVariableCS = class
   strict private
     FVariable: Pointer;   // CONDITION_VARIABLE
   public
     constructor Create;
-    /// <summary>ACriticalSection 을 놓고 신호를 기다렸다가 다시 잡는다.</summary>
+    /// <summary>Releases ACriticalSection, waits for a signal, then acquires it again.</summary>
     function WaitFor(var ACriticalSection: TRTLCriticalSection; ATimeout: Cardinal = INFINITE): TWaitResult;
-    /// <summary>기다리는 스레드 하나를 깨운다.</summary>
+    /// <summary>Wakes one waiting thread.</summary>
     procedure Release;
-    /// <summary>기다리는 스레드를 모두 깨운다.</summary>
+    /// <summary>Wakes all waiting threads.</summary>
     procedure ReleaseAll;
   end;
   /// <summary>
-  ///   Windows SRWLOCK 기반 경량 락(value type). 초기화/해제 불필요, 8바이트, 비재진입.
-  ///   새 코드의 기본 락으로 사용한다.
+  ///   Lightweight lock (value type) based on the Windows SRWLOCK. No initialization or release of the object needed,
+  ///   8 bytes, non-reentrant. Use it as the default lock in new code.
   /// </summary>
   /// <remarks>
   ///   <para>
-  ///     배타(Enter/Leave) 와 공유(EnterRead/LeaveRead) 모드를 모두 지원한다(같은 SRWLOCK).
-  ///     managed record 라 스택 지역·필드·동적배열 어디서든 자동 초기화되며 생성/해제가 없다.
+  ///     Supports both exclusive (Enter/Leave) and shared (EnterRead/LeaveRead) modes (same SRWLOCK).
+  ///     Being a managed record, it is initialized automatically as a stack local, field or dynamic array element,
+  ///     with no create/free.
   ///   </para>
   ///   <para>
-  ///     주의: <b>비재귀(non-recursive)</b>다. 같은 스레드가 배타 보유 중 다시 Enter/EnterRead 를
-  ///     부르면 자기 자신에 데드락한다. 공유 모드도 재귀 획득이 안전하지 않다 — 두 번째 획득
-  ///     사이에 쓰기 대기자가 끼면 교착한다(Windows SRWLOCK 규약). 재진입이 필요하면
-  ///     <c>TCriticalSection</c> 을 쓴다.
+  ///     Warning: it is non-recursive. Calling Enter/EnterRead again while the same thread holds it exclusively
+  ///     deadlocks against itself. Recursive acquisition in shared mode is not safe either: if a waiting writer comes
+  ///     between the two acquisitions, it deadlocks (Windows SRWLOCK rules). If reentrancy is needed, use
+  ///     <c>TCriticalSection</c>.
   ///   </para>
   ///   <para>
-  ///     주의: <b>값 복사 금지</b>. 잠긴 락이 복제되면 어느 쪽을 해제해도 미정의 동작이다.
-  ///     <c>Assign</c> 연산자가 복사를 <b>예외로 막는다</b> — 문서로만 금지하면 조용히 컴파일된다.
+  ///     Warning: do not copy the value. If a held lock is duplicated, releasing either one is undefined behavior.
+  ///     The <c>Assign</c> operator blocks copying with an exception: a ban in documentation only would compile
+  ///     silently.
   ///   </para>
   ///   <para>
-  ///     DEBUG 빌드는 배타 락의 재진입·교차스레드 해제, 그리고 배타 보유 중 EnterRead 를
-  ///     Assert 로 검출한다. <b>공유 보유자는 추적하지 않으므로</b> 공유 재귀는 못 잡는다.
+  ///     A DEBUG build detects by Assert reentry and cross-thread release of the exclusive lock, and EnterRead while
+  ///     holding it exclusively. Shared holders are not tracked, so shared recursion is not caught.
   ///   </para>
   /// </remarks>
   TLock = record
@@ -140,79 +143,84 @@ type
   {$ENDIF}
   public
     class operator Initialize(out ADest: TLock);
-    /// <summary>락 복사를 막습니다 — 항상 예외를 발생시킵니다.</summary>
-    /// <exception cref="ELockError">언제나. 락은 복사할 수 있는 값이 아닙니다.</exception>
+    /// <summary>Prevents copying a lock: always raises an exception.</summary>
+    /// <exception cref="ELockError">Always. A lock is not a value that can be copied.</exception>
     class operator Assign(var ADest: TLock; const [ref] ASrc: TLock);
 
-    /// <summary>배타 락을 획득한다. 다른 스레드의 배타/공유 보유가 모두 풀릴 때까지 대기한다.</summary>
+    /// <summary>Acquires the exclusive lock. Waits until all exclusive and shared holds of other threads are
+/// released.</summary>
     procedure Enter;
-    /// <summary>배타 락을 해제한다. Enter 한 스레드에서만 호출해야 한다.</summary>
+    /// <summary>Releases the exclusive lock. Must be called only from the thread that called Enter.</summary>
     procedure Leave;
-    /// <summary>배타 락을 시도 획득한다.</summary>
-    /// <returns>즉시 획득하면 True, 경합 시 즉시 False.</returns>
+    /// <summary>Tries to acquire the exclusive lock.</summary>
+    /// <returns>True if acquired immediately, False at once on contention.</returns>
     function  TryEnter: Boolean;
 
-    /// <summary>공유(읽기) 락을 획득한다. 쓰기 보유가 없으면 다중 스레드가 동시에 보유할 수 있다.</summary>
+    /// <summary>Acquires a shared (read) lock. Several threads can hold it at once if there is no writer
+/// holding.</summary>
     procedure EnterRead;
-    /// <summary>공유(읽기) 락을 해제한다.</summary>
+    /// <summary>Releases a shared (read) lock.</summary>
     procedure LeaveRead;
-    /// <summary>공유(읽기) 락을 시도 획득한다.</summary>
-    /// <returns>즉시 획득하면 True, 경합 시 즉시 False.</returns>
+    /// <summary>Tries to acquire a shared (read) lock.</summary>
+    /// <returns>True if acquired immediately, False at once on contention.</returns>
     function  TryEnterRead: Boolean;
   end;
 
   /// <summary>
-  ///   <c>ILockable</c> 로 주고받을 수 있는 힙 락 객체. <c>System.TMonitor</c> 기반이라 재진입 가능.
+  ///   Heap lock object that can be passed around as <c>ILockable</c>. Based on <c>System.TMonitor</c>, so reentrant.
   /// </summary>
   /// <remarks>
-  ///   락을 <b>인터페이스로 전달해야 할 때만</b> 쓴다. 그냥 락이 필요하면 <c>TLock</c>(값 타입,
-  ///   무할당)이 낫고, 이미 있는 객체를 잠그려면 <c>System.TMonitor.Enter(그 객체)</c> 로 충분하다 —
-  ///   <b>락 전용 객체를 따로 만들 필요가 없다</b>.
+  ///   Use it only when the lock must be passed as an interface. If you just need a lock, <c>TLock</c> (value type,
+  ///   no allocation) is better, and to lock an existing object <c>System.TMonitor.Enter(that object)</c> is enough:
+  ///   there is no need to create a separate lock object.
   /// </remarks>
   TSafeObject = class(TInterfacedObject, ILockable)
   public
-    /// <summary>이 객체의 모니터를 획득할 때까지 대기한다. 이미 보유한 스레드도 다시 획득할 수 있다.</summary>
+    /// <summary>Waits until this object's monitor is acquired. A thread that already holds it can acquire it
+/// again.</summary>
     procedure Enter; inline;
-    /// <summary>호출 스레드의 모니터 획득 한 건을 해제한다. 마지막 획득을 해제해야 다른 스레드가 진입할 수 있다.</summary>
+    /// <summary>Releases one monitor acquisition of the calling thread. Other threads can enter only after the last
+/// acquisition is released.</summary>
     procedure Leave; inline;
-    /// <summary>이 객체의 모니터 획득을 대기 없이 시도한다.</summary>
-    /// <returns>즉시 획득하면 True, 다른 스레드가 보유 중이면 False.</returns>
+    /// <summary>Tries to acquire this object's monitor without waiting.</summary>
+    /// <returns>True if acquired immediately, False if another thread holds it.</returns>
     function  TryEnter: Boolean; inline;
   end;
 
   /// <summary>
-  ///   다중 읽기 / 단일 쓰기 락
+  ///   Multiple-reader / single-writer lock
   /// </summary>
   /// <remarks>
   ///   <para>
-  ///     읽기는 다중 동시 허용, 쓰기는 모든 읽기가 끝날 때까지 대기 후 배타 획득.
-  ///     내부적으로 RTL <c>TLightweightMREW</c>(Win64 = SRWLOCK)를 사용한다.
-  ///     읽기 락은 동일 스레드에서 재귀 획득이 가능하지만, 쓰기 락은 재진입 불가(non-recursive).
-  ///     따라서 쓰기 보유 중 같은 스레드에서 다시 BeginWrite/BeginRead 를 호출하면 데드락이 발생한다.
+  ///     Many reads may run at once; a write waits for all reads to finish and then acquires exclusively.
+  ///     Uses the RTL <c>TLightweightMREW</c> (Win64 = SRWLOCK) internally.
+  ///     The read lock can be acquired recursively on the same thread, but the write lock is not reentrant
+  ///     (non-recursive). So calling BeginWrite/BeginRead again on the same thread while holding the write lock
+  ///     deadlocks.
   ///   </para>
   ///   <para>
-  ///     주의: <b>인터페이스가 꼭 필요할 때만 쓴다.</b> 감싸고 있는 <c>TLightweightMREW</c> 자체가
-  ///     무할당 managed record 이므로, 필드에 그것을 직접 두면 힙 할당과 참조 카운팅이 사라진다.
-  ///     이 래퍼는 <c>IReadWriteLock</c> 으로 주고받기 위한 것이다.
+  ///     Warning: use it only when an interface is really needed. The wrapped <c>TLightweightMREW</c> is itself an
+  ///     allocation-free managed record, so putting it directly in a field removes the heap allocation and reference
+  ///     counting. This wrapper is for passing it around as <c>IReadWriteLock</c>.
   ///   </para>
   /// </remarks>
   TReadWriteLock = class(TInterfacedObject, IReadWriteLock)
   protected
     FLock: TSlimLock;
   public
-    /// <summary>공유 읽기 락을 획득할 때까지 대기한다. 여러 스레드가 동시에 보유할 수 있다.</summary>
+    /// <summary>Waits until a shared read lock is acquired. Several threads can hold it at once.</summary>
     procedure BeginRead;
-    /// <summary>다른 읽기와 쓰기가 끝날 때까지 대기한 뒤 쓰기 락을 배타적으로 획득한다.</summary>
+    /// <summary>Waits for other reads and writes to finish, then acquires the write lock exclusively.</summary>
     procedure BeginWrite;
-    /// <summary>공유 읽기 락 획득 한 건을 해제한다.</summary>
+    /// <summary>Releases one shared read lock acquisition.</summary>
     procedure EndRead;
-    /// <summary>배타 쓰기 락을 해제해 대기 중인 읽기나 쓰기가 진행할 수 있게 한다.</summary>
+    /// <summary>Releases the exclusive write lock so that waiting readers or writers can proceed.</summary>
     procedure EndWrite;
-    /// <summary>대기 없이 공유 읽기 락 획득을 시도한다.</summary>
-    /// <returns>즉시 획득하면 True, 획득할 수 없으면 False.</returns>
+    /// <summary>Tries to acquire a shared read lock without waiting.</summary>
+    /// <returns>True if acquired immediately, False if it cannot be acquired.</returns>
     function  TryBeginRead: Boolean;
-    /// <summary>대기 없이 배타 쓰기 락 획득을 시도한다.</summary>
-    /// <returns>즉시 획득하면 True, 획득할 수 없으면 False.</returns>
+    /// <summary>Tries to acquire the exclusive write lock without waiting.</summary>
+    /// <returns>True if acquired immediately, False if it cannot be acquired.</returns>
     function  TryBeginWrite: Boolean;
   end;
 

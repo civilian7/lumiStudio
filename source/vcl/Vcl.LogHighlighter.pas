@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   로그 한 줄을 규칙(정규식)으로 토큰화해 색·스타일 세그먼트 배열로 분해하는
-///   엔진. UI/테마에 의존하지 않으며 DUnitX로 단위테스트한다.
+///   Engine that tokenizes one log line by rules (regular expressions) and splits it into an array of color and style
+///   segments. Does not depend on UI or theme, and is unit-tested with DUnitX.
 /// </summary>
 unit Vcl.LogHighlighter;
 
@@ -18,25 +18,25 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>세그먼트가 뷰어의 기본 글자색/무배경을 사용하도록 지시하는 센티넬.
-  ///   실제 RGB 색과 겹치지 않는 값이므로 사용자 규칙의 Color/BgColor 로 이 값을 쓰지 말 것.</summary>
+  /// <summary>Sentinel telling a segment to use the viewer's default text color / no background.
+  ///   It does not collide with real RGB colors, so do not use this value as Color/BgColor of user rules.</summary>
   clLogDefault = TColor($20000000);
 
 type
-  /// <summary>토큰화된 한 조각. Color/BgColor가 clLogDefault면 기본값을 사용한다.</summary>
+  /// <summary>One tokenized piece. If Color/BgColor is clLogDefault, the default is used.</summary>
   TLogSegment = record
     Text: string;
     Color: TColor;
     BgColor: TColor;
     Bold: Boolean;
     Italic: Boolean;
-    /// <summary>이 조각이 <b>링크</b>인지(매칭된 규칙의 <c>IsLink</c>).</summary>
+    /// <summary>Whether this piece is a link (<c>IsLink</c> of the matched rule).</summary>
     IsLink: Boolean;
-    /// <summary>링크에 딸린 사용자 값(규칙의 <c>LinkData</c>). 이벤트로 그대로 전달된다.</summary>
+    /// <summary>User value attached to the link (the rule's <c>LinkData</c>). Passed to the event as is.</summary>
     LinkData: string;
   end;
 
-  /// <summary>강조 규칙 한 건(정규식 + 시각 속성). 컬렉션 항목으로 디자인타임 편집 가능.</summary>
+  /// <summary>One highlight rule (regular expression + visual attributes). Editable at design time as a collection item.</summary>
   TLogHighlightRule = class(TCollectionItem)
   private
     FPattern: string;
@@ -69,63 +69,63 @@ type
 
     procedure Assign(ASource: TPersistent); override;
 
-    /// <summary><c>RegEx</c>를 처음 읽거나 패턴 변경 후 읽을 때 컴파일한다. 이후에는 캐시된 정규식을 반환한다.</summary>
+    /// <summary>Compiles when <c>RegEx</c> is first read, or read after a pattern change. Returns the cached regex afterwards.</summary>
     property RegEx: TRegEx read GetRegEx;
-    /// <summary>마지막 컴파일 시도에서 비어 있지 않은 패턴의 컴파일에 성공했는지 나타낸다.</summary>
-    /// <remarks>주의: 패턴을 바꿔도 이 값은 바로 갱신되지 않으므로 먼저 <c>RegEx</c>를 읽어야 한다.</remarks>
+    /// <summary>Whether compiling the non-empty pattern succeeded at the last compile attempt.</summary>
+    /// <remarks>Warning: changing the pattern does not update this value right away, so read <c>RegEx</c> first.</remarks>
     property RegExValid: Boolean read FRegExValid;
-    /// <summary>테마에 맞춰 글자색을 갱신할 때 사용하는 내장 규칙 식별자. 사용자 규칙은 0이다.</summary>
+    /// <summary>Built-in rule identifier used when updating text colors to the theme. User rules are 0.</summary>
     property DefaultKind: Integer read FDefaultKind write FDefaultKind;
   published
-    /// <summary>강조할 텍스트를 찾는 정규식 패턴. 비어 있거나 컴파일에 실패하면 토큰화에서 건너뛴다.</summary>
+    /// <summary>Regular expression pattern finding the text to highlight. Skipped in tokenizing if empty or compilation fails.</summary>
     property Pattern: string read FPattern write SetPattern;
-    /// <summary>매칭된 텍스트의 글자색. <c>clLogDefault</c>면 뷰어의 기본 글자색을 사용한다.</summary>
+    /// <summary>Text color of matched text. With <c>clLogDefault</c> the viewer's default text color is used.</summary>
     property Color: TColor read FColor write SetColor default clLogDefault;
-    /// <summary>매칭된 텍스트의 배경색. <c>clLogDefault</c>면 배경을 칠하지 않는다.</summary>
+    /// <summary>Background color of matched text. With <c>clLogDefault</c> no background is painted.</summary>
     property BgColor: TColor read FBgColor write SetBgColor default clLogDefault;
-    /// <summary>매칭된 텍스트를 굵게 표시할지 지정한다.</summary>
+    /// <summary>Whether to show matched text bold.</summary>
     property Bold: Boolean read FBold write SetBold default False;
-    /// <summary>매칭된 텍스트를 기울임꼴로 표시할지 지정한다.</summary>
+    /// <summary>Whether to show matched text italic.</summary>
     property Italic: Boolean read FItalic write SetItalic default False;
-    /// <summary>토큰화할 때 이 규칙을 적용할지 지정한다.</summary>
+    /// <summary>Whether this rule applies when tokenizing.</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
     /// <summary>
-    ///   매칭된 텍스트를 <b>링크</b>로 다룰지(기본 False). 밑줄로 그려지고 클릭하면
-    ///   <c>TLogViewer.OnLinkClick</c> 이 발생합니다.
+    ///   Whether to treat matched text as a link (default False). It is underlined, and clicking it raises
+    ///   <c>TLogViewer.OnLinkClick</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 링크 판별을 <b>정규식 규칙에 얹은</b> 이유: URL 자동탐지로 한정하면 파일 경로·티켓
-    ///   번호·스택 프레임 같은 <b>앱마다 다른 것</b>을 링크로 만들 수 없다. 이미 있는
-    ///   <c>Pattern</c> 을 재사용하므로 새 판별 기전을 만들지 않는다.
+    ///   Warning: why link detection is put on regex rules: restricted to URL auto-detection, app-specific
+    ///   things such as file paths, ticket numbers and stack frames could not be made links. It reuses the existing
+    ///   <c>Pattern</c>, so no new detection mechanism is made.
     /// </remarks>
     property IsLink: Boolean read FIsLink write FIsLink default False;
     /// <summary>
-    ///   링크에 딸릴 사용자 값. 클릭 이벤트로 그대로 전달돼, 무엇으로 점프할지 앱이 정한다.
+    ///   User value to attach to the link. Passed to the click event as is, and the app decides what to jump to.
     /// </summary>
     property LinkData: string read FLinkData write FLinkData;
   end;
 
-  /// <summary>강조 규칙 컬렉션. Update 시 소유 하이라이터에 변경을 통지한다.</summary>
+  /// <summary>Highlight rule collection. On Update notifies the owning highlighter of changes.</summary>
   TLogHighlightRules = class(TControlOwnedCollection)
   private
     function GetItem(AIndex: Integer): TLogHighlightRule;
   protected
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>기본 속성으로 새 강조 규칙을 컬렉션 끝에 추가하고 반환한다.</summary>
+    /// <summary>Adds a new highlight rule with default properties at the end of the collection and returns it.</summary>
     function Add: TLogHighlightRule; overload;
-    /// <summary>정규식과 색을 지정해 규칙을 추가합니다(코드 조립용).</summary>
-    /// <param name="APattern">정규식 패턴. 잘못된 식이면 <c>RegExValid</c> 가 False 가 된다.</param>
-    /// <param name="AColor">글자색.</param>
-    /// <param name="ABold">굵게 표시할지.</param>
-    /// <returns>추가된 규칙.</returns>
+    /// <summary>Adds a rule with a regular expression and color (for code assembly).</summary>
+    /// <param name="APattern">Regular expression pattern. With a bad expression <c>RegExValid</c> becomes False.</param>
+    /// <param name="AColor">Text color.</param>
+    /// <param name="ABold">Whether to show bold.</param>
+    /// <returns>The added rule.</returns>
     function Add(const APattern: string; AColor: TColor;
       ABold: Boolean = False): TLogHighlightRule; overload;
-    /// <summary>0부터 시작하는 인덱스로 컬렉션의 강조 규칙을 가져온다.</summary>
+    /// <summary>Gets a highlight rule of the collection by 0-based index.</summary>
     property Items[AIndex: Integer]: TLogHighlightRule read GetItem; default;
   end;
 
-  /// <summary>토큰화 엔진. Rules로 규칙을 관리하고 Tokenize로 세그먼트를 만든다.</summary>
+  /// <summary>Tokenizing engine. Manage rules with Rules and make segments with Tokenize.</summary>
   [ComponentPlatforms(pfidWindows)]
   TLogHighlighter = class(TComponent)
   private
@@ -140,19 +140,19 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>로그 한 줄을 색·스타일 세그먼트 배열로 분해한다. 빈 문자열이면 빈 배열.</summary>
+    /// <summary>Splits one log line into an array of color and style segments. An empty string gives an empty array.</summary>
     function  Tokenize(const AText: string): TArray<TLogSegment>;
-    /// <summary>자주 쓰는 패턴을 내장 기본 규칙으로 추가한다.</summary>
+    /// <summary>Adds commonly used patterns as built-in default rules.</summary>
     procedure AddDefaultRules(ADark: Boolean);
-    /// <summary>DefaultKind>0 인 내장 규칙의 색만 테마에 맞게 갱신한다.</summary>
+    /// <summary>Updates only the colors of built-in rules with DefaultKind>0 to match the theme.</summary>
     procedure RefreshThemeColors(ADark: Boolean);
 
-    /// <summary>규칙 변경을 구독자(OnChange)에게 통지합니다.</summary>
+    /// <summary>Notifies subscribers (OnChange) of rule changes.</summary>
     procedure Changed;
   published
-    /// <summary>토큰화에 사용하는 강조 규칙 컬렉션. 대입하면 소유 컬렉션에 규칙을 복사한다.</summary>
+    /// <summary>Highlight rule collection used for tokenizing. Assigning copies the rules into the owned collection.</summary>
     property Rules: TLogHighlightRules read FRules write SetRules stored IsRulesStored;
-    /// <summary>규칙 컬렉션이 변경을 통지하거나 <c>Changed</c>가 호출될 때 발생하는 이벤트.</summary>
+    /// <summary>Event raised when the rule collection notifies a change or <c>Changed</c> is called.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 

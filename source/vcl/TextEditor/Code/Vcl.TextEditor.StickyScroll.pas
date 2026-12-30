@@ -3,15 +3,16 @@
 {$I Vcl.TextEditor.Defines.inc}
 
 (*
-  TextEditor.SCStickyScroll — TTextEditor 용 컴패니언 sticky scroll
-  ================================================================
-  VS Code 의 sticky scroll 근사 구현. Editor 프로퍼티로 링크하면, 현재 뷰포트
-  최상단 줄을 감싸는 코드폴딩 스코프의 헤더 줄들을 에디터 상단에 고정 오버레이한다.
-  코어 변경 없이 public AllCodeFoldingRanges + TopLine + LineHeight 만 사용.
+  TextEditor.SCStickyScroll: companion sticky scroll for TTextEditor
+  ==================================================================
+  An approximation of VS Code's sticky scroll. Linked through the Editor property, it pins as an overlay at the top
+  of the editor the header lines of the code folding scopes that enclose the topmost line of the viewport.
+  Uses only the public AllCodeFoldingRanges + TopLine + LineHeight, without core changes.
 
-  - 폴딩 범위(FromLine<TopLine<=ToLine, 미접힘)를 모아 스코프 헤더로 사용.
-  - 저빈도 타이머로 TopLine/폴딩 변화를 폴링(상태바와 동일 전략), 변경 시에만 재구성.
-  - 헤더 클릭 시 해당 줄로 이동(GoToLine). 텍스트는 plain(문법색 복제는 향후).
+  - Collects folding ranges (FromLine<TopLine<=ToLine, not folded) and uses them as scope headers.
+  - A low-frequency timer polls TopLine and folding changes (the same strategy as the status bar) and rebuilds only
+    on change.
+  - Clicking a header goes to that line (GoToLine). Text is plain (copying syntax colors is for later).
 *)
 
 {$REGION 'uses'}
@@ -24,7 +25,7 @@ uses
   System.SysUtils,
   System.Generics.Collections,
   Vcl.WinControls,
-  Vcl.Direct2D,   { TD2DCanvas — 화면 그리기는 D2D 로 통일한다(GDI 걷어내기) }
+  Vcl.Direct2D,   { TD2DCanvas: screen drawing is unified on D2D (GDI removed) }
   Vcl.Graphics,
   Vcl.ExtCtrls,
   Vcl.UIAProvider,
@@ -33,20 +34,20 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>TTextEditor 용 GDI sticky scroll 오버레이(컴패니언).</summary>
+  /// <summary>GDI sticky scroll overlay (companion) for TTextEditor.</summary>
   [ComponentPlatforms(pfidWindows)]
   TStickyScroll = class(TCustomWinControl, IAccessibleControl)
   strict private
     FEditor: TTextEditor;
     FMaxLines: Integer;
     FSeparatorColor: TColor;
-    { 주의: <b>GDI 를 걷어낸 자리.</b> 예전에는 <c>Canvas.FillRect</c>·<c>DrawText</c>·<c>LineTo</c> 로
-      그렸다 — 같은 앱 안에서 이 띠만 글자 모양·굵기가 달라 보였고, 컬러 이모지가 든 줄은
-      고정 머리글에서 두부(□)로 나왔다. }
+    { Warning: where GDI was removed. It used to be drawn with <c>Canvas.FillRect</c>, <c>DrawText</c> and
+      <c>LineTo</c>: within the same app only this band looked different in glyph shape and weight, and lines with
+      color emoji came out as tofu (□) in the pinned header. }
     FD2D: TD2DCanvas;
     FStickyLines: TArray<Integer>;
     FTimer: TTimer;
-    FUIAHost: TUIAHost;   { TCustomControl 이 아니라 UIA 루트 호스팅을 직접 한다 }
+    FUIAHost: TUIAHost;   { Hosts the UIA root directly, not through TCustomControl }
 
     function  ComputeSticky: TArray<Integer>;
     procedure HandleTimer(ASender: TObject);
@@ -55,8 +56,8 @@ type
     procedure SetMaxLines(const AValue: Integer);
     procedure WMGetObject(var AMessage: TMessage); message WM_GETOBJECT;
   protected
-    { IAccessibleControl — 고정 헤더 줄 목록(urList). 각 줄이 항목 하나이고 Invoke 는 그 줄로
-      이동한다(클릭과 같은 경로). }
+    { IAccessibleControl: the list of pinned header lines (urList). Each line is one item, and Invoke goes to that
+      line (the same path as a click). }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -86,25 +87,25 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>현재 sticky 헤더 집합을 다시 계산해 변경 시에만 갱신.</summary>
+    /// <summary>Recomputes the current set of sticky headers and updates only on change.</summary>
     procedure Refresh; reintroduce;
-    // SC: 줄 바꿈 — 고정 줄 판정을 화면과 떼어 물어볼 수 있게 한다.
-    /// <summary>지금 고정해야 할 머리 줄들(1 기반 줄 번호, 오름차순, 많아야 <c>MaxLines</c> 개)을 계산해
-    ///   돌려줍니다. 화면은 바꾸지 않습니다.</summary>
-    /// <returns>편집기가 없거나 고정할 줄이 없으면 빈 배열.</returns>
+    // SC: word wrap. Lets the pinned line decision be queried apart from the screen.
+    /// <summary>Computes and returns the header lines that should be pinned now (1-based line numbers, ascending,
+    /// at most <c>MaxLines</c>). The screen is not changed.</summary>
+    /// <returns>An empty array if there is no editor or no line to pin.</returns>
     function  StickyLines: TArray<Integer>;
-    /// <summary>포커스를 줄 수 있을 때만 준다 — 받을 수 없는 상태면 조용히 넘어갑니다.</summary>
+    /// <summary>Gives the focus only when it can be given: if it cannot be received, silently moves on.</summary>
     /// <remarks>
-    ///   주의: VCL <c>TWinControl.SetFocus</c> 는 숨김·비활성·부모 없음에서
-    ///   <c>EInvalidOperation</c> 을 던진다. 포커스는 편의 동작이라 실패가 예외일 이유가 없다.
+    ///   Warning: VCL <c>TWinControl.SetFocus</c> raises <c>EInvalidOperation</c> when hidden, disabled or without
+    ///   a parent. Focus is a convenience, so there is no reason for a failure to be an exception.
     /// </remarks>
     procedure SetFocus; override;
   published
-    /// <summary>링크 대상 에디터.</summary>
+    /// <summary>The linked editor.</summary>
     property Editor: TTextEditor read FEditor write SetEditor;
-    /// <summary>최대 sticky 줄 수(중첩 스코프 상한).</summary>
+    /// <summary>Maximum number of sticky lines (upper limit of nested scopes).</summary>
     property MaxLines: Integer read FMaxLines write SetMaxLines default 5;
-    /// <summary>하단 구분선 색.</summary>
+    /// <summary>Color of the bottom separator.</summary>
     property SeparatorColor: TColor read FSeparatorColor write FSeparatorColor default clBtnShadow;
 
     property Color default clBtnFace;

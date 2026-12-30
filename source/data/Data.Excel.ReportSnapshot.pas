@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   Report Snapshot — 양식+데이터+렌더링 결과를 .rpx (ZIP) 으로 패키징.
-///   DB 없이도 미리보기/인쇄/내보내기 가능한 자급 보고서 파일.
+///   Report Snapshot — packages the form + data + rendering result as .rpx (ZIP).
+///   A self-contained report file that can be previewed, printed and exported without a DB.
 /// </summary>
 unit Data.Excel.ReportSnapshot;
 
@@ -18,43 +18,44 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>보고서 스냅샷. 템플릿, 쿼리 결과, 매개변수 값과 렌더된 HTML 을 묶어 나중에 그대로 다시 열 수 있게 한다.</summary>
+  /// <summary>Report snapshot. Bundles the template, query results, parameter values and rendered HTML so it can be
+/// reopened later as is.</summary>
   TReportSnapshot = record
     Template: TReportTemplate;
     AllResults: TArray<TReportQuerySnapshot>;
     ParamValues: TDictionary<string, string>;
-    Html: string;             // 사전 렌더된 HTML (없으면 RenderFrozen 으로 생성 — 추후)
+    Html: string;             // pre-rendered HTML (if absent, generated with RenderFrozen — later)
     GeneratedAt: TDateTime;
     DbName: string;
     DbDialect: string;
   end;
 
-  /// <summary>보고서 스냅샷을 .rpx(ZIP) 파일로 저장하고 읽는다.</summary>
+  /// <summary>Saves and reads report snapshots as .rpx (ZIP) files.</summary>
   TReportSnapshotIO = class
   public
     /// <summary>
-    ///   스냅샷을 .rpx (ZIP) 파일로 저장.
+    ///   Saves a snapshot to an .rpx (ZIP) file.
     /// </summary>
     /// <param name="APath">
-    ///   저장 경로 (.rpx 권장)
+    ///   Save path (.rpx recommended)
     /// </param>
     /// <param name="ATemplate">
-    ///   템플릿 정의
+    ///   Template definition
     /// </param>
     /// <param name="AResult">
-    ///   렌더 결과 (Html + AllResults 포함)
+    ///   Render result (including Html + AllResults)
     /// </param>
     /// <param name="AParamValues">
-    ///   매개변수 값 (nil 가능)
+    ///   Parameter values (may be nil)
     /// </param>
     /// <param name="ADbName">
-    ///   박제할 원본 DB 표시명
+    ///   Display name of the source DB to embed
     /// </param>
     /// <param name="ADbDialect">
-    ///   박제할 dialect
+    ///   Dialect to embed
     /// </param>
     /// <returns>
-    ///   성공 여부
+    ///   Whether it succeeded
     /// </returns>
     class function SaveToFile(const APath: string;
       const ATemplate: TReportTemplate;
@@ -63,12 +64,12 @@ type
       const ADbName, ADbDialect: string): Boolean; static;
 
     /// <summary>
-    ///   .rpx 파일에서 스냅샷 로드. ParamValues 는 호출측이 Free.
+    ///   Loads a snapshot from an .rpx file. The caller frees ParamValues.
     /// </summary>
     class function LoadFromFile(const APath: string; out ASnapshot: TReportSnapshot): Boolean; static;
 
     /// <summary>
-    ///   경로 확장자가 .rpx 인지 검사.
+    ///   Checks whether the path extension is .rpx.
     /// </summary>
     class function IsSnapshotFile(const APath: string): Boolean; static;
   end;

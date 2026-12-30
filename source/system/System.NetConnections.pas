@@ -1,13 +1,14 @@
 ﻿/// <summary>
-///   이 PC 의 TCP 연결과 듣는 포트, UDP 포트를 그것을 쓰는 프로세스와 함께 읽습니다 — "포트를 누가 쓰는가".
+///   Reads TCP connections, listening ports and UDP ports of this PC together with the processes using them: "who uses
+///   the port".
 /// </summary>
 /// <remarks>
 ///   <code>
 ///   for var Item in TNetConnections.FindPort(8080) do
 ///     Memo1.Lines.Add(Format('%s %s:%d - %s', [Item.StateText, Item.LocalAddress, Item.LocalPort, Item.ProcessText]));
 ///   </code>
-///   <para>부른 순간의 표다. 관리자가 아니어도 모든 연결과 프로세스 번호가 나온다. 표를 읽지 못하면 빈 목록이 아니라
-///   예외(<c>EOSError</c>)가 난다.</para>
+///   <para>A table as of the moment of the call. All connections and process IDs show even without administrator
+///   rights. If the table cannot be read, an exception (<c>EOSError</c>) is raised rather than an empty list.</para>
 /// </remarks>
 unit System.NetConnections;
 
@@ -19,40 +20,40 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>표의 종류.</summary>
+  /// <summary>Kind of table.</summary>
   TNetTable = (ntTcp4, ntTcp6, ntUdp4, ntUdp6);
   TNetTables = set of TNetTable;
 
-  /// <summary>TCP 연결의 상태. UDP 에는 상태가 없어 <c>tsNone</c> 이다.</summary>
+  /// <summary>State of a TCP connection. UDP has no state, so <c>tsNone</c>.</summary>
   TTcpState = (tsNone, tsClosed, tsListening, tsSynSent, tsSynReceived, tsEstablished, tsFinWait1, tsFinWait2,
     tsCloseWait, tsClosing, tsLastAck, tsTimeWait, tsDeleting);
 
-  /// <summary>연결이나 포트 하나.</summary>
+  /// <summary>One connection or port.</summary>
   TNetConnection = record
     Table: TNetTable;
     LocalAddress: string;
     LocalPort: Word;
-    /// <summary>상대 주소. 듣는 포트와 UDP 에는 상대가 없어 빈 문자열이다.</summary>
+    /// <summary>Remote address. Listening ports and UDP have no peer, so an empty string.</summary>
     RemoteAddress: string;
     RemotePort: Word;
     State: TTcpState;
-    /// <summary>쓰는 프로세스. 닫힌 뒤 남아 있는 연결(<c>tsTimeWait</c>)처럼 주인이 없으면 0.</summary>
+    /// <summary>Process using it. 0 if there is no owner, like a connection left after close (<c>tsTimeWait</c>).</summary>
     ProcessId: Cardinal;
-    /// <summary>프로세스의 실행 파일 이름. <c>ProcessKnown</c> 이 False 면 빈 문자열이다.</summary>
+    /// <summary>Executable name of the process. Empty string if <c>ProcessKnown</c> is False.</summary>
     ProcessName: string;
-    /// <summary>프로세스 이름을 얻었는지. 표를 읽는 사이에 끝난 프로세스는 이름을 얻지 못한다.</summary>
+    /// <summary>Whether the process name was obtained. A process that ended while the table was read gives no name.</summary>
     ProcessKnown: Boolean;
 
     function IsIPv6: Boolean;
     function IsTcp: Boolean;
     function IsListening: Boolean;
-    /// <summary>보여 줄 프로세스 이름. 얻지 못했거나 주인이 없으면 그렇다고 적는다.</summary>
+    /// <summary>Process name to show. Says so if it could not be obtained or there is no owner.</summary>
     function ProcessText: string;
-    /// <summary>netstat 이 쓰는 상태 이름(<c>LISTENING</c>, <c>ESTABLISHED</c> …). UDP 는 빈 문자열.</summary>
+    /// <summary>State name used by netstat (<c>LISTENING</c>, <c>ESTABLISHED</c> …). Empty string for UDP.</summary>
     function StateText: string;
   end;
 
-  /// <summary>연결과 포트 조회.</summary>
+  /// <summary>Connection and port query.</summary>
   TNetConnections = class
   public const
     AllTables = [ntTcp4, ntTcp6, ntUdp4, ntUdp6];
@@ -61,13 +62,13 @@ type
     class procedure FillProcessNames(var AItems: TArray<TNetConnection>); static;
     class function  ReadTable(ATable: TNetTable): TBytes; static;
   public
-    /// <summary>연결과 포트 모두.</summary>
+    /// <summary>All connections and ports.</summary>
     class function List(ATables: TNetTables = AllTables): TArray<TNetConnection>; static;
-    /// <summary>받을 준비가 된 것: 듣는 TCP 포트와 열린 UDP 포트.</summary>
+    /// <summary>Those ready to receive: listening TCP ports and open UDP ports.</summary>
     class function Listening(ATables: TNetTables = AllTables): TArray<TNetConnection>; static;
-    /// <summary>이 PC 의 포트 번호로 찾는다. 듣는 것과 그 포트에 맺어진 연결이 모두 나온다.</summary>
+    /// <summary>Finds by a port number of this PC. Both listeners and connections made on that port show.</summary>
     class function FindPort(APort: Word; ATables: TNetTables = AllTables): TArray<TNetConnection>; static;
-    /// <summary>프로세스 번호로 찾는다.</summary>
+    /// <summary>Finds by process ID.</summary>
     class function FindProcess(AProcessId: Cardinal; ATables: TNetTables = AllTables): TArray<TNetConnection>; static;
   end;
 

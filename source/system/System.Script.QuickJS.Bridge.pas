@@ -1,12 +1,11 @@
 ﻿unit System.Script.QuickJS.Bridge;
 
 /// <summary>
-///   RTTI 기반 Delphi ↔ QuickJS 자동 바인딩 브릿지
+///   RTTI based automatic Delphi ↔ QuickJS binding bridge
 /// </summary>
 /// <remarks>
-///   Delphi 클래스를 JS에서 new ClassName()으로 생성하고,
-///   public 메서드 호출 및 published 프로퍼티 접근이 가능하도록 한다.
-///   대상 클래스에 {$RTTI EXPLICIT METHODS([vcPublic]) PROPERTIES([vcPublished])} 필요.
+///   Lets Delphi classes be created in JS with new ClassName(), with public method calls and published property access.
+///   The target class needs {$RTTI EXPLICIT METHODS([vcPublic]) PROPERTIES([vcPublished])}.
 /// </remarks>
 
 interface
@@ -34,37 +33,37 @@ resourcestring
   SBridgeUnsupportedJSToDelphiType = '지원하지 않는 JS→Delphi 타입 변환입니다: %s';
 
 type
-  /// <summary>래퍼가 가리키는 인스턴스의 소유자. <c>boJSOwned</c> 는 JS 쪽 GC 때 해제되고, <c>boDelphiOwned</c> 는 Delphi 쪽이 해제한다.</summary>
+  /// <summary>Owner of the instance a wrapper points to. <c>boJSOwned</c> is freed at JS GC, <c>boDelphiOwned</c> by the Delphi side.</summary>
   TBridgeOwnership = (boJSOwned, boDelphiOwned);
 
   TBridgeClassInfo = class;
 
   PBridgeOpaqueData = ^TBridgeOpaqueData;
-  /// <summary>JS 래퍼 객체가 쥐는 opaque 데이터. 인스턴스·클래스 정보·소유권과 래퍼를 만든 컨텍스트를 담는다.</summary>
+  /// <summary>Opaque data held by a JS wrapper object: instance, class info, ownership and the context that made it.</summary>
   TBridgeOpaqueData = record
     Instance: TObject;
     ClassInfo: TBridgeClassInfo;
     Ownership: TBridgeOwnership;
-    { 래퍼를 만든 컨텍스트 — BridgeFinalizer 가 아이덴티티 맵에서 자신을
-      제거할 때 필요. 파이널라이저는 PJSRuntime 만 받기 때문에 보관한다. }
+    { Context that made the wrapper: needed when BridgeFinalizer removes itself from the identity map. Kept because the
+      finalizer only receives a PJSRuntime. }
     Ctx: PJSContext;
   end;
 
-  /// <summary>공개 메서드 하나의 RTTI 정보와 인자 개수.</summary>
+  /// <summary>RTTI information and argument count of one public method.</summary>
   TBridgeMethodInfo = record
     Name: UTF8String;
     RttiMethod: TRttiMethod;
     ParamCount: Integer;
   end;
 
-  /// <summary>공개 속성 하나의 RTTI 정보와 읽기 전용 여부.</summary>
+  /// <summary>RTTI information of one public property and whether it is read-only.</summary>
   TBridgePropertyInfo = record
     Name: UTF8String;
     RttiProperty: TRttiProperty;
     IsReadOnly: Boolean;
   end;
 
-  /// <summary>같은 이름의 메서드 오버로드를 묶는다. <c>MaxParamCount</c> 는 그중 가장 많은 인자 수다.</summary>
+  /// <summary>Groups method overloads of the same name. <c>MaxParamCount</c> is the largest argument count among them.</summary>
   TBridgeMethodGroup = record
     Name: UTF8String;
     MethodIndices: TArray<Integer>;
@@ -72,7 +71,7 @@ type
   end;
 
   /// <summary>
-  ///   등록된 클래스 하나의 메타데이터
+  ///   Metadata of one registered class
   /// </summary>
   TBridgeClassInfo = class
     FClassName: UTF8String;
@@ -88,163 +87,163 @@ type
   end;
 
   /// <summary>
-  ///   아이덴티티 맵의 키 — (컨텍스트, 인스턴스) 쌍
+  ///   Key of the identity map: a (context, instance) pair
   /// </summary>
   TBridgeIdentityKey = record
     Ctx: PJSContext;
     Instance: TObject;
   end;
 
-  /// <summary>클래스 정보의 키 — (런타임, Delphi 클래스) 쌍.</summary>
+  /// <summary>Key of class information: a (runtime, Delphi class) pair.</summary>
   TBridgeClassKey = record
     Runtime: PJSRuntime;
     DelphiClass: TClass;
   end;
 
-  /// <summary>클래스 정보의 키 — (런타임, JS 클래스 ID) 쌍.</summary>
-  /// <remarks>주의: ID 를 포인터 폭으로 담는다. 좁은 필드를 두면 레코드에 채움 바이트가 생겨 해시가 어긋난다.</remarks>
+  /// <summary>Key of class information: a (runtime, JS class ID) pair.</summary>
+  /// <remarks>Warning: the ID is stored at pointer width. A narrow field would add padding bytes to the record and
+  /// upset the hash.</remarks>
   TBridgeClassIDKey = record
     Runtime: PJSRuntime;
     ClassID: NativeUInt;
   end;
 
   /// <summary>
-  ///   RTTI 기반 Delphi ↔ JS 브릿지 (class procedure API)
+  ///   RTTI based Delphi ↔ JS bridge (class procedure API)
   /// </summary>
   TQuickJSBridge = class
   private
     class var FRttiCtx: TRttiContext;
-    { 주의: 클래스 등록은 <b>런타임마다</b> 따로다. JS 클래스 ID 는 런타임 안에서만 뜻이 있고
-      런타임끼리 번호가 겹친다 — 키에 런타임을 넣지 않으면 두 번째 런타임이 첫 런타임의
-      ID 로 객체를 만들다 죽는다. }
+    { Warning: class registration is separate per runtime. JS class IDs mean something only within a runtime, and
+      numbers overlap between runtimes: without the runtime in the key, a second runtime dies creating objects with the
+      first one's IDs. }
     class var FClassMap: TObjectDictionary<TBridgeClassKey, TBridgeClassInfo>;
     class var FClassIDMap: TDictionary<TBridgeClassIDKey, TBridgeClassInfo>;
-    { 생성자 콜백의 magic 이 이 목록의 위치다. 런타임이 사라지면 자리를 nil 로 비운다(위치를 당기지 않는다). }
+    { The magic of the constructor callback is the position in this list. When a runtime goes away its slot is set to nil
+  (positions are not shifted). }
     class var FClassList: TList<TBridgeClassInfo>;
 
     class function  FindClassInfo(ARuntime: PJSRuntime; AClass: TClass; out AInfo: TBridgeClassInfo): Boolean;
     class function  FindClassInfoByID(ARuntime: PJSRuntime; AClassID: JSClassID; out AInfo: TBridgeClassInfo): Boolean;
-    { 아이덴티티 맵 — 같은 (컨텍스트, Delphi 인스턴스) 조합은 정확히 하나의
-      JS 래퍼만 갖는다. 동일 인스턴스가 boJSOwned 로 생성된 뒤 DelphiToJS 를
-      통해 다시 반환될 때 두 번째 boDelphiOwned 래퍼가 생기는 것을 방지한다.
-      두 래퍼가 생기면 boJSOwned 래퍼의 BridgeFinalizer 가 인스턴스를 Free 하고
-      나머지 래퍼가 댕글링 → use-after-free / double-free 가 된다. }
+    { Identity map: the same (context, Delphi instance) combination has exactly one JS wrapper. This prevents a second
+      boDelphiOwned wrapper when an instance created as boJSOwned is returned again through DelphiToJS. With two
+      wrappers, the BridgeFinalizer of the boJSOwned one Frees the instance and the other dangles → use-after-free /
+      double free. }
     class var FIdentityMap: TDictionary<TBridgeIdentityKey, JSValue>;
 
     class procedure BuildMethodGroups(AClassInfo: TBridgeClassInfo);
     class function  FindConstructor(ARttiType: TRttiInstanceType): TRttiMethod;
     class function  ThrowDelphiException(ACtx: PJSContext; E: Exception): JSValue;
   public
-    /// <summary>RTTI 컨텍스트와 클래스·래퍼 맵을 만든다.</summary>
+    /// <summary>Creates the RTTI context and the class and wrapper maps.</summary>
     class procedure Initialize;
-    /// <summary>맵과 RTTI 컨텍스트를 해제한다. 이미 해제된 맵은 건너뛴다.</summary>
+    /// <summary>Frees the maps and RTTI context. Maps already freed are skipped.</summary>
     class procedure Finalize;
 
     /// <summary>
-    ///   아이덴티티 맵에서 (컨텍스트, 인스턴스) 에 등록된 래퍼를 제거한다.
-    ///   Delphi 객체를 Free 하기 전에 호출해, 컨텍스트에 남은 래퍼가 해제된
-    ///   인스턴스를 가리키는 use-after-free 를 방지한다.
+    ///   Removes the wrapper registered for (context, instance) from the identity map. Call before Freeing a Delphi
+    ///   object, preventing use-after-free by a wrapper left in a context pointing at a freed instance.
     /// </summary>
     class procedure ForgetWrapper(ACtx: PJSContext; AInstance: TObject);
 
     /// <summary>
-    ///   지정한 컨텍스트에 등록된 모든 래퍼 아이덴티티 엔트리와 이벤트 바인딩을
-    ///   제거한다. <b>컨텍스트를 해제하기 직전</b>에 호출하는 것을 계약으로 한다.
+    ///   Removes all wrapper identity entries and event bindings registered in the given context. By contract, call it
+    ///   right before freeing the context.
     /// </summary>
     /// <remarks>
-    ///   컨텍스트가 죽으면 그 컨텍스트에서 만든 JS 래퍼가 (JS_FreeContext/GC 시점에)
-    ///   파이널라이즈되는데, 이때 래퍼의 opaque 가 가리키는 Delphi 인스턴스가 이미
-    ///   해제됐으면 <c>BridgeFinalizer</c>/<c>BridgeGCMark</c> 가 그 죽은 포인터로
-    ///   이벤트 매니저(TObject 키 딕셔너리)를 조회하다가 <c>GetHashCode_Class</c> 에서
-    ///   use-after-free 가 된다. 컨텍스트 해제 전에 이 함수로 해당 컨텍스트의 엔트리를
-    ///   선제거하고 이벤트 바인딩(컨텍스트가 아직 살아있을 때 JS 참조 해제)을 정리한다.
-    ///   아이덴티티 맵의 JSValue 는 '빌린(borrowed)' 참조이므로(WrapObject 가 dup 없이
-    ///   저장) 여기서 <c>JS_FreeValue</c> 하지 않는다 — 하면 이중 해제가 된다.
+    ///   When a context dies, the JS wrappers made in it are finalized (at JS_FreeContext/GC), and if the Delphi
+    ///   instance the wrapper's opaque points at is already freed, <c>BridgeFinalizer</c>/<c>BridgeGCMark</c> look up
+    ///   the event manager (a TObject-keyed dictionary) with that dead pointer and hit use-after-free in
+    ///   <c>GetHashCode_Class</c>. Before freeing the context, this removes that context's entries first and cleans up
+    ///   event bindings (releasing JS references while the context is still alive). The JSValue in the identity map is a
+    ///   'borrowed' reference (WrapObject stores it without dup), so it is not <c>JS_FreeValue</c>d here: doing so would
+    ///   double free.
     /// </remarks>
-    /// <param name="ACtx">해제 예정인 QuickJS 컨텍스트 핸들.</param>
+    /// <param name="ACtx">Handle of the QuickJS context about to be freed.</param>
     class procedure ForgetContext(ACtx: PJSContext);
 
     /// <summary>
-    ///   런타임에 클래스를 등록한다 (1회)
+    ///   Registers a class in the runtime (once)
     /// </summary>
     /// <param name="ARuntime">
-    ///   QuickJS 런타임 핸들
+    ///   QuickJS runtime handle
     /// </param>
     /// <param name="AClass">
-    ///   등록할 Delphi 클래스
+    ///   Delphi class to register
     /// </param>
     class procedure RegisterClass(ARuntime: PJSRuntime; AClass: TClass);
 
     /// <summary>
-    ///   컨텍스트에 프로토타입과 생성자를 설치한다
+    ///   Installs the prototype and constructor in the context
     /// </summary>
     /// <param name="ACtx">
-    ///   QuickJS 컨텍스트 핸들
+    ///   QuickJS context handle
     /// </param>
     /// <param name="AClass">
-    ///   설치할 Delphi 클래스
+    ///   Delphi class to install
     /// </param>
     class procedure InstallClass(ACtx: PJSContext; AClass: TClass);
 
     /// <summary>
-    ///   기존 Delphi 객체를 JS 값으로 래핑한다
+    ///   Wraps an existing Delphi object as a JS value
     /// </summary>
     /// <param name="ACtx">
-    ///   QuickJS 컨텍스트 핸들
+    ///   QuickJS context handle
     /// </param>
     /// <param name="AInstance">
-    ///   래핑할 Delphi 객체
+    ///   Delphi object to wrap
     /// </param>
     /// <param name="AOwnership">
-    ///   소유권 모드 (기본: boDelphiOwned)
+    ///   Ownership mode (default: boDelphiOwned)
     /// </param>
     /// <returns>
-    ///   JS 객체 값
+    ///   JS object value
     /// </returns>
     class function WrapObject(ACtx: PJSContext; AInstance: TObject; AOwnership: TBridgeOwnership = boDelphiOwned): JSValue;
 
-    /// <summary>Delphi 쪽에서 해제하는(해제한) 인스턴스의 JS 래퍼를 모두 무효로 만든다.</summary>
+    /// <summary>Invalidates all JS wrappers of an instance being (or already) freed on the Delphi side.</summary>
     /// <remarks>
-    ///   무효가 된 래퍼의 메서드·프로퍼티를 스크립트가 쓰면 해제된 메모리 대신 JS 예외가 난다.
-    ///   TComponent 는 해제될 때 자동으로 불린다. 그 밖의 객체(TStrings 등)는 통지가 없으므로
-    ///   스크립트가 래퍼를 쥐고 있을 수 있으면 해제하는 쪽이 직접 부른다.
-    ///   주의: 부르지 않으면 같은 주소에 들어선 다른 객체가 옛 래퍼(옛 클래스의 메서드 표)로 불린다.
+    ///   If a script uses a method or property of an invalidated wrapper, a JS exception occurs instead of access to
+    ///   freed memory. Called automatically when a TComponent is freed. Other objects (TStrings etc.) give no
+    ///   notification, so whoever frees them calls it directly if a script may hold a wrapper.
+    ///   Warning: if not called, another object placed at the same address is called through the old wrapper (the old
+    ///   class's method table).
     /// </remarks>
     class procedure InvalidateInstance(AInstance: TObject);
 
-    /// <summary>런타임에 등록한 클래스 정보를 버린다. 런타임을 해제한 뒤에 부른다.</summary>
+    /// <summary>Discards the class information registered in a runtime. Call after freeing the runtime.</summary>
     /// <remarks>
-    ///   주의: 부르지 않으면 같은 주소에 새 런타임이 생겼을 때 옛 런타임의 클래스 ID 를 그대로 쓴다.
-    ///   <c>TQuickJSRuntime</c> 은 소멸자에서 스스로 부른다.
+    ///   Warning: if not called, when a new runtime appears at the same address the old runtime's class IDs are used.
+    ///   <c>TQuickJSRuntime</c> calls it itself in its destructor.
     /// </remarks>
     class procedure ForgetRuntime(ARuntime: PJSRuntime);
 
     /// <summary>
-    ///   Delphi TValue를 JS 값으로 변환한다
+    ///   Converts a Delphi TValue to a JS value
     /// </summary>
     class function DelphiToJS(ACtx: PJSContext; const AValue: TValue): JSValue;
 
     /// <summary>
-    ///   JS 값을 Delphi TValue로 변환한다
+    ///   Converts a JS value to a Delphi TValue
     /// </summary>
     class function JSToDelphi(ACtx: PJSContext; AValue: JSValue; ARttiType: TRttiType): TValue;
   end;
 
 // ---------------------------------------------------------------------------
-//  5개 cdecl 콜백 (unit-level)
+//  5 cdecl callbacks (unit-level)
 // ---------------------------------------------------------------------------
 
-/// <summary>JS 의 <c>new</c> 로 Delphi 클래스 래퍼를 만드는 cdecl 콜백.</summary>
+/// <summary>cdecl callback that makes a Delphi class wrapper for JS <c>new</c>.</summary>
 function  BridgeConstructor(ctx: PJSContext; new_target: JSValueConst; argc: Integer; argv: PJSValueConst; magic: Integer): JSValue; cdecl;
-/// <summary>JS 에서 Delphi 메서드를 호출하는 cdecl 콜백.</summary>
+/// <summary>cdecl callback that calls a Delphi method from JS.</summary>
 function  BridgeMethodDispatch(ctx: PJSContext; this_val: JSValueConst; argc: Integer; argv: PJSValueConst; magic: Integer): JSValue; cdecl;
-/// <summary>JS 에서 Delphi 속성을 읽는 cdecl 콜백.</summary>
+/// <summary>cdecl callback that reads a Delphi property from JS.</summary>
 function  BridgePropertyGetter(ctx: PJSContext; this_val: JSValueConst; magic: Integer): JSValue; cdecl;
-/// <summary>JS 에서 Delphi 속성에 값을 쓰는 cdecl 콜백.</summary>
+/// <summary>cdecl callback that writes a Delphi property from JS.</summary>
 function  BridgePropertySetter(ctx: PJSContext; this_val: JSValueConst; val: JSValueConst; magic: Integer): JSValue; cdecl;
-/// <summary>JS 래퍼가 GC 될 때 호출되는 cdecl 콜백. <c>boJSOwned</c> 인스턴스는 여기서 해제한다.</summary>
+/// <summary>cdecl callback called when a JS wrapper is GCed. <c>boJSOwned</c> instances are freed here.</summary>
 procedure BridgeFinalizer(rt: PJSRuntime; val: JSValueConst); cdecl;
-/// <summary>래퍼가 이벤트 바인딩을 통해 쥔 JS 값을 GC 에 표시하는 cdecl 콜백.</summary>
+/// <summary>cdecl callback that marks for GC the JS values a wrapper holds through event bindings.</summary>
 procedure BridgeGCMark(rt: PJSRuntime; val: JSValueConst; mark_func: Pointer); cdecl;
 
 implementation

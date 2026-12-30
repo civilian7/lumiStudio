@@ -1,23 +1,22 @@
 ﻿unit Vcl.MarkdownTypes;
 
-// 마크다운 <b>서식 갈래</b> 하나 — 위지윅 편집기와 소스 편집기가 <b>함께</b> 쓴다.
+// One <c>markdown format kind</c>: used <c>together</c> by the WYSIWYG editor and the source editor.
 //
-// 주의: <b>이 유닛이 따로 있는 까닭은 오직 하나다: 리소스를 끌고 오지 않는 것.</b>
-//   <c>Vcl.MarkdownEditor.pas</c> 에는 웹 번들이 통째로 박혀 있다(<c>{$R}</c> 로 2.1MB).
-//   <c>TextEditor.SCMarkdownSource</c> 와 앱들이 <b>이 열거형 하나 때문에</b> 그 유닛을
-//   <c>uses</c> 하면 스마트 링커도 그 리소스를 뺄 수 없다 — 위지윅 편집기를 한 번도
-//   만들지 않는 프로그램도 <b>2.1MB 를 지고 다닌다</b>.
+// Warning: <c>there is only one reason this unit is separate: it pulls in no resources.</c>
+//   <c>Vcl.MarkdownEditor.pas</c> has the whole web bundle embedded (2.1MB with <c>{$R}</c>).
+//   If <c>TextEditor.SCMarkdownSource</c> and apps put that unit in <c>uses</c> <c>for this one enumeration</c>,
+//   even the smart linker cannot drop the resource: a program that never creates the WYSIWYG editor would
+//   <c>carry 2.1MB</c>.
 //
-// 주의: 그래서 이 유닛에는 <b>리소스도 의존도 두지 않는다</b>. 여기에 무언가를 더하고 싶어지면
-//   먼저 「그것이 <c>{$R}</c> 나 무거운 유닛을 끌고 오는가」를 묻는다 — 끌고 온다면 이 유닛의
-//   존재 이유가 사라진다.
+// Warning: so this unit has <c>neither resources nor dependencies</c>. If you want to add something here,
+//   first ask "does it pull in <c>{$R}</c> or a heavy unit?": if it does, this unit's reason to exist is gone.
 
 interface
 
 type
-  /// <summary>마크다운 서식 갈래 — 굵게·제목·목록·인용 따위.</summary>
-  /// <remarks>주의: <b>두 화면이 같은 목록을 본다</b>: 위지윅(<c>TMarkdownEditor</c>)과 소스
-  ///   편집기(<c>TMarkdownSourceEditor</c>). 하나를 더하면 양쪽을 함께 봐야 한다.</remarks>
+  /// <summary>Markdown format kinds: bold, heading, list, quote and the like.</summary>
+  /// <remarks>Warning: <c>two screens look at the same list</c>: the WYSIWYG (<c>TMarkdownEditor</c>) and the source
+  ///   editor (<c>TMarkdownSourceEditor</c>). Adding one means looking at both.</remarks>
   TMarkdownFormat = (
     mdfBold,
     mdfItalic,
@@ -39,9 +38,10 @@ type
     mdfHorizontalRule
   );
 
-  /// <summary><see cref="TMarkdownFormat"/> → 프로토콜의 <c>format</c> 문자열.</summary>
+  /// <summary><see cref="TMarkdownFormat"/> to the protocol's <c>format</c> string.</summary>
   TMarkdownFormatHelper = record helper for TMarkdownFormat
-    /// <summary>마크다운 서식에 해당하는 프로토콜의 <c>format</c> 값을 반환한다. 정의되지 않은 서식 값에는 빈 문자열을 반환한다.</summary>
+    /// <summary>Returns the protocol <c>format</c> value for a markdown format. Returns an empty string for an undefined
+/// format value.</summary>
     function ToString: string;
   end;
 

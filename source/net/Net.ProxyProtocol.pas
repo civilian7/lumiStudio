@@ -2,22 +2,22 @@
 {                                                                              }
 {       Delphi network library                                                          }
 {                                                                              }
-{       HAProxy PROXY protocol v1/v2 — 클라 빌더 + 서버 파서                   }
+{       HAProxy PROXY protocol v1/v2: client builder + server parser                   }
 {                                                                              }
 {******************************************************************************}
 unit Net.ProxyProtocol;
 
 (*
   HAProxy PROXY protocol (https://www.haproxy.org/download/3.0/doc/proxy-protocol.txt):
-    v1 — ASCII 한 줄, '\r\n' 종결. 예:
+    v1 - one ASCII line ending with '\r\n'. E.g.:
          "PROXY TCP4 1.2.3.4 5.6.7.8 1234 5678\r\n"
-    v2 — 16B 시그니처+헤더 + 가변 주소. 시그니처:
+    v2 - 16B signature+header + variable address. Signature:
          0D 0A 0D 0A 00 0D 0A 51 55 49 54 0A
-         이후 1B(ver|cmd) 1B(family|transport) 2B(length BE) + 페이로드.
+         followed by 1B(ver|cmd) 1B(family|transport) 2B(length BE) + payload.
 
-  사용 시나리오:
-    - 리버스 프록시(HAProxy 등) 뒤에서 TCP 서버가 진짜 클라 IP 를 받음(수신 파서)
-    - 우리 클라가 업스트림으로 PROXY 헤더 송신(빌더)
+  Usage scenarios:
+    - A TCP server behind a reverse proxy (HAProxy etc.) receives the real client IP (receive parser)
+    - Our client sends a PROXY header upstream (builder)
 *)
 
 interface
@@ -29,47 +29,47 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>PROXY 헤더가 나타내는 주소 체계와 전송 계층 조합.</summary>
+  /// <summary>Combination of address family and transport layer a PROXY header indicates.</summary>
   TProxyFamily = (pfUnknown, pfTcp4, pfTcp6, pfUdp4, pfUdp6);
 
-  /// <summary>PROXY 헤더 파싱 결과.</summary>
+  /// <summary>Result of parsing a PROXY header.</summary>
   TProxyHeader = record
-    Version: Byte;          // 1 또는 2
+    Version: Byte;          // 1 or 2
     Family: TProxyFamily;
     SrcIP: string;
     DstIP: string;
     SrcPort: Word;
     DstPort: Word;
-    /// <summary>헤더가 점유한 총 바이트 수(소비량).</summary>
+    /// <summary>Total number of bytes the header occupies (amount consumed).</summary>
     Consumed: Integer;
-    /// <summary>v2 LOCAL 명령(프록시 자신의 상태 검사 등). True 면 주소는 비어 있고 연결의 실제 상대 주소를 그대로 쓴다.</summary>
+    /// <summary>v2 LOCAL command (health checks of the proxy itself etc.). If True the address is empty and the connection's real peer address is used.</summary>
     Local: Boolean;
   end;
 
-  /// <summary>PROXY protocol 파서/빌더. 모두 static 메서드.</summary>
+  /// <summary>PROXY protocol parser/builder. All static methods.</summary>
   TProxyProtocol = class
-    /// <summary>v1 텍스트 헤더 생성(라인 마지막 CRLF 포함).</summary>
+    /// <summary>Builds a v1 text header (including the CRLF at the end of the line).</summary>
     class function BuildV1(const AFamily: TProxyFamily; const ASrcIP, ADstIP: string;
       const ASrcPort, ADstPort: Word): TBytes; static;
-    /// <summary>v2 바이너리 헤더 생성. AFamily 에 따라 IPv4(12B 페이로드) 또는 IPv6(36B 페이로드).</summary>
+    /// <summary>Builds a v2 binary header. IPv4 (12B payload) or IPv6 (36B payload) depending on AFamily.</summary>
     class function BuildV2(const AFamily: TProxyFamily; const ASrcIP, ADstIP: string;
       const ASrcPort, ADstPort: Word): TBytes; static;
 
-    /// <summary>버퍼의 시작이 v1/v2 PROXY 헤더인지 자동 감지하여 파싱.
-    ///   불완전(아직 더 받아야 함)=False+AOut.Consumed=0,
-    ///   PROXY 헤더 아님=raise EProxyProtocol,
-    ///   파싱 성공=True+AOut 채움.</summary>
-    /// <remarks>주의: PROXY 헤더는 누구나 보낼 수 있다. 믿는 프록시에서 온 연결에만 읽어야 한다 —
-    ///   <c>IsTrustedSource</c> 로 연결의 실제 상대 주소를 먼저 확인하지 않으면 아무나 출발지 IP 를 꾸민다.</remarks>
+    /// <summary>Detects automatically whether the start of the buffer is a v1/v2 PROXY header and parses it.
+    ///   Incomplete (more needed)=False+AOut.Consumed=0,
+    ///   not a PROXY header=raise EProxyProtocol,
+    ///   parsed=True+AOut filled.</summary>
+    /// <remarks>Warning: anyone can send a PROXY header. Read it only on connections from a trusted proxy: unless you first
+    ///   check the connection's real peer address with <c>IsTrustedSource</c>, anyone can forge the source IP.</remarks>
     class function TryParse(const ABuf: TBytes; out AOut: TProxyHeader): Boolean; static;
-    /// <summary>연결의 실제 상대 주소가 믿는 프록시 목록에 드는지.</summary>
-    /// <param name="APeerIP">accept 한 소켓의 상대 주소(IPv4·IPv6, <c>::ffff:a.b.c.d</c> 도 받는다)</param>
-    /// <param name="ATrusted">믿는 주소 또는 CIDR(<c>10.0.0.0/8</c>, <c>::1</c>). 읽을 수 없는 항목은 건너뛴다</param>
-    /// <returns>목록이 비었거나 주소를 읽을 수 없으면 False</returns>
+    /// <summary>Whether the connection's real peer address is in the trusted proxy list.</summary>
+    /// <param name="APeerIP">Peer address of the accepted socket (IPv4, IPv6; <c>::ffff:a.b.c.d</c> is accepted too)</param>
+    /// <param name="ATrusted">Trusted addresses or CIDRs (<c>10.0.0.0/8</c>, <c>::1</c>). Unreadable entries are skipped</param>
+    /// <returns>False if the list is empty or the address cannot be read</returns>
     class function IsTrustedSource(const APeerIP: string; const ATrusted: array of string): Boolean; static;
   end;
 
-  /// <summary>PROXY 헤더가 아니거나 형식이 잘못되었을 때 발생한다.</summary>
+  /// <summary>Raised when it is not a PROXY header or is malformed.</summary>
   EProxyProtocol = class(Exception);
 
 implementation

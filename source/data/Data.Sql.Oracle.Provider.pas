@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Oracle IDatabaseProvider 구현
+///   Oracle IDatabaseProvider implementation
 /// </summary>
 unit Data.Sql.Oracle.Provider;
 
@@ -18,11 +18,11 @@ uses
 
 type
   /// <summary>
-  ///   Oracle provider 구현
+  ///   Oracle provider implementation
   /// </summary>
   TOracleProvider = class(TBaseProvider)
   protected
-    { TBaseProvider 훅 }
+    { TBaseProvider hooks }
     function  DatabaseConnected: Boolean; override;
     procedure CloseDatabase; override;
     function  GetColumnNames(const ATable: string): TArray<string>; override;
@@ -34,54 +34,63 @@ type
     procedure InvalidateSchemaCache; override;
 
     /// <summary>
-    ///   구체 Oracle database 객체 (서브클래스 내부용).
+    ///   Concrete Oracle database object (for internal use by subclasses).
     /// </summary>
     function  OraDatabase: TOracleDatabase; inline;
   public
     constructor Create(ADatabase: TOracleDatabase; AOwnsDatabase: Boolean = True);
 
-    { IDatabaseProvider — 엔진 고유 구현 }
+    { IDatabaseProvider — engine-specific implementation }
     function  GetDisplayName: string; override;
-    /// <summary>암호를 제외하거나 가린 표시용 Oracle 접속 URI를 반환한다.</summary>
+    /// <summary>Returns the Oracle connection URI for display with the password excluded or hidden.</summary>
     function  GetFilePath: string; override;
-    /// <summary>탐색기 아이콘을 고르는 데 쓰는 Oracle 방언 식별자를 반환한다.</summary>
+    /// <summary>Returns the Oracle dialect identifier used to choose the explorer icon.</summary>
     function  GetIconName: string; override;
-    /// <summary>서비스명, 호스트와 포트, 사용자, 접속 상태를 HTML 힌트로 반환한다. URI를 해석할 수 없으면 URI만 표시한다.</summary>
+    /// <summary>Returns the service name, host and port, user and connection state as an HTML hint. If the URI cannot
+/// be parsed, shows only the URI.</summary>
     function  GetHintText: string; override;
-    /// <summary>Oracle 테이블 목록의 이름과 객체 유형을 반환한다.</summary>
+    /// <summary>Returns the names and object types of the Oracle table list.</summary>
     function  GetTables: TArray<TNavTableInfo>; override;
-    /// <summary>지정한 테이블 열의 이름, 자료형, 기본값과 기본 키 등 메타데이터를 반환한다.</summary>
+    /// <summary>Returns metadata of the given table's columns, such as name, data type, default value and primary
+/// key.</summary>
     function  GetColumns(const ATable: string): TArray<TNavColumnInfo>; override;
-    /// <summary>지정한 테이블의 인덱스 이름, 고유 여부와 구성 열을 반환한다.</summary>
+    /// <summary>Returns the index names, uniqueness and member columns of the given table.</summary>
     function  GetIndexes(const ATable: string): TArray<TNavIndexInfo>; override;
-    /// <summary>지정한 테이블에 정의된 트리거의 이름 목록을 반환한다.</summary>
+    /// <summary>Returns the list of names of triggers defined on the given table.</summary>
     function  GetTriggers(const ATable: string): TArray<TNavTriggerInfo>; override;
-    /// <summary>접속 중인 Oracle의 서버 버전, 문자 집합, NLS 언어와 인스턴스 이름을 반환한다.</summary>
+    /// <summary>Returns the server version, character set, NLS language and instance name of the connected
+/// Oracle.</summary>
     function  GetProperties: TArray<TNavPropertyInfo>; override;
-    /// <summary>접속 사용자 소유 시퀀스의 이름, LAST_NUMBER와 증가량을 이름순으로 반환한다.</summary>
+    /// <summary>Returns the names, LAST_NUMBER and increment of the sequences owned by the connected user, in name
+/// order.</summary>
     function  GetSequences: TArray<TNavSequenceInfo>; override;
-    /// <summary>접속 사용자 소유의 독립 함수 이름을 이름순으로 반환한다.</summary>
+    /// <summary>Returns the names of the standalone functions owned by the connected user, in name order.</summary>
     function  GetFunctions: TArray<TNavRoutineInfo>; override;
-    /// <summary>접속 사용자 소유의 독립 프로시저 이름을 이름순으로 반환한다.</summary>
+    /// <summary>Returns the names of the standalone procedures owned by the connected user, in name order.</summary>
     function  GetProcedures: TArray<TNavRoutineInfo>; override;
-    /// <summary>지정한 테이블의 생성 DDL을 조회해 반환한다.</summary>
+    /// <summary>Queries and returns the creation DDL of the given table.</summary>
     function  GetDDL(const ATable: string): string; override;
-    /// <summary>기본 키로 행을 대조하는 Oracle MERGE 문을 생성한다. 기본 키가 없으면 단순 INSERT 문을 생성한다.</summary>
+    /// <summary>Generates an Oracle MERGE statement that matches rows by primary key. Without a primary key, generates
+/// a plain INSERT statement.</summary>
     function  GenerateUpsert(const ATable: string): string; override;
-    /// <summary>지정한 테이블의 열별 제약 조건과 테이블 수준 CHECK 제약 조건을 포함한 상세 정보를 반환한다.</summary>
+    /// <summary>Returns detail information of the given table including per-column constraints and table-level CHECK
+/// constraints.</summary>
     function  GetTableDetail(const ATable: string): TNavTableDetail; override;
-    /// <summary>지정한 테이블의 외래 키마다 원본 열, 참조 테이블과 열, 갱신·삭제 규칙을 반환한다.</summary>
+    /// <summary>Returns, for each foreign key of the given table, the source column, referenced table and column, and
+/// update and delete rules.</summary>
     function  GetForeignKeys(const ATable: string): TArray<TNavForeignKeyInfo>; override;
-    /// <summary>접속 사용자 소유 테이블이나 열에 등록된 Oracle 코멘트를 조회한다.</summary>
+    /// <summary>Queries the Oracle comment registered on a table or column owned by the connected user.</summary>
     function  GetComment(const AType, AName, ASubName: string): string; override;
-    /// <summary>Oracle COMMENT ON 문으로 지정한 테이블이나 열의 코멘트를 설정한다.</summary>
-    /// <remarks>주의: 미접속 상태이거나 AType이 table 또는 column이 아니면 코멘트를 변경하지 않고 반환한다.</remarks>
+    /// <summary>Sets the comment of the given table or column with the Oracle COMMENT ON statement.</summary>
+    /// <remarks>Warning: if not connected or AType is not table or column, returns without changing the
+    /// comment.</remarks>
     procedure SetComment(const AType, AName, ASubName, AComment: string); override;
-    /// <summary>Oracle 내장 코멘트 기능의 사용 여부로 현재 접속 상태를 반환한다.</summary>
+    /// <summary>Returns the current connection state as whether Oracle's built-in comment feature can be
+/// used.</summary>
     function  HasCommentTable: Boolean; override;
 
     /// <summary>
-    ///   내부 Oracle database 객체
+    ///   Internal Oracle database object
     /// </summary>
     property Database: TOracleDatabase read OraDatabase;
   end;
@@ -91,8 +100,8 @@ type
   /// </summary>
   TOracleProviderFactory = class(TInterfacedObject, IDatabaseProviderFactory)
   public
-    /// <summary>Oracle 접속 URI를 열고 연결을 소유하는 공급자를 생성한다.</summary>
-    /// <param name="APassword">비어 있지 않으면 해석된 접속 URI의 암호를 이 값으로 설정한다.</param>
+    /// <summary>Opens an Oracle connection URI and creates a provider that owns the connection.</summary>
+    /// <param name="APassword">If not empty, sets the password of the parsed connection URI to this value.</param>
     function CreateProvider(const AFilePath: string; const APassword: string = ''): IDatabaseProvider;
   end;
 

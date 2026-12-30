@@ -1,8 +1,8 @@
 ﻿unit Vcl.GridChangeTracker;
 
-// TGrid 의 편집 변경 추적기.
-// Vcl.Grid.pas 비대화 완화를 위해 분리 — 그리드를 전혀 참조하지 않는 자기완결 클래스라
-// 단방향 분리(Vcl.Grid interface → 본 유닛)로 순환 참조가 없다.
+// Edit change tracker of TGrid.
+// Split out to relieve bloat of Vcl.Grid.pas - a self-contained class that does not reference the grid at all, so
+// with a one way split (Vcl.Grid interface to this unit) there is no circular reference.
 
 interface
 
@@ -12,14 +12,14 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>행 상태 (편집 추적)</summary>
+  /// <summary>Row state (edit tracking)</summary>
   TGridRowState = (
     rsNormal,
     rsInserted,
     rsDeleted
   );
 
-  /// <summary>변경된 셀 정보</summary>
+  /// <summary>Information of a changed cell</summary>
   TCellChange = record
     Col: Integer;
     Row: Integer;
@@ -27,18 +27,19 @@ type
     NewValue: string;
   end;
 
-/// <summary>열 하나를 <c>AFromIndex</c> 에서 <c>AToIndex</c> 로 옮길 때, 옮기기 전 번호가 <c>ACol</c> 인 열이 받는 새 번호.</summary>
-/// <remarks>옮긴 열은 목적지로 가고, 그 사이에 있던 열들은 한 칸씩 밀린다. 그 밖의 열은 그대로다.</remarks>
-/// <param name="ACol">옮기기 전의 열 번호.</param>
-/// <param name="AFromIndex">옮긴 열의 원래 자리.</param>
-/// <param name="AToIndex">옮긴 열의 새 자리.</param>
-/// <returns>옮긴 뒤의 열 번호.</returns>
+/// <summary>When one column moves from <c>AFromIndex</c> to <c>AToIndex</c>, the new number the column whose number
+/// before the move was <c>ACol</c> gets.</summary>
+/// <remarks>The moved column goes to the destination, and the columns in between shift by one. Other columns stay.</remarks>
+/// <param name="ACol">Column number before the move.</param>
+/// <param name="AFromIndex">Original place of the moved column.</param>
+/// <param name="AToIndex">New place of the moved column.</param>
+/// <returns>Column number after the move.</returns>
 function MovedColumnIndex(ACol, AFromIndex, AToIndex: Integer): Integer;
 
 type
 
   /// <summary>
-  ///   변경 추적기. 편집 모드에서 셀/행 변경 이력을 관리합니다.
+  ///   Change tracker. Manages the cell and row change history in edit mode.
   /// </summary>
   TChangeTracker = class
   private
@@ -52,76 +53,86 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   셀 값 변경을 추적합니다. OldValue = NewValue이면 변경 항목을 제거합니다.
+    ///   Tracks a cell value change. Removes the change entry if OldValue = NewValue.
     /// </summary>
     procedure TrackCellChange(ACol, ARow: Integer; const AOldValue, ANewValue: string);
     /// <summary>
-    ///   칸이 바뀌었음을 <b>글이 같아도</b> 적는다. 칸에 보이는 글이 내용을 다 담지 못하는 값(첨부)에 쓴다 —
-    ///   「(BLOB 3 bytes)」 는 내용이 달라져도 그대로다.
+    ///   Records that a cell changed even if the text is the same. Used for values whose cell text does not hold all
+    ///   the content (attachments) - "(BLOB 3 bytes)" stays the same even when the content differs.
     /// </summary>
-    /// <param name="ACol">열 번호.</param>
-    /// <param name="ARow">데이터 행 번호.</param>
-    /// <param name="AOldValue">바뀌기 전에 칸에 보이던 글.</param>
-    /// <param name="ANewValue">바뀐 뒤에 칸에 보이는 글.</param>
+    /// <param name="ACol">Column number.</param>
+    /// <param name="ARow">Data row number.</param>
+    /// <param name="AOldValue">Text shown in the cell before the change.</param>
+    /// <param name="ANewValue">Text shown in the cell after the change.</param>
     procedure TrackCellTouched(ACol, ARow: Integer; const AOldValue, ANewValue: string);
-    /// <summary>지정한 행의 상태를 삽입(rsInserted)으로 기록한다.</summary>
+    /// <summary>Records the state of the specified row as inserted (rsInserted).</summary>
     procedure TrackRowInserted(ARow: Integer);
-    /// <summary>지정한 행의 상태를 삭제(rsDeleted)로 기록한다.</summary>
+    /// <summary>Records the state of the specified row as deleted (rsDeleted).</summary>
     procedure TrackRowDeleted(ARow: Integer);
-    /// <summary>지정한 셀의 변경 기록이 있으면 AChange에 담고 True를 반환한다.</summary>
+    /// <summary>If there is a change record of the specified cell, puts it in AChange and returns True.</summary>
     function  GetCellChange(ACol, ARow: Integer; out AChange: TCellChange): Boolean;
-    /// <summary>지정한 행의 삽입 또는 삭제 상태를 반환하며, 기록이 없으면 rsNormal을 반환한다.</summary>
+    /// <summary>Returns the inserted or deleted state of the specified row, rsNormal if there is no record.</summary>
     function  GetRowState(ARow: Integer): TGridRowState;
-    /// <summary>셀 값 변경이나 행 삽입·삭제 기록이 하나라도 있으면 True를 반환한다.</summary>
+    /// <summary>Returns True if there is any cell value change or row insert/delete record.</summary>
     function  HasChanges: Boolean;
-    /// <summary>지정한 셀에 값 변경 기록이 있으면 True를 반환한다.</summary>
+    /// <summary>Returns True if the specified cell has a value change record.</summary>
     function  IsCellModified(ACol, ARow: Integer): Boolean;
-    /// <summary>지정한 행에 값 변경이 기록된 셀이 하나라도 있으면 True를 반환한다.</summary>
+    /// <summary>Returns True if the specified row has at least one cell with a recorded value change.</summary>
     function  IsRowModified(ARow: Integer): Boolean;
-    /// <summary>기록된 모든 셀 값 변경을 배열로 반환한다.</summary>
+    /// <summary>Returns all recorded cell value changes as an array.</summary>
     function  GetAllChanges: TArray<TCellChange>;
-    /// <summary>삭제 상태로 기록된 행 번호를 오름차순 배열로 반환한다.</summary>
+    /// <summary>Returns the row numbers recorded as deleted in an ascending array.</summary>
     function  GetDeletedRows: TArray<Integer>;
-    /// <summary>삽입 상태로 기록된 행 번호를 오름차순 배열로 반환한다.</summary>
+    /// <summary>Returns the row numbers recorded as inserted in an ascending array.</summary>
     function  GetInsertedRows: TArray<Integer>;
-    /// <summary>지정한 셀의 변경 기록을 지우고 해당 행의 수정 셀 수를 갱신한다. 셀 값은 호출자가 복원한다.</summary>
+    /// <summary>Clears the change record of the specified cell and updates that row's modified cell count. The caller
+/// restores the cell value.</summary>
     procedure RevertCell(ACol, ARow: Integer);
-    /// <summary>AFromRow 이상의 행 키(FChanges/FRowStates/FModifiedRows)를 ADelta 만큼 이동합니다(행 삽입/삭제 시프트).</summary>
+    /// <summary>Moves row keys (FChanges/FRowStates/FModifiedRows) at or above AFromRow by ADelta (row insert/delete
+/// shift).</summary>
     procedure ShiftRows(AFromRow, ADelta: Integer);
-    /// <summary>열이 옮겨졌을 때 셀 변경의 열 번호를 따라 옮긴다.</summary>
-    /// <remarks>주의: 이것을 부르지 않으면 「고친 셀」 표시와 저장할 변경 목록이 옛 자리의 다른 열을 가리킨다.</remarks>
-    /// <param name="AFromIndex">옮긴 열의 원래 자리.</param>
-    /// <param name="AToIndex">옮긴 열의 새 자리.</param>
+    /// <summary>When a column has moved, moves the column numbers of cell changes along.</summary>
+    /// <remarks>Warning: without calling this, the "edited cell" marks and the change list to save point to a different
+    ///   column at the old place.</remarks>
+    /// <param name="AFromIndex">Original place of the moved column.</param>
+    /// <param name="AToIndex">New place of the moved column.</param>
     procedure MoveColumn(AFromIndex, AToIndex: Integer);
-    /// <summary>열 하나가 지워질 때, 그 열의 변경을 버리고 뒤 열의 변경을 한 칸 당겨 적는다.</summary>
-    /// <param name="ACol">지워지는 열.</param>
-    /// <remarks>주의: 당겨 적지 않으면 「고친 셀」 표시가 옆 열에 붙어, 저장할 때 다른 컬럼으로 변경이 나간다.</remarks>
+    /// <summary>When a column is deleted, discards that column's changes and rewrites later columns' changes shifted by
+/// one.</summary>
+    /// <param name="ACol">Column being deleted.</param>
+    /// <remarks>Warning: without shifting, "edited cell" marks stick to the neighboring column and on save the change
+    ///   goes out to a different column.</remarks>
     procedure RemoveColumn(ACol: Integer);
-    /// <summary>행 하나가 다른 자리로 갈 때, 행 번호로 적어 둔 변경·행 상태를 새 번호로 옮겨 적는다.</summary>
-    /// <param name="AFromRow">옮기기 전 번호.</param>
-    /// <param name="AToRow">옮긴 뒤 번호.</param>
-    /// <remarks>주의: 옮겨 적지 않으면 「고친 행·새 행·지운 행」 표시가 다른 행에 붙어, 저장할 때 엉뚱한 행의 변경이 나간다.</remarks>
+    /// <summary>When one row goes to another place, rewrites changes and row states recorded by row number to the new
+/// numbers.</summary>
+    /// <param name="AFromRow">Number before the move.</param>
+    /// <param name="AToRow">Number after the move.</param>
+    /// <remarks>Warning: without rewriting, "edited row, new row, deleted row" marks stick to other rows and on save
+    ///   the wrong row's changes go out.</remarks>
     procedure MoveRow(AFromRow, AToRow: Integer);
-    /// <summary>ARow 행의 모든 추적 항목(셀변경/상태/수정카운트)을 제거합니다(행 물리 삭제 시).</summary>
+    /// <summary>Removes all tracking entries of row ARow (cell changes, state, modified count) (on physical row
+/// delete).</summary>
     procedure DropRow(ARow: Integer);
     /// <summary>
-    ///   여러 행을 한 번에 물리 삭제한 것처럼 반영합니다 — 그 행들의 항목을 지우고, 나머지 행 키를
-    ///   그 아래에서 지워진 행 수만큼 당깁니다. 큰 행부터 <see cref="DropRow"/> +
-    ///   <see cref="ShiftRows"/>(행+1, -1) 을 반복한 결과와 같지만 딕셔너리를 한 번씩만 다시 짓습니다.
+    ///   Reflects as if several rows were physically deleted at once - removes those rows' entries and shifts the
+    ///   remaining row keys by the number of rows deleted below them. The same result as repeating
+    ///   <see cref="DropRow"/> + <see cref="ShiftRows"/>(row+1, -1) from the largest row, but the dictionaries are
+    ///   rebuilt only once each.
     /// </summary>
-    /// <param name="ASortedRows">오름차순·중복 없는 행 번호</param>
+    /// <param name="ASortedRows">Ascending row numbers without duplicates</param>
     procedure DropRows(const ASortedRows: TArray<Integer>);
     /// <summary>
-    ///   여러 행을 한 번에 끼운 것처럼 반영합니다 — 기존 행 키를 그 앞에 끼워진 행 수만큼 밉니다.
-    ///   작은 위치부터 <see cref="ShiftRows"/>(위치, 1) 을 반복한 결과와 같지만 딕셔너리를 한 번씩만 다시 짓습니다.
+    ///   Reflects as if several rows were inserted at once - pushes existing row keys by the number of rows inserted
+    ///   before them. The same result as repeating <see cref="ShiftRows"/>(position, 1) from the smallest position,
+    ///   but the dictionaries are rebuilt only once each.
     /// </summary>
-    /// <param name="ASortedRows">끼운 뒤의 행 번호. 오름차순·중복 없음.</param>
+    /// <param name="ASortedRows">Row numbers after insertion. Ascending, without duplicates.</param>
     procedure InsertRows(const ASortedRows: TArray<Integer>);
-    /// <summary>AFromRow 이상 모든 행의 추적 항목을 1회 순회로 제거합니다(행 대량 축소 시).</summary>
+    /// <summary>Removes the tracking entries of all rows at or above AFromRow in one pass (on bulk row shrink).</summary>
     procedure DropRowsFrom(AFromRow: Integer);
-    /// <summary>ARow 의 행 상태(rsInserted/rsDeleted)만 제거합니다(행 삭제 취소 등).</summary>
+    /// <summary>Removes only the row state (rsInserted/rsDeleted) of ARow (cancel row delete and so on).</summary>
     procedure ClearRowState(ARow: Integer);
-    /// <summary>모든 셀 변경 기록, 행별 수정 셀 수, 행 삽입·삭제 상태를 지운다.</summary>
+    /// <summary>Clears all cell change records, per row modified cell counts and row insert/delete states.</summary>
     procedure Clear;
   end;
 

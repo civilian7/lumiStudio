@@ -1,9 +1,9 @@
 ﻿/// <summary>
-///   테마 지원 멀티라인 텍스트 표시/편집 컨트롤 (Direct2D 자체 구현).
-///   Task 1: TStrings 저장소 + 읽기전용 표시 + 수직 스크롤 + 가시행 가상화.
-///   Task 2: 캐럿 + 키보드 내비 + 선택 + 마우스 hit-test + 깜빡임.
-///   Task 4: WordWrap 레이아웃 + 수평 스크롤 + ScrollBars 매핑 마감.
-///   Task 5: 멀티라인 IME(조합 인라인 표시·확정) + EM_LINESCROLL/EM_SCROLLCARET 호환 shim.
+///   Themed multiline text display and editing control (own Direct2D implementation).
+///   Task 1: TStrings storage + read-only display + vertical scroll + visible line virtualization.
+///   Task 2: caret + keyboard navigation + selection + mouse hit test + blinking.
+///   Task 4: WordWrap layout + horizontal scroll + finishing ScrollBars mapping.
+///   Task 5: multiline IME (inline composition display and commit) + EM_LINESCROLL/EM_SCROLLCARET compatibility shim.
 /// </summary>
 unit Vcl.Memo;
 
@@ -27,59 +27,59 @@ uses
   Vcl.Direct2D,
   Vcl.EditMenu,
   Vcl.ScrollControl,
-  Vcl.Style,          { TControlStyleState — ImeHighlightColor 의 인자 }
+  Vcl.Style,          { TControlStyleState: argument of ImeHighlightColor }
   Vcl.Themes,
-  Vcl.EditMessages,   { Win32 에디트의 메시지(EM_SETSEL …) }
+  Vcl.EditMessages,   { Messages of the Win32 edit (EM_SETSEL ...) }
   Vcl.EditTarget,     { IEditTarget }
   Vcl.UIAProvider,
   Vcl.UITypes;
 {$ENDREGION}
 
 const
-  /// <summary>메모의 글 둘레 안쪽 여백 기본값(96DPI 논리 px) — 좌우는 <c>Vcl.Edit</c> 의 좌우 여백(8)과 맞춘 값이다.</summary>
+  /// <summary>Default inner padding around the memo text (96DPI logical px): the left and right match the left and
+/// right padding (8) of <c>Vcl.Edit</c>.</summary>
   CMemoPaddingX = 8;
   CMemoPaddingY = 4;
 
 type
-  /// <summary>커서 위치 — 논리 줄(Line) + 열(Col, 0-based 문자 인덱스).</summary>
+  /// <summary>Cursor position: logical line (Line) + column (Col, 0-based character index).</summary>
   TMemoPos = record
     Line: Integer;
     Col: Integer;
   end;
 
-  /// <summary>시각행(visual row) — 논리 줄 번호 + 시작 열 + 문자 수.</summary>
+  /// <summary>Visual row: logical line number + start column + character count.</summary>
   TMemoRow = record
-    Line: Integer;      // 논리 줄 인덱스
-    StartCol: Integer;  // 시각행 시작 열 (0-based)
-    Len: Integer;       // 이 시각행의 문자 수
+    Line: Integer;      // Logical line index
+    StartCol: Integer;  // Start column of the visual row (0-based)
+    Len: Integer;       // Number of characters in this visual row
   end;
 
-  /// <summary>undo 레코드 — 삽입/삭제 원자 동작을 기록합니다.</summary>
+  /// <summary>Undo record: records an atomic insert or delete operation.</summary>
   TMemoUndoRec = record
-    Caret: TMemoPos;      // 동작 전 캐럿 위치
-    Anchor: TMemoPos;     // 동작 전 선택 앵커 (Line=-1 = 선택 없음)
-    InsertedText: string;   // 삽입된 텍스트 (삽입 동작 시)
-    DeletedText: string;    // 삭제된 텍스트 (삭제 동작 시)
-    DeletedAt: TMemoPos;  // 삭제/삽입이 일어난 시작 위치
+    Caret: TMemoPos;      // Caret position before the operation
+    Anchor: TMemoPos;     // Selection anchor before the operation (Line=-1 = no selection)
+    InsertedText: string;   // Inserted text (for an insert)
+    DeletedText: string;    // Deleted text (for a delete)
+    DeletedAt: TMemoPos;  // Start position where the delete or insert happened
   end;
 
-  { 전방 선언 }
+  { Forward declarations }
   TCustomMemo = class;
 
-  /// <summary>TMemo 의 TStrings 저장소. 내부 TStringList 를 백킹으로 사용하며
-  ///   변경 시 소유 메모의 LinesChanged 를 호출합니다.</summary>
+  /// <summary>TStrings storage of TMemo. Uses an internal TStringList as backing and calls LinesChanged of the owning
+  ///   memo on change.</summary>
   TMemoStrings = class(TStrings)
   private
     FList: TStringList;
     FMemo: TCustomMemo;
-    /// <summary>줄바꿈이 든 문자열을 줄 배열로 가른다. 없으면 원문 한 개.</summary>
+    /// <summary>Splits a string containing line breaks into an array of lines. Without them, the original as one.</summary>
     /// <remarks>
-    ///   주의: <b>한 항목 = 한 줄</b>이 이 목록의 불변식이다. 깨지면 <b>화면이 겹쳐 그려진다</b> —
-    ///   그리기는 DirectWrite 가 하므로 개행이 든 항목은 <b>여러 줄로 그려지는데 높이는
-    ///   한 줄로 계산</b>돼 다음 줄이 그 위에 포개진다.
-    ///   <para>표준 <c>TMemo</c> 는 <c>Lines.Add(여러 줄)</c> 을 여러 줄로 풀어 주므로,
-    ///   그쪽에서 그대로 옮겨 온 코드가 <b>조용히</b> 깨진다 — 예외도 경고도 없다
-    ///   (예: JSON 을 통째로 <c>Add</c> 하면 글자가 겹친다).</para>
+    ///   Warning: <c>one item = one line</c> is the invariant of this list. If broken, <c>the screen draws overlapped</c>:
+    ///   DirectWrite draws, so an item with newlines is <c>drawn as several lines while its height is computed as one
+    ///   line</c> and the next line lands on top of it.
+    ///   <para>The standard <c>TMemo</c> unfolds <c>Lines.Add(multiline)</c> into several lines, so code moved from
+    ///   there breaks <c>silently</c>: no exception or warning (e.g. <c>Add</c>ing JSON whole makes text overlap).</para>
     /// </remarks>
     class function SplitToLines(const AStr: string): TArray<string>; static;
   protected
@@ -92,17 +92,17 @@ type
   public
     constructor Create(AMemo: TCustomMemo);
     destructor Destroy; override;
-    /// <summary>모든 줄을 지웁니다.</summary>
+    /// <summary>Deletes all lines.</summary>
     procedure Clear; override;
-    /// <summary>줄 하나를 지웁니다.</summary>
+    /// <summary>Deletes one line.</summary>
     procedure Delete(AIndex: Integer); override;
-    /// <summary>지정한 자리에 줄 하나를 끼워 넣습니다.</summary>
+    /// <summary>Inserts one line at the given position.</summary>
     procedure Insert(AIndex: Integer; const AStr: string); override;
   end;
 
   /// <summary>
-  ///   메모의 글 둘레 안쪽 여백 — 기본은 좌우 8·위아래 4(96DPI 논리 px). 그룹 상자의
-  ///   <c>TGroupBoxPadding</c> 과 같은 방식이다(기본값인 변은 폼 파일에 실리지 않는다).
+  ///   Inner padding around the memo text: by default 8 left and right, 4 top and bottom (96DPI logical px). Works the
+  ///   same way as <c>TGroupBoxPadding</c> of the group box (sides at their default are not stored in the form file).
   /// </summary>
   TMemoPadding = class(TPadding)
   protected
@@ -115,41 +115,43 @@ type
   end;
 
   /// <summary>
-  ///   테마 지원 Direct2D 멀티라인 텍스트 편집 컨트롤.
-  ///   Task 1 범위: TStrings 저장소, 읽기전용 표시, 수직 스크롤, 가시행 가상화.
-  ///   Task 2 범위: 캐럿/선택 필드, 좌표 변환, 키보드 내비, 마우스 hit-test, 깜빡임.
+  ///   Themed Direct2D multiline text editing control.
+  ///   Task 1 scope: TStrings storage, read-only display, vertical scroll, visible line virtualization.
+  ///   Task 2 scope: caret/selection fields, coordinate conversion, keyboard navigation, mouse hit test, blinking.
   /// </summary>
   TCustomMemo = class(TScrollControl, IAccessibleControl, IErrorState, IEditTarget, IEditMessageTarget, IUndoTarget, IValidatable, ILineSized)
   private
     FLines: TMemoStrings;
     FPlaceholder: string;
     FRows: TList<TMemoRow>;
-    { 접힌 줄의 줄바꿈 결과(줄 글자 → 시각행). FWrapCacheSig 가 폭·글꼴·배율이다 — WrapLine 참조. }
+    { Wrap results of wrapped lines (line characters to visual rows). FWrapCacheSig is width, font and scale: see
+  WrapLine. }
     FWrapCache: TDictionary<string, TArray<TMemoRow>>;
     FWrapCacheSig: string;
-    { 줄 글자 → 그 폭(px). FWidthCacheSig 가 글꼴·배율이다 — LineWidth 참조. }
+    { Line characters to their width (px). FWidthCacheSig is font and scale: see LineWidth. }
     FWidthCache: TDictionary<string, Integer>;
     FWidthCacheSig: string;
-    FErrorText: string;       // 비어 있지 않으면 오류 상태 — 테두리를 status.danger 로 + 힌트로 사유
-    { 오류가 힌트를 덮어쓰는 동안 보관하는 앱의 원래 힌트 — 오류를 지우면 되돌린다. }
+    FErrorText: string;       // If not empty, error state: border in status.danger + the reason as a hint
+    { The app's original hint, kept while the error overwrites the hint - restored when the error is cleared. }
     FSavedHint: string;
     FSavedParentShowHint: Boolean;
     FSavedShowHint: Boolean;
     FHintSaved: Boolean;
-    FRequired: Boolean;       // 필수 입력 — 테두리를 required.border 로, ValidateInput 이 빈 값을 잡는다
+    FRequired: Boolean;       // Required input: border in required.border; ValidateInput catches an empty value
     FOnValidate: TValidateInputEvent;
     FReadOnly: Boolean;
-    FByProgram: Boolean;       { SelText·EM_REPLACESEL 이 바꾸는 중 — 읽기 전용이어도 된다 }
+    FByProgram: Boolean;       { SelText or EM_REPLACESEL is changing the text - allowed even when read only }
     FWantReturns: Boolean;
     FCharCase: TEditCharCase;
     FHideSelection: Boolean;
     FLeftMargin: Integer;
     FRightMargin: Integer;
     FContentPadding: TPadding;
-    { 지금의 줄 배치(RebuildLayout)가 쓴 뷰포트 폭 — 스타일시트가 여백을 바꾸면 그릴 때 알아채 다시 배치한다. }
+    { Viewport width used by the current line layout (RebuildLayout): if the stylesheet changes padding, it is noticed at
+  paint time and laid out again. }
     FLayoutWidth: Integer;
     FImeMode: TImeMode;
-    /// imDisable 로 떼어낸 입력 컨텍스트(복원용)
+    /// Input context detached by imDisable (for restoring)
     FImeSavedContext: HIMC;
     FWantTabs: Boolean;
     FLineSpacing: Integer;
@@ -158,37 +160,37 @@ type
     FScrollStyle: System.UITypes.TScrollStyle;
     FOnChange: TNotifyEvent;
     FInLinesChanged: Boolean;
-    { FOwnEdit — 지금의 줄 변경이 메모 자신의 편집(입력·삭제·실행 취소)이다. 아니면 코드가 Lines 를 바꾼 것이다.
-      FLinesDirty — OnChange 처리기 안에서 줄이 또 바뀌었다(LinesChanged 참조). }
+    { FOwnEdit: the current line change is the memo's own edit (input, delete, undo). Otherwise code changed Lines.
+      FLinesDirty: lines changed again inside the OnChange handler (see LinesChanged). }
     FOwnEdit: Boolean;
     FLinesDirty: Boolean;
     FMaxLength: Integer;
-    FAutoPopupMenu: Boolean;   // PopupMenu 미지정 시 표준 편집 메뉴를 띄울지
+    FAutoPopupMenu: Boolean;   // whether to show the standard edit menu when PopupMenu is not assigned
 
-    // Task 3 — Undo/Redo 스택
+    // Task 3: Undo/Redo stacks
     FUndo: TList<TMemoUndoRec>;
-    { UndoEdit 가 되돌릴 글. 사람이 고치기 시작할 때 적는다 }
+    { The text UndoEdit restores. Recorded when the person starts editing }
     FBeforeText: string;
     FBeforeKept: Boolean;
     FBeforeModified: Boolean;
     FRedo: TList<TMemoUndoRec>;
 
-    // Task 2 — 캐럿/선택 필드
+    // Task 2: caret/selection fields
     FCaret: TMemoPos;
-    FSelAnchor: TMemoPos;   // Line=-1 → 선택 없음
+    FSelAnchor: TMemoPos;   // Line=-1 means no selection
     FCaretOn: Boolean;
     FModified: Boolean;
     FMouseSel: Boolean;
-    FWordDrag: Boolean;       // 더블클릭한 채 끄는 중 — 낱말 단위로 선택을 넓힌다
-    FWordLoCol, FWordHiCol: Integer;   // 더블클릭으로 고른 낱말의 열 범위(FWordClickLine 줄)
-    FLastMouseX, FLastMouseY: Integer;  // 끄는 중 마지막 마우스 위치 — 밖에 머물 때 자동 스크롤에 쓴다
-    FDesiredX: Integer;   // 위·아래 이동 중 유지할 가로 위치(픽셀). -1 이면 아직 없음
-    FKeepX: Boolean;      // MoveCaret 이 FDesiredX 를 지우지 않게 하는 표식
-    FTypingRun: Boolean;  // 직전 편집이 이어 치는 글자 입력인가 — True 면 다음 글자를 같은 되돌리기 단계에 합친다
-    FWordClickTick: Cardinal;   // 마지막 더블클릭 시각 — 이어 한 번 더 누르면(트리플클릭) 줄을 고른다
+    FWordDrag: Boolean;       // Dragging with the double click held: extends the selection by words
+    FWordLoCol, FWordHiCol: Integer;   // Column range of the word picked by double click (line FWordClickLine)
+    FLastMouseX, FLastMouseY: Integer;  // Last mouse position while dragging: used for auto scroll while it stays outside
+    FDesiredX: Integer;   // Horizontal position (pixels) kept during up/down movement. -1 if none yet
+    FKeepX: Boolean;      // Mark that keeps MoveCaret from clearing FDesiredX
+    FTypingRun: Boolean;  // Whether the previous edit was continued typing: if True, the next character is merged into the same undo step
+    FWordClickTick: Cardinal;   // Time of the last double click: one more click right after (triple click) selects the line
     FWordClickLine: Integer;
 
-    // Task 5 — IME 조합 중 문자열 (GCS_COMPSTR)
+    // Task 5: string being composed by the IME (GCS_COMPSTR)
     FImeComp: string;
 
     function  GetLines: TStrings;
@@ -201,7 +203,8 @@ type
     procedure SetLineSpacing(AValue: Integer);
     procedure SetWordWrap(AValue: Boolean);
     procedure SetAlignment(AValue: TAlignment);
-    /// <summary>정렬을 반영해 <c>AText</c> 한 줄이 뷰포트 안에서 밀려나는 픽셀 수를 돌려줍니다.</summary>
+    /// <summary>Returns the number of pixels one line of <c>AText</c> is pushed within the viewport, reflecting
+/// alignment.</summary>
     function  AlignOffsetX(const AText: string): Integer;
     procedure SetReadOnly(AValue: Boolean);
     function  IsLocked: Boolean;
@@ -213,41 +216,43 @@ type
     procedure SetScrollStyle(AValue: System.UITypes.TScrollStyle);
     procedure ApplyScrollBars;
 
-    // 빈 모델 안전 접근
-    /// <summary>글자가 하나도 없는 상태인지 돌려줍니다.</summary>
+    // Safe access to an empty model
+    /// <summary>Returns whether there is not a single character.</summary>
     /// <remarks>
-    ///   주의: <b>빈 상태는 모양이 둘</b>이다 — 생성 직후·<c>Clear</c> 뒤의 <c>Count = 0</c> 과,
-    ///   한 줄만 남고 그 줄이 빈 <c>Count = 1</c>. 앞의 것을 빠뜨리면 <b>새로 만든 메모가
-    ///   빈 것으로 세어지지 않는다.</b>
-    ///   <c>FLines.Text = ''</c> 로 대신하지 말 것 — 그때마다 전체 줄을 이어붙인다.
+    ///   Warning: <c>there are two shapes of empty</c>: <c>Count = 0</c> right after creation or after <c>Clear</c>,
+    ///   and <c>Count = 1</c> with a single empty line left. Missing the former means <c>a newly created memo is not
+    ///   counted as empty.</c>
+    ///   Do not substitute <c>FLines.Text = ''</c>: that concatenates all lines every time.
     /// </remarks>
     function  IsEmptyText: Boolean;
-    /// <summary>IME 조합·선택 배경에 쓸 강조색.</summary>
-    /// <param name="AState">지금 상태(비활성·포커스·일반).</param>
-    /// <param name="ABg">바탕색 — 강조색이 이것과 같아지면 테마로 되돌린다.</param>
-    /// <returns>강조색.</returns>
+    /// <summary>Highlight color for IME composition and selection background.</summary>
+    /// <param name="AState">Current state (disabled, focused, normal).</param>
+    /// <param name="ABg">Background color: if the highlight color equals it, it reverts to the theme.</param>
+    /// <returns>Highlight color.</returns>
     function  ImeHighlightColor(AState: TControlStyleState; ABg: TColor): TColor;
-    /// <summary>조합 중인 IME 글자를 캐럿 자리에 그린다(배경 강조 + 글자 + 밑줄).</summary>
-    /// <param name="ALineTop">그 행의 위쪽 Y.</param>
-    /// <param name="ATextY">글자를 놓을 Y — 본문과 같은 줄이어야 한다.</param>
-    /// <param name="ALineH">행 높이.</param>
-    /// <param name="AHighlight">배경 강조색.</param>
-    /// <param name="AFg">글자·밑줄 색.</param>
+    /// <summary>Draws the IME characters being composed at the caret (background highlight + characters +
+/// underline).</summary>
+    /// <param name="ALineTop">Top Y of that row.</param>
+    /// <param name="ATextY">Y to put the characters at: must be on the same line as the body.</param>
+    /// <param name="ALineH">Row height.</param>
+    /// <param name="AHighlight">Background highlight color.</param>
+    /// <param name="AFg">Text and underline color.</param>
     /// <remarks>
-    ///   주의: <b>본문 루프와 빈 메모 두 자리가 부른다.</b> 한 벌만 있어야 두 경우의 모양이
-    ///   같다 — 복사해 두면 한쪽만 고쳐져, 빈 메모의 첫 글자만 다르게 보이는 일이 생긴다.
+    ///   Warning: <c>two places call it: the body loop and the empty memo.</c> There must be only one copy so that both
+    ///   cases look the same: copied, only one side gets fixed and only the first character of an empty memo looks
+    ///   different.
     /// </remarks>
     procedure PaintImeComposition(ALineTop, ATextY, ALineH: Integer;
       AHighlight, AFg: TColor);
-    /// <summary>범위를 벗어나거나 빈 리스트면 '' 를 반환하는 안전한 줄 접근자(Count=0 대응).</summary>
+    /// <summary>Safe line accessor that returns '' when out of range or the list is empty (handles Count=0).</summary>
     function  LineStr(AIndex: Integer): string;
 
-    // Task 3 — 내부 편집 헬퍼 (undo 기록은 호출부, 모델만 수정)
+    // Task 3: internal editing helpers (the caller records undo; only the model is changed)
     procedure DeleteRange(const ALo, AHi: TMemoPos);
     procedure InsertRaw(const APos: TMemoPos; const AStr: string; out AEnd: TMemoPos);
     function  PosAfter(const AStart: TMemoPos; const AStr: string): TMemoPos;
 
-    // Task 3 — SelStart/SelLength/SelText 접근자
+    // Task 3: SelStart/SelLength/SelText accessors
     function  GetCaretPos: TPoint;
     procedure SetCaretPos(const AValue: TPoint);
     function  GetSelStart: Integer;
@@ -258,39 +263,42 @@ type
     function  ChosenText: string;
     procedure SetSelText(const AStr: string);
 
-    // Task 4 — WordWrap 헬퍼
-    /// <summary>ALineIdx 번 논리줄을 뷰포트 폭에 맞춰 시각행 배열로 분할합니다.</summary>
+    // Task 4: WordWrap helpers
+    /// <summary>Splits logical line ALineIdx into an array of visual rows fitted to the viewport width.</summary>
     function  WrapLine(ALineIdx: Integer): TArray<TMemoRow>;
   protected
-    /// <summary>고른 글 — <see cref="SelText"/> 와 <see cref="GetSelTextBuf"/> 가 읽는다. 파생이 재정의해 바꿔 줄 수 있다(델파이와 같다).</summary>
-    /// <remarks>복사·잘라내기·실행 취소는 이것이 아니라 칸의 글을 그대로 쓴다.</remarks>
+    /// <summary>Selected text: read by <see cref="SelText"/> and <see cref="GetSelTextBuf"/>. A derived class can override
+/// it to change it (as in Delphi).</summary>
+    /// <remarks>Copy, cut and undo do not use this but the control's text as is.</remarks>
     function  GetSelText: string; virtual;
-    /// <summary>줄 사이 여백을 지금 DPI 로 올린 값(device px).</summary>
+    /// <summary>Line spacing scaled to the current DPI (device px).</summary>
     function  LineSpacingPx: Integer;
 
     /// <summary>
-    ///   시각행 하나의 글자를 그립니다. <b>색을 나눠 칠하려는 파생이 갈아 끼우는 자리</b>입니다.
+    ///   Draws the characters of one visual row. <c>The place a derived class swaps out to paint colors
+    ///   separately</c>.
     /// </summary>
-    /// <param name="AText">이 시각행에 실제로 그릴 글(줄바꿈으로 잘린 조각).</param>
-    /// <param name="AX">그리기 시작 X (정렬·가로 스크롤이 이미 반영된 값).</param>
-    /// <param name="AY">그리기 시작 Y.</param>
-    /// <param name="AColor">본문 글자색 — 파생이 따로 정하지 않는 부분에 씁니다.</param>
-    /// <param name="ALine">논리 줄 번호(<c>Lines</c> 의 인덱스).</param>
-    /// <param name="AStartCol">이 시각행이 논리 줄의 몇 번째 글자에서 시작하는지(0 기준).</param>
+    /// <param name="AText">Text actually drawn on this visual row (a piece cut by wrapping).</param>
+    /// <param name="AX">Draw start X (alignment and horizontal scroll already applied).</param>
+    /// <param name="AY">Draw start Y.</param>
+    /// <param name="AColor">Body text color: used for parts the derived class does not set.</param>
+    /// <param name="ALine">Logical line number (index in <c>Lines</c>).</param>
+    /// <param name="AStartCol">Which character of the logical line this visual row starts at (0-based).</param>
     /// <remarks>
-    ///   주의: <b>이 자리를 가른 까닭.</b> 간단한 강조(가사의 시각 표시, 키=값, 로그 수준)를
-    ///    하자고 텍스트 에디터 엔진을 통째로 들이는 것은 값이 맞지 않습니다. 여기 하나만
-    ///    갈아 끼우면 <b>편집·선택·캐럿·IME 는 그대로</b> 두고 색만 더할 수 있습니다.
-    ///   주의: <b>선택 배경·캐럿은 이 메서드 밖에서</b> 그립니다 — 파생은 글자만 신경 쓰면 됩니다.
-    ///   주의: 기본 구현은 한 색으로 그립니다.
-    ///   <para>바로 쓸 수 있는 파생은 <c>Vcl.Memo.Syntax</c> 의 <c>TSyntaxMemo</c> 입니다.</para>
+    ///   Warning: <c>why this place was split out.</c> Bringing in a whole text editor engine for simple highlighting
+    ///    (time marks in lyrics, key=value, log levels) is not worth it. Swapping only this one adds color while
+    ///    <c>keeping editing, selection, caret and IME</c>.
+    ///   Warning: <c>selection background and caret are drawn outside this method</c>: the derived class only cares
+    ///   about the characters.
+    ///   Warning: the default implementation draws in one color.
+    ///   <para>A ready-to-use derived class is <c>TSyntaxMemo</c> of <c>Vcl.Memo.Syntax</c>.</para>
     /// </remarks>
     procedure DrawRowText(const AText: string; AX, AY: Integer; AColor: TColor;
       ALine, AStartCol: Integer); virtual;
-    { 글자는 데이터다 — '&' 를 가속키로 삼키면 보이는 글자와 캐럿 자리가 어긋난다 }
+    { The text is data: swallowing '&' as an accelerator misaligns the visible characters and the caret position }
     function  DrawsLiteralText: Boolean; override;
 
-    /// <summary>현재 DPI 기준 폰트 행 높이(device px).</summary>
+    /// <summary>Font row height (device px) at the current DPI.</summary>
     function  LineHeight: Integer;
     { IEditMessageTarget: the messages of Win32's edit control (Vcl.EditMessages) }
     procedure RememberBefore;
@@ -307,30 +315,31 @@ type
     function  GetMargins: TPoint;
     procedure SetMargins(ALeft, ARight: Integer);
     function  IsMultiLine: Boolean;
-    /// <summary>가장 긴 시각행의 폭(device px).</summary>
+    /// <summary>Width of the longest visual row (device px).</summary>
     function  ContentTextWidth: Integer;
-    /// <summary>FRows 재계산 + SetContentSize 호출.</summary>
+    /// <summary>Recalculates FRows + calls SetContentSize.</summary>
     procedure RebuildLayout;
-    { 한 줄 글의 폭 — 같은 글은 기억해 둔 것을 쓴다(D2D 글꼴이 이미 맞춰져 있어야 한다). }
+    { Width of one line of text: the remembered value is used for the same text (the D2D font must already be set). }
     function  LineWidth(const AText: string): Integer;
-    /// <summary>모델 변경 콜백 — RebuildLayout + Invalidate + DoChange.</summary>
+    /// <summary>Model change callback: RebuildLayout + Invalidate + DoChange.</summary>
     procedure LinesChanged;
-    /// <summary>FOnChange 디스패치.</summary>
+    /// <summary>Dispatches FOnChange.</summary>
     procedure DoChange; virtual;
-    /// <summary>델파이의 <c>Change</c> — 글이 바뀌었다. OnChange 를 낸다. 옮겨 온 메모가 재정의한다.</summary>
+    /// <summary>Delphi's <c>Change</c>: the text changed. Raises OnChange. Ported memos override it.</summary>
     procedure Change; virtual;
-    /// <summary>스크롤 뷰포트 — 패딩 인셋 적용.</summary>
+    /// <summary>Scroll viewport: with the padding inset applied.</summary>
     function  ScrollViewportRect: TRect; override;
-    /// <summary>스크롤바 영역 — 텍스트 패딩과 무관하게 테두리 안쪽 가장자리에 배치.</summary>
+    /// <summary>Scroll bar area: placed at the inner edge of the border regardless of text padding.</summary>
     function  ScrollBarBoundsRect: TRect; override;
     /// <summary>
-    ///   글 둘레 안쪽 여백을 지금 DPI 의 픽셀로 돌려줍니다(<c>Left</c>·<c>Top</c>·<c>Right</c>·<c>Bottom</c> 이 각 변의 여백).
+    ///   Returns the inner padding around the text in pixels at the current DPI (<c>Left</c>, <c>Top</c>, <c>Right</c>,
+    ///   <c>Bottom</c> are the padding of each side).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>여백을 정하는 곳은 여기 하나다.</b> 줄바꿈 폭·스크롤 범위·캐럿·선택·좌표 변환·IME 자리는 모두
-    ///   <c>ScrollViewportRect</c> 를 거치고, 그것이 이 값을 쓴다.
-    ///   주의: <c>ContentPadding</c> 을 기본값 그대로 두었으면 스타일시트의 <c>padding</c> 이 정한 변은 그 값을 따른다.
-    ///   <c>ContentPadding</c> 을 한 변이라도 바꾸면 네 변 모두 속성 값이다.
+    ///   Warning: <c>this is the one place that decides padding.</c> Wrap width, scroll range, caret, selection,
+    ///   coordinate conversion and the IME position all go through <c>ScrollViewportRect</c>, which uses this value.
+    ///   Warning: if <c>ContentPadding</c> is left at its default, the sides set by the stylesheet's <c>padding</c>
+    ///   follow that value. Changing even one side of <c>ContentPadding</c> makes all four sides the property values.
     /// </remarks>
     function  ContentPaddingPx: TRect;
     function  PaintsChosenColor: Boolean; override;
@@ -341,13 +350,13 @@ type
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure CreateParams(var AParams: TCreateParams); override;
 
-    // Task 2 — 포커스/타이머/키보드/마우스 핸들러
+    // Task 2: focus/timer/keyboard/mouse handlers
     procedure WMTimer(var AMsg: TWMTimer); message WM_TIMER;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
     procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
 
-    // Task 5 — IME 메시지 핸들러 + 호환 shim
-    /// <summary>키보드 레이아웃이 바뀌면 모드를 다시 건다(Vcl.Edit 와 같은 사정).</summary>
+    // Task 5: IME message handlers + compatibility shim
+    /// <summary>Applies the mode again when the keyboard layout changes (same situation as Vcl.Edit).</summary>
     procedure WMInputLangChange(var AMsg: TMessage); message WM_INPUTLANGCHANGE;
     procedure WMImeStartComposition(var AMsg: TMessage); message WM_IME_STARTCOMPOSITION;
     procedure WMImeComposition(var AMsg: TMessage); message WM_IME_COMPOSITION;
@@ -355,102 +364,111 @@ type
     procedure WMImeChar(var AMsg: TMessage); message WM_IME_CHAR;
     procedure WMContextMenu(var AMsg: TWMContextMenu); message WM_CONTEXTMENU;
 
-    /// <summary>표준 편집 메뉴에서 지금 활성화할 명령들.</summary>
+    /// <summary>Commands to enable now in the standard edit menu.</summary>
     function  EditMenuCommands: TEditMenuCommands; virtual;
-    /// <summary>표준 편집 메뉴에서 고른 명령을 실행한다.</summary>
+    /// <summary>Executes the command chosen in the standard edit menu.</summary>
     procedure ExecEditMenuCommand(ACommand: TEditMenuCommand); virtual;
 
     procedure UpdateImePosition;
     function  GetImeStr(AType: DWORD): string;
 
-    /// <summary>현재 ImeMode 를 창에 적용한다(포커스 진입·레이아웃 변경 시).</summary>
+    /// <summary>Applies the current ImeMode to the window (on focus entry and layout change).</summary>
     procedure ApplyImeMode;
     procedure SetIme(AWindow: HWND); overload; override;
     procedure ResetIme(AWindow: HWND); overload; override;
     procedure DoEnter; override;
     procedure DoExit; override;
     /// <summary>
-    ///   방향키·Home·End·PageUp·PageDown 이 <b>캐럿을 옮긴다</b> — 스크롤 컨트롤의 스크롤 처리로 내려보내지 않는다.
+    ///   Arrow keys, Home, End, PageUp and PageDown <c>move the caret</c>: they are not passed down to the scroll
+    ///   control's scroll handling.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>TScrollControl.KeyDown</c> 은 이것이 False 면 방향키를 스크롤로 먹고 <c>Key := 0</c> 으로 만들어,
-    ///   아래 <c>KeyDown</c> 의 캐럿 이동(Ctrl+Home/End·Ctrl+←/→ 포함)이 한 번도 돌지 않는다.
+    ///   Warning: if this is False, <c>TScrollControl.KeyDown</c> consumes arrow keys as scrolling and sets
+    ///   <c>Key := 0</c>, so the caret movement of <c>KeyDown</c> below (including Ctrl+Home/End and Ctrl+Left/Right)
+    ///   never runs.
     /// </remarks>
     function  ArrowKeysMoveSelection: Boolean; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure KeyPress(var Key: Char); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
-    /// <summary>더블클릭은 낱말을 고른다(공백 덩어리·기호 덩어리도 하나로). 이어 한 번 더 누르면 그 줄을 고른다.</summary>
+    /// <summary>Double click selects a word (a run of spaces or symbols is one too). One more click right after selects
+/// the line.</summary>
     procedure DoubleClick(X, Y: Single); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
 
-    // Task 2 — 좌표 변환 (공개 판은 public 절에 있다)
+    // Task 2: coordinate conversion (the public versions are in the public section)
     /// <summary>
-    ///   시각행 <c>ARowIdx</c> 의 글자가 시작되는 클라이언트 X 좌표(가로 스크롤·정렬 반영).
+    ///   Client X coordinate where the characters of visual row <c>ARowIdx</c> start (horizontal scroll and alignment
+    ///   applied).
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="Alignment"/> 가 <c>taLeftJustify</c> 가 아니면 <b>행마다 값이 다르다</b> —
-    ///   글자 폭에 따라 밀리는 양이 달라지기 때문이다. 렌더·캐럿·선택이 <b>모두 이것</b>을
-    ///   써야 셋이 같은 자리를 가리킨다.
+    ///   Warning: if <see cref="Alignment"/> is not <c>taLeftJustify</c>, <c>the value differs per row</c>, because the
+    ///   shift depends on the text width. Rendering, caret and selection <c>must all use this</c> to point at the same
+    ///   place.
     /// </remarks>
     function  RowOriginX(ARowIdx: Integer): Integer;
 
-    // Task 2 — 선택 정규화
-    /// <summary>선택 영역이 있으면 True.</summary>
+    // Task 2: selection normalization
+    /// <summary>True if there is a selection.</summary>
     function  HasSel: Boolean;
-    /// <summary>단조 증가 절대 오프셋(선택 정렬용).</summary>
+    /// <summary>Monotonically increasing absolute offset (for ordering the selection).</summary>
     function  PosToAbsolute(const APos: TMemoPos): Integer;
-    /// <summary>선택 범위 낮은쪽(캐럿/앵커 중 앞).</summary>
+    /// <summary>Low end of the selection range (whichever of caret and anchor comes first).</summary>
     function  NormSelLo: TMemoPos;
-    /// <summary>선택 범위 높은쪽(캐럿/앵커 중 뒤).</summary>
+    /// <summary>High end of the selection range (whichever of caret and anchor comes last).</summary>
     function  NormSelHi: TMemoPos;
-    /// <summary>절대 오프셋을 (Line, Col) 로 변환합니다.</summary>
+    /// <summary>Converts an absolute offset to (Line, Col).</summary>
     function  AbsoluteToPos(AAbs: Integer): TMemoPos;
-    /// <summary>위치를 <c>Text</c> 안의 글자 번호로 — 줄바꿈을 2글자(CR+LF)로 센다(윈도우 메모와 같다).</summary>
+    /// <summary>A position as a character index in <c>Text</c>: a line break counts as 2 characters (CR+LF), as in the
+/// Windows memo.</summary>
     function  PosToTextOffset(const APos: TMemoPos): Integer;
-    /// <summary><c>Text</c> 안의 글자 번호를 위치로 — <see cref="PosToTextOffset"/> 의 반대.</summary>
+    /// <summary>A character index in <c>Text</c> as a position: the reverse of <see cref="PosToTextOffset"/>.</summary>
     function  TextOffsetToPos(AOffset: Integer): TMemoPos;
-    /// <summary>줄 안의 한 열이 속한 같은 종류(공백·낱말·기호) 구간을 구한다.</summary>
+    /// <summary>Gets the run of the same kind (space, word, symbol) that a column of a line belongs to.</summary>
     procedure WordBoundsAt(ALine, ACol: Integer; out AStart, AEnd: Integer);
     procedure SelScrollTick;
 
-    // Task 2 — 캐럿 이동
-    /// <summary>(Line, Col) 경계를 FLines/FRows 범위로 보정합니다.</summary>
+    // Task 2: caret movement
+    /// <summary>Clamps the (Line, Col) bounds to the FLines/FRows range.</summary>
     function  ClampPos(const APos: TMemoPos): TMemoPos;
-    /// <summary>캐럿을 ANew 로 이동합니다. AExtend=True 면 선택 확장.</summary>
+    /// <summary>Moves the caret to ANew. If AExtend=True, extends the selection.</summary>
     procedure MoveCaret(const ANew: TMemoPos; AExtend: Boolean);
-    /// <summary>캐럿이 뷰포트 안에 들어오도록 스크롤을 조정합니다.</summary>
+    /// <summary>Adjusts the scroll so the caret is inside the viewport.</summary>
     procedure EnsureCaretVisible;
-    // 단어 단위 이동·삭제 (Ctrl+←/→, Ctrl+Backspace/Delete)
-    /// <summary>APos 의 앞 낱말 시작. 줄 맨 앞이면 앞 줄의 끝.</summary>
-    /// <summary>위·아래 이동이 맞출 가로 위치(픽셀) — 이어지는 이동 동안 처음 값을 유지해 짧은 줄을 지나도 돌아온다.</summary>
+    // Word-wise movement and deletion (Ctrl+Left/Right, Ctrl+Backspace/Delete)
+    /// <summary>Start of the previous word before APos. At the start of a line, the end of the previous line.</summary>
+    /// <summary>Horizontal position (pixels) that up/down movement aims for: the first value is kept during continued
+    /// movement, so it returns even after passing short lines.</summary>
     function  DesiredX: Integer;
     function  PrevWordPos(const APos: TMemoPos): TMemoPos;
-    /// <summary>APos 의 다음 낱말 시작. 줄 끝이면 다음 줄의 시작.</summary>
+    /// <summary>Start of the next word after APos. At the end of a line, the start of the next line.</summary>
     function  NextWordPos(const APos: TMemoPos): TMemoPos;
-    /// <summary>선택이 없으면 캐럿에서 앞(뒤) 낱말 시작까지를 지웁니다. 선택이 있으면 선택을 지웁니다.</summary>
+    /// <summary>Without a selection, deletes from the caret to the start of the previous (next) word. With a selection,
+/// deletes the selection.</summary>
     procedure DeleteWord(AForward: Boolean);
   public
     procedure DefaultHandler(var AMessage); override;
-    /// <summary>이 칸에 온 뒤 고친 것을 고치기 전으로 되돌린다. <see cref="TControl.UndoEdit"/> 참조.</summary>
+    /// <summary>Reverts what was edited since arriving at this field to how it was before. See
+/// <see cref="TControl.UndoEdit"/>.</summary>
     function  UndoEdit: Boolean; override;
-    /// <summary>조합 중이던 글자를 넣고 값으로 확정한다. <see cref="TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Inserts the text being composed and commits it as the value. See <see cref="TControl.FinishEdit"/>.</summary>
     function  FinishEdit: Boolean; override;
     procedure KeepEdit; override;
     function  EditsWithKey(AKey: Word; AShift: TShiftState): Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>첫 줄 글자의 기준선(디자이너의 기준선 맞춤) — Paint 와 같은 자리: 뷰포트 위 + 행 여백 절반 + 글꼴 기준선.</summary>
+    /// <summary>Baseline of the first line's characters (designer baseline snapping): the same place as Paint: viewport
+/// top + half the row spacing + font baseline.</summary>
     function TextBaseline: Single; override;
     { ILineSized }
     function HeightForLines(ACount: Integer): Integer;
     function UsualLines: Integer;
-    /// <summary>여러 줄 입력 칸의 제자리는 <c>Text</c> 다.</summary>
+    /// <summary>The in-place value of a multiline input control is <c>Text</c>.</summary>
     function SetDisplayText(const AValue: string): Boolean; override;
 
-    // IAccessibleControl — 여러줄 텍스트 편집기(Value=Text).
+    // IAccessibleControl: multiline text editor (Value=Text).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -473,312 +491,323 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    /// <summary>모든 줄을 지웁니다.</summary>
+    /// <summary>Deletes all lines.</summary>
     procedure Clear;
 
-    // Task 3 — 편집 API
-    /// <summary>현재 캐럿 위치에 AStr 을 삽입합니다. 선택이 있으면 먼저 삭제합니다.</summary>
+    // Task 3: editing API
+    /// <summary>Inserts AStr at the current caret position. A selection is deleted first.</summary>
     procedure InsertText(const AStr: string);
-    /// <summary>현재 선택 영역을 삭제합니다. 선택이 없으면 아무 동작도 하지 않습니다.</summary>
+    /// <summary>Deletes the current selection. Does nothing without a selection.</summary>
     procedure DeleteSelection;
-    /// <summary>고른 글을 지운다(VCL 과 같다). 고른 것이 없으면 아무것도 하지 않는다.</summary>
+    /// <summary>Deletes the selected text (same as the VCL). Does nothing if nothing is selected.</summary>
     procedure ClearSelection;
-    /// <summary>고른 글을 <c>ABuffer</c> 에 담는다(끝의 #0 까지 <c>ABufSize</c> 자). 담은 글자 수를 돌려준다.</summary>
+    /// <summary>Puts the selected text into <c>ABuffer</c> (<c>ABufSize</c> characters including the final #0). Returns
+/// the number of characters put.</summary>
     function  GetSelTextBuf(ABuffer: PChar; ABufSize: Integer): Integer;
     procedure SetSelTextBuf(ABuffer: PChar);
-    /// <summary><c>AStart</c> 에서 <c>AEnd</c> 까지 고른다. 캐럿은 <c>AEnd</c> 에 선다 — 앞쪽에 두려면 거꾸로 넣는다. 둘이 같으면 캐럿만 옮긴다(EM_SETSEL).</summary>
+    /// <summary>Selects from <c>AStart</c> to <c>AEnd</c>. The caret is at <c>AEnd</c> - to have it in front, pass them
+/// reversed. If the two are equal only the caret moves (EM_SETSEL).</summary>
     procedure SelectRange(AStart, AEnd: Integer);
-    /// <summary>고른 글을 <c>AText</c> 로 바꾼다. 고른 것이 없으면 캐럿 자리에 넣는다. 읽기 전용이어도 바꾸고, 되돌릴 수 있다(EM_REPLACESEL).</summary>
+    /// <summary>Replaces the selected text with <c>AText</c>. Without a selection inserts at the caret position. Changes
+/// even when read only, and can be undone (EM_REPLACESEL).</summary>
     procedure ReplaceSelection(const AText: string);
-    /// <summary>화면의 행 수. 접힌 줄은 여러 행이다 — 글의 줄 수는 <c>Lines.Count</c>(EM_GETLINECOUNT).</summary>
+    /// <summary>Number of rows on screen. A wrapped line is several rows; the number of lines of text is
+/// <c>Lines.Count</c> (EM_GETLINECOUNT).</summary>
     function  RowCount: Integer;
-    /// <summary>행의 첫 글자 자리(<c>SelStart</c> 와 같은 셈, EM_LINEINDEX).</summary>
+    /// <summary>Position of the first character of a row (counted like <c>SelStart</c>, EM_LINEINDEX).</summary>
     function  RowStart(ARow: Integer): Integer;
-    /// <summary>행의 글자 수(EM_LINELENGTH).</summary>
+    /// <summary>Number of characters in a row (EM_LINELENGTH).</summary>
     function  RowLength(ARow: Integer): Integer;
-    /// <summary>행의 글, 줄바꿈은 빼고(EM_GETLINE).</summary>
+    /// <summary>Text of a row, without the line break (EM_GETLINE).</summary>
     function  RowText(ARow: Integer): string;
-    /// <summary>그 글자 자리가 든 행. 캐럿의 행은 <c>RowOfOffset(SelStart)</c>(EM_LINEFROMCHAR).</summary>
+    /// <summary>Row holding that character position. The caret's row is <c>RowOfOffset(SelStart)</c>
+/// (EM_LINEFROMCHAR).</summary>
     function  RowOfOffset(AOffset: Integer): Integer;
-    /// <summary>보이는 첫 행(EM_GETFIRSTVISIBLELINE).</summary>
+    /// <summary>First visible row (EM_GETFIRSTVISIBLELINE).</summary>
     function  FirstVisible: Integer;
-    /// <summary>글자 폭·행 단위로 굴린다. 캐럿은 그대로다(EM_LINESCROLL).</summary>
+    /// <summary>Scrolls by character width and row units. The caret stays (EM_LINESCROLL).</summary>
     procedure ScrollRows(AColumns, ARows: Integer);
-    /// <summary>한 화면에 드는 행 수.</summary>
+    /// <summary>Number of rows that fit in one screen.</summary>
     function  RowsInView: Integer;
-    /// <summary>캐럿이 보이게 굴린다(EM_SCROLLCARET).</summary>
+    /// <summary>Scrolls so that the caret is visible (EM_SCROLLCARET).</summary>
     procedure ScrollCaretIntoView;
-    /// <summary>글자 자리의 왼쪽 위 점, 컨트롤 기준(EM_POSFROMCHAR).</summary>
+    /// <summary>Top left point of a character position, relative to the control (EM_POSFROMCHAR).</summary>
     function  OffsetToPoint(AOffset: Integer): TPoint;
-    /// <summary>그 점에 가장 가까운 글자 자리(EM_CHARFROMPOS).</summary>
+    /// <summary>Character position closest to the point (EM_CHARFROMPOS).</summary>
     function  PointToOffset(const APoint: TPoint): Integer;
-    /// <summary>글이 보이는 영역, 컨트롤 기준(EM_GETRECT).</summary>
+    /// <summary>Area where the text is visible, relative to the control (EM_GETRECT).</summary>
     function  TextArea: TRect;
     procedure ClearUndo;
-    /// <summary>캐럿 앞 문자를 삭제합니다(Backspace). 선택이 있으면 선택 영역을 삭제합니다.</summary>
+    /// <summary>Deletes the character before the caret (Backspace). With a selection, deletes the selection.</summary>
     procedure DeleteBackward;
-    /// <summary>캐럿 뒤 문자를 삭제합니다(Delete). 선택이 있으면 선택 영역을 삭제합니다.</summary>
+    /// <summary>Deletes the character after the caret (Delete). With a selection, deletes the selection.</summary>
     procedure DeleteForward;
-    /// <summary>전체 텍스트를 선택합니다.</summary>
+    /// <summary>Selects all the text.</summary>
     procedure SelectAll;
 
-    /// <summary>오류 사유를 세우거나(문자열) 지웁니다(빈 문자열) — <c>IErrorState</c>.</summary>
-    /// <param name="AValue">사용자에게 보일 사유. 빈 문자열이면 정상 상태로 되돌립니다.</param>
-    /// <remarks>주의: <c>TValidator</c> 가 이 경로로 사유를 세웁니다. 값은
-    ///   <see cref="ErrorText"/> 로도 읽고 쓸 수 있습니다.</remarks>
+    /// <summary>Sets an error reason (a string) or clears it (an empty string): <c>IErrorState</c>.</summary>
+    /// <param name="AValue">Reason shown to the user. An empty string returns to the normal state.</param>
+    /// <remarks>Warning: <c>TValidator</c> sets the reason through this path. The value can also be read and written
+    ///   with <see cref="ErrorText"/>.</remarks>
     procedure SetErrorText(const AValue: string);
-    /// <summary>지금 세워져 있는 오류 사유 — <c>IErrorState</c>. 없으면 빈 문자열.</summary>
-    /// <returns>오류 사유.</returns>
+    /// <summary>Error reason currently set: <c>IErrorState</c>. An empty string if none.</summary>
+    /// <returns>Error reason.</returns>
     function  GetErrorText: string;
     /// <summary>
-    ///   <c>Required</c> 와 <c>OnValidate</c> 를 평가합니다(<c>IValidatable</c>). 판정만 하고
-    ///   오류 표시는 하지 않습니다. 항목 이름은 이 메모를 <c>FocusControl</c> 로 가리키는
-    ///   <c>TLabel</c> 의 캡션에서 가져옵니다.
+    ///   Evaluates <c>Required</c> and <c>OnValidate</c> (<c>IValidatable</c>). Only judges; does not show an error.
+    ///   The item name comes from the caption of the <c>TLabel</c> whose <c>FocusControl</c> points to this memo.
     /// </summary>
-    /// <param name="AError">실패 사유.</param>
-    /// <returns>통과면 True.</returns>
+    /// <param name="AError">Failure reason.</param>
+    /// <returns>True if it passes.</returns>
     function  ValidateInput(out AError: string): Boolean;
-    /// <summary>선택 영역을 클립보드로 복사합니다.</summary>
+    /// <summary>Copies the selection to the clipboard.</summary>
     procedure CopyToClipboard;
-    /// <summary>선택 영역을 클립보드로 잘라냅니다.</summary>
+    /// <summary>Cuts the selection to the clipboard.</summary>
     procedure CutToClipboard;
-    /// <summary>클립보드의 텍스트를 현재 캐럿 위치에 붙여넣습니다.</summary>
+    /// <summary>Pastes the clipboard text at the current caret position.</summary>
     procedure PasteFromClipboard;
-    // IEditTarget — 툴바·메뉴가 포커스된 컨트롤에 표준 편집을 시킬 때 쓴다.
-    /// <summary>선택된 글자가 있고 <c>ReadOnly</c> 가 아닐 때 참.</summary>
+    // IEditTarget - used when toolbars and menus command standard editing on the focused control.
+    /// <summary>True when there is selected text and not <c>ReadOnly</c>.</summary>
     function  CanCut: Boolean;
-    /// <summary>선택된 글자가 있으면 참.</summary>
+    /// <summary>True if there is selected text.</summary>
     function  CanCopy: Boolean;
-    /// <summary><c>ReadOnly</c> 가 아니고 클립보드에 유니코드 텍스트가 있을 때 참.</summary>
+    /// <summary>True when not <c>ReadOnly</c> and the clipboard has Unicode text.</summary>
     function  CanPaste: Boolean;
-    /// <summary>선택된 글자가 있고 <c>ReadOnly</c> 가 아닐 때 참.</summary>
+    /// <summary>True when there is selected text and not <c>ReadOnly</c>.</summary>
     function  CanDelete: Boolean;
-    /// <summary>글자가 하나라도 있으면 참.</summary>
+    /// <summary>True if there is at least one character.</summary>
     function  CanSelectAll: Boolean;
-    /// <summary><see cref="CutToClipboard"/> 를 부른다.</summary>
+    /// <summary>Calls <see cref="CutToClipboard"/>.</summary>
     procedure EditCut;
-    /// <summary><see cref="CopyToClipboard"/> 를 부른다.</summary>
+    /// <summary>Calls <see cref="CopyToClipboard"/>.</summary>
     procedure EditCopy;
-    /// <summary><see cref="PasteFromClipboard"/> 를 부른다.</summary>
+    /// <summary>Calls <see cref="PasteFromClipboard"/>.</summary>
     procedure EditPaste;
-    /// <summary>선택된 글자를 지운다(클립보드는 건드리지 않는다).</summary>
+    /// <summary>Deletes the selected characters (the clipboard is not touched).</summary>
     procedure EditDelete;
-    /// <summary><c>SelectAll</c> 을 부른다.</summary>
+    /// <summary>Calls <c>SelectAll</c>.</summary>
     procedure EditSelectAll;
 
-    /// <summary>마지막 편집 동작을 취소합니다.</summary>
+    /// <summary>Cancels the last editing operation.</summary>
     procedure Undo;
-    /// <summary>취소한 편집 동작을 다시 실행합니다.</summary>
+    /// <summary>Redoes a canceled editing operation.</summary>
     procedure Redo;
-    /// <summary>취소 가능한 동작이 있으면 True.</summary>
+    /// <summary>True if there is an operation that can be undone.</summary>
     function  CanUndo: Boolean;
-    /// <summary>다시 실행 가능한 동작이 있으면 True.</summary>
+    /// <summary>True if there is an operation that can be redone.</summary>
     function  CanRedo: Boolean;
-    /// <summary><see cref="Undo"/> 를 부른다(<c>IUndoTarget</c>).</summary>
+    /// <summary>Calls <see cref="Undo"/> (<c>IUndoTarget</c>).</summary>
     procedure EditUndo;
-    /// <summary><see cref="Redo"/> 를 부른다(<c>IUndoTarget</c>).</summary>
+    /// <summary>Calls <see cref="Redo"/> (<c>IUndoTarget</c>).</summary>
     procedure EditRedo;
 
     /// <summary>
-    ///   <paramref name="APos"/> 가 속한 <b>시각행</b> 인덱스를 돌려줍니다.
+    ///   Returns the index of the <c>visual row</c> that <paramref name="APos"/> belongs to.
     /// </summary>
-    /// <param name="APos">논리 줄·열 위치.</param>
-    /// <returns>시각행 인덱스(0-based). <c>WordWrap</c> 이 꺼져 있으면 줄 번호와 같습니다.</returns>
+    /// <param name="APos">Logical line and column position.</param>
+    /// <returns>Visual row index (0-based). Same as the line number when <c>WordWrap</c> is off.</returns>
     /// <remarks>
-    ///   주의: <b>논리 줄이 아니라 시각행</b>이다 — <c>WordWrap</c> 으로 접힌 줄은 논리 줄 하나가
-    ///   시각행 여럿이 된다. 화면 Y 를 구하려면 이 값을 <see cref="RowToY"/> 에 넘긴다.
+    ///   Warning: it is <c>a visual row, not a logical line</c>: a line wrapped by <c>WordWrap</c> is one logical line
+    ///   in several visual rows. To get the screen Y, pass this value to <see cref="RowToY"/>.
     /// </remarks>
     function  CaretToRow(const APos: TMemoPos): Integer;
     /// <summary>
-    ///   캐럿 위치를 <b>클라이언트 픽셀 좌표</b>로 바꿉니다(스크롤·정렬 반영).
+    ///   Converts a caret position to <c>client pixel coordinates</c> (scroll and alignment applied).
     /// </summary>
-    /// <param name="APos">논리 줄·열 위치.</param>
-    /// <returns>글자 왼쪽 위 모서리의 클라이언트 좌표. 높이는 줄 높이입니다.</returns>
+    /// <param name="APos">Logical line and column position.</param>
+    /// <returns>Client coordinates of the top left corner of the character. The height is the line height.</returns>
     /// <remarks>
-    ///   주의: 스크롤 위치가 <b>이미 빠진</b> 화면 좌표다 — 화면 밖으로 스크롤된 자리에는
-    ///   음수나 컨트롤 밖 좌표가 나온다. <see cref="Alignment"/> 도 반영된다.
+    ///   Warning: screen coordinates with the scroll position <c>already subtracted</c>: a place scrolled off screen
+    ///   gives negative or out-of-control coordinates. <see cref="Alignment"/> is applied too.
     /// </remarks>
     function  CaretToPixel(const APos: TMemoPos): TPoint;
     /// <summary>
-    ///   클라이언트 픽셀 좌표를 가장 가까운 캐럿 위치로 바꿉니다.
+    ///   Converts client pixel coordinates to the nearest caret position.
     /// </summary>
-    /// <param name="AX">클라이언트 X.</param>
-    /// <param name="AY">클라이언트 Y.</param>
-    /// <returns>가장 가까운 논리 줄·열. 범위 밖 좌표는 <b>가장자리로 잘려</b> 돌아옵니다.</returns>
+    /// <param name="AX">Client X.</param>
+    /// <param name="AY">Client Y.</param>
+    /// <returns>Nearest logical line and column. Out-of-range coordinates come back <c>clipped to the edge</c>.</returns>
     /// <remarks>
-    ///   주의: <b>드래그앤드롭에서 "놓은 자리"를 캐럿으로 옮길 때 쓰라고 연 것이다</b> — 파생
-    ///   클래스 hack(<c>class(TMemo)</c>)으로 뚫지 말고 이것을 쓴다. 좌표는 <c>ScreenToClient</c> 로 먼저 옮겨 넣는다.
+    ///   Warning: <c>it is exposed to move "where it was dropped" to the caret in drag and drop</c>: use this instead
+    ///   of poking through with a derived class hack (<c>class(TMemo)</c>). Convert coordinates first with
+    ///   <c>ScreenToClient</c>.
     /// </remarks>
     function  PixelToCaret(AX, AY: Integer): TMemoPos;
     /// <summary>
-    ///   시각행 인덱스를 <b>콘텐츠 기준</b> Y 좌표(px)로 바꿉니다.
+    ///   Converts a visual row index to a <c>content-relative</c> Y coordinate (px).
     /// </summary>
-    /// <param name="ARow">시각행 인덱스(0-based).</param>
-    /// <returns>콘텐츠 최상단에서의 Y(px).</returns>
+    /// <param name="ARow">Visual row index (0-based).</param>
+    /// <returns>Y (px) from the top of the content.</returns>
     /// <remarks>
-    ///   주의: <b>클라이언트 좌표가 아니다</b> — 스크롤이 빠지지 않은 값이다. 화면 좌표가 필요하면
-    ///   <c>ScrollViewportRect.Top - ScrollTop</c> 을 더하거나 <see cref="CaretToPixel"/> 을 쓴다.
+    ///   Warning: <c>not a client coordinate</c>: the scroll is not subtracted. If you need screen coordinates, add
+    ///   <c>ScrollViewportRect.Top - ScrollTop</c> or use <see cref="CaretToPixel"/>.
     /// </remarks>
     function  RowToY(ARow: Integer): Integer;
 
-    /// <summary>표준 편집 메뉴(잘라내기·복사·붙여넣기…)를 화면 좌표에 띄웁니다.</summary>
-    /// <param name="AScreenPos">메뉴가 놓일 <b>화면</b> 좌표.</param>
-    /// <remarks><c>AutoPopupMenu</c> 와 무관하게 동작합니다.</remarks>
+    /// <summary>Shows the standard edit menu (cut, copy, paste…) at screen coordinates.</summary>
+    /// <param name="AScreenPos"><c>Screen</c> coordinates where the menu goes.</param>
+    /// <remarks>Works regardless of <c>AutoPopupMenu</c>.</remarks>
     procedure ShowEditMenu(const AScreenPos: TPoint);
 
     /// <summary>
-    ///   캐럿 위치 — <c>X</c> 는 열, <c>Y</c> 는 줄(둘 다 0부터). VCL <c>TMemo.CaretPos</c> 대응.
+    ///   Caret position: <c>X</c> is the column, <c>Y</c> the line (both from 0). Corresponds to VCL
+    ///   <c>TMemo.CaretPos</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 범위를 벗어난 값을 넣으면 <b>잘려서</b> 들어간다(예외를 던지지 않는다) —
-    ///   줄 수·줄 길이를 호출자가 다시 확인하지 않아도 안전하다.
+    ///   Warning: out-of-range values go in <c>clipped</c> (no exception): safe without the caller checking the line
+    ///   count and line length again.
     /// </remarks>
     property CaretPos: TPoint read GetCaretPos write SetCaretPos;
     /// <summary>
-    ///   내용이 바뀌었는지(VCL <c>TMemo.Modified</c> 대응). 저장 뒤 <c>False</c> 로 되돌립니다.
+    ///   Whether the content changed (corresponds to VCL <c>TMemo.Modified</c>). Reset to <c>False</c> after saving.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>Lines</c> 를 코드로 채우는 것도 변경으로 친다 — VCL 과 같다. 불러오기 직후에는
-    ///   호출자가 <c>False</c> 로 내려 주어야 "저장하시겠습니까" 가 헛되이 뜨지 않는다.
+    ///   Warning: filling <c>Lines</c> by code also counts as a change, as in VCL. Right after loading, the caller
+    ///   must set it to <c>False</c> so that "do you want to save" does not appear needlessly.
     /// </remarks>
     property Modified: Boolean read FModified write FModified default False;
-    /// <summary>선택 시작 절대 오프셋. 쓰기 시 캐럿 이동 및 선택 해제.</summary>
+    /// <summary>Absolute offset of the selection start. Writing moves the caret and clears the selection.</summary>
     property SelStart: Integer read GetSelStart write SetSelStart;
-    /// <summary>선택 문자 수. 쓰기 시 현재 SelStart 기준 선택 범위 설정.</summary>
+    /// <summary>Number of selected characters. Writing sets the selection range from the current SelStart.</summary>
     property SelLength: Integer read GetSelLength write SetSelLength;
-    /// <summary>선택된 텍스트. 쓰기 시 선택 영역을 대체합니다.</summary>
+    /// <summary>Selected text. Writing replaces the selection.</summary>
     property SelText: string read GetSelText write SetSelText;
 
-    /// <summary>전체 텍스트(CRLF 결합).</summary>
+    /// <summary>Whole text (joined with CRLF).</summary>
     property Text: string read GetText write SetText;
     /// <summary>
-    ///   자리표시 문구. <see cref="Placeholder"/> 와 <b>같은 값</b>입니다.
+    ///   Placeholder text. The <c>same value</c> as <see cref="Placeholder"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: 에디트 계열(<c>TCustomEdit</c>)은 VCL 표준 이름인 <c>TextHint</c> 로 같은 것을
-    ///   내놓습니다 — 형제끼리 이름이 갈리면 코드를 옮길 때마다 걸립니다. 다만 <c>.dfm</c> 에
-    ///   이미 <c>Placeholder</c> 로 저장된 폼이 있으므로 <b>published 는 그쪽 하나만</b> 두고
-    ///   이 별칭은 코드 전용(public)으로 둡니다. 둘 다 published 면 폼 파일에 같은 값이 두 번 실립니다.
+    ///   Warning: the edit family (<c>TCustomEdit</c>) exposes the same thing as <c>TextHint</c>, the VCL standard
+    ///   name: siblings with different names trip up every code port. However, forms already saved <c>Placeholder</c>
+    ///   in the <c>.dfm</c>, so <c>only that one is published</c> and this alias is code-only (public). If both were
+    ///   published, the same value would be stored twice in the form file.
     /// </remarks>
     property TextHint: string read FPlaceholder write SetPlaceholder;
 
   published
     /// <summary>
-    ///   배경색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다.
+    ///   Background color. If not set, the theme's, and it is not written to the form file.
     /// </summary>
     /// <remarks>
-    ///   <c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다. <c>clWindow</c> 는 정하지 않은
-    ///   것과 같다.
+    ///   The order relative to <c>Style</c> and CSS is in <see cref="TCustomControl.ChosenBackground"/>. <c>clWindow</c>
+    ///   is the same as not set.
     /// </remarks>
     property Color;
     /// <summary>
-    ///   글의 가로 정렬(VCL <c>TMemo.Alignment</c> 대응). 기본 <c>taLeftJustify</c>.
+    ///   Horizontal alignment of the text (corresponds to VCL <c>TMemo.Alignment</c>). Default <c>taLeftJustify</c>.
     /// </summary>
     /// <remarks>
-    ///   <para>렌더·캐럿·선택 영역이 <b>모두</b> 이 값을 따릅니다 — 가운데 정렬한 글을 편집해도
-    ///   글자가 왼쪽으로 튀지 않습니다.</para>
-    ///   <para>주의: <b>줄마다 미는 양이 다르다</b> — 정렬은 줄 단위 계산이라 글자를 하나 지우면
-    ///   그 줄 전체가 움직인다. 문단 정렬(양쪽 맞춤)은 없습니다.</para>
-    ///   <para>주의: 줄이 뷰포트보다 <b>길면 정렬이 사라진다</b>(밀 여백이 없으므로 왼쪽 기준).
-    ///   <c>WordWrap</c> 이 꺼진 긴 줄에서 그렇습니다.</para>
+    ///   <para>Rendering, caret and selection <c>all</c> follow this value: editing centered text does not make the
+    ///   characters jump left.</para>
+    ///   <para>Warning: <c>the shift differs per line</c>: alignment is computed per line, so deleting one character
+    ///   moves the whole line. There is no justified paragraph alignment.</para>
+    ///   <para>Warning: if a line is <c>longer than the viewport, the alignment disappears</c> (there is no room to
+    ///   shift, so it is left based). This happens for long lines with <c>WordWrap</c> off.</para>
     /// </remarks>
     property Alignment: TAlignment read FAlignment write SetAlignment default taLeftJustify;
-    /// <summary>줄 목록. TStrings 인터페이스로 외부에서 접근합니다.</summary>
+    /// <summary>List of lines. Accessed from outside through the TStrings interface.</summary>
     property Lines: TStrings read GetLines write SetLines;
-    /// <summary>읽기 전용 여부. True 면 키보드 입력을 무시합니다(Task 3 편집 구현).</summary>
+    /// <summary>Whether read-only. If True, keyboard input is ignored (Task 3 editing implementation).</summary>
     property ReadOnly: Boolean read FReadOnly write SetReadOnly default False;
     /// <summary>
-    ///   포커스를 받을 때 맞출 입력기 상태. 기본 <c>imDontCare</c>(건드리지 않음).
+    ///   Input method state to set on receiving focus. Default <c>imDontCare</c> (not touched).
     /// </summary>
-    /// <remarks>여러 줄 입력이라 대개 <c>imDontCare</c> 나 <c>imOpen</c> 가 맞습니다.</remarks>
+    /// <remarks>For multiline input, <c>imDontCare</c> or <c>imOpen</c> is usually right.</remarks>
     property ImeMode: TImeMode read FImeMode write SetImeMode default imDontCare;
     /// <summary>
-    ///   글이 <b>비었을 때</b> 대신 보일 안내 문구. 비우면(기본) 아무것도 그리지 않는다.
+    ///   Guide text shown instead when the text <c>is empty</c>. If empty (default), nothing is drawn.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>상자 밖 라벨을 대신한다.</b> "무엇을 적는 칸인가" 를 옆에 라벨로 두면
-    ///   글을 적고 난 뒤에도 그 줄이 자리를 차지한다 — 안내는 필요할 때(비었을 때)만
-    ///   있으면 된다. 라벨을 없애면 대화상자가 한 줄 줄어든다.
-    ///   주의: <b>안내는 글이 아니다</b> — <c>Text</c> 에 담기지 않고 저장되지도 않으며,
-    ///   포커스가 있어도 글이 비어 있으면 그대로 보인다(입력을 시작하면 사라진다).
+    ///   Warning: <c>it replaces a label outside the box.</c> A label beside saying "what to write here" keeps taking
+    ///   up that line even after the text is written: the guide is needed only when needed (when empty). Removing the
+    ///   label shortens the dialog by one line.
+    ///   Warning: <c>the guide is not text</c>: it is not in <c>Text</c> and not saved, and it shows as long as the
+    ///   text is empty even with focus (disappears when input starts).
     /// </remarks>
     property Placeholder: string read FPlaceholder write SetPlaceholder;
     /// <summary>
-    ///   True 면 필수 입력 — 테두리를 테마 토큰 'required.border' 색으로 표시하고(<c>TCustomEdit</c> 와
-    ///   같은 규칙: 값이 있어도 유지, 오류색이 이김, 비활성이면 없음), <c>TCustomForm.ValidateInputs</c> 가
-    ///   빈 메모를 잡아냅니다.
+    ///   If True, required input: the border is shown in the theme token 'required.border' color (the same rules as
+    ///   <c>TCustomEdit</c>: kept even with a value, the error color wins, none when disabled), and
+    ///   <c>TCustomForm.ValidateInputs</c> catches an empty memo.
     /// </summary>
     property Required: Boolean read FRequired write SetRequired default False;
-    /// <summary>앱 규칙. <c>Required</c> 를 통과한 뒤 불리며 <c>AError</c> 를 채우면 실패입니다.</summary>
+    /// <summary>App rule. Called after <c>Required</c> passes; filling <c>AError</c> means failure.</summary>
     property OnValidate: TValidateInputEvent read FOnValidate write FOnValidate;
 
     /// <summary>
-    ///   오류 사유. 비어 있지 않으면 테두리를 <c>status.danger</c> 색으로 그리고 힌트로 사유를 보입니다.
+    ///   Error reason. If not empty, the border is drawn in the <c>status.danger</c> color and the reason shows as a
+    ///   hint.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>TValidator</c> 가 <see cref="IErrorState"/> 로 이 값을 세웁니다 — 말풍선은
-    ///   한 번 뜨고 사라지므로 <b>테두리에 상태가 남아야</b> 어느 칸이 문제였는지 알 수 있습니다.
+    ///   Warning: <c>TValidator</c> sets this value through <see cref="IErrorState"/>: a balloon appears once and
+    ///   disappears, so <c>the state must remain on the border</c> to know which field was the problem.
     /// </remarks>
     property ErrorText: string read FErrorText write SetErrorText;
 
     /// <summary>
-    ///   True 면 Tab 키가 본문에 탭 문자를 넣습니다. 기본 False — Tab/Shift+Tab 은 폼 안의 다른
-    ///   컨트롤로 포커스를 옮깁니다(VCL <c>TMemo.WantTabs</c> 와 같은 뜻).
+    ///   If True, the Tab key inserts a tab character into the text. Default False: Tab/Shift+Tab move focus to other
+    ///   controls in the form (same meaning as VCL <c>TMemo.WantTabs</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: 기본이 False 인 이유: 메모가 폼의 여러 칸 중 하나일 때 Tab 이 갇히면 키보드로 다음 칸에
-    ///   갈 길이 없다. 코드·표를 편집하는 메모만 켠다.
-    ///   구현은 <c>WM_GETDLGCODE</c> 의 <c>DLGC_WANTTAB</c> 이다 — VCL 이 Tab 을 폼 이동으로 돌릴지 이 비트로
-    ///   묻는다. Enter 는 여전히 메모가 받는다(<see cref="WantReturns"/>). Esc 는 대화상자의 취소 단추로 간다.
+    ///   Warning: why the default is False: when the memo is one of several fields on a form, trapping Tab leaves no
+    ///   keyboard way to reach the next field. Turn it on only for memos editing code or tables.
+    ///   The implementation is <c>DLGC_WANTTAB</c> of <c>WM_GETDLGCODE</c>: VCL asks with this bit whether to turn Tab
+    ///   into form navigation. Enter is still received by the memo (<see cref="WantReturns"/>). Esc goes to the
+    ///   dialog's cancel button.
     /// </remarks>
-    /// <summary>끄면 Enter 는 대화상자의 기본 단추로 가고, 줄은 Ctrl+Enter 로 바꾼다.</summary>
+    /// <summary>If off, Enter goes to the dialog's default button, and lines are broken with Ctrl+Enter.</summary>
     property WantReturns: Boolean read FWantReturns write FWantReturns default True;
     property CharCase: TEditCharCase read FCharCase write FCharCase default ecNormal;
-    /// <summary>끄면 포커스가 없을 때도 고른 자리가 보인다.</summary>
+    /// <summary>If off, the selection stays visible even without focus.</summary>
     property HideSelection: Boolean read FHideSelection write SetHideSelection default True;
-    /// <summary>글의 왼쪽·오른쪽에 더 두는 자리(96DPI 논리 픽셀).</summary>
+    /// <summary>Extra space left and right of the text (96DPI logical pixels).</summary>
     property LeftMargin: Integer read FLeftMargin write SetLeftMargin default 0;
     property RightMargin: Integer read FRightMargin write SetRightMargin default 0;
     /// <summary>
-    ///   글 둘레의 안쪽 여백(96DPI 논리 px). 기본은 좌우 8·위아래 4 이고, 0 이면 글이 가장자리에 붙는다.
+    ///   Inner padding around the text (96DPI logical px). The default is 8 left and right and 4 top and bottom; with
+    ///   0 the text touches the edge.
     /// </summary>
     /// <remarks>
-    ///   주의: 줄바꿈 폭·스크롤 범위·캐럿·선택·누른 자리 찾기가 모두 이 여백을 따른다. <c>LeftMargin</c>·
-    ///   <c>RightMargin</c> 은 이 여백에 <b>더해진다</b>.
-    ///   주의: 기본값 그대로 두면 스타일시트의 <c>padding</c> 을 따른다(스타일이 정하지 않은 변은 기본값).
-    ///   한 변이라도 바꾸면 스타일보다 이 속성이 이긴다.
-    ///   주의: 테두리(1px)는 여백 밖이 아니라 안에 그려진다 — 0 으로 두면 글이 테두리 선과 닿으므로,
-    ///   셀 편집기처럼 쓸 때는 <c>Border.Visible</c> 도 끄는 것이 보통이다.
+    ///   Warning: wrap width, scroll range, caret, selection and hit testing all follow this padding.
+    ///   <c>LeftMargin</c> and <c>RightMargin</c> are <c>added</c> to it.
+    ///   Warning: left at the default, it follows the stylesheet's <c>padding</c> (sides the style does not set use the
+    ///   default). Changing even one side makes this property win over the style.
+    ///   Warning: the border (1px) is drawn inside, not outside, the padding: with 0 the text touches the border line,
+    ///   so when used like a cell editor it is usual to turn off <c>Border.Visible</c> too.
     /// </remarks>
     property ContentPadding: TPadding read FContentPadding write SetContentPadding;
     property WantTabs: Boolean read FWantTabs write FWantTabs default False;
     /// <summary>
-    ///   줄 사이에 <b>더</b> 벌릴 여백(96DPI 논리 px). 기본 0 — 글꼴 높이 그대로.
+    ///   <c>Extra</c> space between lines (96DPI logical px). Default 0: the font height as is.
     /// </summary>
     /// <remarks>
-    ///   주의: 짧은 줄이 이어지는 글(가사·시·목록)은 글꼴 높이만큼만 띄우면 덩어리로 보여
-    ///    눈이 줄을 잃습니다. 2~6 이면 충분합니다.
-    ///   주의: <b>캐럿·선택·히트테스트가 모두 <c>LineHeight</c> 를 거치므로</b> 이 값 하나로
-    ///    셋이 함께 움직입니다 — 그리기만 따로 늘리면 누른 자리와 캐럿이 어긋납니다.
-    ///   주의: 글자는 늘어난 줄의 <b>가운데</b>에 옵니다(여백을 위아래로 반씩 나눕니다).
+    ///   Warning: text made of consecutive short lines (lyrics, poems, lists) spaced at only the font height looks like
+    ///    a block and the eye loses the line. 2~6 is enough.
+    ///   Warning: <c>caret, selection and hit test all go through <c>LineHeight</c></c>, so this one value moves all
+    ///    three together: widening only the drawing would misalign the clicked place and the caret.
+    ///   Warning: the characters sit in the <c>middle</c> of the enlarged line (the space is split half above, half
+    ///    below).
     /// </remarks>
     property LineSpacing: Integer read FLineSpacing write SetLineSpacing default 0;
 
     /// <summary>
-    ///   긴 줄을 폭에 맞춰 접을지(기본 True). 끄면 가로 스크롤이 생깁니다.
+    ///   Whether to wrap long lines to the width (default True). Off, there is a horizontal scroll.
     /// </summary>
     property WordWrap: Boolean read FWordWrap write SetWordWrap default True;
-    /// <summary>스크롤바 표시 정책. TScrollStyle 매핑으로 ScrollBarVisible 에 위임합니다.</summary>
+    /// <summary>Scroll bar display policy. Delegated to ScrollBarVisible through the TScrollStyle mapping.</summary>
     property ScrollBars: System.UITypes.TScrollStyle read FScrollStyle write SetScrollStyle default ssNone;
-    /// <summary>입력 가능한 최대 문자 수. 0이면 무제한(기본값). 줄바꿈은 1문자로 계산합니다.</summary>
+    /// <summary>Maximum number of characters that can be entered. 0 means unlimited (default). A line break counts as 1
+/// character.</summary>
     property MaxLength: Integer read FMaxLength write FMaxLength default 0;
     /// <summary>
-    ///   오른쪽 클릭 시 표준 편집 메뉴(실행 취소·잘라내기·복사·붙여넣기·삭제·모두 선택)를
-    ///   띄울지 여부. 기본 True.
+    ///   Whether right click shows the standard edit menu (undo, cut, copy, paste, delete, select all).
+    ///   Default True.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>PopupMenu</c> 를 지정하면 <b>그쪽이 이깁니다</b> — 앱이 정한 메뉴를 기본 메뉴가
-    ///   가로채면 안 되기 때문입니다. 메뉴 자체를 없애려면 이 값을 False 로 두십시오.
+    ///   Warning: if <c>PopupMenu</c> is set, that one wins - the default menu must not take over a menu the app
+    ///   chose. To remove the menu entirely, set this to False.
     /// </remarks>
     property AutoPopupMenu: Boolean read FAutoPopupMenu write FAutoPopupMenu default True;
     property PopupMenu;
@@ -788,17 +817,17 @@ type
     property TabOrder;
     property TabStop default True;
     /// <summary>
-    ///   드래그한 것을 이 위에 놓았을 때 발생합니다(VCL <c>TControl.OnDragDrop</c>).
+    ///   Fires when something dragged is dropped on this (VCL <c>TControl.OnDragDrop</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: 그리기는 D2D 로 바뀌었지만 드래그드롭은 VCL 의 메시지 경로를 그대로 쓴다 —
-    ///   게시만 하면 표준 컨트롤과 똑같이 동작한다. 게시하지 않으면 <c>.dfm</c> 의
-    ///   <c>OnDragDrop</c> 배선이 <b>조용히 사라진다</b>.
+    ///   Warning: drawing moved to D2D, but drag and drop uses VCL's message path as is: publishing it makes it work
+    ///   just like a standard control. Without publishing, the <c>OnDragDrop</c> wiring of the <c>.dfm</c>
+    ///   <c>silently disappears</c>.
     /// </remarks>
     property OnDragDrop;
-    /// <summary>드래그한 것이 이 위를 지날 때 발생합니다(받을지 여부를 정합니다).</summary>
+    /// <summary>Fires while something dragged passes over this (decides whether to accept it).</summary>
     property OnDragOver;
-    /// <summary>Lines 변경 시 발생합니다.</summary>
+    /// <summary>Fires when Lines changes.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 

@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   테마 + 언어 통합 셀렉터 팝업. 화면 좌표에 borderless 팝업을 띄워
-///   사용 가능한 테마(정적 색상 칩 미리보기)와 언어를 한 목록에 보여주고,
-///   선택 시 즉시(라이브) 적용합니다. 캡션바의 [언어]/[테마] 버튼에서 호출합니다.
+///   Combined theme + language selector popup. Shows a borderless popup at screen coordinates listing the available
+///   themes (static color chip previews) and languages together, and applies the selection immediately (live).
+///   Called from the '언어'/'테마' buttons of the caption bar.
 /// </summary>
 unit Vcl.ThemeSelector;
 
@@ -25,39 +25,40 @@ uses
 
 type
   /// <summary>
-  ///   셀렉터 행 종류. 테마/언어/구분선.
+  ///   Selector row kind. Theme/language/separator.
   /// </summary>
   TSelectorRowKind = (
     srkTheme,
     srkLanguage,
     srkDivider,
-    srkAction      // 하단 액션 항목(예: "설정...") — 클릭 시 호스트 콜백
+    srkAction      // Bottom action item (for example "설정...") — host callback on click
   );
 
   /// <summary>
-  ///   셀렉터의 한 행 모델. 테마/언어 행은 식별값(Id)과 표시명(Caption)을 가진다.
+  ///   Model of one row of the selector. Theme/language rows have an identifying value (Id) and a display name
+  ///   (Caption).
   /// </summary>
   TSelectorRow = record
     Kind: TSelectorRowKind;
-    Id: string;       // 테마명 또는 언어코드
-    Caption: string;  // 표시 텍스트
+    Id: string;       // Theme name or language code
+    Caption: string;  // display text
   end;
 
   /// <summary>
-  ///   팝업 내부에서 실제 D2D 렌더링·마우스 처리를 담당하는 윈도우 자식 컨트롤.
-  ///   행 선택 시 OnPick 콜백으로 소유 팝업에 알린다.
+  ///   Windowed child control that does the actual D2D rendering and mouse handling inside the popup.
+  ///   When a row is selected it notifies the owning popup with the OnPick callback.
   /// </summary>
   TSelectorContent = class(TCustomControl, IAccessibleControl)
   strict private
     const
-      { 주의: 96DPI 기준 논리값 — 쓸 때 Sc 로 올린다(이름의 _96 이 그 약속이다). }
+      { Warning: logical values at 96 DPI — scale them up with Sc when used (the _96 in the name is that promise). }
       ROW_HEIGHT_96 = 28;
       DIVIDER_HEIGHT_96 = 9;
       PADDING_96 = 10;
-      MINIWIN_W_96 = 42;        { 테마 미리보기 미니 창 너비 }
-      MINIWIN_H_96 = 22;        { 미니 창 높이 }
-      MINIWIN_TITLE_H_96 = 7;   { 미니 창 타이틀바 높이 }
-      WIDTH_96 = 240;           { 목록 폭 }
+      MINIWIN_W_96 = 42;        { Width of the mini window in the theme preview }
+      MINIWIN_H_96 = 22;        { Height of the mini window }
+      MINIWIN_TITLE_H_96 = 7;   { Title bar height of the mini window }
+      WIDTH_96 = 240;           { List width }
   var
     FActionCaption: string;
     FCurrentLanguage: string;
@@ -72,29 +73,30 @@ type
     function  RowTop(AIndex: Integer): Integer;
     function  RowHeightOf(AIndex: Integer): Integer;
     function  IndexAtY(AY: Integer): Integer;
-    /// <summary>지금 배율로 목록의 폭·높이를 다시 재어 담은 팝업 창에 맞춘다.</summary>
+    /// <summary>Measures the list width and height again at the current scale and fits the containing popup
+/// window.</summary>
     procedure FitToCurrentDpi;
   protected
-    /// <summary>핸들이 생긴 순간 실제 DPI 로 크기를 다시 잰다(<see cref="FitToCurrentDpi"/>).</summary>
+    /// <summary>Measures the size again with the actual DPI as soon as the handle exists
+/// (<see cref="FitToCurrentDpi"/>).</summary>
     procedure CreateWnd; override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
-    /// <summary>뗀 자리의 행을 고른다.</summary>
+    /// <summary>Picks the row at the release point.</summary>
     /// <remarks>
-    ///   주의: <b><c>Click</c> 이 아니라 여기서 고른다</b>.
-    ///   <c>TControl.Click</c> 은 좌표를 받지 않아 <c>Mouse.CursorPos</c>(프로세스
-    ///   전역의 <b>실제</b> 커서)를 읽어야 한다. 사람이 손으로 누를 때는 그 값이 마침
-    ///   눌린 자리와 같지만, 좌표를 실어 보내는 경로
-    ///   (자동화·원격 조작·합성 입력)에서는 실제 커서가 딴 데 있어 <b>언제나 빗나간다</b>.
-    ///   주의: 메뉴가 그렇듯 <b>뗄 때</b> 고른다 — 눌러서 끌다 놓는 조작이 그대로 먹힌다.
+    ///   Warning: it picks here, not in <c>Click</c>. <c>TControl.Click</c> receives no coordinates, so it would
+    ///   have to read <c>Mouse.CursorPos</c> (the process-wide real cursor). When a person clicks by hand that
+    ///   happens to be the clicked spot, but on paths that send coordinates (automation, remote control, synthetic
+    ///   input) the real cursor is elsewhere and it always misses.
+    ///   Warning: like a menu, it picks on release — pressing, dragging and releasing works as is.
     /// </remarks>
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
-    /// <summary>화살표로 행을 옮기고 Enter 로 고른다.</summary>
+    /// <summary>Moves between rows with the arrows and picks with Enter.</summary>
     /// <remarks>
-    ///   팝업이 열릴 때 <c>TPopupControl.ShowAt</c> 이 이 컨트롤에 포커스를 주므로
-    ///   키보드 선택은 여기서 받는다.
-    ///   주의: <b>구분선 행은 건너뛴다</b> — 거기 커서가 서면 Enter 가 아무 일도 하지 않아
-    ///   목록이 고장 난 것처럼 보인다.
+    ///   <c>TPopupControl.ShowAt</c> gives this control the focus when the popup opens, so keyboard selection is
+    ///   received here.
+    ///   Warning: separator rows are skipped — if the cursor stops there, Enter does nothing and the list looks
+    ///   broken.
     /// </remarks>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     function  WantKeyDlgCode: Word; override;
@@ -103,19 +105,21 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>행 목록을 빌드하고 컨트롤 크기를 산정한다.</summary>
+    /// <summary>Builds the row list and computes the control size.</summary>
     procedure BuildRows;
 
-    /// <summary>체크 표시할 언어 코드 — <see cref="CurrentLanguage"/> 가 비면 지금 적용된 언어.</summary>
+    /// <summary>Language code to check — the currently applied language if <see cref="CurrentLanguage"/> is
+/// empty.</summary>
     function  EffectiveLanguage: string;
 
-    /// <summary>실제로 낼 테마 이름 — <see cref="ThemeNames"/> 를 등록된 것과 맞춘 결과.</summary>
+    /// <summary>Theme names actually to show — <see cref="ThemeNames"/> matched against the registered ones.</summary>
     function  ResolveThemeNames: TArray<string>;
 
-    /// <summary>주어진 인덱스의 행 모델을 반환한다.</summary>
+    /// <summary>Returns the row model at the given index.</summary>
     function  RowAt(AIndex: Integer): TSelectorRow;
 
-    // IAccessibleControl — UIA 셀렉터 목록(urList + 테마/언어/액션 항목 urListItem). 항목 Invoke/Select=적용.
+    // IAccessibleControl — UIA selector list (urList + theme/language/action items as urListItem). Invoke/Select of an
+// item = apply.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -138,41 +142,44 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    /// <summary>행 클릭 시 호출되는 콜백(행 인덱스 전달).</summary>
+    /// <summary>Callback called when a row is clicked (passes the row index).</summary>
     property OnPick: TProc<Integer> read FOnPick write FOnPick;
 
-    /// <summary>비어있지 않으면 하단에 구분선 + 이 캡션의 액션 항목(srkAction)을 추가한다.
-    ///   BuildRows 호출 전에 설정해야 한다.</summary>
+    /// <summary>If not empty, adds a separator + an action item (srkAction) with this caption at the bottom.
+    ///   Must be set before calling BuildRows.</summary>
     property ActionCaption: string read FActionCaption write FActionCaption;
-    /// <summary>언어 절(구분선 + 언어 행)을 보일지. 기본 True. <c>BuildRows</c> 호출 전에 설정해야 한다.</summary>
+    /// <summary>Whether to show the language section (separator + language rows). Default True. Must be set before
+/// calling <c>BuildRows</c>.</summary>
     /// <remarks>
-    ///   이 목록의 언어 행은 <b>그 자리에서 곧바로</b> 언어를 바꾼다. 언어를 다시 시작해야 반영하거나
-    ///   설정 파일에 저장하는 앱에서는 이 행이 그 흐름과 어긋나므로 끈다.
-    ///   켜 두어도 언어가 둘 미만이면 절이 나오지 않는다.
+    ///   The language rows of this list change the language on the spot. Turn it off in apps where the language
+    ///   takes effect after a restart or is saved to a settings file, since these rows do not fit that flow.
+    ///   Even when on, the section does not appear if there are fewer than two languages.
     /// </remarks>
     property ShowLanguages: Boolean read FShowLanguages write FShowLanguages;
-    /// <summary>False 면 테마 절을 내지 않는다. 기본 True.</summary>
+    /// <summary>If False, the theme section is not shown. Default True.</summary>
     property ShowThemes: Boolean read FShowThemes write FShowThemes;
-    /// <summary>언어 행에서 체크 표시할 코드. 비면 지금 적용된 언어(<c>CurrentLangCode</c>).</summary>
+    /// <summary>Code to check among the language rows. If empty, the currently applied language
+/// (<c>CurrentLangCode</c>).</summary>
     /// <remarks>
-    ///   주의: 다시 시작해야 반영하는 앱은 <b>고른 뒤 아직 다시 시작하지 않은</b> 언어를 여기 준다 — 그러지 않으면
-    ///   방금 고른 언어가 아니라 옛 언어에 체크가 남아 고른 것이 무시된 것처럼 보인다.
+    ///   Warning: apps that apply after a restart pass here the language that was picked but not yet restarted
+    ///   into — otherwise the check stays on the old language rather than the one just picked, and it looks as if
+    ///   the choice was ignored.
     /// </remarks>
     property CurrentLanguage: string read FCurrentLanguage write FCurrentLanguage;
-    /// <summary>보여 줄 테마 이름. 비어 있으면 <see cref="AvailableThemes"/> 전부를 낸다.
-    ///   <c>BuildRows</c> 호출 전에 설정해야 한다.</summary>
+    /// <summary>Theme names to show. If empty, all of <see cref="AvailableThemes"/> are shown.
+    ///   Must be set before calling <c>BuildRows</c>.</summary>
     /// <remarks>
-    ///   주의: <b>차례는 준 대로 따른다</b> — 제품이 「Light, Dark」로 주면 그 순서로 나온다.
-    ///   등록 순서가 제품이 보이고 싶은 순서와 같으리라는 보장이 없다.
-    ///   주의: <b>등록되지 않은 이름은 건너뛴다.</b> 다만 그렇게 걸러 <b>하나도 남지 않으면
-    ///   전부를 낸다</b> — 오타 하나로 <b>고를 것이 없는 빈 목록</b>이 되는 편이 거르지 않은
-    ///   것보다 나쁘다(사용자는 테마를 아예 바꿀 수 없게 되고, 그 이유가 화면에 드러나지 않는다).
+    ///   Warning: the order given is followed — if the product passes "Light, Dark", they appear in that order.
+    ///   There is no guarantee that the registration order is the order the product wants to show.
+    ///   Warning: unregistered names are skipped. But if nothing is left after filtering, all are shown — an empty
+    ///   list with nothing to pick because of one typo is worse than not filtering (the user could not change the
+    ///   theme at all, and the screen would not show why).
     /// </remarks>
     property ThemeNames: TArray<string> read FThemeNames write FThemeNames;
   end;
 
   /// <summary>
-  ///   테마 + 언어 통합 셀렉터 팝업.
+  ///   Combined theme + language selector popup.
   /// </summary>
   TThemeSelector = class(TPopupControl)
   strict private
@@ -185,29 +192,31 @@ type
     procedure HandlePick(AIndex: Integer);
   public
     /// <summary>
-    ///   화면 좌표 (AX, AY) 에 셀렉터를 표시합니다(모달 루프). 테마/언어 선택 시
-    ///   즉시 라이브 적용하고 팝업을 닫습니다.
+    ///   Shows the selector at screen coordinates (AX, AY) (modal loop). Selecting a theme or language applies it
+    ///   live immediately and closes the popup.
     /// </summary>
-    /// <param name="AX">팝업 좌상단 화면 X 좌표(보통 버튼 좌측).</param>
-    /// <param name="AY">팝업 좌상단 화면 Y 좌표(보통 버튼 하단).</param>
-    /// <param name="AActionClicked">하단 액션 항목(예: "설정...")이 클릭됐으면 True.</param>
-    /// <param name="AActionCaption">비어있지 않으면 하단에 그 캡션의 액션 항목을 표시.</param>
-    /// <param name="AThemeNames">보여 줄 테마 이름. 비어 있으면 등록된 테마 전부를 냅니다.
-    ///   차례는 준 대로 따르고, 등록되지 않은 이름은 건너뜁니다.</param>
-    /// <param name="AShowLanguages">False 면 언어 절을 내지 않습니다
-    ///   (<see cref="TSelectorContent.ShowLanguages"/> 참조). 기본 True.</param>
-    /// <param name="AOnLanguage">주면 언어 행을 골라도 <b>그 자리에서 바꾸지 않고</b>, 팝업이 닫힌 뒤 고른 코드를
-    ///   이 콜백에 넘긴다(다시 시작해야 반영하는 앱이 저장·재시작을 묻는 자리). 비면 종전대로 곧바로 바꾼다.</param>
-    /// <param name="ACurrentLanguage">언어 행에서 체크 표시할 코드. 비면 지금 적용된 언어
-    ///   (<see cref="TSelectorContent.CurrentLanguage"/> 참조).</param>
-    /// <param name="AShowThemes">False 면 테마 절을 내지 않습니다. 기본 True.</param>
-    /// <returns>테마 또는 언어가 변경됐으면 True.</returns>
+    /// <param name="AX">Screen X of the popup's top left (usually the left of the button).</param>
+    /// <param name="AY">Screen Y of the popup's top left (usually the bottom of the button).</param>
+    /// <param name="AActionClicked">True if the bottom action item (for example "설정...") was clicked.</param>
+    /// <param name="AActionCaption">If not empty, shows an action item with that caption at the bottom.</param>
+    /// <param name="AThemeNames">Theme names to show. If empty, all registered themes are shown.
+    ///   The order given is followed, and unregistered names are skipped.</param>
+    /// <param name="AShowLanguages">If False, the language section is not shown
+    ///   (see <see cref="TSelectorContent.ShowLanguages"/>). Default True.</param>
+    /// <param name="AOnLanguage">If given, picking a language row does not change it on the spot; after the popup
+    ///   closes, the picked code is passed to this callback (where an app that applies after a restart asks about
+    ///   saving and restarting). If empty, it is changed right away as before.</param>
+    /// <param name="ACurrentLanguage">Code to check among the language rows. If empty, the currently applied
+    ///   language (see <see cref="TSelectorContent.CurrentLanguage"/>).</param>
+    /// <param name="AShowThemes">If False, the theme section is not shown. Default True.</param>
+    /// <returns>True if the theme or language changed.</returns>
     /// <remarks>
-    ///   주의: <c>AOnLanguage</c> 는 <b>팝업의 모달 고리가 풀린 뒤</b> 부른다 — 콜백이 확인 창을 띄워도 팝업 위에
-    ///   겹치지 않는다.
-    ///   주의: <b>테마를 몇 개 낼지는 제품이 정할 일이다.</b> 내장은 Light·Dark 뿐이지만 앱이나 확장이
-    ///   등록한 테마도 함께 나온다 — 보여 줄 것만 <c>AThemeNames</c> 로 고른다.
-    ///   <para>주의: 모두 걸러져 하나도 안 남으면 <b>전부를 낸다</b>(<see cref="TSelectorContent.ThemeNames"/> 참조).</para>
+    ///   Warning: <c>AOnLanguage</c> is called after the popup's modal loop has been released — even if the
+    ///   callback opens a confirmation window, it does not overlap the popup.
+    ///   Warning: how many themes to show is for the product to decide. Only Light and Dark are built in, but themes
+    ///   registered by the app or extensions appear too — pick just what to show with <c>AThemeNames</c>.
+    ///   <para>Warning: if everything is filtered out and nothing is left, all are shown (see
+    ///   <see cref="TSelectorContent.ThemeNames"/>).</para>
     /// </remarks>
     class function Execute(const AX, AY: Integer; out AActionClicked: Boolean; const AActionCaption: string = '';
       const AThemeNames: TArray<string> = nil; const AShowLanguages: Boolean = True;

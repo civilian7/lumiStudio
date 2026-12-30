@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   재사용 버튼 컴포넌트. 플랫 버튼, 아이콘 버튼, 드롭다운 버튼, 토글 버튼, 뱃지.
+///   Reusable button components: flat button, icon button, drop-down button, toggle button, badge.
 /// </summary>
 unit Vcl.Buttons;
 
@@ -14,12 +14,12 @@ uses
   System.UITypes,
   Winapi.Windows,
   Winapi.Messages,
-  Vcl.Base.Controls,   { 맨 앞: 여기의 TControl·TWinControl 이 뒤 유닛의 것을 가리지 않는다 }
-  Vcl.ActnList,     { TCustomAction — ActionChange 재정의 }
+  Vcl.Base.Controls,   { First: so that the TControl and TWinControl here do not hide those of the later units }
+  Vcl.ActnList,     { TCustomAction: overriding ActionChange }
   Vcl.WinControls,
   Vcl.Graphics,
   Vcl.WinForms,
-  Vcl.AnimTypes,      { LerpSingle — 상태 전환에서 오버레이 세기를 섞는다 }
+  Vcl.AnimTypes,      { LerpSingle: mixes the overlay strength in a state transition }
   Vcl.Controls,
   Vcl.Direct2D,
   Vcl.Bar,
@@ -34,34 +34,34 @@ uses
 
 type
   /// <summary>
-  ///   델파이 <c>Vcl.Buttons.TButtonState</c> — 옮긴 코드가 이름으로 쓴다. 플랫폼의 버튼은 이 값을 쓰지 않는다
-  ///   (누름·비활성은 컨트롤의 상태에서 읽는다).
+  ///   Delphi <c>Vcl.Buttons.TButtonState</c>: ported code uses it by name. The platform's buttons do not use this
+  ///   value (pressed and disabled are read from the control's state).
   /// </summary>
   TButtonState = (bsUp, bsDisabled, bsDown, bsExclusive);
-  /// <summary>델파이 <c>Vcl.Buttons.TNumGlyphs</c> — <c>Glyph</c> 에 나란히 든 그림의 수.</summary>
+  /// <summary>Delphi <c>Vcl.Buttons.TNumGlyphs</c>: the number of pictures laid side by side in <c>Glyph</c>.</summary>
   TNumGlyphs = 1..4;
 
 const
-  /// <summary>한 번 더 누르기를 기다리는 기본 시간(초) — <c>TButton.ConfirmSeconds</c>.</summary>
+  /// <summary>Default time (seconds) to wait for a second press: <c>TButton.ConfirmSeconds</c>.</summary>
   CONFIRM_SECONDS_DEFAULT = 10;
-  /// <summary><c>TSpeedButton.Spacing</c> 의 기본(델파이와 같다).</summary>
+  /// <summary>Default of <c>TSpeedButton.Spacing</c> (the same as Delphi).</summary>
   SPEED_SPACING_DEFAULT = 4;
 
 type
-  /// <summary>무포커스 플랫 버튼 공통 베이스(TCustomControl 기반 — HWND 보유).
-  ///   상태(Hot/Pressed)·마우스·클릭 디스패치를 제공. 파생이 Paint 로 렌더.
-  ///   <para>HWND 를 갖는 이유: 그래픽 컨트롤(HWND 없음)은 WM_GETOBJECT 를 받을 수 없어
-  ///   UI Automation 트리에 아예 나타나지 않았다. 윈도우드로 전환하고 <see cref="IAccessibleControl"/>
-  ///   를 구현해 버튼(urButton + Invoke 패턴)으로 노출한다. TabStop 은 기본 False 를 유지하므로
-  ///   클릭해도 포커스를 빼앗지 않는다(무포커스 동작 유지).</para></summary>
+  /// <summary>Common base of focusless flat buttons (based on TCustomControl, has an HWND).
+  ///   Provides state (Hot/Pressed), mouse and click dispatch. Descendants render with Paint.
+  ///   <para>Why it has an HWND: a graphic control (no HWND) cannot receive WM_GETOBJECT, so it did not appear in
+  ///   the UI Automation tree at all. It was made windowed and implements <see cref="IAccessibleControl"/> to be
+  ///   exposed as a button (urButton + Invoke pattern). TabStop stays False by default, so clicking does not steal
+  ///   focus (the focusless behavior is kept).</para></summary>
   TFlatButton = class(TCustomControl, IAccessibleControl)
   public
-    /// <summary>False — 누르는 것이라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    /// <summary>False: it is something to press, so Enter field navigation passes over it.</summary>
     function TakesEntry: Boolean; override;
   private
     FFinishesEdit: Boolean;
     FHot: Boolean;
-    { 액션 목록의 Images. 제 Images 가 없는 단추가 그것으로 그린다 }
+    { Images of the action list. A button with no Images of its own draws with it }
     FActionImages: TImageList;
     FImageIndex: Integer;
     FImages: TImageList;
@@ -75,40 +75,48 @@ type
     procedure FollowActionImages(AImages: TImageList);
     procedure ImagesChanged(ASender: TObject);
     function  IsImageIndexStored: Boolean;
-    /// <summary>그림이 액션 목록의 것인가 — 제 Images 가 없고 제 그림도 정하지 않았을 때.</summary>
+    /// <summary>Whether the picture is the action list's: when it has no Images of its own and no picture of its own is
+/// set.</summary>
     function  PictureOfAction: Boolean;
     procedure SetImageIndex(AValue: Integer);
     procedure SetImages(AValue: TImageList);
   protected
-    /// <summary>액션의 <c>ImageIndex</c> 를 옮긴다. 단추가 제 번호를 따로 정했으면 그 뒤의 액션 변경은 따르지 않는다(델파이와 같다).</summary>
+    /// <summary>Moves the action's <c>ImageIndex</c>. If the button set its own index, later action changes are not
+/// followed (the same as Delphi).</summary>
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
-    /// <summary>제 <c>Images</c> 가 없을 때 액션 목록의 <c>Images</c> 로 그려도 되는가. 제 그림을 정한 파생은 False 를 준다.</summary>
+    /// <summary>Whether it may draw with the action list's <c>Images</c> when it has no <c>Images</c> of its own. A
+/// descendant that set its own picture gives False.</summary>
     function  AcceptsActionPicture: Boolean; virtual;
-    /// <summary>액션 목록의 <c>Images</c> 를 쓰는 단추인가. 툴바의 단추는 바의 목록만 쓴다(델파이와 같다).</summary>
+    /// <summary>Whether this button uses the action list's <c>Images</c>. Toolbar buttons use only the bar's list (the
+/// same as Delphi).</summary>
     function  TakesActionImages: Boolean; virtual;
-    /// <summary>지금 액션 목록의 Images 를 다시 읽는다.</summary>
+    /// <summary>Reads the action list's current Images again.</summary>
     procedure ActionImagesChanged;
-    /// <summary>제 아이콘 이름이 액션에서 오지 않은 것인가.</summary>
+    /// <summary>Whether its own icon name did not come from the action.</summary>
     function  IsOwnIconName(const AIconName: string): Boolean;
-    /// <summary>UIA Name 후보로 쓰이는 버튼 캡션. 캡션을 갖는 파생이 override 한다(기본 빈 문자열).</summary>
+    /// <summary>Button caption used as a UIA Name candidate. Descendants with a caption override it (default empty
+/// string).</summary>
     function  ButtonCaption: string; virtual;
     function  ButtonState: TControlStyleState;
     function  GetActionLinkClass: TControlActionLinkClass; override;
     procedure DoClick; virtual;
-    { 포커스를 받지 않고 눌렸으면 치던 칸을 먼저 값으로 만든다(Vcl.Base.Controls.FinishEditBefore). False: 값이 될 수
-      없다 — 실행하지 않는다 }
+    { If pressed without taking focus, first turns the field being typed into a value
+  (Vcl.Base.Controls.FinishEditBefore). False: it cannot become a value, so do not run }
     function  EditFinished(ACommand: TObject): Boolean;
-    /// <summary>그림을 꺼내는 목록. 기본은 <c>Images</c>, 없으면 액션 목록의 것 — 툴바의 단추는 바의 목록을 물려받는다.</summary>
+    /// <summary>List the picture is taken from. By default <c>Images</c>, or the action list's if none; toolbar buttons
+/// inherit the bar's list.</summary>
     function  ImageSource: TImageList; virtual;
-    /// <summary><see cref="ImageSource"/> 에서 그릴 번호. 액션 목록의 그림이면 액션의 <c>ImageIndex</c>.</summary>
+    /// <summary>Index to draw from <see cref="ImageSource"/>. For an action list picture, the action's
+/// <c>ImageIndex</c>.</summary>
     function  PictureIndex: Integer;
-    /// <summary>그릴 그림(<c>Images</c>·그 내용·<c>ImageIndex</c>)이 바뀌었다. 기본은 다시 그리기.</summary>
+    /// <summary>The picture to draw (<c>Images</c>, its content, <c>ImageIndex</c>) changed. By default repaints.
+/// </summary>
     procedure PictureChanged; virtual;
     procedure SetAction(AValue: TBasicAction); override;
-    /// <summary>지금 "눌린" 모습으로 그려야 하는가. 기본은 마우스로 누르고 있는 동안만.</summary>
+    /// <summary>Whether it must be drawn as "pressed" now. By default only while held down with the mouse.</summary>
     /// <remarks>
-    ///   주의: 토글 버튼은 손을 떼도 눌린 채로 남아야 한다 — <see cref="TSpeedButton.Down"/> 이
-    ///   이것을 넓힌다. 그리기·상태 해석이 모두 이 게터를 지나므로 한 곳만 넓히면 된다.
+    ///   Warning: a toggle button must stay pressed after release; <see cref="TSpeedButton.Down"/> widens this.
+    ///   Drawing and state resolution all pass through this getter, so widening one place is enough.
     /// </remarks>
     function  GetPressed: Boolean; virtual;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
@@ -117,21 +125,23 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>포커스가 있으면 안쪽에 점선 사각형을 그린다. 파생 Paint 가 끝에서 부른다.</summary>
+    /// <summary>Draws a dotted rectangle inside when it has focus. Descendants call it at the end of Paint.</summary>
     /// <remarks>
-    ///   주의: <b>표시는 TButton 과 같아야 한다</b> — 컨트롤마다 다르면 그것부터 어색하다.
-    ///   파생이 Paint 를 완전히 재정의하므로 베이스가 대신 그려 줄 수 없어 헬퍼로 둔다.
+    ///   Warning: the mark must be the same as TButton's: differences between controls look awkward in themselves.
+    ///   Descendants override Paint completely, so the base cannot draw it for them; hence a helper.
     /// </remarks>
     procedure DrawFocusIndicator(const ARect: TRect; AFg: TColor);
 
     property Hot: Boolean read FHot;
     property Pressed: Boolean read GetPressed;
   public
-    /// <summary>포커스를 받지 않는 단추가 <c>OnClick</c> 보다 먼저 치던 칸을 값으로 확정하는지. 값이 될 수 없으면
-    ///   실행하지 않는다.</summary>
+    /// <summary>Whether a button that does not take focus commits the field being typed as a value before
+    ///   <c>OnClick</c>. If it cannot become a value, nothing runs.</summary>
     /// <remarks>
-    ///   치던 것을 버리는 단추(취소)와 치던 글을 다루는 단추(굵게, 붙이기)에서 끈다. 액션은 제 <c>FinishesEdit</c> 도 본다.
-    ///   앱 전체는 <c>Application.FinishBeforeCommands</c>. 포커스를 받는 단추에는 뜻이 없다(칸을 떠나며 확정된다).
+    ///   Turn it off for buttons that discard what is being typed (Cancel) and buttons that work on the text being
+    ///   typed (bold, paste). An action also looks at its own <c>FinishesEdit</c>.
+    ///   For the whole app it is <c>Application.FinishBeforeCommands</c>. It has no meaning for a button that takes
+    ///   focus (the field commits when it is left).
     /// </remarks>
     property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit default True;
     /// <summary>Presses the button as the mouse or the keyboard does (Delphi's TButton.Click): its action, its
@@ -140,16 +150,16 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    // IAccessibleControl — UIA 버튼(Invoke 패턴). 파생이 역할·패턴을 넓힐 수 있도록 virtual.
-    /// <summary>UIA 역할 — 버튼(urButton).</summary>
+    // IAccessibleControl: UIA button (Invoke pattern). Virtual so that descendants can widen role and patterns.
+    /// <summary>UIA role: button (urButton).</summary>
     function  UIARole: TUIARole; virtual;
-    /// <summary>UIA Name — 캡션 → Hint → 컴포넌트 Name 순으로 폴백한다(아이콘 전용 버튼 대응).</summary>
+    /// <summary>UIA Name: falls back in the order caption → Hint → component Name (for icon-only buttons).</summary>
     function  UIAName: string; virtual;
     function  UIAValue: string;
-    /// <summary>UIA 패턴 — Invoke.</summary>
+    /// <summary>UIA pattern: Invoke.</summary>
     function  UIAPatterns: TUIAPatterns; virtual;
     function  UIAEnabled: Boolean;
-    /// <summary>UIA Invoke — 실제 클릭 경로(DoClick)와 동일하게 디스패치한다.</summary>
+    /// <summary>UIA Invoke: dispatches the same as the real click path (DoClick).</summary>
     procedure UIAInvoke; virtual;
     function  UIAToggleState: TUIAToggle;
     procedure UIAToggle;
@@ -168,19 +178,20 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean); virtual;
 
   published
-    /// <summary>연결할 표준 액션. 눌리면 실행되고 캡션·활성·힌트가 액션을 따라간다.</summary>
+    /// <summary>Standard action to link. It runs when pressed, and caption, enabled state and hint follow the
+/// action.</summary>
     property Action;
-    { Hot/Pressed 는 protected 읽기 전용 상태값이라 스트리밍 대상이 아니다. }
-    /// <summary>SVG 이미지 리스트. 지정 + ImageIndex 유효 시 IconName 보다 우선해 그린다.</summary>
+    { Hot/Pressed are protected read-only state values, so they are not streamed. }
+    /// <summary>SVG image list. When set with a valid ImageIndex, it is drawn in preference to IconName.</summary>
     property Images: TImageList read FImages write SetImages;
-    /// <summary>Images 에서 그릴 항목 인덱스. -1 이면 미사용.</summary>
+    /// <summary>Index of the item to draw from Images. -1 means unused.</summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex stored IsImageIndexStored default -1;
-    /// <summary>버튼을 눌렀을 때 발생합니다.</summary>
+    /// <summary>Occurs when the button is pressed.</summary>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
   end;
 
-  /// <summary>포커스 가능 버튼 공통 베이스(TCustomControl 기반, TabStop).
-  ///   상태·마우스·클릭 디스패치 제공. 파생이 Paint 로 렌더.</summary>
+  /// <summary>Common base of focusable buttons (based on TCustomControl, TabStop).
+  ///   Provides state, mouse and click dispatch. Descendants render with Paint.</summary>
   TButtonControl = class(TCustomControl)
   private
     FHot: Boolean;
@@ -203,7 +214,8 @@ type
     procedure DoExit; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure KeyUp(var AKey: Word; AShift: TShiftState); override;
-    /// <summary>Enter 로도 눌리는가 — 단추는 True(기본 단추 동작), 체크박스·라디오는 Space 만이라 False.</summary>
+    /// <summary>Whether it is pressed by Enter too: True for push buttons (default button behavior), False for check
+/// boxes and radios, which take Space only.</summary>
     function  PressesOnEnter: Boolean; virtual;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -217,29 +229,29 @@ type
     procedure Click; override;
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>단추류의 제자리는 <c>Caption</c> 이다.</summary>
+    /// <summary>The proper place for buttons is <c>Caption</c>.</summary>
     function SetDisplayText(const AValue: string): Boolean; override;
 
     /// <summary>
-    ///   경계를 옮기고, 크기 프리셋(<c>Size</c>)이 지정돼 있으면 높이를 그 값으로 되돌립니다.
+    ///   Moves the bounds, and if a size preset (<c>Size</c>) is set, puts the height back to that value.
     /// </summary>
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
 
   published
-    /// <summary>크기 프리셋. bsCustom(기본)은 직접 지정한 크기를 유지하고,
-    ///   Small/Medium/Large 는 높이·폰트 메트릭을 적용합니다.</summary>
+    /// <summary>Size preset. bsCustom (default) keeps the size set directly; Small/Medium/Large apply height and font
+    ///   metrics.</summary>
     property Size: TButtonSize read FSize write SetSize default bsCustom;
 
-    /// <summary>버튼을 눌렀을 때 발생합니다(마우스·Space·Enter 모두 같은 경로).</summary>
+    /// <summary>Occurs when the button is pressed (mouse, Space and Enter all take the same path).</summary>
     /// <remarks>
-    ///   주의: <b><c>published</c> 여야 한다</b>. <c>public</c> 이면 디자이너에서
-    ///   연결할 수 없고 <c>.dfm</c> 에도 실리지 않아, 이 버튼을 쓰는 폼은 <b>이벤트만
-    ///   코드에 남겨야</b> 한다.
+    ///   Warning: it must be <c>published</c>. If <c>public</c>, it cannot be wired in the designer and is not put in
+    ///   the <c>.dfm</c>, so a form using this button would have to keep its events only in code.
     /// </remarks>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
   end;
 
-  /// <summary>자주 쓰는 버튼 종류 — Kind 설정 시 아이콘(SvgIcons)+캡션(SLang)을 공용 리소스에서 자동 채운다.</summary>
+  /// <summary>Common button kinds: setting Kind fills the icon (SvgIcons) and caption (SLang) from shared resources
+/// automatically.</summary>
   TButtonKind = (
     bkNone,
     bkOK,
@@ -261,16 +273,17 @@ type
   );
 
   /// <summary>
-  ///   테마 적용 버튼. TCustomControl 기반 D2D 렌더링. VCL 스타일 간섭 없음.
+  ///   Themed button. D2D rendering based on TCustomControl. No interference from VCL styles.
   /// </summary>
   TCustomButton = class(TButtonControl, IAccessibleControl, IUIAAccessKey)
   public
-    /// <summary>True — PageUp·PageDown 은 단추가 놓인 스크롤 상자나 폼을 굴린다.</summary>
+    /// <summary>True: PageUp and PageDown scroll the scroll box or form the button is on.</summary>
     function PagesLeave: Boolean; override;
   public const
-    /// <summary>Enter 로 온 단추가 바로 뒤따른 Enter 를 버리는 시간(ms). 손은 이보다 빨리 두 번 누르지 못한다.</summary>
+    /// <summary>Time (ms) during which a button reached by Enter discards the Enter that follows right after. A hand
+/// cannot press twice faster than this.</summary>
     FOLLOWING_ENTER_MS = 100;
-    /// <summary>단추에 대고 친 글자 뒤의 Enter 를 버리는 시간(ms).</summary>
+    /// <summary>Time (ms) during which an Enter following text typed at a button is discarded.</summary>
     TYPED_RUN_MS = 1000;
   private
     FHoldsOff: Boolean;
@@ -279,10 +292,10 @@ type
     FCommand: TCommand;
     FConfirm: Boolean;
     FConfirmCaption: string;
-    FConfirmLeft: Integer;           // 남은 초. 0 이면 다시 누르기를 기다리는 중이 아니다
+    FConfirmLeft: Integer;           // Remaining seconds. 0 means it is not waiting for a second press
     FConfirmSeconds: Integer;
     FConfirmTimer: TTimer;
-    FConfirmWidth: Integer;          // 기다리는 동안 넓히기 전의 폭. 0 이면 넓히지 않았다
+    FConfirmWidth: Integer;          // Width before widening, while waiting. 0 means it was not widened
     FDefault: Boolean;
     FDescription: string;
     FDisplay: TButtonDisplay;
@@ -299,9 +312,9 @@ type
     FVariant: TButtonVariant;
     FWordWrap: Boolean;
 
-    /// <summary>캡션이 넘치면 <c>PreferredWidth</c> 만큼 넓힌다(줄이지는 않는다).</summary>
+    /// <summary>If the caption overflows, widens to <c>PreferredWidth</c> (never narrows).</summary>
     procedure FitCaptionWidth;
-    /// <summary>글이 <c>ACaption</c> 일 때의 <c>PreferredWidth</c></summary>
+    /// <summary><c>PreferredWidth</c> when the text is <c>ACaption</c></summary>
     function  WidthFor(const ACaption: string): Integer;
     procedure ConfirmTick(ASender: TObject);
     function  ConfirmText: string;
@@ -327,42 +340,46 @@ type
     procedure CMDialogChar(var AMsg: TCMDialogChar); message CM_DIALOGCHAR;
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     function AcceptsDialogKey: Boolean;
-    { 취소하는 단추인가 — 치던 데이터 칸에서 포커스를 가져가지 않고, 그 칸을 확인하지도 쓰지도 않는다 }
+    { Whether it is a cancel button: it does not take focus from the data field being typed, and neither checks nor
+  writes that field }
     function GivesUpInput: Boolean;
-    { 코드가 누른, 포커스를 받는 단추는 제 폼의 칸만 확정한다. MDI 메인 폼의 확인 단추는 자식 폼의 칸과 상관없다 }
+    { A focus-taking button pressed by code commits only the fields of its own form. An OK button of an MDI main form has
+  nothing to do with the fields of a child form }
     function IsAboutField: Boolean;
     procedure RunClick;
-    { 이 단추가 KeyEntry 를 켠 폼에 있는가 }
+    { Whether this button is on a form with KeyEntry turned on }
     function OnEntryForm: Boolean;
-    { 지금 온 Enter·Space 는 누르려는 것이 아니다. HoldOff 참조 }
+    { The Enter or Space arriving now is not meant to press. See HoldOff }
     function HeldOff: Boolean;
-    /// <summary>폼에서 치던 것을 값으로 확정한다. 단추를 눌러도 되면 True.</summary>
+    /// <summary>Commits what was being typed in the form as a value. True if the button may be pressed.</summary>
     /// <remarks>
-    ///   키로 누르는 기본 단추·Alt+글자는 포커스를 옮기지 않아, 칸이 떠날 때 하는 확정이 빠진 채 OnClick 이 돌았다.
-    ///   취소 단추는 묻지 않는다. False 면 친 것이 값이 되지 않은 것이라 이번에는 누르지 않는다.
+    ///   A default button pressed by key and Alt+letter do not move focus, so OnClick ran without the commit that
+    ///   happens when a field is left. A cancel button does not ask. False means what was typed did not become a
+    ///   value, so it is not pressed this time.
     /// </remarks>
     function  FinishFormEdit: Boolean;
-    /// <summary>캡션이 바뀌면 폭·그림을 되맞춥니다.</summary>
+    /// <summary>Readjusts width and picture when the caption changes.</summary>
     /// <remarks>
-    ///   주의: 캡션을 누가 바꾸든 — 코드·<c>.dfm</c>·액션·<c>AddControl</c> — 결국 여기로
-    ///   모인다. 그래서 「캡션이 바뀌었을 때 할 일」은 <b>여기 한 곳</b>에만 적는다.
+    ///   Warning: whoever changes the caption (code, <c>.dfm</c>, action, <c>AddControl</c>) it all ends up here. So
+    ///   "what to do when the caption changed" is written only in this one place.
     /// </remarks>
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
   protected
-    /// <summary>글과 테두리 사이의 여백(픽셀). 기본은 <see cref="Size"/> 의 값이다.</summary>
-    /// <remarks>스타일시트의 <c>padding</c> 이 있으면 그것이 앞선다. 그리는 쪽과 재는 쪽(<see cref="PreferredWidth"/>)이
-    ///   함께 쓴다.</remarks>
+    /// <summary>Margin (pixels) between the text and the border. The default is the value of <see cref="Size"/>.
+/// </summary>
+    /// <remarks>A <c>padding</c> in the style sheet takes precedence. Used by both the drawing side and the measuring
+    ///   side (<see cref="PreferredWidth"/>).</remarks>
     function  ContentPadding: TRect; virtual;
     /// <summary>
-    ///   연결된 액션의 <c>ImageIndex</c> 를 이 버튼으로 옮깁니다.
+    ///   Moves the linked action's <c>ImageIndex</c> to this button.
     /// </summary>
-    /// <param name="Sender">값을 공급하는 액션.</param>
-    /// <param name="CheckDefaults">True 면 이미 값이 설정된 프로퍼티는 건드리지 않습니다.</param>
+    /// <param name="Sender">Action supplying the value.</param>
+    /// <param name="CheckDefaults">If True, properties that already have a value are not touched.</param>
     /// <remarks>
-    ///   캡션·활성·힌트·표시는 <c>TControl.ActionChange</c> 가 이미 처리한다 —
-    ///   이 버튼은 <c>TControl.Caption</c> 을 가리지 않으므로 그대로 화면에 닿는다.
-    ///   액션 링크가 모르는 <c>ImageIndex</c> 만 여기서 옮긴다.
+    ///   Caption, enabled, hint and visibility are already handled by <c>TControl.ActionChange</c>; this button does
+    ///   not hide <c>TControl.Caption</c>, so they reach the screen as they are. Only <c>ImageIndex</c>, which the
+    ///   action link does not know, is moved here.
     /// </remarks>
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
     function  GetActionLinkClass: TControlActionLinkClass; override;
@@ -371,14 +388,14 @@ type
     procedure DoEnter; override;
     procedure DoExit; override;
     /// <summary>
-    ///   Enter 를 누르면 이 단추가 눌리는가 — 포커스가 있는 단추, 포커스가 단추에 없으면 기본 단추.
-    ///   점선 사각형은 이 단추 하나에만 그린다.
+    ///   Whether pressing Enter presses this button: the button with focus, or the default button if focus is on no
+    ///   button. The dotted rectangle is drawn only on this one button.
     /// </summary>
     function  TakesEnter: Boolean;
     function  ValidateBeforeClick: Boolean;
-    { 확인하는 단추인데 읽지 못한 입력이 남았으면 그 칸으로 보내고 False }
+    { If it is a confirming button and input that could not be read remains, sends to that field and returns False }
     function  InputsRead: Boolean;
-    { 이 단추가 보는 범위: 폼 안 대화상자, 없으면 폼 }
+    { The scope this button looks at: an in-form dialog, or the form if none }
     function  InputRoot(AForm: TCustomWinForm): TWinControl;
     procedure Loaded; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
@@ -389,25 +406,28 @@ type
     procedure PaintButtonD2D(ACanvas: TD2DCanvas);
     procedure ThemeChanged; override;
   public
-    /// <summary>앞으로 이 시간(ms) 안에 온 Enter·Space 로는 눌리지 않는다. 폼이 Enter 로 이 단추에 왔을 때 부른다.</summary>
+    /// <summary>It is not pressed by Enter or Space arriving within this time (ms). Called by the form when it came to
+/// this button with Enter.</summary>
     procedure HoldOff(AMilliseconds: Cardinal);
-    /// <summary>마지막 칸의 Enter 가 올 기본 단추인가 — 지금 누를 수 있고 포커스를 받을 수 있는.</summary>
+    /// <summary>Whether it is the default button that the last field's Enter goes to: it can be pressed and take focus
+/// now.</summary>
     function IsEnterTarget: Boolean;
-    /// <summary>글자 기준선(위에서 px) — 플랫폼 디자이너가 글자 줄을 맞출 때 쓴다. 캡션은 세로 가운데 한 줄이다.</summary>
+    /// <summary>Text baseline (px from the top): used by the platform designer to line up text lines. The caption is a
+/// single vertically centered line.</summary>
     function TextBaseline: Single; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>언어가 바뀔 때 <c>LangKey</c> 로 캡션을 다시 읽습니다.</summary>
+    /// <summary>Reads the caption again from <c>LangKey</c> when the language changes.</summary>
     procedure ApplyLanguage; override;
     /// <summary>
-    ///   글자가 말줄임 없이 다 보이는 데 필요한 <b>최소 폭</b>(px). 아이콘·간격·여백을
-    ///   자기 메트릭과 글꼴로 계산한다.
+    ///   Minimum width (px) needed for all the text to show without an ellipsis. Calculated from its own metrics and
+    ///   font for icon, spacing and margin.
     /// </summary>
-    /// <returns>필요한 최소 폭. 캔버스가 아직 없으면 현재 <c>Width</c>.</returns>
+    /// <returns>Minimum width needed. The current <c>Width</c> if there is no canvas yet.</returns>
     /// <remarks>
-    ///   주의: 버튼을 코드로 배치할 때 <c>SetBounds</c> 에 넣을 폭을 호출부가 직접 어림하면
-    ///   버튼의 여백·아이콘 규칙과 어긋나 글자가 잘린다. 폭은 버튼에게 물어본다.
+    ///   Warning: if the caller estimates the width to pass to <c>SetBounds</c> when placing buttons by code, it
+    ///   diverges from the button's margin and icon rules and the text is cut off. Ask the button for the width.
     /// </remarks>
     function  PreferredWidth: Integer;
 
@@ -434,115 +454,119 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    // IUIAAccessKey — CMDialogChar 가 Alt+글자를 실제로 듣는 컨트롤이라 알린다.
+    // IUIAAccessKey: announced because this is a control where CMDialogChar really listens for Alt+letter.
     function  UIAAccessKey: string;
 
-    /// <summary>버튼에 연결된 커맨드 객체. TCommand 는 TComponent 파생이 아니라
-    ///   DFM 스트리밍 대상이 아니므로 public 으로 유지합니다(코드에서 대입).</summary>
+    /// <summary>Command object linked to the button. TCommand is not derived from TComponent and is not streamed to the
+    ///   DFM, so it is kept public (assign it in code).</summary>
     /// <remarks>
-    ///   주의: 디자이너에서 묶으려면 이것 말고 <see cref="Action"/> 을 쓴다 —
-    ///   <c>TCommandAction</c>(<c>CommandName</c> 만 지정)을 폼에 놓고 연결하면 된다.
+    ///   Warning: to bind it in the designer use <see cref="Action"/> instead: put a <c>TCommandAction</c> (only
+    ///   <c>CommandName</c> set) on the form and link it.
     /// </remarks>
     property Command: TCommand read FCommand write SetCommand;
   public
-    /// <summary>다시 누르기를 기다리는 것을 그만두고 원래 모습으로 돌아갑니다(동작은 하지 않음).</summary>
+    /// <summary>Stops waiting for a second press and returns to the original look (no action is performed).</summary>
     procedure CancelConfirm;
-    /// <summary>한 번 눌려 다시 누르기를 기다리는 중이면 True.</summary>
+    /// <summary>True if it was pressed once and is waiting for a second press.</summary>
     property Confirming: Boolean read GetConfirming;
   published
     /// <summary>
-    ///   True 면 한 번 눌러서는 동작하지 않습니다 — 단추가 붉게 바뀌어 "한번 더 눌러 진행"과 남은 초를 보이고,
-    ///   그 시간 안에 다시 눌러야 <c>OnClick</c>(과 <c>Command</c>·<c>ModalResult</c>)이 돕니다. 삭제처럼
-    ///   되돌릴 수 없는 일을 확인 창 없이 한 번 더 묻는 용도입니다.
+    ///   When True, one press does not act: the button turns red and shows "한번 더 눌러 진행" (press once more to
+    ///   proceed) and the remaining seconds, and only a second press within that time runs <c>OnClick</c> (and
+    ///   <c>Command</c> and <c>ModalResult</c>). It is for asking once more, without a confirmation window, before
+    ///   something irreversible such as a delete.
     /// </summary>
-    /// <remarks>시간이 지나거나 포커스가 다른 곳으로 가면 원래대로 돌아갑니다.</remarks>
+    /// <remarks>It returns to normal when the time passes or focus goes elsewhere.</remarks>
     property Confirm: Boolean read FConfirm write SetConfirm default False;
-    /// <summary>기다리는 동안 보일 글. 비우면 "한번 더 눌러 진행"(언어 자원).</summary>
+    /// <summary>Text shown while waiting. If empty, "한번 더 눌러 진행" (language resource).</summary>
     property ConfirmCaption: string read FConfirmCaption write FConfirmCaption;
-    /// <summary>다시 누르기를 기다리는 시간(초, 기본 10).</summary>
+    /// <summary>Time to wait for a second press (seconds, default 10).</summary>
     property ConfirmSeconds: Integer read FConfirmSeconds write SetConfirmSeconds stored IsConfirmSecondsStored;
     /// <summary>
-    ///   연결할 액션. <c>Caption</c>·<c>Hint</c>·<c>Enabled</c>·<c>Visible</c>·
-    ///   <c>ImageIndex</c> 를 액션에서 끌어오고, 클릭하면 액션을 실행합니다.
+    ///   Action to link. <c>Caption</c>, <c>Hint</c>, <c>Enabled</c>, <c>Visible</c> and <c>ImageIndex</c> are taken
+    ///   from the action, and clicking runs the action.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>SC 컨트롤은 지금까지 <c>Action</c> 을 published 하지 않았다</b> — VCL 액션도,
-    ///   <c>Vcl.StdActns</c> 의 전용 액션도, <c>TCommandAction</c> 도 디자이너에서 버튼에
-    ///   묶을 방법이 없었다.
+    ///   Warning: until now SC controls did not publish <c>Action</c>: there was no way in the designer to bind a VCL
+    ///   action, a dedicated action of <c>Vcl.StdActns</c> or a <c>TCommandAction</c> to a button.
     /// </remarks>
     property Action;
     /// <summary>
-    ///   True 면 폼에서 <c>ESC</c> 를 눌렀을 때 이 버튼이 눌립니다(취소 버튼).
+    ///   When True, this button is pressed when <c>ESC</c> is pressed on the form (cancel button).
     /// </summary>
     property Cancel: Boolean read FCancel write FCancel default False;
     /// <summary>
-    ///   버튼에 표시할 텍스트. <c>&amp;</c> 로 액셀러레이터를 지정할 수 있습니다.
+    ///   Text shown on the button. An accelerator can be given with <c>&amp;</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 코드로 만든 버튼은 캡션 폭이 자동 보정되지 않습니다 — <c>PreferredWidth</c> 로
-    ///   물어 <c>SetBounds</c> 하십시오. <c>.dfm</c> 로 올린 버튼은 <c>Loaded</c> 에서
-    ///   <c>ButtonAutoFitCaption</c> 이 잘림을 보정합니다.
+    ///   Warning: a button made in code does not get its caption width adjusted automatically; ask with
+    ///   <c>PreferredWidth</c> and call <c>SetBounds</c>. For a button loaded from a <c>.dfm</c>,
+    ///   <c>ButtonAutoFitCaption</c> corrects truncation in <c>Loaded</c>.
     /// </remarks>
     property Caption;
     /// <summary>
-    ///   True 면 폼에서 <c>Enter</c> 를 눌렀을 때 이 버튼이 눌립니다(기본 버튼).
+    ///   When True, this button is pressed when <c>Enter</c> is pressed on the form (default button).
     /// </summary>
     property Default: Boolean read FDefault write SetDefault default False;
-    /// <summary>캡션 아래 보조 설명(Display=bdIconTextDesc 에서 표시).</summary>
+    /// <summary>Auxiliary description under the caption (shown with Display=bdIconTextDesc).</summary>
     property Description: string read FDescription write SetDescription;
-    /// <summary>콘텐츠 표시 형태(기본 bdIconText; 아이콘 없으면 텍스트만).</summary>
+    /// <summary>Content display form (default bdIconText; text only if there is no icon).</summary>
     property Display: TButtonDisplay read FDisplay write SetDisplay default bdIconText;
     property Enabled;
     /// <summary>
-    ///   아이콘의 SVG 레지스트리 이름. <see cref="ImageIndex"/> 가 유효하면 그쪽이 우선합니다.
+    ///   SVG registry name of the icon. A valid <see cref="ImageIndex"/> takes priority.
     /// </summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>아이콘 위치(기본 ipLeft).</summary>
+    /// <summary>Icon position (default ipLeft).</summary>
     property IconPosition: TIconPosition read FIconPosition write SetIconPosition default ipLeft;
-    /// <summary>SVG 이미지 리스트. 지정 + ImageIndex 유효 시 IconName 보다 우선해 그린다.</summary>
+    /// <summary>SVG image list. When set with a valid ImageIndex, it is drawn in preference to IconName.</summary>
     property Images: TImageList read FImages write SetImages;
-    /// <summary>Images 에서 그릴 항목 인덱스. -1 이면 미사용.</summary>
+    /// <summary>Index of the item to draw from Images. -1 means unused.</summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
     /// <summary>
-    ///   표준 버튼 종류(확인·취소·도움말 등). <c>bkNone</c>(기본)이 아니면 캡션·아이콘·
-    ///   <see cref="ModalResult"/> 가 그 종류에 맞게 채워집니다.
+    ///   Standard button kind (OK, Cancel, Help and so on). Unless <c>bkNone</c> (default), caption, icon and
+    ///   <see cref="ModalResult"/> are filled according to the kind.
     /// </summary>
     property Kind: TButtonKind read FKind write SetKind default bkNone;
     /// <summary>
-    ///   다국어 리소스 키. 지정하면 캡션을 <c>SLang(LangKey)</c> 로 채우고 언어가 바뀔 때
-    ///   자동으로 다시 읽습니다.
+    ///   Localization resource key. When set, the caption is filled with <c>SLang(LangKey)</c> and read again
+    ///   automatically when the language changes.
     /// </summary>
     property LangKey: string read FLangKey write SetLangKey;
     /// <summary>
-    ///   모달 폼에서 이 버튼을 누를 때 폼이 돌려줄 값. 0(기본)이면 폼을 닫지 않습니다.
+    ///   Value the form returns when this button is pressed on a modal form. If 0 (default), the form is not closed.
     /// </summary>
     property ModalResult: TModalResult read FModalResult write FModalResult default 0;
     /// <summary>
-    ///   True 면 누를 때 입력 검증을 먼저 한다 — 통과하지 못하면 <c>Command</c>·<c>ModalResult</c>·<c>OnClick</c> 이
-    ///   모두 돌지 않는다. 확인·저장 단추에 켠다.
+    ///   When True, input validation runs first on press: if it does not pass, <c>Command</c>, <c>ModalResult</c>
+    ///   and <c>OnClick</c> do not run. Turn it on for OK and Save buttons.
     /// </summary>
     /// <remarks>
-    ///   폼 안 대화상자(<c>TInlineDialog</c>) 안의 단추면 그 대화상자의 칸만, 아니면 폼 전체를 본다.
-    ///   규칙은 칸(<c>Required</c>·<c>Rule</c>…)과 <c>Validator.Field</c> 에 둔다.
+    ///   For a button inside an in-form dialog (<c>TInlineDialog</c>), only that dialog's fields are looked at,
+    ///   otherwise the whole form. Put the rules on the fields (<c>Required</c>, <c>Rule</c>…) and on
+    ///   <c>Validator.Field</c>.
     /// </remarks>
     property Validates: Boolean read FValidates write FValidates default False;
-    /// <summary>포커스를 받지 않고 눌렸을 때(<c>TabStop</c> 을 끈 단추, 단축 글쇠) <c>OnClick</c> 보다 먼저 치던 칸을 값으로
-    ///   확정하는지. 값이 될 수 없으면 실행하지 않는다.</summary>
-    /// <remarks>취소하는 단추(<c>Cancel</c>, <c>mrCancel</c>…)는 언제나 확정하지 않는다.
-    ///   <see cref="TFlatButton.FinishesEdit"/> 참조.</remarks>
+    /// <summary>Whether, when pressed without taking focus (a button with <c>TabStop</c> off, a shortcut key), the
+    ///   field being typed is committed as a value before <c>OnClick</c>. If it cannot become a value, nothing
+    ///   runs.</summary>
+    /// <remarks>Cancel buttons (<c>Cancel</c>, <c>mrCancel</c>…) never commit.
+    ///   See <see cref="TFlatButton.FinishesEdit"/>.</remarks>
     property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit default True;
-    /// <summary>모서리 반지름(96DPI 논리값). -1=Size 메트릭 자동.</summary>
+    /// <summary>Corner radius (96 DPI logical value). -1 = automatic from the Size metrics.</summary>
     property Radius: Integer read FRadius write SetRadius default -1;
     property TabOrder;
     property TabStop;
-    /// <summary>의미별 색 변형(기본 bvDefault).</summary>
+    /// <summary>Color variant by meaning (default bvDefault).</summary>
     property Variant: TButtonVariant read FVariant write SetVariant default bvDefault;
     /// <summary>
-    ///   True 면 캡션이 단추 폭을 넘을 때 줄을 바꿉니다(델파이 <c>TButton.WordWrap</c>). 기본 False.
+    ///   When True, the caption wraps when it exceeds the button width (Delphi <c>TButton.WordWrap</c>). The
+    ///   default is False.
     /// </summary>
     /// <remarks>
-    ///   주의: 켜면 캡션에 맞춰 폭을 넓히는 자동 보정(<c>ButtonAutoFitCaption</c>)을 하지 않습니다 — 폭이 늘면 줄이
-    ///   바뀔 일이 없어집니다. 높이는 스스로 늘지 않으니 두 줄이 들어갈 만큼 주십시오.
+    ///   Warning: when on, the automatic adjustment that widens to fit the caption (<c>ButtonAutoFitCaption</c>) is
+    ///   not done: if the width grew, there would be nothing to wrap. The height does not grow by itself, so give
+    ///   enough for two lines.
     /// </remarks>
     property WordWrap: Boolean read FWordWrap write SetWordWrap default False;
   end;
@@ -552,22 +576,23 @@ type
   end;
 
   /// <summary>
-  ///   포커스를 받지 않는 플랫 버튼. 테마/다국어/SVG 아이콘 지원.
+  ///   Flat button that does not take focus. Supports themes, localization and SVG icons.
   /// </summary>
   /// <remarks>
-  ///   <para>델파이와 같다: 눌러도, <c>SetFocus</c> 를 불러도 포커스는 치던 칸에 그대로 있고 선택도 남는다. 굵게·기울임 같은
-  ///   서식 단추가 이것에 기댄다.</para>
-  ///   <para>그래도 <c>OnClick</c> 은 화면에 보이는 값을 본다: 치던 칸을 먼저 확정하고, 받지 않는 값이면 부르지 않는다(델파이에서는
-  ///   필드에 옛 값이 남아 있다). 치던 것을 버리는 단추는 <c>FinishesEdit</c> 를 끈다. 칸의 <c>OnExit</c> 는 나지 않는다.</para>
-  ///   <para>주의: 키보드로는 닿지 않는다. 이 단추로만 할 수 있는 일이면 액션의 단축키나 메뉴를 함께 두거나
-  ///   <c>TabStop := True</c> 로 둔다 — 그러면 포커스를 받는다.</para>
+  ///   <para>The same as Delphi: pressing it, or even calling <c>SetFocus</c>, leaves focus in the field being
+  ///   typed, and the selection stays. Formatting buttons such as bold and italic rely on this.</para>
+  ///   <para>Still, <c>OnClick</c> sees the value shown on screen: the field being typed is committed first, and it
+  ///   is not called if the value is not accepted (in Delphi the field keeps the old value). A button that discards
+  ///   what is being typed turns <c>FinishesEdit</c> off. The field's <c>OnExit</c> does not occur.</para>
+  ///   <para>Warning: it is not reachable by keyboard. If something can be done only with this button, also provide
+  ///   an action shortcut or a menu, or set <c>TabStop := True</c>; then it takes focus.</para>
   /// </remarks>
   TCustomSpeedButton = class(TFlatButton)
   private
     FAllowAllUp: Boolean;
     FDown: Boolean;
     FGlyph: TBitmap;
-    { NumGlyphs 가 2 이상일 때 지금 상태의 조각. 조각 번호가 바뀌거나 Glyph 가 바뀌면 다시 만든다. }
+    { Slice for the current state when NumGlyphs is 2 or more. Rebuilt when the slice number or Glyph changes. }
     FGlyphPart: TBitmap;
     FGlyphPartIndex: Integer;
     FNumGlyphs: TNumGlyphs;
@@ -592,27 +617,30 @@ type
     procedure SetLangKey(const AValue: string);
   protected
     /// <summary>
-    ///   델파이의 <c>TSpeedButton.FState</c> — 단추의 지금 모습(올라옴·비활성·누름·눌린 채 머묾).
+    ///   Delphi's <c>TSpeedButton.FState</c>: the current look of the button (up, disabled, pressed, staying down).
     /// </summary>
     /// <remarks>
-    ///   옮겨 온 파생 컨트롤이 읽도록 둔 값이다. 마우스를 누르고 뗄 때, <c>Down</c> 이 바뀔 때, 그리기 직전에
-    ///   <see cref="CurrentState"/> 로 맞춘다. 주의: 여기에 값을 <b>써도 단추의 모습은 바뀌지 않는다</b> —
-    ///   모습은 <c>Enabled</c>·<c>Down</c>·누름에서 나오고, 다음에 맞출 때 덮어쓴다.
+    ///   A value kept for ported descendant controls to read. It is brought in line with <see cref="CurrentState"/>
+    ///   on mouse press and release, when <c>Down</c> changes and just before painting. Warning: writing a value
+    ///   here does not change the look of the button: the look comes from <c>Enabled</c>, <c>Down</c> and pressing,
+    ///   and the next sync overwrites it.
     /// </remarks>
     FState: TButtonState;
-    /// <summary>지금 모습을 델파이의 <see cref="TButtonState"/> 로 준다.</summary>
+    /// <summary>Gives the current look as Delphi's <see cref="TButtonState"/>.</summary>
     function  CurrentState: TButtonState;
     /// <summary>
-    ///   그림이 있는 쪽 가장자리와 그림(없으면 캡션) 사이(96DPI 논리 px) — 델파이 <c>TSpeedButton.Margin</c>. -1(기본)이면
-    ///   이 단추의 여백 그대로다.
+    ///   Between the edge on the picture side and the picture (or the caption if none) (96 DPI logical px): Delphi
+    ///   <c>TSpeedButton.Margin</c>. -1 (default) keeps this button's own margin.
     /// </summary>
-    /// <remarks>주의: 델파이의 -1 은 그림과 캡션을 가운데에 모으지만, 이 단추는 왼쪽부터 놓는다.</remarks>
+    /// <remarks>Warning: Delphi's -1 centers the picture and caption together, but this button lays them out from
+    ///   the left.</remarks>
     property Margin: Integer read FMargin write SetMargin default -1;
     /// <summary>
-    ///   그림과 캡션 사이(96DPI 논리 px, 기본 4) — 델파이 <c>TSpeedButton.Spacing</c>. -1 이면 캡션을 그림과 반대쪽
-    ///   가장자리의 가운데에 둔다.
+    ///   Between picture and caption (96 DPI logical px, default 4): Delphi <c>TSpeedButton.Spacing</c>. -1 places
+    ///   the caption in the middle of the edge opposite the picture.
     /// </summary>
-    /// <remarks>주의: 그림 옆의 캡션은 제 여백(4px)이 더 있다 — 0 이어도 그만큼은 떨어진다.</remarks>
+    /// <remarks>Warning: a caption beside a picture has its own margin (4px) in addition, so even with 0 they are
+    ///   that far apart.</remarks>
     property Spacing: Integer read FSpacing write SetSpacing default SPEED_SPACING_DEFAULT;
     { Margin and Spacing in the control's pixels: APadding, the class's own, where Margin says nothing }
     function  EdgeMargin(APadding: Integer): Integer;
@@ -627,15 +655,17 @@ type
     function  AcceptsActionPicture: Boolean; override;
     { SetFocus gives it nothing either, unless TabStop is on }
     function  FocusWithoutTabStop: Boolean; override;
-    /// <summary>그림 하나를 (AX, AY)에 그린다 — AKind: 1 Images, 2 IconName(AIcon), 3 Glyph.</summary>
+    /// <summary>Draws one picture at (AX, AY). AKind: 1 Images, 2 IconName (AIcon), 3 Glyph.</summary>
     procedure DrawSpeedImage(AKind: Integer; AIcon: TSvgIcon; AX, AY, AIconPx: Integer; AFg: TColor);
-    /// <summary>그릴 그림: Glyph 전체, 또는 NumGlyphs 로 나눈 것 가운데 지금 상태의 조각.</summary>
+    /// <summary>The picture to draw: the whole Glyph, or the slice for the current state out of the NumGlyphs
+/// split.</summary>
     function  GlyphPicture: TBitmap;
-    /// <summary>Glyph 를 그리는가 — Images 의 그림도 IconName 도 없을 때.</summary>
+    /// <summary>Whether Glyph is drawn: when there is neither an Images picture nor an IconName.</summary>
     function  ShowsGlyph: Boolean;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
-    /// <summary>액션의 아이콘(ImageName)을 IconName 으로 옮긴다 — 캡션·활성·힌트·표시는 TControl.ActionChange 가 처리한다.</summary>
+    /// <summary>Moves the action's icon (ImageName) to IconName. Caption, enabled, hint and visibility are handled by
+/// TControl.ActionChange.</summary>
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
     function  ButtonCaption: string; override;
     procedure DoClick; override;
@@ -646,98 +676,102 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>언어가 바뀔 때 <c>LangKey</c> 로 캡션을 다시 읽습니다.</summary>
+    /// <summary>Reads the caption again from <c>LangKey</c> when the language changes.</summary>
     procedure ApplyLanguage; override;
 
-    /// <summary><c>AddControl&lt;T&gt;</c> 가 넘긴 글자를 캡션에 넣습니다.</summary>
-    /// <param name="AValue">표시할 글자.</param>
-    /// <returns>항상 True.</returns>
+    /// <summary>Puts the text passed by <c>AddControl&lt;T&gt;</c> into the caption.</summary>
+    /// <param name="AValue">Text to show.</param>
+    /// <returns>Always True.</returns>
     /// <remarks>
-    ///   주의: 조상 <c>TFlatButton</c> 은 글자를 받지 않는다고 답한다 — 재정의하지 않으면
-    ///   <c>AddControl</c> 이 「글자를 받지 않는다」며 <c>EControlError</c> 를 낸다.
+    ///   Warning: the ancestor <c>TFlatButton</c> answers that it takes no text; without the override,
+    ///   <c>AddControl</c> raises <c>EControlError</c> saying it does not take text.
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
     /// <summary>
-    ///   다국어 리소스 키. 지정하면 캡션을 <c>SLang(LangKey)</c> 로 채우고 언어가 바뀔 때
-    ///   자동으로 다시 읽습니다.
+    ///   Localization resource key. When set, the caption is filled with <c>SLang(LangKey)</c> and read again
+    ///   automatically when the language changes.
     /// </summary>
     property LangKey: string read FLangKey write SetLangKey;
   published
     /// <summary>
-    ///   비트맵 글리프(VCL <c>TSpeedButton.Glyph</c> 대응). 지정하면 캡션 왼쪽에 그립니다.
+    ///   Bitmap glyph (matches VCL <c>TSpeedButton.Glyph</c>). When set, drawn to the left of the caption.
     /// </summary>
     /// <remarks>
-    ///   <para>주의: <b>새 코드에서는 쓰지 마십시오</b> — <see cref="IconName"/>(SVG 레지스트리)이
-    ///   DPI·테마를 따라가는 정식 경로입니다. 이것은 <c>.dfm</c> 에 <c>Glyph.Data</c> 가 든
-    ///   <b>옛 폼을 그대로 옮기기 위한</b> 자리입니다.</para>
-    ///   <para>주의: <c>IconName</c>·<c>Images</c> 가 있으면 그쪽이 <b>이깁니다</b>. 비트맵은
-    ///   확대하면 계단이 지고 테마 색을 따라가지 못합니다.</para>
+    ///   <para>Warning: do not use it in new code: <see cref="IconName"/> (SVG registry) is the proper path that
+    ///   follows DPI and theme. This exists to move old forms that carry <c>Glyph.Data</c> in the <c>.dfm</c> as
+    ///   they are.</para>
+    ///   <para>Warning: if there is <c>IconName</c> or <c>Images</c>, those win. A bitmap shows jagged edges when
+    ///   enlarged and cannot follow theme colors.</para>
     /// </remarks>
     property Glyph: TBitmap read FGlyph write SetGlyph;
     /// <summary>
-    ///   <c>Glyph</c> 에 나란히 든 그림의 수(델파이 <c>NumGlyphs</c>). 차례는 올라옴·비활성·누름·눌린 채 머묾.
+    ///   Number of pictures laid side by side in <c>Glyph</c> (Delphi <c>NumGlyphs</c>). The order is up, disabled,
+    ///   pressed, staying down.
     /// </summary>
     /// <remarks>
-    ///   2 이상이면 <c>Glyph</c> 를 그 수로 가로로 나눠 <b>지금 상태의 조각</b>만 그린다. 그 상태의 조각이 없으면
-    ///   (예: 2장인데 누름) 첫 조각을 쓴다. <c>Glyph</c> 의 폭이 이 수로 나누어떨어지지 않으면 나누지 않고 통째로 그린다.
+    ///   With 2 or more, <c>Glyph</c> is split horizontally into that many and only the slice for the current state
+    ///   is drawn. If there is no slice for that state (for example pressed with 2 slices), the first slice is used.
+    ///   If the width of <c>Glyph</c> is not divisible by this number, it is not split and is drawn whole.
     /// </remarks>
     property NumGlyphs: TNumGlyphs read FNumGlyphs write SetNumGlyphs default 1;
-    // 도메인 프로퍼티 published 전환 — 갤러리 케이스 프레임이 .dfm 로 스트리밍하도록 노출.
-    // default 는 생성자(FIconSize:=16)와 1:1.
+    // Domain properties turned published: exposed so that gallery case frames stream them to the .dfm.
+    // The default matches the constructor (FIconSize:=16) one to one.
     /// <summary>
-    ///   연결할 액션. 캡션·힌트·활성·표시를 액션에서 끌어오고, 클릭하면 액션을 실행합니다.
+    ///   Action to link. Caption, hint, enabled and visibility are taken from the action, and clicking runs the
+    ///   action.
     /// </summary>
     property Action;
     /// <summary>
-    ///   그룹 전체가 해제된 상태를 허용할지. <c>False</c> 면 눌린 버튼을 다시 눌러도 풀리지 않습니다.
+    ///   Whether to allow the state where the whole group is released. If <c>False</c>, pressing the pressed button
+    ///   again does not release it.
     /// </summary>
-    /// <remarks>주의: <see cref="GroupIndex"/> 가 0 이면 아무 뜻도 없습니다.</remarks>
+    /// <remarks>Warning: it has no meaning when <see cref="GroupIndex"/> is 0.</remarks>
     property AllowAllUp: Boolean read FAllowAllUp write FAllowAllUp default False;
     property FinishesEdit;
-    /// <summary>버튼에 표시할 텍스트. 아이콘만 쓸 때는 비워 두고 <c>Hint</c> 를 채우십시오.</summary>
+    /// <summary>Text shown on the button. For icon-only use leave it empty and fill <c>Hint</c>.</summary>
     property Caption;
     /// <summary>
-    ///   눌린 상태. <c>True</c> 로 두면 손을 떼도 눌린 모습으로 남습니다.
+    ///   Pressed state. When set to <c>True</c> it stays looking pressed after release.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="GroupIndex"/> 가 0 이 아니면, 세우는 순간 <b>같은 Parent 안에서 같은
-    ///   GroupIndex 인 형제</b>가 모두 풀립니다(라디오 동작). 그룹이 0 이면 이 프로퍼티를
-    ///   코드로 세우는 것만 가능하고 클릭으로는 바뀌지 않습니다 — 표준
-    ///   <c>TSpeedButton</c> 과 같은 규칙입니다.
+    ///   Warning: if <see cref="GroupIndex"/> is not 0, the moment it is set, all siblings with the same GroupIndex
+    ///   in the same Parent are released (radio behavior). With group 0 this property can only be set by code and
+    ///   does not change on click, the same rule as the standard <c>TSpeedButton</c>.
     /// </remarks>
     property Down: Boolean read FDown write SetDown default False;
 
     /// <summary>
-    ///   캡션과 아이콘이 말줄임 없이 다 보이는 데 필요한 <b>최소 폭</b>(px).
+    ///   Minimum width (px) needed for caption and icon to show without an ellipsis.
     /// </summary>
-    /// <returns>필요한 최소 폭. 캔버스가 없으면 재기 전용 캔버스를 만들어서라도 잽니다.</returns>
+    /// <returns>Minimum width needed. If there is no canvas, a measuring canvas is created to measure anyway.
+    ///   </returns>
     /// <remarks>
-    ///   주의: <c>TButton</c> 에만 있던 것을 형제인 이 버튼에도 둔다 — 툴바처럼 코드로 배치하는
-    ///   자리에서 호출부가 폭을 어림하면 버튼의 여백·아이콘 규칙과 어긋나 <b>한글 캡션이 잘린다</b>.
-    ///   폭은 버튼에게 물어본다.
+    ///   Warning: what existed only on <c>TButton</c> is also put on this sibling button: where a caller places
+    ///   buttons by code, such as a toolbar, estimating the width diverges from the button's margin and icon rules
+    ///   and Korean captions get cut off. Ask the button for the width.
     /// </remarks>
     function  PreferredWidth: Integer;
     property Enabled;
     /// <summary>
-    ///   토글 그룹 번호. 0 이면 토글이 아닌 보통 버튼입니다.
+    ///   Toggle group number. 0 means an ordinary button, not a toggle.
     /// </summary>
     /// <remarks>
-    ///   배타는 <b>같은 Parent</b> 안에서만 걸립니다 — 표준 VCL 과 같고,
-    ///   <see cref="Vcl.CheckControls.TRadioButton"/> 과도 같은 규칙입니다.
+    ///   Exclusion applies only within the same Parent, the same as the standard VCL and the same rule as
+    ///   <see cref="Vcl.CheckControls.TRadioButton"/>.
     /// </remarks>
     property GroupIndex: Integer read FGroupIndex write FGroupIndex default 0;
-    /// <summary>아이콘의 SVG 레지스트리 이름.</summary>
+    /// <summary>SVG registry name of the icon.</summary>
     property IconName: string read FIconName write SetIconName;
     /// <summary>
-    ///   캡션에 대한 그림의 자리(기본 <c>ipLeft</c>) — 델파이 <c>TSpeedButton.Layout</c> 의
-    ///   <c>blGlyphLeft</c>·<c>blGlyphRight</c>·<c>blGlyphTop</c> 대응.
+    ///   Place of the picture relative to the caption (default <c>ipLeft</c>): matches <c>blGlyphLeft</c>,
+    ///   <c>blGlyphRight</c> and <c>blGlyphTop</c> of Delphi <c>TSpeedButton.Layout</c>.
     /// </summary>
     /// <remarks>
-    ///   <c>ipRight</c> 는 캡션 바로 뒤에, <c>ipTop</c> 은 캡션 위 가운데에 그립니다. 캡션이 없으면 어느 값이든
-    ///   그림이 단추 가운데에 옵니다.
+    ///   <c>ipRight</c> draws right after the caption and <c>ipTop</c> centered above the caption. With no caption,
+    ///   whatever the value, the picture is in the middle of the button.
     /// </remarks>
     property IconPosition: TIconPosition read FIconPosition write SetIconPosition default ipLeft;
-    /// <summary>아이콘 한 변의 크기(96DPI 기준 논리 px, 기본 16). DPI 로 스케일됩니다.</summary>
+    /// <summary>Size of one side of the icon (logical px at 96 DPI, default 16). Scaled by DPI.</summary>
     property IconSize: Integer read FIconSize write SetIconSize default 16;
   end;
 
@@ -749,7 +783,8 @@ type
   end;
 
   /// <summary>
-  ///   SVG 아이콘 전용 버튼. Tab 으로 닿는다(<c>TabStop</c> 기본 True). 아이콘 중앙 배치, 선택적 캡션.
+  ///   Button with an SVG icon only. Reachable by Tab (<c>TabStop</c> True by default). Centered icon, optional
+  ///   caption.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TImageButton = class(TSpeedButton)
@@ -758,27 +793,27 @@ type
   public
     constructor Create(AOwner: TComponent); override;
   published
-    /// <summary>이미지 버튼은 아이콘을 20 으로 키워 둔다.</summary>
+    /// <summary>An image button keeps its icon enlarged to 20.</summary>
     property IconSize default 20;
   end;
 
   /// <summary>
-  ///   메뉴 버튼. Tab 으로 닿는다(<c>TabStop</c> 기본 True). 클릭 시 팝업 메뉴 표시.
+  ///   Menu button. Reachable by Tab (<c>TabStop</c> True by default). Shows a popup menu on click.
   /// </summary>
   /// <remarks>
-  ///   구 이름은 TDropDownButton 이었으나, Vcl.DropDownButton 유닛의
-  ///   TDropDownButton(대소문자만 다른 동일 식별자) 및 Vcl.Bar 의 동명 별칭과
-  ///   충돌해 개명했다. Delphi 식별자는 대소문자를 구분하지 않으므로 셋이
-  ///   같은 이름으로 취급되어, uses 순서에 따라 다른 클래스로 해석됐다.
+  ///   The former name was TDropDownButton, but it was renamed because it collided with TDropDownButton of the
+  ///   Vcl.DropDownButton unit (the same identifier differing only in case) and the alias of the same name in
+  ///   Vcl.Bar. Delphi identifiers are case-insensitive, so the three were treated as one name and resolved to
+  ///   different classes depending on the uses order.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TMenuButton = class(TSpeedButton)
   private
     FDropdownMenu: TPopupMenu;
-    /// <summary>드롭다운이 떠 있는 동안 True. <see cref="UIAExpanded"/> 가 이것을 답한다.</summary>
+    /// <summary>True while the drop-down is up. <see cref="UIAExpanded"/> answers with this.</summary>
     FDropdownOpen: Boolean;
     procedure SetDropdownMenu(AValue: TPopupMenu);
-    /// <summary>드롭다운을 띄우고 열린 구간을 표시·통지한다(모든 경로가 여기로 모인다).</summary>
+    /// <summary>Shows the drop-down and marks and announces the open period (all paths come here).</summary>
     procedure ShowDropdown;
   protected
     procedure DoClick; override;
@@ -787,37 +822,39 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    // IAccessibleControl — 메뉴를 펼치는 버튼이므로 Invoke + ExpandCollapse 를 함께 노출한다.
-    /// <summary>UIA 패턴 — Invoke + ExpandCollapse(드롭다운 메뉴).</summary>
+    // IAccessibleControl: a button that opens a menu, so it exposes both Invoke and ExpandCollapse.
+    /// <summary>UIA patterns: Invoke + ExpandCollapse (drop-down menu).</summary>
     function  UIAPatterns: TUIAPatterns; override;
-    /// <summary>드롭다운이 지금 떠 있는지.</summary>
-    /// <remarks>주의: 재정의하지 않으면 조상(<c>TFlatButton</c>)의 <b>항상 False</b> 가 답한다 —
-    ///   ExpandCollapse 를 광고해 놓고 <b>열려도 "닫힘"이라 답하게</b> 된다.</remarks>
+    /// <summary>Whether the drop-down is up now.</summary>
+    /// <remarks>Warning: without the override the ancestor's (<c>TFlatButton</c>) always False answers:
+    ///   ExpandCollapse would be advertised while answering "collapsed" even when open.</remarks>
     function  UIAExpanded: Boolean; override;
-    /// <summary>UIA ExpandCollapse — 확장 시 드롭다운 메뉴를 띄운다(축소는 no-op — 메뉴가 스스로 닫힌다).</summary>
+    /// <summary>UIA ExpandCollapse: expanding shows the drop-down menu (collapsing is a no-op; the menu closes by
+/// itself).</summary>
     procedure UIAExpandSelf(const AExpand: Boolean); override;
   published
     /// <summary>
-    ///   연결할 표준 액션. 조상(<see cref="TSpeedButton"/>)이 캡션·활성·체크를 끌어옵니다.
+    ///   Standard action to link. The ancestor (<see cref="TSpeedButton"/>) takes caption, enabled and checked
+    ///   from it.
     /// </summary>
     /// <remarks>
-    ///   주의: 재공개하지 않으면 조상이 <c>published</c> 해 두어도 <b>오브젝트 인스펙터에
-    ///   나타나지 않습니다</b>(코드로만 대입 가능). 그래서 파생마다 한 줄 적어 준다.
+    ///   Warning: without re-publishing, even though the ancestor published it, it does not appear in the Object
+    ///   Inspector (only assignable by code). So each descendant writes a line for it.
     /// </remarks>
     property Action;
     /// <summary>
-    ///   누를 때 펼칠 팝업 메뉴. 지정하지 않으면 화살표만 그려지고 아무 일도 하지 않습니다.
+    ///   Popup menu to open on press. If not set, only the arrow is drawn and nothing happens.
     /// </summary>
     property DropdownMenu: TPopupMenu read FDropdownMenu write SetDropdownMenu;
   end;
 
   /// <summary>
-  ///   토글 버튼 (On/Off 스위치). 테마 지원.
+  ///   Toggle button (On/Off switch). Themed.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TToggleButton = class(TButtonControl, IAccessibleControl)
   public
-    /// <summary>True — 켜고 끄는 값이다(Space).</summary>
+    /// <summary>True: it is an on/off value (Space).</summary>
     function TakesEntry: Boolean; override;
   private
     FChecked: Boolean;
@@ -833,31 +870,30 @@ type
     procedure SetTextOn(const AValue: string);
   protected
     /// <summary>
-    ///   주의: <c>TControl.ActionChange</c> 는 <c>Caption</c> 만 채우는데 이 컨트롤은
-    ///   <c>TextOn</c>/<c>TextOff</c> 로 그린다 — 재정의해 <c>Checked</c> 도 끌어온다.
+    ///   Warning: <c>TControl.ActionChange</c> fills only <c>Caption</c>, but this control draws with
+    ///   <c>TextOn</c>/<c>TextOff</c>: it is overridden to take <c>Checked</c> too.
     /// </summary>
-    /// <param name="Sender">변경된 액션.</param>
-    /// <param name="CheckDefaults">기본값일 때만 덮어쓸지.</param>
+    /// <param name="Sender">Changed action.</param>
+    /// <param name="CheckDefaults">Whether to overwrite only when at the default.</param>
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
-    /// <summary>언어가 바뀔 때 <c>LangKey</c> 로 캡션을 다시 읽습니다.</summary>
+    /// <summary>Reads the caption again from <c>LangKey</c> when the language changes.</summary>
     procedure ApplyLanguage; override;
     procedure DoClick; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>표시할 글자를 <b>받지 않습니다</b>.</summary>
-    /// <param name="AValue">쓰이지 않습니다.</param>
-    /// <returns>항상 False — <c>AddControl</c> 이 <c>EControlError</c> 로 알립니다.</returns>
+    /// <summary>Does not accept text to show.</summary>
+    /// <param name="AValue">Not used.</param>
+    /// <returns>Always False: <c>AddControl</c> reports it with <c>EControlError</c>.</returns>
     /// <remarks>
-    ///   주의: 이 컨트롤은 <c>TextOn</c>/<c>TextOff</c> 를 그린다. 그런데 조상
-    ///   <c>TButtonControl.SetDisplayText</c> 는 <c>Caption</c> 에 쓰고
-    ///   <b>True 를 돌려주므로</b>, 재정의하지 않으면 <c>AddControl</c> 이 넘긴 글자가
-    ///   <b>아무 데도 그려지지 않은 채 성공으로</b> 보고된다.
-    ///   글자는 <c>TextOn</c>/<c>TextOff</c> 로 준다 — <c>AddControl</c> 에는 <c>''</c> 를 넘긴다.
+    ///   Warning: this control draws <c>TextOn</c>/<c>TextOff</c>. The ancestor
+    ///   <c>TButtonControl.SetDisplayText</c>, however, writes to <c>Caption</c> and returns True, so without the
+    ///   override the text passed by <c>AddControl</c> would be reported as a success while drawn nowhere.
+    ///   Give text with <c>TextOn</c>/<c>TextOff</c>; pass <c>''</c> to <c>AddControl</c>.
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
-    // IAccessibleControl — 토글 스위치(Checked 상태를 UIA Toggle 패턴으로 노출).
+    // IAccessibleControl: toggle switch (exposes the Checked state through the UIA Toggle pattern).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -881,51 +917,51 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
     /// <summary>
-    ///   Off 상태 다국어 키
+    ///   Localization key of the Off state
     /// </summary>
     property LangKeyOff: string read FLangKeyOff write FLangKeyOff;
     /// <summary>
-    ///   On 상태 다국어 키
+    ///   Localization key of the On state
     /// </summary>
     property LangKeyOn: string read FLangKeyOn write FLangKeyOn;
   published
-    /// <summary>연결할 표준 액션. 눌리면 실행되고 <c>Checked</c> 가 액션을 따라갑니다.</summary>
+    /// <summary>Standard action to link. It runs when pressed and <c>Checked</c> follows the action.</summary>
     property Action;
-    // 도메인 프로퍼티 published 전환 — 갤러리 케이스 프레임이 .dfm 로 스트리밍하도록 노출.
-    // Checked default 는 생성자(FChecked:=False)와 1:1.
+    // Domain properties turned published: exposed so that gallery case frames stream them to the .dfm.
+    // The default of Checked matches the constructor (FChecked:=False) one to one.
     /// <summary>
-    ///   토글 상태
+    ///   Toggle state
     /// </summary>
     property Checked: Boolean read FChecked write SetChecked default False;
     /// <summary>
-    ///   Off 상태 텍스트 (빈 문자열이면 텍스트 없이 스위치만 표시)
+    ///   Off state text (if an empty string, only the switch is shown, without text)
     /// </summary>
     property TextOff: string read FTextOff write SetTextOff;
     /// <summary>
-    ///   On 상태 텍스트
+    ///   On state text
     /// </summary>
     property TextOn: string read FTextOn write SetTextOn;
 
     /// <summary>
-    ///   토글 상태 변경 이벤트
+    ///   Toggle state change event
     /// </summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 
   /// <summary>
-  ///   스플릿 버튼. 왼쪽: 메인 액션, 오른쪽: 드롭다운 화살표 (보조 메뉴).
+  ///   Split button. Left: main action; right: drop-down arrow (secondary menu).
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TSplitButton = class(TSpeedButton)
   private
     FDropdownMenu: TPopupMenu;
-    /// <summary>드롭다운이 떠 있는 동안 True. <see cref="UIAExpanded"/> 가 이것을 답한다.</summary>
+    /// <summary>True while the drop-down is up. <see cref="UIAExpanded"/> answers with this.</summary>
     FDropdownOpen: Boolean;
     FHotZone: Integer;  { 0=none, 1=main, 2=dropdown }
 
     function DropdownLeft: Integer;
     procedure SetDropdownMenu(AValue: TPopupMenu);
-    /// <summary>드롭다운을 띄우고 열린 구간을 표시·통지한다(모든 경로가 여기로 모인다).</summary>
+    /// <summary>Shows the drop-down and marks and announces the open period (all paths come here).</summary>
     procedure ShowDropdown;
   protected
     procedure DoClick; override;
@@ -935,35 +971,36 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    // IAccessibleControl — 메인 액션(Invoke) + 드롭다운(ExpandCollapse).
-    /// <summary>UIA 패턴 — Invoke + ExpandCollapse(보조 메뉴).</summary>
+    // IAccessibleControl: main action (Invoke) + drop-down (ExpandCollapse).
+    /// <summary>UIA patterns: Invoke + ExpandCollapse (secondary menu).</summary>
     function  UIAPatterns: TUIAPatterns; override;
-    /// <summary>드롭다운이 지금 떠 있는지.</summary>
-    /// <remarks>주의: 재정의하지 않으면 조상(<c>TFlatButton</c>)의 <b>항상 False</b> 가 답한다 —
-    ///   ExpandCollapse 를 광고해 놓고 <b>열려도 "닫힘"이라 답하게</b> 된다.</remarks>
+    /// <summary>Whether the drop-down is up now.</summary>
+    /// <remarks>Warning: without the override the ancestor's (<c>TFlatButton</c>) always False answers:
+    ///   ExpandCollapse would be advertised while answering "collapsed" even when open.</remarks>
     function  UIAExpanded: Boolean; override;
-    /// <summary>UIA Invoke — 메인 액션(드롭다운 영역이 아닌 클릭)을 실행한다.</summary>
+    /// <summary>UIA Invoke: runs the main action (a click that is not on the drop-down area).</summary>
     procedure UIAInvoke; override;
-    /// <summary>UIA ExpandCollapse — 확장 시 보조 메뉴를 띄운다(축소는 no-op).</summary>
+    /// <summary>UIA ExpandCollapse: expanding shows the secondary menu (collapsing is a no-op).</summary>
     procedure UIAExpandSelf(const AExpand: Boolean); override;
   published
     /// <summary>
-    ///   연결할 표준 액션. 조상(<see cref="TSpeedButton"/>)이 캡션·활성·체크를 끌어옵니다.
+    ///   Standard action to link. The ancestor (<see cref="TSpeedButton"/>) takes caption, enabled and checked
+    ///   from it.
     /// </summary>
     /// <remarks>
-    ///   주의: 재공개하지 않으면 조상이 <c>published</c> 해 두어도 <b>오브젝트 인스펙터에
-    ///   나타나지 않습니다</b>(코드로만 대입 가능). 그래서 파생마다 한 줄 적어 준다.
+    ///   Warning: without re-publishing, even though the ancestor published it, it does not appear in the Object
+    ///   Inspector (only assignable by code). So each descendant writes a line for it.
     /// </remarks>
     property Action;
     /// <summary>
-    ///   오른쪽 화살표 영역을 눌렀을 때 펼칠 보조 메뉴. 왼쪽 본체를 누르면
-    ///   <c>OnClick</c> 이 대신 발생합니다.
+    ///   Secondary menu opened when the right arrow area is pressed. Pressing the left body raises <c>OnClick</c>
+    ///   instead.
     /// </summary>
     property DropdownMenu: TPopupMenu read FDropdownMenu write SetDropdownMenu;
   end;
 
   /// <summary>
-  ///   아이콘 + 텍스트 조합 버튼. Fluent UI 스타일. D2D 렌더링.
+  ///   Button combining icon and text. Fluent UI style. D2D rendering.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TIconButton = class(TFlatButton)
@@ -978,7 +1015,8 @@ type
     procedure SetDescription(const AValue: string);
     procedure SetIconName(const AValue: string);
   protected
-    /// <summary>액션의 아이콘(ImageName)을 IconName 으로 옮긴다 — 캡션·활성·힌트·표시는 TControl.ActionChange 가 처리한다.</summary>
+    /// <summary>Moves the action's icon (ImageName) to IconName. Caption, enabled, hint and visibility are handled by
+/// TControl.ActionChange.</summary>
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
     function  AcceptsActionPicture: Boolean; override;
     function  ButtonCaption: string; override;
@@ -988,47 +1026,48 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>언어가 바뀔 때 <c>LangKey</c> 로 캡션을 다시 읽습니다.</summary>
+    /// <summary>Reads the caption again from <c>LangKey</c> when the language changes.</summary>
     procedure ApplyLanguage; override;
 
-    /// <summary><c>AddControl&lt;T&gt;</c> 가 넘긴 글자를 캡션에 넣습니다.</summary>
-    /// <param name="AValue">표시할 글자.</param>
-    /// <returns>항상 True.</returns>
+    /// <summary>Puts the text passed by <c>AddControl&lt;T&gt;</c> into the caption.</summary>
+    /// <param name="AValue">Text to show.</param>
+    /// <returns>Always True.</returns>
     /// <remarks>
-    ///   주의: 조상 <c>TFlatButton</c> 은 글자를 받지 않는다고 답한다 — 재정의하지 않으면
-    ///   <c>AddControl</c> 이 「글자를 받지 않는다」며 <c>EControlError</c> 를 낸다.
+    ///   Warning: the ancestor <c>TFlatButton</c> answers that it takes no text; without the override,
+    ///   <c>AddControl</c> raises <c>EControlError</c> saying it does not take text.
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
     /// <summary>
-    ///   다국어 리소스 키. 지정하면 캡션을 <c>SLang(LangKey)</c> 로 채우고 언어가 바뀔 때
-    ///   자동으로 다시 읽습니다.
+    ///   Localization resource key. When set, the caption is filled with <c>SLang(LangKey)</c> and read again
+    ///   automatically when the language changes.
     /// </summary>
     property LangKey: string read FLangKey write FLangKey;
   published
-    // 도메인 프로퍼티 published 전환 — 갤러리 케이스 프레임이 .dfm 로 스트리밍하도록 노출.
-    // default 는 생성자(FIconSize:=24)와 1:1.
+    // Domain properties turned published: exposed so that gallery case frames stream them to the .dfm.
+    // The default matches the constructor (FIconSize:=24) one to one.
     /// <summary>
-    ///   연결할 액션. 캡션·힌트·활성·표시를 액션에서 끌어오고, 클릭하면 액션을 실행합니다.
+    ///   Action to link. Caption, hint, enabled and visibility are taken from the action, and clicking runs the
+    ///   action.
     /// </summary>
     property Action;
-    /// <summary>아이콘 아래(또는 옆)에 표시할 텍스트.</summary>
+    /// <summary>Text shown under (or beside) the icon.</summary>
     property Caption;
     /// <summary>
-    ///   캡션 아래 보조 설명 (dim, 작은 폰트)
+    ///   Auxiliary description under the caption (dim, small font)
     /// </summary>
     property Description: string read FDescription write SetDescription;
     property Enabled;
     property FinishesEdit;
-    /// <summary>아이콘의 SVG 레지스트리 이름.</summary>
+    /// <summary>SVG registry name of the icon.</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>아이콘 한 변의 크기(96DPI 기준 논리 px, 기본 24). DPI 로 스케일됩니다.</summary>
+    /// <summary>Size of one side of the icon (logical px at 96 DPI, default 24). Scaled by DPI.</summary>
     property IconSize: Integer read FIconSize write SetIconSize default 24;
   end;
 
   TSegmentedButton = class;
 
   /// <summary>
-  ///   세그먼트 버튼 항목
+  ///   Segmented button item
   /// </summary>
   TSegmentItem = class(TCollectionItem)
   private
@@ -1047,55 +1086,55 @@ type
   public
     constructor Create(ACollection: TCollection); override;
   published
-    /// <summary>세그먼트에 표시할 텍스트.</summary>
+    /// <summary>Text shown on the segment.</summary>
     property Caption: string read FCaption write SetCaption;
-    /// <summary>False 면 회색으로 그려지고 고를 수 없습니다.</summary>
+    /// <summary>When False it is drawn gray and cannot be chosen.</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
-    /// <summary>세그먼트 아이콘의 SVG 레지스트리 이름.</summary>
+    /// <summary>SVG registry name of the segment icon.</summary>
     property IconName: string read FIconName write SetIconName;
     /// <summary>
-    ///   <see cref="TSegmentedButton.Images"/> 의 아이콘 인덱스. −1(기본)이면
-    ///   <see cref="IconName"/> 을 씁니다.
+    ///   Icon index in <see cref="TSegmentedButton.Images"/>. When −1 (default),
+    ///   <see cref="IconName"/> is used.
     /// </summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
-    /// <summary>호출측이 자유롭게 쓰는 사용자 데이터. 컴포넌트는 해석하지 않습니다.</summary>
+    /// <summary>User data the caller uses freely. The component does not interpret it.</summary>
     property Tag: NativeInt read FTag write FTag default 0;
     /// <summary>
-    ///   0이면 자동 균등 분배, 양수이면 고정 폭
+    ///   0 means automatic equal distribution; a positive value is a fixed width
     /// </summary>
     property Width: Integer read FWidth write SetWidth default 0;
   end;
 
   /// <summary>
-  ///   세그먼트 버튼 항목 컬렉션
+  ///   Collection of segmented button items
   /// </summary>
   TSegmentItems = class(TControlOwnedCollection)
   private
     function GetItem(AIndex: Integer): TSegmentItem;
   protected
-    { 주의: 항목이 부르는 <c>Changed</c> 를 <b>실제 다시 그리기로 잇는다</b>.
-      이 재정의가 없어서 항목 값을 코드로 바꿔도 <b>화면은 그대로</b>였다 —
-      <c>TCollection.Update</c> 기본 구현이 비어 있기 때문이다. }
+    { Warning: connects the <c>Changed</c> that items call to an actual repaint.
+      Without this override, changing an item value in code left the screen as it was, because the default
+      implementation of <c>TCollection.Update</c> is empty. }
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>캡션·아이콘을 지정해 세그먼트를 추가합니다.</summary>
-    /// <param name="ACaption">표시 텍스트.</param>
-    /// <param name="AIconName">SVG 아이콘 이름(선택).</param>
-    /// <returns>추가된 세그먼트.</returns>
+    /// <summary>Adds a segment with a caption and icon.</summary>
+    /// <param name="ACaption">Display text.</param>
+    /// <param name="AIconName">SVG icon name (optional).</param>
+    /// <returns>The added segment.</returns>
     function Add(const ACaption: string; const AIconName: string = ''): TSegmentItem;
 
-    /// <summary>인덱스로 세그먼트에 접근합니다.</summary>
+    /// <summary>Accesses a segment by index.</summary>
     property Items[AIndex: Integer]: TSegmentItem read GetItem; default;
   end;
 
   /// <summary>
-  ///   세그먼트 버튼 그룹. 여러 항목 중 <b>하나</b>를 선택합니다.
+  ///   Segmented button group. Selects one of several items.
   /// </summary>
   /// <remarks>
-  ///   주의: <see cref="TButtonGroup"/> 와의 구분(구조 검토 R1) — 이 컨트롤은
-  ///   <b>단일 선택 전용</b>이고 항목이 한 줄로 붙어 한 덩어리처럼 보인다(iOS 세그먼티드 형).
-  ///   다중 토글·토글 없음 모드나 항목별 이벤트가 필요하면 <see cref="TButtonGroup"/> 를
-  ///   쓴다 — <b>새 코드에는 그쪽을 권한다</b>(모드가 상위 집합이다).
+  ///   Warning: the difference from <see cref="TButtonGroup"/> (structure review R1): this control is for single
+  ///   selection only, and the items are joined in one row and look like one lump (iOS segmented style).
+  ///   If multiple toggles, a mode without toggles or per-item events are needed, use <see cref="TButtonGroup"/>;
+  ///   it is recommended for new code (its modes are a superset).
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TSegmentedButton = class(TCustomControl, IAccessibleControl)
@@ -1123,11 +1162,11 @@ type
     function  PaintsFormFontColor: Boolean; override;
     procedure ApplySizeMetrics;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
-    /// <summary>화살표로 항목 사이를 옮기고 Home/End 로 양 끝으로 간다.</summary>
+    /// <summary>Arrows move between items, and Home/End go to the ends.</summary>
     /// <remarks>
-    ///   주의: <b>항목이 오너드로우라 자식 컨트롤이 없다</b> — 탭으로 컨트롤에 들어와도
-    ///   항목을 고를 방법이 없으면 키보드만 쓰는 사용자는 이 컨트롤을 조작할 수 없다.
-    ///   UIA 로는 upSelection 을 광고하므로 키보드로도 고를 수 있어야 한다.
+    ///   Warning: the items are owner-drawn and there are no child controls: if there is no way to choose an item
+    ///   after tabbing into the control, a keyboard-only user cannot operate it. UIA advertises upSelection, so it
+    ///   must be selectable by keyboard too.
     /// </remarks>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     function  WantKeyDlgCode: Word; override;
@@ -1136,7 +1175,7 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
 
-    // IAccessibleControl — UIA 탭(세그먼트 = 상호 배타 탭 집합) 노출.
+    // IAccessibleControl: UIA tab exposure (segments = a set of mutually exclusive tabs).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -1163,29 +1202,29 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>경계를 옮기고 세그먼트 폭을 다시 나눕니다.</summary>
+    /// <summary>Moves the bounds and divides the segment widths again.</summary>
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
 
   published
-    /// <summary>세그먼트 항목. 디자이너 컬렉션 편집기로 편집합니다.</summary>
+    /// <summary>Segment items. Edit them with the designer's collection editor.</summary>
     property Items: TSegmentItems read FItems write SetItems stored IsItemsStored;
-    /// <summary>선택된 항목 인덱스(기본 0 — 첫 항목). 없으면 −1.</summary>
+    /// <summary>Index of the selected item (default 0, the first). −1 if none.</summary>
     property SelectedIndex: Integer read FSelectedIndex write SetSelectedIndex default 0;
     /// <summary>
-    ///   항목 아이콘을 <c>ImageIndex</c> 로 가져올 SVG 이미지 리스트.
-    ///   지정하지 않으면 항목의 <c>IconName</c>(전역 레지스트리)을 씁니다.
+    ///   SVG image list from which item icons are taken by <c>ImageIndex</c>.
+    ///   If not set, the item's <c>IconName</c> (global registry) is used.
     /// </summary>
     property Images: TImageList read FImages write SetImages;
-    /// <summary>크기 프리셋(기본 bsCustom). Small/Medium/Large 는 높이·폰트를 적용합니다.</summary>
+    /// <summary>Size preset (default bsCustom). Small/Medium/Large apply height and font.</summary>
     property Size: TButtonSize read FSize write SetSize default bsCustom;
 
     /// <summary>
-    ///   선택이 바뀔 때 발생합니다. <see cref="SelectedIndex"/> 는 이미 새 값입니다.
+    ///   Occurs when the selection changes. <see cref="SelectedIndex"/> already has the new value.
     /// </summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 
-  /// <summary>뱃지를 붙일 모서리.</summary>
+  /// <summary>Corner to attach the badge to.</summary>
   TBadgeCorner = (
     bacTopRight,
     bacTopLeft,
@@ -1194,11 +1233,11 @@ type
   );
 
   /// <summary>
-  ///   뱃지 — 알림 개수나 짧은 상태를 나타내는 작은 원형/필 컴포넌트. 테마를 따릅니다.
+  ///   Badge: a small circle/pill component showing a notification count or a short status. Follows the theme.
   /// </summary>
   /// <remarks>
-  ///   <see cref="TBadge.AttachTo"/> 로 다른 컨트롤에 붙이면 그 모서리에 <b>겹쳐</b>
-  ///   자동 배치됩니다(대상과 같은 <c>Parent</c> 여야 합니다).
+  ///   When attached to another control with <see cref="TBadge.AttachTo"/>, it is placed automatically overlapping
+  ///   that corner (it must have the same <c>Parent</c> as the target).
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TBadge = class(TCustomControl, IAccessibleControl)
@@ -1227,38 +1266,38 @@ type
     procedure ApplySizeMetrics;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>글꼴이 바뀌면 배지 크기를 다시 잡는다.</summary>
+    /// <summary>Sizes the badge again when the font changes.</summary>
     /// <remarks>
-    ///   주의: 배지의 폭·높이는 <b>글자에서 나온다</b>(<c>AutoSize</c> — 높이는 글꼴 높이,
-    ///   폭은 캡션을 잰 값). 조상의 기본 구현은 다시 그리기만 하므로, 이 훅이 없으면
-    ///   글꼴을 키워도 배지는 옛 크기 그대로라 숫자가 넘친다.
+    ///   Warning: the badge width and height come from the text (<c>AutoSize</c>: the height is the font height and
+    ///   the width is the measured caption). The default implementation of the ancestor only repaints, so without
+    ///   this hook the badge stays at the old size when the font grows and the digits overflow.
     /// </remarks>
     procedure MetricsChanged; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary><c>AddControl&lt;T&gt;</c> 가 넘긴 글자를 캡션에 넣습니다.</summary>
-    /// <param name="AValue">표시할 글자.</param>
-    /// <returns>항상 True.</returns>
+    /// <summary>Puts the text passed by <c>AddControl&lt;T&gt;</c> into the caption.</summary>
+    /// <param name="AValue">Text to show.</param>
+    /// <returns>Always True.</returns>
     /// <remarks>
-    ///   주의: 조상 <c>TCustomControl</c> 은 글자를 받지 않는다고 답한다 — 재정의하지 않으면
-    ///   <c>AddControl</c> 이 「글자를 받지 않는다」며 <c>EControlError</c> 를 낸다.
+    ///   Warning: the ancestor <c>TCustomControl</c> answers that it takes no text; without the override,
+    ///   <c>AddControl</c> raises <c>EControlError</c> saying it does not take text.
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
     /// <summary>
-    ///   <see cref="AttachTo"/> 대상의 현재 위치에 맞춰 뱃지를 다시 배치합니다.
-    ///   대상을 코드로 옮긴 뒤 호출하세요.
+    ///   Places the badge again according to the current position of the <see cref="AttachTo"/> target.
+    ///   Call it after moving the target by code.
     /// </summary>
     procedure UpdateAttachPosition;
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>
-    ///   자동 크기 조정. 캡션에 맞게 Width를 갱신합니다.
+    ///   Automatic sizing. Updates Width to fit the caption.
     /// </summary>
     procedure AutoSize;
-    /// <summary>경계를 옮기고, 붙어 있는 대상이 있으면 그 모서리에 다시 맞춥니다.</summary>
+    /// <summary>Moves the bounds, and if it has an attached target, fits it to that corner again.</summary>
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
 
-    // IAccessibleControl — UIA 텍스트(캡션을 Name/Value 로 노출).
+    // IAccessibleControl: UIA text (exposes the caption as Name/Value).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -1282,78 +1321,78 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
   published
     /// <summary>
-    ///   이 뱃지를 붙일 대상 컨트롤(버튼·라벨 등). 지정하면 그 컨트롤의 모서리에
-    ///   <b>겹쳐</b> 자동 배치됩니다.
+    ///   Target control this badge is attached to (button, label and so on). When set, it is placed automatically
+    ///   overlapping a corner of that control.
     /// </summary>
     /// <remarks>
-    ///   주의: 대상과 <b>같은 부모</b>에 있어야 한다(형제로 겹친다). 대상이 부모를 가지면
-    ///   뱃지도 같은 부모로 옮겨진다.
-    ///   대상이 런타임에 <b>움직이면</b> 뱃지가 자동으로 따라가지는 않는다 —
-    ///   앵커(Anchors)를 대상 모서리에 맞춰 두므로 <b>부모 리사이즈</b>에는 따라가지만,
-    ///   대상 자체를 코드로 옮긴 경우 <see cref="UpdateAttachPosition"/> 를 부른다.
+    ///   Warning: it must be in the same parent as the target (they overlap as siblings). If the target has a
+    ///   parent, the badge is moved to the same parent.
+    ///   If the target moves at runtime, the badge does not follow automatically: anchors are set to the target
+    ///   corner so it follows a parent resize, but if the target itself was moved by code, call
+    ///   <see cref="UpdateAttachPosition"/>.
     /// </remarks>
     property AttachTo: TControl read FAttachTo write SetAttachTo;
-    /// <summary>붙일 모서리. 기본 우상단.</summary>
+    /// <summary>Corner to attach to. Top right by default.</summary>
     property AttachCorner: TBadgeCorner read FAttachCorner write SetAttachCorner default bacTopRight;
-    /// <summary>모서리에서 가로로 밀 거리(px). 양수면 바깥쪽.</summary>
+    /// <summary>Horizontal offset from the corner (px). Positive is outward.</summary>
     property AttachOffsetX: Integer read FAttachOffsetX write SetAttachOffsetX default 0;
-    /// <summary>모서리에서 세로로 밀 거리(px). 양수면 바깥쪽.</summary>
+    /// <summary>Vertical offset from the corner (px). Positive is outward.</summary>
     property AttachOffsetY: Integer read FAttachOffsetY write SetAttachOffsetY default 0;
     /// <summary>
-    ///   뱃지 배경색. UseAccentColor가 False일 때 사용됩니다.
+    ///   Badge background color. Used when UseAccentColor is False.
     /// </summary>
     property BadgeColor: TColor read FBadgeColor write SetBadgeColor default $0000FF;
     /// <summary>
-    ///   뱃지 텍스트 (숫자 또는 짧은 텍스트)
+    ///   Badge text (a number or short text)
     /// </summary>
     property Caption;
     /// <summary>
-    ///   다국어 키
+    ///   Localization key
     /// </summary>
     property LangKey: string read FLangKey write SetLangKey;
     /// <summary>
-    ///   True이면 Theme.Accent를 배경색으로 사용합니다.
+    ///   If True, Theme.Accent is used as the background color.
     /// </summary>
     property UseAccentColor: Boolean read FUseAccentColor write SetUseAccentColor default True;
-    /// <summary>크기 프리셋(기본 bsCustom). Small/Medium/Large는 폰트 크기를 적용합니다.</summary>
+    /// <summary>Size preset (default bsCustom). Small/Medium/Large apply the font size.</summary>
     property Size: TButtonSize read FSize write SetSize default bsCustom;
   end;
 
 var
   /// <summary>
-  ///   버튼이 캡션을 담을 만큼 <b>스스로 넓어질지</b>. 기본 True.
+  ///   Whether a button widens by itself enough to hold its caption. The default is True.
   /// </summary>
   /// <remarks>
-  ///   주의: 코드로 만든 버튼은 호출부가 폭을 어림하게 되고, 그 어림이 모자라면 글자가 조용히
-  ///   '…' 로 잘린다(이 저장소에서 되풀이된 결함이다). 캡션이 정해질 때마다
-  ///   <c>PreferredWidth</c> 로 재어 <b>모자랄 때만 넓힌다</b> — 줄이지는 않으므로 이미
-  ///   잘 나오는 화면은 그대로다.
-  ///   <para>.dfm 에서 읽는 중(<c>csLoading</c>)에는 건드리지 않는다 — 디자이너가 정한
-  ///   폭이 먼저다. 다 읽은 뒤(<c>Loaded</c>)에 한 번 더 재어, 번역이 길어져 잘리는 경우만
-  ///   넓힌다.</para>
-  ///   <para>폭을 정확히 고정해야 하는 화면에서는 이 값을 False 로 두십시오.</para>
+  ///   Warning: for buttons made in code the caller ends up estimating the width, and if the estimate is short the
+  ///   text is silently cut to '…' (a defect repeated in this repository). Every time the caption is set, it is
+  ///   measured with <c>PreferredWidth</c> and widened only when short; it is never narrowed, so screens that
+  ///   already display well are unchanged.
+  ///   <para>It is not touched while reading from a .dfm (<c>csLoading</c>): the width set by the designer comes
+  ///   first. After reading (<c>Loaded</c>) it is measured once more and widened only when a longer translation
+  ///   gets cut off.</para>
+  ///   <para>Set this to False on screens where the width must be fixed exactly.</para>
   /// </remarks>
   ButtonAutoFitCaption: Boolean = True;
 
-/// <summary>여러 단추를 <b>가장 넓은 것에 맞춘</b> 공통 폭(px)을 돌려준다.</summary>
-/// <param name="AButtons">같은 줄·같은 화면에 서는 단추들.</param>
-/// <param name="AMinWidth">하한(px). 두 글자짜리 캡션이 지나치게 좁아지는 것을 막는다.</param>
-/// <returns>모두에게 줄 폭.</returns>
+/// <summary>Returns a common width (px) that fits several buttons to the widest one.</summary>
+/// <param name="AButtons">Buttons standing in the same row or screen.</param>
+/// <param name="AMinWidth">Lower limit (px). Keeps a two-character caption from becoming too narrow.</param>
+/// <returns>The width to give all of them.</returns>
 /// <remarks>
-///   주의: <b>캡션마다 폭이 다르면 화면의 일관성이 깨진다</b> — 「추가」와 「지우기」가 나란히
-///   서면 글자 수만큼 단추가 들쭉날쭉해진다. 가장 넓은 것에 맞추는 것이
-///   흔한 관례이고, 번역으로 글자 수가 바뀌어도 저절로 따라간다.
-///   주의: <b>폭만 돌려주고 자리는 옮기지 않는다</b> — 오른쪽 정렬처럼 폭이 정해진 뒤에야
-///   x 를 계산할 수 있는 배치가 있어서, 여기서 <c>Width</c> 를 대신 정해 버리면
-///   부르는 쪽의 계산과 어긋난다.
+///   Warning: different widths per caption break the consistency of the screen: with "Add" and "Delete" side by
+///   side, the buttons are uneven by the number of characters. Fitting to the widest is a common convention, and
+///   it follows automatically when translation changes the number of characters.
+///   Warning: it only returns the width and does not move anything. Some layouts, such as right alignment, can
+///   compute x only after the width is known, so setting <c>Width</c> here would disagree with the caller's
+///   calculation.
 /// </remarks>
 function UniformButtonWidth(const AButtons: array of TButton;
   AMinWidth: Integer = 0): Integer;
 
 resourcestring
-  { 주의: lang\ui\ko.lang 의 공유 키 'btn.ok'/'btn.cancel' 값(Vcl.SettingsForm 기본값에서 옴)과
-    맞춘다 — 여기 컴파일 기본값은 그 키가 없을 때만 쓰이는 폴백이라, 값이 갈리면
-    lang 파일 유무에 따라 캡션의 단축키 표시가 달라진다. }
+  { Warning: match the values of the shared keys 'btn.ok'/'btn.cancel' in lang\ui\ko.lang (which come from the
+    Vcl.SettingsForm defaults). The compiled defaults here are a fallback used only when the key is absent, so if
+    they differ, the shortcut marking of the caption varies with whether the lang file exists. }
   SButtonKindOkDefault = '확인(&O)';
   SButtonKindCancelDefault = '취소(&C)';
   SButtonKindYesDefault = '예';

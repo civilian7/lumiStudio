@@ -1,27 +1,27 @@
 ﻿unit Vcl.MarkdownViewer;
 
 {******************************************************************************
-  TMarkdownViewer — 마크다운 <b>렌더 전용</b> 뷰어.
-  내부에 TWebView 를 호스팅해 markdown-it 기반 웹 번들(Vcl.MarkdownViewer.res 의
-  MDVIEW_BUNDLE)을 띄운다. 호스트 ↔ JS 는 한 줄 JSON — System.Json 으로 만들고 읽는다.
+  TMarkdownViewer: a markdown <c>render-only</c> viewer.
+  It hosts a TWebView inside and runs a markdown-it based web bundle (MDVIEW_BUNDLE in
+  Vcl.MarkdownViewer.res). The host and JS talk in one-line JSON, built and read with System.Json.
 
-  주의: <b>편집 API 가 없는 것이 이 컨트롤의 정의다.</b> ApplyFormat·Undo·TableCommand·
-    InsertImage 는 물론 <b>ReadOnly 조차 없다</b> — 끌 수 있는 자물쇠는 언젠가 꺼진다.
-    문서를 호스트로 되돌려 주는 통로가 없으므로 「미리보기가 문서를 고친다」가 구조적으로
-    불가능하다. 편집이 필요하면 TMarkdownEditor 가 따로 있다(그쪽은 그대로 둔다).
+  Warning: <c>having no editing API is the definition of this control.</c> Not only ApplyFormat, Undo, TableCommand
+    and InsertImage, but <c>not even ReadOnly</c> exists: a lock that can be turned off will be turned off some day.
+    There is no channel to return the document to the host, so "the preview modifies the document" is structurally
+    impossible. If editing is needed, there is TMarkdownEditor separately (leave that one as is).
 
-  주의: <b>호스트는 페이지에게 묻지 않는다.</b> ExecuteScriptSync 를 쓰지 않는다 — 동기 왕복이
-    하나라도 있으면 페이지가 죽었을 때 호스트가 <b>거기서 멈춘다</b>(「미리보기가 죽으면 앱을
-    닫을 수 없다」). 인쇄·내보내기도 「요청을 던지고 결과를 이벤트로 받는」 모양이라야 한다.
+  Warning: <c>the host does not ask the page.</c> ExecuteScriptSync is not used: with even one synchronous round
+    trip, a dead page would <c>stall the host right there</c> ("the app cannot be closed when the preview dies").
+    Printing and export must also be shaped as "send a request and receive the result by event".
 ******************************************************************************}
 
 interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils,   { TBytes — 페이지가 보낸 그림 }
+  System.SysUtils,   { TBytes: image sent by the page }
   System.Classes,
-  System.Types,   { TPoint — 링크 머묾의 화면 좌표 }
+  System.Types,   { TPoint: screen coordinates of a link hover }
   System.UITypes,
   Vcl.WinControls,   { alClient }
   System.Async,
@@ -31,52 +31,55 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>목차 한 줄 — 페이지가 그린 뒤 돌려주는 제목 하나.</summary>
+  /// <summary>One outline line: one heading the page returns after drawing.</summary>
   TMdHeading = record
-    /// <summary>제목 수준 1~6.</summary>
+    /// <summary>Heading level 1~6.</summary>
     Level: Integer;
-    /// <summary>제목 글자(마크업이 벗겨진 평문).</summary>
+    /// <summary>Heading text (plain text with markup stripped).</summary>
     Text: string;
-    /// <summary>원문 줄 번호(0부터). 소스 편집기로 되돌아갈 때 쓴다.</summary>
+    /// <summary>Source line number (from 0). Used when going back to the source editor.</summary>
     Line: Integer;
-    /// <summary>문서 안 앵커 아이디.</summary>
+    /// <summary>Anchor id inside the document.</summary>
     Id: string;
   end;
 
-  /// <summary>본문 끌어오기 한 자리 — <c>![[문서]]</c> 가 가리키는 글.</summary>
+  /// <summary>One transclusion slot: the text that <c>![[document]]</c> points to.</summary>
   /// <remarks>
-  ///   주의: <b>페이지는 파일을 읽을 수 없다.</b> 이 번들은 바깥으로 나가지 않기로 한 물건이라
-  ///   (설계 §2), 끌어오려면 <b>호스트가 읽어 건네야</b> 한다. 무엇을 읽을지 고르는 것도
-  ///   호스트다 — 경로 해석이 두 곳에 있으면 언젠가 갈린다.
-  ///   주의: <see cref="Target"/> 은 원문에 <b>적힌 그대로</b>여야 한다. 페이지는 경로를 모르고
-  ///   제가 파싱한 그 글자로 꾸러미를 뒤진다.
+  ///   Warning: <c>the page cannot read files.</c> This bundle is meant not to go outside (design §2), so to pull
+  ///   content in, <c>the host must read and hand it over</c>. The host also chooses what to read: if path resolution
+  ///   were in two places, they would diverge some day.
+  ///   Warning: <see cref="Target"/> must be <c>exactly as written</c> in the source. The page does not know paths and
+  ///   searches the package by the characters it parsed.
   /// </remarks>
   TMdEmbed = record
-    /// <summary>원문에 적힌 그대로의 대상(<c>회의록</c> · <c>회의록#다음 안건</c>).</summary>
+    /// <summary>Target exactly as written in the source ("회의록" · "회의록#다음 안건").</summary>
     Target: string;
-    /// <summary>그 자리에 펼칠 마크다운.</summary>
+    /// <summary>Markdown to expand at that place.</summary>
     Markdown: string;
   end;
 
   TMdEmbeds = TArray<TMdEmbed>;
 
-  /// <summary>코드 한 덩이 안의 <b>같은 색 구간</b> 하나.</summary>
+  /// <summary>One <c>same-color span</c> within a chunk of code.</summary>
   TMdCodeRun = record
-    /// <summary>구간의 글자 수(UTF-16 단위 — 델파이 <c>string</c> 과 자바스크립트가 같게 센다).</summary>
+    /// <summary>Number of characters in the span (UTF-16 units: Delphi <c>string</c> and JavaScript count
+/// alike).</summary>
     Len: Integer;
-    /// <summary>색 갈래 — <c>keyword</c>·<c>string</c>·<c>number</c>·<c>comment</c>·<c>name</c>·
-    ///   <c>attr</c> 중 하나. 비면 칠하지 않는다(본문 색).</summary>
-    /// <remarks>주의: 갈래의 색은 <c>Syntax*Color</c> 여섯이 정한다 — 이름이 그 여섯과 짝이다.</remarks>
+    /// <summary>Color kind: one of <c>keyword</c>, <c>string</c>, <c>number</c>, <c>comment</c>, <c>name</c> and
+    ///   <c>attr</c>. If empty, not painted (body color).</summary>
+    /// <remarks>Warning: the kinds' colors are set by the six <c>Syntax*Color</c>: the names pair with those
+    ///   six.</remarks>
     Kind: string;
   end;
 
-  /// <summary>호스트가 이미 칠해 둔 코드 블록 하나 — 페이지가 highlight.js 대신 이것으로 그린다.</summary>
+  /// <summary>One code block the host has already colored: the page draws with this instead of highlight.js.</summary>
   /// <remarks>
-  ///   주의: <b>왜 호스트가 칠하나</b>: 소스 화면과 미리보기가 <b>토큰까지 같아야</b> 한다.
-  ///   두 엔진(편집기 강조 정의 · highlight.js)은 같은 코드를 다르게 자르므로 색을
-  ///   맞춰도 칠해지는 낱말이 갈린다. 한 엔진의 결과를 두 화면이 함께 쓰는 수밖에 없다.
-  ///   주의: <see cref="Code"/> 는 페이지가 짝을 찾는 <b>열쇠</b>다 — markdown-it 이 그 블록에 대해
-  ///   만드는 내용(줄 사이 <c>#10</c>, 끝에 <c>#10</c> 하나)과 <b>한 글자도</b> 같아야 한다.
+  ///   Warning: <c>why the host colors</c>: the source view and preview must be <c>the same down to tokens</c>.
+  ///   Two engines (editor highlight definitions, highlight.js) cut the same code differently, so matching colors
+  ///   still paints different words. The only way is for both screens to use one engine's result.
+  ///   Warning: <see cref="Code"/> is the <c>key</c> the page uses to find the pair: it must be <c>identical to the
+  ///   character</c> to the content markdown-it makes for that block (<c>#10</c> between lines, one <c>#10</c> at the
+  ///   end).
   /// </remarks>
   TMdCodeBlock = record
     Code: string;
@@ -85,91 +88,98 @@ type
 
   TMdCodeBlocks = TArray<TMdCodeBlock>;
 
-  /// <summary>본문의 링크를 눌렀다. <b>페이지는 스스로 열지 않는다</b> — 호스트가 정한다.</summary>
-  /// <param name="AHref">누른 주소. 위키링크는 <c>sc-wiki:</c> 로 시작한다.</param>
-  /// <param name="AKind"><c>external</c> · <c>file</c> · <c>wiki</c> 중 하나.</param>
-  /// <param name="ACtrl">누를 때 <c>Ctrl</c> 을 함께 짚고 있었는가.</param>
-  /// <remarks>주의: <c>anchor</c>(<c>#제목</c>)는 여기까지 오지 않는다 — <b>페이지가 스스로</b>
-  ///   그 자리로 굴린다. 어느 요소인지 아는 것은 페이지뿐이라 호스트를 돌 까닭이 없다.</remarks>
+  /// <summary>A link in the body was clicked. <c>The page does not open it itself</c>: the host decides.</summary>
+  /// <param name="AHref">Address clicked. Wiki links start with <c>sc-wiki:</c>.</param>
+  /// <param name="AKind">One of <c>external</c>, <c>file</c>, <c>wiki</c>.</param>
+  /// <param name="ACtrl">Whether <c>Ctrl</c> was held while clicking.</param>
+  /// <remarks>Warning: <c>anchor</c> (<c>#heading</c>) does not come this far: <c>the page itself</c> scrolls to
+  ///   the place. Only the page knows which element it is, so there is no reason to go through the host.</remarks>
   TMdLinkEvent = procedure(ASender: TObject; const AHref, AKind: string; ACtrl: Boolean) of object;
 
-  /// <summary>문서 링크(위키·파일) 위에 마우스가 잠시 머물렀다 — 그 문서의 앞부분을 띄울 자리.</summary>
-  /// <param name="AHref">링크의 href. <b>빈 문자열이면 링크에서 벗어났다</b>(띄운 것을 거둔다).</param>
-  /// <param name="AKind"><c>file</c> · <c>wiki</c>. 벗어났으면 빈 문자열.</param>
-  /// <param name="AScreenPos">마우스 자리(화면 좌표).</param>
-  /// <remarks>주의: 바깥 주소·앵커에서는 오지 않는다 — 앱이 미리 보여 줄 문서가 아니다.</remarks>
+  /// <summary>The mouse rested briefly on a document link (wiki or file): the place to show the beginning of that
+/// document.</summary>
+  /// <param name="AHref">href of the link. <c>An empty string means the mouse left the link</c> (take down what was
+  ///   shown).</param>
+  /// <param name="AKind"><c>file</c>, <c>wiki</c>. An empty string when left.</param>
+  /// <param name="AScreenPos">Mouse position (screen coordinates).</param>
+  /// <remarks>Warning: does not come for outside addresses or anchors: they are not documents the app can
+  ///   preview.</remarks>
   TMdLinkHoverEvent = procedure(ASender: TObject; const AHref, AKind: string; const AScreenPos: TPoint) of object;
-  /// <summary>찾기 결과가 갱신됐다.</summary>
-  /// <param name="AMatchCount">문서 전체의 일치 개수.</param>
-  /// <param name="ACurrentIndex">지금 강조된 것이 몇 번째인가 — <b>1부터</b>. 0 이면 없다.</param>
+  /// <summary>The find result was updated.</summary>
+  /// <param name="AMatchCount">Number of matches in the whole document.</param>
+  /// <param name="ACurrentIndex">Which one is highlighted now, <c>counting from 1</c>. 0 means none.</param>
   TMdFindResultEvent = procedure(ASender: TObject; AMatchCount, ACurrentIndex: Integer) of object;
 
-  /// <summary>사용자에게 한 줄로 알려야 할 일이 생겼다(그대로 보여 줄 한글 한 줄).</summary>
+  /// <summary>Something came up that must be told to the user in one line (one line in Korean to show as is).</summary>
   TMdNoticeEvent = procedure(ASender: TObject; const AText: string) of object;
 
-  /// <summary>페이지가 구운 <b>그림</b>을 클립보드에 넣어 달라 — 괘선 표의 「이미지로 복사」.</summary>
-  /// <remarks>주의: 클립보드에 손대는 것은 <b>호스트</b>다. 페이지는 바이트만 건넨다.</remarks>
+  /// <summary>Asks to put the <c>image</c> rendered by the page on the clipboard: "copy as image" of a box-drawing
+/// table.</summary>
+  /// <remarks>Warning: the <c>host</c> is what touches the clipboard. The page only hands over bytes.</remarks>
   TMdImageEvent = procedure(ASender: TObject; const APng: TBytes) of object;
 
-  /// <summary>내보낼 HTML 의 갈래.</summary>
-  /// <remarks>주의: <c>mdefNaver</c> 는 스마트에디터가 <c>&lt;style&gt;</c> 을 버리기 때문에 모양을
-  ///   전부 <c>style="…"</c> 로 녹여 넣은 판이다. 그 규칙은 페이지의 <c>exportHtml.ts</c> 에 있다.
-  ///   <para>주의: <c>mdefDoc</c> 은 <b>문서 편집기로 옮길 판</b>이다(아래한글·워드). <c>mdefFile</c> 과
-  ///   같은 HTML 인데 <b>다이어그램(<c>&lt;svg&gt;</c>)을 그림으로 구워</b> <c>&lt;img
-  ///   src="data:image/png;base64,…"&gt;</c> 로 바꿔 둔다 — 문서 편집기에는 SVG 를 넣을 길이 없어
-  ///   그냥 두면 <b>그 자리가 빈칸으로 남기</b> 때문이다.</para>
-  ///   <para>주의: <c>mdefFile</c> 은 일부러 굽지 <b>않는다</b> — 그쪽은 브라우저가 열 <c>.html</c> 이라
-  ///   벡터로 두는 편이 낫다(확대해도 또렷하고 파일이 작다).</para>
-  ///   <para>주의: 굽는 것은 <b>페이지</b>다. 호스트의 래스터라이저는 SVG 의 <c>&lt;text&gt;</c> 를
-  ///   그리지 못해 <b>라벨이 전부 빠진다</b>. 그린 놈이 굽는 것이 맞다.</para></remarks>
+  /// <summary>Kind of HTML to export.</summary>
+  /// <remarks>Warning: <c>mdefNaver</c> is the version with the look baked entirely into <c>style="…"</c>, because
+  ///   SmartEditor discards <c>&lt;style&gt;</c>. The rules are in the page's <c>exportHtml.ts</c>.
+  ///   <para>Warning: <c>mdefDoc</c> is <c>the version for moving into a word processor</c> (Hangul, Word). It is the
+  ///   same HTML as <c>mdefFile</c>, but with <c>diagrams (<c>&lt;svg&gt;</c>) baked into images</c> and replaced by
+  ///   <c>&lt;img src="data:image/png;base64,…"&gt;</c>: a word processor has no way to take SVG, and left alone
+  ///   <c>that spot stays blank</c>.</para>
+  ///   <para>Warning: <c>mdefFile</c> deliberately does <c>not</c> bake: it is an <c>.html</c> a browser opens, so
+  ///   keeping it vector is better (sharp when zoomed and small).</para>
+  ///   <para>Warning: the <c>page</c> does the baking. The host rasterizer cannot draw SVG <c>&lt;text&gt;</c>, so
+  ///   <c>all labels drop out</c>. Whoever drew it should bake it.</para></remarks>
   TMdExportFormat = (
     mdefFile,
     mdefNaver,
     mdefDoc
   );
 
-  /// <summary><see cref="TMarkdownViewer.OnExportHtml"/> — 청한 HTML 이 왔다.</summary>
-  /// <param name="AFormat">청했던 갈래.</param>
-  /// <param name="AHtml">문서 전체 HTML(파일 판은 <c>&lt;!doctype&gt;</c> 부터).</param>
-  /// <param name="AImageCount">네이버 판에서 <b>자리표로 바꾼</b> 그림 수. 파일 판은 0.</param>
+  /// <summary><see cref="TMarkdownViewer.OnExportHtml"/>: the requested HTML has arrived.</summary>
+  /// <param name="AFormat">The kind requested.</param>
+  /// <param name="AHtml">Whole document HTML (the file version starts from <c>&lt;!doctype&gt;</c>).</param>
+  /// <param name="AImageCount">Number of images <c>replaced with placeholders</c> in the Naver version. 0 for the
+  ///   file version.</param>
   TMdExportEvent = procedure(ASender: TObject; AFormat: TMdExportFormat;
     const AHtml: string; AImageCount: Integer) of object;
 
-  /// <summary>인쇄·PDF 굽기가 끝났다.</summary>
-  /// <remarks>주의: <b>대화상자를 띄운 인쇄에는 오지 않는다</b> — 사용자가 언제 닫을지 모른다.</remarks>
+  /// <summary>Printing or PDF baking has finished.</summary>
+  /// <remarks>Warning: <c>does not come for printing that showed a dialog</c>: there is no knowing when the user will
+  ///   close it.</remarks>
   TMdPrintDoneEvent = procedure(ASender: TObject; ASuccess: Boolean) of object;
 
-  /// <summary>미리보기의 순서도 「편집」 단추를 눌렀다.</summary>
-  /// <param name="ALine">그 블록의 여는 울타리 줄(원문, 0부터).</param>
-  /// <param name="ASource">그 블록의 원문. 받는 쪽은 <b>그 줄에서 읽은 글과 견주어</b> 화면이
-  ///   뒤처진 사이에 엉뚱한 블록을 여는 것을 막는다.</param>
+  /// <summary>The "편집" button of a flowchart in the preview was clicked.</summary>
+  /// <param name="ALine">Opening fence line of the block (source, from 0).</param>
+  /// <param name="ASource">Source of the block. The receiver <c>compares it with the text read at that line</c> to
+  ///   avoid opening the wrong block while the screen lagged behind.</param>
   TMdEditBlockEvent = procedure(ASender: TObject; ALine: Integer; const ASource: string) of object;
 
-  /// <summary>미리보기 화면에 보이는 <b>최상위 블록</b> 하나의 자리.</summary>
-  /// <remarks>주의: 줄은 페이지의 <c>data-line</c> 이다 — 페이지가 <b>앞머리를 떼고</b> 센 값이라, 앞머리가 있는
-  ///   문서에서는 원문 줄과 그 줄 수만큼 어긋난다. 짝짓는 쪽이 맞춘다.</remarks>
+  /// <summary>Position of one <c>top-level block</c> visible on the preview screen.</summary>
+  /// <remarks>Warning: the line is the page's <c>data-line</c>: the page counts it <c>with the front matter
+  ///   removed</c>, so in a document with front matter it differs from the source line by that many lines. The
+  ///   pairing side adjusts.</remarks>
   TMdBlockPosition = record
-    /// <summary>블록의 시작 줄(0부터).</summary>
+    /// <summary>Start line of the block (from 0).</summary>
     Line: Integer;
-    /// <summary>블록이 먹는 마지막 줄의 <b>다음</b> 줄.</summary>
+    /// <summary>The line <c>after</c> the last line the block takes.</summary>
     LineEnd: Integer;
-    /// <summary>윗변 — 이 컨트롤의 클라이언트 px. 화면 위로 걸치면 음수다.</summary>
+    /// <summary>Top edge in client px of this control. Negative if it crosses above the screen.</summary>
     Top: Integer;
-    /// <summary>아랫변 — 이 컨트롤의 클라이언트 px. 화면 아래로 걸치면 높이를 넘는다.</summary>
+    /// <summary>Bottom edge in client px of this control. Exceeds the height if it crosses below the screen.</summary>
     Bottom: Integer;
   end;
 
   TMdBlockPositions = TArray<TMdBlockPosition>;
 
-  /// <summary><see cref="TMarkdownViewer.OnBlockPositions"/> — 보이는 블록들의 자리가 바뀌었다.</summary>
-  /// <param name="ABlocks">위에서부터 차례로. 보이는 블록이 없으면 빈 배열.</param>
+  /// <summary><see cref="TMarkdownViewer.OnBlockPositions"/>: the positions of the visible blocks changed.</summary>
+  /// <param name="ABlocks">In order from the top. An empty array if no block is visible.</param>
   TMdBlockPositionsEvent = procedure(ASender: TObject; const ABlocks: TMdBlockPositions) of object;
 
-  /// <summary>웹뷰 위에 <b>오류 안내</b>를 얹는 판.</summary>
+  /// <summary>Panel that puts an <c>error notice</c> on top of the web view.</summary>
   /// <remarks>
-  ///   첫 칠 가림은 웹뷰가 스스로 한다(<c>TWebView</c> 는 첫 문서가 그려진 뒤에야 드러난다) —
-  ///   이 판은 번들 로드·ready 실패를 알리는 일만 맡는다. <b>웹뷰를 감추지는 않는다</b>:
-  ///   VCL 은 <c>Visible = False</c> 인 컨트롤의 창을 만들지 않아 WebView2 가 태어나지 못한다.
+  ///   The web view covers the first paint itself (<c>TWebView</c> shows only after the first document is drawn):
+  ///   this panel only reports bundle load and ready failures. <c>It does not hide the web view</c>: VCL does not
+  ///   create the window of a control with <c>Visible = False</c>, so WebView2 would never be born.
   /// </remarks>
   TMarkdownViewerCover = class(TCustomControl)
   private
@@ -178,49 +188,49 @@ type
   protected
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
-    /// <summary>덮개에 적을 큰 글.</summary>
-    /// <remarks>주의: <b>이 자리가 곧 오류 화면이다.</b> 실패했을 때 덮개를 걷으면 그 밑에서
-    ///   나오는 것은 <b>크로미움의 오류 페이지</b>다 — 사용자가 볼 것이 아니고, 우리
-    ///   내부 주소(<c>scres://…</c>)를 그대로 드러낸다.</remarks>
+    /// <summary>Large text to write on the cover.</summary>
+    /// <remarks>Warning: <c>this spot is the error screen.</c> Removing the cover on failure would reveal <c>the
+    ///   Chromium error page</c> underneath: not something the user should see, and it exposes our internal address
+    ///   (<c>scres://…</c>) as is.</remarks>
     property Title: string read FTitle write FTitle;
-    /// <summary>제목 아래에 작게 적을 까닭. 사람이 옮겨 적어 알려 줄 수 있는 한 줄.</summary>
+    /// <summary>Reason to write small under the title. One line a person can copy down and report.</summary>
     property Detail: string read FDetail write FDetail;
   end;
 
-  /// <summary>마크다운 렌더 전용 뷰어.</summary>
-  /// <remarks>주의: 편집 API 가 없다 — 유닛 머리말 참조.</remarks>
+  /// <summary>Markdown render-only viewer.</summary>
+  /// <remarks>Warning: there is no editing API: see the unit header.</remarks>
   TMarkdownViewer = class(TCustomControl)
   private
     FAliveToken: IAliveToken;
-    /// <summary>개발용 번들 폴더. 비면 패키지 리소스를 쓴다.</summary>
+    /// <summary>Development bundle folder. If empty, package resources are used.</summary>
     FBundleDir: string;
-    /// <summary>호스트가 칠한 코드 블록 — <see cref="SetCodeBlocks"/> 가 채운다.</summary>
+    /// <summary>Code blocks colored by the host: filled by <see cref="SetCodeBlocks"/>.</summary>
     FCodeBlocks: TMdCodeBlocks;
-    /// <summary><see cref="SetCodeBlocks"/> 를 한 번이라도 불렀는가 — 그때부터 페이지는
-    ///   코드 강조를 <b>호스트에만</b> 맡긴다.</summary>
+    /// <summary>Whether <see cref="SetCodeBlocks"/> has been called even once: from then on the page leaves code
+    ///   highlighting to the <c>host only</c>.</summary>
     FHostCodeHighlight: Boolean;
-    /// <summary>본문 끌어오기 꾸러미 — <see cref="SetEmbeds"/> 가 채운다.</summary>
+    /// <summary>Transclusion package: filled by <see cref="SetEmbeds"/>.</summary>
     FEmbeds: TMdEmbeds;
-    /// <summary>본문 위에 얹을 HTML — <see cref="SetHeaderHtml"/> 가 채운다.</summary>
+    /// <summary>HTML to put above the body: filled by <see cref="SetHeaderHtml"/>.</summary>
     FHeaderHtml: string;
     FHeadings: TArray<TMdHeading>;
     FInitialized: Boolean;
     FMarkdown: string;
     FNoRuntime: Boolean;
     FReady: Boolean;
-    /// <summary>렌더 요청 번호 — 늦게 온 응답을 버리는 근거(설계 §2 규칙 ②).</summary>
+    /// <summary>Render request number: the basis for discarding late responses (design §2 rule ②).</summary>
     FRevision: Integer;
     FWebView: TWebView;
 
-    { ── 보기 설정. 페이지가 서기 전에도 정해질 수 있어 <b>필드가 진실원본</b>이다.
-         ready 가 오면 그 값들을 한꺼번에 다시 민다(<see cref="PushState"/>). ── }
+    { ── View settings. They can be set even before the page is up, so <c>the fields are the source of truth</c>.
+         When ready arrives, the values are pushed again all at once (<see cref="PushState"/>). ── }
     FActiveHeadingLevel: Integer;
     FActiveHeadingOrdinal: Integer;
     FActiveHeadingText: string;
     FActivePlaceRatio: Double;
-    /// <summary>웹뷰 위를 가리는 판 — 첫 <c>ready</c> 까지만 보인다.</summary>
+    /// <summary>Panel covering the web view: visible only until the first <c>ready</c>.</summary>
     FCover: TMarkdownViewerCover;
-    /// <summary>덮개의 <b>세대</b> — 늦게 도착한 시간 상한이 남의 세대를 걷지 않게 한다.</summary>
+    /// <summary><c>Generation</c> of the cover: keeps a late time limit from removing another's generation.</summary>
     FCoverSeq: Integer;
     FBlockEditButtons: Boolean;
     FBodyFontName: string;
@@ -231,10 +241,10 @@ type
     FOutlineVisible: Boolean;
     FPageWidthMm: Integer;
     FShowBorder: Boolean;
-    /// <summary>인쇄·PDF 설정 — 용지·여백·배경·머리글. 부르는 쪽이 채운다.</summary>
+    /// <summary>Print and PDF settings: paper, margins, background, header. Filled by the caller.</summary>
     FPrintSettings: TWebViewPrintSettings;
     FReportBlockPositions: Boolean;
-    // 마크다운 표기 색 — 갈래 이름과 색이 같은 차례(SetMarkupColors).
+    // Markdown notation colors: kind names and colors in the same order (SetMarkupColors).
     FMarkupColors: TArray<TColor>;
     FMarkupKinds: TArray<string>;
     FSyntaxAttributeColor: TColor;
@@ -272,18 +282,18 @@ type
     procedure PostBlockReport;
     procedure PostOutlineVisible;
     procedure PostRender;
-    /// <summary>ready 가 시간 안에 오지 않으면 오류 화면을 세우는 감시를 건다.</summary>
+    /// <summary>Sets a watch that puts up the error screen if ready does not come in time.</summary>
     procedure ArmReadyWatchdog;
-    /// <summary>덮개를 <b>오류 화면</b>으로 세운다 — 걷지 않고 까닭을 적는다.</summary>
-    /// <param name="ATitle">한 줄짜리 큰 글. 무엇이 일어났는지.</param>
-    /// <param name="ADetail">작게 적을 까닭. 비워도 된다.</param>
+    /// <summary>Turns the cover into an <c>error screen</c>: does not remove it but writes the reason.</summary>
+    /// <param name="ATitle">One-line large text. What happened.</param>
+    /// <param name="ADetail">Reason to write small. May be empty.</param>
     procedure ShowCoverError(const ATitle, ADetail: string);
-    /// <summary>오류 화면을 걷고 감시를 취소한다.</summary>
+    /// <summary>Removes the error screen and cancels the watch.</summary>
     procedure HideCover;
     procedure PostTypography;
-    /// <summary>페이지가 막 섰다 — 들고 있던 상태를 <b>전부</b> 다시 민다.</summary>
-    /// <remarks>주의: 메시지를 큐에 쌓아 두지 않는 까닭이 이것이다. 쌓아 두면 그 사이에 바뀐 값이
-    ///   <b>옛 값에 덮인다</b> — 여기서 지금 값만 한 번 보내면 그럴 일이 없다.</remarks>
+    /// <summary>The page just came up: pushes <c>all</c> the held state again.</summary>
+    /// <remarks>Warning: this is why messages are not queued. Queued, values changed in between would be <c>overwritten
+    ///   by old ones</c>; sending only the current values once here avoids that.</remarks>
     procedure PushState;
     procedure SetAcceptHostFileDrop(AValue: Boolean);
     procedure SetBlockEditButtons(AValue: Boolean);
@@ -299,9 +309,9 @@ type
     procedure SetPageWidthMm(AValue: Integer);
     procedure SetReportBlockPositions(AValue: Boolean);
     procedure SetShowBorder(AValue: Boolean);
-    { 여섯 색은 하는 일이 같다 — 값을 두고 페이지에 타이포그래피를 다시 보낸다.
-      주의: 프로퍼티 세터는 <b>전용 메서드</b>라야 하므로(공용 하나를 가리킬 수 없다) 여섯을 두되
-        본체는 <c>SetSyntaxColor</c> 한 곳으로 모은다. }
+    { The six colors do the same job: keep the value and send typography to the page again.
+      Warning: a property setter must be a <c>dedicated method</c> (it cannot point at one shared one), so there are
+        six, but their bodies are gathered in the single <c>SetSyntaxColor</c>. }
     procedure SetSyntaxAttributeColor(AValue: TColor);
     procedure SetSyntaxColor(var AField: TColor; AValue: TColor);
     procedure SetSyntaxCommentColor(AValue: TColor);
@@ -312,251 +322,279 @@ type
     procedure SetZoomPercent(AValue: Integer);
   protected
     procedure CreateWnd; override;
-    /// <summary>페이지가 문서를 다 그렸다 — <see cref="Headings"/> 가 채워진 뒤 불린다.</summary>
+    /// <summary>The page has drawn the whole document: called after <see cref="Headings"/> is filled.</summary>
     procedure DoDocumentLoaded; virtual;
     procedure DoLinkClick(const AHref, AKind: string; ACtrl: Boolean); virtual;
-    /// <summary>링크 위에 머묾·벗어남 — <see cref="OnLinkHover"/> 를 낸다.</summary>
+    /// <summary>Hovering over or leaving a link: raises <see cref="OnLinkHover"/>.</summary>
     procedure DoLinkHover(const AHref, AKind: string; const AScreenPos: TPoint); virtual;
-    /// <summary>사용자에게 알릴 한 줄 — 들을 이가 없으면 로그로 떨어진다.</summary>
+    /// <summary>One line to tell the user: falls to the log if there is no listener.</summary>
     procedure DoNotice(const AText: string); virtual;
     procedure DoReady; virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>지금 보이는 자리로 <b>소스 편집기</b>를 옮길 때 쓸 값들을 갱신해 둔다.</summary>
-    /// <remarks>주의: 페이지가 스크롤할 때마다 보내 온다 — 물어볼 필요가 없다(설계 §2 규칙 ①).</remarks>
+    /// <summary>Keeps updated the values used to move the <c>source editor</c> to the place visible now.</summary>
+    /// <remarks>Warning: the page sends it on every scroll: there is no need to ask (design §2 rule ①).</remarks>
     property ActiveHeadingLevel: Integer read FActiveHeadingLevel;
-    /// <summary>미리보기 윗변을 지난 마지막 제목이 같은 단계·같은 글의 제목 중 몇 번째인가(1부터). 윗변을 지난 제목이 없으면 0.</summary>
+    /// <summary>Which one (from 1) the last heading past the preview top edge is among headings with the same level and
+/// text. 0 if no heading has passed the top edge.</summary>
     property ActiveHeadingOrdinal: Integer read FActiveHeadingOrdinal;
-    /// <summary>미리보기 윗변을 지난 마지막 제목의 글에서 앞뒤 공백을 뺀 값. 윗변을 지난 제목이 없으면 빈 문자열.</summary>
+    /// <summary>Text of the last heading past the preview top edge with leading and trailing spaces removed. An empty
+/// string if no heading has passed the top edge.</summary>
     property ActiveHeadingText: string read FActiveHeadingText;
-    /// <summary>지금 화면 맨 위가 문서 전체의 몇 번째 자리인가(0~1).</summary>
+    /// <summary>Position of the current screen top within the whole document (0~1).</summary>
     property ActivePlaceRatio: Double read FActivePlaceRatio;
 
-    /// <summary>본문 끌어오기 꾸러미를 넣는다 — <c>![[문서]]</c> 가 펼칠 글들.</summary>
-    /// <param name="AValue">대상 → 마크다운. 비우면 끌어오지 않는다(그때는 링크로 남는다).</param>
+    /// <summary>Puts in the transclusion package: the texts that <c>![[document]]</c> expands.</summary>
+    /// <param name="AValue">Target to markdown. If empty, nothing is transcluded (they stay as links).</param>
     /// <remarks>
-    ///   주의: <b><see cref="Markdown"/> 보다 <u>먼저</u> 넣는다.</b> 본문을 넣는 순간 렌더가
-    ///   나가므로, 뒤에 넣으면 <b>그 판은 끌어오기 없이</b> 그려지고 다음 렌더에서야 붙는다 —
-    ///   타자 중에는 그 한 박자가 깜빡임으로 보인다.
-    ///   주의: <b>여기서 렌더를 쏘지 않는다</b>: 본문과 꾸러미는 <b>한 번에</b> 나가야 하고
-    ///   (설계 §2 규칙 ②), 둘이 각자 렌더를 쏘면 같은 판을 두 번 그린다.
+    ///   Warning: <c>put it in <u>before</u> <see cref="Markdown"/>.</c> Setting the body sends a render at once, so
+    ///   putting it in afterward draws <c>that round without transclusion</c> and attaches it only at the next render:
+    ///   while typing, that one beat looks like flicker.
+    ///   Warning: <c>no render is fired here</c>: body and package must go out <c>at once</c> (design §2 rule ②), and
+    ///   if each fired a render, the same round would be drawn twice.
     /// </remarks>
     procedure SetEmbeds(const AValue: TMdEmbeds);
 
-    /// <summary>코드 블록의 색을 <b>호스트가 칠한 것</b>으로 넣는다.</summary>
-    /// <param name="AValue">블록마다 내용과 색 구간. 비어 있어도 된다.</param>
+    /// <summary>Puts in code block colors <c>colored by the host</c>.</summary>
+    /// <param name="AValue">Content and color spans per block. May be empty.</param>
     /// <remarks>
-    ///   주의: <b>한 번 부르면 그 뒤로 페이지는 highlight.js 를 쓰지 않는다.</b> 꾸러미에 없는 블록은
-    ///   <b>칠하지 않는다</b> — 호스트가 칠하지 않은 블록을 페이지가 제멋대로 칠하면 두 화면이
-    ///   다시 갈린다. 부르지 않는 앱은 highlight.js 로 칠해진다.
-    ///   주의: <see cref="SetEmbeds"/> 와 같이 <see cref="Markdown"/> 보다 <b>먼저</b> 넣고, 여기서는
-    ///   렌더를 쏘지 않는다. 본문은 그대로인데 색만 바뀌었으면 <see cref="Rerender"/> 를 부른다.
+    ///   Warning: <c>once called, the page no longer uses highlight.js.</c> Blocks not in the package are <c>not
+    ///   colored</c>: if the page colored on its own the blocks the host did not color, the two screens would diverge
+    ///   again. Apps that do not call it are colored with highlight.js.
+    ///   Warning: like <see cref="SetEmbeds"/>, put it in <c>before</c> <see cref="Markdown"/>; no render is fired
+    ///   here. If only colors changed while the body is the same, call <see cref="Rerender"/>.
     /// </remarks>
     procedure SetCodeBlocks(const AValue: TMdCodeBlocks);
-    /// <summary>본문 <b>위에</b> 얹을 HTML 을 넣는다 — 앱이 앞머리로 만든 속성 표 따위.</summary>
-    /// <param name="AHtml">HTML 조각. 비우면 아무것도 얹지 않는다.</param>
+    /// <summary>Puts in HTML to place <c>above</c> the body: e.g. a property table the app made from front
+/// matter.</summary>
+    /// <param name="AHtml">HTML fragment. If empty, nothing is placed.</param>
     /// <remarks>
-    ///   주의: 페이지는 앞머리를 떼고 그리므로(<c>frontMatter.ts</c>) 그 자리를 채울 길은 이것뿐이다. 페이지는 YAML 을
-    ///   풀지 않는다 — 앱의 속성 탭과 같은 파서가 만든 것을 받아야 두 화면이 같은 값을 보인다.
-    ///   주의: <b>본문과 같은 정화기를 지난다</b> — 스크립트·이벤트 속성은 버려진다.
-    ///   주의: <see cref="SetEmbeds"/> 와 같이 <see cref="Markdown"/> 보다 <b>먼저</b> 넣고, 여기서는 렌더를 쏘지 않는다.
+    ///   Warning: the page removes front matter before drawing (<c>frontMatter.ts</c>), so this is the only way to
+    ///   fill that place. The page does not parse YAML: it must receive what the same parser as the app's property tab
+    ///   made, so that both screens show the same values.
+    ///   Warning: <c>it passes the same sanitizer as the body</c>: scripts and event attributes are discarded.
+    ///   Warning: like <see cref="SetEmbeds"/>, put it in <c>before</c> <see cref="Markdown"/>; no render is fired
+    ///   here.
     /// </remarks>
     procedure SetHeaderHtml(const AHtml: string);
-    /// <summary>본문이 그대로여도 다시 그린다 — 꾸러미(끌어오기·코드 색)만 바뀌었을 때.</summary>
-    /// <remarks>주의: <see cref="Markdown"/> 의 세터는 같은 값을 걸러 내므로 그 길로는 다시 그려지지 않는다.</remarks>
+    /// <summary>Redraws even though the body is the same: when only the package (transclusion, code colors)
+/// changed.</summary>
+    /// <remarks>Warning: the <see cref="Markdown"/> setter filters out the same value, so it does not redraw by that
+    ///   route.</remarks>
     procedure Rerender;
 
-    /// <summary>본문에서 글자를 찾아 강조한다.</summary>
-    /// <returns>보냈으면 True. 페이지가 아직 준비되지 않았으면 False.</returns>
-    /// <remarks>주의: 결과는 <see cref="OnFindResult"/> 로 <b>돌아온다</b> — 여기서 기다리지 않는다.</remarks>
+    /// <summary>Finds text in the body and highlights it.</summary>
+    /// <returns>True if sent. False if the page is not ready yet.</returns>
+    /// <remarks>Warning: the result <c>comes back</c> through <see cref="OnFindResult"/>: it is not waited for
+    ///   here.</remarks>
     function  Find(const AText: string; ABackward, AMatchCase: Boolean): Boolean;
-    /// <summary>찾기 강조를 지운다.</summary>
+    /// <summary>Clears the find highlight.</summary>
     procedure FindClear;
-    /// <summary>고른 글을 클립보드에 넣어 달라고 페이지에 청한다.</summary>
-    /// <returns>청했으면 True.</returns>
-    /// <remarks>주의: 실제로 클립보드에 넣는 것은 <see cref="OnCopyText"/> 를 받은 <b>호스트</b>다 —
-    ///   페이지에는 클립보드 권한이 없다.</remarks>
+    /// <summary>Asks the page to put the selected text on the clipboard.</summary>
+    /// <returns>True if asked.</returns>
+    /// <remarks>Warning: it is the <c>host</c> receiving <see cref="OnCopyText"/> that actually puts it on the
+    ///   clipboard: the page has no clipboard permission.</remarks>
     function  CopyToClipboard: Boolean;
-    /// <summary>지금 그려져 있는 화면을 HTML 로 구워 달라고 페이지에 청한다.</summary>
-    /// <returns>청했으면 True. 페이지가 아직 준비되지 않았으면 False.</returns>
-    /// <remarks>주의: <b>결과는 <see cref="OnExportHtml"/> 로 <u>나중에</u> 온다</b> — 여기서
-    ///   기다리지 않는다(설계 §2 규칙 ①). 부르는 쪽은 「만드는 중」을 먼저 알리고, 파일을 쓰는
-    ///   일은 그 이벤트 안에서 한다.
-    ///   주의: <b>원문이 아니라 <u>그려진 것</u>을 판다</b> — mermaid·Graphviz 의 그림과 KaTeX 의
-    ///   수식은 DOM 후처리로만 생겨서, 원문을 다시 파싱하면 <b>전부 코드 블록으로 돌아간다</b>.</remarks>
+    /// <summary>Asks the page to bake the currently drawn screen into HTML.</summary>
+    /// <returns>True if asked. False if the page is not ready yet.</returns>
+    /// <remarks>Warning: <c>the result comes <u>later</u> through <see cref="OnExportHtml"/></c>: it is not waited
+    ///   for here (design §2 rule ①). The caller should announce "working" first and write the file inside that event.
+    ///   Warning: <c>it takes <u>what is drawn</u>, not the source</c>: mermaid and Graphviz pictures and KaTeX math
+    ///   exist only through DOM post-processing, so reparsing the source would <c>turn them all back into code
+    ///   blocks</c>.</remarks>
     function  ExportHtml(AFormat: TMdExportFormat): Boolean;
-    /// <summary>지금 보이는 화면을 인쇄한다 — 페이지가 <c>window.print()</c> 를 부른다.</summary>
-    /// <returns>보냈으면 True. 페이지가 아직 준비되지 않았으면 False.</returns>
-    /// <remarks>주의: <b>True 는 「보냈다」이지 「대화상자가 떴다」가 아니다</b> — 창을 띄우는 것은
-    ///   브라우저이고 그 결과는 우리에게 돌아오지 않는다(설계 §2 규칙 ①).</remarks>
+    /// <summary>Prints the visible screen: the page calls <c>window.print()</c>.</summary>
+    /// <returns>True if sent. False if the page is not ready yet.</returns>
+    /// <remarks>Warning: <c>True means "sent", not "the dialog appeared"</c>: the browser shows the window and the
+    ///   result does not come back to us (design §2 rule ①).</remarks>
     function  Print(AShowDialog: Boolean = True): Boolean;
-    /// <summary>지금 보이는 화면을 PDF 파일로 굽는다.</summary>
-    /// <remarks>주의: <b>최대 30초 블록된다</b>(<c>TWebView.PrintToPdf</c>) — 그동안 창이 멈춘다.
-    ///   이것이 이 컨트롤에 남은 <b>유일한 동기 왕복</b>이고, 설계의 6단계에서 비동기로 바꾼다.
-    ///   그 전까지는 부르는 쪽이 「저장하는 중」을 먼저 알려야 한다.</remarks>
+    /// <summary>Bakes the visible screen into a PDF file.</summary>
+    /// <remarks>Warning: <c>blocks up to 30 seconds</c> (<c>TWebView.PrintToPdf</c>): the window is frozen meanwhile.
+    ///   This is the <c>only synchronous round trip</c> left in this control, to be changed to asynchronous in stage 6
+    ///   of the design. Until then the caller must announce "saving" first.</remarks>
     function  PrintToPdf(const AFileName: string): Boolean;
-    /// <summary>본문 전체를 고른다.</summary>
+    /// <summary>Selects the whole body.</summary>
     procedure SelectAll;
-    /// <summary>제목과 비율로 그 자리에 맞춘다 — 소스에서 미리보기로 넘어올 때.</summary>
-    /// <remarks>주의: 제목이 있으면 그것이 이기고, 없으면 비율로 간다. 제목 쪽이 정확하지만
-    ///   제목이 없는 문서·자리도 있다.</remarks>
+    /// <summary>Aligns to a place by heading and ratio: when coming from the source to the preview.</summary>
+    /// <remarks>Warning: the heading wins if present, otherwise the ratio is used. The heading is more accurate, but
+    ///   some documents or places have no heading.</remarks>
     procedure ScrollToPlace(const AHeadingText: string; AHeadingLevel, AHeadingOrdinal: Integer;
       ARatio: Double);
-    /// <summary>원문 줄 번호로 옮긴다 — <c>data-line</c> 이 붙은 블록 중 가장 가까운 것으로.</summary>
+    /// <summary>Moves to a source line number: to the nearest of the blocks with <c>data-line</c>.</summary>
     procedure ScrollToLine(ALine: Integer);
 
-    /// <summary>번들을 다시 읽어 페이지를 처음부터 띄운다.</summary>
-    /// <remarks>주의: <see cref="Markdown"/> 은 건드리지 않는다 — <c>ready</c> 가 다시 오면
-    ///   그 값이 자동으로 다시 그려진다.</remarks>
+    /// <summary>Reads the bundle again and brings the page up from scratch.</summary>
+    /// <remarks>Warning: does not touch <see cref="Markdown"/>: when <c>ready</c> comes again, that value is redrawn
+    ///   automatically.</remarks>
     procedure Reload;
 
-    /// <summary>개발용 번들 폴더(<c>index.html</c> 이 든 곳). 비면 패키지 리소스를 쓴다.</summary>
-    /// <remarks>주의: 못 찾으면 <b>조용히 리소스로 떨어지지 않고</b> 로그를 남긴다 — 오타를 냈을 때
-    ///   「왜 옛 번들이 뜨는지」 알 길이 없어진다.</remarks>
+    /// <summary>Development bundle folder (where <c>index.html</c> is). If empty, package resources are used.</summary>
+    /// <remarks>Warning: if not found, it <c>does not silently fall back to resources</c> but logs: otherwise after a
+    ///   typo there would be no way to know why the old bundle shows.</remarks>
     property BundleDir: string read FBundleDir write SetBundleDir;
-    /// <summary>마지막으로 그린 문서의 목차. <see cref="OnDocumentLoaded"/> 뒤에 유효하다.</summary>
+    /// <summary>Outline of the last drawn document. Valid after <see cref="OnDocumentLoaded"/>.</summary>
     property Headings: TArray<TMdHeading> read FHeadings;
-    /// <summary>그릴 마크다운 원문.</summary>
+    /// <summary>Markdown source to draw.</summary>
     /// <remarks>
-    ///   주의: <b>되돌려 받는 통로가 없다</b> — 읽으면 <b>마지막으로 넣은 값</b>이 그대로 나온다.
-    ///   페이지가 무엇을 어떻게 그렸는지는 이 값에 <b>영향을 주지 않는다</b>. 그것이 이
-    ///   컨트롤의 안전성의 근거다: 화면이 문서를 고칠 수 있는 경로가 존재하지 않는다.
+    ///   Warning: <c>there is no channel to get it back</c>: reading gives <c>the last value put in</c> as is. What the
+    ///   page drew and how <c>does not affect</c> this value. That is the basis of this control's safety: there is no
+    ///   path for the screen to modify the document.
     /// </remarks>
     property Markdown: string read FMarkdown write SetMarkdown;
-    /// <summary>WebView2 런타임이 없어 페이지를 띄우지 못했는가.</summary>
-    /// <remarks>주의: 이것이 True 면 <see cref="Ready"/> 는 영영 False 다. 호스트는 그 상태에서도
-    ///   <b>하려던 일을 계속해야 한다</b> — 런타임이 없다고 문서를 못 열면 안 된다.</remarks>
+    /// <summary>Whether the page could not be brought up because there is no WebView2 runtime.</summary>
+    /// <remarks>Warning: if this is True, <see cref="Ready"/> is False forever. Even in that state the host <c>must
+    ///   carry on with what it was doing</c>: a document must not fail to open because there is no runtime.</remarks>
     property RuntimeMissing: Boolean read FNoRuntime;
-    /// <summary>페이지가 <c>ready</c> 를 보냈는가.</summary>
+    /// <summary>Whether the page has sent <c>ready</c>.</summary>
     property Ready: Boolean read FReady;
 
-    /// <summary>바깥에서 끌어다 놓은 파일을 받을지. 받으면 <see cref="OnExternalFileDrop"/>.</summary>
+    /// <summary>Whether to accept files dragged from outside. If accepted, <see cref="OnExternalFileDrop"/>.</summary>
     property AcceptHostFileDrop: Boolean read GetAcceptHostFileDrop write SetAcceptHostFileDrop;
-    /// <summary>순서도 그림 위에 「편집」 단추를 달지. 누르면 <see cref="OnEditBlock"/>.</summary>
-    /// <remarks>주의: 기본 꺼짐 — 단추가 하는 일(창을 열어 원문을 고친다)은 앱이 정하는 것이라,
-    ///   켜지 않은 앱에는 누를 것이 없는 단추가 생기지 않게 한다.</remarks>
+    /// <summary>Whether to put an "편집" button on flowchart pictures. Clicking it raises
+/// <see cref="OnEditBlock"/>.</summary>
+    /// <remarks>Warning: off by default: what the button does (open a window and edit the source) is decided by the
+    ///   app, so apps that do not turn it on get no button that does nothing.</remarks>
     property BlockEditButtons: Boolean read FBlockEditButtons write SetBlockEditButtons default False;
-    /// <summary>본문 글꼴 이름. 비면 페이지의 기본값.</summary>
+    /// <summary>Body font name. If empty, the page default.</summary>
     property BodyFontName: string read FBodyFontName write SetBodyFontName;
-    /// <summary>본문 글자 크기(px). 0 이면 페이지의 기본값.</summary>
+    /// <summary>Body font size (px). 0 means the page default.</summary>
     property BodyFontSize: Integer read FBodyFontSize write SetBodyFontSize;
-    /// <summary>웹에서 온 문서의 기준 주소 — 상대 경로 그림이 그 서버를 가리킨다.</summary>
-    /// <remarks>주의: 이것이 서 있으면 <see cref="DocumentFolder"/> 는 <b>뜻이 없다</b>. 문서가
-    ///   원격에 있다는 뜻이고, 두 기준이 동시에 뜻을 갖는 문서는 없다.</remarks>
+    /// <summary>Base address of a document from the web: relative path images point to that server.</summary>
+    /// <remarks>Warning: if this is set, <see cref="DocumentFolder"/> <c>has no meaning</c>. It means the document is
+    ///   remote, and no document has both bases meaningful at once.</remarks>
     property DocumentBaseUrl: string read FDocumentBaseUrl write SetDocumentBaseUrl;
-    /// <summary>문서가 놓인 폴더 — 상대 경로 그림을 가상 호스트에 매핑해 보여 준다.</summary>
+    /// <summary>Folder where the document lives: relative path images are shown by mapping it to a virtual
+/// host.</summary>
     property DocumentFolder: string read FDocumentFolder write SetDocumentFolder;
-    /// <summary>지금 고른 글이 있는가.</summary>
+    /// <summary>Whether there is selected text now.</summary>
     property HasSelection: Boolean read FHasSelection;
-    /// <summary>목차 판을 보일지.</summary>
+    /// <summary>Whether to show the outline panel.</summary>
     property OutlineVisible: Boolean read FOutlineVisible write SetOutlineVisible;
-    /// <summary>글이 앉을 단의 너비(mm). <c>0</c>(기본)이면 창 너비를 그대로 쓴다.</summary>
+    /// <summary>Width of the column the text sits in (mm). <c>0</c> (default) uses the window width as is.</summary>
     /// <remarks>
-    ///   주의: <b>용지 너비가 아니라 글이 앉는 너비</b>다 — A4 세로는 210mm 이고 좌우 여백을
-    ///   20mm 씩 두면 <b>170</b>이다. 종이에 나올 줄 길이를 화면에서 미리 보려는 값이므로,
-    ///   여백 설정이 따로 있는 앱은 그 값에서 <b>빼서</b> 넘긴다.
-    ///   <para>주의: 창이 그보다 좁으면 창 너비가 이긴다 — 좁은 창에서 글이 잘리지 않는다.</para>
+    ///   Warning: it is <c>the width the text sits in, not the paper width</c>: A4 portrait is 210mm, and with 20mm
+    ///   margins on each side it is <c>170</c>. It is for previewing on screen the line length on paper, so an app with
+    ///   separate margin settings passes the value with them <c>subtracted</c>.
+    ///   <para>Warning: if the window is narrower, the window width wins: text is not cut off in a narrow
+    ///   window.</para>
     /// </remarks>
     property PageWidthMm: Integer read FPageWidthMm write SetPageWidthMm;
-    /// <summary>보이는 최상위 블록의 자리를 <see cref="OnBlockPositions"/> 로 받을지. <b>기본 False</b>.</summary>
+    /// <summary>Whether to receive the positions of the visible top-level blocks through
+/// <see cref="OnBlockPositions"/>. <c>Default False</c>.</summary>
     /// <remarks>
-    ///   주의: 켜 두면 페이지가 스크롤·크기 변경·렌더 완료 때마다(한 프레임에 하나로 묶어, 같으면 거르고) 보낸다.
-    ///   <b>꺼져 있으면 페이지가 재지도 보내지도 않는다</b> — 쓰지 않는 앱에는 비용이 없다.
-    ///   <para>주의: 나란히 보기에서 원문 블록과 미리보기 블록을 잇는 띠를 그리려고 둔 것이다.</para>
+    ///   Warning: when on, the page sends on every scroll, resize and render completion (bundled to one per frame,
+    ///   identical ones filtered). <c>When off, the page neither measures nor sends</c>: apps that do not use it pay
+    ///   nothing.
+    ///   <para>Warning: it exists to draw the band linking source blocks and preview blocks in side-by-side
+    ///   view.</para>
     /// </remarks>
     property ReportBlockPositions: Boolean read FReportBlockPositions write SetReportBlockPositions default False;
     /// <summary>
-    ///   마크다운 표기의 색을 한꺼번에 정한다 — 소스 편집기와 같은 색으로 미리보기를 칠하려는 것이다.
+    ///   Sets the markdown notation colors all at once: to paint the preview in the same colors as the source editor.
     /// </summary>
-    /// <param name="AKinds">갈래 이름. <c>h1</c>~<c>h6</c> · <c>bold</c> · <c>italic</c> · <c>strike</c> ·
-    ///   <c>link</c> · <c>quote</c> · <c>inlineCodeBg</c> · <c>codeBlockBg</c>(뒤의 둘은 바탕색).</param>
-    /// <param name="AColors">같은 차례의 색. <c>clNone</c>·<c>TColors.SysNone</c> 이면 그 갈래는 페이지 기본값을 쓴다.</param>
-    /// <remarks>주의: 한 번에 받는 것은 웹뷰로 메시지를 한 번만 보내려는 것이다. 모르는 갈래 이름은 페이지가 무시한다.</remarks>
+    /// <param name="AKinds">Kind names. <c>h1</c>~<c>h6</c>, <c>bold</c>, <c>italic</c>, <c>strike</c>,
+    ///   <c>link</c>, <c>quote</c>, <c>inlineCodeBg</c>, <c>codeBlockBg</c> (the last two are background
+    ///   colors).</param>
+    /// <param name="AColors">Colors in the same order. With <c>clNone</c> or <c>TColors.SysNone</c> that kind uses the
+    ///   page default.</param>
+    /// <remarks>Warning: they are taken at once to send the web view only one message. Unknown kind names are ignored
+    ///   by the page.</remarks>
     procedure SetMarkupColors(const AKinds: TArray<string>; const AColors: TArray<TColor>);
-    /// <summary>코드 블록의 속성 이름·변수에 입힐 색. <c>TColors.SysNone</c> 이면 페이지의 기본값.</summary>
+    /// <summary>Color for attribute names and variables in code blocks. <c>TColors.SysNone</c> means the page
+/// default.</summary>
     property SyntaxAttributeColor: TColor read FSyntaxAttributeColor write SetSyntaxAttributeColor;
-    /// <summary>코드 블록의 주석에 입힐 색. <c>TColors.SysNone</c> 이면 페이지의 기본값.</summary>
+    /// <summary>Color for comments in code blocks. <c>TColors.SysNone</c> means the page default.</summary>
     property SyntaxCommentColor: TColor read FSyntaxCommentColor write SetSyntaxCommentColor;
-    /// <summary>코드 블록의 예약어·자료형에 입힐 색. <c>TColors.SysNone</c> 이면 페이지의 기본값.</summary>
+    /// <summary>Color for keywords and data types in code blocks. <c>TColors.SysNone</c> means the page
+/// default.</summary>
     property SyntaxKeywordColor: TColor read FSyntaxKeywordColor write SetSyntaxKeywordColor;
-    /// <summary>코드 블록의 함수·클래스 이름에 입힐 색. <c>TColors.SysNone</c> 이면 페이지의 기본값.</summary>
+    /// <summary>Color for function and class names in code blocks. <c>TColors.SysNone</c> means the page
+/// default.</summary>
     property SyntaxNameColor: TColor read FSyntaxNameColor write SetSyntaxNameColor;
-    /// <summary>코드 블록의 숫자 리터럴·연산자에 입힐 색. <c>TColors.SysNone</c> 이면 페이지의 기본값.</summary>
+    /// <summary>Color for numeric literals and operators in code blocks. <c>TColors.SysNone</c> means the page
+/// default.</summary>
     property SyntaxNumberColor: TColor read FSyntaxNumberColor write SetSyntaxNumberColor;
-    /// <summary>코드 블록의 문자열·정규식에 입힐 색. <c>TColors.SysNone</c> 이면 페이지의 기본값.</summary>
+    /// <summary>Color for strings and regular expressions in code blocks. <c>TColors.SysNone</c> means the page
+/// default.</summary>
     property SyntaxStringColor: TColor read FSyntaxStringColor write SetSyntaxStringColor;
-    /// <summary>확대 비율(%). 100 이 기본.</summary>
+    /// <summary>Zoom ratio (%). 100 is the default.</summary>
     property ZoomPercent: Integer read FZoomPercent write SetZoomPercent;
 
-    /// <summary>웹뷰가 가로챈 글쇠 — 호스트가 되찾을 것을 고른다.</summary>
+    /// <summary>Keys intercepted by the web view: the host picks those to take back.</summary>
     property OnAcceleratorKey: TWebViewAccelKeyEvent read GetOnAcceleratorKey write SetOnAcceleratorKey;
-    /// <summary>보이는 최상위 블록들의 자리가 바뀌었다 — <see cref="ReportBlockPositions"/> 를 켠 동안만 온다.</summary>
+    /// <summary>The positions of the visible top-level blocks changed: comes only while
+/// <see cref="ReportBlockPositions"/> is on.</summary>
     property OnBlockPositions: TMdBlockPositionsEvent read FOnBlockPositions write FOnBlockPositions;
-    /// <summary>본문에서 오른쪽 단추를 눌렀다 — 메뉴는 <b>호스트</b>가 띄운다.</summary>
+    /// <summary>The right button was pressed in the body: the <c>host</c> shows the menu.</summary>
     property OnContextMenu: TNotifyEvent read FOnContextMenu write FOnContextMenu;
-    /// <summary>페이지가 구운 그림을 클립보드에 넣어 달라.</summary>
+    /// <summary>Asks to put the image rendered by the page on the clipboard.</summary>
     property OnCopyImage: TMdImageEvent read FOnCopyImage write FOnCopyImage;
-    /// <summary>고른 글을 클립보드에 넣어 달라.</summary>
+    /// <summary>Asks to put the selected text on the clipboard.</summary>
     property OnCopyText: TMdNoticeEvent read FOnCopyText write FOnCopyText;
-    /// <summary>현재 문서의 렌더 응답을 받아 <see cref="Headings"/> 를 갱신했다.</summary>
-    /// <remarks>주의: 렌더 실패 응답에도 온다. 실패 내용은 <see cref="OnNotice"/> 로 알린다.</remarks>
+    /// <summary>Received the render response of the current document and updated <see cref="Headings"/>.</summary>
+    /// <remarks>Warning: it also comes for a render failure response. The failure is reported through
+    ///   <see cref="OnNotice"/>.</remarks>
     property OnDocumentLoaded: TNotifyEvent read FOnDocumentLoaded write FOnDocumentLoaded;
-    /// <summary>순서도의 「편집」 단추를 눌렀다 — <see cref="BlockEditButtons"/> 를 켠 앱만 받는다.</summary>
+    /// <summary>The "편집" button of a flowchart was clicked: only apps that turned on <see cref="BlockEditButtons"/>
+/// receive it.</summary>
     property OnEditBlock: TMdEditBlockEvent read FOnEditBlock write FOnEditBlock;
-    /// <summary>둘레에 테두리를 그릴지. <b>기본 False</b>.</summary>
+    /// <summary>Whether to draw a border around. <c>Default False</c>.</summary>
     /// <remarks>
-    ///   주의: <b>지우는 것이 아니라 끄고 켜는 것</b>이다 — 자리에 따라
-    ///   필요할 수 있으므로 스위치로 둔다.
-    ///   주의: <b>기본이 False 인 까닭</b>: 이 컨트롤은 문서 하나를 통째로 맡는 <b>크롬 없는</b>
-    ///   화면이고, 나란히 놓이는 원문 편집기도 같은 까닭으로 테두리가 없다. 한쪽만 그리면
-    ///   화면을 오갈 때 선이 <b>생겼다 사라진다</b>.
-    ///   주의: 네이티브 웹뷰가 서면 그 자식 창이 덮어 보이지 않지만, <b>서기 전과 크기가 바뀌는</b>
-    ///   <b>동안</b>에는 드러난다 — 그 깜빡임이 눈에 걸린다.
+    ///   Warning: <c>it is turned off and on rather than removed</c>: it may be needed depending on the place, so it is
+    ///   a switch.
+    ///   Warning: <c>why the default is False</c>: this control is a <c>chromeless</c> screen that takes a whole
+    ///   document, and the source editor placed side by side has no border for the same reason. Drawing on only one
+    ///   side would make a line <c>appear and disappear</c> when switching screens.
+    ///   Warning: once the native web view is up its child window covers it and it is not visible, but <c>before it is
+    ///   up and while</c> <c>resizing</c> it shows: that flicker catches the eye.
     /// </remarks>
     property ShowBorder: Boolean read FShowBorder write SetShowBorder default False;
 
-    /// <summary>인쇄·PDF 설정 — 용지·여백·배경·머리글·쪽번호.</summary>
-    /// <remarks>주의: <b>쪽번호를 내는 길은 <c>HeaderAndFooter</c> 뿐이다</b> — 크로미움은
-    ///   <c>@page</c> 의 여백 상자를 지원하지 않아 CSS 로는 찍을 수 없다.</remarks>
+    /// <summary>Print and PDF settings: paper, margins, background, header, page numbers.</summary>
+    /// <remarks>Warning: <c><c>HeaderAndFooter</c> is the only way to get page numbers</c>: Chromium does not support
+    ///   the margin boxes of <c>@page</c>, so CSS cannot print them.</remarks>
     property PrintSettings: TWebViewPrintSettings read FPrintSettings write FPrintSettings;
 
-    /// <summary>청한 HTML 이 왔다 — <see cref="ExportHtml"/> 의 답.</summary>
+    /// <summary>The requested HTML has arrived: the answer to <see cref="ExportHtml"/>.</summary>
     property OnExportHtml: TMdExportEvent read FOnExportHtml write FOnExportHtml;
-    /// <summary>바깥에서 끌어다 놓은 파일 — <b>여는</b> 일이지 끼워 넣는 일이 아니다.</summary>
+    /// <summary>Files dragged from outside: this is <c>opening</c>, not inserting.</summary>
     property OnExternalFileDrop: TWebViewFilesEvent read GetOnExternalFileDrop write SetOnExternalFileDrop;
-    /// <summary><see cref="Find"/> 의 답으로 일치 개수와 지금 강조된 일치 항목의 순번을 받는다. 순번은 1부터, 없으면 0.</summary>
+    /// <summary>Receives, as the answer to <see cref="Find"/>, the match count and the index of the currently highlighted
+/// match. The index is from 1, 0 if none.</summary>
     property OnFindResult: TMdFindResultEvent read FOnFindResult write FOnFindResult;
-    /// <summary>누른 링크의 주소·갈래·<c>Ctrl</c> 상태를 호스트에 넘긴다. 문서 안 앵커는 페이지가 직접 그 자리로 굴린다.</summary>
+    /// <summary>Passes the address, kind and <c>Ctrl</c> state of a clicked link to the host. For anchors inside the
+/// document, the page scrolls there itself.</summary>
     property OnLinkClick: TMdLinkEvent read FOnLinkClick write FOnLinkClick;
-    /// <summary>문서 링크 위에 마우스가 머물렀다/벗어났다 — 옵시디언의 「페이지 미리보기」 자리.</summary>
+    /// <summary>The mouse rested on or left a document link: the spot for Obsidian's "page preview".</summary>
     property OnLinkHover: TMdLinkHoverEvent read FOnLinkHover write FOnLinkHover;
-    /// <summary>렌더 실패 같은 일을 사용자에게 알릴 한 줄을 받는다. 핸들러가 없으면 로그에 남긴다.</summary>
+    /// <summary>Receives one line to tell the user about things like a render failure. Without a handler it is
+/// logged.</summary>
     property OnNotice: TMdNoticeEvent read FOnNotice write FOnNotice;
-    /// <summary>사용자가 목차 판을 닫았다.</summary>
+    /// <summary>The user closed the outline panel.</summary>
     property OnOutlineClosed: TNotifyEvent read FOnOutlineClosed write FOnOutlineClosed;
-    /// <summary>인쇄·PDF 굽기가 끝났다 — <see cref="Print"/> · <see cref="PrintToPdf"/> 의 답.</summary>
+    /// <summary>Printing or PDF baking finished: the answer to <see cref="Print"/> and <see cref="PrintToPdf"/>.</summary>
     property OnPrintDone: TMdPrintDoneEvent read FOnPrintDone write FOnPrintDone;
-    /// <summary>페이지가 준비됐다고 알려 와 뷰어 설정과 본문 렌더 요청을 보냈다.</summary>
+    /// <summary>The page reported ready, and the viewer settings and body render request were sent.</summary>
     property OnReady: TNotifyEvent read FOnReady write FOnReady;
 
   public
     function AutomationKind: TAutomationKind; override;
   end;
 
-/// <summary>페이지 번들(아카이브)의 바이트. 실리지 않았으면 빈 배열.</summary>
+/// <summary>Bytes of the page bundle (archive). An empty array if not embedded.</summary>
 /// <remarks>
-///   주의: <b>번들에는 미리보기 말고 다른 페이지도 들어 있다</b>(수식 편집기 등). 그것을
-///   <b>다른 웹뷰</b>에 띄우려면 그 웹뷰에도 같은 아카이브를 실어야 한다 — 아카이브는
-///   웹뷰마다 따로 붙는다. 이 함수와 <see cref="MdViewPageUrl"/> 이 그 길이다.
-///   <para>주의: 호스트가 리소스 이름·주소 규칙을 <b>베껴 적지 않게</b> 하려고 연다. 베껴 적으면
-///   번들 구조를 바꿀 때 조용히 어긋난다.</para>
+///   Warning: <c>the bundle holds pages other than the preview too</c> (a math editor etc.). To show one in <c>another
+///   web view</c>, that web view must also be loaded with the same archive: an archive attaches per web view. This
+///   function and <see cref="MdViewPageUrl"/> are the way.
+///   <para>Warning: it is exposed so that the host does not <c>copy</c> the resource name and address rules. Copied,
+///   they would silently drift when the bundle structure changes.</para>
 /// </remarks>
 function MdViewBundleBytes: TBytes;
 
-/// <summary>번들 안의 페이지 하나를 여는 주소.</summary>
-/// <param name="APageFile">번들 뿌리 기준 파일 이름(예: <c>math.html</c>).</param>
+/// <summary>Address that opens one page inside the bundle.</summary>
+/// <param name="APageFile">File name relative to the bundle root (e.g. <c>math.html</c>).</param>
 function MdViewPageUrl(const APageFile: string): string;
 
 resourcestring

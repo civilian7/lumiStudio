@@ -1,13 +1,15 @@
 ﻿/// <summary>
-///   입력 폼의 칸 컨테이너. 폼 파일에는 <b>무엇이 있는지</b>만 적고(라벨 글자, 입력 컨트롤, 순서), 어디에 얼마나 크게
-///   놓을지는 <see cref="TFieldPanel"/> 이 정합니다.
+///   Field container of an input form. The form file only says what there is (label text, input controls, order);
+///   where and how big to place them is decided by <see cref="TFieldPanel"/>.
 /// </summary>
 /// <remarks>
-///   <para><b>칸</b>(<see cref="TFieldBox"/>)은 라벨 하나와 컨트롤 하나 이상, <b>구역</b>(<see cref="TFieldHeading"/>)은
-///   제목 한 줄입니다. 여백·줄 간격·입력 높이는 <see cref="FieldMetrics"/> 한 곳에 있습니다.</para>
-///   <para>주의: 배치는 바뀐 것을 모아 <b>한 번</b> 합니다 — 칸 수십 개를 숨기고 보여도 창이 그려지기 직전(또는 폼이
-///   보이기 직전)에 한 번입니다. 코드에서 바꾼 직후의 자리를 읽어야 하면 <see cref="TFieldPanel.UpdateLayout"/> 을
-///   부르십시오. 그리는 중에는 아무것도 옮기지 않습니다(다시 그리기가 끝나지 않습니다).</para>
+///   <para>A field (<see cref="TFieldBox"/>) is one label and one or more controls, a section
+///   (<see cref="TFieldHeading"/>) is one title line. Margins, line spacing and input height are in one place,
+///   <see cref="FieldMetrics"/>.</para>
+///   <para>Warning: layout collects the changes and happens once - hiding and showing dozens of fields happens once
+///   right before the window is drawn (or right before the form is shown). If code must read positions right after
+///   changing them, call <see cref="TFieldPanel.UpdateLayout"/>. Nothing is moved during painting (repainting would
+///   never end).</para>
 /// </remarks>
 unit Vcl.FieldPanel;
 
@@ -34,19 +36,21 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>칸의 폭.</summary>
+  /// <summary>Width of a field.</summary>
   TFieldSize = (
-    /// <summary>한 단의 폭(두 단이면 반 줄).</summary>
+    /// <summary>Width of one column (half a line with two columns).</summary>
     fsHalf,
-    /// <summary>한 줄 전체.</summary>
+    /// <summary>A whole line.</summary>
     fsFull,
-    /// <summary>한 단의 자리를 쓰되 입력은 짧게(<c>FieldMetrics.ShortWidth</c>) — 우편번호, 수량.</summary>
+    /// <summary>Takes the place of one column but the input is short (<c>FieldMetrics.ShortWidth</c>) - postal code,
+/// quantity.</summary>
     fsShort
   );
 
-  /// <summary>칸 배치의 공통 치수. 모두 96DPI 논리값입니다.</summary>
+  /// <summary>Common sizes of field layout. All are 96 DPI logical values.</summary>
   /// <remarks>
-  ///   전역 <see cref="FieldMetrics"/> 하나를 앱 시작 때 고칩니다. 값을 바꾸면 떠 있는 패널도 다시 배치합니다.
+  ///   Modify the one global <see cref="FieldMetrics"/> at app startup. Changing values also lays out the panels
+  ///   already shown again.
   /// </remarks>
   TFieldMetrics = class
   private
@@ -77,48 +81,51 @@ type
     procedure SetShortWidth(AValue: Integer);
   public
     constructor Create;
-    /// <summary>패널 둘레의 여백(16).</summary>
+    /// <summary>Margin around the panel (16).</summary>
     property Padding: Integer read FPadding write SetPadding;
-    /// <summary>한 줄의 위에서 다음 줄의 위까지(32).</summary>
+    /// <summary>From the top of one line to the top of the next (32).</summary>
     property RowPitch: Integer read FRowPitch write SetRowPitch;
-    /// <summary>입력의 높이(24). 입력과 같은 칸에 있는 단추도 이 높이다.</summary>
+    /// <summary>Input height (24). A button in the same field as an input also has this height.</summary>
     property InputHeight: Integer read FInputHeight write SetInputHeight;
-    /// <summary>단추만 있는 칸의 단추 높이(28).</summary>
+    /// <summary>Button height of a field with only buttons (28).</summary>
     property ButtonHeight: Integer read FButtonHeight write SetButtonHeight;
-    /// <summary>구역 제목 위에 더 두는 간격(12).</summary>
+    /// <summary>Extra gap above a section title (12).</summary>
     property GroupGap: Integer read FGroupGap write SetGroupGap;
-    /// <summary>단과 단 사이(24).</summary>
+    /// <summary>Between columns (24).</summary>
     property ColumnGap: Integer read FColumnGap write SetColumnGap;
-    /// <summary>라벨과 입력 사이(8).</summary>
+    /// <summary>Between label and input (8).</summary>
     property LabelGap: Integer read FLabelGap write SetLabelGap;
-    /// <summary>한 칸 안의 컨트롤 사이(8).</summary>
+    /// <summary>Between controls within one field (8).</summary>
     property ControlGap: Integer read FControlGap write SetControlGap;
-    /// <summary><c>fsShort</c> 칸의 입력 폭(96).</summary>
+    /// <summary>Input width of an <c>fsShort</c> field (96).</summary>
     property ShortWidth: Integer read FShortWidth write SetShortWidth;
-    /// <summary>라벨을 뺀 칸의 최소 폭(120). 이보다 좁아지면 패널이 한 단으로 바뀐다.</summary>
+    /// <summary>Minimum width of a field without the label (120). When narrower than this the panel changes to one
+/// column.</summary>
     property MinInputWidth: Integer read FMinInputWidth write SetMinInputWidth;
     /// <summary>
-    ///   필수 칸(<c>Required</c>)의 라벨 옆에 별표를 보입니다(기본 True). 끄면 별표 자리도 빠지고 입력의 테두리색만 남습니다 —
-    ///   색만으로는 알기 어려운 사람이 있습니다. 화면 낭독기에는 어느 쪽이든 필수라고 알립니다.
+    ///   Shows an asterisk next to the label of a required field (<c>Required</c>) (default True). When off the
+    ///   asterisk space is removed too and only the input's border color remains - some people cannot tell by color
+    ///   alone. Screen readers are told it is required either way.
     /// </summary>
     property ShowRequiredMark: Boolean read FShowRequiredMark write SetShowRequiredMark;
-    /// <summary>값이 바뀔 때마다 오른다.</summary>
+    /// <summary>Increases every time a value changes.</summary>
     property Revision: Integer read FRevision;
   end;
 
   TFieldPanel = class;
 
-  /// <summary>칸의 라벨. 칸이 만들어 갖고 있으며 폼 파일에는 나오지 않습니다.</summary>
+  /// <summary>The field's label. The field creates and owns it, and it does not appear in the form file.</summary>
   TFieldLabel = class(TCustomLabel)
   public
     { a click on it is the field's: the designer selects the field }
     function HitTestVisible: Boolean; override;
   end;
 
-  /// <summary>칸: 라벨 하나와 컨트롤 하나 이상.</summary>
+  /// <summary>Field: one label and one or more controls.</summary>
   /// <remarks>
-  ///   입력은 남는 폭을 똑같이 나누고, 단추·<c>TLabel</c>·체크박스는 제 글자 폭만큼 차지합니다. 숨기면 라벨도 숨고 아래가
-  ///   당겨집니다. 안의 컨트롤이 모두 숨으면 칸도 숨은 것과 같습니다.
+  ///   Inputs share the remaining width equally; buttons, <c>TLabel</c> and check boxes take the width of their own
+  ///   text. Hiding it hides the label too and pulls up what is below. If all controls inside are hidden, the field
+  ///   counts as hidden.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TFieldBox = class(TCustomContainer, IDesignCells, IDesignLayout, IUIALabelHost)
@@ -155,32 +162,37 @@ type
     function  UIAName: string; override;
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>이 칸이 화면에 나오는가 — 숨겼거나 안의 컨트롤이 모두 숨었으면 False.</summary>
+    /// <summary>Whether this field appears on screen - False if hidden or all controls inside are hidden.</summary>
     function IsShown: Boolean;
     { IUIALabelHost }
     function UIALabelOf(AControl: Vcl.Base.Controls.TControl): string;
-    /// <summary>이 칸이 든 패널(없으면 nil).</summary>
+    /// <summary>The panel containing this field (nil if none).</summary>
     property Panel: TFieldPanel read GetPanel;
-    /// <summary>칸이 만든 라벨.</summary>
+    /// <summary>The label the field created.</summary>
     property CaptionLabel: TFieldLabel read FLabel;
   published
-    /// <summary>라벨 글자. <c>&amp;</c> 글쇠는 칸의 첫 입력으로 갑니다. 비우면 라벨 자리를 비워 두고 줄을 맞춥니다.</summary>
+    /// <summary>Label text. The <c>&amp;</c> key goes to the field's first input. If empty the label space is left blank
+/// to keep the line aligned.</summary>
     property Caption;
-    /// <summary>칸의 폭(기본 <c>fsHalf</c>).</summary>
+    /// <summary>Width of the field (default <c>fsHalf</c>).</summary>
     property Size: TFieldSize read FSize write SetSize default fsHalf;
-    /// <summary>앞 칸 옆에 자리가 있어도 새 줄에서 시작합니다.</summary>
+    /// <summary>Starts on a new line even if there is room next to the preceding field.</summary>
     property NewRow: Boolean read FNewRow write SetNewRow default False;
-    /// <summary>메모·표의 높이를 줄 수로 정합니다. 0 이면 그 컨트롤의 기본(메모 3줄, 목록·표 6줄).</summary>
+    /// <summary>Sets the height of a memo or table in rows. 0 means the control's default (memo 3 rows, list or table
+/// 6 rows).</summary>
     property LineCount: Integer read FLineCount write SetLineCount default 0;
     /// <summary>
-    ///   실행 중에 바뀌는 글자(칸의 마지막 <c>TLabel</c>)를 위해 비워 둘 폭을 견본 글자로 적습니다 — <c>"남음 0,000개"</c>.
-    ///   글자가 바뀌어도 앞의 입력 폭이 흔들리지 않고, 견본보다 길 때만 넓어집니다.
+    ///   Width to reserve for text that changes at run time (the field's last <c>TLabel</c>), given as a sample text -
+    ///   <c>"남음 0,000개"</c>. The preceding input width does not shift when the text changes, and it widens only
+    ///   when longer than the sample.
     /// </summary>
     property ReserveText: string read FReserveText write SetReserveText;
-    /// <summary>패널에 남는 높이를 차지합니다(패널의 높이를 내용이 아니라 바깥이 정할 때).</summary>
+    /// <summary>Takes the remaining height of the panel (when the panel's height is decided by the outside, not by the
+/// content).</summary>
     property FillHeight: Boolean read FFillHeight write SetFillHeight default False;
     /// <summary>
-    ///   적은 순서 대신 이 칸(또는 구역)의 바로 앞에 놓습니다. 상속한 폼이 기준 폼의 칸 사이에 끼울 때 씁니다.
+    ///   Places it right before this field (or section) instead of in the written order. Used when an inherited form
+    ///   inserts between the fields of the base form.
     /// </summary>
     property Before: Vcl.WinControls.TControl read FBefore write SetBefore;
     property Enabled;
@@ -188,7 +200,8 @@ type
     property Visible;
   end;
 
-  /// <summary>구역: 위에 간격을 두고 제목을 놓습니다. 다음 구역까지의 칸이 모두 숨으면 함께 숨습니다.</summary>
+  /// <summary>Section: a gap above, then a title. Hidden together if all fields up to the next section are
+/// hidden.</summary>
   [ComponentPlatforms(pfidWindows)]
   TFieldHeading = class(TCustomLabel, IDesignLayout)
   private
@@ -203,10 +216,10 @@ type
   public
     constructor Create(AOwner: TComponent); override;
   published
-    /// <summary>제목. 비우면 간격만 둡니다.</summary>
+    /// <summary>Title. If empty only the gap is kept.</summary>
     property Caption;
     property Visible;
-    /// <summary><see cref="TFieldBox.Before"/> 와 같습니다.</summary>
+    /// <summary>Same as <see cref="TFieldBox.Before"/>.</summary>
     property Before: Vcl.WinControls.TControl read FBefore write SetBefore;
   end;
 
@@ -236,7 +249,8 @@ type
     Fills: Boolean;
   end;
 
-  /// <summary>칸(<see cref="TFieldBox"/>)과 구역(<see cref="TFieldHeading"/>)을 단에 맞춰 놓는 패널.</summary>
+  /// <summary>Panel that lays out fields (<see cref="TFieldBox"/>) and sections (<see cref="TFieldHeading"/>) in
+/// columns.</summary>
   [ComponentPlatforms(pfidWindows)]
   TFieldPanel = class(TScrollControl, IDesignCells, IDesignLayout, IFormFileLayout, IAccessibleControl)
   private
@@ -324,41 +338,45 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>미뤄 둔 배치를 지금 합니다. 코드에서 바꾼 직후의 자리를 읽을 때만 필요합니다.</summary>
+    /// <summary>Performs the deferred layout now. Needed only to read positions right after changing them in
+/// code.</summary>
     procedure UpdateLayout;
-    /// <summary>패널의 높이를 내용이 정하는가(<see cref="AutoSize"/> 이고 높이를 정하는 정렬이 아님).</summary>
+    /// <summary>Whether the content decides the panel height (<see cref="AutoSize"/> and not an alignment that sets the
+/// height).</summary>
     function HeightFollows: Boolean;
-    /// <summary>내용에 필요한 높이(마지막 배치 때).</summary>
+    /// <summary>Height the content needs (at the last layout).</summary>
     property NeededHeight: Integer read FNeededHeight;
-    /// <summary>지금 쓰는 라벨 폭.</summary>
+    /// <summary>Label width in use now.</summary>
     property ShownLabelWidth: Integer read FShownLabelWidth;
-    /// <summary>지금 놓인 단 수 — 폭이 모자라면 <see cref="ColumnCount"/> 와 달리 1 입니다.</summary>
+    /// <summary>Number of columns laid out now - 1, unlike <see cref="ColumnCount"/>, if the width is not enough.</summary>
     property ShownColumns: Integer read FShownColumns;
-    /// <summary>지금까지 배치한 횟수(시험·진단용).</summary>
+    /// <summary>Number of layouts so far (for tests and diagnostics).</summary>
     property LayoutCount: Integer read FLayoutCount;
   published
     property Align;
     property AlignWithMargins;
-    /// <summary>높이가 내용을 따릅니다(기본). <c>alClient</c>·<c>alLeft</c>·<c>alRight</c> 에서는 바깥이 높이를 정합니다.</summary>
+    /// <summary>The height follows the content (default). With <c>alClient</c>, <c>alLeft</c> or <c>alRight</c> the
+/// outside decides the height.</summary>
     property AutoSize default True;
-    /// <summary>단 수(기본 2). 칸이 너무 좁아지면 스스로 한 단이 됩니다.</summary>
+    /// <summary>Number of columns (default 2). Becomes one column by itself when fields get too narrow.</summary>
     property ColumnCount: Integer read FColumnCount write SetColumnCount default 2;
     property Enabled;
-    /// <summary>폼의 높이도 내용을 따릅니다(기본 False).</summary>
+    /// <summary>The form's height follows the content too (default False).</summary>
     /// <remarks>
-    ///   단추 띠처럼 함께 정렬된 것의 높이를 지키고, 작업 영역보다 커지면 거기서 멈추고 패널이 스크롤됩니다. 크기를 바꿀 수
-    ///   있는 폼에서 사용자가 늘리거나 줄인 만큼은 내용이 바뀌어도 그대로 둡니다.
+    ///   The height of things aligned with it, such as a button bar, is kept; when it would grow past the work area it
+    ///   stops there and the panel scrolls. In a resizable form, the amount the user enlarged or shrank it is kept
+    ///   even when the content changes.
     /// </remarks>
     property FitForm: Boolean read FFitForm write SetFitForm default False;
-    /// <summary>같은 폼에서 이름이 같은 패널끼리 라벨 폭을 맞춥니다.</summary>
+    /// <summary>Panels with the same name in the same form match their label width.</summary>
     property LabelGroup: string read FLabelGroup write SetLabelGroup;
-    /// <summary>라벨 폭. 0(기본)이면 보이는 칸 가운데 가장 긴 라벨에 맞춥니다.</summary>
+    /// <summary>Label width. 0 (default) fits the longest label among the visible fields.</summary>
     property LabelWidth: Integer read FLabelWidth write SetLabelWidth default 0;
     property Margins;
     property Visible;
   end;
 
-/// <summary>칸 배치의 공통 치수. 앱 시작 때 한 번 고칩니다: <c>FieldMetrics.RowPitch := 30</c>.</summary>
+/// <summary>Common sizes of field layout. Modify once at app startup: <c>FieldMetrics.RowPitch := 30</c>.</summary>
 function FieldMetrics: TFieldMetrics;
 
 implementation

@@ -5,22 +5,22 @@
 (*
   TextEditor.SCCodeEditor — TCodeEditor
   ============================================
-  TTextEditor 기반의 SCEditor 코어 API 네이티브 구현.
-  Monaco(SCEditor)의 TCustomEditor editor-core 를 네이티브로 대체함을 증명한다.
+  Native implementation of the SCEditor core API based on TTextEditor.
+  Demonstrates natively replacing the TCustomEditor editor-core of Monaco (SCEditor).
 
-  좌표 매핑 규칙 (중요)
+  Coordinate mapping rules (important)
   ---------------------
   SCEditor/Monaco  →  TTextEditor
   Line   : 1-base  →  Line : 0-base   (editor.Line := monacoLine - 1)
   Column : 1-base  →  Char : 1-base   (editor.Char := monacoCol)
-  따라서 GetCursorPosition 반환 시 :
+  So when returning GetCursorPosition:
     Result.Line   := TextPosition.Line + 1
     Result.Column := TextPosition.Char
 
-  JS 이스케이프 해치 — 네이티브 대체 불가 (JS/WebView2 전용)
+  JS escape hatches: cannot be replaced natively (JS/WebView2 only)
   -----------------------------------------------------------
-  아래 메서드들은 Monaco/WebView2 JS 실행 전용으로,
-  TTextEditor 기반 네이티브 구현에서는 제공하지 않는다:
+  The methods below are only for executing Monaco/WebView2 JS and
+  are not provided by the TTextEditor-based native implementation:
     • ExecuteScript(const AScript: string)
     • ExecuteScriptSync(const AScript: string): string
     • CallJS(const AFunc: string; const AArgs: array of Variant): Variant
@@ -37,7 +37,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
-  System.Generics.Defaults,   { TComparer — 문제 자리를 줄·칸 차례로 }
+  System.Generics.Defaults,   { TComparer: problem places in line and column order }
   System.IOUtils,
   System.Types,
   Winapi.Windows,
@@ -45,7 +45,7 @@ uses
   Vcl.WinControls,
   Vcl.Graphics,
   Vcl.Menus,
-  System.Async,          { IAliveToken — 워커 콜백이 죽은 편집기를 만지지 않게 }
+  System.Async,          { IAliveToken: so that worker callbacks do not touch a dead editor }
   Vcl.Bar,
   Vcl.UIAProvider,
   Vcl.TextEditor,
@@ -57,36 +57,38 @@ uses
   Vcl.TextEditor.MacroRecorder,
   Vcl.TextEditor.Painthelper,
   Vcl.TextEditor.Monarch.Converter,
-  Vcl.TextEditor.Find,        { TEditorFindController — 찾기의 상태와 동작 }
-  Vcl.TextEditor.FindDialog;  { TEditorFindDialog — 내장 찾기 창 }
+  Vcl.TextEditor.Find,        { TEditorFindController: state and behavior of find }
+  Vcl.TextEditor.FindDialog;  { TEditorFindDialog: the built-in find window }
 {$ENDREGION}
 
 var
   /// <summary>
-  ///   강조 정의(<c>&lt;언어&gt;.json</c>)를 찾을 폴더. 비어 있으면 자동으로 찾는다.
+  ///   Folder to look for highlight definitions (<c>&lt;language&gt;.json</c>). If empty, searched automatically.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>배포한 앱에서는 자동 탐색이 실패한다</b> — 예전에는 실행 파일 기준
-  ///   <c>..\..\Highlighters</c> 와 <c>..\..\..\..\Highlighters</c> 둘만 보고, 없으면
-  ///   <b>아무 말 없이 강조 없이</b> 열었다. 소스 트리 안에서 돌릴 때만 우연히 맞는 경로다.
-  ///   지금은 <b>실행 파일 옆 <c>Highlighters\</c></b> 를 먼저 보고, 앱이 다른 곳에 두었으면
-  ///   이 변수로 알려 준다.
+  ///   Warning: <b>automatic search fails in a deployed app</b>: it used to look only at
+  ///   <c>..\..\Highlighters</c> and <c>..\..\..\..\Highlighters</c> relative to the executable, and if missing opened
+  ///   <b>without highlighting, silently</b>. Those paths happen to fit only when run inside the source tree.
+  ///   Now <b><c>Highlighters\</c> next to the executable</b> is looked at first, and if the app put it elsewhere,
+  ///   tell it with this variable.
   /// </remarks>
   HighlighterDir: string = '';
 
 type
-  /// <summary>언어 id 의 강조 정의 파일을 앱이 따로 알려 주는 함수(빈 문자열: 모름).</summary>
+  /// <summary>Function by which the app separately tells the highlight definition file of a language id (empty string:
+/// unknown).</summary>
   THighlighterLookup = reference to function(const ALangId: string): string;
 
 var
   /// <summary>
-  ///   폴더를 보기 전에 묻는 곳 — 앱이 등록한 언어(플러그인의 강조 정의)가 여기서 나온다.
+  ///   Place asked before looking in folders: languages the app registered (highlight definitions of plugins) come from
+  ///   here.
   /// </summary>
   HighlighterLookup: THighlighterLookup;
 
-/// <summary>언어 id 에 해당하는 강조 정의 파일을 찾는다.</summary>
-/// <param name="ALangId">언어 id — <c>Highlighters</c> 폴더의 파일 이름(확장자 제외).</param>
-/// <returns>찾은 파일의 전체 경로. 없으면 빈 문자열.</returns>
+/// <summary>Finds the highlight definition file for a language id.</summary>
+/// <param name="ALangId">Language id: file name in the <c>Highlighters</c> folder (without extension).</param>
+/// <returns>Full path of the found file. An empty string if none.</returns>
 function FindHighlighterFile(const ALangId: string): string;
 
 // ---------------------------------------------------------------------------
@@ -104,45 +106,49 @@ type
 
   TEditorMarkerSeverity = (esHint = 1, esInfo = 2, esWarning = 4, esError = 8);
 
-  /// <summary>문제 하나를 고치는 편집 — 범위를 새 글로 바꾼다(빠른 수정).</summary>
+  /// <summary>An edit that fixes one problem: replaces a range with new text (quick fix).</summary>
   TEditorMarkerFix = record
-    /// <summary>메뉴에 보일 이름(「IS NULL 로 바꾸기」).</summary>
+    /// <summary>Name shown in the menu ('IS NULL 로 바꾸기').</summary>
     Title: string;
-    /// <summary>바꿀 범위. 줄·칸 모두 1부터, <b>끝 칸은 포함하지 않는다</b>. 시작과 끝이 같으면 끼워 넣기다.</summary>
+    /// <summary>Range to replace. Lines and columns both from 1, <b>the end column is not included</b>. If start and end
+/// are the same, it is an insertion.</summary>
     Range: TEditorRange;
     NewText: string;
   end;
 
-  /// <summary>거터 표시 칸의 줄 표식 — 재정의 표시(위: 조상 것을 재정의, 아래: 후손이 재정의).</summary>
+  /// <summary>Line mark in the gutter mark column: override mark (up: overrides the ancestor's, down: a descendant
+/// overrides).</summary>
   TEditorLineGlyph = record
-    /// <summary>줄(0부터).</summary>
+    /// <summary>Line (from 0).</summary>
     Line: Integer;
     Overrides, Overridden: Boolean;
-    /// <summary>표식 위에 쉬면 보일 글.</summary>
+    /// <summary>Text shown when resting over the mark.</summary>
     Hint: string;
   end;
 
   TEditorRunMarkKind = (rmNotRun, rmRunning, rmPassed, rmFailed, rmSkipped);
 
-  /// <summary>거터 표시 칸 오른쪽 반의 실행 표시 — 돌릴 수 있는 줄(시험)과 그 마지막 결과.</summary>
+  /// <summary>Run mark in the right half of the gutter mark column: a runnable line (test) and its last result.</summary>
   TEditorRunMark = record
-    /// <summary>줄(0부터).</summary>
+    /// <summary>Line (from 0).</summary>
     Line: Integer;
     Kind: TEditorRunMarkKind;
-    /// <summary>글을 고치기 전의 결과다 — 흐리게 그린다.</summary>
+    /// <summary>A result from before the text was edited: drawn faintly.</summary>
     IsOld: Boolean;
     Hint: string;
   end;
 
-  /// <summary>줄 끝에 붙는 결과 글(실패한 확인의 두 값). 문제 표시의 글이 있는 줄에서는 그쪽이 이긴다.</summary>
+  /// <summary>Result text attached at the line end (the two values of a failed check). On a line with problem mark text,
+/// that one wins.</summary>
   TEditorLineNote = record
-    /// <summary>줄(0부터).</summary>
+    /// <summary>Line (from 0).</summary>
     Line: Integer;
     Text: string;
     IsOld: Boolean;
   end;
 
-  /// <summary>스크롤 막대의 호스트 표식 — 줄(0부터)과 색(중단점, 실행 자리, 이름의 자리).</summary>
+  /// <summary>Host mark on the scroll bar: line (from 0) and color (breakpoint, execution position, place of a
+/// name).</summary>
   TEditorOverviewMark = record
     Line: Integer;
     Color: TColor;
@@ -150,45 +156,47 @@ type
 
   TEditorMarker = record
     Range: TEditorRange;
-    /// <summary>이 문제를 고치는 방법들 — 비어 있으면 빠른 수정이 없다.</summary>
+    /// <summary>Ways to fix this problem: if empty, there is no quick fix.</summary>
     Fixes: TArray<TEditorMarkerFix>;
-    /// <summary>까닭을 적은 한 문장 — 무엇이 잘못됐고 왜 문제인지.</summary>
+    /// <summary>One sentence giving the reason: what is wrong and why it is a problem.</summary>
     Message: string;
-    /// <summary>짧은 이름 — 줄 끝 표시처럼 <b>자리가 없는 곳</b>에 이것만 쓴다. 비어도 된다.</summary>
-    /// <remarks>주의: <c>Message</c> 와 <b>둘로 나눠</b> 두는 까닭: 호버는 둘 다 보여 줄 자리가
-    ///   있지만 줄 끝은 없다. 한 칸에 몰아 담으면 어느 한쪽이 잘린다.</remarks>
+    /// <summary>Short name: only this is used <b>where there is no room</b>, such as the line end display. May be
+/// empty.</summary>
+    /// <remarks>Warning: the reason it is kept <b>separate</b> from <c>Message</c>: hover has room to show both but the
+    ///   line end does not. Putting everything in one field would cut one side.</remarks>
     Title: string;
     Severity: TEditorMarkerSeverity;
-    /// <summary>안 쓰는 코드: 물결 대신 글자를 흐리게 그린다.</summary>
+    /// <summary>Unused code: draws the text faintly instead of a squiggle.</summary>
     Faded: Boolean;
   end;
 
-  /// <summary>린트 한 판 — 글을 받아 마커를 낸다.</summary>
-  /// <param name="ALines">검사할 줄들. <b>그 순간의 사본</b>이라 편집기가 바뀌어도 안전하다.</param>
-  /// <param name="ACancelled">이따금 물어본다. True 면 바로 돌아온다(결과는 버려진다).</param>
-  /// <returns>그릴 마커들. 없으면 빈 배열.</returns>
+  /// <summary>One round of lint: takes text and produces markers.</summary>
+  /// <param name="ALines">Lines to check. It is a <b>copy of that moment</b>, so it is safe even if the editor
+  /// changes.</param>
+  /// <param name="ACancelled">Ask now and then. If True, return right away (the result is discarded).</param>
+  /// <returns>Markers to draw. An empty array if none.</returns>
   /// <remarks>
-  ///   주의: <b>워커 스레드에서 불린다 — VCL 을 만지지 마라.</b> 큰 문서에서 규칙을 다 돌리면
-  ///   수십 ms 가 예사이고, 그것을 타자 사이에 메인 스레드에서 하면 <b>글자가 밀린다</b>.
-  ///   오로지 <paramref name="ALines"/> 만 보고 편집기·폼·전역 상태는 읽지 않는다.
-  ///   <para>주의: <b>규칙은 여기에 적지 않는다.</b> 이 훅이 <b>베이스의 전부</b>이고, 무엇을
-  ///   문제로 볼지는 편집기마다 다르다 — 마크다운 편집기는 마크다운 규칙을, 코드 편집기는
-  ///   그 언어의 규칙을 각자 꽂는다. 규칙이 여럿이고 이름·설정이 붙으면
-  ///   <c>TextEditor.SCLint</c> 의 <c>ILinter</c> 로 한 겹 올린다(그쪽이 이쪽을 안다).</para>
+  ///   Warning: <b>called on a worker thread: do not touch VCL.</b> Running all rules on a large document often takes
+  ///   tens of ms, and doing it on the main thread between keystrokes <b>makes typing lag</b>.
+  ///   Look only at <paramref name="ALines"/> and do not read the editor, form or global state.
+  ///   <para>Warning: <b>rules are not written here.</b> This hook is <b>the whole of the base</b>, and what counts as
+  ///   a problem differs per editor: the markdown editor plugs in markdown rules and the code editor the rules of its
+  ///   language. When there are many rules with names and settings, raise one layer to <c>ILinter</c> of
+  ///   <c>TextEditor.SCLint</c> (that side knows this side).</para>
   /// </remarks>
   TLintProc = reference to function(const ALines: TArray<string>;
     const ACancelled: TFunc<Boolean>): TArray<TEditorMarker>;
 
-  /// <summary>완성 후보 한 판 — 자리를 보고 목록을 짓는다.</summary>
-  /// <param name="AParams">팝업이 쓸 목록과 옵션. 항목을 담고 옵션을 손본다.</param>
+  /// <summary>One round of completion candidates: looks at the position and builds the list.</summary>
+  /// <param name="AParams">List and options the popup will use. Put items in and adjust options.</param>
   /// <remarks>
-  ///   주의: <b>익명 메서드라야 했다.</b> 코어의 <c>OnCompletionProposalExecute</c> 는
-  ///   <c>of object</c> 라 클로저를 물릴 수 없는데, 공급자 계층은 <b>인터페이스를 캡처</b>해
-  ///   수명을 지켜야 한다(<see cref="TLintProc"/> 와 같은 사정).
-  ///   <para>주의: <b>규칙은 여기에 적지 않는다.</b> 이 훅이 베이스의 전부이고, 무엇을 낼지는
-  ///   편집기마다 다르다. 자리 판정·공급자 묶기는 <c>TextEditor.SCComplete</c> 가 한 겹
-  ///   올린다(그쪽이 이쪽을 안다 — 순서를 뒤집으면 유닛이 순환한다).</para>
-  ///   <para>주의: <b>메인 스레드·동기</b>다 — 팝업이 곧바로 이 목록을 그린다.</para>
+  ///   Warning: <b>it had to be an anonymous method.</b> The core's <c>OnCompletionProposalExecute</c> is
+  ///   <c>of object</c> so a closure cannot be attached, but the provider layer must <b>capture interfaces</b> to keep
+  ///   their lifetime (the same circumstance as <see cref="TLintProc"/>).
+  ///   <para>Warning: <b>rules are not written here.</b> This hook is the whole of the base, and what to offer differs
+  ///   per editor. Position judgment and grouping providers are raised one layer by <c>TextEditor.SCComplete</c> (that
+  ///   side knows this side: reversing the order makes the units circular).</para>
+  ///   <para>Warning: <b>main thread, synchronous</b>: the popup draws this list right away.</para>
   /// </remarks>
   TCompleteProc = reference to procedure(var AParams: TCompletionProposalParams);
 
@@ -250,170 +258,183 @@ type
   // Context-menu customization callback
   // -------------------------------------------------------------------------
   /// <summary>
-  ///   내장 컨텍스트 메뉴 커스터마이즈 콜백. 메뉴가 화면에 표시되기 직전, 기본 항목이
-  ///   채워진 뒤(<see cref="TCodeEditor.IncludeDefaultItems"/>=True 인 경우) 호출됩니다.
+  ///   Callback to customize the built-in context menu. Called right before the menu is shown, after the default items
+  ///   have been filled in (when <see cref="TCodeEditor.IncludeDefaultItems"/>=True).
   /// </summary>
-  /// <param name="AMenu">표시 직전의 테마 팝업 메뉴. 항목을 추가/제거할 수 있습니다.</param>
-  /// <param name="ACaret">메뉴가 표시될 화면 좌표(우클릭 지점 또는 키보드 호출 시 캐럿 아래).</param>
-  /// <param name="AHandled">True 로 설정하면 내장 표시를 건너뜁니다(소비자가 직접 처리).</param>
+  /// <param name="AMenu">The themed popup menu about to be shown. Items can be added or removed.</param>
+  /// <param name="ACaret">Screen coordinates where the menu will be shown (right-click point, or below the caret for a
+  /// keyboard call).</param>
+  /// <param name="AHandled">Set to True to skip the built-in display (the consumer handles it).</param>
   /// <remarks>
-  ///   • AMenu 에 항목을 추가하면 기본 메뉴에 이어붙습니다(추가).
-  ///   • AMenu.Clear 후 항목을 추가하면 완전히 대체됩니다(테마는 유지).
-  ///   • 매 표시 시 호출되므로 상태에 따라 동적으로 항목을 구성할 수 있습니다.
+  ///   • Adding items to AMenu appends them to the default menu (addition).
+  ///   • Calling AMenu.Clear and then adding items replaces it completely (the theme stays).
+  ///   • Called on every display, so items can be composed dynamically according to state.
   /// </remarks>
   TEditorContextMenuEvent = reference to procedure(ASender: TObject;
     AMenu: TPopupMenu; const ACaret: TPoint; var AHandled: Boolean);
 
-  /// <summary>마우스가 머문 자리에 띄울 말을 묻는다(호버).</summary>
-  /// <param name="ASender">편집기.</param>
-  /// <param name="APosition">마우스가 머문 텍스트 좌표(<b>0 기준</b>).</param>
-  /// <param name="AProbe">True 면 <b>띄울 것이 있는지만</b> 묻는다 — 마우스가 움직일 때마다 온다. 아무 글이나
-  ///   비우지 않고 돌려주면 「있다」이고, 비싼 일(파일 읽기)은 하지 말 것. False 면 실제로 띄울 말을 묻는다.</param>
-  /// <param name="AInfo">띄울 말. 비워 두면 띄우지 않는다. <c>&lt;html&gt;</c> 로 시작하면 서식(<c>&lt;b&gt;</c>·<c>&lt;br&gt;</c>…)을 읽는다.</param>
+  /// <summary>Asks for the text to show at the place where the mouse rests (hover).</summary>
+  /// <param name="ASender">Editor.</param>
+  /// <param name="APosition">Text coordinate where the mouse rests (<b>0-based</b>).</param>
+  /// <param name="AProbe">If True, asks <b>only whether there is something to show</b>: comes every time the mouse
+  ///   moves. Returning any non-empty text means "yes", and do not do expensive work (file reads). If False, asks for
+  ///   the text to actually show.</param>
+  /// <param name="AInfo">Text to show. If left empty, nothing is shown. If it starts with <c>&lt;html&gt;</c>,
+  /// formatting (<c>&lt;b&gt;</c>, <c>&lt;br&gt;</c>…) is read.</param>
   TEditorHoverEvent = procedure(ASender: TObject; const APosition: TTextEditorTextPosition;
     AProbe: Boolean; var AInfo: string) of object;
 
-  /// <summary>여백의 변경 줄 표시 하나의 갈래 — 기준 판(마지막 커밋 따위)과 지금 글을 견준 결과.</summary>
+  /// <summary>Category of one changed-line mark in the margin: the result of comparing a base version (such as the last
+/// commit) with the current text.</summary>
   TLineChangeKind = (
     lckAdded,
     lckModified,
     lckDeleted
   );
 
-  /// <summary>여백의 변경 줄 표시 하나(VS Code 의 거터 색 띠).</summary>
+  /// <summary>One changed-line mark in the margin (the gutter color bar of VS Code).</summary>
   TLineChange = record
     Kind: TLineChangeKind;
-    /// <summary>첫 줄(0 기준). 지운 것이면 지운 줄들이 <b>이 줄 앞</b>에 있었다 — 줄 수와 같으면 끝 뒤다.</summary>
+    /// <summary>First line (0-based). If deleted, the deleted lines were <b>before this line</b>: equal to the line count
+/// means after the end.</summary>
     Line: Integer;
-    /// <summary>덮는 줄 수. 지운 것이면 지운 줄 수(표시는 줄 사이 한 자리다).</summary>
+    /// <summary>Number of lines covered. If deleted, the number of deleted lines (the mark is one place between
+/// lines).</summary>
     Count: Integer;
   end;
 
   TLineChanges = TArray<TLineChange>;
 
-  /// <summary>변경 줄 표시를 눌렀다.</summary>
-  /// <param name="AIndex"><c>LineChanges</c> 의 차례.</param>
-  /// <param name="AScreenPoint">누른 화면 좌표 — 메뉴를 띄울 자리.</param>
+  /// <summary>A changed-line mark was pressed.</summary>
+  /// <param name="AIndex">Order in <c>LineChanges</c>.</param>
+  /// <param name="AScreenPoint">Pressed screen coordinates: where to show a menu.</param>
   TLineChangeClickEvent = procedure(ASender: TObject; AIndex: Integer; const AScreenPoint: TPoint) of object;
-  /// <summary>줄 표식을 눌렀다 — 줄은 0부터.</summary>
+  /// <summary>A line mark was pressed: lines are from 0.</summary>
   TLineGlyphClickEvent = procedure(ASender: TObject; ALine: Integer; const AScreenPoint: TPoint) of object;
 
-  /// <summary>변경 줄 표시 위에 마우스가 머물렀다 — 띄울 말을 묻는다(비우면 띄우지 않는다).</summary>
+  /// <summary>The mouse rested over a changed-line mark: asks for text to show (if left empty, nothing is
+/// shown).</summary>
   TLineChangeHintEvent = procedure(ASender: TObject; AIndex: Integer; var AHint: string) of object;
 
-  /// <summary>줄 끝에 흐린 글로 붙일 말을 묻는다 — 문제 표시(린트)가 그 줄에 없을 때만 불린다.</summary>
-  /// <param name="ALine">줄(0 기준).</param>
-  /// <param name="AText">붙일 말. 비우면 붙이지 않는다.</param>
+  /// <summary>Asks for text to attach faintly at the line end: called only when there is no problem mark (lint) on that
+/// line.</summary>
+  /// <param name="ALine">Line (0-based).</param>
+  /// <param name="AText">Text to attach. If empty, nothing is attached.</param>
   TLineEndTextEvent = procedure(ASender: TObject; ALine: Integer; var AText: string) of object;
 
-  /// <summary><see cref="TLineEndTextEvent"/> 로 붙인 글을 눌렀다.</summary>
-  /// <param name="ALine">줄(0 기준).</param>
+  /// <summary>The text attached with <see cref="TLineEndTextEvent"/> was pressed.</summary>
+  /// <param name="ALine">Line (0-based).</param>
   TLineEndClickEvent = procedure(ASender: TObject; ALine: Integer) of object;
 
   // =========================================================================
   //  TCodeEditor
   // =========================================================================
   /// <summary>
-  ///   TTextEditor を基盤とした SCEditor コア API 네이티브 구현.
-  ///   Monaco(TCustomEditor) の editor-core drop-in 대체를 목적으로 한다.
+  ///   Native implementation of the SCEditor core API based on TTextEditor.
+  ///   Aims to be a drop-in replacement for the editor-core of Monaco (TCustomEditor).
   /// </summary>
-  // IThemeObserver 는 TCustomControl(TCustomTextEditor 의 조상)이 이미 구현하고 있어
-  // 여기서 다시 나열하지 않는다 — ThemeChanged 는 override 로 재정의한다.
+  // IThemeObserver is already implemented by TCustomControl (ancestor of TCustomTextEditor), so
+  // it is not listed again here: ThemeChanged is redefined with override.
   [ComponentPlatforms(pfidWindows)]
   TCodeEditor = class(TTextEditor, IEditor, IAccessibleControl, IViewTarget, IFindTarget, IEditTarget, IUndoTarget)
   strict private
-    { ── 강조 정의 공유(옵트인) ──
-      주의: 정의 하나를 짓는 데 31ms 다(실측 2026-09-16). 같은 언어를 쓰는 편집기가 여럿이면
-        <b>똑같은 것</b>을 그만큼 되짓는다 — 탭 열둘이면 0.37초다.
-      주의: <c>FDefOwners</c> 가 정의를 <b>소유</b>한다. 아무도 소유하지 않게 두면 안 된다 —
-        <c>Highlighter.Clear</c> 가 <c>FEditor.ClearMatchingPair</c> 를 부르므로, 소유자가
-        먼저 죽으면 끝낼 때 죽은 편집기를 만진다. }
+    { ── Sharing highlight definitions (opt-in) ──
+      Warning: building one definition is costly. If there are several editors using the same language, <b>the very same
+        thing</b> is rebuilt that many times.
+      Warning: <c>FDefOwners</c> <b>owns</b> the definition. It must not be left unowned:
+        <c>Highlighter.Clear</c> calls <c>FEditor.ClearMatchingPair</c>, so if the owner dies first, a dead editor is
+        touched at shutdown. }
     class var FShareDefs: Boolean;
     class var FDefOwners: TObjectDictionary<string, TCodeEditor>;
   strict private
-    { 이 인스턴스가 <b>정의를 소유하는 숨은 편집기</b>인가 — 그것은 캐시에서 빌리지 않는다.
-      주의: <b><c>class var</c> 절을 <u>닫고</u> 선언한다.</b> 그냥 이어 쓰면 이것도
-        <b>클래스 변수가 된다</b> — <c>class var</c> 는 다음 가시성 지시자까지 이어지기
-        때문이다. 그러면 숨은 소유자 하나가 True 로 두는 순간 <b>모든 편집기가 소유자</b>가
-        되어 아무도 빌려 쓰지 않는다(실측 2026-09-16: 공유를 켰는데 값이 하나도 안 줄었고,
-        로그를 찍고서야 전부 「소유자=True」인 것이 드러났다). }
+    { whether this instance is a <b>hidden editor that owns a definition</b>: that one does not borrow from the cache.
+      Warning: declare it <b>after <u>closing</u> the <c>class var</c> section</b>. If written right after it, this too
+        <b>becomes a class variable</b>, because <c>class var</c> continues until the next visibility specifier. Then the
+        moment one hidden owner sets it to True, <b>all editors become owners</b> and nobody borrows. }
     FIsDefOwner: Boolean;
 
     class destructor Destroy;
     class function SharedHighlighter(const APath: string): TTextEditorHighlighter; static;
   private
-    { ── 마지막으로 고친 자리 ──
-      주의: <b>긴 글에서 가장 자주 하는 이동이다</b> — 읽으러 위로 올라갔다가 「아까 쓰던 데」로
-        돌아오는 일. 스크롤로 되찾으면 어디까지 썼는지 눈으로 다시 세어야 한다. }
+    { ── Last edited place ──
+      Warning: <b>it is the most frequent move in a long text</b>: going up to read and coming back to "where I was
+        writing". Finding it again by scrolling means counting with your eyes how far you had written. }
     FLastEditPos: TTextEditorTextPosition;
     FHasLastEdit: Boolean;
-    /// <summary>마지막 편집 자리로 <b>떠나오기 전</b>의 자리 — 한 번 더 누르면 여기로 돌아온다.</summary>
+    /// <summary>Place <b>before leaving</b> for the last edit place: pressing once more returns here.</summary>
     FReturnPos: TTextEditorTextPosition;
     FHasReturn: Boolean;
 
     // --- marker storage ---
     FMarkers: TDictionary<Integer, TList<TEditorMarker>>;
-    /// <summary>스크롤바 표식 툴팁이 지금 가리키는 줄(0 기준). 없으면 -1.</summary>
-    /// <remarks>주의: <b>같은 표식 위에서 다시 만들지 않으려고</b> 든다. 이 값이 없으면 마우스가
-    ///   1px 움직일 때마다 <c>Hint</c> 를 다시 대입하고 <c>CancelHint</c> 를 불러,
-    ///   툴팁이 <b>뜨자마자 사라지기를 되풀이</b>한다.</remarks>
+    /// <summary>Line (0-based) the scroll bar mark tooltip points to now. -1 if none.</summary>
+    /// <remarks>Warning: held <b>so as not to rebuild over the same mark</b>. Without this value, every time the mouse
+    ///   moves 1px, <c>Hint</c> is assigned again and <c>CancelHint</c> called, so the tooltip <b>repeatedly disappears
+    ///   as soon as it appears</b>.</remarks>
     FOverviewHintLine: Integer;
 
     // --- lint ---
     FOnLint: TLintProc;
-    /// <summary>린트를 돌릴 것인가. 훅이 없으면 이 값과 무관하게 아무 일도 없다.</summary>
+    /// <summary>Whether to run lint. If there is no hook, nothing happens regardless of this value.</summary>
     FLintEnabled: Boolean;
-    /// <summary>지금 돌고 있는 검사의 세대. 새 검사를 걸 때마다 올라간다.</summary>
+    /// <summary>Generation of the check running now. It goes up every time a new check is queued.</summary>
     /// <remarks>
-    ///   주의: <b>취소도, 늦은 결과 버리기도 이 숫자 하나로 한다.</b> 워커는 시작할 때의 세대를
-    ///   들고 있다가 매번 지금 세대와 견준다 — 다르면 자기가 <b>옛 글</b>을 보고 있다는 뜻이다.
-    ///   타자가 이어지면 400ms 마다 새 검사가 걸리므로, 이 장치가 없으면 <b>앞의 결과가
-    ///   뒤늦게 도착해 새 결과를 덮는다</b>(줄이 줄어든 문서에서는 엉뚱한 줄에 밑줄이 남는다).
+    ///   Warning: <b>both cancel and discarding late results are done with this one number.</b> A worker holds the
+    ///   generation at start and compares it with the current generation every time: if different, it is looking at
+    ///   <b>old text</b>. As typing continues, a new check is queued every 400ms, so without this device <b>an earlier
+    ///   result arrives late and overwrites the new one</b> (in a document with fewer lines, underlines remain on wrong
+    ///   lines).
     /// </remarks>
     FLintGeneration: Integer;
-    /// <summary>소멸 뒤에 도착하는 워커 콜백을 막는 표식.</summary>
-    /// <remarks>주의: <c>TThread.RemoveQueuedEvents(nil)</c> 은 아무것도 지우지 않는다 —
-    ///   「실행되지 않게」가 아니라 <b>「실행돼도 아무것도 만지지 않게」</b>가 답이다(CLAUDE.md).</remarks>
+    /// <summary>Mark that blocks worker callbacks arriving after destruction.</summary>
+    /// <remarks>Warning: <c>TThread.RemoveQueuedEvents(nil)</c> removes nothing: the answer is not "so that it does not
+    ///   run" but <b>"so that even if it runs it touches nothing"</b> (CLAUDE.md).</remarks>
     FLintAlive: IAliveToken;
-    /// <summary>거터에 문제 표식을 그릴 것인가.</summary>
+    /// <summary>Whether to draw problem marks in the gutter.</summary>
     FGutterIssueIcons: Boolean;
     FIssueInlineMessage: Boolean;
     FOnIssuesChanged: TNotifyEvent;
 
-    // --- 변경 줄 표시 ---
+    // --- changed-line marks ---
     FLineChanges: TLineChanges;
-    /// <summary>줄(0 기준) → 그 줄을 덮는 추가·수정 표시의 차례(없으면 -1). 그릴 때 행마다 목록을 훑지 않으려고 둔다.</summary>
+    /// <summary>Line (0-based) → order of the added/modified mark covering that line (-1 if none). Kept so that the list is
+/// not scanned for every row when drawing.</summary>
     FLineChangeOf: TArray<Integer>;
-    /// <summary>줄(0 기준, 줄 수까지) → 그 줄 앞의 지운 표시의 차례(없으면 -1).</summary>
+    /// <summary>Line (0-based, up to the line count) → order of the deleted mark before that line (-1 if none).</summary>
     FLineDeletedOf: TArray<Integer>;
-    /// <summary>띠의 가로 자리 — 그릴 때 정해 두고 맞히기가 읽는다(거터 폭은 코어의 비공개 값이라).</summary>
+    /// <summary>Horizontal position of the bar: decided when drawing and read by hit testing (because the gutter width is
+/// a private value of the core).</summary>
     FLineChangeBarLeft: Integer;
     FLineChangeBarRight: Integer;
-    /// <summary>툴팁이 지금 가리키는 표시(-1 = 없음) — 같은 표시 위에서 툴팁을 다시 만들지 않으려고.</summary>
+    /// <summary>The mark the tooltip points to now (-1 = none): so that the tooltip is not rebuilt over the same
+/// mark.</summary>
     FLineChangeHintIndex: Integer;
     FOnLineChangeClick: TLineChangeClickEvent;
     FOnLineChangeHint: TLineChangeHintEvent;
 
-    // --- 호스트의 줄 끝 글 ---
-    /// <summary>호스트 글을 마지막으로 준 줄(0 기준, -1 = 없음)과 그 글이 그려진 자리.</summary>
+    // --- host line end text ---
+    /// <summary>The line the host text was last given for (0-based, -1 = none) and where that text was drawn.</summary>
     FLineEndHostLine: Integer;
     FLineEndHitLine: Integer;
     FLineEndHitRect: TRect;
     FOnLineEndClick: TLineEndClickEvent;
-    { 거터 전구: 캐럿 줄에 빠른 수정이 있으면 표시 칸에 그리고(누를 자리), 누르면 알린다 }
+    { gutter light bulb: if the caret line has a quick fix, drawn in the mark column (the place to press), and pressing it
+  notifies }
     FOnLightBulbClick: TNotifyEvent;
     FBulbLine: Integer;
     FBulbRect: TRect;
     FQuickFixHint: string;
     FOnLineEndText: TLineEndTextEvent;
-    { 줄 표식: 표식들, 그린 칸의 가로 자리(맞히기가 읽는다), 툴팁이 가리키는 줄(-1 = 없음) }
+    { line marks: the marks, the horizontal position of the drawn column (read by hit testing), the line the tooltip points
+  to (-1 = none) }
     FLineGlyphs: TArray<TEditorLineGlyph>;
     FOverviewMarks: TArray<TEditorOverviewMark>;
     FGlyphLeft, FGlyphRight: Integer;
     FGlyphHintLine: Integer;
     FOnLineGlyphClick: TLineGlyphClickEvent;
 
-    { 실행 표시와 줄 끝의 결과 글 — 줄 차례. 그린 칸과 글의 자리, 툴팁이 가리키는 줄(-1 = 없음) }
+    { run marks and result texts at line end: in line order. The drawn column and text position, the line the tooltip
+  points to (-1 = none) }
     FRunMarks: TArray<TEditorRunMark>;
     FLineNotes: TArray<TEditorLineNote>;
     FLineNoteRects: TArray<TRect>;
@@ -423,27 +444,28 @@ type
     FOnRunMarkClick: TLineGlyphClickEvent;
     FOnLineNoteClick: TLineEndClickEvent;
 
-    // --- 자동 완성 ---
+    // --- auto completion ---
     FOnComplete: TCompleteProc;
 
-    // --- 찾기 ---
-    /// <summary>찾기의 상태와 동작. 처음 쓸 때 만든다.</summary>
+    // --- find ---
+    /// <summary>State and behavior of find. Created on first use.</summary>
     FFindController: TEditorFindController;
-    /// <summary>내장 찾기 창. 처음 띄울 때 만들고 닫아도 살려 둔다(찾던 말이 남는다).</summary>
+    /// <summary>Built-in find window. Created when first shown and kept alive when closed (the search term
+/// stays).</summary>
     FFindDialog: TEditorFindDialog;
-    /// <summary>어떤 종류의 창을 만들 것인가.</summary>
+    /// <summary>What kind of window to create.</summary>
     FFindDialogClass: TEditorFindDialogClass;
 
     // --- decoration storage ---
     FDecorations: TDictionary<Integer, TDecoration>;
     FNextDecoId: Integer;
 
-    // --- 링크(Ctrl+hover) 밑줄 강조 — 한 구간만 유지 ---
-    FLinkLine: Integer;       // 0-based 줄, -1 = 없음
-    FLinkStartChar: Integer;  // 1-based 시작(포함)
-    FLinkEndChar: Integer;    // 1-based 끝(제외)
+    // --- link (Ctrl+hover) underline highlight: only one range is kept ---
+    FLinkLine: Integer;       // 0-based line, -1 = none
+    FLinkStartChar: Integer;  // 1-based start (inclusive)
+    FLinkEndChar: Integer;    // 1-based end (exclusive)
 
-    // --- pretty comment(특수 주석 색상 강조) ---
+    // --- pretty comment (special comment color highlighting) ---
     FPrettyComments: Boolean;
 
     // --- keyboard macro record/playback ---
@@ -452,7 +474,7 @@ type
     // --- ready flag ---
     FReady: Boolean;
 
-    // --- 내장 컨텍스트 메뉴 ---
+    // --- built-in context menu ---
     FInternalPopup: TPopupMenu;
     FUseInternalPopupMenu: Boolean;
     FIncludeDefaultItems: Boolean;
@@ -476,9 +498,9 @@ type
       var AStyles: TFontStyles;
       var AUnderline: TTextEditorUnderline; var AUnderlineColor: TColor);
 
-    /// <summary>포함 강조 정의(<c>"File"</c>)를 이름으로 찾아 스트림으로 연다.</summary>
-    /// <remarks>주의: <see cref="FindHighlighterFile"/> 와 같은 규칙으로 찾는다 — 못 찾으면
-    ///   <c>nil</c> 을 두어 임포터가 그 포함만 건너뛰게 한다(본체는 그대로 산다).</remarks>
+    /// <summary>Finds an included highlight definition (<c>"File"</c>) by name and opens it as a stream.</summary>
+    /// <remarks>Warning: found by the same rule as <see cref="FindHighlighterFile"/>: if not found, leaves
+    ///   <c>nil</c> so that the importer skips only that include (the body stays alive).</remarks>
     procedure HandleCreateHighlighterStream(const ASender: TObject; const AName: string;
       var AStream: TStream);
     procedure HandleCustomLineColors(const ASender: TObject; const ALine: Integer;
@@ -487,27 +509,29 @@ type
     procedure HandleCaretChanged(const ASender: TObject; const X, Y, AOffset: Integer);
 
     function ClassNameToColor(const AClassName: string): TColor;
-    /// <summary>린트 한 판을 건다 — 줄을 베껴 워커로 보내고 결과만 받아 앉힌다.</summary>
+    /// <summary>Queues one round of lint: copies the lines, sends them to a worker and only receives and places the
+/// result.</summary>
     function  GetFindController: TEditorFindController;
     procedure RunLint;
-    /// <summary>마커가 있는 자리들(1 기준), 줄·칸 차례로.</summary>
+    /// <summary>Places that have markers (1-based), in line and column order.</summary>
     function  IssuePositions: TArray<TEditorPosition>;
     procedure SetGutterIssueIcons(const AValue: Boolean);
     procedure SetIssueInlineMessage(const AValue: Boolean);
-    /// <summary>캐럿 줄의 문제 글(줄 끝) — 없으면 빈 문자열.</summary>
+    /// <summary>Problem text of the caret line (line end). An empty string if none.</summary>
     function  IssueLineEndText(const ALine: Integer; var AColor: TColor; var ABackColor: TColor): string;
     procedure SetLineChanges(const AValue: TLineChanges);
-    /// <summary>변경 줄 툴팁을 지금 자리에 맞춘다. 표시 위가 아니면 False(다른 툴팁에 맡긴다).</summary>
+    /// <summary>Fits the changed-line tooltip to the current position. False if not over a mark (leaves it to other
+/// tooltips).</summary>
     function  UpdateLineChangeHint(const X, Y: Integer): Boolean;
 
-    // pretty comment — 줄 주석 마커 접두를 판별해 색상/스타일을 적용(적용 시 True).
+    // pretty comment: detects the line comment marker prefix and applies color and style (True if applied).
     function ApplyPrettyComment(const AComment: string; var AForeground: TColor;
       var AStyles: TFontStyles): Boolean;
-    // 줄에서 문자열 밖 '//'(줄 주석 시작) 위치를 0-based 로 반환. 없으면 -1.
+    // Returns the 0-based position of '//' (start of line comment) outside strings in a line. -1 if none.
     function FindLineCommentStart(const ALineText: string): Integer;
 
 
-    // 내장 컨텍스트 메뉴 — 기본 편집 항목 채우기 + 표시
+    // built-in context menu: fill in the default edit items + show
     procedure BuildDefaultContextItems(AMenu: TPopupMenu);
     procedure ShowInternalContextMenu(const AScreenX, AScreenY: Integer);
 
@@ -515,9 +539,11 @@ type
     function  _AddRef: Integer; stdcall;
     function  _Release: Integer; stdcall;
   strict private
-    { 생성 직후의 하위 설정 묶음(테두리·접기·자동 완성 …)을 .dfm 꼴로 떠 둔 것 — PartOf 의 차례다.
-      주의: 파생(TSQLEditor 등)이 생성자에서 바꾼 값도 기본이다. 조상의 default 지정자는 그것을 모르므로,
-        이것과 같으면 묶음째 쓰지 않는다 — 쓰면 새로 놓은 편집기마다 같은 줄이 .dfm 에 남는다. }
+    { The sub-setting groups right after creation (borders, folding, completion …) captured in .dfm form, in the order of
+  PartOf.
+      Warning: values a descendant (TSQLEditor and so on) changed in its constructor are also defaults. The ancestor's
+        default specifiers do not know that, so a group equal to this is not written at all: writing it would leave the
+        same lines in the .dfm for every newly placed editor. }
     FPartDefaults: array[0..7] of TBytes;
     function  PartOf(const AIndex: Integer): TPersistent;
     function  PartBytes(const APart: TPersistent): TBytes;
@@ -532,142 +558,153 @@ type
     function  IsTabsStored: Boolean;
     function  GetEditorLines: TTextEditorLines;
     procedure SetEditorLines(const AValue: TTextEditorLines);
-    { 테마 색을 칠하고 그 색을 기본으로 삼는다 — 테마 색은 .dfm 에 쓰지 않는다. }
+    { Paints the theme colors and takes those colors as the default: theme colors are not written to the .dfm. }
     procedure ApplyThemeColors;
   protected
-    /// <summary>타자가 멈추고 400ms 뒤 — 여기서 린트를 건다.</summary>
-    /// <remarks>주의: 코어가 이미 디바운스 타이머를 들고 있다(<c>FLanguageTimer</c>) — 우리가
-    ///   타이머를 또 두지 않는다. 두 벌이 되면 간격이 갈리고 한쪽만 꺼진다.</remarks>
+    /// <summary>400ms after typing stops: lint is queued here.</summary>
+    /// <remarks>Warning: the core already has a debounce timer (<c>FLanguageTimer</c>): we do not add another timer.
+    ///   With two, the intervals diverge and only one gets turned off.</remarks>
     procedure DoLanguageRescan; override;
-    /// <summary>마우스가 멈춘 자리에 마커가 있으면 그 설명을 띄운다.</summary>
+    /// <summary>If there is a marker where the mouse stopped, shows its description.</summary>
     /// <remarks>
-    ///   주의: <b>밑줄만 긋고 까닭을 말하지 않으면 린트가 아니다.</b> 지금까지 <c>TEditorMarker</c>
-    ///   의 <c>Message</c> 는 담기기만 하고 화면 어디에도 나오지 않았다.
-    ///   주의: 단어가 아니라 <b>자리</b>로 찾는다(<c>HoverTextPosition</c>) — 마커는 낱말 경계와
-    ///     무관한 구간일 수 있다(표 한 줄, 빈 줄 두 개).
+    ///   Warning: <b>underlining without saying why is not lint.</b> Until now the <c>Message</c> of
+    ///   <c>TEditorMarker</c> was only stored and appeared nowhere on screen.
+    ///   Warning: found by <b>position</b>, not by word (<c>HoverTextPosition</c>): a marker may be a range unrelated to
+    ///     word boundaries (one table row, two blank lines).
     /// </remarks>
     function  GetHoverInfo(const AWord: string): string; override;
-    /// <summary>그 자리에 걸린 마커들의 말 — 없으면 빈 문자열.</summary>
-    /// <param name="ATextPosition">텍스트 좌표(<b>0 기준</b>).</param>
-    /// <returns>겹친 것이 여럿이면 줄을 바꿔 잇는다.</returns>
-    /// <remarks>주의: 호버가 「뜰까」와 「무엇이 뜰까」를 <b>같은 함수</b>로 판단하게 하려고 뽑았다.</remarks>
+    /// <summary>Messages of the markers at that place. An empty string if none.</summary>
+    /// <param name="ATextPosition">Text coordinates (<b>0-based</b>).</param>
+    /// <returns>If several overlap, joined with line breaks.</returns>
+    /// <remarks>Warning: extracted so that hover judges "whether to show" and "what to show" with the <b>same
+    /// function</b>.</remarks>
     function  MarkerMessagesAt(const ATextPosition: TTextEditorTextPosition): string;
-    /// <summary>그 줄에 걸린 마커들의 말 — 오버뷰 툴팁이 쓴다. 없으면 빈 문자열.</summary>
-    /// <param name="ALine">줄 번호(<b>0 기준</b> — <see cref="FMarkers"/> 의 열쇠와 같다).</param>
-    /// <returns>겹친 것이 여럿이면 줄을 바꿔 잇는다. 맨 앞에 몇 행인지 적는다.</returns>
-    /// <remarks>주의: <see cref="MarkerMessagesAt"/> 와 다른 점은 <b>열을 보지 않는다</b>는 것뿐이다 —
-    ///   스크롤바에는 열이라는 것이 없다.</remarks>
+    /// <summary>Messages of the markers on that line: used by the overview tooltip. An empty string if none.</summary>
+    /// <param name="ALine">Line number (<b>0-based</b>: the same as the key of <see cref="FMarkers"/>).</param>
+    /// <returns>If several overlap, joined with line breaks. The line number is written at the front.</returns>
+    /// <remarks>Warning: the only difference from <see cref="MarkerMessagesAt"/> is that it <b>does not look at
+    ///   columns</b>: a scroll bar has no columns.</remarks>
     function  MarkerMessagesForLine(const ALine: Integer): string;
-    /// <summary>그 자리가 오버뷰 띠의 표식 위인가 — 맞으면 그 줄(0 기준)을 돌려준다.</summary>
-    /// <remarks>주의: <b>표식의 가로 레인까지 보지 않는다.</b> 레인은 3px 이라 그것만 받으면
-    ///   맞히기가 너무 어렵다 — 바 위에서 <b>높이만</b> 맞으면 받는다.</remarks>
+    /// <summary>Whether that place is over a mark of the overview strip: if so, returns its line (0-based).</summary>
+    /// <remarks>Warning: <b>does not check the horizontal lane of the mark.</b> A lane is 3px, so accepting only it
+    ///   makes hitting too hard: on the bar it is accepted if only the <b>height</b> matches.</remarks>
     function  OverviewMarkerLineAt(const X, Y: Integer; out ALine: Integer): Boolean;
-    /// <summary>오버뷰 표식 툴팁을 지금 자리에 맞춘다.</summary>
+    /// <summary>Fits the overview mark tooltip to the current position.</summary>
     procedure UpdateOverviewHint(const X, Y: Integer);
     function  HasHoverInfoAt(const ATextPosition: TTextEditorTextPosition): Boolean; override;
     function  DoGetLineEndText(const ALine: Integer; var AColor: TColor;
       var ABackColor: TColor): string; override;
     procedure Loaded; override;
-    /// <summary>이름을 바꾼다 — 디자인 중이어도 글은 건드리지 않는다.</summary>
-    /// <remarks>주의: 조상은 디자인 중 글이 이름과 같으면 글을 새 이름으로 바꾼다. 글은 <see cref="Lines"/> 로 .dfm 에
-    ///   실리므로, 그대로 두면 새로 놓은 편집기마다 「SCCodeEditor1」 한 줄이 남는다.</remarks>
+    /// <summary>Changes the name: the text is not touched even at design time.</summary>
+    /// <remarks>Warning: the ancestor changes the text to the new name at design time if the text equals the name. The
+    ///   text is carried in the .dfm by <see cref="Lines"/>, so leaving it would keep one "SCCodeEditor1" line in every
+    ///   newly placed editor.</remarks>
     procedure SetName(const AValue: TComponentName); override;
-    /// <summary>글이 바뀌었다 — <b>고친 자리</b>를 적어 둔다(<see cref="GoToLastEditPosition"/>).</summary>
+    /// <summary>The text changed: records the <b>edited place</b> (<see cref="GoToLastEditPosition"/>).</summary>
     procedure DoChange; override;
-    // 우클릭/메뉴 키 → 내장 테마 컨텍스트 메뉴(활성 시). 외부 VCL PopupMenu 가 있으면 기존 동작 유지.
+    // Right click or menu key → built-in themed context menu (when enabled). With an external VCL PopupMenu, the existing behavior stays.
     procedure WMContextMenu(var AMessage: TWMContextMenu); message WM_CONTEXTMENU;
 
-    // pretty comment — D2D 페인트가 토큰마다 줄 텍스트와 함께 호출. 줄 주석 마커에 따라
-    // 색/스타일을 반환한다(멀티 토큰 주석 안전).
+    // pretty comment: D2D painting calls it with the line text for every token. Returns color and style according to
+    // the line comment marker (safe for multi-token comments).
     function DoGetPrettyCommentColor(const ALineText: string; const ATokenPos: Integer;
       const ADefault: TColor; var AStyles: TFontStyles; out AApplied: Boolean): TColor; override;
 
-    /// <summary>그 줄에서 <b>가장 나쁜</b> 심각도. 마커가 없으면 False.</summary>
-    /// <param name="ALine">1부터 세는 줄 번호.</param>
-    /// <param name="ASeverity">찾았으면 그 줄의 최고 심각도.</param>
-    /// <returns>그 줄에 마커가 하나라도 있으면 True.</returns>
+    /// <summary>The <b>worst</b> severity on that line. False if there is no marker.</summary>
+    /// <param name="ALine">Line number counted from 1.</param>
+    /// <param name="ASeverity">If found, the highest severity on the line.</param>
+    /// <returns>True if the line has at least one marker.</returns>
     /// <remarks>
-    ///   주의: 거터에는 <b>하나만</b> 그린다 — 한 줄에 경고 셋과 오류 하나가 있으면 사람이 알아야
-    ///   할 것은 「이 줄에 오류가 있다」다. 나머지는 밑줄과 목록이 말한다.
-    ///   주의: <c>protected</c> 인 까닭: 표식 모양을 바꾸려는 파생이 <c>DoPaintLineGutter</c> 만
-    ///     덮고 <b>어느 줄이 얼마나 나쁜가</b>는 그대로 물어볼 수 있어야 한다 — 없으면
-    ///     마커 사전을 훑는 코드가 파생마다 한 벌씩 생긴다.
+    ///   Warning: only <b>one</b> is drawn in the gutter: with three warnings and one error on a line, what a person
+    ///   needs to know is "this line has an error". The underlines and list tell the rest.
+    ///   Warning: the reason it is <c>protected</c>: a descendant that wants to change the mark shape must be able to
+    ///     override only <c>DoPaintLineGutter</c> and still ask <b>how bad which line is</b>: otherwise code scanning
+    ///     the marker dictionary appears once per descendant.
     /// </remarks>
     function  LineWorstSeverity(const ALine: Integer; out ASeverity: TEditorMarkerSeverity): Boolean;
-    /// <summary>거터의 표시 칸에 이 줄의 문제 표식을 그린다.</summary>
+    /// <summary>Draws the problem mark of this line in the gutter mark column.</summary>
     procedure DoPaintLineGutter(const ALine: Integer; const ARect: TRect); override;
-    /// <summary>거터 행마다 변경 줄 띠를 그린다(<see cref="LineChanges"/>).</summary>
+    /// <summary>Draws the changed-line bar for each gutter row (<see cref="LineChanges"/>).</summary>
     /// <remarks>
-    ///   주의: <b>자리는 거터와 본문 사이의 빈 띠(<c>GutterGap</c>) 왼쪽 끝</b>이다 — 표시 칸(북마크·문제 점)과
-    ///   줄 번호·접기 칸은 이미 주인이 있다. 빈 띠가 띠 폭보다 좁으면 접기 칸의 오른쪽 끝을 빌린다.
-    ///   주의: <b>줄 바꿈 행에도</b> 칠한다 — 한 줄의 변경이 첫 행에서만 보이면 그 아래 행들은 바뀌지 않은 것처럼 읽힌다.
+    ///   Warning: <b>the position is the left end of the empty strip between gutter and body (<c>GutterGap</c>)</b>: the
+    ///   mark column (bookmarks, problem dots) and the line number and folding columns already have owners. If the empty
+    ///   strip is narrower than the bar, it borrows the right end of the folding column.
+    ///   Warning: painted on <b>wrapped rows too</b>: if a change on one line showed only on the first row, the rows
+    ///   below would read as unchanged.
     /// </remarks>
     procedure DoPaintGutterRow(const ALine: Integer; const ARowRect: TRect; const AIsFirstRow, AIsLastRow: Boolean); override;
-    /// <summary>호스트 글을 그린 자리를 적어 둔다 — 누름을 받으려고.</summary>
+    /// <summary>Records where the host text was drawn: to receive presses.</summary>
     procedure DoLineEndTextPainted(const ALine: Integer; const ARect: TRect); override;
     procedure DoLinesShifted(const AIndex, ACount: Integer); override;
-    /// <summary>변경 줄 띠와 호스트의 줄 끝 글을 누른 것이면 그 사건만 내고 편집기의 누름 처리를 건너뛴다.</summary>
+    /// <summary>If the press is on a changed-line bar or host line end text, only raises that event and skips the editor's
+/// press handling.</summary>
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; X, Y: Integer); override;
-    /// <summary>세로 스크롤바의 오버뷰 띠에 <b>문서 전체의</b> 문제 자리를 찍는다.</summary>
+    /// <summary>Marks problem places of the <b>whole document</b> on the overview strip of the vertical scroll
+/// bar.</summary>
     /// <remarks>
-    ///   주의: <b>거터 표식만으로는 모자란다.</b> 그것은 <b>지금 보이는 줄</b>에만 있어, 천 줄
-    ///   문서의 오백째 줄에 오류가 있으면 스크롤해 그 앞을 지나가야 알 수 있다. 오버뷰 띠는
-    ///   문서 전체를 한 자에 담으므로 <b>「어디에 무엇이 있나」</b>를 한눈에 준다
-    ///   (VS Code 의 오버뷰 룰러가 하는 일이 이것이다).
-    ///   주의: <b>오류를 나중에 그린다</b> — 같은 y 에 힌트와 오류가 겹치면 <b>급한 쪽이 위</b>여야
-    ///     한다. 심각도 순으로 세 벌 돌아 힌트·경고·오류 차례로 얹는다.
+    ///   Warning: <b>gutter marks alone are not enough.</b> They exist only on <b>visible lines</b>, so an error on the
+    ///   five hundredth line of a thousand-line document is known only after scrolling past. The overview strip holds
+    ///   the whole document on one scale, so it shows <b>"what is where"</b> at a glance (this is what the VS Code
+    ///   overview ruler does).
+    ///   Warning: <b>errors are drawn last</b>: when a hint and an error overlap at the same y, <b>the urgent one must
+    ///     be on top</b>. Three passes by severity lay hint, warning and error in that order.
     /// </remarks>
     procedure DoPaintScrollBarOverview(const ABarRect, ATrack: TRect); override;
-    /// <summary>오버뷰 띠의 표식 위에 마우스가 오면 그 줄의 문제를 툴팁으로 낸다.</summary>
+    /// <summary>When the mouse comes over a mark of the overview strip, shows the problems of that line as a
+/// tooltip.</summary>
     /// <remarks>
-    ///   주의: <b>표식은 색 점일 뿐이라 그 자체로는 아무것도 말하지 않는다.</b> 「저기 빨간 것이
-    ///   있다」까지는 보이지만 무엇인지 알려면 그리로 <b>스크롤해 가야</b> 했다 — 오버뷰가
-    ///   줄이려던 수고가 그대로 남아 있었다(사용자 지시 2026-09-16).
-    ///   주의: <b>본문 호버와 같은 글을 쓴다</b>(<see cref="MarkerMessagesAt"/> 와 같은 모양) —
-    ///   같은 문제를 두 자리에서 다르게 적으면 어느 쪽이 맞는지 알 수 없다.
+    ///   Warning: <b>a mark is only a colored dot and says nothing by itself.</b> You can see "something red is there",
+    ///   but to know what it was you had to <b>scroll to it</b>: the effort the overview was meant to cut remained.
+    ///   Warning: <b>uses the same text as the body hover</b> (the same shape as <see cref="MarkerMessagesAt"/>):
+    ///   writing the same problem differently in two places leaves no way to know which is right.
     /// </remarks>
     procedure MouseMove(AShift: TShiftState; X, Y: Integer); override;
-    /// <summary>찾기 창을 만든다 — 기본은 <see cref="FindDialogClass"/> 로 만든다.</summary>
-    /// <param name="AMode">찾기만인지 바꾸기까지인지.</param>
-    /// <returns>만든 창. <c>nil</c> 을 내면 <see cref="ShowFindDialog"/> 가 아무 일도 하지 않는다.</returns>
+    /// <summary>Creates the find window: by default created with <see cref="FindDialogClass"/>.</summary>
+    /// <param name="AMode">Find only, or find and replace.</param>
+    /// <returns>The created window. If it gives <c>nil</c>, <see cref="ShowFindDialog"/> does nothing.</returns>
     /// <remarks>
-    ///   주의: <b>갈아 끼우는 길이 둘이다.</b> 창의 <b>모양</b>만 바꾸려면 <c>TEditorFindDialog</c>
-    ///   를 상속해 <see cref="FindDialogClass"/> 에 넣으면 되고(한 줄), <b>만드는 방식</b>까지
-    ///   바꾸려면(창을 안 쓰고 막대를 띄운다든지) 이 메서드를 덮는다.
-    ///   주의: <b>컨트롤러는 편집기가 쥔다</b> — 창에 넘겨주되 소유권은 넘기지 않는다. 그래야
-    ///     창을 닫았다 다시 열어도 찾던 말과 옵션이 남고, 막대·사이드바가 같은 것을 쓴다.
+    ///   Warning: <b>there are two ways to swap it.</b> To change only the <b>look</b> of the window, inherit
+    ///   <c>TEditorFindDialog</c> and put it into <see cref="FindDialogClass"/> (one line); to change <b>how it is
+    ///   made</b> too (showing a bar instead of a window and so on), override this method.
+    ///   Warning: <b>the editor holds the controller</b>: it is passed to the window without transferring ownership. So
+    ///     the search term and options remain after closing and reopening the window, and bars and sidebars use the
+    ///     same one.
     /// </remarks>
     function CreateFindDialog(AMode: TFindDialogMode): TEditorFindDialog; virtual;
-    /// <summary>완성 후보를 묻는다 — 이벤트를 먼저 쏘고 <see cref="OnComplete"/> 를 부른다.</summary>
-    /// <param name="AParams">팝업이 쓸 목록과 옵션.</param>
+    /// <summary>Asks for completion candidates: fires the event first and calls <see cref="OnComplete"/>.</summary>
+    /// <param name="AParams">List and options the popup will use.</param>
     /// <remarks>
-    ///   주의: <b>차례가 뜻을 갖는다</b>: 이벤트(디자이너·옛 코드)가 먼저이고 훅이 나중이라,
-    ///   공급자 계층을 붙여도 <b>이미 이벤트를 쓰던 앱이 죽지 않는다</b>. 둘 다 있으면
-    ///   나중에 도는 훅이 이긴다 — 옵션을 덮어쓰기 때문이다.
+    ///   Warning: <b>the order has meaning</b>: the event (designer and old code) comes first and the hook later, so
+    ///   attaching a provider layer <b>does not kill apps already using the event</b>. With both, the hook that runs
+    ///   later wins, because it overwrites the options.
     /// </remarks>
     procedure DoCompletionProposalExecute(var AParams: TCompletionProposalParams); override;
 
   public
     constructor Create(AOwner: TComponent); override;
     destructor  Destroy; override;
-    /// <summary>생성자가 정한 색과 하위 설정을 기본으로 떠 둔다 — 파생의 생성자까지 끝난 뒤다.</summary>
+    /// <summary>Captures the colors and sub-settings the constructor set as the default: after the descendant's
+/// constructor has also finished.</summary>
     procedure AfterConstruction; override;
 
-    /// <summary>[SC] 겉모양과 도우미를 옮겨 온다 — 코어 것에 더해 린트(공급자·켬)·완성 공급자·호버 공급자·주석 꾸밈·
-    ///   이슈 표시 방식·찾기 대화상자 클래스·내장 오른쪽 단추 메뉴 설정.</summary>
-    /// <param name="ASource">본뜰 편집기. <c>TCodeEditor</c> 가 아니면 코어 것만 옮긴다.</param>
-    /// <remarks>린트 결과(표식)·변경 줄 띠 자료·장식은 칸마다 따로라 옮기지 않는다 — 린트는 이 편집기가 스스로 다시 돈다.</remarks>
+    /// <summary>[SC] Brings over the appearance and helpers: besides the core ones, lint (provider and enabled),
+    ///   completion provider, hover provider, comment decoration, issue display style, find dialog class and built-in
+    ///   right-click menu settings.</summary>
+    /// <param name="ASource">Editor to model on. If not <c>TCodeEditor</c>, only the core ones are moved.</param>
+    /// <remarks>Lint results (marks), changed-line bar data and decorations are separate per pane and are not moved:
+    /// this editor runs lint again by itself.</remarks>
     procedure AssignEditorSettings(const ASource: TCustomTextEditor); override;
 
-    /// <summary>심각도 하나의 색. 물결 밑줄·거터 아이콘·오버뷰 띠가 <b>이 한 곳</b>에서 색을 받는다.</summary>
-    /// <param name="ASeverity">칠할 심각도.</param>
-    /// <returns>그 심각도의 색(<c>TColor</c>).</returns>
+    /// <summary>Color of one severity. The wavy underline, gutter icon and overview strip take the color <b>from this one
+/// place</b>.</summary>
+    /// <param name="ASeverity">Severity to paint.</param>
+    /// <returns>Color of that severity (<c>TColor</c>).</returns>
     /// <remarks>
-    ///   주의: <b>두 벌이 되면 언젠가 갈린다</b> — 밑줄은 빨강인데 거터는 주황인 상태가 되면
-    ///   사용자는 둘을 <b>다른 것</b>으로 읽는다. 색을 바꾸고 싶은 파생은 여기만 덮는다.
-    ///   <para>주의: <c>protected</c> 에서 <b>올려 왔다</b>(2026-09-16) — 편집기 <u>밖</u>의 문제
-    ///   목록도 같은 색으로 심각도를 표시해야 하는데, 파생이 아닌 쪽에서는 닿을 수가 없어
-    ///   <b>색표가 앱에 한 벌 더 생길 뻔했다</b>. 위 경고가 그대로 그 까닭이다.</para>
+    ///   Warning: <b>two copies diverge someday</b>: if the underline is red but the gutter orange, the user reads them
+    ///   as <b>different things</b>. A descendant that wants to change colors overrides only this.
+    ///   <para>Warning: it was <b>raised</b> from <c>protected</c>: a problem list <u>outside</u> the editor must also
+    ///   show severity in the same colors, but a non-descendant could not reach it, and <b>a second color table nearly
+    ///   appeared in the app</b>. The warning above is exactly the reason.</para>
     /// </remarks>
     function  MarkerSeverityColor(const ASeverity: TEditorMarkerSeverity): TColor; virtual;
 
@@ -692,20 +729,20 @@ type
     ///   ALine-1 を渡す.
     /// </summary>
     procedure GoToLine(const ALine: Integer); reintroduce;
-    /// <summary><b>마지막으로 고친 자리</b>로 간다. 이미 거기 있으면 <b>떠나온 자리</b>로 돌아온다.</summary>
-    /// <returns>옮겼으면 True. 고친 적이 없으면 False.</returns>
+    /// <summary>Goes to the <b>last edited place</b>. If already there, returns to the <b>place left from</b>.</summary>
+    /// <returns>True if moved. False if nothing has been edited.</returns>
     /// <remarks>
-    ///   주의: <b>오가는 토글이다</b> — 한 방향으로만 가면 「아까 그 자리」를 잃는다. 읽으러
-    ///   올라갔다가 돌아오고, 다시 읽으러 가는 것이 이 명령을 쓰는 모양이다.
-    ///   <para>주의: 문서가 줄었을 수 있으므로 자리를 <b>가둬서</b> 간다 — 없는 줄로 가면
-    ///   캐럿이 엉뚱한 데 서고 그 뒤 타자가 거기 들어간다.</para>
-    ///   <para>주의: 문서를 새로 열면 <see cref="ClearLastEditPosition"/> 으로 지운다 — 앞 문서의
-    ///   자리가 남아 있으면 열자마자 엉뚱한 데로 뛴다.</para>
+    ///   Warning: <b>it is a back-and-forth toggle</b>: going only one way loses "where I was". Going up to read, coming
+    ///   back, and going to read again is how this command is used.
+    ///   <para>Warning: the document may have shrunk, so the position is <b>clamped</b>: going to a missing line puts
+    ///   the caret somewhere odd and subsequent typing goes there.</para>
+    ///   <para>Warning: when opening a new document, clear it with <see cref="ClearLastEditPosition"/>: if the previous
+    ///   document's position remains, it jumps somewhere odd right after opening.</para>
     /// </remarks>
     function  GoToLastEditPosition: Boolean;
-    /// <summary>기억해 둔 편집 자리를 지운다 — 문서를 새로 실을 때 부른다.</summary>
+    /// <summary>Clears the remembered edit place: call when loading a new document.</summary>
     procedure ClearLastEditPosition;
-    /// <summary>돌아갈 편집 자리가 있는가 — 메뉴를 잠그는 데 쓴다.</summary>
+    /// <summary>Whether there is an edit place to return to: used to lock the menu.</summary>
     function  HasLastEditPosition: Boolean;
     /// <summary>1-based Monaco line を表示範囲に収める.</summary>
     procedure RevealLine(const ALine: Integer);
@@ -724,38 +761,41 @@ type
     procedure FoldAll;
     procedure UnfoldAll;
     /// <summary>
-    ///   현재 줄(또는 선택 범위) 라인 주석 토글. Monaco 의 editor.action.commentLine 대응.
-    ///   네이티브 LineComment 키 명령(TKeyCommands.LineComment)을 CommandProcessor 로 실행한다.
+    ///   Toggles the line comment of the current line (or selection). Corresponds to Monaco's
+    ///   editor.action.commentLine. Runs the native LineComment key command (TKeyCommands.LineComment) with the
+    ///   CommandProcessor.
     /// </summary>
     procedure ToggleLineComment;
     /// <summary>
-    ///   자동완성(완성 제안) 팝업을 강제로 표시한다. Monaco 의 triggerSuggest 대응.
-    ///   네이티브 DoExecuteCompletionProposal 은 strict private 이라 직접 호출 불가 →
-    ///   CompletionProposal.ShortCut(기본 Ctrl+Space)을 KeyDown 으로 주입해 동일 경로를 탄다.
+    ///   Forces the completion (suggestion) popup to show. Corresponds to Monaco's triggerSuggest. The native
+    ///   DoExecuteCompletionProposal is strict private and cannot be called directly → injects
+    ///   CompletionProposal.ShortCut (default Ctrl+Space) as KeyDown to take the same path.
     /// </summary>
     procedure ShowCompletion;
     /// <summary>テキスト検索. Monaco の findText に相当.</summary>
     procedure FindText(const AText: string);
-    /// <summary>문서 포맷(정렬). 에디터 자체 포매터가 없으므로 <b>no-op</b> 이다.
-    ///   포맷이 필요한 호스트는 언어에 맞는 포매터로 텍스트를 만든 뒤 <c>SetText</c> 로 적용한다.</summary>
+    /// <summary>Document format (alignment). The editor has no formatter of its own, so it is a <b>no-op</b>.
+    ///   A host that needs formatting makes the text with a formatter for the language and applies it with
+    ///   <c>SetText</c>.</summary>
     procedure FormatDocument;
 
     // ---- Appearance ----
     function  GetFontSize: Integer;
     procedure SetFontSize(const ASize: Integer);
     /// <summary>
-    ///   言語 ID を設定してハイライターをロードする.
-    ///   ..\..\Highlighters\&lt;ALangId&gt;.json が存在する場合にロードする.
-    ///   存在しない場合は無視する.
+    ///   Sets the language ID and loads the highlighter.
+    ///   Loads it if ..\..\Highlighters\&lt;ALangId&gt;.json exists.
+    ///   Ignored if it does not exist.
     /// </summary>
-    /// <summary>같은 강조 정의를 <b>편집기끼리 나눠 쓴다</b>(기본 꺼짐).</summary>
+    /// <summary>Editors <b>share the same highlight definition</b> (off by default).</summary>
     /// <remarks>
-    ///   주의: <b>켜는 사람이 알고 켜야 한다 — 색이 함께 공유된다.</b> 색은 정의 객체에
-    ///   얹히므로(<c>Highlighter.Colors.Elements</c>), 편집기마다 <b>다른 색</b>을 주는
-    ///   화면에서 켜면 한 색으로 합쳐진다. 한 테마를 쓰는 화면(문서 탭 여럿 같은)에서만 켠다.
-    ///   <para>값: 정의 하나를 짓는 데 <b>31ms</b> 다(실측 2026-09-16). 탭 열둘이면 0.37초.</para>
-    ///   <para>주의: <b>문서에 따라 정의가 달라지는 갈래(YAML)는 켜도 공유되지 않는다</b> —
-    ///   아래에서 거른다.</para>
+    ///   Warning: <b>whoever turns it on must know what they do: colors are shared too.</b> Colors sit on the definition
+    ///   object (<c>Highlighter.Colors.Elements</c>), so turning it on in a screen that gives editors <b>different
+    ///   colors</b> merges them into one color. Turn it on only in screens using one theme (such as several document
+    ///   tabs).
+    ///   <para>Value: building one definition is costly, and sharing avoids rebuilding it per editor.</para>
+    ///   <para>Warning: <b>a category whose definition differs by document (YAML) is not shared even when on</b>: it is
+    ///   filtered below.</para>
     /// </remarks>
     class property ShareDefinitions: Boolean read FShareDefs write FShareDefs;
 
@@ -767,79 +807,81 @@ type
     function  GetReadOnly: Boolean; reintroduce;
     procedure SetReadOnly(const AValue: Boolean); reintroduce;
     /// <summary>
-    ///   테마를 적용한다.
-    ///   Themes 폴더의 JSON 파일을 Highlighter.Colors.LoadFromFile 로 로드한다(구문 하이라이트 전용).
-    ///   JSON 파일이 없으면 <see cref="ApplyThemeFromSCTheme"/> 로 폴백해 Vcl.Themes 전역 테마
-    ///   토큰 기반 크로마를 대신 적용한다 — JSON 없이도 다크/라이트가 정상 구동됨을 보장.
+    ///   Applies a theme.
+    ///   Loads the JSON file in the Themes folder with Highlighter.Colors.LoadFromFile (syntax highlighting only).
+    ///   If there is no JSON file, falls back to <see cref="ApplyThemeFromSCTheme"/> and applies chrome based on the
+    ///   Vcl.Themes global theme tokens instead: guarantees dark and light work properly without JSON.
     /// </summary>
     procedure SetTheme(const ATheme: TEditorTheme);
     /// <summary>
-    ///   Vcl.Themes(전역 테마) 토큰으로 에디터 크로마(<see cref="Colors"/>)를 채운다.
-    ///   JSON 컬러 파일 없이도 다크/라이트 테마가 기본 구동되도록 하는 Layer 1 구현이다.
-    ///   구문 하이라이트 전경색(Editor&lt;Type&gt;Foreground)도 <c>Theme('syntax.*')</c> 토큰에서
-    ///   구동된다(Phase 2 완성) — 팔레트가 바뀌면 구문색도 함께 파생되어 일관성을 유지한다.
-    ///   호출 시점: 생성자에서 1회, 이후 <see cref="ThemeChanged"/>(전역 테마 변경 알림)에서 재호출.
+    ///   Fills the editor chrome (<see cref="Colors"/>) with Vcl.Themes (global theme) tokens. It is the Layer 1
+    ///   implementation that makes the dark and light themes work by default without a JSON color file.
+    ///   Syntax highlight foreground colors (Editor&lt;Type&gt;Foreground) are also driven by <c>Theme('syntax.*')</c>
+    ///   tokens (Phase 2 complete): when the palette changes, syntax colors derive along and stay consistent.
+    ///   When called: once in the constructor, then again in <see cref="ThemeChanged"/> (global theme change
+    ///   notification).
     /// </summary>
     /// <remarks>
-    ///   주의: <b><c>virtual</c> 이다 — 파생은 <u>덮되 <c>inherited</c> 부터 부른다</u></b>(2026-09-15).
-    ///   예전에는 파생 셋(<c>SCEditor.Lite</c>·<c>JS</c>·<c>Code</c>)이 이 함수를 <b>부르지 않고</b>
-    ///   제 <c>ThemeChanged</c> 에서 <c>Colors</c> 를 다시 칠했다 — 여기서 120줄을 채우는데
-    ///   그쪽은 10·22·26줄이라 <b>부분집합이 서로 달랐다</b>(하나는 접힘 배경을 빼먹고, 하나는
-    ///   선택색을 <c>$0000E6FF</c> 로 박아 두어 테마를 따르지 않았다). <c>inherited</c> 로
-    ///   전부 칠한 뒤 <b>정말 다른 것만</b> 얹는다.
+    ///   Warning: <b>it is <c>virtual</c>: a descendant <u>overrides it but calls <c>inherited</c> first</u></b>.
+    ///   Previously three descendants (<c>SCEditor.Lite</c>, <c>JS</c>, <c>Code</c>) repainted <c>Colors</c> in their
+    ///   own <c>ThemeChanged</c> <b>without calling</b> this function, each filling a <b>different subset</b> of what is
+    ///   filled here (one left out the folding background, another hard-coded the selection color as <c>$0000E6FF</c>
+    ///   and did not follow the theme). Paint everything with <c>inherited</c> and then lay on <b>only what is really
+    ///   different</b>.
     /// </remarks>
     procedure ApplyThemeFromSCTheme; virtual;
-    /// <summary>설정에서 고른 글꼴과 크기를 편집기에 입힌다.</summary>
-    /// <param name="ASizePt">글자 크기(pt). <b>0 이면 설정</b>(<c>editor.fontSize</c>, px)에서 읽어 pt 로 바꾼다.</param>
+    /// <summary>Applies the font and size chosen in settings to the editor.</summary>
+    /// <param name="ASizePt">Font size (pt). <b>If 0, read from settings</b> (<c>editor.fontSize</c>, px) and converted
+    /// to pt.</param>
     /// <remarks>
-    ///   주의: <c>editor.fontSize</c> 는 <b>px</b> 다(모나코 시절 값). 편집기의 <c>Fonts.Text.Size</c> 는
-    ///   <b>pt</b> 라 그대로 쓰면 96DPI 에서 약 1.33배 커진다 — <c>pt = px × 72/96</c> 으로 바꾼다.
-    ///   이 변환도 파생 셋이 각자 적고 있었다.
+    ///   Warning: <c>editor.fontSize</c> is <b>px</b> (a value from the Monaco era). The editor's
+    ///   <c>Fonts.Text.Size</c> is <b>pt</b>, so using it as is makes it about 1.33 times larger at 96DPI: convert with
+    ///   <c>pt = px × 72/96</c>. The three descendants each wrote this conversion too.
     /// </remarks>
     /// <remarks>
-    ///   주의: <b>고정폭인지 <u>여기서</u> 검사한다.</b> 파생 셋이 각자
-    ///   <c>TAppConfig.Default 'editor.fontFamily'</c> 를 읽고 <c>Cascadia Code</c>→<c>Consolas</c>
-    ///   폴백을 적고 있었는데, 셋 다 「깔려 있나」만 보고 <b>고정폭인지는 보지 않았다</b> —
-    ///   설정에 <c>Segoe UI</c> 가 적히면 그대로 물렸고, 그러면 긴 줄의 40~50%가 가로
-    ///   스크롤로도 닿지 않는다(실측 2026-09-15 · <see cref="FixedPitchFont"/>).
-    ///   주의: <b>막지 않고 되돌린다</b> — 가변폭이 오면 폴백 글꼴로 내리고 로그에 남긴다.
-    ///     사용자가 고른 것을 조용히 버리지도, 깨진 채로 두지도 않는다.
+    ///   Warning: <b>whether it is fixed pitch is checked <u>here</u>.</b> The three descendants each read
+    ///   <c>TAppConfig.Default 'editor.fontFamily'</c> and wrote a <c>Cascadia Code</c>→<c>Consolas</c> fallback, but
+    ///   all three only checked "is it installed" and <b>not whether it is fixed pitch</b>: if <c>Segoe UI</c> was in
+    ///   settings it was applied as is, and then a large part of long lines could not be reached even by horizontal
+    ///   scrolling (see <see cref="FixedPitchFont"/>).
+    ///   Warning: <b>it does not block but falls back</b>: if a variable-pitch font comes, it drops to the fallback font
+    ///     and logs it. What the user chose is neither silently discarded nor left broken.
     /// </remarks>
     procedure ApplyEditorFont(const ASizePt: Integer = 0); virtual;
-    /// <summary>강조 정의와 그 색 파일을 짝으로 읽는다.</summary>
-    /// <param name="AName">정의 이름(확장자 없이). 빈 문자열이면 아무 일도 하지 않는다.</param>
-    /// <returns>정의를 읽었으면 True. 색 파일은 없어도 True 다(테마가 대신한다).</returns>
+    /// <summary>Reads a highlight definition and its color file as a pair.</summary>
+    /// <param name="AName">Definition name (without extension). Does nothing if an empty string.</param>
+    /// <returns>True if the definition was read. True even without a color file (the theme takes its place).</returns>
     /// <remarks>
-    ///   주의: <c>&lt;data&gt;\editor\highlighters\&lt;이름&gt;.json</c> 과 같은 이름의
-    ///   <c>colors\</c> 짝을 읽는다 — 파생 셋이 이 조립을 각자 적고 있었다.
-    ///   주의: <b>색 파일이 없으면 그대로 둔다</b> — <see cref="ApplyThemeFromSCTheme"/> 가 이미
-    ///   칠해 둔 것을 지우면 화면이 기본색으로 돌아간다.
+    ///   Warning: reads <c>&lt;data&gt;\editor\highlighters\&lt;name&gt;.json</c> and its <c>colors\</c> counterpart of
+    ///   the same name: the three descendants each wrote this assembly.
+    ///   Warning: <b>without a color file, it leaves things as they are</b>: erasing what
+    ///   <see cref="ApplyThemeFromSCTheme"/> already painted would return the screen to default colors.
     /// </remarks>
     function LoadHighlighter(const AName: string): Boolean; virtual;
     /// <summary>
-    ///   IThemeObserver 구현(TCustomControl 조상에서 상속) override.
-    ///   전역 테마(Vcl.Themes)가 변경되면 즉시 크로마를 재적용한다.
+    ///   Override of the IThemeObserver implementation (inherited from the TCustomControl ancestor).
+    ///   Reapplies the chrome immediately when the global theme (Vcl.Themes) changes.
     /// </summary>
     procedure ThemeChanged; override;
 
     // ---- IAccessibleControl (UI Automation) ----
-    // 다른 SC 컨트롤 66개가 이미 구현하는 인터페이스인데 에디터만 빠져 있어, 자동화 도구에
-    // 문서 내용·읽기전용 여부가 노출되지 않았다. 역할은 urDocument(코드 문서).
-    /// <summary>UIA 역할 — 코드 문서이므로 <c>urDocument</c>.</summary>
+    // An interface 66 other SC controls already implement, but only the editor lacked it, so automation tools were
+    // not shown the document contents or read-only state. The role is urDocument (code document).
+    /// <summary>UIA role: <c>urDocument</c>, since it is a code document.</summary>
     function  UIARole: TUIARole;
-    /// <summary>UIA Name — Hint 가 있으면 Hint, 없으면 컴포넌트 Name.</summary>
+    /// <summary>UIA Name: the Hint if there is one, otherwise the component Name.</summary>
     function  UIAName: string;
-    /// <summary>UIA Value — 편집 중인 전체 텍스트.</summary>
+    /// <summary>UIA Value: the whole text being edited.</summary>
     function  UIAValue: string;
-    /// <summary>지원 패턴 — 값 읽기/쓰기, 텍스트, 스크롤.</summary>
+    /// <summary>Supported patterns: reading and writing the value, text, scroll.</summary>
     function  UIAPatterns: TUIAPatterns;
     function  UIAEnabled: Boolean;
     procedure UIAInvoke;
     function  UIAToggleState: TUIAToggle;
     procedure UIAToggle;
-    /// <summary>읽기 전용 여부 — 에디터의 ReadOnly 를 그대로 노출.</summary>
+    /// <summary>Whether read-only: exposes the editor's ReadOnly as is.</summary>
     function  UIAReadOnly: Boolean;
-    /// <summary>UIA 로 전체 텍스트를 교체한다(읽기 전용이면 무시).</summary>
+    /// <summary>Replaces the whole text through UIA (ignored if read-only).</summary>
     procedure UIASetValue(const AValue: string);
     function  UIAElements: TUIAElements;
     procedure UIAElementInvoke(const AId: Integer);
@@ -867,207 +909,225 @@ type
 
     // ---- Markers ----
     procedure SetMarkers(const AMarkers: TArray<TEditorMarker>);
-    /// <summary>캐럿 자리에 걸친 문제들의 빠른 수정을 모은다.</summary>
-    /// <param name="ALine">줄(0부터 — <c>TextPosition.Line</c>).</param>
-    /// <param name="AChar">칸(1부터 — <c>TextPosition.Char</c>). 문제 범위의 바로 뒤 칸도 받는다(방금 친 낱말 끝).</param>
-    /// <returns>수정들. 없으면 빈 배열.</returns>
+    /// <summary>Collects the quick fixes of the problems covering the caret place.</summary>
+    /// <param name="ALine">Line (from 0: <c>TextPosition.Line</c>).</param>
+    /// <param name="AChar">Column (from 1: <c>TextPosition.Char</c>). The column right after the problem range is also
+    /// accepted (end of the word just typed).</param>
+    /// <returns>The fixes. An empty array if none.</returns>
     function  MarkerFixesAt(const ALine, AChar: Integer): TArray<TEditorMarkerFix>;
-    /// <summary>그 줄(0부터)에 걸린 문제들의 빠른 수정 — 칸은 보지 않는다(거터 전구).</summary>
+    /// <summary>Quick fixes of the problems on that line (from 0): columns are not looked at (gutter light
+/// bulb).</summary>
     function  LineMarkerFixes(const ALine: Integer): TArray<TEditorMarkerFix>;
-    /// <summary>빠른 수정 하나를 적용한다 — 실행 취소 한 번으로 되돌릴 수 있다.</summary>
-    /// <param name="AFix">적용할 수정. 범위가 문서 밖이면 아무것도 하지 않는다.</param>
+    /// <summary>Applies one quick fix: can be undone with one undo.</summary>
+    /// <param name="AFix">Fix to apply. Does nothing if the range is outside the document.</param>
     procedure ApplyMarkerFix(const AFix: TEditorMarkerFix);
     procedure ClearMarkers;
 
-    // ---- 린트 ----
-    /// <summary>지금 곧바로 린트를 건다(저장할 때처럼 <b>기다릴 수 없는</b> 자리).</summary>
-    /// <remarks>주의: 디바운스를 지나지 않는다. 검사 자체는 여전히 워커에서 돌고 결과만 돌아온다.</remarks>
+    // ---- lint ----
+    /// <summary>Queues lint right now (for places that <b>cannot wait</b>, such as saving).</summary>
+    /// <remarks>Warning: does not go through the debounce. The check itself still runs on a worker and only the result
+    /// comes back.</remarks>
     procedure Lint;
-    /// <summary>린트 결과를 지운다 — 훅을 떼거나 문서를 닫을 때.</summary>
+    /// <summary>Clears lint results: when detaching the hook or closing the document.</summary>
     procedure ClearLint;
-    /// <summary>다음(또는 이전) 문제로 커서를 옮긴다.</summary>
-    /// <param name="AForward">앞으로 갈 것인가. False 면 뒤로.</param>
-    /// <returns>옮겼으면 True. 문제가 하나도 없으면 False.</returns>
+    /// <summary>Moves the cursor to the next (or previous) problem.</summary>
+    /// <param name="AForward">Whether to go forward. If False, backward.</param>
+    /// <returns>True if moved. False if there is no problem at all.</returns>
     /// <remarks>
-    ///   주의: <b>끝에서 되돌아 감는다</b>(wrap). 마지막 문제에서 한 번 더 누르면 첫 문제로 간다 —
-    ///   그러지 않으면 「더 없다」와 「키가 안 먹는다」를 구별할 수 없다.
-    ///   주의: <b>같은 자리의 마커는 하나로 센다</b> — 한 자리에 규칙이 둘 걸렸다고 두 번 눌러야
-    ///     넘어가면 세는 사람만 헷갈린다.
+    ///   Warning: <b>wraps around at the end</b>. Pressing once more at the last problem goes to the first: otherwise
+    ///   "there are no more" cannot be told apart from "the key does not work".
+    ///   Warning: <b>markers at the same place count as one</b>: having to press twice to pass because two rules hit one
+    ///     place only confuses the person counting.
     /// </remarks>
     function  GoToNextIssue(AForward: Boolean = True): Boolean;
-    /// <summary>지금 들고 있는 문제의 개수(마커 자리 기준).</summary>
+    /// <summary>Number of problems held now (by marker places).</summary>
     function  IssueCount: Integer;
-    /// <summary>지금 들고 있는 문제들 — 줄·칸 차례로.</summary>
+    /// <summary>Problems held now: in line and column order.</summary>
     /// <remarks>
-    ///   주의: <b>목록 패널이 스스로 모아 두지 않게 한다.</b> 편집기가 이미 마커를 들고 있으므로
-    ///   바깥에서 또 한 벌을 쌓으면 <b>둘이 어긋나는 날</b>이 온다(되돌리기로 줄이 바뀔 때 특히).
-    ///   물어보는 편이 늘 맞다.
-    ///   주의: 한 마커가 여러 줄에 걸치면 <c>SetMarkers</c> 가 줄마다 등록해 두었으므로, 여기서는
-    ///     <b>시작 줄에 선 것만</b> 낸다 — 그러지 않으면 같은 문제가 여러 번 목록에 선다.
+    ///   Warning: <b>keeps a list panel from collecting them itself.</b> The editor already holds the markers, so
+    ///   building another copy outside will one day <b>leave the two out of step</b> (especially when undo changes
+    ///   lines). Asking is always right.
+    ///   Warning: a marker spanning several lines was registered per line by <c>SetMarkers</c>, so here <b>only those
+    ///     standing at the start line</b> are given: otherwise the same problem appears several times in the list.
     /// </remarks>
     function  Issues: TArray<TEditorMarker>;
-    /// <summary>린트 한 판. <c>nil</c> 이면 린트를 하지 않는다(기본).</summary>
+    /// <summary>One round of lint. If <c>nil</c>, no lint (default).</summary>
     /// <remarks>
-    ///   주의: <b>이것이 베이스의 전부다.</b> 편집기는 규칙을 하나도 모르고, 무엇을 문제로 볼지는
-    ///   꽂는 쪽이 정한다 — 마크다운 편집기는 마크다운 규칙을, 코드 편집기는 그 언어의 규칙을.
-    ///   주의: 규칙이 여럿이고 이름·설정이 붙으면 <c>TextEditor.SCLint</c> 의 <c>ILinter</c> 와
-    ///     <c>AttachLinter</c> 로 한 겹 올린다. <b>편집기는 그 유닛을 모른다</b> —
-    ///     아는 쪽이 늘 그쪽이라야 유닛이 순환하지 않는다.
-    ///   주의: <b>워커 스레드에서 불린다</b> — 자세한 것은 <see cref="TLintProc"/>.
+    ///   Warning: <b>this is the whole of the base.</b> The editor knows no rules, and what counts as a problem is
+    ///   decided by the one plugging in: the markdown editor markdown rules, the code editor the rules of its language.
+    ///   Warning: when there are many rules with names and settings, raise one layer with <c>ILinter</c> of
+    ///     <c>TextEditor.SCLint</c> and <c>AttachLinter</c>. <b>The editor does not know that unit</b>: the side that
+    ///     knows must always be that one so that units do not become circular.
+    ///   Warning: <b>called on a worker thread</b>: see <see cref="TLintProc"/> for details.
     /// </remarks>
     property OnLint: TLintProc read FOnLint write FOnLint;
-    /// <summary>찾기 창을 띄운다(처음이면 만든다).</summary>
-    /// <param name="AMode">찾기만 보일지, 바꾸기까지 보일지.</param>
-    /// <param name="AInitialText">찾을 칸에 미리 적을 글자. 비우면 <b>지금 고른 글</b>을 쓴다.</param>
+    /// <summary>Shows the find window (creates it the first time).</summary>
+    /// <param name="AMode">Whether to show find only, or find and replace.</param>
+    /// <param name="AInitialText">Text to prefill in the find field. If empty, the <b>currently selected text</b> is
+    /// used.</param>
     /// <remarks>
-    ///   주의: <b>모덜리스다</b> — 곧바로 돌아온다. 창은 편집기가 들고 있다가 함께 버린다.
-    ///   주의: <b>닫아도 버리지 않는다</b> — 다시 열면 찾던 말과 옵션이 그대로 있어야 한다.
-    ///   주의: 한 줄로 쓸 수 있는 것이 이 메서드를 둔 까닭이다: 앱이 컨트롤러와 창을 손수
-    ///     만들어 엮지 않아도 <c>Ctrl+F</c> 에 이것만 걸면 찾기가 선다.
+    ///   Warning: <b>it is modeless</b>: returns right away. The editor holds the window and discards it together.
+    ///   Warning: <b>not discarded when closed</b>: reopening must keep the search term and options.
+    ///   Warning: being usable in one line is why this method exists: without the app making and wiring the controller
+    ///     and window by hand, hooking only this to <c>Ctrl+F</c> gives find.
     /// </remarks>
     procedure ShowFindDialog(AMode: TFindDialogMode = sfmReplace;
       const AInitialText: string = '');
-    /// <summary>보기 명령을 할 수 있는가(IViewTarget).</summary>
+    /// <summary>Whether the view command can be done (IViewTarget).</summary>
     function  CanView(ACommand: TViewCommand): Boolean;
-    /// <summary>보기 명령을 수행한다(IViewTarget).</summary>
+    /// <summary>Performs the view command (IViewTarget).</summary>
     procedure ExecuteView(ACommand: TViewCommand);
-    /// <summary>찾기 명령을 할 수 있는가(IFindTarget).</summary>
+    /// <summary>Whether the find command can be done (IFindTarget).</summary>
     function  CanFind(ACommand: TFindCommand): Boolean;
-    /// <summary>찾기 명령을 수행한다(IFindTarget).</summary>
+    /// <summary>Performs the find command (IFindTarget).</summary>
     procedure ExecuteFind(ACommand: TFindCommand);
-    // IEditTarget·IUndoTarget — 표준 편집 액션(TEditAction)이 이 편집기에도 닿게 한다.
-    //   주의: CanUndo·CanRedo·CanPaste 는 조상의 프로퍼티라 계약 메서드를 다른 이름으로 잇는다.
+    // IEditTarget and IUndoTarget: so that the standard edit actions (TEditAction) reach this editor too.
+    //   Warning: CanUndo, CanRedo and CanPaste are properties of the ancestor, so the contract methods are linked under other names.
     function  IEditTarget.CanPaste = EditCanPaste;
     function  IUndoTarget.CanUndo = EditCanUndo;
     function  IUndoTarget.CanRedo = EditCanRedo;
-    /// <summary>선택이 있고 읽기 전용이 아니면 True.</summary>
+    /// <summary>True if there is a selection and it is not read-only.</summary>
     function  CanCut: Boolean;
-    /// <summary>선택이 있으면 True.</summary>
+    /// <summary>True if there is a selection.</summary>
     function  CanCopy: Boolean;
-    /// <summary>읽기 전용이 아니고 붙여넣을 것이 있으면 True.</summary>
+    /// <summary>True if not read-only and there is something to paste.</summary>
     function  EditCanPaste: Boolean;
-    /// <summary>선택이 있고 읽기 전용이 아니면 True.</summary>
+    /// <summary>True if there is a selection and it is not read-only.</summary>
     function  CanDelete: Boolean;
-    /// <summary>글이 있으면 True.</summary>
+    /// <summary>True if there is text.</summary>
     function  CanSelectAll: Boolean;
-    /// <summary>선택을 잘라낸다.</summary>
+    /// <summary>Cuts the selection.</summary>
     procedure EditCut;
-    /// <summary>선택을 복사한다.</summary>
+    /// <summary>Copies the selection.</summary>
     procedure EditCopy;
-    /// <summary>붙여넣는다.</summary>
+    /// <summary>Pastes.</summary>
     procedure EditPaste;
-    /// <summary>선택을 지운다.</summary>
+    /// <summary>Deletes the selection.</summary>
     procedure EditDelete;
-    /// <summary>전체를 선택한다.</summary>
+    /// <summary>Selects all.</summary>
     procedure EditSelectAll;
-    /// <summary>되돌릴 편집이 있으면 True.</summary>
+    /// <summary>True if there is an edit to undo.</summary>
     function  EditCanUndo: Boolean;
-    /// <summary>다시 실행할 편집이 있으면 True.</summary>
+    /// <summary>True if there is an edit to redo.</summary>
     function  EditCanRedo: Boolean;
-    /// <summary>마지막 편집을 되돌린다.</summary>
+    /// <summary>Undoes the last edit.</summary>
     procedure EditUndo;
-    /// <summary>되돌린 편집을 다시 실행한다.</summary>
+    /// <summary>Redoes the undone edit.</summary>
     procedure EditRedo;
 
-    /// <summary>찾기의 상태와 동작. 처음 읽을 때 만들어진다.</summary>
-    /// <remarks>주의: 막대·사이드바처럼 <b>제 화면</b>을 쓰는 앱은 창을 띄우지 않고 이것만 쓴다.</remarks>
+    /// <summary>State and behavior of find. Created on first read.</summary>
+    /// <remarks>Warning: an app using <b>its own screen</b>, such as a bar or sidebar, uses only this without showing
+    /// the window.</remarks>
     property FindController: TEditorFindController read GetFindController;
-    /// <summary>어떤 종류의 찾기 창을 만들 것인가. 기본은 내장 <c>TEditorFindDialog</c>.</summary>
+    /// <summary>What kind of find window to create. The default is the built-in <c>TEditorFindDialog</c>.</summary>
     /// <remarks>
-    ///   주의: <b>창을 만들기 <u>전에</u> 넣어야 한다</b> — 이미 만든 창은 그대로 쓰인다(닫아도
-    ///   살려 두므로). 보통은 편집기를 만든 직후에 한 번 넣는다.
+    ///   Warning: <b>must be set <u>before</u> the window is created</b>: a window already made is used as is (since it
+    ///   is kept alive when closed). Usually set once right after creating the editor.
     /// </remarks>
     property FindDialogClass: TEditorFindDialogClass read FFindDialogClass write FFindDialogClass;
 
-    /// <summary>완성 후보를 짓는 훅. <c>nil</c> 이면 편집기의 기본 동작만 돈다.</summary>
+    /// <summary>Hook that builds completion candidates. If <c>nil</c>, only the editor's default behavior runs.</summary>
     /// <remarks>
-    ///   주의: <b>손으로 꽂지 말고 <c>AttachCompletion</c>(<c>TextEditor.SCComplete</c>)을 쓴다</b> —
-    ///   자리 판정과 「목록을 내가 짓는다」의 함정 셋이 거기 한 곳에 모여 있다.
-    ///   주의: <b>워커가 아니라 메인 스레드</b>다(<see cref="TCompleteProc"/>).
+    ///   Warning: <b>do not plug it in by hand; use <c>AttachCompletion</c> (<c>TextEditor.SCComplete</c>)</b>: the
+    ///   three traps of position judgment and "I build the list" are gathered there in one place.
+    ///   Warning: it is <b>the main thread, not a worker</b> (<see cref="TCompleteProc"/>).
     /// </remarks>
     property OnComplete: TCompleteProc read FOnComplete write FOnComplete;
-    /// <summary>린트를 돌릴 것인가. 기본 True — 훅이 없으면 어차피 아무 일도 없다.</summary>
+    /// <summary>Whether to run lint. Default True: without a hook nothing happens anyway.</summary>
     property LintEnabled: Boolean read FLintEnabled write FLintEnabled;
-    /// <summary>거터(표시 칸)에 문제 표식을 그릴 것인가. 기본 True.</summary>
+    /// <summary>Whether to draw problem marks in the gutter (mark column). Default True.</summary>
     /// <remarks>
-    ///   주의: 밑줄은 <b>그 자리</b>를 말하고 거터 표식은 <b>그 줄</b>을 말한다 — 접혀 있거나
-    ///   가로로 밀려 밑줄이 화면 밖일 때도 거터는 남는다. 그래서 둘 다 둔다.
-    ///   주의: 표시 칸이 꺼져 있으면(<c>LeftMargin.MarksPanel</c>) 이 값과 무관하게 그려지지 않는다 —
-    ///     그릴 자리가 없기 때문이다.
+    ///   Warning: the underline tells <b>the place</b> and the gutter mark tells <b>the line</b>: the gutter remains
+    ///   even when folded or when scrolled horizontally so that the underline is off screen. So both are kept.
+    ///   Warning: if the mark column is off (<c>LeftMargin.MarksPanel</c>), nothing is drawn regardless of this value:
+    ///     there is no place to draw.
     /// </remarks>
     property GutterIssueIcons: Boolean read FGutterIssueIcons write SetGutterIssueIcons;
-    /// <summary>캐럿이 있는 줄의 문제를 <b>줄 끝에 글로</b> 보여 준다(기본 켬).</summary>
+    /// <summary>Shows the problem of the caret line <b>as text at the line end</b> (on by default).</summary>
     /// <remarks>
-    ///   주의: <b>캐럿 줄만이다</b> — VS Code 의 Error Lens 확장은 모든 줄에 붙이는데, 그것은
-    ///   코드에 맞는 방식이고 <b>산문에서는 글을 읽을 수 없게</b> 만든다. 여기서는 읽을 때
-    ///   물결만 보이고, 고치러 그 줄로 가면 까닭이 저절로 나온다.
-    ///   <para>주의: 마우스를 올릴 필요가 없다는 것이 요점이다 — 호버는 보조 수단으로 남는다.</para>
+    ///   Warning: <b>only the caret line</b>: the VS Code Error Lens extension attaches to every line, which suits code
+    ///   but makes <b>prose unreadable</b>. Here, only the squiggle shows while reading, and going to the line to fix it
+    ///   brings the reason up by itself.
+    ///   <para>Warning: the point is that there is no need to hover: hover stays as a secondary means.</para>
     /// </remarks>
     property IssueInlineMessage: Boolean read FIssueInlineMessage write SetIssueInlineMessage;
-    /// <summary>문제 목록이 바뀌었다 — 검사가 끝났거나 지워졌을 때.</summary>
-    /// <remarks>주의: 목록 패널·상태표시줄이 이것으로 다시 그린다. <b>메인 스레드에서</b> 온다.</remarks>
+    /// <summary>The problem list changed: when a check finished or it was cleared.</summary>
+    /// <remarks>Warning: list panels and status bars redraw on this. Comes <b>on the main thread</b>.</remarks>
     property OnIssuesChanged: TNotifyEvent read FOnIssuesChanged write FOnIssuesChanged;
 
-    /// <summary>그 자리가 변경 줄 띠 위인가 — 맞으면 <see cref="LineChanges"/> 의 차례, 아니면 -1.</summary>
-    /// <param name="X">클라이언트 X.</param>
-    /// <param name="Y">클라이언트 Y.</param>
-    /// <remarks>주의: 띠는 3px 남짓이라 맞히기는 그보다 넓게 받는다. 한 번이라도 그린 뒤에만 맞는다(자리는 그릴 때 정한다).</remarks>
+    /// <summary>Whether that place is over a changed-line bar: if so, the order in <see cref="LineChanges"/>, otherwise
+/// -1.</summary>
+    /// <param name="X">Client X.</param>
+    /// <param name="Y">Client Y.</param>
+    /// <remarks>Warning: the bar is about 3px, so hit testing accepts a wider area. It hits only after having been drawn
+    /// at least once (the position is decided when drawing).</remarks>
     function  LineChangeAt(const X, Y: Integer): Integer;
-    /// <summary>여백의 변경 줄 표시 — 추가(초록 띠)·수정(파랑 띠)·삭제(줄 사이 빨간 쐐기).</summary>
+    /// <summary>Changed-line marks in the margin: added (green bar), modified (blue bar), deleted (red wedge between
+/// lines).</summary>
     /// <remarks>
-    ///   주의: <b>밀어 넣는 값이다</b> — 글이 바뀌어도 편집기가 스스로 다시 셈하지 않는다. 비교 기준을 아는 쪽(호스트)이
-    ///   고친 뒤 다시 넣는다. 그 사이 줄이 밀린 표시가 잠깐 보일 수 있다.
-    ///   주의: 빈 배열을 넣으면 지운다.
+    ///   Warning: <b>the value is pushed in</b>: the editor does not recompute by itself when the text changes. The one
+    ///   who knows the comparison base (the host) puts it in again after edits. Meanwhile marks with shifted lines may
+    ///   be seen briefly.
+    ///   Warning: putting an empty array clears.
     /// </remarks>
     property LineChanges: TLineChanges read FLineChanges write SetLineChanges;
-    /// <summary>변경 줄 띠를 눌렀다. 주의: 편집기의 누름 처리(캐럿 옮기기)는 건너뛴다 — 메뉴는 누름이 끝난 뒤에 띄울 것.</summary>
+    /// <summary>A changed-line bar was pressed. Warning: the editor's press handling (moving the caret) is skipped: show a
+/// menu after the press ends.</summary>
     property OnLineChangeClick: TLineChangeClickEvent read FOnLineChangeClick write FOnLineChangeClick;
-    /// <summary>변경 줄 띠 위의 툴팁 글을 묻는다.</summary>
+    /// <summary>Asks for the tooltip text over a changed-line bar.</summary>
     property OnLineChangeHint: TLineChangeHintEvent read FOnLineChangeHint write FOnLineChangeHint;
-    /// <summary>호스트의 줄 끝 글(<see cref="OnLineEndText"/>)을 눌렀다. 주의: 편집기의 누름 처리는 건너뛴다.</summary>
+    /// <summary>The host line end text (<see cref="OnLineEndText"/>) was pressed. Warning: the editor's press handling is
+/// skipped.</summary>
     property OnLineEndClick: TLineEndClickEvent read FOnLineEndClick write FOnLineEndClick;
-    /// <summary>거터 전구를 눌렀다 — 있으면 캐럿 줄에 빠른 수정이 있을 때 전구를 그린다.</summary>
+    /// <summary>The gutter light bulb was pressed: if set, the bulb is drawn when the caret line has a quick fix.</summary>
     property OnLightBulbClick: TNotifyEvent read FOnLightBulbClick write FOnLightBulbClick;
-    /// <summary>문제 툴팁 끝의 빠른 수정 안내 — 비면 기본(SQuickFixHint). 호스트의 단축키를 적는다.</summary>
+    /// <summary>Quick fix hint at the end of the problem tooltip: if empty, the default (SQuickFixHint). Write the host's
+/// shortcut.</summary>
     property QuickFixHint: string read FQuickFixHint write FQuickFixHint;
-    /// <summary>거터 표시 칸의 줄 표식(재정의 표시). 문제 점이 있는 줄에서는 점이 이긴다. 빈 배열이면 지운다.</summary>
+    /// <summary>Line marks in the gutter mark column (override marks). On a line with a problem dot, the dot wins. An
+/// empty array clears.</summary>
     property LineGlyphs: TArray<TEditorLineGlyph> read FLineGlyphs write SetLineGlyphs;
-    /// <summary>스크롤 막대에 찍을 호스트 표식(문제 표식 밑에). 빈 배열이면 지운다.</summary>
+    /// <summary>Host marks to put on the scroll bar (below the problem marks). An empty array clears.</summary>
     property OverviewMarks: TArray<TEditorOverviewMark> read FOverviewMarks write SetOverviewMarks;
-    /// <summary>줄 표식을 눌렀다. 주의: 편집기의 누름 처리는 건너뛴다.</summary>
+    /// <summary>A line mark was pressed. Warning: the editor's press handling is skipped.</summary>
     property OnLineGlyphClick: TLineGlyphClickEvent read FOnLineGlyphClick write FOnLineGlyphClick;
-    /// <summary>실행 표시(시험) — <b>줄 차례</b>로, 한 줄에 하나. 표시 칸의 오른쪽 반이라 문제 점·전구·재정의 표시와
-    ///   함께 보인다. 줄이 늘거나 줄면 따라 옮긴다. 빈 배열이면 지운다.</summary>
+    /// <summary>Run marks (tests): in <b>line order</b>, one per line. In the right half of the mark column, so shown
+    ///   together with problem dots, light bulbs and override marks. Moved along when lines increase or decrease. An
+    ///   empty array clears.</summary>
     property RunMarks: TArray<TEditorRunMark> read FRunMarks write SetRunMarks;
-    /// <summary>실행 표시를 눌렀다. 주의: 편집기의 누름 처리는 건너뛴다.</summary>
+    /// <summary>A run mark was pressed. Warning: the editor's press handling is skipped.</summary>
     property OnRunMarkClick: TLineGlyphClickEvent read FOnRunMarkClick write FOnRunMarkClick;
-    /// <summary>그 자리의 실행 표시가 있는 줄(0부터), 없으면 -1. 책갈피에 덮인 것은 없는 것이다.</summary>
+    /// <summary>The line (from 0) of the run mark at that place, -1 if none. One covered by a bookmark counts as
+/// none.</summary>
     function RunMarkAt(const X, Y: Integer): Integer;
-    /// <summary>줄 끝의 결과 글 — <b>줄 차례</b>로, 한 줄에 하나.</summary>
+    /// <summary>Result text at line end: in <b>line order</b>, one per line.</summary>
     property LineNotes: TArray<TEditorLineNote> read FLineNotes write SetLineNotes;
     property OnLineNoteClick: TLineEndClickEvent read FOnLineNoteClick write FOnLineNoteClick;
-    /// <summary>글을 고쳤다: 실행 표시와 결과 글을 모두 옛 것으로(흐리게).</summary>
+    /// <summary>The text was edited: makes all run marks and result texts old (faint).</summary>
     procedure AgeRunMarks;
-    /// <summary>줄 끝에 흐린 글로 붙일 말을 묻는다(blame 따위).</summary>
+    /// <summary>Asks for text to attach faintly at the line end (blame and the like).</summary>
     /// <remarks>
-    ///   주의: <b>문제 표시가 이긴다</b> — 그 줄에 줄 끝 문제 글이 있으면 묻지 않는다. 고칠 것이 먼저다.
-    ///   주의: 그리는 줄마다 묻는다 — 싸게 답할 것. 산문 편집기라면 캐럿 줄만 답하는 것을 권한다(<see cref="IssueInlineMessage"/>).
+    ///   Warning: <b>the problem display wins</b>: if the line has line end problem text, it is not asked. What needs
+    ///   fixing comes first.
+    ///   Warning: asked for every line drawn: answer cheaply. For a prose editor, answering only for the caret line is
+    ///   recommended (<see cref="IssueInlineMessage"/>).
     /// </remarks>
     property OnLineEndText: TLineEndTextEvent read FOnLineEndText write FOnLineEndText;
 
-    /// <summary>테마가 바뀌어 <b>강조 색표를 다시 지은 직후</b> 발생합니다.</summary>
+    /// <summary>Raised <b>right after the highlight color table is rebuilt</b> because the theme changed.</summary>
     /// <remarks>
-    ///   주의: <b>호스트가 넣어 둔 요소 색은 이때 <u>사라진 상태</u>입니다</b> —
-    ///   <c>Highlighter.Colors.AddElements</c> 가 표를 비우고 <b>아는 이름만</b> 다시 담기
-    ///   때문입니다. 앱이 직접 채워 넣은 요소(문서 문법의 색 따위)가 있으면 이 이벤트에서
-    ///   <b>다시 넣어야</b> 합니다. 그러지 않으면 테마를 바꾼 순간 그 색들이 조용히 없어집니다.
-    ///   <para>주의: 앱의 테마 훅에서 다시 칠하는 것으로는 부족합니다 — 관찰자 순서에 따라 그쪽이
-    ///   <b>먼저</b> 돌면 곧바로 다시 지워집니다.</para>
+    ///   Warning: <b>element colors the host put in are <u>gone</u> at this moment</b>, because
+    ///   <c>Highlighter.Colors.AddElements</c> empties the table and puts back <b>only the names it knows</b>. If the
+    ///   app filled in elements itself (colors of the document grammar and so on), it <b>must put them in again</b> in
+    ///   this event. Otherwise those colors silently disappear the moment the theme changes.
+    ///   <para>Warning: repainting in the app's theme hook is not enough: depending on observer order, if that one runs
+    ///   <b>first</b> it is erased again right away.</para>
     /// </remarks>
     property OnColorsRebuilt: TNotifyEvent read FOnColorsRebuilt write FOnColorsRebuilt;
-    /// <summary>마우스가 머문 자리에 띄울 말을 묻는다 — 문제 표시(마커)가 없는 자리에서만 불린다.</summary>
-    /// <remarks>주의: 「뜰까」(<c>AProbe = True</c>, 마우스가 움직일 때마다)와 「무엇이 뜰까」(<c>False</c>, 띄울 때 한 번)로
-    ///   나뉘어 온다 — 앞의 것에서는 싼 판정만 하십시오.</remarks>
+    /// <summary>Asks for the text to show where the mouse rests: called only at places without a problem mark
+/// (marker).</summary>
+    /// <remarks>Warning: comes split into "whether to show" (<c>AProbe = True</c>, every time the mouse moves) and "what
+    ///   to show" (<c>False</c>, once when showing): in the former do only a cheap check.</remarks>
     property OnHoverInfo: TEditorHoverEvent read FOnHoverInfo write FOnHoverInfo;
     // ---- Decorations ----
     function  AddDecoration(const AStartLine, AStartCol, AEndLine, AEndCol: Integer;
@@ -1075,21 +1135,21 @@ type
     procedure RemoveDecoration(const AId: Integer);
     procedure ClearDecorations;
 
-    // ---- 링크(Ctrl+hover) 밑줄 ----
+    // ---- link (Ctrl+hover) underline ----
     /// <summary>
-    ///   지정 구간(0-based 줄, 1-based [AStartChar, AEndChar) 문자 범위)에 하이퍼링크식
-    ///   직선 밑줄을 표시한다. Ctrl+hover 로 열 수 있는 참조(예: require 경로)를 강조하는 용도.
-    ///   같은 구간이면 재그리지 않는다.
+    ///   Shows a hyperlink-style straight underline on the given range (0-based line, 1-based [AStartChar, AEndChar)
+    ///   character range). Used to highlight a reference that can be opened with Ctrl+hover (such as a require path).
+    ///   Not redrawn for the same range.
     /// </summary>
     procedure SetLinkHighlight(const ALine0, AStartChar, AEndChar: Integer);
-    /// <summary>링크 밑줄 강조를 제거한다.</summary>
+    /// <summary>Removes the link underline highlight.</summary>
     procedure ClearLinkHighlight;
 
     /// <summary>
-    ///   특수 주석 색상 강조("Better Comments" 스타일). 켜면 줄 주석의 접두 마커에 따라
-    ///   색을 달리한다: <c>// !</c> 빨강, <c>// ?</c> 파랑, <c>// *</c> 초록,
-    ///   <c>// TODO/FIXME/HACK/NOTE/BUG</c> 주황, <c>// //</c>(주석 처리된 코드) 취소선+흐림.
-    ///   일반 주석은 그대로. 기본 False(opt-in).
+    ///   Special comment color highlighting ("Better Comments" style). When on, the color varies by the prefix marker of
+    ///   a line comment: <c>// !</c> red, <c>// ?</c> blue, <c>// *</c> green,
+    ///   <c>// TODO/FIXME/HACK/NOTE/BUG</c> orange, <c>// //</c> (commented-out code) strikethrough + faint.
+    ///   Ordinary comments stay as they are. Default False (opt-in).
     /// </summary>
     property PrettyComments: Boolean read FPrettyComments write FPrettyComments;
 
@@ -1117,59 +1177,64 @@ type
     procedure MarkReady;
 
     property FontSize: Integer read GetFontSize write SetFontSize;
-    // ---- Keyboard macro (record / playback) — SCEditor 매크로 기능 이식 ----
-    /// <summary>기록 중이면 중지, 아니면 키 동작 기록 시작 (토글).</summary>
+    // ---- Keyboard macro (record / playback): port of the SCEditor macro feature ----
+    /// <summary>Stops if recording, otherwise starts recording key actions (toggle).</summary>
     procedure MacroRecordToggle;
-    /// <summary>기록된 키 동작을 재생.</summary>
+    /// <summary>Plays back the recorded key actions.</summary>
     procedure MacroPlay;
-    /// <summary>기록/재생을 중지.</summary>
+    /// <summary>Stops recording or playback.</summary>
     procedure MacroStop;
-    /// <summary>현재 매크로 상태(msStopped/msRecording/msPlaying/msPaused).</summary>
+    /// <summary>Current macro state (msStopped/msRecording/msPlaying/msPaused).</summary>
     function  MacroState: TTextEditorMacroState;
-    /// <summary>기록된 이벤트가 없으면 True.</summary>
+    /// <summary>True if there are no recorded events.</summary>
     function  MacroIsEmpty: Boolean;
-    /// <summary>매크로를 파일로 저장.</summary>
+    /// <summary>Saves the macro to a file.</summary>
     procedure MacroSaveToFile(const AFileName: string);
-    /// <summary>파일에서 매크로를 불러옴.</summary>
+    /// <summary>Loads a macro from a file.</summary>
     procedure MacroLoadFromFile(const AFileName: string);
-    /// <summary>슬롯(번호)별 매크로 저장 — 실행파일 폴더의 macro_slot_N.tmac.</summary>
+    /// <summary>Saves the macro of a slot (number): macro_slot_N.tmac in the executable folder.</summary>
     procedure MacroSaveSlot(const ASlot: Integer);
-    /// <summary>슬롯(번호)에서 매크로 불러오기. 파일 없으면 무시.</summary>
+    /// <summary>Loads the macro from a slot (number). Ignored if there is no file.</summary>
     procedure MacroLoadSlot(const ASlot: Integer);
 
-    // ---- Bookmarks (슬롯별 토글/이동) ----
-    /// <summary>지정 슬롯의 북마크를 토글(현재 위치에 설정/해제). 네이티브 ToggleBookmark(ASlot) 위임.</summary>
+    // ---- Bookmarks (toggle and go per slot) ----
+    /// <summary>Toggles the bookmark of the given slot (sets or clears at the current position). Delegates to the native
+    /// ToggleBookmark(ASlot).</summary>
     procedure ToggleBookmarkSlot(const ASlot: Integer);
-    /// <summary>지정 슬롯의 북마크 위치로 이동. 네이티브 GoToBookmark(ASlot) 위임.</summary>
+    /// <summary>Moves to the bookmark position of the given slot. Delegates to the native GoToBookmark(ASlot).</summary>
     procedure GoToBookmarkSlot(const ASlot: Integer);
 
     property MinimapVisible: Boolean read GetMinimapVisible write SetMinimapVisible;
     property WordWrapActive: Boolean read GetWordWrapActive write SetWordWrapActive;
 
     /// <summary>
-    ///   내장 테마 컨텍스트 메뉴 사용 여부. True 이고 외부 VCL PopupMenu 가 지정되지 않았을 때,
-    ///   우클릭 또는 메뉴 키에 기본 편집 메뉴(실행 취소·다시 실행·잘라내기·복사·붙여넣기·삭제·
-    ///   모두 선택)를 SC 테마로 표시합니다. 항목의 활성/비활성은 편집기 상태에 따라 자동 갱신됩니다.
-    ///   기본값 False(무회귀 — 기존 소비자는 그대로 VCL PopupMenu 를 사용).
+    ///   Whether to use the built-in themed context menu. When True and no external VCL PopupMenu is assigned, the
+    ///   default edit menu (undo, redo, cut, copy, paste, delete, select all) is shown with the SC theme on right click
+    ///   or the menu key. Enabled and disabled state of items updates automatically with the editor state.
+    ///   Default False (no regression: existing consumers keep using VCL PopupMenu).
     /// </summary>
     property UseInternalPopupMenu: Boolean read FUseInternalPopupMenu write FUseInternalPopupMenu default False;
     /// <summary>
-    ///   내장 메뉴 표시 시 기본 편집 항목을 포함할지. False 면 <see cref="OnContextMenu"/> 에서
-    ///   추가한 항목만 표시됩니다(코드에서 AMenu.Clear 를 부르지 않고도 "내 항목만" 구성 가능). 기본값 True.
+    ///   Whether to include the default edit items when showing the built-in menu. If False, only items added in
+    ///   <see cref="OnContextMenu"/> are shown ("only my items" can be composed without calling AMenu.Clear in code).
+    ///   Default True.
     /// </summary>
     property IncludeDefaultItems: Boolean read FIncludeDefaultItems write FIncludeDefaultItems default True;
     property OnReady: TNotifyEvent read FOnReady write FOnReady;
     property OnCursorChange: TEditorCursorChangeEvent read FOnCursorChange write FOnCursorChange;
     /// <summary>
-    ///   내장 컨텍스트 메뉴를 커스터마이즈하는 이벤트. 메뉴 표시 직전(기본 항목이 채워진 뒤)
-    ///   호출됩니다. 항목 추가·완전 대체·억제가 모두 가능합니다. <see cref="TEditorContextMenuEvent"/> 참조.
+    ///   Event to customize the built-in context menu. Called right before the menu is shown (after the default items
+    ///   are filled in). Adding items, replacing completely and suppressing are all possible. See
+    ///   <see cref="TEditorContextMenuEvent"/>.
     /// </summary>
     property OnContextMenu: TEditorContextMenuEvent read FOnContextMenu write FOnContextMenu;
   published
-    /// <summary>편집기의 글 — 폼 디자이너에서 넣은 글이 .dfm 에 실린다.</summary>
+    /// <summary>Text of the editor: text put in the form designer is carried in the .dfm.</summary>
     /// <remarks>
-    ///   .dfm 에는 <c>TMemo.Lines</c> 와 같은 꼴(<c>Lines.Strings = (...)</c>)로 쓴다. 비어 있으면 쓰지 않는다.
-    ///   주의: 대입하면 글만 옮긴다(<see cref="TCustomTextEditor.Text"/> 와 같다) — 줄 상태·접기는 옮기지 않는다.
+    ///   Written in the .dfm in the same form as <c>TMemo.Lines</c> (<c>Lines.Strings = (...)</c>). Not written if
+    ///   empty.
+    ///   Warning: assigning moves only the text (the same as <see cref="TCustomTextEditor.Text"/>): line states and
+    ///   folding are not moved.
     /// </remarks>
     property Lines: TTextEditorLines read GetEditorLines write SetEditorLines;
     property Border stored IsBorderStored;

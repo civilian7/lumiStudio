@@ -1,14 +1,15 @@
 ﻿/// <summary>
-///   표준 대화상자를 부르는 <b>한 곳</b>. 폼에 컴포넌트를 얹지 않고 한 줄로 부른다.
+///   The one place that shows standard dialogs. Called in one line without putting a component on the form.
 /// </summary>
 /// <remarks>
-///   <para>델파이의 관례는 폼에 <c>TOpenDialog</c> 를 얹는 것이지만, 실제 코드에서는 대부분
-///   그때그때 만들어 쓰고 버린다 — 저장소 안에서만 <c>Create/try/속성/Execute/finally/Free</c>
-///   여섯 줄이 서른 번 넘게 반복됐다. 그 여섯 줄을 한 줄로 줄인다.</para>
+///   <para>The Delphi habit is to put a <c>TOpenDialog</c> on the form, but real code mostly creates and discards one
+///   on the spot — within the repository alone the six lines <c>Create/try/properties/Execute/finally/Free</c> were
+///   repeated more than thirty times. This reduces those six lines to one.</para>
 ///
-///   <para>주의: 어느 구현을 쓸지도 여기서 한 번에 정한다. 파일 대화상자는 OS 창(IFileDialog)이
-///   테마를 제대로 따르므로 그대로 쓰고, 색·글꼴·인쇄·프린터 설정은 OS 창이 밝기밖에 못 맞춰
-///   자체 구현을 쓴다. 호출부는 그 차이를 몰라도 된다 — 구현이 바뀌어도 이 유닛만 손대면 된다.</para>
+///   <para>Warning: which implementation to use is also decided here in one place. File dialogs use the OS window
+///   (IFileDialog) since it follows the theme properly; color, font, print and printer setup use our own
+///   implementation since the OS window can only match brightness. Callers need not know the difference — if the
+///   implementation changes, only this unit needs editing.</para>
 /// </remarks>
 unit Vcl.DialogService;
 
@@ -23,71 +24,71 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>표준 대화상자 진입점(전부 class function).</summary>
+  /// <summary>Standard dialog entry points (all class functions).</summary>
   TDialogService = class
   public
-    /// <summary>파일 하나를 고릅니다.</summary>
-    /// <param name="AFileName">들어올 때는 처음 보일 이름(빈 문자열 가능), 나갈 때는 고른 경로.</param>
-    /// <param name="AFilter">필터. 비우면 모든 파일.</param>
-    /// <param name="ADefaultExt">확장자를 빼고 입력했을 때 붙일 기본 확장자.</param>
-    /// <param name="ATitle">창 제목. 비우면 OS 기본.</param>
-    /// <param name="AInitialDir">처음 보여 줄 폴더. 비우면 OS 가 마지막 위치를 씁니다.</param>
-    /// <param name="AFilterIndex">처음 선택할 필터 번호(1부터). 0이면 첫 번째.</param>
-    /// <returns>골랐으면 True.</returns>
+    /// <summary>Picks one file.</summary>
+    /// <param name="AFileName">On entry the name to show first (may be empty), on exit the picked path.</param>
+    /// <param name="AFilter">Filter. All files if empty.</param>
+    /// <param name="ADefaultExt">Default extension to add when typed without one.</param>
+    /// <param name="ATitle">Window title. OS default if empty.</param>
+    /// <param name="AInitialDir">Folder to show first. If empty the OS uses the last location.</param>
+    /// <param name="AFilterIndex">Filter to select first (from 1). 0 is the first.</param>
+    /// <returns>True if picked.</returns>
     class function OpenFile(var AFileName: string; const AFilter: string = '';
       const ADefaultExt: string = ''; const ATitle: string = '';
       const AInitialDir: string = ''; const AFilterIndex: Integer = 0): Boolean; static;
 
-    /// <summary>파일 여러 개를 고릅니다.</summary>
-    /// <param name="AFileNames">고른 경로들. 취소하면 비어 있습니다.</param>
-    /// <param name="AFilter">필터. 비우면 모든 파일.</param>
-    /// <param name="ATitle">창 제목.</param>
-    /// <param name="AInitialDir">처음 보여 줄 폴더.</param>
-    /// <returns>하나라도 골랐으면 True.</returns>
+    /// <summary>Picks several files.</summary>
+    /// <param name="AFileNames">Picked paths. Empty if canceled.</param>
+    /// <param name="AFilter">Filter. All files if empty.</param>
+    /// <param name="ATitle">Window title.</param>
+    /// <param name="AInitialDir">Folder to show first.</param>
+    /// <returns>True if at least one was picked.</returns>
     class function OpenFiles(out AFileNames: TArray<string>; const AFilter: string = '';
       const ATitle: string = ''; const AInitialDir: string = ''): Boolean; static;
 
-    /// <summary>저장할 파일 이름을 받습니다.</summary>
-    /// <param name="AFileName">들어올 때는 제안할 이름, 나갈 때는 고른 경로.</param>
-    /// <param name="AFilter">필터. 비우면 모든 파일.</param>
-    /// <param name="ADefaultExt">확장자를 빼고 입력했을 때 붙일 기본 확장자.</param>
-    /// <param name="ATitle">창 제목.</param>
-    /// <param name="AInitialDir">처음 보여 줄 폴더.</param>
-    /// <param name="AFilterIndex">처음 선택할 필터 번호(1부터). 0이면 첫 번째.</param>
-    /// <returns>골랐으면 True.</returns>
+    /// <summary>Gets a file name to save to.</summary>
+    /// <param name="AFileName">On entry the suggested name, on exit the picked path.</param>
+    /// <param name="AFilter">Filter. All files if empty.</param>
+    /// <param name="ADefaultExt">Default extension to add when typed without one.</param>
+    /// <param name="ATitle">Window title.</param>
+    /// <param name="AInitialDir">Folder to show first.</param>
+    /// <param name="AFilterIndex">Filter to select first (from 1). 0 is the first.</param>
+    /// <returns>True if picked.</returns>
     class function SaveFile(var AFileName: string; const AFilter: string = '';
       const ADefaultExt: string = ''; const ATitle: string = '';
       const AInitialDir: string = ''; const AFilterIndex: Integer = 0): Boolean; static;
 
-    /// <summary>색을 고릅니다(자체 구현 — 테마와 완전히 맞습니다).</summary>
-    /// <param name="AColor">들어올 때는 처음 선택할 색, 나갈 때는 고른 색.</param>
-    /// <returns>골랐으면 True.</returns>
+    /// <summary>Picks a color (own implementation — matches the theme completely).</summary>
+    /// <param name="AColor">On entry the color to select first, on exit the picked color.</param>
+    /// <returns>True if picked.</returns>
     class function SelectColor(var AColor: TColor): Boolean; overload; static;
 
     /// <summary>
-    ///   색을 고르되 사용자 지정 색 16칸을 함께 주고받습니다 — 호출자가 보관했다 다음에
-    ///   넘기면 이어서 쓸 수 있습니다.
+    ///   Picks a color, also passing in and out the 16 custom color slots — the caller can keep them and pass them
+    ///   next time to continue.
     /// </summary>
-    /// <param name="AColor">들어올 때는 처음 선택할 색, 나갈 때는 고른 색.</param>
-    /// <param name="ACustom">사용자 지정 색 16칸. 대화상자에서 추가한 색이 반영돼 돌아옵니다.</param>
-    /// <returns>골랐으면 True.</returns>
+    /// <param name="AColor">On entry the color to select first, on exit the picked color.</param>
+    /// <param name="ACustom">16 custom color slots. Colors added in the dialog come back reflected.</param>
+    /// <returns>True if picked.</returns>
     class function SelectColor(var AColor: TColor;
       var ACustom: TArray<TColor>): Boolean; overload; static;
 
-    /// <summary>글꼴을 고릅니다(자체 구현 — 테마와 완전히 맞습니다).</summary>
-    /// <param name="AFont">들어올 때는 처음 글꼴, 고르면 그 값이 채워집니다.</param>
-    /// <returns>골랐으면 True.</returns>
+    /// <summary>Picks a font (own implementation — matches the theme completely).</summary>
+    /// <param name="AFont">On entry the initial font; filled with the value when picked.</param>
+    /// <returns>True if picked.</returns>
     class function SelectFont(AFont: TFont): Boolean; static;
 
-    /// <summary>인쇄 설정을 받습니다(자체 구현 — 테마와 완전히 맞습니다).</summary>
-    /// <param name="AMaxPage">문서의 마지막 페이지. 0 이면 페이지 수를 모른다는 뜻입니다.</param>
-    /// <param name="AHasSelection">선택 영역이 있는지. False 면 '선택 영역' 을 고를 수 없습니다.</param>
-    /// <returns>사용자가 고른 값. 인쇄를 눌렀으면 <c>Confirmed = True</c>.</returns>
+    /// <summary>Gets print settings (own implementation — matches the theme completely).</summary>
+    /// <param name="AMaxPage">Last page of the document. 0 means the page count is unknown.</param>
+    /// <param name="AHasSelection">Whether there is a selection. False means "selection" cannot be chosen.</param>
+    /// <returns>The values the user chose. <c>Confirmed = True</c> if Print was pressed.</returns>
     class function Print(AMaxPage: Integer = 0;
       AHasSelection: Boolean = False): TPrintResult; static;
 
-    /// <summary>프린터 설정을 받습니다(자체 구현).</summary>
-    /// <returns>사용자가 적용했으면 Confirmed=True 인 설정값.</returns>
+    /// <summary>Gets printer settings (own implementation).</summary>
+    /// <returns>Settings with Confirmed=True if the user applied them.</returns>
     class function PrinterSetup: TPrinterSetupResult; static;
   end;
 

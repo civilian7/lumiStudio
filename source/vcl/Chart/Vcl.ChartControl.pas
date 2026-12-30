@@ -1,5 +1,6 @@
-﻿/// <summary>차트 컨트롤의 바탕: 그림을 물리 px 의 면에 96DPI 좌표로 그려 간직하고, 마우스를 따라다니는 것
-/// (툴팁, 십자선)은 그 위에 따로 그린다. 마우스가 움직일 때마다 그림 전체를 다시 그리지 않는다.</summary>
+﻿/// <summary>Base of chart controls: draws the picture on a surface in physical px with 96DPI coordinates and keeps
+/// it, and draws the things that follow the mouse (tooltip, crosshair) on top separately. The whole picture is not
+/// redrawn every time the mouse moves.</summary>
 unit Vcl.ChartControl;
 
 interface
@@ -17,8 +18,9 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>그림을 간직하는 차트 컨트롤. 자손은 PaintGround 에 그림을, PaintOver 에 그 위의 것을 그린다.</summary>
-  /// <remarks>그림이 바뀌면 Invalidate, 위의 것만 바뀌면 InvalidateOver 를 부른다.</remarks>
+  /// <summary>Chart control that keeps its picture. A descendant draws the picture in PaintGround and what is on top of
+/// it in PaintOver.</summary>
+  /// <remarks>Call Invalidate when the picture changes, and InvalidateOver when only what is on top changes.</remarks>
   TChartControl = class(TCustomControl)
   private
     FSurface: TD2DBitmapCanvas;
@@ -30,29 +32,30 @@ type
     function FitSurface: Boolean;
   protected
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>그림. 바탕도 칠한다. 자리는 96DPI 의 px 다.</summary>
+    /// <summary>The picture. Paint the background too. Positions are in 96DPI px.</summary>
     procedure PaintGround(const ACanvas: TCanvasBase; AWidth, AHeight: Single); virtual; abstract;
-    /// <summary>그림 위에 놓는 것. 간직한 그림이 이미 놓인 면에 그린다.</summary>
+    /// <summary>What is placed on the picture. Draw on the surface that already has the kept picture.</summary>
     procedure PaintOver(const ACanvas: TCanvasBase; AWidth, AHeight: Single); virtual;
-    /// <summary>지금 그림 위에 놓을 것이 있는지. 기본은 없다.</summary>
+    /// <summary>Whether there is something to place on the picture now. None by default.</summary>
     function HasOver: Boolean; virtual;
-    /// <summary>그릴 그림이 있는지. 없으면 GroundColor 로 칠하기만 한다.</summary>
+    /// <summary>Whether there is a picture to draw. If not, it is only painted with GroundColor.</summary>
     function HasPicture: Boolean; virtual;
-    /// <summary>Invalidate 없이 그림이 달라졌는지(자료가 바뀐 것을 그릴 때에야 아는 컨트롤).</summary>
+    /// <summary>Whether the picture has changed without Invalidate (for a control that learns of data changes only when
+/// drawing).</summary>
     function NeedsGround: Boolean; virtual;
-    /// <summary>그림이 없거나 면을 못 만들었을 때 칠할 색.</summary>
+    /// <summary>Color to paint when there is no picture or the surface could not be created.</summary>
     function GroundColor: TColor; virtual;
   public
     function SurfaceColor: TColor; override;
   protected
-    /// <summary>그림은 그대로 두고 그 위의 것만 다시 그리게 한다.</summary>
+    /// <summary>Keeps the picture and redraws only what is on top of it.</summary>
     procedure InvalidateOver;
-    /// <summary>면을 버린다 — DPI 가 바뀌면 다음에 그릴 때 새로 만든다.</summary>
+    /// <summary>Discards the surface: when the DPI changes, it is created anew at the next drawing.</summary>
     procedure DropSurface;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>그림을 다시 그리게 한다.</summary>
+    /// <summary>Makes the picture be redrawn.</summary>
     procedure Invalidate; override;
   end;
 

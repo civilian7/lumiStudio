@@ -38,7 +38,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>연결의 핸들. 값처럼 복사한다. 아무것도 붙잡지 않으며, 끊긴 뒤에 불러도 된다.</summary>
+  /// <summary>Handle of a connection. Copy it like a value. It holds nothing, and may be called after disconnection.</summary>
   TNetLink = record
   private
     FSlot: Pointer;
@@ -48,25 +48,26 @@ type
     class function Make(ASlot: Pointer; AGeneration: Int64): TNetLink; static;
     procedure AbortUnready;
   public
-    /// <summary>차례대로 내보낸다. 배열을 붙잡을 뿐 복사하지 않으므로 넘긴 뒤 내용을 고치지 않는다. ACode 는 맨 위
-    /// 프로토콜이 Sending 에서 받는 번호이고, 0 이 아니면 빈 배열도 전한다.</summary>
+    /// <summary>Sends in order. It only holds the array without copying, so do not change its content after passing it.
+    /// ACode is the number the top protocol receives in Sending; if not 0, an empty array is delivered too.</summary>
     function Send(const AData: TBytes; ACode: Integer = 0): TSendResult;
-    /// <summary>한도를 넘어도 맡는다. 프로토콜의 사용자 쪽이 꼭 나가야 하는 것(닫기, 앞이 막힌 메시지의 나머지)에만 쓰고, 양은
-    /// 부르는 쪽이 묶는다. 거짓이면 닫혔다.</summary>
+    /// <summary>Takes it even beyond the limit. Use only for what the user side of a protocol must send (close, the rest of
+    /// a blocked message), and the caller bounds the amount. False means closed.</summary>
     function SendOverLimit(const AData: TBytes; ACode: Integer): Boolean;
-    /// <summary>맡긴 것을 다 내보낸 뒤 보내는 쪽만 끝낸다. 받기는 이어진다. 거짓이면 이미 닫혔다.</summary>
+    /// <summary>Ends only the sending side after sending what was handed over. Receiving continues. False if already
+/// closed.</summary>
     function FinishSending: Boolean;
-    /// <summary>맡긴 것을 다 내보낸 뒤 끊는다. 거짓이면 없는 연결이다.</summary>
+    /// <summary>Closes after sending what was handed over. False if there is no such connection.</summary>
     function Close: Boolean;
-    /// <summary>바로 끊는다. 밀린 것은 버린다. 거짓이면 없는 연결이다.</summary>
+    /// <summary>Disconnects at once. The backlog is discarded. False if there is no such connection.</summary>
     function Abort: Boolean;
-    /// <summary>그 순간의 답이다. 다음 줄에서 이미 틀렸을 수 있다.</summary>
+    /// <summary>The answer at that moment. It may already be wrong on the next line.</summary>
     function IsOpen: Boolean;
-    /// <summary>연결되기 전에는 Family 가 nfaNone 이다.</summary>
+    /// <summary>Family is nfaNone before the connection is made.</summary>
     function Peer: TNetAddress;
-    /// <summary>Send 가 맡았고 아직 나가지 않은 바이트. 부른 쪽이 준 크기로 센다.</summary>
+    /// <summary>Bytes Send took that have not yet gone out. Counted by the size the caller gave.</summary>
     function PendingBytes: Integer;
-    /// <summary>프로세스에서 겹치지 않고 다시 쓰이지 않는다. 0 은 빈 핸들이다.</summary>
+    /// <summary>Unique within the process and never reused. 0 is an empty handle.</summary>
     property Id: Int64 read FGeneration;
   end;
 
@@ -74,33 +75,34 @@ type
   TLinkDataEvent = reference to procedure(ALink: TNetLink; const AData: TBytes);
   TLinkEndEvent = reference to procedure(ALink: TNetLink; const AError: TNetError);
   TLinkNoticeEvent = reference to procedure(ALink: TNetLink; ANotice: TNetNotice);
-  /// <summary>받아들일지 정한다.</summary>
+  /// <summary>Decides whether to accept.</summary>
   TLinkAdmitEvent = reference to function(const APeer: TNetAddress): Boolean;
-  /// <summary>연결마다 프로토콜 하나나 겹친 묶음(맨 위의 것)을 만든다. 라이브러리의 층이 거는 것이고, 연결의 줄
-  /// 밖에서 불린다.</summary>
+  /// <summary>Creates one protocol or a layered stack (the top one) per connection. Set by the library's layers, and
+  /// called outside the connection's queue.</summary>
   TProtocolFactory = reference to function: TNetProtocol;
 
-  /// <summary>한도. 0 은 꺼짐이다.</summary>
+  /// <summary>Limits. 0 is off.</summary>
   TLinkOptions = record
     IdleMs: Integer;
-    /// <summary>이름 풀기부터 모든 프로토콜이 준비될 때까지. 받은 연결에서는 준비까지.</summary>
+    /// <summary>From name resolution until all protocols are ready. For an accepted connection, until ready.</summary>
     ConnectMs: Integer;
-    /// <summary>Close 뒤 밀린 것이 나가고 상대가 닫기를 기다리는 시간. 보내기가 실패한 뒤 이미 온 것을 마저 읽을 때도
-    /// 이만큼 아무것도 읽지 못하면 끊는다.</summary>
+    /// <summary>After Close, time to wait for the backlog to go out and the peer to close. Also when reading the rest of what
+    /// has arrived after a send failed: disconnects if nothing is read for this long.</summary>
     CloseMs: Integer;
     MaxPendingSend: Integer;
     MaxNoticeBytes: Integer;
     MaxLinks: Integer;
     KeepAliveMs: Integer;
     NoDelay: Boolean;
-    /// <summary>나가는 연결이 기다리는 동안 쥐고 있을 받는 버퍼(기본 0). 많이 보내는 중에 상대가 짧게 답하고 바로
-    /// 끊어도 그 답을 놓치지 않는다: Windows 는 재설정이 오면 아직 꺼내지 않은 것을 버린다. 32 KiB 이하.</summary>
+    /// <summary>Receive buffer an outgoing connection holds while waiting (default 0). Even if the peer answers briefly and
+    /// disconnects right away while you are sending a lot, the answer is not missed: Windows discards what has not yet
+    /// been taken out when a reset arrives. 32 KiB or less.</summary>
     EarlyBytes: Integer;
     class function Default: TLinkOptions; static;
   end;
 
-  /// <summary>주인이 같은 연결들: 한도, 처리기, 목록. 만든 쪽이 Free 한다. 처리기와 한도는 연결이 생기기 전에
-  /// 정한다.</summary>
+  /// <summary>Connections with the same owner: limits, handlers, list. The creator frees it. Set handlers and limits
+  /// before connections exist.</summary>
   TLinkGroup = class
   strict private
     type
@@ -144,73 +146,82 @@ type
     Options: TLinkOptions;
     OnProtocol: TProtocolFactory;
     OnConnected: TLinkEvent;
-    /// <summary>프로토콜이 없는 연결의 바이트.</summary>
+    /// <summary>Bytes of a connection without a protocol.</summary>
     OnReceived: TLinkDataEvent;
-    /// <summary>프로토콜이 낸 사건. 부른 뒤 라이브러리가 해제한다.</summary>
+    /// <summary>An event raised by the protocol. The library frees it after the call.</summary>
     OnNotice: TLinkNoticeEvent;
-    /// <summary>srFull 을 받은 뒤 자리가 났다.</summary>
+    /// <summary>Room became available after srFull was received.</summary>
     OnWritable: TLinkEvent;
     OnConnectFailed: TLinkEndEvent;
-    /// <summary>받은 소켓의 상대를 보고 거절할 수 있다. 연결이 생기기 전이라 거절하면 아무 통지도 없다.</summary>
+    /// <summary>Can look at the peer of an accepted socket and reject it. It is before the connection exists, so there is no
+/// notification when rejected.</summary>
     OnAdmit: TLinkAdmitEvent;
-    /// <summary>받은 연결이 OnConnected 전에 끝났다(핸드셰이크 실패, 쓸 수 없는 소켓).</summary>
+    /// <summary>An accepted connection ended before OnConnected (handshake failure, unusable socket).</summary>
     OnAcceptFailed: TLinkEndEvent;
-    /// <summary>OnConnected 마다 정확히 한 번, 그 연결의 마지막 통지로.</summary>
+    /// <summary>Exactly once per OnConnected, as the last notification of that connection.</summary>
     OnDisconnected: TLinkEndEvent;
-    /// <summary>프로그램이 끝날 때 연결들을 끊기 전에 스레드 묶음에서 한 번. 연결도 붙잡은 것도 없으면 부르지 않는다.</summary>
+    /// <summary>Once on the thread pool before the connections are cut when the program ends. Not called if there are no
+/// connections or holds.</summary>
     OnProgramEnd: TThreadMethod;
     constructor Create(APool: TNetPool);
     procedure BeforeDestruction; override;
     procedure FreeInstance; override;
-    /// <summary>모두 끊고 통지가 끝나기를 기다린다. 이 묶음의 통지 안에서 부르면 예외.</summary>
+    /// <summary>Cuts everything and waits for notifications to finish. Raises if called inside a notification of this
+/// pool.</summary>
     destructor Destroy; override;
-    /// <summary>숫자 주소로 붙는다. 결과는 OnConnected 나 OnConnectFailed 하나로 온다. 시작도 못 하면 AError 에
-    /// 까닭이 있고 핸들은 비어 있다.</summary>
+    /// <summary>Connects to a numeric address. The result arrives as one of OnConnected or OnConnectFailed. If it cannot even
+    /// start, AError has the reason and the handle is empty.</summary>
     function Connect(const AAddress: TNetAddress; out AError: TNetError): TNetLink; overload;
-    /// <summary>이름이나 숫자 주소로 붙는다. 이름은 다른 스레드에서 풀고, 나온 주소를 ConnectMs 안에서 차례로 해
-    /// 본다. 모두 안 되면 가장 많은 것을 알려 주는 실패(거절, 시한, 길 없음 순)가 온다.</summary>
+    /// <summary>Connects to a name or numeric address. A name is resolved on another thread, and the resulting addresses are
+    /// tried in turn within ConnectMs. If all fail, the most informative failure arrives (in the order refused, timeout,
+    /// no route).</summary>
     function Connect(const AHost: string; APort: Word; out AError: TNetError): TNetLink; overload;
-    /// <summary>프로토콜 묶음과 시한이 연결마다 다를 때. AStack 은 맨 위의 것이고(없으면 nil) 결과가 무엇이든 넘겨받는다.
-    /// OnProtocol 은 묻지 않는다. AConnectMs 가 음수면 Options 의 값, 0 은 없음.</summary>
-    /// <param name="ABegun">핸들이 정해지고 이 연결에 아직 아무 일도 없을 때 부른 스레드에서 한 번. 주인이 연결을 제
-    /// 목록에 올리는 자리다: 첫 통지보다 언제나 먼저다. 시작하지 못하면(AError) 불리지 않는다.</param>
+    /// <summary>For when the protocol stack and time limit differ per connection. AStack is the top one (nil if none) and is
+    /// taken over whatever the result. OnProtocol is not asked. If AConnectMs is negative, the value of Options; 0 is
+    /// none.</summary>
+    /// <param name="ABegun">Once, on the calling thread, when the handle is set and nothing has happened to this
+    /// connection yet. This is where the owner adds the connection to its list: it always precedes the first
+    /// notification. Not called if it cannot start (AError).</param>
     function Connect(const AHost: string; APort: Word; AStack: TNetProtocol; AConnectMs: Integer;
       const ABegun: TLinkEvent; out AError: TNetError): TNetLink; overload;
-    /// <summary>밖에서 만든 연결된 소켓을 맡는다. 결과가 무엇이든 부른 순간부터 소켓은 이 묶음의 것이다: 맡지 못하면
-    /// 닫고 까닭을 돌려준다. 맡은 뒤의 실패는 OnAcceptFailed 로 온다.</summary>
+    /// <summary>Takes over a connected socket made elsewhere. Whatever the result, the socket belongs to this pool from the
+    /// moment of the call: if it cannot take it, it closes it and returns the reason. A failure after taking it arrives
+    /// as OnAcceptFailed.</summary>
     function Adopt(ASocket: TBackendSocket): TNetError;
-    /// <summary>듣는 자리가 받은 소켓. 묶음 스레드의 바닥에서만 부른다.</summary>
+    /// <summary>A socket accepted by a listening endpoint. Call only from the base of a pool thread.</summary>
     procedure Accept(ASocket: TBackendSocket);
-    /// <summary>그 순간 있는 연결들.</summary>
+    /// <summary>The connections existing at that moment.</summary>
     function CurrentLinks: TArray<TNetLink>;
-    /// <summary>모두 끊고 새 연결을 받지 않는다. 기다리지 않으므로 통지 안에서도 부른다.</summary>
+    /// <summary>Cuts everything and accepts no new connections. It does not wait, so it can be called inside a notification.</summary>
     procedure Stop;
-    /// <summary>Stop 하고, 연결도 붙잡은 것도 없게 되면 ATarget(첫 필드가 TPoolTarget 인 것)에 bkPosted 사건을 한 번
-    /// 보낸다. 기다리지 않는다. 그 사건은 통지 밖이므로 거기서 묶음을 해제해도 된다. 그때까지 묶음이 있어야 한다.</summary>
+    /// <summary>Calls Stop, and once there are no connections or holds, sends a bkPosted event once to ATarget (whose first
+    /// field is TPoolTarget). Does not wait. That event is outside notifications, so the pool may be freed there. The
+    /// pool must exist until then.</summary>
     procedure StopThen(ATarget: Pointer);
-    /// <summary>아직 준비되지 않은 연결(접속이나 핸드셰이크 중)만 끊는다. 기다리지 않는다.</summary>
+    /// <summary>Cuts only connections not yet ready (connecting or handshaking). Does not wait.</summary>
     procedure AbortUnready;
-    /// <summary>다시 받는다. 아직 끝나지 않은 연결이 있으면 거짓.</summary>
+    /// <summary>Accepts again. False if there are connections not yet ended.</summary>
     function Resume: Boolean;
-    /// <summary>연결도 붙잡은 것도 없을 때까지 기다린다. 이 묶음의 통지 안에서 부르면 예외. 거짓이면 프로그램이 끝나는 중이라 그렇게 될 수
-    /// 없다: 연결들이 쥐고 있는 것을 해제하지 않는다.</summary>
+    /// <summary>Waits until there are no connections or holds. Raises if called inside a notification of this pool. False
+    /// means the program is ending so that cannot happen: what the connections hold is not freed.</summary>
     function WaitIdle: Boolean;
-    /// <summary>연결이 아니면서 이 묶음이 있어야 하는 것(듣는 자리)이 끝날 때까지 WaitIdle 을 붙잡는다.</summary>
+    /// <summary>Holds WaitIdle until something that is not a connection but needs this pool (a listening endpoint) is
+/// done.</summary>
     procedure Hold;
-    /// <summary>통지가 아닌 자리에서 이 묶음을 붙잡은 채 사용자의 코드를 부르기 앞뒤. 그 안에서 프로그램을 끝내면(Halt) 이 묶음을
-    /// 기다리지 않는다.</summary>
+    /// <summary>Before and after calling user code while holding this pool somewhere other than a notification. If the
+    /// program is ended inside it (Halt), this pool is not waited for.</summary>
     function EnterCall: TLinkGroup;
     class procedure LeaveCall(AOuter: TLinkGroup); static;
     procedure Release;
-    /// <summary>부른 스레드가 이 묶음의 통지를 처리하는 중인가.</summary>
+    /// <summary>Whether the calling thread is processing a notification of this pool.</summary>
     function InOwnNotice: Boolean;
     property Pool: TNetPool read FPool;
     property Count: Integer read FCount;
-    /// <summary>MaxLinks 를 넘어 받자마자 닫은 수.</summary>
+    /// <summary>Number closed right after accepting because MaxLinks was exceeded.</summary>
     property Refused: Integer read FRefused;
   end;
 
-/// <summary>지금까지 만든 자리의 수(최고로 많았던 때의 연결 수를 32 로 올림한 것).</summary>
+/// <summary>Number of slots made so far (the peak number of connections rounded up to 32).</summary>
 function LinkSlotCount: Integer;
 
 implementation

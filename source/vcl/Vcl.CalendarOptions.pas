@@ -1,5 +1,6 @@
 ﻿/// <summary>
-///   달력 계열 컨트롤이 공유하는 그룹 프로퍼티 — 주의 시작 요일과 주말·공휴일 표시.
+///   Group properties shared by the calendar family of controls: first day of the week and weekend/holiday
+///   marking.
 /// </summary>
 unit Vcl.CalendarOptions;
 
@@ -18,7 +19,7 @@ uses
 
 type
   /// <summary>
-  ///   주의 시작 요일. <c>dowLocale</c> 은 윈도우 지역 설정을 따릅니다.
+  ///   First day of the week. <c>dowLocale</c> follows the Windows regional settings.
   /// </summary>
   TFirstDayOfWeek = (
     dowLocale,
@@ -31,10 +32,11 @@ type
     dowSaturday
   );
 
-  /// <summary>델파이의 <c>TMonthCalColors</c> — 달력의 색 묶음(<c>CalColors</c>).</summary>
+  /// <summary>Delphi's <c>TMonthCalColors</c>: the set of calendar colors (<c>CalColors</c>).</summary>
   /// <remarks>
-  ///   기본은 모두 <c>clNone</c>(테마 색)이다. 준 색은 테마와 스타일시트보다 앞서고 어두운 테마에서도 그대로이니, 바탕을
-  ///   주었으면 글자색도 함께 준다. 주말·공휴일 색(<see cref="TCalendarWeekOptions"/>)과 고른 날의 강조는 이것과 별개다.
+  ///   By default all are <c>clNone</c> (theme colors). A given color takes precedence over theme and style sheet
+  ///   and stays in a dark theme too, so when you give a background give the text color as well. The weekend and
+  ///   holiday colors (<see cref="TCalendarWeekOptions"/>) and the highlight of the selected day are separate.
   /// </remarks>
   TMonthCalColors = class(TProperty)
   private
@@ -55,26 +57,26 @@ type
 
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>달력 전체의 바탕.</summary>
+    /// <summary>Background of the whole calendar.</summary>
     property BackColor: TColor read FBackColor write SetBackColor default clNone;
-    /// <summary>날짜와 요일, 맨 아래 "오늘"의 글자.</summary>
+    /// <summary>Text of dates and weekdays and of the "오늘" (Today) line at the bottom.</summary>
     property TextColor: TColor read FTextColor write SetTextColor default clNone;
-    /// <summary>년·월 제목 줄의 바탕.</summary>
+    /// <summary>Background of the year/month title row.</summary>
     property TitleBackColor: TColor read FTitleBackColor write SetTitleBackColor default clNone;
-    /// <summary>년·월 제목 줄의 글자와 화살표.</summary>
+    /// <summary>Text and arrows of the year/month title row.</summary>
     property TitleTextColor: TColor read FTitleTextColor write SetTitleTextColor default clNone;
-    /// <summary>날짜가 놓인 자리의 바탕.</summary>
+    /// <summary>Background where the dates are placed.</summary>
     property MonthBackColor: TColor read FMonthBackColor write SetMonthBackColor default clNone;
-    /// <summary>앞뒤 달의 날짜 글자.</summary>
+    /// <summary>Text of dates of the previous and next months.</summary>
     property TrailingTextColor: TColor read FTrailingTextColor write SetTrailingTextColor default clNone;
   end;
 
   /// <summary>
-  ///   주말·공휴일을 다른 색으로 표시하는 설정 묶음.
+  ///   Set of settings that mark weekends and holidays in a different color.
   /// </summary>
   /// <remarks>
-  ///   공휴일 글자색의 기본은 빨강이고, 나머지 색은 <c>clNone</c> 이 기본입니다. <c>clNone</c> 이면 컨트롤이
-  ///   <b>테마 색</b>을 씁니다.
+  ///   The default holiday text color is red, and the other colors default to <c>clNone</c>. With <c>clNone</c> the
+  ///   control uses the theme color.
   /// </remarks>
   TCalendarWeekOptions = class(TProperty)
   private
@@ -92,7 +94,7 @@ type
     FHolidayCache: TDictionary<Integer, string>;
     FHolidayCacheValid: Boolean;
 
-    { 내장 공휴일은 연도 단위로 한 번만 계산해 둔다 — 달력은 한 화면에 42칸을 그린다. }
+    { Built-in holidays are computed once per year: a calendar draws 42 cells on one screen. }
     FKoreanCache: TDictionary<Integer, string>;
     FKoreanCachedYears: TList<Integer>;
 
@@ -118,101 +120,107 @@ type
     procedure Assign(ASource: TPersistent); override;
 
     /// <summary>
-    ///   실제로 적용할 주 시작 요일을 1(일)~7(토) 로 돌려줍니다.
-    ///   <c>dowLocale</c> 이면 윈도우 지역 설정(<c>SysLocale</c>)을 조회합니다.
+    ///   Returns the effective first day of the week as 1 (Sunday) to 7 (Saturday).
+    ///   For <c>dowLocale</c> the Windows regional settings (<c>SysLocale</c>) are queried.
     /// </summary>
     function  EffectiveFirstDay: Integer;
 
     /// <summary>
-    ///   그 날짜가 공휴일이면 True 이고 <paramref name="AName"/> 에 이름이 담깁니다.
+    ///   True if the date is a holiday, with its name in <paramref name="AName"/>.
     /// </summary>
-    /// <param name="ADate">확인할 날짜.</param>
-    /// <param name="AName">공휴일 이름. 공휴일이 아니면 빈 문자열.</param>
+    /// <param name="ADate">Date to check.</param>
+    /// <param name="AName">Holiday name. An empty string if not a holiday.</param>
     function  IsHoliday(ADate: TDate; out AName: string): Boolean;
 
-    /// <summary>그 날짜가 토요일 또는 일요일인지.</summary>
+    /// <summary>Whether the date is a Saturday or Sunday.</summary>
     function  IsWeekend(ADate: TDate): Boolean;
 
     /// <summary>
-    ///   대한민국 공휴일을 <see cref="Holidays"/> 목록에 <b>펼쳐 넣습니다</b>.
-    ///   넣고 나면 평범한 사용자 정의 공휴일과 같아져 개별 수정·삭제가 가능합니다.
+    ///   Expands the Korean public holidays into the <see cref="Holidays"/> list.
+    ///   Once inserted they are the same as ordinary user-defined holidays and can be edited or deleted
+    ///   individually.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="UseKoreanHolidays"/> 를 켜는 것과 다릅니다. 그쪽은 목록을 건드리지 않고
-    ///   그릴 때마다 내장 자료를 조회합니다. 이 메서드는 <b>목록에 글로 적어 넣습니다</b> —
-    ///   임시공휴일을 덧붙이거나 특정 해만 이름을 고치고 싶을 때 씁니다.
+    ///   Warning: this differs from turning on <see cref="UseKoreanHolidays"/>, which does not touch the list and
+    ///   queries the built-in data every time it draws. This method writes entries into the list as text: use it
+    ///   when you want to add temporary holidays or change the name for a particular year only.
     /// </remarks>
-    /// <param name="AFromYear">시작 연도.</param>
-    /// <param name="AToYear">끝 연도.</param>
+    /// <param name="AFromYear">First year.</param>
+    /// <param name="AToYear">Last year.</param>
     procedure LoadKoreanHolidays(AFromYear, AToYear: Integer);
 
     /// <summary>
-    ///   그 날짜에 쓸 글자색을 돌려줍니다. 해당하는 색이 <c>clNone</c> 이면
-    ///   <paramref name="ADefault"/> 를 그대로 돌려줍니다.
+    ///   Returns the text color for that date. If the applicable color is <c>clNone</c>,
+    ///   <paramref name="ADefault"/> is returned as it is.
     /// </summary>
     /// <remarks>
-    ///   주의: 우선순위는 <b>공휴일 → 일요일 → 토요일</b> 입니다. 공휴일이 일요일과 겹쳐도
-    ///   공휴일 색이 이깁니다 — 그날이 쉬는 날이라는 정보가 더 중요합니다.
+    ///   Warning: the priority is holiday → Sunday → Saturday. When a holiday coincides with a Sunday, the holiday
+    ///   color wins: that it is a day off is the more important information.
     /// </remarks>
     function  TextColorFor(ADate: TDate; ADefault: TColor): TColor;
   published
-    /// <summary>주의 시작 요일. 기본 <c>dowLocale</c>(윈도우 지역 설정).</summary>
+    /// <summary>First day of the week. The default is <c>dowLocale</c> (Windows regional settings).</summary>
     property FirstDay: TFirstDayOfWeek read FFirstDay write SetFirstDay default dowLocale;
 
     /// <summary>
-    ///   공휴일의 날짜와 이름 글자색. 기본 <c>clRed</c>. <c>clNone</c> 이면 다른 날과 같은 테마 색을 씁니다.
+    ///   Text color of holiday dates and names. The default is <c>clRed</c>. With <c>clNone</c> the same theme color
+    ///   as other days is used.
     /// </summary>
     property HolidayColor: TColor read FHolidayColor write SetHolidayColor default clRed;
 
     /// <summary>
-    ///   공휴일 목록. 한 줄에 하나씩 <c>날짜=이름</c> 형식으로 적습니다.
+    ///   Holiday list. One per line in the form <c>date=name</c>.
     ///
-    ///   <para><c>2026-01-01=새해첫날</c> — 그 해 그 날만</para> {lint:keep}
-    ///   <para><c>*-03-01=삼일절</c> — 해마다 반복(연도 자리에 <c>*</c>)</para>
+    ///   <para><c>2026-01-01=New Year</c>: that day of that year only</para> {lint:keep}
+    ///   <para><c>*-03-01=Independence Day</c>: repeats every year (<c>*</c> in the year position)</para>
     /// </summary>
     /// <remarks>
-    ///   주의: 음력 공휴일(설날·추석)은 해마다 양력 날짜가 달라 반복으로 적을 수 없습니다.
-    ///   <c>System.Lunar</c> 로 계산해 연도별 줄을 채우십시오.
+    ///   Warning: lunar holidays (Lunar New Year, Chuseok) fall on a different solar date each year and cannot be
+    ///   written as repeating. Compute them with <c>System.Lunar</c> and fill in a line per year.
     /// </remarks>
     property Holidays: TStrings read GetHolidays write SetHolidays;
 
-    /// <summary>토요일 글자색. <c>clNone</c> 이면 테마 색을 씁니다.</summary>
+    /// <summary>Saturday text color. With <c>clNone</c> the theme color is used.</summary>
     property SaturdayColor: TColor read FSaturdayColor write SetSaturdayColor default clNone;
 
     /// <summary>
-    ///   주 번호(그 해 몇 번째 주)를 왼쪽에 표시할지 여부. 컨트롤이 지원할 때만 반영됩니다.
+    ///   Whether to show the week number (which week of the year) on the left. Applied only when the control
+    ///   supports it.
     /// </summary>
     property ShowWeekNumbers: Boolean read FShowWeekNumbers write SetShowWeekNumbers default False;
 
     /// <summary>
-    ///   <b>대체공휴일</b>을 적용할지 여부(기본 True). <see cref="UseKoreanHolidays"/> 가
-    ///   켜져 있을 때만 의미가 있습니다.
+    ///   Whether to apply substitute holidays (default True). Meaningful only when
+    ///   <see cref="UseKoreanHolidays"/> is on.
     /// </summary>
     /// <remarks>
-    ///   주의: 공휴일마다 대체공휴일 시행 시점이 다릅니다(설날·추석·어린이날 2014년,
-    ///   삼일절·광복절·개천절·한글날 2021년, 부처님오신날·성탄절 2023년, 노동절·제헌절 2026년).
-    ///   과거 연도를 그리면 그 해 기준으로 계산됩니다.
+    ///   Warning: the year substitute holidays took effect differs per holiday (Lunar New Year, Chuseok and
+    ///   Children's Day 2014; Independence Movement Day, Liberation Day, National Foundation Day and Hangul Day
+    ///   2021; Buddha's Birthday and Christmas 2023; Labor Day and Constitution Day 2026).
+    ///   Drawing past years computes by the rules of that year.
     /// </remarks>
     property SubstituteHolidays: Boolean read FSubstituteHolidays write SetSubstituteHolidays default True;
 
-    /// <summary>일요일 글자색. <c>clNone</c> 이면 테마 색을 씁니다.</summary>
+    /// <summary>Sunday text color. With <c>clNone</c> the theme color is used.</summary>
     property SundayColor: TColor read FSundayColor write SetSundayColor default clNone;
 
     /// <summary>
-    ///   대한민국 공휴일을 <b>내장 자료로</b> 표시할지 여부(기본 False).
-    ///   켜면 <see cref="Holidays"/> 에 아무것도 적지 않아도 새해첫날·설날·추석 등이 표시됩니다.
+    ///   Whether to show Korean public holidays from built-in data (default False).
+    ///   When on, New Year's Day, Lunar New Year, Chuseok and so on are shown even with nothing written in
+    ///   <see cref="Holidays"/>.
     /// </summary>
     /// <remarks>
-    ///   <para>사용자가 <see cref="Holidays"/> 에 적은 날이 <b>내장 자료보다 우선</b>합니다 —
-    ///   같은 날에 회사 창립기념일을 적으면 그 이름이 나옵니다.</para>
-    ///   <para>주의: 임시공휴일(선거일·정부 지정)은 예측할 수 없어 내장 자료에 없습니다.
-    ///   <c>System.Holiday</c> 의 <c>TKoreanHolidays.Add</c>·<c>AddFromFile</c> 로 한 번 더하면 이 속성을 켠
-    ///   모든 달력에 나옵니다. 이 달력에만 표시할 날은 <see cref="Holidays"/> 에 적습니다.</para>
+    ///   <para>Days the user wrote in <see cref="Holidays"/> take precedence over the built-in data: writing a
+    ///   company anniversary on the same day shows that name.</para>
+    ///   <para>Warning: temporary holidays (election days, government designations) cannot be predicted and are not
+    ///   in the built-in data. Add them once with <c>TKoreanHolidays.Add</c> or <c>AddFromFile</c> of
+    ///   <c>System.Holiday</c> and they appear in every calendar with this property on. Days to show only in this
+    ///   calendar go in <see cref="Holidays"/>.</para>
     /// </remarks>
     property UseKoreanHolidays: Boolean read FUseKoreanHolidays write SetUseKoreanHolidays default False;
 
     /// <summary>
-    ///   주말 칸의 배경색. <c>clNone</c>(기본)이면 배경을 따로 칠하지 않습니다.
+    ///   Background color of weekend cells. With <c>clNone</c> (default) no separate background is painted.
     /// </summary>
     property WeekendBackColor: TColor read FWeekendBackColor write SetWeekendBackColor default clNone;
   end;

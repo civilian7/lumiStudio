@@ -1,12 +1,12 @@
 ﻿/// <summary>
-///   색의 단일 출처. <c>Vcl.Graphics</c> 없이 <c>TColor</c> 를 다루는 데 필요한 것을 모은다 —
-///   <c>clXxx</c> 상수, <c>ColorToRGB</c>, 웹 표기 변환, 혼합, <c>TColor</c> 헬퍼.
+///   The single source of color. Gathers what is needed to handle <c>TColor</c> without <c>Vcl.Graphics</c>:
+///   the <c>clXxx</c> constants, <c>ColorToRGB</c>, web notation conversion, blending, and a <c>TColor</c> helper.
 /// </summary>
 /// <remarks>
-///   주의: <b>색 관련 신규 유틸은 여기에 추가한다.</b> 다른 유닛에 <c>TColor</c> 의 record helper 를
-///   또 선언하면, 둘을 함께 <c>uses</c> 하는 코드가 깨진다(helper 는 한 타입에 스코프상 하나).
-///   <para>폰트·펜·브러시 타입은 <c>Vcl.UITypes</c>, D2D 캔버스의 색 타입은 <c>Vcl.Canvas</c> 의
-///   <c>TColorArgb</c> 다.</para>
+///   Warning: add new color utilities here. Declaring another record helper for <c>TColor</c> in another unit breaks
+///   code that uses both (a type can have only one helper in scope).
+///   <para>Font, pen and brush types are in <c>Vcl.UITypes</c>, and the color type of the D2D canvas is
+///   <c>TColorArgb</c> of <c>Vcl.Canvas</c>.</para>
 /// </remarks>
 unit Vcl.Color;
 
@@ -22,10 +22,10 @@ uses
 {$ENDREGION}
 
 {$REGION 'VCL 색 상수'}
-// Vcl.Graphics 의 clXxx 를 대신한다. 값은 전부 System.UITypes 의 TColorRec 에서 오므로
-// 여기에 하드코딩한 색은 하나도 없다 — RTL 이 값을 바꾸면 여기도 따라 바뀐다.
+// Replaces the clXxx of Vcl.Graphics. All values come from TColorRec of System.UITypes, so not one color is
+// hard-coded here: if the RTL changes a value, this changes with it.
 const
-  // 시스템 색 — 실제 RGB 는 ColorToRGB 로 풀어야 한다(GetSysColor).
+  // System colors: the actual RGB must be resolved with ColorToRGB (GetSysColor).
   clSystemColor             = TColorRec.SystemColor;
   clScrollBar               = TColorRec.SysScrollBar;
   clBackground              = TColorRec.SysBackground;
@@ -60,7 +60,7 @@ const
   clNone                    = TColorRec.SysNone;
   clDefault                 = TColorRec.SysDefault;
 
-  // 기본 색
+  // Basic colors
   clBlack      = TColorRec.Black;
   clMaroon     = TColorRec.Maroon;
   clGreen      = TColorRec.Green;
@@ -84,7 +84,7 @@ const
   clCream      = TColorRec.Cream;
   clMedGray    = TColorRec.MedGray;
 
-  // 웹 색(CSS 이름)
+  // Web colors (CSS names)
   clWebSnow                 = TColorRec.Snow;
   clWebFloralWhite          = TColorRec.FloralWhite;
   clWebLavenderBlush        = TColorRec.LavenderBlush;
@@ -228,49 +228,49 @@ const
 {$ENDREGION}
 
 type
-  /// <summary>RTL 의 <c>TColor</c> 를 여기서 다시 엽니다.</summary>
+  /// <summary>Re-opens the RTL's <c>TColor</c> here.</summary>
   /// <remarks>
-  ///   Delphi 의 uses 는 전이되지 않아, 이것이 없으면 소비자가 <c>Vcl.Color</c> 와
-  ///   <c>System.UITypes</c> 를 둘 다 적어야 한다. 별칭이라 RTL 타입과 완전히 같다.
+  ///   Delphi's uses is not transitive, so without this a consumer would have to list both <c>Vcl.Color</c> and
+  ///   <c>System.UITypes</c>. Being an alias, it is exactly the same as the RTL type.
   /// </remarks>
   TColor = System.UITypes.TColor;
 
   /// <summary>
-  ///   <c>TColor</c> 확장 헬퍼. TColor 관련 모든 신규 유틸은 여기에 추가합니다.
+  ///   <c>TColor</c> extension helper. Add all new TColor utilities here.
   /// </summary>
   TColorHelper = record helper for TColor
   public
     /// <summary>
-    ///   밝기 조정(R/G/B 채널에 ADelta 가감, 클램프 [0,255]).
-    ///     ADelta &gt; 0 밝게, &lt; 0 어둡게.
+    ///   Brightness adjustment (adds or subtracts ADelta on the R/G/B channels, clamped to [0,255]).
+    ///     ADelta &gt; 0 lighter, &lt; 0 darker.
     /// </summary>
     function AdjustBrightness(ADelta: Integer): TColor;
 
-    /// <summary>이 색에서 <paramref name="ATo"/> 쪽으로 <paramref name="AT"/> 만큼 옮긴 색.</summary>
-    /// <param name="ATo">섞을 상대 색.</param>
-    /// <param name="AT">0 이면 자기 자신, 1 이면 상대 색. 범위를 벗어나면 끝값으로 잘린다.</param>
-    /// <returns>선형 보간한 색.</returns>
+    /// <summary>The color moved from this color toward <paramref name="ATo"/> by <paramref name="AT"/>.</summary>
+    /// <param name="ATo">Color to mix with.</param>
+    /// <param name="AT">0 gives itself, 1 the other color. Out of range is cut to the ends.</param>
+    /// <returns>Linearly interpolated color.</returns>
     function Blend(ATo: TColor; AT: Single): TColor;
 
     /// <summary>
-    ///   배경 위에 얹는 작은 면(키 캡·코드 배경)의 바탕색. 밝은 배경이면 어둡게,
-    ///   어두운 배경이면 밝게 ADelta 만큼 옮깁니다.
+    ///   Background color of a small surface laid on a background (key cap, code background). On a light background
+    ///   it moves darker and on a dark background lighter by ADelta.
     /// </summary>
-    /// <param name="ADelta">옮길 밝기 폭. 기본 22.</param>
-    /// <returns>배경과 살짝 구분되는 색.</returns>
+    /// <param name="ADelta">Brightness to move. The default is 22.</param>
+    /// <returns>A color slightly distinct from the background.</returns>
     /// <remarks>
-    ///   주의: <b>어느 쪽으로 옮길지는 배경이 정한다.</b> 고정 색을 쓰면 라이트에서만 보이거나
-    ///   다크에서만 보인다 — 테마를 바꾸면 그 면이 배경에 묻혀 <b>사라진 것처럼</b> 된다.
+    ///   Warning: the background decides which way to move. A fixed color shows only in light or only in dark: after
+    ///   changing the theme the surface is buried in the background and seems to disappear.
     /// </remarks>
     function SubtleContrast(ADelta: Integer = 22): TColor;
 
-    /// <summary>웹 표기 <c>#rrggbb</c> 로 변환합니다. 시스템 색은 실제 RGB 로 풀어서 냅니다.</summary>
-    /// <returns><c>#</c> 로 시작하는 7글자 16진 문자열.</returns>
+    /// <summary>Converts to web notation <c>#rrggbb</c>. System colors are resolved to the actual RGB.</summary>
+    /// <returns>A 7-character hex string starting with <c>#</c>.</returns>
     function ToWebHex: string;
   end;
 
   /// <summary>
-  ///   Grey 팔레트
+  ///   Grey palette
   /// </summary>
   TGrey = class
   public
@@ -287,48 +287,49 @@ type
   end;
 
 {$REGION '색 유틸'}
-/// <summary>시스템 색을 실제 RGB 로 풉니다. 양수 색은 그대로 돌려줍니다.</summary>
-/// <param name="AColor">VCL 색. 음수면 시스템 색입니다.</param>
-/// <returns>$00BBGGRR 형태의 실제 RGB 값.</returns>
+/// <summary>Resolves a system color to the actual RGB. Positive colors are returned as they are.</summary>
+/// <param name="AColor">VCL color. A negative value is a system color.</param>
+/// <returns>Actual RGB value in $00BBGGRR form.</returns>
 /// <remarks>
-///   주의: <b>색을 바이트로 뜯기 전에 반드시 이것을 거친다.</b> <c>clWindow</c> 같은 시스템 색은
-///   음수이고 하위 바이트가 <c>GetSysColor</c> 인덱스라, 그대로 R/G/B 로 쪼개면 조용히
-///   엉뚱한 색이 나온다 — 컴파일도 통과하고 화면에서만 드러난다.
+///   Warning: always go through this before splitting a color into bytes. System colors such as <c>clWindow</c> are
+///   negative with a <c>GetSysColor</c> index in the low byte, so splitting them into R/G/B as they are silently
+///   gives the wrong color: it compiles and shows only on screen.
 /// </remarks>
 function ColorToRGB(AColor: TColor): Longint;
 
-/// <summary><c>TColor</c> 를 이름(<c>'clRed'</c>) 또는 16진 문자열로 바꿉니다.</summary>
-/// <param name="AColor">변환할 색.</param>
-/// <returns>이름이 있으면 이름, 없으면 16진 문자열.</returns>
-/// <remarks>구현은 RTL(<c>System.UIConsts</c>)입니다. 색을 한 곳에서 다루려고 여기서 다시 엽니다.</remarks>
+/// <summary>Converts a <c>TColor</c> to a name (<c>'clRed'</c>) or a hex string.</summary>
+/// <param name="AColor">Color to convert.</param>
+/// <returns>The name if there is one, otherwise a hex string.</returns>
+/// <remarks>The implementation is the RTL's (<c>System.UIConsts</c>). Re-opened here to handle colors in one place.
+/// </remarks>
 function ColorToString(AColor: TColor): string;
 
-/// <summary>두 색을 선형 보간합니다.</summary>
-/// <param name="AFrom">시작 색.</param>
-/// <param name="ATo">끝 색.</param>
-/// <param name="AT">0 이면 <paramref name="AFrom"/>, 1 이면 <paramref name="ATo"/>.</param>
-/// <returns>섞인 색.</returns>
+/// <summary>Linearly interpolates two colors.</summary>
+/// <param name="AFrom">Start color.</param>
+/// <param name="ATo">End color.</param>
+/// <param name="AT">0 gives <paramref name="AFrom"/>, 1 gives <paramref name="ATo"/>.</param>
+/// <returns>Mixed color.</returns>
 function BlendColor(AFrom, ATo: TColor; AT: Single): TColor;
 
-/// <summary>색 이름 또는 16진 문자열을 <c>TColor</c> 로 바꿉니다.</summary>
-/// <param name="AName"><c>'clRed'</c> 같은 이름이나 16진 문자열.</param>
-/// <returns>변환한 색. 해석하지 못하면 <c>clBlack</c>.</returns>
+/// <summary>Converts a color name or hex string to a <c>TColor</c>.</summary>
+/// <param name="AName">A name such as <c>'clRed'</c> or a hex string.</param>
+/// <returns>Converted color. <c>clBlack</c> if it cannot be interpreted.</returns>
 function StringToColor(const AName: string): TColor;
 
-/// <summary><c>TColor</c> 를 웹 표기 <c>#rrggbb</c> 로 바꿉니다.</summary>
-/// <param name="AColor">변환할 색. 시스템 색도 받습니다.</param>
-/// <returns><c>#</c> 로 시작하는 7글자 문자열.</returns>
+/// <summary>Converts a <c>TColor</c> to web notation <c>#rrggbb</c>.</summary>
+/// <param name="AColor">Color to convert. System colors are accepted too.</param>
+/// <returns>A 7-character string starting with <c>#</c>.</returns>
 function TColorToWebHex(AColor: TColor): string;
 
-/// <summary>색 이름 해석을 시도합니다. 실패해도 예외를 내지 않습니다.</summary>
-/// <param name="AName">해석할 문자열.</param>
-/// <param name="AColor">성공했을 때만 채워집니다.</param>
-/// <returns>해석에 성공하면 True.</returns>
+/// <summary>Tries to interpret a color name. Raises no exception on failure.</summary>
+/// <param name="AName">String to interpret.</param>
+/// <param name="AColor">Filled only on success.</param>
+/// <returns>True if interpretation succeeded.</returns>
 function TryStringToColor(const AName: string; var AColor: TColor): Boolean;
 
-/// <summary>웹 표기 <c>#rrggbb</c> 를 <c>TColor</c> 로 바꿉니다.</summary>
-/// <param name="AHex"><c>#</c> 는 있어도 없어도 됩니다. 6자리가 아니면 실패로 봅니다.</param>
-/// <returns>변환한 색. 형식이 틀리면 눈에 띄도록 <c>clFuchsia</c> 를 돌려줍니다.</returns>
+/// <summary>Converts web notation <c>#rrggbb</c> to a <c>TColor</c>.</summary>
+/// <param name="AHex"><c>#</c> is optional. Anything but 6 digits counts as failure.</param>
+/// <returns>Converted color. If the format is wrong, <c>clFuchsia</c> is returned so that it stands out.</returns>
 function WebHexToTColor(const AHex: string): TColor;
 {$ENDREGION}
 

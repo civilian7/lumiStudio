@@ -1,11 +1,14 @@
-﻿/// <summary>SQL 자동완성의 문맥 판정 — 캐럿이 놓인 <b>문장 하나</b>를 낱말로 나눠 무엇을 내야 할지 정한다.</summary>
+﻿/// <summary>Context judgment for SQL auto completion: splits the one statement where the caret is into words
+///   and decides what to offer.</summary>
 /// <remarks>
-///   편집기·스키마를 모르는 순수 함수다. 문장 구간 글과 캐럿 위치만 받아 「테이블 자리 / 열 자리 / 점 뒤 /
-///   INSERT 열 목록 / 키워드 자리」와 그 문장이 참조하는 테이블·별칭·CTE 를 돌려준다.
-///   <para>주의: 옛 판정은 캐럿 앞 <b>문서 전체</b>를 ASCII 글자로만 읽었다. 그래서 앞 문장의 <c>FROM</c> 이
-///   다음 문장 첫 낱말을 테이블 자리로 만들었고, 한글 테이블은 열 후보가 0개였고, 문자열·주석 안에서도
-///   팝업이 떴다. 여기서는 문자열·주석·따옴표 식별자를 가르고, <c>;</c> 에서 문맥을 끊고, 유니코드 글자를
-///   식별자로 읽는다.</para>
+///   A pure function that knows nothing of the editor or schema. Given only the statement section text and the caret
+///   position, it returns "table place / column place / after dot / INSERT column list / keyword place" and the
+///   tables, aliases and CTEs the statement references.
+///   <para>Warning: the old judgment read the whole document before the caret as ASCII only. So a previous
+///   statement's <c>FROM</c> made the first word of the next statement a table place, Korean tables had 0 column
+///   candidates, and the popup appeared inside strings and comments too. Here strings, comments and quoted
+///   identifiers are distinguished, context is cut at <c>;</c>, and Unicode letters are read as
+///   identifiers.</para>
 /// </remarks>
 unit Vcl.TextEditor.SqlContext;
 
@@ -18,7 +21,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>낱말의 종류.</summary>
+  /// <summary>Kind of word.</summary>
   TSQLTokenKind = (
     stkWord,
     stkQuoted,
@@ -27,203 +30,235 @@ type
     stkSymbol
   );
 
-  /// <summary>낱말 하나. 위치는 구간 글 기준 1부터, <c>EndPos</c> 는 끝 다음 글자.</summary>
+  /// <summary>One word. Positions are from 1 relative to the section text, <c>EndPos</c> is the character after the
+///   end.</summary>
   TSQLToken = record
     Kind: TSQLTokenKind;
-    /// <summary>식별자는 따옴표를 벗긴 이름, 기호는 그 글자.</summary>
+    /// <summary>For identifiers the name with quotes stripped, for symbols the character.</summary>
     Text: string;
-    /// <summary><c>Text</c> 의 대문자 — 키워드 비교용.</summary>
+    /// <summary>Uppercase of <c>Text</c>: for keyword comparison.</summary>
     Upper: string;
     StartPos: Integer;
     EndPos: Integer;
-    /// <summary>괄호 깊이(여는 괄호는 바깥 깊이, 닫는 괄호도 바깥 깊이).</summary>
+    /// <summary>Parenthesis depth (an opening parenthesis has the outer depth, a closing one too).</summary>
     Depth: Integer;
   end;
 
-  /// <summary>캐럿 자리에서 낼 후보의 종류.</summary>
+  /// <summary>Kind of candidates to offer at the caret.</summary>
   TSQLCaretPlace = (
-    /// <summary>문자열·주석 안, 별칭을 짓는 자리 — 아무것도 내지 않는다.</summary>
+    /// <summary>Inside a string or comment, or where an alias is being named: offer nothing.</summary>
     scpNone,
-    /// <summary>문장 처음·테이블 뒤 등 — 키워드·함수·스니펫.</summary>
+    /// <summary>Start of a statement, after a table, and so on: keywords, functions, snippets.</summary>
     scpKeyword,
-    /// <summary>FROM·JOIN·UPDATE·INTO 뒤 — 테이블.</summary>
+    /// <summary>After FROM, JOIN, UPDATE, INTO: tables.</summary>
     scpTable,
-    /// <summary>SELECT·WHERE·ON·SET 등 뒤 — 문장 테이블의 열 + 함수 + 키워드.</summary>
+    /// <summary>After SELECT, WHERE, ON, SET and so on: columns of the statement tables + functions +
+///   keywords.</summary>
     scpColumn,
-    /// <summary><c>이름.</c> 뒤 — 그 테이블(별칭·CTE·하위 질의)의 열.</summary>
+    /// <summary>After <c>name.</c>: columns of that table (alias, CTE, subquery).</summary>
     scpDot,
-    /// <summary><c>INSERT INTO t (</c> 안 — 대상 테이블의 열.</summary>
+    /// <summary>Inside <c>INSERT INTO t (</c>: columns of the target table.</summary>
     scpInsertColumns
   );
 
-  /// <summary>문장이 참조하는 테이블 하나의 갈래.</summary>
+  /// <summary>Variety of one table referenced by the statement.</summary>
   TSQLTableRefKind = (
     trkTable,
     trkDerived
   );
 
-  /// <summary>문장이 참조하는 테이블(또는 하위 질의) 하나.</summary>
+  /// <summary>One table (or subquery) referenced by the statement.</summary>
   TSQLTableRef = record
     Kind: TSQLTableRefKind;
     Schema: string;
     Name: string;
     Alias: string;
-    /// <summary>하위 질의가 내는 열 이름. 테이블이면 비어 있다(스키마에서 찾는다).</summary>
+    /// <summary>Column names the subquery yields. Empty for a table (looked up in the schema).</summary>
     Columns: TArray<string>;
-    /// <summary><c>INSERT INTO</c> 의 대상 — 열 목록(<c>scpInsertColumns</c>)에만 쓰고 열 후보의 출처는 아니다.</summary>
+    /// <summary>Target of <c>INSERT INTO</c>: used only for the column list (<c>scpInsertColumns</c>) and is not a
+///   source of column candidates.</summary>
     IsInsertTarget: Boolean;
-    /// <summary>참조가 시작하는 자리(구간 글 기준 1부터) — 「이 ON 이 어느 JOIN 의 것인가」를 가르는 데 쓴다.</summary>
+    /// <summary>Position where the reference starts (from 1, relative to the section text): used to tell which JOIN an ON
+///   belongs to.</summary>
     Pos: Integer;
-    /// <summary>별칭 낱말의 자리와 길이(이름 바꾸기용). 별칭이 없으면 0.</summary>
+    /// <summary>Position and length of the alias word (for rename). 0 if no alias.</summary>
     AliasPos: Integer;
     AliasLen: Integer;
   end;
 
-  /// <summary>WITH 로 정의한 CTE 하나.</summary>
+  /// <summary>One CTE defined by WITH.</summary>
   TSQLCteRef = record
     Name: string;
     Columns: TArray<string>;
-    /// <summary>정의 이름 낱말의 자리와 길이(이름 바꾸기용).</summary>
+    /// <summary>Position and length of the definition name word (for rename).</summary>
     NamePos: Integer;
     NameLen: Integer;
   end;
 
-  /// <summary>따옴표 없는 이름을 DB 가 어떻게 접는가 — 사용처 찾기에서 같은 이름인지 가른다.</summary>
+  /// <summary>How the DB folds unquoted names: used to tell whether names are the same when finding usages.</summary>
   TSQLNameFolding = (
-    /// <summary>대소문자를 가리지 않는다(MySQL·SQLite·SQL Server 기본). 따옴표도 가리지 않는다.</summary>
+    /// <summary>Case-insensitive (MySQL, SQLite, SQL Server default). Quotes do not matter either.</summary>
     snfIgnoreCase,
-    /// <summary>따옴표 없는 이름을 소문자로 접는다(PostgreSQL) — <c>id</c> 는 <c>"id"</c> 와 같고 <c>"ID"</c> 와 다르다.</summary>
+    /// <summary>Folds unquoted names to lowercase (PostgreSQL): <c>id</c> equals <c>"id"</c> and differs from
+///   <c>"ID"</c>.</summary>
     snfLower,
-    /// <summary>따옴표 없는 이름을 대문자로 접는다(Oracle) — <c>id</c> 는 <c>"ID"</c> 와 같다.</summary>
+    /// <summary>Folds unquoted names to uppercase (Oracle): <c>id</c> equals <c>"ID"</c>.</summary>
     snfUpper
   );
 
-  /// <summary>바꿀 글자 구간 하나(구간 글 기준 1부터).</summary>
+  /// <summary>One character span to replace (from 1 relative to the section text).</summary>
   TSQLTextSpan = record
     Start: Integer;
     Length: Integer;
   end;
 
-  /// <summary>글 고치기 하나 — <c>Start</c> 부터 <c>Length</c> 글자를 <c>NewText</c> 로 바꾼다(글 기준 1부터).</summary>
+  /// <summary>One text edit: replaces <c>Length</c> characters from <c>Start</c> with <c>NewText</c> (from 1 relative to
+///   the text).</summary>
   TSQLTextEdit = record
     Start: Integer;
     Length: Integer;
     NewText: string;
   end;
 
-  /// <summary><c>INSERT … VALUES</c> 의 값 묶음 하나 — 값마다 어느 열로 가는지 보이는 데 쓴다.</summary>
+  /// <summary>One value group of <c>INSERT … VALUES</c>: used to show which column each value goes into.</summary>
   TSQLInsertTuple = record
     Schema: string;
     Table: string;
-    /// <summary><c>INSERT INTO t (a, b)</c> 의 열 목록. 적지 않았으면 비어 있다(스키마의 열 차례를 쓴다).</summary>
+    /// <summary>Column list of <c>INSERT INTO t (a, b)</c>. Empty if not written (the schema column order is
+///   used).</summary>
     Columns: TArray<string>;
-    /// <summary>값마다 시작 자리(글 기준 1부터).</summary>
+    /// <summary>Start position of each value (from 1 relative to the text).</summary>
     ValueStarts: TArray<Integer>;
-    /// <summary>값 묶음의 여는 괄호 자리와 닫는 괄호 다음 자리(글 기준 1부터) — 문제를 표시할 범위.</summary>
+    /// <summary>Position of the value group's opening parenthesis and after its closing parenthesis (from 1 relative to
+///   the text): the range to mark a problem.</summary>
     OpenPos: Integer;
     CloseEnd: Integer;
   end;
 
-  /// <summary>캐럿 자리의 판정 결과.</summary>
+  /// <summary>Judgment result at the caret.</summary>
   TSQLCaretContext = record
     Place: TSQLCaretPlace;
-    /// <summary>캐럿이 문자열·주석 안이면 True(<c>Place = scpNone</c>).</summary>
+    /// <summary>True if the caret is inside a string or comment (<c>Place = scpNone</c>).</summary>
     InStringOrComment: Boolean;
-    /// <summary>캐럿이 닫히지 않은 따옴표 식별자 안이면 그 여는 글자(<c>"</c> <c>`</c> <c>[</c>), 아니면 #0.</summary>
+    /// <summary>The opening character (<c>"</c> <c>`</c> <c>[</c>) if the caret is inside an unclosed quoted identifier,
+///   otherwise #0.</summary>
     QuoteOpen: Char;
-    /// <summary>캐럿에 걸친 낱말(치고 있는 글자). 따옴표 식별자면 따옴표를 벗긴 것.</summary>
+    /// <summary>The word spanning the caret (characters being typed). For a quoted identifier, quotes stripped.</summary>
     CurrentWord: string;
-    /// <summary><c>scpDot</c>: 점 앞 이름, <c>scpInsertColumns</c>: 대상 테이블 이름.</summary>
+    /// <summary><c>scpDot</c>: name before the dot, <c>scpInsertColumns</c>: target table name.</summary>
     Qualifier: string;
-    /// <summary><c>a.b.</c> 처럼 두 겹이면 앞 조각(스키마).</summary>
+    /// <summary>For two levels like <c>a.b.</c>, the front piece (schema).</summary>
     QualifierSchema: string;
     Refs: TArray<TSQLTableRef>;
     Ctes: TArray<TSQLCteRef>;
-    /// <summary><c>scpTable</c> 을 JOIN 이 정했으면 True — 앞 테이블과 외래 키로 이어진 테이블을 먼저 권한다.</summary>
+    /// <summary>True if <c>scpTable</c> was set by a JOIN: tables connected to the preceding tables by foreign key are
+///   suggested first.</summary>
     AfterJoin: Boolean;
-    /// <summary>캐럿 바로 앞이 <c>ON</c> 이면 그 자리(1부터), 아니면 0 — 외래 키 조인 조건을 권한다.</summary>
+    /// <summary>If <c>ON</c> is right before the caret, its position (from 1), otherwise 0: suggests foreign key join
+///   conditions.</summary>
     JoinOnPos: Integer;
-    /// <summary>캐럿이 든 절의 키워드(대문자 — <c>SELECT</c>·<c>WHERE</c>·<c>ON</c>·<c>ORDER</c> …). 없으면 빈 문자열.
-    ///   같은 열이라도 절마다 고르는 것이 달라, 자동완성 순위를 절별로 기억하는 데 쓴다.</summary>
+    /// <summary>Keyword of the clause holding the caret (uppercase: <c>SELECT</c>, <c>WHERE</c>, <c>ON</c>, <c>ORDER</c>
+///   …). Empty string if none.
+    ///   What is picked differs per clause even for the same column, so it is used to remember auto completion ranking
+    ///   per clause.</summary>
     Clause: string;
   end;
 
-/// <summary>문장 구간 글과 캐럿 위치로 자동완성 문맥을 판정한다.</summary>
-/// <param name="AText">캐럿이 든 문장을 포함하는 구간 글. 앞뒤에 다른 문장이 붙어 있어도 <c>;</c> 에서 끊는다.</param>
-/// <param name="ACaret">캐럿 위치 — 캐럿 <b>뒤</b> 글자의 1부터 센 자리(글 끝이면 <c>Length + 1</c>).</param>
-/// <returns>판정 결과. 문장 전체(캐럿 뒤 포함)의 테이블 참조도 담긴다.</returns>
+/// <summary>Judges auto completion context from the statement section text and caret position.</summary>
+/// <param name="AText">Section text including the statement holding the caret. Other statements around it are cut at
+///   <c>;</c>.</param>
+/// <param name="ACaret">Caret position: the 1-based position of the character after the caret
+///   (<c>Length + 1</c> at the end of the text).</param>
+/// <returns>Judgment result. It also holds the table references of the whole statement (including after the
+///   caret).</returns>
 function SQLAnalyzeCaret(const AText: string; const ACaret: Integer): TSQLCaretContext;
 
-/// <summary>캐럿을 감싼 함수 호출을 찾는다 — 매개변수 힌트용.</summary>
-/// <param name="AText">문장 구간 글(<see cref="SQLAnalyzeCaret"/> 와 같은 것).</param>
-/// <param name="ACaret">캐럿 위치(1부터).</param>
-/// <param name="AName">함수 이름.</param>
-/// <param name="AArgIndex">캐럿이 몇 번째 인자에 있는가(0부터) — 같은 괄호 깊이의 쉼표 수.</param>
-/// <param name="ACallPos">여는 괄호의 자리 — 같은 호출인지 가를 때 쓴다.</param>
-/// <returns>함수 이름 뒤 괄호 안이면 True. 문자열·주석 안이거나 괄호 앞이 이름이 아니면 False.</returns>
+/// <summary>Finds the function call surrounding the caret: for parameter hints.</summary>
+/// <param name="AText">Statement section text (same as for <see cref="SQLAnalyzeCaret"/>).</param>
+/// <param name="ACaret">Caret position (from 1).</param>
+/// <param name="AName">Function name.</param>
+/// <param name="AArgIndex">Which argument the caret is in (from 0): the number of commas at the same parenthesis
+///   depth.</param>
+/// <param name="ACallPos">Position of the opening parenthesis: used to tell whether it is the same call.</param>
+/// <returns>True if inside parentheses after a function name. False inside a string or comment, or if what precedes
+///   the parenthesis is not a name.</returns>
 function SQLCallAtCaret(const AText: string; const ACaret: Integer; out AName: string; out AArgIndex: Integer;
   out ACallPos: Integer): Boolean;
 
-/// <summary>캐럿 낱말이 별칭이나 CTE 이름이면 그 문장 안에서 같은 것을 가리키는 자리를 모두 찾는다.</summary>
-/// <param name="AText">문장 구간 글.</param>
-/// <param name="ACaret">캐럿 위치(1부터).</param>
-/// <param name="AName">찾은 이름(따옴표를 벗긴 것).</param>
-/// <param name="ASpans">바꿀 자리들 — 선언, <c>이름.</c> 한정자, CTE 를 FROM 에서 쓴 자리. 앞에서 뒤 차례.</param>
-/// <returns>별칭·CTE 이면 True. 테이블·열 이름이면 False(그것은 DB 객체라 여기서 바꾸지 않는다).</returns>
+/// <summary>If the caret word is an alias or CTE name, finds every position in the statement that refers to the same
+///   thing.</summary>
+/// <param name="AText">Statement section text.</param>
+/// <param name="ACaret">Caret position (from 1).</param>
+/// <param name="AName">The name found (quotes stripped).</param>
+/// <param name="ASpans">Positions to replace: the declaration, <c>name.</c> qualifiers, places the CTE is used in
+///   FROM. Front to back.</param>
+/// <returns>True for an alias or CTE. False for a table or column name (that is a DB object, not replaced
+///   here).</returns>
 function SQLRenameSpans(const AText: string; const ACaret: Integer; out AName: string;
   out ASpans: TArray<TSQLTextSpan>): Boolean;
 
-/// <summary>캐럿 낱말과 같은 이름(대소문자 무시)이 글 전체에 나오는 자리를 모두 찾는다 — 사용처 찾기.</summary>
-/// <param name="AText">문서 전체 글(여러 문장).</param>
-/// <param name="ACaret">캐럿 위치(1부터).</param>
-/// <param name="AName">캐럿 낱말(따옴표를 벗긴 것).</param>
-/// <param name="AFolding">따옴표 없는 이름을 접는 규칙 — 방언에 따라 <c>"ID"</c> 와 <c>id</c> 가 같은지 다르다.</param>
-/// <param name="AQuoted">캐럿 낱말이 따옴표로 감싼 이름이면 True(키워드일 수 없다).</param>
-/// <param name="ASpans">이름 낱말의 자리들. 문자열·주석 안은 셈하지 않는다. 앞에서 뒤 차례.</param>
-/// <returns>캐럿이 이름 낱말 위(끝 바로 뒤 포함)면 True.</returns>
+/// <summary>Finds every position in the whole text where the same name as the caret word (case ignored) appears:
+///   find usages.</summary>
+/// <param name="AText">Whole document text (several statements).</param>
+/// <param name="ACaret">Caret position (from 1).</param>
+/// <param name="AName">Caret word (quotes stripped).</param>
+/// <param name="AFolding">Rule for folding unquoted names: whether <c>"ID"</c> equals <c>id</c> differs by
+///   dialect.</param>
+/// <param name="AQuoted">True if the caret word is a quoted name (cannot be a keyword).</param>
+/// <param name="ASpans">Positions of the name words. Inside strings and comments is not counted. Front to
+///   back.</param>
+/// <returns>True if the caret is on a name word (including right after its end).</returns>
 function SQLNameSpans(const AText: string; const ACaret: Integer; const AFolding: TSQLNameFolding; out AName: string;
   out AQuoted: Boolean; out ASpans: TArray<TSQLTextSpan>): Boolean;
 
-/// <summary>글 전체에서 주어진 이름이 나오는 자리를 모두 찾는다 — 다른 문서에서 같은 이름의 사용처를 찾을 때.</summary>
-/// <param name="AText">찾을 글.</param>
-/// <param name="AName">이름(따옴표를 벗긴 것).</param>
-/// <param name="AQuoted">그 이름이 따옴표 이름인가 — 접기 규칙이 있는 방언에서 같은 이름인지 가른다.</param>
-/// <param name="AFolding">따옴표 없는 이름을 접는 규칙.</param>
-/// <returns>이름 낱말의 자리들(문자열·주석 제외). 앞에서 뒤 차례.</returns>
+/// <summary>Finds every position in the whole text where the given name appears: for finding usages of the same name
+///   in another document.</summary>
+/// <param name="AText">Text to search.</param>
+/// <param name="AName">Name (quotes stripped).</param>
+/// <param name="AQuoted">Whether that name is quoted: tells whether it is the same name in dialects with folding
+///   rules.</param>
+/// <param name="AFolding">Rule for folding unquoted names.</param>
+/// <returns>Positions of the name words (excluding strings and comments). Front to back.</returns>
 function SQLNameSpansOf(const AText, AName: string; const AQuoted: Boolean;
   const AFolding: TSQLNameFolding): TArray<TSQLTextSpan>;
 
-/// <summary>캐럿을 감싼 하위 질의를 같은 문장의 CTE 로 빼낸다.</summary>
-/// <param name="AText">캐럿이 든 문장을 포함하는 구간 글.</param>
-/// <param name="ACaret">캐럿 위치(1부터).</param>
-/// <param name="AName">새 CTE 이름. 빈 문자열이면 고치기는 만들지 않고 <paramref name="ADefaultName"/> 만 알려 준다.</param>
-/// <param name="ADefaultName">권할 이름 — 파생 테이블의 별칭, 없으면 <c>cte1</c>.</param>
-/// <param name="AEdits">적용할 고치기들. 뒤에서 앞 차례라 그대로 차례대로 적용하면 된다.</param>
-/// <returns>캐럿이 <c>(SELECT …)</c> 안이면 True.</returns>
+/// <summary>Pulls the subquery surrounding the caret out into a CTE of the same statement.</summary>
+/// <param name="AText">Section text including the statement holding the caret.</param>
+/// <param name="ACaret">Caret position (from 1).</param>
+/// <param name="AName">New CTE name. If empty, no edits are made and only <paramref name="ADefaultName"/> is
+///   reported.</param>
+/// <param name="ADefaultName">Suggested name: the derived table alias, or <c>cte1</c> if none.</param>
+/// <param name="AEdits">Edits to apply. In back-to-front order, so apply them in sequence as they are.</param>
+/// <returns>True if the caret is inside <c>(SELECT …)</c>.</returns>
 /// <remarks>
-///   FROM·JOIN 의 파생 테이블은 그 자리를 이름으로, 식 안의 하위 질의(<c>IN (SELECT …)</c>)는
-///   <c>(SELECT * FROM 이름)</c> 으로 바꾼다. 문장이 이미 WITH 로 시작하면 CTE 목록 끝에 덧붙이고,
-///   빼낼 하위 질의가 어떤 CTE 의 몸통 안이면 그 CTE 앞에 넣는다(정의가 쓰는 곳보다 앞서야 한다).
+///   A derived table of FROM/JOIN is replaced by the name in place, a subquery in an expression
+///   (<c>IN (SELECT …)</c>) by <c>(SELECT * FROM name)</c>. If the statement already starts with WITH, it is appended
+///   to the end of the CTE list, and if the subquery to pull out is in some CTE's body, it is put before that CTE (a
+///   definition must come before its use).
 /// </remarks>
 function SQLSubqueryToCte(const AText: string; const ACaret: Integer; const AName: string;
   out ADefaultName: string; out AEdits: TArray<TSQLTextEdit>): Boolean;
 
-/// <summary>글 전체에서 <c>INSERT INTO 테이블 [(열, …)] VALUES (…), (…)</c> 의 값 묶음을 모두 찾는다.</summary>
-/// <param name="AText">글 전체(여러 문장).</param>
-/// <returns>값 묶음마다 하나. 문자열·주석 안은 보지 않는다.</returns>
+/// <summary>Finds every value group of <c>INSERT INTO table [(columns, …)] VALUES (…), (…)</c> in the whole
+///   text.</summary>
+/// <param name="AText">Whole text (several statements).</param>
+/// <returns>One per value group. Inside strings and comments is not looked at.</returns>
 function SQLInsertTuples(const AText: string): TArray<TSQLInsertTuple>;
 
-/// <summary>선택을 문법 단위로 한 단계 넓힌다 — 낱말 → 한정 이름 → 목록 항목·조건 → 절 몸통 → 절 → 괄호 안
-///   → 괄호째 → 문장 → 글 전체 가운데, 지금 선택을 감싸는 가장 작은 것.</summary>
-/// <param name="AText">글 전체(여러 문장).</param>
-/// <param name="ASelStart">지금 선택의 시작(1부터). 선택이 없으면 캐럿 자리.</param>
-/// <param name="ASelEnd">지금 선택의 끝(1부터, 그 글자는 포함하지 않는다). 선택이 없으면 <paramref name="ASelStart"/>.</param>
-/// <returns>넓힌 구간. 더 넓힐 것이 없으면 <c>Length = 0</c>.</returns>
+/// <summary>Expands the selection one grammatical step: the smallest among word → qualified name → list item or
+///   condition → clause body → clause → inside parentheses
+///   → with parentheses → statement → whole text that surrounds the current selection.</summary>
+/// <param name="AText">Whole text (several statements).</param>
+/// <param name="ASelStart">Start of the current selection (from 1). The caret position if none.</param>
+/// <param name="ASelEnd">End of the current selection (from 1, that character not included). If none,
+///   <paramref name="ASelStart"/>.</param>
+/// <returns>The expanded span. <c>Length = 0</c> if there is nothing more to expand.</returns>
 function SQLExpandSelection(const AText: string; const ASelStart, ASelEnd: Integer): TSQLTextSpan;
 
-/// <summary>문장 글이 참조하는 테이블·하위 질의를 뽑는다(호버의 「현재 문장」 판정용).</summary>
-/// <param name="AText">문장 하나의 글.</param>
-/// <returns>참조 목록. CTE 는 <paramref name="ACtes"/> 로 따로 돌려준다.</returns>
+/// <summary>Extracts the tables and subqueries the statement text references (for judging the "current statement" in
+///   hover).</summary>
+/// <param name="AText">Text of one statement.</param>
+/// <returns>Reference list. CTEs are returned separately in <paramref name="ACtes"/>.</returns>
 function SQLExtractTableRefs(const AText: string; out ACtes: TArray<TSQLCteRef>): TArray<TSQLTableRef>;
 
 implementation

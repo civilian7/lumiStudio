@@ -1,19 +1,18 @@
 ﻿/// <summary>
-///   문서 편집기용 눈금자. <see cref="TRuler"/> 에 <b>용지·여백·들여쓰기·탭</b> 개념을
-///   얹어, 워드프로세서식 눈금자를 만듭니다. 여백과 들여쓰기 마커는 끌어서 조절할 수 있고
-///   바뀐 값은 이벤트로 알립니다.
+///   Ruler for document editors. Adds paper, margin, indent and tab concepts on <see cref="TRuler"/> to make a word
+///   processor style ruler. Margin and indent markers can be dragged, and changed values are reported by events.
 /// </summary>
 /// <remarks>
-///   좌표 단위는 <see cref="TRuler.Units"/> 를 그대로 따른다 — 문서 편집기라면
-///   <c>ruMm</c> 로 두고 용지·여백을 밀리미터로 지정하는 것이 자연스럽다.
+///   The coordinate unit follows <see cref="TRuler.Units"/> as is — for a document editor it is natural to leave it at
+///   <c>ruMm</c> and specify paper and margins in millimeters.
 ///
-///   <para>눈금 <b>0 은 좌측(위쪽) 여백 끝</b>이다. 여백 구간은 0 왼쪽에 놓이며
-///   <see cref="TRuler.LabelsAbsolute"/> 를 켜 두면 부호 없이 표시된다 — 이 클래스는
-///   두 값을 자동으로 맞추므로 따로 만질 필요가 없다.</para>
+///   <para>Scale 0 is the end of the left (top) margin. The margin section lies left of 0 and is shown without sign
+///   when <see cref="TRuler.LabelsAbsolute"/> is on — this class sets the two values automatically, so there is no need
+///   to touch them.</para>
 ///
-///   <para>주의: 문서 <b>내용</b>은 알지 못한다 — 표 셀 경계나 현재 문단의 스타일 같은 것은
-///   편집기가 <see cref="FirstIndent"/> 등에 값을 넣어 주는 방식으로 반영한다.
-///   컨트롤이 특정 편집기 모델에 묶이지 않게 하기 위한 경계다.</para>
+///   <para>Warning: it does not know the document content — things like table cell boundaries or the current
+///   paragraph's style are reflected by the editor putting values into <see cref="FirstIndent"/> and so on.
+///   This boundary keeps the control from being tied to a particular editor model.</para>
 /// </remarks>
 unit Vcl.DocumentRuler;
 
@@ -33,7 +32,7 @@ uses
 
 type
   /// <summary>
-  ///   용지 여백 그룹(왼쪽/오른쪽/위/아래). 값의 단위는 눈금자의 <c>Units</c> 를 따릅니다.
+  ///   Paper margin group (left/right/top/bottom). The unit of values follows the ruler's <c>Units</c>.
   /// </summary>
   TRulerMargins = class(TProperty)
   strict private
@@ -54,18 +53,18 @@ type
     constructor Create(AOwner: TPersistent = nil); reintroduce;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>왼쪽 여백(단위값, 기본 25).</summary>
+    /// <summary>Left margin (unit value, default 25).</summary>
     property Left: Double read FLeft write SetLeft stored IsLeftStored;
-    /// <summary>오른쪽 여백(단위값, 기본 20).</summary>
+    /// <summary>Right margin (unit value, default 20).</summary>
     property Right: Double read FRight write SetRight stored IsRightStored;
-    /// <summary>위 여백(단위값, 기본 25).</summary>
+    /// <summary>Top margin (unit value, default 25).</summary>
     property Top: Double read FTop write SetTop stored IsTopStored;
-    /// <summary>아래 여백(단위값, 기본 20).</summary>
+    /// <summary>Bottom margin (unit value, default 20).</summary>
     property Bottom: Double read FBottom write SetBottom stored IsBottomStored;
   end;
 
   /// <summary>
-  ///   지금 끌고 있는 마커. 드래그 중이 아니면 <c>drsNone</c>.
+  ///   Marker being dragged now. <c>drsNone</c> if not dragging.
   /// </summary>
   TDocumentRulerSlider = (
     drsNone,
@@ -76,21 +75,21 @@ type
     drsRightIndent
   );
 
-  /// <summary>여백이 드래그로 바뀔 때 발생합니다.</summary>
-  /// <param name="ASender">눈금자.</param>
-  /// <param name="ALow">시작쪽 여백(가로=왼쪽, 세로=위) 새 값(단위값).</param>
-  /// <param name="AHigh">끝쪽 여백(가로=오른쪽, 세로=아래) 새 값(단위값).</param>
+  /// <summary>Raised when margins change by dragging.</summary>
+  /// <param name="ASender">The ruler.</param>
+  /// <param name="ALow">New value (unit) of the start-side margin (horizontal = left, vertical = top).</param>
+  /// <param name="AHigh">New value (unit) of the end-side margin (horizontal = right, vertical = bottom).</param>
   TRulerMarginEvent = procedure(ASender: TObject; const ALow, AHigh: Double) of object;
 
-  /// <summary>들여쓰기가 드래그로 바뀔 때 발생합니다.</summary>
-  /// <param name="ASender">눈금자.</param>
-  /// <param name="AFirst">첫 줄 들여쓰기 새 값(단위값).</param>
-  /// <param name="ALeft">왼쪽 들여쓰기 새 값(단위값).</param>
-  /// <param name="ARight">오른쪽 들여쓰기 새 값(단위값).</param>
+  /// <summary>Raised when indents change by dragging.</summary>
+  /// <param name="ASender">The ruler.</param>
+  /// <param name="AFirst">New first line indent value (unit).</param>
+  /// <param name="ALeft">New left indent value (unit).</param>
+  /// <param name="ARight">New right indent value (unit).</param>
   TRulerIndentEvent = procedure(ASender: TObject; const AFirst, ALeft, ARight: Double) of object;
 
   /// <summary>
-  ///   용지·여백·들여쓰기·탭을 표시하고 끌어서 조절할 수 있는 문서 편집기용 눈금자.
+  ///   Ruler for document editors that shows paper, margins, indents and tabs and allows adjusting by dragging.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDocumentRuler = class(TRuler)
@@ -108,7 +107,7 @@ type
     FShowTabs: Boolean;
     FSlider: TDocumentRulerSlider;
     FDragAnchor: Integer;
-    { 끌기를 시작할 때 그 손잡이의 값(단위) — 끈 거리를 여기에 더해 매번 새로 정한다. }
+    { Value (unit) of that handle when dragging starts — the dragged distance is added to it to set anew each time. }
     FDragStart: Double;
     FTabWidth: Double;
 
@@ -140,77 +139,77 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
 
-    /// <summary>여백이 드래그로 바뀌었을 때 <see cref="OnMarginChange"/> 를 발생시킵니다.</summary>
+    /// <summary>Raises <see cref="OnMarginChange"/> when margins changed by dragging.</summary>
     procedure DoMarginChange; virtual;
-    /// <summary>들여쓰기가 드래그로 바뀌었을 때 <see cref="OnIndentChange"/> 를 발생시킵니다.</summary>
+    /// <summary>Raises <see cref="OnIndentChange"/> when indents changed by dragging.</summary>
     procedure DoIndentChange; virtual;
-    { 손잡이의 지금 값(단위). }
+    { Current value (unit) of the handle. }
     function  SliderValue(ASlider: TDocumentRulerSlider): Double;
-    { 끌어서 정한 들여쓰기 값을 넣고, 바뀌었으면 다시 그리고 알린다. }
+    { Puts the indent value set by dragging and, if changed, redraws and reports. }
     procedure ApplyIndentDrag(var AField: Double; AValue: Double);
-    /// <summary>주축 방향 용지 길이(단위값) — 가로면 <c>PaperWidth</c>, 세로면 <c>PaperHeight</c>.</summary>
+    /// <summary>Paper length in the main axis direction (unit value) — <c>PaperWidth</c> if horizontal, <c>PaperHeight</c> if vertical.</summary>
     function  PaperExtent: Double;
-    /// <summary>시작쪽 여백(단위값) — 가로면 <c>Margins.Left</c>, 세로면 <c>Margins.Top</c>.</summary>
+    /// <summary>Start-side margin (unit value) — <c>Margins.Left</c> if horizontal, <c>Margins.Top</c> if vertical.</summary>
     function  MarginLow: Double;
-    /// <summary>끝쪽 여백(단위값) — 가로면 <c>Margins.Right</c>, 세로면 <c>Margins.Bottom</c>.</summary>
+    /// <summary>End-side margin (unit value) — <c>Margins.Right</c> if horizontal, <c>Margins.Bottom</c> if vertical.</summary>
     function  MarginHigh: Double;
-    /// <summary>용지 왼쪽(위) 끝의 논리 픽셀 위치. <see cref="CenterPaper"/> 면 뷰 중앙에 놓습니다.</summary>
+    /// <summary>Logical pixel position of the paper's left (top) end. With <see cref="CenterPaper"/> it is placed at the view center.</summary>
     function  PaperOrigin: Double;
-    /// <summary>눈금 원점(= 시작쪽 여백 끝)을 다시 계산해 베이스에 반영합니다.</summary>
+    /// <summary>Recomputes the scale origin (= end of the start-side margin) and reflects it into the base.</summary>
     procedure SyncZeroPosition;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>단위값을 논리 픽셀로 환산합니다.</summary>
-    /// <param name="AValue">현재 <c>Units</c> 기준 값.</param>
-    /// <returns>논리 픽셀 값.</returns>
+    /// <summary>Converts a unit value to logical pixels.</summary>
+    /// <param name="AValue">Value in the current <c>Units</c>.</param>
+    /// <returns>Logical pixel value.</returns>
     function  UnitsToLogical(const AValue: Double): Double;
-    /// <summary>논리 픽셀을 단위값으로 환산합니다.</summary>
-    /// <param name="ALogical">논리 픽셀 값.</param>
-    /// <returns>현재 <c>Units</c> 기준 값.</returns>
+    /// <summary>Converts logical pixels to a unit value.</summary>
+    /// <param name="ALogical">Logical pixel value.</param>
+    /// <returns>Value in the current <c>Units</c>.</returns>
     function  LogicalToUnits(const ALogical: Double): Double;
 
-    /// <summary>지금 끌고 있는 마커(드래그 중이 아니면 <c>drsNone</c>).</summary>
+    /// <summary>Marker being dragged now (<c>drsNone</c> if not dragging).</summary>
     property Slider: TDocumentRulerSlider read FSlider;
   published
-    /// <summary>여백·들여쓰기 마커를 끌어서 조절할 수 있는지. 기본 True.</summary>
+    /// <summary>Whether margin and indent markers can be dragged. Default True.</summary>
     property AllowDrag: Boolean read FAllowDrag write FAllowDrag default True;
     /// <summary>
-    ///   용지를 눈금자 <b>가운데</b>에 놓을지. 기본 True — 편집기가 페이지를 가운데 두는
-    ///   흔한 배치와 맞춘다. False 면 용지가 콘텐츠 원점(0)에서 시작한다.
+    ///   Whether to center the paper in the ruler. Default True — matches the common layout where editors center the
+    ///   page. If False, the paper starts at the content origin (0).
     /// </summary>
     property CenterPaper: Boolean read FCenterPaper write SetCenterPaper default True;
-    /// <summary>첫 줄 들여쓰기(단위값). 왼쪽 들여쓰기에 <b>더해지는</b> 상대값입니다.</summary>
+    /// <summary>First line indent (unit value). A relative value added to the left indent.</summary>
     property FirstIndent: Double read FFirstIndent write SetFirstIndent;
-    /// <summary>왼쪽 들여쓰기(단위값). 좌측 여백 끝을 0 으로 잽니다.</summary>
+    /// <summary>Left indent (unit value). Measured with the left margin end as 0.</summary>
     property LeftIndent: Double read FLeftIndent write SetLeftIndent;
-    /// <summary>용지 여백(단위값).</summary>
+    /// <summary>Paper margins (unit values).</summary>
     property Margins: TRulerMargins read FMargins write SetMargins;
-    /// <summary>용지 높이(단위값, 기본 297 = A4). 세로 눈금자에서 쓰입니다.</summary>
+    /// <summary>Paper height (unit value, default 297 = A4). Used by vertical rulers.</summary>
     property PaperHeight: Double read FPaperHeight write SetPaperHeight stored IsPaperHeightStored;
-    /// <summary>용지 너비(단위값, 기본 210 = A4). 가로 눈금자에서 쓰입니다.</summary>
+    /// <summary>Paper width (unit value, default 210 = A4). Used by horizontal rulers.</summary>
     property PaperWidth: Double read FPaperWidth write SetPaperWidth stored IsPaperWidthStored;
-    /// <summary>오른쪽 들여쓰기(단위값). 우측 여백 끝을 0 으로 잽니다.</summary>
+    /// <summary>Right indent (unit value). Measured with the right margin end as 0.</summary>
     property RightIndent: Double read FRightIndent write SetRightIndent;
-    /// <summary>들여쓰기 마커를 표시할지. 기본 True(가로 눈금자에서만 의미가 있습니다).</summary>
+    /// <summary>Whether to show indent markers. Default True (meaningful only on horizontal rulers).</summary>
     property ShowIndents: Boolean read FShowIndents write SetShowIndents default True;
-    /// <summary>용지와 여백 영역을 표시할지. 기본 True.</summary>
+    /// <summary>Whether to show the paper and margin areas. Default True.</summary>
     property ShowPaper: Boolean read FShowPaper write SetShowPaper default True;
-    /// <summary>탭 정지 눈금을 표시할지. 기본 False.</summary>
+    /// <summary>Whether to show tab stop marks. Default False.</summary>
     property ShowTabs: Boolean read FShowTabs write SetShowTabs default False;
-    /// <summary>탭 정지 간격(단위값, 기본 10). <see cref="ShowTabs"/> 가 True 일 때 쓰입니다.</summary>
+    /// <summary>Tab stop interval (unit value, default 10). Used when <see cref="ShowTabs"/> is True.</summary>
     property TabWidth: Double read FTabWidth write SetTabWidth stored IsTabWidthStored;
-    /// <summary>문서 눈금자는 mm 가 기본이다.</summary>
+    /// <summary>mm is the default for document rulers.</summary>
     property Units default ruMm;
-    /// <summary>여백 구간도 부호 없이 읽는 것이 기본이다.</summary>
+    /// <summary>Reading margin sections without sign too is the default.</summary>
     property LabelsAbsolute default True;
-    /// <summary>용지·여백에서 매번 다시 계산하는 값이라(<c>SyncZeroPosition</c>) <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>Recomputed every time from paper and margins (<c>SyncZeroPosition</c>), so it is not written to the <c>.dfm</c>.</summary>
     property ZeroPosition stored False;
 
-    /// <summary>들여쓰기 마커를 끌어 값이 바뀌면 발생합니다.</summary>
+    /// <summary>Raised when a value changes by dragging an indent marker.</summary>
     property OnIndentChange: TRulerIndentEvent read FOnIndentChange write FOnIndentChange;
-    /// <summary>여백 경계를 끌어 값이 바뀌면 발생합니다.</summary>
+    /// <summary>Raised when a value changes by dragging a margin boundary.</summary>
     property OnMarginChange: TRulerMarginEvent read FOnMarginChange write FOnMarginChange;
   end;
 

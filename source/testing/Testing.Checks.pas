@@ -26,11 +26,12 @@ type
   { in the place of a value that is not known yet }
   TToDo = (ToDo);
 
-  { 테스트의 확인. Check.Equal(기대값, 실제값), Check.IsTrue(조건), Check.Raises<예외>(동작) 처럼 쓴다. 틀린 확인은
-    예외로 테스트를 끝낸다(Check.All 안에서는 모두 본다). Unlike Delphi: it is Check, not DUnitX's Assert. }
+  { Test checks. Used like Check.Equal(expected, actual), Check.IsTrue(condition), Check.Raises<Exception>(action). A
+    failed check ends the test with an exception (inside Check.All all of them are checked). Unlike Delphi: it is Check,
+    not DUnitX's Assert. }
   TCheck = class sealed
   public
-    { 기대값이 먼저. 정수·문자열·Boolean·Currency·Double 은 형 그대로 비교한다 }
+    { the expected value comes first. Integer, string, Boolean, Currency and Double are compared as their own types }
     class procedure Equal(AExpected, AActual: Int64; const AMessage: string = ''); overload; static;
     class procedure Equal(AExpected, AActual: UInt64; const AMessage: string = ''); overload; static;
     class procedure Equal(const AExpected, AActual: string; const AMessage: string = ''); overload; static;
@@ -56,7 +57,7 @@ type
     class procedure EqualValues(const AExpected, AActual: TValue; const AMessage: string); static;
     class procedure NotEqualValues(const AUnexpected, AActual: TValue; const AMessage: string); static;
 
-    { 같으면 실패 }
+    { fails if equal }
     class procedure NotEqual(AUnexpected, AActual: Int64; const AMessage: string = ''); overload; static;
     class procedure NotEqual(const AUnexpected, AActual: string; const AMessage: string = ''); overload; static;
     class procedure NotEqual<T>(const AUnexpected, AActual: T; const AMessage: string = ''); overload; static;
@@ -65,14 +66,14 @@ type
     class procedure Near(AExpected, AActual, ADelta: Double; const AMessage: string = ''); overload; static;
     class procedure Near(AExpected: TToDo; AActual, ADelta: Double; const AMessage: string = ''); overload; static;
 
-    { 조건이 거짓이면 AMessage 로 실패 }
+    { fails with AMessage if the condition is false }
     class procedure IsTrue(ACondition: Boolean; const AMessage: string = ''); static;
-    { 조건이 참이면 실패 }
+    { fails if the condition is true }
     class procedure IsFalse(ACondition: Boolean; const AMessage: string = ''); static;
-    { nil 이 아니면 실패 }
+    { fails if not nil }
     class procedure IsNil(AObject: TObject; const AMessage: string = ''); overload; static;
     class procedure IsNil(const AInterface: IInterface; const AMessage: string = ''); overload; static;
-    { nil 이면 실패 }
+    { fails if nil }
     class procedure NotNil(AObject: TObject; const AMessage: string = ''); overload; static;
     class procedure NotNil(const AInterface: IInterface; const AMessage: string = ''); overload; static;
     { AText has APart in it, letters as they are }
@@ -85,7 +86,7 @@ type
     { AAction ends without an exception: says that this is what the test is about }
     class procedure NoError(const AAction: TProc; const AMessage: string = ''); static;
 
-    { 무조건 실패 }
+    { fails unconditionally }
     class procedure Fail(const AMessage: string); static;
     { every check in AAction is looked at, those after one that fails too }
     class procedure All(const AAction: TProc); static;

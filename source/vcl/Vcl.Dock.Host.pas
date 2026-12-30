@@ -1,28 +1,27 @@
 ﻿unit Vcl.Dock.Host;
 
 {
-  SC 도킹 컴포넌트 — 자체 리사이즈 도크 호스트.
+  SC docking component — self-resizing dock host.
 
-  도크 매니저(TDockManager)와 **엣지 리사이즈 그립을 한 컴포넌트로 묶은** 자족형 도크
-  호스트다. 지금까지는 셸이 도크 호스트 패널 + 인접 스플리터(TSplitter)를 손수 짝지어
-  배치해야 했다. 이 컴포넌트는 그 바깥 경계 리사이즈까지 스스로 처리하므로, 셸은 컴포넌트
-  하나만 배치하면 된다(스플리터 수동 배치 불필요).
+  A self-contained dock host bundling the dock manager (TDockManager) and an edge resize grip into one component.
+  Previously the shell had to pair and place a dock host panel + adjacent splitter (TSplitter) by hand. This component
+  handles that outer boundary resize itself too, so the shell only places one component (no manual splitter).
 
-  [구조]
+  [Structure]
     TDockHost(TPanel)
-      ├─ FGrip(TDockSplitter)  — DockEdge 반대(열린) 변에 놓이는 리사이즈 손잡이
-      └─ FDockArea(TPanel, alClient) — 실제 도크 영역(매니저의 Host)
+      ├─ FGrip(TDockSplitter)  — resize handle on the side opposite DockEdge (the open side)
+      └─ FDockArea(TPanel, alClient) — actual dock area (the manager's Host)
 
-  내부 존 사이 분할은 매니저가 자동으로 TDockSplitter 를 관리하고(그 계층은 트리 절대배치),
-  이 그립은 호스트 자신의 Width/Height 를 부모 안에서 조정한다(그 계층은 VCL 정렬). 두 계층이
-  분리돼 충돌하지 않는다. 그립은 스스로 크기를 바꾸지 않고 변위만 통지하는 TDockSplitter 를
-  그대로 재사용한다(스크린 좌표 기준이라 그립이 이동해도 1:1 추종).
+  Splits between inner zones are TDockSplitters the manager manages automatically (that layer is absolute tree
+  placement), while this grip adjusts the host's own Width/Height inside the parent (that layer is VCL alignment). The
+  two layers are separate and do not collide. The grip reuses TDockSplitter, which only reports displacement without
+  resizing itself (based on screen coordinates, so it tracks 1:1 even as the grip moves).
 
-  [DockEdge 의미]
-  DockEdge 는 이 호스트가 부모의 **어느 변에 붙어 있는지**를 뜻하며, 리사이즈 그립은 그 반대
-  (안쪽·열린) 변에 놓인다. 예: deLeft(좌측 도킹) → 그립은 오른쪽 변.
+  [Meaning of DockEdge]
+  DockEdge means which side of the parent this host is attached to, and the resize grip is on the opposite (inner,
+  open) side. E.g. deLeft (docked left) → the grip is on the right side.
 
-  설계: LumiReport/docs/design/25-sc-docking-component.md §3(자체 리사이즈)
+  Design: LumiReport/docs/design/25-sc-docking-component.md §3 (self resize)
 }
 
 interface
@@ -40,7 +39,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>도크 호스트가 부모에 붙는 변. 리사이즈 그립은 그 반대(열린) 변에 놓인다.</summary>
+  /// <summary>Side of the parent the dock host attaches to. The resize grip is on the opposite (open) side.</summary>
   TDockEdge = (
     deNone,
     deLeft,
@@ -50,41 +49,41 @@ type
   );
 
   /// <summary>
-  ///   도크 매니저 + 엣지 리사이즈 그립을 묶은 자족형 도크 호스트. 셸은 이 컴포넌트만
-  ///   배치하면 되며(별도 스플리터 불필요), Dock 프로퍼티로 패널을 등록한다.
+  ///   Self-contained dock host bundling a dock manager + edge resize grip. The shell only places this component (no
+  ///   separate splitter) and registers panels with the Dock property.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDockHost = class(TPanel)
   private
-    FCollapsed: Boolean;      // 비어서 접혀 있는지(0 또는 끌기 중 띠 폭)
+    FCollapsed: Boolean;      // Whether collapsed because empty (0, or the strip width while dragging)
     FCollapseWhenEmpty: Boolean;
     FDockArea: TPanel;
-    FExpandedExtent: Integer; // 96DPI 논리값 — 접히기 직전 폭/높이
+    FExpandedExtent: Integer; // 96 DPI logical — width/height just before collapsing
     FGrip: TDockSplitter;
     FManager: TDockManager;
     FDockEdge: TDockEdge;
-    FGripSize: Integer;       // 96DPI 논리값
-    FMinExtent: Integer;      // 96DPI 논리값(리사이즈 최소 폭/높이)
-    FSyncing: Boolean;        // 접고 펼치며 크기를 바꾸면 매니저 배치가 다시 통지한다 — 재진입 차단
+    FGripSize: Integer;       // 96 DPI logical
+    FMinExtent: Integer;      // 96 DPI logical (minimum resize width/height)
+    FSyncing: Boolean;        // Changing size while collapsing/expanding makes the manager notify layout again — block reentry
     FWorkspaceMin: Integer;
-    /// <summary>붙은 변 방향의 크기(좌·우는 폭, 위·아래는 높이). 붙은 변이 없으면 0.</summary>
+    /// <summary>Size in the attached side direction (width for left/right, height for top/bottom). 0 if no attached side.</summary>
     function  GetAxisExtent: Integer;
     procedure SetAxisExtent(AValue: Integer);
     function  ClampExpanded(APixels: Integer): Integer;
     function  GetExpandedExtent: Integer;
     procedure SetExpandedExtent(AValue: Integer);
     procedure SetCollapseWhenEmpty(AValue: Boolean);
-    /// <summary>접힌 호스트를 기억한 크기로 펼치고 그립을 되살린다.</summary>
+    /// <summary>Expands a collapsed host to the remembered size and revives the grip.</summary>
     procedure Expand;
-    /// <summary>매니저의 배치·끌기 세션 통지 — 비었으면 접고(끄는 중이면 띠), 아니면 펼친다.</summary>
+    /// <summary>The manager's layout/drag session notification — collapses if empty (a strip while dragging), else expands.</summary>
     procedure HandleHostSync(ASender: TDockManager);
-    procedure SetGripSize(AValue: Integer);   // 96DPI 논리값(반대편 워크스페이스 최소 확보폭)
-    /// <summary>96DPI 논리값을 현재 PPI 로 스케일한다.</summary>
+    procedure SetGripSize(AValue: Integer);   // 96 DPI logical (minimum width guaranteed for the opposite workspace)
+    /// <summary>Scales a 96 DPI logical value to the current PPI.</summary>
     function  Scaled(AValue: Integer): Integer;
-    /// <summary>DockEdge 에 맞춰 그립의 축·정렬·두께·표시를 설정한다.</summary>
+    /// <summary>Sets the grip's axis, alignment, thickness and visibility according to DockEdge.</summary>
     procedure ApplyEdge;
     procedure SetDockEdge(AValue: TDockEdge);
-    /// <summary>그립 드래그 변위(px)를 받아 호스트 크기를 조정한다.</summary>
+    /// <summary>Takes the grip drag displacement (px) and adjusts the host size.</summary>
     function  GetGripResizeStyle: TDockResizeStyle;
     procedure HandleGripDrag(ASender: TDockSplitter; ADelta: Integer);
     procedure SetGripResizeStyle(AValue: TDockResizeStyle);
@@ -98,59 +97,61 @@ type
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>
-    ///   펼쳐져 있을 때의 폭(좌·우 변) 또는 높이(위·아래 변), 96DPI 논리값.
+    ///   Width (left/right side) or height (top/bottom side) when expanded, 96 DPI logical.
     /// </summary>
     /// <remarks>
-    ///   펼쳐져 있으면 지금 크기를, 비어서 접혀 있으면 접히기 직전 크기를 돌려준다.
-    ///   쓰면 기억해 두고, 펼쳐져 있으면 곧바로 그 크기로 바꾼다(접혀 있으면 다음에 펼칠 때 쓴다).
-    ///   레이아웃을 저장·복원할 때 이 값을 쓴다 — 접힌 호스트의 <c>Width</c> 는 0 이라 쓸 수 없다.
+    ///   Returns the current size when expanded, or the size just before collapsing when collapsed because empty.
+    ///   Writing remembers it, and if expanded changes to that size right away (if collapsed, used at the next
+    ///   expansion). Use this value when saving and restoring layouts — a collapsed host's <c>Width</c> is 0 and
+    ///   cannot be used.
     /// </remarks>
     property ExpandedExtent: Integer read GetExpandedExtent write SetExpandedExtent;
 
-    /// <summary>내장 도크 매니저. 패널 등록·도킹·레이아웃 저장 등에 쓴다.</summary>
+    /// <summary>Built-in dock manager. Used for panel registration, docking, saving layout and so on.</summary>
     /// <remarks>
-    ///   주의: 이름이 <c>Docking</c> 인 이유 — <c>Dock</c> 은 <c>TControl.Dock</c>(가상 메서드)을
-    ///   가려 W1009 가 나고, 그 상태에서는 기반 클래스의 도킹 동작을 부를 수 없다.
-    ///   <c>DockManager</c> 도 쓸 수 없다(<c>TWinControl</c> 이 이미 갖고 있다).
+    ///   Warning: why the name is <c>Docking</c> — <c>Dock</c> hides <c>TControl.Dock</c> (virtual method) and raises
+    ///   W1009, and in that state the base class docking behavior cannot be called.
+    ///   <c>DockManager</c> cannot be used either (<c>TWinControl</c> already has it).
     /// </remarks>
     property Docking: TDockManager read FManager;
-    /// <summary>부모에 붙는 변. 리사이즈 그립은 반대(열린) 변에 자동 배치된다.</summary>
+    /// <summary>Side of the parent it attaches to. The resize grip is placed automatically on the opposite (open) side.</summary>
   published
-    { Dock(TDockManager)은 읽기 전용 객체라 스트리밍 대상이 아니다 — public 유지. }
-    /// <summary>이 호스트가 붙을 가장자리. <c>deNone</c>(기본)이면 떠 있는 창입니다.</summary>
+    { Dock (TDockManager) is a read-only object, so not a streaming target — stays public. }
+    /// <summary>Edge this host attaches to. <c>deNone</c> (default) is a floating window.</summary>
     property DockEdge: TDockEdge read FDockEdge write SetDockEdge default deNone;
-    /// <summary>리사이즈 그립 두께(96DPI 논리값). 기본 5.</summary>
+    /// <summary>Resize grip thickness (96 DPI logical). Default 5.</summary>
     property GripSize: Integer read FGripSize write SetGripSize default DOCK_SPLITTER_SIZE;
     /// <summary>
-    ///   리사이즈 손잡이의 드래그 방식. <c>drsDeferred</c> 면 드래그 중에는 위치 바만 움직이고
-    ///   버튼을 뗄 때 한 번만 재배치한다(패널이 많을 때 깜빡임 억제 — 리뷰 458).
+    ///   Drag method of the resize handle. With <c>drsDeferred</c>, only a position bar moves while dragging and layout
+    ///   happens once on button release (reduces flicker with many panels).
     /// </summary>
     property GripResizeStyle: TDockResizeStyle read GetGripResizeStyle write SetGripResizeStyle stored IsGripResizeStyleStored;
-    /// <summary>리사이즈 최소 폭/높이(96DPI 논리값). 기본 120.</summary>
+    /// <summary>Minimum resize width/height (96 DPI logical). Default 120.</summary>
     property MinExtent: Integer read FMinExtent write FMinExtent default 120;
     /// <summary>
-    ///   이 도크의 <b>그룹 이름</b>. 패널의 <c>AllowedGroups</c> 와 대조해 받을지 정한다.
+    ///   Group name of this dock. Compared with the panel's <c>AllowedGroups</c> to decide whether to accept.
     /// </summary>
     /// <remarks>
-    ///   비우면 그룹을 요구하지 않는 패널을 전부 받는다. 반대로 그룹을 지정한 패널은
-    ///   <b>이름 없는 도크에 가지 않는다</b>(지정의 의미가 사라지므로).
-    ///   실제 판정은 <c>TDockManager.AcceptsPanel</c> 한 곳에서 한다.
+    ///   If empty, accepts all panels that require no group. Conversely, a panel with specified groups does not go to a
+    ///   dock without a name (the specification would lose meaning).
+    ///   The actual judgment is in one place, <c>TDockManager.AcceptsPanel</c>.
     /// </remarks>
     property DockGroup: string read GetDockGroup write SetDockGroup;
     /// <summary>
-    ///   판이 하나도 없으면 붙은 변 방향 크기를 0 으로 접는다(기본 False).
+    ///   Collapses the size in the attached side direction to 0 when there are no panels (default False).
     /// </summary>
     /// <remarks>
-    ///   어디서든 판을 끄는 동안에는 놓일 자리로 쓰도록 좁은 띠(<c>DOCK_EMPTY_DROP_EXTENT</c>)만큼
-    ///   펼치고, 끌기가 끝나면 다시 접는다. 판이 다시 붙으면 <see cref="ExpandedExtent"/> 로 펼친다.
-    ///   자동 숨김으로 접힌 판이 남아 있으면 그 가장자리 탭을 보여야 하므로 접지 않는다.
-    ///   <c>DockEdge</c> 가 <c>deNone</c> 이면 아무 일도 하지 않는다.
+    ///   While a panel is being dragged anywhere, it expands by a narrow strip (<c>DOCK_EMPTY_DROP_EXTENT</c>) to serve
+    ///   as a drop place, and collapses again when dragging ends. When a panel attaches again it expands to
+    ///   <see cref="ExpandedExtent"/>.
+    ///   It does not collapse while auto-hidden panels remain, since their edge tabs must be visible.
+    ///   Does nothing if <c>DockEdge</c> is <c>deNone</c>.
     /// </remarks>
     property CollapseWhenEmpty: Boolean read FCollapseWhenEmpty write SetCollapseWhenEmpty default False;
   end;
 
 const
-  /// <summary>끄는 동안 빈 호스트가 펼치는 놓일 띠의 두께(96DPI 논리값).</summary>
+  /// <summary>Thickness of the drop strip an empty host expands while dragging (96 DPI logical).</summary>
   DOCK_EMPTY_DROP_EXTENT = 40;
 
 implementation

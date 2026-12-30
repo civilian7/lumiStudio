@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   테마 시스템. JSON 기반 Key-Value 색상 맵, RCDATA 임베드 + 외부 오버라이드.
+///   Theme system. JSON-based key-value color map, RCDATA embedding + external override.
 /// </summary>
 unit Vcl.Themes;
 
@@ -53,16 +53,17 @@ uses
 
 type
   /// <summary>
-  ///   테마 변경 알림을 받는 인터페이스
+  ///   Interface that receives theme change notifications
   /// </summary>
   IThemeObserver = interface
     ['{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}']
-    /// <summary>테마 변경 통지를 받으면 새 테마에 맞춰 화면 상태를 갱신하는 콜백이다.</summary>
+    /// <summary>Callback that updates the screen state to the new theme when a theme change notification
+/// arrives.</summary>
     procedure ThemeChanged;
   end;
 
   /// <summary>
-  ///   [Deprecated] 하위 호환용 레코드. 신규 코드는 Theme(key) 사용.
+  ///   [Deprecated] Record kept for backward compatibility. New code uses Theme(key).
   /// </summary>
   TThemeColors = record
     BG: TColor;
@@ -80,33 +81,33 @@ type
     ButtonFace: TColor;
   end;
 
-  /// <summary>다크와 라이트를 구분하는 테마 열거형.</summary>
+  /// <summary>Theme enumeration that tells dark from light.</summary>
   TThemeType = (ttDark, ttLight);
 
-  /// <summary>한 테마의 이름, 다크 여부, 색상 토큰, metric 및 모양 프리셋을 보관한다.</summary>
+  /// <summary>Holds the name, dark flag, color tokens, metrics and shape preset of one theme.</summary>
   TThemeData = class
     Name: string;
     IsDark: Boolean;
     Colors: TDictionary<string, TColor>;
     /// <summary>
-    ///   metric 값 (font.size/spacing.md/radius.sm 등). 정수형은 IntValue,
-    ///   문자열형은 StrValue 사용. 키 부재 시 호출자가 default fallback.
+    ///   Metric value (font.size/spacing.md/radius.sm and so on). Integers use IntValue, strings use StrValue.
+    ///   When the key is missing the caller falls back to a default.
     /// </summary>
     Metrics: TDictionary<string, string>;
     /// <summary>
-    ///   이 테마가 함께 쓰는 <b>모양 프리셋 이름</b>(Vcl.Style 에 등록된 이름). 비어 있으면
-    ///   모양 규칙 없이 색·metric 만 적용한다.
+    ///   Name of the shape preset this theme uses with it (a name registered in Vcl.Style). If empty, only colors
+    ///   and metrics apply, without shape rules.
     /// </summary>
     /// <remarks>
-    ///   주의: 테마와 프리셋을 어떻게 통합하는가 — 겹치는 것은 개념이 아니라 <b>범위</b>다.
-    ///   테마 metric(<c>radius.md</c> 등)은 <b>전역 기본값</b>이고, 프리셋 CSS 는
-    ///   <b>타입·부분·상태별 예외</b>다. 그래서 프리셋은 테마의 대체재가 아니라 그 위에 얹는
-    ///   층이며, <b>테마가 자기 층을 지목</b>하는 방향으로 묶는다.
-    ///   그 결과 사용자가 고르는 목록은 <b>테마 하나</b>뿐이다 — 'Windows 11 Dark' 는
-    ///   Dark 팔레트 + win11 프리셋을 가리키는 테마 이름이다.
+    ///   Warning: how themes and presets are combined — what overlaps is not the concept but the scope.
+    ///   Theme metrics (<c>radius.md</c> and so on) are global defaults, and preset CSS holds exceptions per type,
+    ///   part and state. So a preset is not a replacement for a theme but a layer on top of it, bound in the
+    ///   direction where the theme names its own layer.
+    ///   As a result the list the user picks from has themes only — 'Windows 11 Dark' is a theme name that points
+    ///   to the Dark palette + the win11 preset.
     ///
-    ///   반대 방향(프리셋이 테마를 지목)은 두지 않는다 — 두 방향이 다 있으면 어느 쪽이
-    ///   이겼는지 추적할 수 없다.
+    ///   The opposite direction (a preset naming a theme) does not exist — with both directions you could not trace
+    ///   which one won.
     /// </remarks>
     StylePreset: string;
     constructor Create;
@@ -114,7 +115,7 @@ type
   end;
 
   /// <summary>
-  ///   테마 매니저. 싱글톤 패턴.
+  ///   Theme manager. Singleton pattern.
   /// </summary>
   TThemeManager = class
   strict private
@@ -126,14 +127,14 @@ type
     FCurrent: TThemeData;
     FCurrentName: string;
     FObservers: TList<IThemeObserver>;
-    { 통지를 도는 중에 등록을 푼 관찰자(주소). 도는 동안만 쓴다 — NotifyChanged 참조. }
+    { Observers (addresses) unregistered while notification is in progress. Used only during it — see NotifyChanged. }
     FRemovedInNotify: TDictionary<Pointer, Boolean>;
     FNotifying: Integer;
     FResolvedCache: TDictionary<string, TColor>;
     FThemes: TObjectDictionary<string, TThemeData>;
     /// <summary>
-    ///   등록된 테마 변형 정의(이름 → 베이스 테마 이름 + 프리셋 이름).
-    ///   외부 테마 파일이 베이스를 덮어쓰면 이 정의로 변형을 다시 만든다.
+    ///   Registered theme variant definitions (name → base theme name + preset name).
+    ///   When an external theme file overwrites a base, variants are rebuilt from these definitions.
     /// </summary>
     FVariants: TDictionary<string, TPair<string, string>>;
 
@@ -142,138 +143,154 @@ type
     procedure LoadThemeFromFile(const APath: string);
     procedure ParseThemeJson(const AJsonStr: string; AData: TThemeData);
     /// <summary>
-    ///   폴백 체인을 따라 토큰을 최종 색상으로 해석합니다 (캐시 미적용 — GetColor 전용).
+    ///   Resolves a token to the final color along the fallback chain (not cached — only for GetColor).
     /// </summary>
     function ResolveColor(const AKey: string): TColor;
   public
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>등록된 테마 이름을 정렬한 배열로 반환한다.</summary>
+    /// <summary>Returns the registered theme names as a sorted array.</summary>
     function AvailableThemes: TArray<string>;
     /// <summary>
-    ///   현재 테마에 정의된 색상 토큰 키 목록(정렬). 색 관리 UI 용.
+    ///   List (sorted) of color token keys defined in the current theme. For the color management UI.
     /// </summary>
     function ColorKeys: TArray<string>;
-    /// <summary>현재 테마와 내장 기본값에서 색상 토큰을 폴백 체인으로 해석하고 결과를 캐시한다.</summary>
-    /// <returns>폴백 체인에서 색을 찾지 못하면 내장 배경색을 반환한다.</returns>
+    /// <summary>Resolves a color token from the current theme and built-in defaults along the fallback chain and caches
+/// the result.</summary>
+    /// <returns>The built-in background color if the fallback chain finds no color.</returns>
     function GetColor(const AKey: string): TColor;
     function GetCurrent: TThemeData;
-    /// <summary>선택된 테마의 이름을 반환합니다(선택 전에는 빈 문자열).</summary>
+    /// <summary>Returns the name of the selected theme (an empty string before one is selected).</summary>
     function GetCurrentName: string;
-    /// <summary>문서 루트에 현재 테마의 색상과 시스템 글꼴을 CSS 변수로 설정하는 JavaScript를 반환한다.</summary>
-    /// <returns>현재 테마가 없으면 빈 문자열.</returns>
+    /// <summary>Returns JavaScript that sets the current theme's colors and system fonts as CSS variables on the
+/// document root.</summary>
+    /// <returns>An empty string if there is no current theme.</returns>
     function GetThemeCssJs: string;
     /// <summary>
-    ///   HTML에 직접 주입하는 CSS 블록 반환. :root 선택자 + 전체 테마 변수.
+    ///   Returns a CSS block to inject directly into HTML. :root selector + all theme variables.
     /// </summary>
     function GetThemeCssVariables: string;
-    /// <summary>내장 테마와 <c>data/themes</c>의 JSON 테마를 등록하고 설정에 지정된 테마를 선택한다. 해당 테마가 없으면 <c>Light</c>를 선택한다.</summary>
+    /// <summary>Registers the built-in themes and the JSON themes in <c>data/themes</c>, and selects the theme named in
+/// the settings. If there is no such theme, selects <c>Light</c>.</summary>
     procedure Initialize;
     { the themes registered, AName the current one ('light', 'dark' or a registered theme's name): no setting read }
     procedure InitializeAs(const AName: string);
-    /// <summary>현재 테마가 다크이면 True를 반환합니다(테마 미설정 시 False).</summary>
+    /// <summary>Returns True if the current theme is dark (False when no theme is set).</summary>
     function IsDark: Boolean;
     /// <summary>
-    ///   JSON 파일에서 테마를 로드·등록하고 현재 테마로 적용합니다.
-    ///   반환값은 로드된 테마 이름(실패 시 빈 문자열).
+    ///   Loads and registers a theme from a JSON file and applies it as the current theme.
+    ///   The return value is the loaded theme name (an empty string on failure).
     /// </summary>
     function LoadFromFile(const APath: string): string;
-    /// <summary>스트림(UTF-8 JSON)에서 테마를 읽어 등록·적용합니다. LoadFromFile 이 내부적으로 사용합니다.</summary>
-    /// <returns>로드된 테마 이름(실패 시 빈 문자열).</returns>
+    /// <summary>Reads a theme from a stream (UTF-8 JSON), registers and applies it. LoadFromFile uses it
+/// internally.</summary>
+    /// <returns>The loaded theme name (an empty string on failure).</returns>
     function LoadFromStream(AStream: TStream): string;
-    /// <summary>현재 테마가 다크이면 Monaco Editor의 <c>vs-dark</c>, 그 외에는 <c>vs</c>를 반환한다.</summary>
+    /// <summary>Returns Monaco Editor's <c>vs-dark</c> if the current theme is dark, otherwise <c>vs</c>.</summary>
     function MonacoName: string;
-    /// <summary>팔레트 세대를 올리고 색상 캐시를 비운 뒤 옵저버에 통지하고 보이는 폼을 다시 그린다.</summary>
+    /// <summary>Raises the palette generation, clears the color cache, notifies observers and repaints the visible
+/// forms.</summary>
     procedure NotifyChanged;
     /// <summary>
-    ///   기존 테마의 색·metric 을 복제하고 모양 프리셋만 바꾼 변형을 등록한다.
+    ///   Registers a variant that copies the colors and metrics of an existing theme and changes only the shape
+    ///   preset.
     /// </summary>
-    /// <param name="AName">새 테마 이름.</param>
-    /// <param name="ABaseName">복제할 기존 테마 이름.</param>
-    /// <param name="APresetName">이 테마가 쓸 프리셋 이름.</param>
+    /// <param name="AName">New theme name.</param>
+    /// <param name="ABaseName">Name of the existing theme to copy.</param>
+    /// <param name="APresetName">Name of the preset this theme uses.</param>
     procedure RegisterVariant(const AName, ABaseName, APresetName: string);
     /// <summary>
-    ///   등록된 변형들을 베이스 테마의 <b>현재</b> 색·metric 으로 다시 만든다.
+    ///   Rebuilds the registered variants from the current colors and metrics of their base themes.
     /// </summary>
     /// <remarks>
-    ///   주의: 변형은 값 복사다 — 나중에 외부 JSON 이 베이스('Dark' 등)를 덮어쓰면 변형만 옛 색으로
-    ///   남는다. 테마 파일을 읽을 때마다 다시 만들어 그 어긋남을 막는다.
+    ///   Warning: a variant is a copy of values — if external JSON later overwrites the base ('Dark' and so on),
+    ///   only the variant keeps the old colors. Rebuilding every time a theme file is read prevents that mismatch.
     /// </remarks>
     procedure RebuildVariants;
-    /// <summary>테마 변경 통지를 받을 옵저버를 목록에 추가한다.</summary>
-    /// <remarks>주의: 같은 옵저버를 여러 번 등록하면 변경 통지가 중복된다.</remarks>
+    /// <summary>Adds an observer that receives theme change notifications to the list.</summary>
+    /// <remarks>Warning: registering the same observer several times duplicates the notifications.</remarks>
     procedure RegisterObserver(AObserver: IThemeObserver);
     /// <summary>
-    ///   현재 테마 색상을 JSON 파일로 저장(ParseThemeJson 호환 — 재로드 가능).
+    ///   Saves the current theme colors to a JSON file (compatible with ParseThemeJson — can be reloaded).
     /// </summary>
     procedure SaveToFile(const APath: string);
-    /// <summary>현재 테마 색상을 JSON 으로 스트림에 씁니다(ParseThemeJson 호환). SaveToFile 이 내부적으로 사용합니다.</summary>
+    /// <summary>Writes the current theme colors to a stream as JSON (compatible with ParseThemeJson). SaveToFile uses
+/// it internally.</summary>
     procedure SaveToStream(AStream: TStream);
-    /// <summary>지정 디렉터리 바로 아래의 JSON 테마를 읽어 등록하고 같은 이름의 테마를 교체한다.</summary>
+    /// <summary>Reads and registers the JSON themes directly under the given directory and replaces themes of the same
+/// name.</summary>
     procedure ScanDirectory(const ADir: string);
     /// <summary>
-    ///   지정한 이름으로 등록된 테마를 선택한다. <c>Application.ColorScheme</c> 도 그 테마의 쪽(<c>csLight</c>·
-    ///   <c>csDark</c>)으로 바뀐다 — 폼과 스타일시트가 함께 가고, 다음 스타일 변경에 되돌아가지 않는다.
+    ///   Selects the theme registered under the given name. <c>Application.ColorScheme</c> also changes to the side
+    ///   of that theme (<c>csLight</c> or <c>csDark</c>) — the forms and style sheets go together, and the next
+    ///   style change does not revert it.
     /// </summary>
     /// <remarks>
-    ///   주의: Windows 를 따르던 앱(<c>csSystem</c>)은 그 쪽으로 고정된다. 다시 따르려면
+    ///   Warning: an app that was following Windows (<c>csSystem</c>) is pinned to that side. To follow again, set
     ///   <c>Application.ColorScheme := csSystem</c>.
     /// </remarks>
     procedure SetByName(const AName: string);
-    /// <summary>테마만 바꾼다. <c>Application.ColorScheme</c> 은 그대로라 다음 스타일 변경에 그 쪽 테마로 돌아갈 수 있다.</summary>
-    /// <remarks>모양 프리셋 적용 훅이 설정되어 있으면 변경 통지 전에 호출한다.</remarks>
+    /// <summary>Changes only the theme. <c>Application.ColorScheme</c> stays, so the next style change may go back to
+/// its theme.</summary>
+    /// <remarks>If the hook for applying shape presets is set, it is called before the change
+    /// notification.</remarks>
     procedure UseTheme(const AName: string);
-    /// <summary><c>ttDark</c>는 <c>Dark</c>, <c>ttLight</c>는 <c>Light</c>라는 이름의 테마로 전환한다.</summary>
+    /// <summary><c>ttDark</c> switches to the theme named <c>Dark</c>, <c>ttLight</c> to the one named
+/// <c>Light</c>.</summary>
     procedure SetByType(AType: TThemeType);
     /// <summary>
-    ///   색상 토큰을 현재 테마에서 덮어쓰고 즉시 반영(라이브 프리뷰).
+    ///   Overrides a color token in the current theme and applies it immediately (live preview).
     /// </summary>
     procedure SetColor(const AKey: string; AColor: TColor);
-    /// <summary>현재 테마의 다크 여부를 <c>ttDark</c> 또는 <c>ttLight</c>로 반환합니다(미설정 시 <c>ttLight</c>).</summary>
+    /// <summary>Returns whether the current theme is dark as <c>ttDark</c> or <c>ttLight</c> (<c>ttLight</c> when
+/// unset).</summary>
     function ThemeType: TThemeType;
     /// <summary>
-    ///   지정한 이름의 테마(활성 여부 무관)에서 색상 토큰을 폴백 체인으로 해석해 반환합니다.
-    ///   테마나 키가 없으면 ADefault. 셀렉터 미리보기 등 비활성 테마 색 조회용.
+    ///   Resolves a color token from the theme of the given name (active or not) along the fallback chain.
+    ///   ADefault if the theme or key is missing. For looking up colors of inactive themes, such as selector
+    ///   previews.
     /// </summary>
     function ThemeColorOf(const AThemeName, AKey: string; ADefault: TColor): TColor;
     /// <summary>
-    ///   로드된 테마가 키를 명시적으로 정의했는지 확인합니다 (폴백 미적용).
+    ///   Checks whether the loaded theme defines the key explicitly (no fallback).
     /// </summary>
     function TryGetThemeColor(const AKey: string; out AColor: TColor): Boolean;
-    /// <summary>테마 변경 옵저버 목록에서 지정한 옵저버를 한 번 제거한다.</summary>
+    /// <summary>Removes the given observer once from the theme change observer list.</summary>
     procedure UnregisterObserver(AObserver: IThemeObserver);
 
-    /// <summary>클래스 초기화에서 생성한 공유 테마 매니저에 접근한다.</summary>
+    /// <summary>Accesses the shared theme manager created at class initialization.</summary>
     class property Instance: TThemeManager read FInstance;
   end;
 
 /// <summary>
-///   현재 테마에서 색상을 반환합니다.
+///   Returns a color from the current theme.
 /// </summary>
 function Theme(const AKey: string): TColor;
 
 /// <summary>
-///   시스템 색을 지금 테마의 같은 뜻의 색으로 바꾼다 — <c>clBtnFace</c> 는 폼의 바탕(<c>panel.bg</c>), <c>clWindow</c> 는
-///   내용의 바탕(<c>bg</c>). 테마에 짝이 없는 시스템 색은 Windows 의 RGB, 시스템 색이 아니면 그대로다.
+///   Changes a system color into the color of the same meaning in the current theme — <c>clBtnFace</c> is the form
+///   background (<c>panel.bg</c>), <c>clWindow</c> the content background (<c>bg</c>). A system color without a
+///   theme counterpart gives the Windows RGB, and a color that is not a system color is returned unchanged.
 /// </summary>
 function ThemedColor(AColor: TColor): TColor;
 
-/// <summary>칠할 색(<see cref="ThemedColor"/>)을 CSS 쪽의 형식으로 준다.</summary>
+/// <summary>Gives the color to paint (<see cref="ThemedColor"/>) in CSS form.</summary>
 function StyleColorOfColor(AColor: TColor): Vcl.Styles.TStyleColor;
 
 /// <summary>
-///   로드된 테마가 키를 명시적으로 정의했으면 그 색을, 아니면 ADefault 를 반환.
-///   컨트롤이 자체 기본 팔레트를 유지하면서 테마 override 를 허용할 때 사용한다
-///   (폴백 체인을 거치지 않음 — 명시적 정의 여부만 확인).
+///   Returns the color if the loaded theme defines the key explicitly, otherwise ADefault.
+///   Used when a control keeps its own default palette while allowing theme overrides
+///   (does not go through the fallback chain — only checks for an explicit definition).
 /// </summary>
 function ThemeColorOr(const AKey: string; ADefault: TColor): TColor;
 
 type
   /// <summary>
-  ///   한 폼(폼 디자이너의 표면)이 그려질 때만 겹치는 테마 — 그 폼이 디자인하는 애플리케이션의 스타일시트가 정한
-  ///   색 토큰(<c>--accent</c>·<c>--sc-*</c> …)·모서리 반경·<c>:root</c> 글꼴. IDE 자신의 테마는 그대로 두고
-  ///   표면 안의 컨트롤만 실행했을 때의 모습으로 그린다.
+  ///   A theme overlaid only while one form (the form designer surface) is drawn — the color tokens
+  ///   (<c>--accent</c>, <c>--sc-*</c> …), corner radius and <c>:root</c> font set by the style sheet of the
+  ///   application that form designs. The IDE's own theme stays, and only the controls inside the surface are drawn
+  ///   as they look at run time.
   /// </summary>
   TThemeScope = class
   public
@@ -286,79 +303,88 @@ type
     destructor Destroy; override;
   end;
 
-  /// <summary>겹치는 테마를 가진 폼(IStyleScope 와 함께 구현).</summary>
+  /// <summary>A form that has an overlay theme (implemented together with IStyleScope).</summary>
   IThemeScope = interface
     ['{7D3A5C2E-41B8-4E6F-A1D9-2C8B6E0F9A37}']
     function ThemeScope: TThemeScope;
   end;
 
 var
-  /// <summary>겹치는 테마를 가진 폼의 수 — 0 이면 컨트롤이 그릴 때 범위를 찾아보지 않는다.</summary>
+  /// <summary>Number of forms with an overlay theme — if 0, controls do not look for a scope when drawing.</summary>
   ThemeScopesInUse: Integer = 0;
 
-/// <summary>스타일시트(텍스트)들이 정한 토큰·반경·:root 글꼴로 겹치는 테마를 만든다. 호출자가 해제한다.</summary>
+/// <summary>Makes an overlay theme from the tokens, radius and :root font set by the style sheets (text). The
+/// caller frees it.</summary>
 function BuildThemeScope(const ASheets: array of string): TThemeScope;
 
-/// <summary>AScope 를 지금부터 PopThemeScope 까지 겹친다(중첩 가능, nil 이면 아무것도 안 겹친다).</summary>
+/// <summary>Overlays AScope from now until PopThemeScope (can nest; nil overlays nothing).</summary>
 procedure PushThemeScope(AScope: TThemeScope);
 procedure PopThemeScope;
 
-/// <summary>색 토큰 이름 — 기본 토큰, 스코프 토큰(<c>menu.bg</c> …)과 지금 테마가 정의한 키를 합쳐 정렬.</summary>
+/// <summary>Color token names — the base tokens, scope tokens (<c>menu.bg</c> …) and the keys defined by the
+/// current theme, combined and sorted.</summary>
 function ThemeColorTokenNames: TArray<string>;
 
-/// <summary>토큰의 설명(지금 언어로). 기본 토큰과 모르는 이름은 빈 문자열.</summary>
+/// <summary>Description of a token (in the current language). An empty string for base tokens and unknown
+/// names.</summary>
 function ThemeTokenDescription(const AKey: string): string;
 
-/// <summary>스코프 토큰이 값을 물려받는 토큰. 기본 토큰은 빈 문자열.</summary>
+/// <summary>Token from which a scope token inherits its value. An empty string for base tokens.</summary>
 function ThemeTokenFallback(const AKey: string): string;
 
 /// <summary>
-///   밝은(어두운) 구성에서 스타일시트(텍스트)들이 내는 모든 토큰의 색 — 폴백까지 해석한 값.
-///   지금 테마는 바꾸지 않는다(다른 구성의 테마를 편집·검사할 때). 호출자가 해제한다.
+///   Colors of all tokens the style sheets (text) give in the light (dark) configuration — resolved through the
+///   fallbacks. Does not change the current theme (for editing or checking the theme of another configuration).
+///   The caller frees it.
 /// </summary>
 function ThemeColorsOf(ADark: Boolean; const ASheets: array of string): TDictionary<string, TColor>;
 
 /// <summary>
-///   지정한 이름의 테마(활성 여부 무관)에서 색상을 폴백 체인으로 해석해 반환합니다.
-///   테마나 키가 없으면 ADefault. 셀렉터의 비활성 테마 미리보기 칩 등에 사용.
+///   Resolves a color from the theme of the given name (active or not) along the fallback chain.
+///   ADefault if the theme or key is missing. Used for things like the preview chips of inactive themes in a
+///   selector.
 /// </summary>
 function ThemeColorOf(const AThemeName, AKey: string; ADefault: TColor): TColor;
 
 /// <summary>
-///   현재 테마의 metric 값을 반환합니다 (font/spacing/radius).
-///   키 예: 'font.size', 'spacing.md', 'radius.sm'. ADefault 는 키 부재 시 폴백.
+///   Returns a metric value of the current theme (font/spacing/radius).
+///   Key examples: 'font.size', 'spacing.md', 'radius.sm'. ADefault is the fallback when the key is missing.
 /// </summary>
 function ThemeMetric(const AKey: string; ADefault: Integer = 0): Integer;
 /// <summary>
-///   문자열 metric (font.family 등). ADefault 는 키 부재 시 폴백.
+///   String metric (font.family and so on). ADefault is the fallback when the key is missing.
 /// </summary>
 function ThemeMetricStr(const AKey, ADefault: string): string;
 
-/// <summary>바탕색 위에 놓을 글자색. 흰색이 읽히면(명도 대비 4.5 이상) 흰색이고, 아니면 흰색과 짙은 회색 가운데 더 잘 보이는 쪽이다.</summary>
-/// <param name="ABackground">글자가 놓일 색. 강조색은 Windows 설정을 따르므로 밝을 수 있다.</param>
+/// <summary>Text color to put on a background color. White if white reads (contrast ratio 4.5 or more), otherwise
+/// whichever of white and dark gray shows better.</summary>
+/// <param name="ABackground">Color the text goes on. The accent color follows the Windows setting, so it can be
+///   light.</param>
 function TextColorOn(ABackground: TColor): TColor;
 
-/// <summary>AText 가 바탕 위에서 읽히면(명도 대비 3 이상) 그대로, 아니면 <see cref="TextColorOn"/> 의 색이다.</summary>
-/// <remarks>앱이 바탕색만 정하고 글자색은 테마에 맡긴 자리에 쓴다 — 어두운 테마의 밝은 글자가 노란 칸에서 사라지지 않게.</remarks>
+/// <summary>AText as is if it reads on the background (contrast ratio 3 or more), otherwise the color of
+/// <see cref="TextColorOn"/>.</summary>
+/// <remarks>Used where the app sets only the background and leaves the text color to the theme — so that the light
+///   text of a dark theme does not vanish on a yellow cell.</remarks>
 function ReadableTextColor(AText, ABackground: TColor): TColor;
 
-/// <summary>두 색을 선형 혼합한다.</summary>
+/// <summary>Blends two colors linearly.</summary>
 /// <remarks>
-///   주의: 테마에 대응 토큰이 <b>없는</b> 고유색(예: 채팅 말풍선)을 만들 때 쓴다.
-///   색을 박아 두면 라이트 테마에서 대비가 무너지므로, <c>Theme('bg')</c> 같은
-///   기준색에서 출발해 <c>accent</c> 쪽으로 섞어 <b>테마의 명도를 따라가게</b> 한다.
+///   Warning: used to make a color of your own that has no corresponding theme token (for example a chat bubble).
+///   A hard-coded color breaks contrast in the light theme, so start from a base color such as <c>Theme('bg')</c>
+///   and blend toward <c>accent</c> so that it follows the lightness of the theme.
 /// </remarks>
-/// <param name="AFrom">기준색(AT=0 일 때의 결과).</param>
-/// <param name="ATo">섞을 색(AT=1 일 때의 결과).</param>
-/// <param name="AT">섞는 비율(0..1). 범위 밖은 재단한다.</param>
-/// <returns>혼합된 색.</returns>
+/// <param name="AFrom">Base color (the result when AT=0).</param>
+/// <param name="ATo">Color to blend in (the result when AT=1).</param>
+/// <param name="AT">Blend ratio (0..1). Values outside are clipped.</param>
+/// <returns>The blended color.</returns>
 function BlendColor(AFrom, ATo: TColor; AT: Single): TColor;
 
 /// <summary>
-///   에디터/입력 컨트롤 공통 코너 반지름(device px)을 반환합니다. 모든 에디터가 이
-///   함수로 반지름을 구해 전역 설정에 따라 일관된 모서리를 갖습니다.
-///   AStyleRadius 가 0 이상이면 그 96DPI 논리값(스타일 override)을, 음수(미지정)면
-///   전역 테마 metric 'radius.md' 를 사용하며 현재 DPI(APPI)로 스케일합니다.
+///   Returns the common corner radius (device px) of editor/input controls. All editors get the radius from this
+///   function, so their corners are consistent with the global setting.
+///   If AStyleRadius is 0 or more, that 96 DPI logical value (style override) is used; if negative (unspecified),
+///   the global theme metric 'radius.md'; either is scaled by the current DPI (APPI).
 /// </summary>
 function ControlRadius(AStyleRadius, APPI: Integer): Integer;
 
@@ -371,14 +397,14 @@ function BeginStyledCorners(AStyleRadius: Integer): Boolean;
 procedure EndStyledCorners(ASavedSquareCorners: Boolean);
 
 type
-  /// <summary>컨트롤 높이 단계.</summary>
+  /// <summary>Control height step.</summary>
   TControlSize = (
     csSmall,
     csMedium,
     csLarge
   );
 
-  /// <summary>Windows 11 타입 램프 단계.</summary>
+  /// <summary>Windows 11 type ramp step.</summary>
   TTypeScale = (
     tsCaption,
     tsBody,
@@ -390,7 +416,7 @@ type
   );
 
   /// <summary>
-  ///   컨트롤 밀도. <c>cdDefault</c> 는 "미지정" — 부모 스코프나 전역을 따른다.
+  ///   Control density. <c>cdDefault</c> means "unspecified" — follow the parent scope or the global value.
   /// </summary>
   TDensity = (
     cdDefault,
@@ -399,227 +425,230 @@ type
     cdRelaxed
   );
 
-  /// <summary>밀도 ↔ 문자열 변환. 설정 파일·레지스트리·디자인 시점 통로가 쓴다.</summary>
+  /// <summary>Density ↔ string conversion. Used by the settings file, registry and design time paths.</summary>
   TDensityHelper = record helper for TDensity
-    /// <summary>밀도를 소문자 식별자로 변환합니다('default'/'compact'/'normal'/'relaxed').</summary>
+    /// <summary>Converts a density to a lowercase identifier ('default'/'compact'/'normal'/'relaxed').</summary>
     function ToString: string;
-    /// <summary>문자열을 밀도로 변환합니다(대소문자 무시). 매칭되지 않으면 <c>cdDefault</c>.</summary>
+    /// <summary>Converts a string to a density (case insensitive). <c>cdDefault</c> if nothing matches.</summary>
     class function FromString(const AStr: string): TDensity; static;
   end;
 
   /// <summary>
-  ///   밀도 스코프. 컨트롤·컨테이너·폼이 구현해 자식에게 밀도를 물려준다.
-  ///   <c>TCustomForm</c> 은 <c>TWinForm</c> 상속이라 <c>TCustomControl</c> 이 아니다 —
-  ///   그래서 클래스가 아니라 인터페이스로 묻는다.
+  ///   Density scope. Controls, containers and forms implement it to pass density down to children.
+  ///   <c>TCustomForm</c> inherits from <c>TWinForm</c>, so it is not a <c>TCustomControl</c> — that is why it is
+  ///   asked for by interface, not by class.
   /// </summary>
   IDensityScope = interface
     ['{2F7A9C31-64B8-4E0D-9A5C-7B1E3D8F0A62}']
-    /// <summary>이 스코프가 지정한 밀도. <c>cdDefault</c> 면 "지정 안 함".</summary>
+    /// <summary>Density set by this scope. <c>cdDefault</c> means "not set".</summary>
     function ScopeDensity: TDensity;
   end;
 
-  /// <summary>모션 지속 시간 단계.</summary>
+  /// <summary>Motion duration step.</summary>
   TMotionSpeed = (
     msFast,
     msNormal
   );
 
 /// <summary>
-///   표준 컨트롤 높이(device px). 전역 metric <c>control.height.*</c> 를 현재 DPI 로 스케일합니다.
+///   Standard control height (device px). Scales the global metric <c>control.height.*</c> to the current DPI.
 /// </summary>
-/// <param name="AKind">높이 단계. 기본은 <c>csMedium</c>(32).</param>
-/// <param name="APPI">현재 DPI.</param>
-/// <returns>컨트롤 높이(device px).</returns>
+/// <param name="AKind">Height step. The default is <c>csMedium</c> (32).</param>
+/// <param name="APPI">Current DPI.</param>
+/// <returns>Control height (device px).</returns>
 function ControlHeightFor(AKind: TControlSize; APPI: Integer): Integer;
 
 /// <summary>
-///   클릭 판정 최소 변(device px). <b>시각 크기가 아니라 히트 영역</b>에 쓰는 값입니다.
+///   Minimum side of the click target (device px). This value is for the hit area, not the visual size.
 /// </summary>
 /// <remarks>
-///   주의: 시각 크기를 이 값으로 키우지 않는다 — 스핀 버튼을 40 으로 만들면 텍스트 영역을
-///   잡아먹는다. <c>TSplitter.HotZone</c> 처럼 "얇은 시각 요소 + 넓은 판정"으로 쓴다.
+///   Warning: do not enlarge the visual size to this value — making a spin button 40 eats into the text area.
+///   Use it as "thin visual element + wide hit area", like <c>TSplitter.HotZone</c>.
 /// </remarks>
-/// <param name="APPI">현재 DPI.</param>
-/// <returns>히트 영역 최소 변(device px).</returns>
+/// <param name="APPI">Current DPI.</param>
+/// <returns>Minimum side of the hit area (device px).</returns>
 function HitMin(APPI: Integer): Integer;
 
 /// <summary>
-///   타입 램프 글자 크기(device px). VCL <c>Font.Size</c>(pt)에 넣으려면 72/96 을 곱합니다.
+///   Type ramp font size (device px). To put it in VCL <c>Font.Size</c> (pt), multiply by 72/96.
 /// </summary>
-/// <param name="AKind">램프 단계.</param>
-/// <param name="APPI">현재 DPI.</param>
-/// <returns>글자 크기(device px).</returns>
+/// <param name="AKind">Ramp step.</param>
+/// <param name="APPI">Current DPI.</param>
+/// <returns>Font size (device px).</returns>
 function TypeScaleSize(AKind: TTypeScale; APPI: Integer): Integer;
 
 /// <summary>
-///   모션 지속 시간(밀리초). 호버·포커스처럼 짧은 전이는 <c>msFast</c>(160),
-///   패널 펼침처럼 거리가 있는 전이는 <c>msNormal</c>(200) 을 쓴다.
+///   Motion duration (milliseconds). Short transitions such as hover and focus use <c>msFast</c> (160), and
+///   transitions with distance, such as unfolding a panel, use <c>msNormal</c> (200).
 /// </summary>
-/// <remarks>주의: DPI 로 스케일하지 않는다 — 시간은 화면 배율과 무관하다.</remarks>
-/// <param name="AKind">지속 시간 단계.</param>
-/// <returns>지속 시간(밀리초).</returns>
+/// <remarks>Warning: not scaled by DPI — time is unrelated to the screen scale.</remarks>
+/// <param name="AKind">Duration step.</param>
+/// <returns>Duration (milliseconds).</returns>
 function MotionDuration(AKind: TMotionSpeed): Integer;
 
 var
   /// <summary>
-  ///   앱 전역 기본 밀도. 아무 스코프도 밀도를 지정하지 않았을 때 쓰인다.
+  ///   Global default density of the app. Used when no scope sets a density.
   /// </summary>
   /// <remarks>
-  ///   <para>주의: 기본은 <c>cdCompact</c> — 이 라이브러리가 겨냥하는 업무용 화면은 한 창에
-  ///   입력칸이 수십 개씩 들어간다. 넉넉한 쪽을 기본으로 두면 그런 화면이 전부 스크롤을
-  ///   달게 된다. 여유가 필요한 화면만 <c>Density</c> 를 <c>cdNormal</c>/<c>cdRelaxed</c> 로
-  ///   올리는 편이 낫다.</para>
-  ///   <para>주의: 이 값을 실행 중에 바꿔도 <b>이미 만들어진 폼은 갱신되지 않는다</b> —
-  ///   앱 시작 시 한 번 정하는 값이다. 실행 중 전환은 폼의 <c>Density</c> 를 바꾼다.</para>
+  ///   <para>Warning: the default is <c>cdCompact</c> — the business screens this library targets have dozens of
+  ///   input boxes in one window. With a roomy default all such screens would get scroll bars. It is better to
+  ///   raise <c>Density</c> to <c>cdNormal</c>/<c>cdRelaxed</c> only on screens that need the room.</para>
+  ///   <para>Warning: changing this value at run time does not update forms already created — it is a value set
+  ///   once at app startup. To switch at run time, change the form's <c>Density</c>.</para>
   /// </remarks>
   ControlDensity: TDensity = cdCompact;
 
-/// <summary>밀도를 높이 단계로 옮긴다. <c>cdDefault</c> 는 <c>csMedium</c> 으로 떨어진다.</summary>
+/// <summary>Maps a density to a height step. <c>cdDefault</c> falls to <c>csMedium</c>.</summary>
 function DensityToSize(ADensity: TDensity): TControlSize;
 
 /// <summary>
-///   컨트롤에 적용될 밀도를 3단으로 해석한다 — 자신 → 부모 체인 → 전역.
+///   Resolves the density to apply to a control in three levels — itself → parent chain → global.
 /// </summary>
-/// <param name="AControl">해석 대상. nil 이면 전역값을 돌려준다.</param>
+/// <param name="AControl">Control to resolve. nil returns the global value.</param>
 /// <param name="AExplicit">
-///   <b>누군가 실제로 지정했는지.</b> 아무도 지정하지 않아 전역 기본으로 떨어졌으면 False.
-///   주의: 호출자는 이 값으로 "밀도를 적용할지"를 가른다 — False 면 기존 크기를 건드리지 않는다.
+///   Whether someone actually set it. False if nobody did and it fell to the global default.
+///   Warning: the caller uses this to decide "whether to apply density" — if False, do not touch existing sizes.
 /// </param>
-/// <returns>적용할 밀도. <c>cdDefault</c> 는 절대 반환하지 않는다.</returns>
+/// <returns>Density to apply. Never returns <c>cdDefault</c>.</returns>
 function ResolveDensity(AControl: TControl; out AExplicit: Boolean): TDensity;
 
-/// <summary>컨트롤 좌우 안쪽 여백(device px). metric <c>pad.control.*</c> 를 DPI 로 스케일.</summary>
+/// <summary>Left and right inner padding of a control (device px). Scales metric <c>pad.control.*</c> by
+/// DPI.</summary>
 function ControlPadding(AKind: TControlSize; APPI: Integer): Integer;
 
 /// <summary>
-///   [Deprecated] 기존 레코드 기반 접근. 신규 코드는 Theme(key) 사용.
+///   [Deprecated] The old record-based access. New code uses Theme(key).
 /// </summary>
 function ThemeColors: TThemeColors;
 
 /// <summary>
-///   현재 테마 이름을 반환합니다.
+///   Returns the current theme name.
 /// </summary>
 function ThemeName: string;
 
 /// <summary>
-///   현재 테마가 다크모드인지 반환합니다.
+///   Returns whether the current theme is dark mode.
 /// </summary>
 function IsDarkTheme: Boolean;
 
 /// <summary>
-///   현재 테마 타입을 반환합니다.
+///   Returns the current theme type.
 /// </summary>
 function ThemeType: TThemeType;
 
 /// <summary>
-///   Monaco Editor 테마 이름을 반환합니다.
+///   Returns the Monaco Editor theme name.
 /// </summary>
 function MonacoThemeName: string;
 
 /// <summary>
-///   사용 가능한 테마 이름 목록을 반환합니다.
+///   Returns the list of available theme names.
 /// </summary>
 function AvailableThemes: TArray<string>;
 
 /// <summary>
-///   테마를 이름으로 전환합니다. 밝고 어두운 쪽은 <c>Application.ColorScheme</c> 한 곳에 있고, 이 호출이 그 값을 테마의 쪽으로
-///   맞춥니다.
+///   Switches the theme by name. Light or dark is held in one place, <c>Application.ColorScheme</c>, and this call
+///   sets that value to the side of the theme.
 /// </summary>
 /// <remarks>
-///   주의: Windows 를 따르던 앱(<c>csSystem</c>)은 그 쪽으로 고정됩니다. 다시 따르려면
+///   Warning: an app that was following Windows (<c>csSystem</c>) is pinned to that side. To follow again, set
 ///   <c>Application.ColorScheme := csSystem</c>.
 /// </remarks>
 procedure SetThemeByName(const AName: string);
 
 /// <summary>
-///   밝은 테마나 어두운 테마로 바꿉니다. <c>Application.ColorScheme := csLight</c>·<c>csDark</c> 와 같습니다.
+///   Changes to the light or dark theme. The same as <c>Application.ColorScheme := csLight</c> or <c>csDark</c>.
 /// </summary>
-/// <remarks>Windows 를 다시 따르려면 <c>Application.ColorScheme := csSystem</c>.</remarks>
+/// <remarks>To follow Windows again, set <c>Application.ColorScheme := csSystem</c>.</remarks>
 procedure SetTheme(AType: TThemeType);
 
 /// <summary>
-///   기본 테마를 로드합니다. 앱 시작 시 스플래시 후 호출합니다. 설정에 저장된 테마(<c>ToggleTheme</c>)가 있으면 그 쪽으로 고정합니다.
+///   Loads the default theme. Called after the splash screen at app startup. If a theme saved in the settings
+///   (<c>ToggleTheme</c>) exists, it is pinned to that side.
 /// </summary>
 procedure InitTheme;
 
 /// <summary>
-///   외부 테마 디렉토리를 스캔하여 추가 테마를 로드합니다.
+///   Scans the external theme directory and loads additional themes.
 /// </summary>
 procedure ScanThemeDirectory(const ADir: string);
 
 /// <summary>
-///   기존 테마(색·metric)를 그대로 쓰되 <b>모양 프리셋만 다른</b> 테마 변형을 등록합니다.
+///   Registers a theme variant that uses an existing theme (colors and metrics) as is but with only a different
+///   shape preset.
 /// </summary>
 /// <remarks>
-///   'Windows 11 Dark' = Dark 팔레트 + win11 프리셋 — 이렇게 사용자가 한 줄에서 고르는
-///   항목을 만든다. 베이스 테마가 없으면 아무 것도 하지 않는다.
+///   'Windows 11 Dark' = Dark palette + win11 preset — this makes an item the user picks in one line.
+///   Does nothing if there is no base theme.
 /// </remarks>
-/// <param name="AName">새 테마 이름(선택 목록에 이 이름이 보인다).</param>
-/// <param name="ABaseName">색·metric 을 복제해 올 기존 테마 이름.</param>
-/// <param name="APresetName">Vcl.Style 에 등록된 프리셋 이름.</param>
+/// <param name="AName">New theme name (this name appears in the selection list).</param>
+/// <param name="ABaseName">Name of the existing theme to copy colors and metrics from.</param>
+/// <param name="APresetName">Preset name registered in Vcl.Style.</param>
 procedure RegisterThemeVariant(const AName, ABaseName, APresetName: string);
 
 /// <summary>
-///   테마가 지목한 모양 프리셋을 실제로 적용하는 훅. `Vcl.Style` 이 자기 초기화에서 꽂는다.
+///   Hook that actually applies the shape preset named by a theme. `Vcl.Style` plugs it in during its own
+///   initialization.
 /// </summary>
 /// <remarks>
-///   주의: <c>Vcl.Style</c> 이 <c>Vcl.Themes</c> 을 uses 하므로 그 반대 방향 호출은 순환이다.
-///   그래서 테마는 "이 프리셋을 적용해 달라"는 신호만 보내고, 실제 적용은 Vcl.Style 이 꽂아 둔
-///   이 프로시저가 한다(인포바-HTML 렌더러와 같은 후기 바인딩 관용구).
-///   빈 문자열이 오면 "프리셋 해제" 를 뜻한다.
+///   Warning: <c>Vcl.Style</c> uses <c>Vcl.Themes</c>, so a call in the opposite direction would be circular.
+///   So the theme only sends the signal "please apply this preset", and this procedure plugged in by Vcl.Style does
+///   the actual application (the same late binding idiom as the infobar-HTML renderer).
+///   An empty string means "release the preset".
 /// </remarks>
 var
   ThemeStylePresetApplier: TProc<string> = nil;
 
-/// <summary>공유 테마 매니저에 테마 변경 통지를 받을 옵저버를 등록한다.</summary>
-/// <remarks>주의: 같은 옵저버를 여러 번 등록하면 변경 통지가 중복된다.</remarks>
+/// <summary>Registers an observer that receives theme change notifications with the shared theme manager.</summary>
+/// <remarks>Warning: registering the same observer several times duplicates the notifications.</remarks>
 procedure RegisterThemeObserver(AObserver: IThemeObserver);
 
 /// <summary>
-///   테마 변경 옵저버를 해제합니다.
+///   Unregisters a theme change observer.
 /// </summary>
 procedure UnregisterThemeObserver(AObserver: IThemeObserver);
 
 /// <summary>
-///   등록된 모든 옵저버에 테마 변경을 통지합니다.
+///   Notifies all registered observers of the theme change.
 /// </summary>
 procedure NotifyThemeChanged;
 
 /// <summary>
-///   팔레트 세대. 테마/팔레트가 바뀔 때마다 증가한다.
-///   토큰을 참조하는 캐시가 이 값을 키에 넣어 무효화한다.
+///   Palette generation. Increases every time the theme or palette changes.
+///   Caches that reference tokens put this value in their keys to invalidate.
 /// </summary>
 function ThemeGeneration: Integer;
 
 /// <summary>
-///   현재 테마에 정의된 색상 토큰 키 목록(정렬).
+///   List (sorted) of color token keys defined in the current theme.
 /// </summary>
 function ThemeColorKeys: TArray<string>;
 /// <summary>
-///   색상 토큰을 덮어쓰고 즉시 반영합니다(라이브 프리뷰).
+///   Overrides a color token and applies it immediately (live preview).
 /// </summary>
 procedure SetThemeColor(const AKey: string; AColor: TColor);
 /// <summary>
-///   현재 테마 색상을 JSON 파일로 저장합니다(재로드 가능).
+///   Saves the current theme colors to a JSON file (can be reloaded).
 /// </summary>
 procedure SaveThemeToFile(const APath: string);
 /// <summary>
-///   현재 테마 색상을 JSON 으로 스트림에 씁니다(재로드 가능).
+///   Writes the current theme colors to a stream as JSON (can be reloaded).
 /// </summary>
 procedure SaveThemeToStream(AStream: TStream);
 
 /// <summary>
-///   TColor($BBGGRR)를 웹 hex 문자열(#RRGGBB)로 변환합니다.
+///   Converts a TColor ($BBGGRR) to a web hex string (#RRGGBB).
 /// </summary>
 function TColorToWebHex(AColor: TColor): string;
 
 /// <summary>
-///   #RRGGBB 웹 hex를 TColor($BBGGRR)로 변환합니다.
+///   Converts a #RRGGBB web hex to a TColor ($BBGGRR).
 /// </summary>
 function WebHexToTColor(const AHex: string): TColor;
 
 /// <summary>
-///   현재 테마를 CSS custom property로 설정하는 JS 코드를 반환합니다.
+///   Returns JS code that sets the current theme as CSS custom properties.
 /// </summary>
 function ThemeCssJs: string;
 

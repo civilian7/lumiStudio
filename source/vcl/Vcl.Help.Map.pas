@@ -1,9 +1,9 @@
 ﻿unit Vcl.Help.Map;
 
-// 컨텍스트 도움말 편집기는 앱 화면을 볼 수 없다. 그래서 앱이 자기 컨트롤 트리를 JSON 으로
-// 내보내면 편집기가 도움말 문서와 대조해 공백(화면에는 있는데 문서에 없는 칸)과
-// 유령(문서에만 있고 화면에서 사라진 항목)을 짚어 준다. 같은 덤프는 AI 가 도움말 초안을
-// 쓸 때 맥락(폼 구조·옆 라벨·타입)으로도 쓰인다.
+// The context help editor cannot see the app's screens. So when the app exports its control tree as JSON,
+// the editor compares it with the help document and points out blanks (cells on screen but not in the document)
+// and ghosts (entries only in the document that are gone from the screen). The same dump is also used by an AI as
+// context (form structure, adjacent labels, types) when writing help drafts.
 
 interface
 
@@ -13,60 +13,60 @@ uses
   Vcl.WinForms;
 {$ENDREGION}
 
-/// <summary>컨트롤의 자동 도움말 키를 만듭니다.</summary>
-/// <param name="AControl">키를 만들 대상 컨트롤.</param>
-/// <returns><c>폼클래스.컨트롤이름</c>, 프레임 안이면 <c>폼클래스.프레임이름.컨트롤이름</c>.</returns>
+/// <summary>Makes a control's automatic help key.</summary>
+/// <param name="AControl">Control to make the key for.</param>
+/// <returns><c>FormClass.ControlName</c>, or <c>FormClass.FrameName.ControlName</c> inside a frame.</returns>
 /// <remarks>
-///   <para>규칙(설계 §4): 폼클래스.컨트롤이름, 프레임 안이면 폼클래스.프레임이름.컨트롤이름.</para>
-///   <para>주의: <c>Name</c> 이 비어 있으면(런타임 생성) <b>빈 문자열</b>을 돌려준다 — 키를 지어내지
-///   않는다. 지어내면 덤프와 문서가 맞아 보이는데 실제로는 아무 데도 안 닿는다.</para>
+///   <para>Rule (design §4): FormClass.ControlName, and FormClass.FrameName.ControlName inside a frame.</para>
+///   <para>Warning: if <c>Name</c> is empty (runtime created) it returns an empty string — it does not invent
+///   a key. An invented one would make the dump and document look consistent while reaching nothing.</para>
 /// </remarks>
 function HelpAutoKey(AControl: TControl): string;
 
 type
   /// <summary>
-  ///   앱의 컨트롤 트리를 JSON 파일로 내보냅니다. 별도 도움말 편집기가 이 파일과 문서를
-  ///   대조해 공백·유령을 짚고, AI 도움말 초안 작성의 맥락으로도 씁니다.
+  ///   Exports the app's control tree to a JSON file. A separate help editor compares this file with the document to
+  ///   point out blanks and ghosts, and it is also used as context for AI help drafting.
   /// </summary>
   /// <remarks>
-  ///   포맷은 설계서(§6) 참조. 라이브러리는 내보낼 시점을 강제하지 않는다 — 앱이 진단
-  ///   메뉴나 명령행 인자에서 부른다.
-  ///   <para>주의: <b>덤프를 읽는 쪽이 알아야 할 계약 셋.</b></para>
-  ///   <para>① <c>role</c>·<c>enabled</c>·<c>readOnly</c> 는 <c>IAccessibleControl</c> 을 구현하지
-  ///   않은 컨트롤에서 <b>키를 지우지 않고 JSON <c>null</c></b> 로 남긴다. 셋은 언제나 함께
-  ///   채워지거나 함께 <c>null</c> 이며 부분 채움이 없다. 「모른다」와 「아니다(false)」는 다르다 —
-  ///   false 로 채우면 AI 가 「사용할 수 없는 칸」으로 오판한다.</para>
-  ///   <para>② <c>key</c> 가 <b>빈 문자열</b>인 항목은 런타임에 만들어져 <c>Name</c> 이 없는
-  ///   컨트롤이다. <b>문서를 붙일 수 없는 항목</b>이므로 「도움말이 빠진 칸」 집계에서 빼야 한다 —
-  ///   넣으면 「공백 N」이 부풀어 대조 기능 자체가 무의미해진다. 대신 개발자에게 「키 없음」으로
-  ///   보여 이름을 붙이도록 유도한다.</para>
-  ///   <para>③ 같은 폼 <b>클래스</b>의 인스턴스가 둘 이상 열려 있으면 같은 <c>key</c> 가 여러 번
-  ///   실린다(키는 클래스 기준이므로 중복이 정상이다). 읽는 쪽이 키로 합쳐야 한다.</para>
+  ///   See the design document (§6) for the format. The library does not dictate when to export — the app calls it
+  ///   from a diagnostic menu or a command line argument.
+  ///   <para>Warning: three contracts readers of the dump need to know.</para>
+  ///   <para>① On a control that does not implement <c>IAccessibleControl</c>, <c>role</c>, <c>enabled</c> and
+  ///   <c>readOnly</c> are left as JSON <c>null</c> without removing the keys. The three are always filled
+  ///   together or <c>null</c> together, never partially. "Unknown" differs from "no (false)" —
+  ///   filling false would make an AI misjudge it as a "cell that cannot be used".</para>
+  ///   <para>② An item whose <c>key</c> is an empty string is a control made at run time with no <c>Name</c>.
+  ///   It is an item no document can attach to, so it must be left out of the "cells missing help" count —
+  ///   including it inflates "N blanks" and makes the comparison meaningless. Show it to the developer as "no key"
+  ///   instead, to prompt giving it a name.</para>
+  ///   <para>③ When two or more instances of the same form class are open, the same <c>key</c> appears several
+  ///   times (keys are class-based, so duplicates are normal). The reader must merge by key.</para>
   /// </remarks>
   THelpMap = class
   public
-    /// <summary>폼 하나만 JSON 파일로 내보냅니다.</summary>
-    /// <param name="AForm">내보낼 폼. <c>nil</c> 이면 아무 일도 하지 않습니다.</param>
-    /// <param name="AFileName">저장할 파일 경로.</param>
+    /// <summary>Exports just one form to a JSON file.</summary>
+    /// <param name="AForm">Form to export. Does nothing if <c>nil</c>.</param>
+    /// <param name="AFileName">Path of the file to save.</param>
     class procedure ExportForm(AForm: TCustomWinForm; const AFileName: string);
-    /// <summary>지금 만들어진(보이지 않는 것도 포함) 모든 폼을 하나의 JSON 파일로 내보냅니다.</summary>
-    /// <param name="AFileName">저장할 파일 경로.</param>
+    /// <summary>Exports all forms created so far (including invisible ones) to one JSON file.</summary>
+    /// <param name="AFileName">Path of the file to save.</param>
     class procedure ExportToFile(const AFileName: string);
 
     /// <summary>
-    ///   사용자 설명서 작성용 UI 덤프를 JSON 파일로 내보냅니다.
-    ///   <see cref="ExportToFile"/> 의 결과에 <b>메뉴·툴바·액션</b>을 더한 상위집합입니다.
+    ///   Exports a UI dump for writing the user manual to a JSON file.
+    ///   A superset of the result of <see cref="ExportToFile"/> with menus, toolbars and actions added.
     /// </summary>
-    /// <param name="AFileName">저장할 파일 경로.</param>
+    /// <param name="AFileName">Path of the file to save.</param>
     /// <remarks>
-    ///   주의: <c>ExportToFile</c> 이 컨트롤 트리만 담는 까닭은 <c>TMenuItem</c>·<c>TToolItem</c>
-    ///   이 컨트롤이 아니라 <b>컬렉션 항목</b>이라 어느 재귀에도 걸리지 않기 때문이다
-    ///   (VCL 의 <c>UpdateActions</c> 가 이 항목들을 갱신하지 못하는 것과 같은 원인).
-    ///   설명서의 뼈대는 「메뉴 경로 + 단축키」이므로 그것을 따로 훑는다.
-    ///   <para><c>menus[].path</c> 는 <c>&amp;</c> 를 걷어낸 <b>사람이 읽는 경로</b>다 —
-    ///   설명서 산문과 글자 그대로 대조하기 위해서다(«파일 &gt; 새 문서»).</para>
-    ///   <para>주의: <b>화면에 있는 값은 담지 않는다</b> — 이 파일은 통째로 AI 에게 넘어간다.
-    ///   <see cref="HelpMapFillControl"/> 이 편집칸의 <c>Text</c> 를 빼는 것과 같은 이유다.</para>
+    ///   Warning: <c>ExportToFile</c> holds only the control tree because <c>TMenuItem</c> and <c>TToolItem</c> are
+    ///   collection items, not controls, so no recursion catches them (the same cause as VCL's
+    ///   <c>UpdateActions</c> being unable to update these items). The skeleton of a manual is "menu path +
+    ///   shortcut", so they are walked separately.
+    ///   <para><c>menus[].path</c> is a human-readable path with <c>&amp;</c> stripped —
+    ///   to compare it literally with the manual's prose ("파일 &gt; 새 문서").</para>
+    ///   <para>Warning: values on screen are not included — the whole file is handed to an AI.
+    ///   It is the same reason <see cref="HelpMapFillControl"/> leaves out the <c>Text</c> of edit boxes.</para>
     /// </remarks>
     class procedure ExportUI(const AFileName: string);
   end;

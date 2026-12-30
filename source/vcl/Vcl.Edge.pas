@@ -2,10 +2,10 @@
 unit Vcl.Edge;
 
 {******************************************************************************
-  TWebView — lumiwebview.dll(WebView2) 기반 VCL 호스팅 컨트롤.
-  런타임에서는 네이티브 자식 HWND 가 표면을 덮고,
-  디자인타임 / WebView2 미설치 시 D2D 플레이스홀더를 표시합니다.
-  DLL 임포트 선언은 implementation 섹션에 인라인(별도 Api 유닛 불필요).
+  TWebView — VCL hosting control based on lumiwebview.dll (WebView2).
+  At runtime a native child HWND covers the surface; at design time / without WebView2 installed a D2D placeholder is
+  shown.
+  DLL import declarations are inline in the implementation section (no separate Api unit needed).
 ******************************************************************************}
 
 interface
@@ -19,143 +19,140 @@ uses
   System.UITypes,
   Winapi.Windows,
   Winapi.Messages,
-  Winapi.ActiveX,   { IDropTarget·RegisterDragDrop — 미리보기 위 드롭을 호스트가 받는 길 }
+  Winapi.ActiveX,   { IDropTarget·RegisterDragDrop — the way the host receives drops over the preview }
   Vcl.WinControls,
-  Vcl.ExtCtrls,     { TTimer — 첫 문서 신호가 안 올 때의 상한 }
+  Vcl.ExtCtrls,     { TTimer — upper limit when the first document signal does not come }
   Vcl.Controls,
   Vcl.Direct2D,
   Vcl.Style,
-  Vcl.Bar,            { TPopupMenu — 컨텍스트 메뉴 이벤트가 메뉴를 넘긴다 }
+  Vcl.Bar,            { TPopupMenu — the context menu event passes the menu }
   Vcl.UIAProvider,
   Vcl.Color;
 {$ENDREGION}
 
 const
-  /// <summary>웹뷰가 준비됐다는 자기 창 통보.</summary>
+  /// <summary>Own-window notification that the web view is ready.</summary>
   /// <remarks>
-  ///   주의: 네이티브 콜백은 이 메시지를 <b>Post</b> 하기만 한다 — 실제 초기화는
-  ///   <c>WMWebViewReady</c> 가 한다(그 설명 참조).
+  ///   Warning: the native callback only posts this message — the actual initialization is done by
+  ///   <c>WMWebViewReady</c> (see its description).
   /// </remarks>
   WM_WEBVIEW_READY = WM_USER + $5C1;
-  /// <summary>페이지가 <c>window.chrome.webview.postMessage</c>(JS 쪽)로 보낸 메시지가 도착했다는 자기 창 통보.</summary>
+  /// <summary>Own-window notification that a message the page sent with <c>window.chrome.webview.postMessage</c> (JS side) arrived.</summary>
   /// <remarks>
-  ///   주의: 네이티브 콜백(<c>WV_MessageCB</c>)은 문자열을 힙에 복사해 이 메시지로 <b>Post</b> 만
-  ///   한다 — 실제 <c>OnWebMessage</c> 발생은 <c>WMWebViewMessage</c> 가 한다
-  ///   (<c>WM_WEBVIEW_READY</c> 와 같은 이유: <b>재진입 금지</b>).
-  ///   <para>주의: <b>스레드 때문이 아니다.</b> 이 주석은 오래 「다른 스레드에서 올 수 있어」라고
-  ///   적고 있었는데, 실측하면 <b>WebView 를 만든 그 스레드(= 메인)로만</b> 온다 —
-  ///   <c>WV_MessageCB</c> 의 실측 기록 참조.</para>
+  ///   Warning: the native callback (<c>WV_MessageCB</c>) only copies the string to the heap and posts it with this
+  ///   message — the actual <c>OnWebMessage</c> is raised by <c>WMWebViewMessage</c>
+  ///   (same reason as <c>WM_WEBVIEW_READY</c>: no reentrancy).
+  ///   <para>Warning: it is not because of threads. It arrives only on the thread that created the WebView (= main) —
+  ///   see the record at <c>WV_MessageCB</c>.</para>
   /// </remarks>
   WM_WEBVIEW_MESSAGE = WM_USER + $5C2;
-  /// <summary>문서 생성 스크립트가 첫 문서의 DOMContentLoaded 에 보내는 내부 신호 — 앱에는 넘기지 않는다.</summary>
+  /// <summary>Internal signal the document creation script sends on the first document's DOMContentLoaded — not passed to the app.</summary>
   WV_SHOWN_MESSAGE = '{"__sc":"shown"}';
 
 type
-  /// <summary>탐색 완료 이벤트. ASuccess=True 이면 성공, AStatusCode 는 HTTP 상태코드.</summary>
+  /// <summary>Navigation completed event. ASuccess=True means success, AStatusCode is the HTTP status code.</summary>
   TWebViewNavCompletedEvent = procedure(ASender: TObject; ASuccess: Boolean; AStatusCode: Integer) of object;
 
-  /// <summary>문서 제목 변경 이벤트.</summary>
+  /// <summary>Document title change event.</summary>
   TWebViewTitleEvent = procedure(ASender: TObject; const ATitle: string) of object;
 
-  /// <summary>소스 URL 변경 이벤트.</summary>
+  /// <summary>Source URL change event.</summary>
   TWebViewSourceEvent = procedure(ASender: TObject; const AUri: string) of object;
 
-  /// <summary>웹 페이지가 보낸 메시지.</summary>
-  /// <param name="AJson">페이지가 문자열을 보냈으면 그 글 그대로, 객체·숫자 등을 보냈으면 그 JSON.</param>
-  /// <remarks>주의: 메인 스레드에서 불린다 — DLL 콜백을 그대로 잇지 않고 창 메시지로 넘긴다.</remarks>
+  /// <summary>Message sent by the web page.</summary>
+  /// <param name="AJson">The text as is if the page sent a string; its JSON if it sent an object, number and so on.</param>
+  /// <remarks>Warning: called on the main thread — the DLL callback is not connected directly but passed via window message.</remarks>
   TWebViewMessageEvent = procedure(ASender: TObject; const AJson: string) of object;
 
-  /// <summary>바깥에서 끌어온 파일을 <b>호스트가</b> 받았다 — 전체 경로가 온다.</summary>
-  /// <remarks>주의: 페이지가 주는 드롭과 다르다. 웹의 <c>File</c> 객체에는 이름만 있고 경로가 없다.</remarks>
+  /// <summary>The host received a file dragged from outside — the full path comes.</summary>
+  /// <remarks>Warning: different from a drop given by the page. The web's <c>File</c> object has only a name, no path.</remarks>
   TWebViewFilesEvent = procedure(ASender: TObject; const AFiles: TArray<string>) of object;
 
-  /// <summary>웹뷰의 <b>프로세스가 죽었다</b>.</summary>
-  /// <param name="AKind">WebView2 의 <c>COREWEBVIEW2_PROCESS_FAILED_KIND</c>.
-  ///   0=브라우저 프로세스 · 1=렌더러 <b>종료</b> · 2=렌더러 <b>응답 없음</b> · 3=프레임 렌더러 · 4=그 밖.</param>
+  /// <summary>The web view's process died.</summary>
+  /// <param name="AKind">WebView2's <c>COREWEBVIEW2_PROCESS_FAILED_KIND</c>.
+  ///   0=browser process, 1=renderer exited, 2=renderer unresponsive, 3=frame renderer, 4=other.</param>
   /// <remarks>
-  ///   주의: <b>이것을 듣지 않으면 화면이 <u>말없이</u> 죽는다.</b> 네이티브 창이 사라지고 그 자리에
-  ///   이 컨트롤이 그리던 자리표(<c>TWebView</c> 글자)가 드러날 뿐이라, 쓰는 사람에게는
-  ///   「미리보기가 안 된다」로만 보인다 — 로그에도 아무것도 남지 않는다.
-  ///   주의: <b>큰 문서에서 잘 난다</b>: 렌더러가 메모리를 다 쓰면 그 프로세스만 죽는다.
-  ///   주의: <c>Reload</c> 로 되살릴 수 있다(렌더러 죽음은 복구 가능하다). 브라우저 프로세스가
-  ///   죽은 경우(0)는 환경을 다시 만들어야 하므로 그 자리에서는 되살아나지 않는다.
+  ///   Warning: if you do not listen to this, the screen dies without a word. The native window vanishes and only the
+  ///   placeholder this control drew there (the <c>TWebView</c> text) shows, so to the user it looks only like "the
+  ///   preview does not work" — and nothing is left in the log.
+  ///   Warning: it happens easily with large documents: when the renderer exhausts memory only that process dies.
+  ///   Warning: it can be revived with <c>Reload</c> (renderer death is recoverable). When the browser process died (0)
+  ///   the environment must be recreated, so it does not revive in place.
   /// </remarks>
   TWebViewProcessFailedEvent = procedure(ASender: TObject; AKind: Integer) of object;
 
-  /// <summary>인쇄·PDF 굽기 설정 한 벌.</summary>
+  /// <summary>One set of printing/PDF baking settings.</summary>
   /// <remarks>
-  ///   주의: <b>길이는 인치다</b>(WebView2 의 단위). mm 로 다루고 싶으면 부르는 쪽이 나눈다 —
-  ///   여기서 단위를 바꾸면 네이티브와 이 레코드 사이에 <b>계산이 하나 끼어</b> 어긋날 자리가 생긴다.
-  ///   주의: <b>0 은 「정하지 않음」</b>이고 그 자리는 WebView2 의 기본값이 산다.
-  ///   주의: 여백만은 <b>0 도 뜻이 있는 값</b>(「여백 없음」)이라 <c>-1</c> 이 「정하지 않음」이다.
+  ///   Warning: lengths are in inches (WebView2's unit). If you want to work in mm, the caller divides — changing units
+  ///   here would put a calculation between the native side and this record and make a place to diverge.
+  ///   Warning: 0 means "not specified", and there the WebView2 default applies.
+  ///   Warning: only for margins is 0 meaningful ("no margin"), so <c>-1</c> is "not specified".
   /// </remarks>
   TWebViewPrintSettings = record
     Landscape: Boolean;
-    /// <summary>확대 비율(1.0 = 100%). 0 이면 1.0.</summary>
+    /// <summary>Zoom ratio (1.0 = 100%). 0 is 1.0.</summary>
     Scale: Double;
-    /// <summary>용지 너비·높이(인치). 0 이면 기본(레터).</summary>
+    /// <summary>Paper width and height (inches). 0 is default (Letter).</summary>
     PageWidth: Double;
     PageHeight: Double;
-    /// <summary>여백 넷(인치). <b>-1 이면 정하지 않음</b>.</summary>
+    /// <summary>The four margins (inches). -1 means not specified.</summary>
     MarginTop: Double;
     MarginBottom: Double;
     MarginLeft: Double;
     MarginRight: Double;
-    /// <summary>바탕색·배경을 찍을지. 주의: 코드 블록·표 음영이 나오려면 True 여야 한다.</summary>
+    /// <summary>Whether to print background colors and backgrounds. Warning: must be True for code block and table shading to appear.</summary>
     PrintBackgrounds: Boolean;
-    /// <summary>머리글·바닥글(쪽번호·날짜)을 찍을지.</summary>
-    /// <remarks>주의: <b>쪽번호를 내는 길은 이것뿐이다</b> — 크로미움은 <c>@page</c> 의 여백 상자
-    ///   (<c>@top-center</c> 등)를 지원하지 않아 CSS 로는 쪽번호를 찍을 수 없다.</remarks>
+    /// <summary>Whether to print header and footer (page number, date).</summary>
+    /// <remarks>Warning: this is the only way to produce page numbers — Chromium does not support <c>@page</c> margin
+    ///   boxes (<c>@top-center</c> etc.), so CSS cannot print page numbers.</remarks>
     HeaderAndFooter: Boolean;
-    /// <summary>머리글 글자. 비면 문서 제목.</summary>
+    /// <summary>Header text. Document title if empty.</summary>
     HeaderTitle: string;
-    /// <summary>바닥글 주소. 비면 현재 URI.</summary>
+    /// <summary>Footer address. Current URI if empty.</summary>
     FooterUri: string;
-    /// <summary>대화상자 없는 인쇄에서 쓸 프린터 이름. 비면 기본 프린터.</summary>
+    /// <summary>Printer name for printing without dialog. Default printer if empty.</summary>
     PrinterName: string;
-    /// <summary>모든 값을 「정하지 않음」으로 둔 한 벌 — <b>여기서 시작한다</b>.</summary>
+    /// <summary>A set with every value "not specified" — start from here.</summary>
     class function Default: TWebViewPrintSettings; static;
   end;
 
-  /// <summary>인쇄·PDF 굽기가 끝났다.</summary>
-  /// <remarks>주의: 메인 스레드에서 불린다. 주의: <b>대화상자를 띄운 인쇄에는 오지 않는다</b> —
-  ///   사용자가 언제 닫을지 우리는 모른다.</remarks>
+  /// <summary>Printing/PDF baking finished.</summary>
+  /// <remarks>Warning: called on the main thread. Warning: it does not come for printing with a dialog —
+  ///   we do not know when the user will close it.</remarks>
   TWebViewPrintDoneEvent = procedure(ASender: TObject; ASuccess: Boolean) of object;
 
   /// <summary>
-  ///   페이지에 포커스가 있는 동안 눌린 키를 호스트가 가져갈지 결정하는 이벤트.
+  ///   Event deciding whether the host takes a key pressed while the page has focus.
   /// </summary>
-  /// <param name="ASender">이 웹뷰.</param>
-  /// <param name="AKey">가상 키 코드(<c>VK_*</c>, 문자는 <c>Ord('S')</c> 처럼 대문자).</param>
-  /// <param name="AShift">눌려 있는 보조키(<c>ssCtrl</c>·<c>ssShift</c>·<c>ssAlt</c>).</param>
+  /// <param name="ASender">This web view.</param>
+  /// <param name="AKey">Virtual key code (<c>VK_*</c>; letters uppercase like <c>Ord('S')</c>).</param>
+  /// <param name="AShift">Modifier keys held (<c>ssCtrl</c>, <c>ssShift</c>, <c>ssAlt</c>).</param>
   /// <param name="AForwardToHost">
-  ///   True 로 바꾸면 <b>페이지는 그 키를 받지 못하고</b> 루트 폼의 창으로
-  ///   <c>WM_KEYDOWN</c> 이 배달된다 — 주의: <b>배달까지다. 그 키를 처리하는 코드는 폼에
-  ///   따로 있어야 한다</b>(<see cref="OnAcceleratorKey"/> 참조).
-  ///   들어올 때는 항상 False — 건드리지 않으면 지금까지처럼 페이지가 다 먹는다.
+  ///   Setting it to True means the page does not receive the key and <c>WM_KEYDOWN</c> is delivered to the root form's
+  ///   window — warning: delivery only. The code handling the key must be on the form separately (see
+  ///   <see cref="OnAcceleratorKey"/>).
+  ///   It is always False on entry — untouched, the page takes it all as before.
   /// </param>
   /// <remarks>
-  ///   주의: <b>여기서 일을 하지 말고 True 만 세우고 나가라.</b> 이 이벤트는 WebView2 의
-  ///   키 이벤트 스택 <b>한복판</b>에서 동기로 불린다 — 실제 동작은 네이티브가
-  ///   루트 창에 <c>WM_KEYDOWN</c>(Alt 조합이면 <c>WM_SYSKEYDOWN</c>)을 <b>Post</b> 한 뒤
-  ///   나중에 일어난다. 여기서 할 일은 판정뿐이다.
+  ///   Warning: do no work here; just set True and leave. This event is called synchronously in the middle of
+  ///   WebView2's key event stack — the actual action happens later, after the native side posts <c>WM_KEYDOWN</c>
+  ///   (<c>WM_SYSKEYDOWN</c> for Alt combinations) to the root window. Only the judgment is done here.
   ///   <para>
-  ///   주의: <b>이 핸들러 안에서 폼·컨트롤을 해제하지 마라</b>(<c>Free</c>·<c>Release</c>·
-  ///   <c>Close</c>). 이 웹뷰가 그 안에 있으면 <b>네이티브가 돌아올 자리가 사라져</b>
-  ///   해제된 컨텍스트 위에서 계속 실행된다(UAF). 모달 다이얼로그도 같은 이유로 금지 —
-  ///   모달 루프가 이 스택 위에 얹히면 그동안 키 이벤트가 반환되지 않고, 그 사이
-  ///   폼이 닫히면 같은 사고가 난다.
+  ///   Warning: do not free forms or controls inside this handler (<c>Free</c>, <c>Release</c>, <c>Close</c>). If this
+  ///   web view is inside, the place for the native code to return to disappears and execution continues on a freed
+  ///   context (UAF). Modal dialogs are forbidden for the same reason — a modal loop on top of this stack keeps the key
+  ///   event from returning, and if the form closes meanwhile the same accident happens.
   ///   </para>
-  ///   <para>주의: <c>ExecuteScriptSync</c> 도 부르지 마라 — 네이티브 펌프 안으로 재진입한다
-  ///   (근거는 <see cref="OnAcceleratorKey"/> 의 「코드로 막지 않은 이유」 참조).</para>
+  ///   <para>Warning: do not call <c>ExecuteScriptSync</c> either — it reenters the native pump
+  ///   (see "why it is not blocked by code" of <see cref="OnAcceleratorKey"/> for the grounds).</para>
   /// </remarks>
   TWebViewAccelKeyEvent = procedure(ASender: TObject; AKey: Word;
     AShift: TShiftState; var AForwardToHost: Boolean) of object;
 
-  /// <summary>페이지가 요청한 권한의 종류.</summary>
+  /// <summary>Kind of permission the page requested.</summary>
   /// <remarks>
-  ///   주의: <b>차례가 WebView2 의 <c>COREWEBVIEW2_PERMISSION_KIND</c> 와 같아야 한다</b> — 네이티브 값을
-  ///   그대로 서수로 옮긴다. 런타임이 이 목록 밖의 값을 보내면 <c>wpkUnknown</c> 으로 온다.
+  ///   Warning: the order must equal WebView2's <c>COREWEBVIEW2_PERMISSION_KIND</c> — the native value is taken as the
+  ///   ordinal as is. A value outside this list from the runtime comes as <c>wpkUnknown</c>.
   /// </remarks>
   TWebViewPermissionKind = (
     wpkUnknown,
@@ -173,34 +170,34 @@ type
     wpkWindowManagement
   );
 
-  /// <summary>권한 요청에 대한 답.</summary>
+  /// <summary>Answer to a permission request.</summary>
   TWebViewPermissionState = (
-    /// <summary>브라우저가 사용자에게 묻는다.</summary>
+    /// <summary>The browser asks the user.</summary>
     wpsDefault,
-    /// <summary>묻지 않고 허용한다.</summary>
+    /// <summary>Allows without asking.</summary>
     wpsAllow,
-    /// <summary>묻지 않고 거부한다.</summary>
+    /// <summary>Denies without asking.</summary>
     wpsDeny
   );
 
-  /// <summary>페이지가 권한을 요청했다 — 답을 바꿀 기회.</summary>
-  /// <param name="AUri">요청한 페이지의 주소.</param>
-  /// <param name="AKind">권한 종류.</param>
-  /// <param name="AUserInitiated">사용자 동작(클릭 등)에서 비롯된 요청이면 True.</param>
+  /// <summary>The page requested a permission — a chance to change the answer.</summary>
+  /// <param name="AUri">Address of the requesting page.</param>
+  /// <param name="AKind">Permission kind.</param>
+  /// <param name="AUserInitiated">True if the request came from a user action (click etc.).</param>
   /// <param name="AState">
-  ///   들어올 때 <b>기본 판정</b>이 담겨 있다 — 우리 페이지(<c>scres:</c>·<c>file:</c>·
-  ///   <c>*.localhost</c>·루프백·<see cref="TWebView.AddVirtualHost"/> 로 건 호스트)면
-  ///   <c>wpsAllow</c>, 아니면 <c>wpsDefault</c>. 건드리지 않으면 그대로 간다.
+  ///   Holds the default judgment on entry — <c>wpsAllow</c> for our pages (<c>scres:</c>, <c>file:</c>,
+  ///   <c>*.localhost</c>, loopback, hosts set with <see cref="TWebView.AddVirtualHost"/>), otherwise
+  ///   <c>wpsDefault</c>. Untouched, it goes as is.
   /// </param>
   /// <remarks>
-  ///   주의: <b>WebView2 이벤트 스택 위에서 동기로 불린다</b> — 판정만 하고 나간다. 모달을 띄우지
-  ///   말 것(사용자에게 물으려면 <c>wpsDefault</c> 로 두어 브라우저에 맡긴다).
+  ///   Warning: called synchronously on the WebView2 event stack — just judge and leave. Do not open a modal (to ask
+  ///   the user, leave it <c>wpsDefault</c> and let the browser do it).
   /// </remarks>
   TWebViewPermissionEvent = procedure(ASender: TObject; const AUri: string;
     AKind: TWebViewPermissionKind; AUserInitiated: Boolean;
     var AState: TWebViewPermissionState) of object;
 
-  /// <summary>페이지가 띄우려는 JS 대화상자의 종류.</summary>
+  /// <summary>Kind of JS dialog the page wants to open.</summary>
   TWebViewScriptDialogKind = (
     wdkAlert,
     wdkConfirm,
@@ -208,27 +205,27 @@ type
     wdkBeforeUnload
   );
 
-  /// <summary>페이지가 <c>alert</c>·<c>confirm</c>·<c>prompt</c>·<c>beforeunload</c> 를 띄우려 한다.</summary>
-  /// <param name="AKind">대화상자 종류.</param>
-  /// <param name="AUri">띄운 페이지의 주소.</param>
-  /// <param name="AMessage">페이지가 준 글.</param>
-  /// <param name="AText">prompt 의 입력값. 들어올 때 페이지가 준 기본값이다.</param>
-  /// <param name="AAccept">확인이면 True. 들어올 때 False.</param>
+  /// <summary>The page wants to open <c>alert</c>, <c>confirm</c>, <c>prompt</c> or <c>beforeunload</c>.</summary>
+  /// <param name="AKind">Dialog kind.</param>
+  /// <param name="AUri">Address of the opening page.</param>
+  /// <param name="AMessage">Text the page gave.</param>
+  /// <param name="AText">Input value of prompt. On entry, the default the page gave.</param>
+  /// <param name="AAccept">True for OK. False on entry.</param>
   /// <param name="AHandled">
-  ///   True 로 세우면 이 핸들러의 답을 쓴다. False 로 두면 <see cref="TWebView.BuiltInScriptDialogs"/>
-  ///   에 따라 SC 대화상자가 뜨거나(켜짐) 조용히 취소된다(꺼짐).
+  ///   Set True to use this handler's answer. Left False, an SC dialog appears (on) or it is silently cancelled (off)
+  ///   according to <see cref="TWebView.BuiltInScriptDialogs"/>.
   /// </param>
   /// <remarks>
-  ///   주의: WebView2 이벤트 스택 <b>밖에서</b> 불린다 — 여기서 모달을 띄워도 된다. 그동안 페이지
-  ///   스크립트는 멈춰 있다.
-  ///   주의: <b>모달을 띄웠다면 돌아온 뒤 이 웹뷰를 만지지 않는다</b> — 그 사이 창이 닫혀 웹뷰가
-  ///   해제됐을 수 있다. 답은 인자로만 돌려준다.
+  ///   Warning: called outside the WebView2 event stack — opening a modal here is fine. The page script is stopped
+  ///   meanwhile.
+  ///   Warning: if you opened a modal, do not touch this web view after returning — the window may have closed and the
+  ///   web view been freed meanwhile. Return the answer only via the arguments.
   /// </remarks>
   TWebViewScriptDialogEvent = procedure(ASender: TObject; AKind: TWebViewScriptDialogKind;
     const AUri, AMessage: string; var AText: string; var AAccept: Boolean;
     var AHandled: Boolean) of object;
 
-  /// <summary>컨텍스트 메뉴를 연 자리가 무엇인가.</summary>
+  /// <summary>What the place where the context menu was opened is.</summary>
   TWebViewContextTarget = (
     wctPage,
     wctImage,
@@ -237,133 +234,130 @@ type
     wctVideo
   );
 
-  /// <summary>컨텍스트 메뉴가 요청된 자리의 정보.</summary>
+  /// <summary>Information about the place where the context menu was requested.</summary>
   TWebViewContextMenuInfo = record
-    /// <summary>연 자리의 종류.</summary>
+    /// <summary>Kind of the place opened.</summary>
     Target: TWebViewContextTarget;
-    /// <summary>입력 칸 위에서 열었다.</summary>
+    /// <summary>Opened over an input field.</summary>
     IsEditable: Boolean;
-    /// <summary>페이지 주소.</summary>
+    /// <summary>Page address.</summary>
     PageUri: string;
-    /// <summary>링크 위에서 열었으면 그 주소, 아니면 빈 문자열.</summary>
+    /// <summary>If opened over a link, its address; otherwise an empty string.</summary>
     LinkUri: string;
-    /// <summary>그림·미디어 위에서 열었으면 그 주소, 아니면 빈 문자열.</summary>
+    /// <summary>If opened over an image or media, its address; otherwise an empty string.</summary>
     SourceUri: string;
-    /// <summary>선택된 글. 없으면 빈 문자열.</summary>
+    /// <summary>Selected text. Empty string if none.</summary>
     SelectionText: string;
   end;
 
-  /// <summary>컨텍스트 메뉴를 띄우기 직전 — 항목을 더하거나 빼거나, 직접 처리할 기회.</summary>
-  /// <param name="AInfo">연 자리의 정보.</param>
+  /// <summary>Just before showing the context menu — a chance to add or remove items, or handle it yourself.</summary>
+  /// <param name="AInfo">Information about the place opened.</param>
   /// <param name="AMenu">
-  ///   띄울 메뉴. <see cref="TWebView.BuiltInContextMenu"/> 가 켜져 있으면 편집 명령
-  ///   (실행 취소·잘라내기·복사·붙여넣기·모두 선택 …)이 이미 들어 있다. 항목을 더하면
-  ///   그 항목의 <c>OnClick</c> 이 불린다. 주의: 이 메뉴는 핸들러가 끝나고 띄운 뒤 <b>해제된다</b> —
-  ///   참조를 들고 있지 말 것.
+  ///   Menu to show. With <see cref="TWebView.BuiltInContextMenu"/> on, edit commands (undo, cut, copy, paste, select
+  ///   all …) are already in it. Add an item and that item's <c>OnClick</c> is called. Warning: this menu is freed
+  ///   after the handler ends and it is shown — do not hold a reference.
   /// </param>
-  /// <param name="AHandled">True 로 세우면 메뉴를 띄우지 않는다(호스트가 직접 처리했다).</param>
-  /// <remarks>주의: 메뉴가 비어 있으면 띄우지 않는다.</remarks>
+  /// <param name="AHandled">Set True to not show the menu (the host handled it itself).</param>
+  /// <remarks>Warning: an empty menu is not shown.</remarks>
   TWebViewContextMenuEvent = procedure(ASender: TObject;
     const AInfo: TWebViewContextMenuInfo; AMenu: TPopupMenu;
     var AHandled: Boolean) of object;
 
-  /// <summary>웹뷰 하나에 켜고 끌 수 있는 WebView2 설정(<see cref="TWebView.SetSetting"/>).</summary>
+  /// <summary>WebView2 settings that can be turned on and off on one web view (<see cref="TWebView.SetSetting"/>).</summary>
   /// <remarks>
-  ///   주의: <b>이름 문자열이 아니라 열거형인 것은 의도다</b> — 네이티브
-  ///   <c>WebViewContext::SetSetting</c> 은 모르는 이름을 <b>조용히 버린다</b>(예외도 로그도
-  ///   없다). 문자열을 그대로 공개하면 오타 하나가 「설정을 했는데 아무 일도 안 나는」
-  ///   결함이 되고, 컴파일러도 테스트도 잡지 못한다.
-  ///   <para>네이티브가 받는 이름 여섯 중 다섯이 여기 있다. 여섯째
-  ///   <c>defaultBackgroundColor</c> 는 참거짓이 아니라 색이라 따로 냈다 —
-  ///   <see cref="TWebView.DefaultBackgroundColor"/> 참조.</para>
+  ///   Warning: being an enumeration and not a name string is intentional — the native
+  ///   <c>WebViewContext::SetSetting</c> silently discards unknown names (no exception, no log). Exposing the string as
+  ///   is would let one typo become the defect "I set it and nothing happens", caught by neither compiler nor tests.
+  ///   <para>Five of the six names the native side accepts are here. The sixth, <c>defaultBackgroundColor</c>, is a
+  ///   color rather than a boolean, so it is separate — see <see cref="TWebView.DefaultBackgroundColor"/>.</para>
   /// </remarks>
   TWebViewSetting = (
-    /// <summary>WebView2(크로미움)의 기본 오른쪽 클릭 메뉴. 네이티브 기본값 <b>꺼짐</b>.</summary>
-    /// <remarks>주의: 켜면 <see cref="TWebView.BuiltInContextMenu"/> 의 SC 메뉴 대신 이것이 뜬다
-    ///   (뒤로·새로 고침·인쇄·검사까지 든 브라우저 메뉴다).</remarks>
+    /// <summary>WebView2 (Chromium) default right-click menu. Native default off.</summary>
+    /// <remarks>Warning: when on, this appears instead of the SC menu of <see cref="TWebView.BuiltInContextMenu"/>
+    ///   (a browser menu including back, reload, print and inspect).</remarks>
     wvsContextMenus,
-    /// <summary>F12 개발자 도구. 네이티브 기본값 <b>꺼짐</b>.</summary>
+    /// <summary>F12 developer tools. Native default off.</summary>
     wvsDevTools,
-    /// <summary>WebView2(크로미움)의 기본 JS 대화상자. 네이티브 기본값 <b>꺼짐</b>.</summary>
-    /// <remarks>주의: 켜면 <see cref="TWebView.OnScriptDialog"/> 도 SC 대화상자도 오지 않는다 —
-    ///   WebView2 는 기본 대화상자가 꺼져 있을 때만 그 이벤트를 낸다.</remarks>
+    /// <summary>WebView2 (Chromium) default JS dialogs. Native default off.</summary>
+    /// <remarks>Warning: when on, neither <see cref="TWebView.OnScriptDialog"/> nor SC dialogs come —
+    ///   WebView2 raises that event only when the default dialogs are off.</remarks>
     wvsScriptDialogs,
-    /// <summary>Ctrl+휠·Ctrl+± 로 사용자가 확대·축소. WebView2 기본값 <b>켜짐</b>.</summary>
+    /// <summary>User zooms with Ctrl+wheel and Ctrl+±. WebView2 default on.</summary>
     wvsZoomControl,
-    /// <summary>링크 위에 올렸을 때 뜨는 좌하단 상태 표시줄. WebView2 기본값 <b>켜짐</b>.</summary>
+    /// <summary>Status bar at the bottom left appearing when hovering a link. WebView2 default on.</summary>
     wvsStatusBar
   );
 
-  /// <summary><see cref="TWebViewSetting"/> 의 집합.</summary>
+  /// <summary>Set of <see cref="TWebViewSetting"/>.</summary>
   TWebViewSettings = set of TWebViewSetting;
 
-  /// <summary>문서의 CSS <c>color-scheme</c> 을 누가 정하는가.</summary>
+  /// <summary>Who decides the document's CSS <c>color-scheme</c>.</summary>
   TWebViewColorScheme = (
-    /// <summary>앱 테마를 따른다(기본) - 꾸밈 없는 폼 컨트롤과 스크롤바도 앱과 같은 밝기가 된다.</summary>
+    /// <summary>Follows the app theme (default) - undecorated form controls and scrollbars get the same brightness as the app.</summary>
     pcsApp,
-    /// <summary>페이지가 정한다 - 심지 않는다.</summary>
+    /// <summary>The page decides - nothing is injected.</summary>
     pcsPage,
-    /// <summary>언제나 밝게 - 인쇄 미리보기처럼 흰 종이가 필요한 자리.</summary>
+    /// <summary>Always light - for places needing white paper such as print preview.</summary>
     pcsLight,
-    /// <summary>언제나 어둡게.</summary>
+    /// <summary>Always dark.</summary>
     pcsDark
   );
 
-  /// <summary>확장 명령(요청 가로채기·쿠키·배율·일시 중단)의 결과.</summary>
+  /// <summary>Result of an extended command (request interception, cookies, scale, suspend).</summary>
   TWebViewResult = (
-    /// <summary>성공(비동기 명령이면 「보냈다」).</summary>
+    /// <summary>Success ("sent" for asynchronous commands).</summary>
     wvrOk,
-    /// <summary>WebView2 가 실패를 돌려줬다.</summary>
+    /// <summary>WebView2 returned failure.</summary>
     wvrFailed,
-    /// <summary>웹뷰가 아직 준비되지 않았다.</summary>
+    /// <summary>The web view is not ready yet.</summary>
     wvrNotReady,
-    /// <summary>설치된 WebView2 런타임이나 <c>lumiwebview.dll</c> 이 그 기능을 모른다.</summary>
+    /// <summary>The installed WebView2 runtime or <c>lumiwebview.dll</c> does not know the feature.</summary>
     wvrNotSupported,
-    /// <summary>인자가 틀렸다.</summary>
+    /// <summary>Wrong argument.</summary>
     wvrInvalidArg
   );
 
-  /// <summary>가로챌 요청의 종류 — WebView2 의 <c>COREWEBVIEW2_WEB_RESOURCE_CONTEXT</c> 와 같은 차례다.</summary>
+  /// <summary>Kind of request to intercept — same order as WebView2's <c>COREWEBVIEW2_WEB_RESOURCE_CONTEXT</c>.</summary>
   TWebViewResourceContext = (
-    /// <summary>전부.</summary>
+    /// <summary>All.</summary>
     wrcAll,
-    /// <summary>문서(탐색).</summary>
+    /// <summary>Document (navigation).</summary>
     wrcDocument,
-    /// <summary>스타일시트.</summary>
+    /// <summary>Stylesheet.</summary>
     wrcStylesheet,
-    /// <summary>그림.</summary>
+    /// <summary>Image.</summary>
     wrcImage,
-    /// <summary>미디어.</summary>
+    /// <summary>Media.</summary>
     wrcMedia,
-    /// <summary>글꼴.</summary>
+    /// <summary>Font.</summary>
     wrcFont,
-    /// <summary>스크립트.</summary>
+    /// <summary>Script.</summary>
     wrcScript,
     /// <summary>XMLHttpRequest.</summary>
     wrcXhr,
     /// <summary>fetch.</summary>
     wrcFetch,
-    /// <summary>자막 트랙.</summary>
+    /// <summary>Text track.</summary>
     wrcTextTrack,
     /// <summary>EventSource.</summary>
     wrcEventSource,
-    /// <summary>웹소켓.</summary>
+    /// <summary>WebSocket.</summary>
     wrcWebSocket,
-    /// <summary>웹 앱 매니페스트.</summary>
+    /// <summary>Web app manifest.</summary>
     wrcManifest,
     /// <summary>Signed Exchange.</summary>
     wrcSignedExchange,
     /// <summary>ping.</summary>
     wrcPing,
-    /// <summary>CSP 위반 보고.</summary>
+    /// <summary>CSP violation report.</summary>
     wrcCspViolationReport,
-    /// <summary>그 밖.</summary>
+    /// <summary>Other.</summary>
     wrcOther
   );
 
-  /// <summary>지울 탐색 데이터 — 차례가 WebView2 의 <c>COREWEBVIEW2_BROWSING_DATA_KINDS</c> 비트 차례다.</summary>
+  /// <summary>Browsing data to delete — the order is the bit order of WebView2's <c>COREWEBVIEW2_BROWSING_DATA_KINDS</c>.</summary>
   TWebViewBrowsingDataKind = (
-    /// <summary>파일 시스템.</summary>
+    /// <summary>File systems.</summary>
     bdkFileSystems,
     /// <summary>IndexedDB.</summary>
     bdkIndexedDb,
@@ -373,44 +367,44 @@ type
     bdkWebSql,
     /// <summary>Cache Storage.</summary>
     bdkCacheStorage,
-    /// <summary>DOM 저장소 전부.</summary>
+    /// <summary>All DOM storage.</summary>
     bdkAllDomStorage,
-    /// <summary>쿠키.</summary>
+    /// <summary>Cookies.</summary>
     bdkCookies,
-    /// <summary>사이트 데이터 전부.</summary>
+    /// <summary>All site data.</summary>
     bdkAllSite,
-    /// <summary>디스크 캐시.</summary>
+    /// <summary>Disk cache.</summary>
     bdkDiskCache,
-    /// <summary>다운로드 기록.</summary>
+    /// <summary>Download history.</summary>
     bdkDownloadHistory,
-    /// <summary>자동 완성.</summary>
+    /// <summary>Autofill.</summary>
     bdkGeneralAutofill,
-    /// <summary>저장된 암호.</summary>
+    /// <summary>Saved passwords.</summary>
     bdkPasswordAutosave,
-    /// <summary>방문 기록.</summary>
+    /// <summary>Browsing history.</summary>
     bdkBrowsingHistory,
-    /// <summary>사이트 설정.</summary>
+    /// <summary>Site settings.</summary>
     bdkSettings,
-    /// <summary>프로필 데이터 전부.</summary>
+    /// <summary>All profile data.</summary>
     bdkAllProfile,
-    /// <summary>서비스 워커.</summary>
+    /// <summary>Service workers.</summary>
     bdkServiceWorkers
   );
-  /// <summary>지울 탐색 데이터 묶음. 빈 묶음은 「전부」다.</summary>
+  /// <summary>Set of browsing data to delete. An empty set means "all".</summary>
   TWebViewBrowsingDataKinds = set of TWebViewBrowsingDataKind;
 
-  /// <summary>렌더러 메모리 목표.</summary>
+  /// <summary>Renderer memory target.</summary>
   TWebViewMemoryLevel = (
-    /// <summary>보통.</summary>
+    /// <summary>Normal.</summary>
     wmlNormal,
-    /// <summary>적게 — 가려진 웹뷰를 가볍게 둘 때.</summary>
+    /// <summary>Low — to keep hidden web views light.</summary>
     wmlLow
   );
 
-  /// <summary>필터에 걸린 요청 한 건 — <see cref="TWebView.OnWebResourceRequested"/> 가 넘긴다.</summary>
+  /// <summary>One request caught by a filter — passed by <see cref="TWebView.OnWebResourceRequested"/>.</summary>
   /// <remarks>
-  ///   주의: <b>이벤트가 도는 동안만 유효하다</b>. 머리말을 고치거나 응답을 주는 메서드는 그 안에서만 먹고,
-  ///   밖으로 들고 나가 부르면 해제된 요청을 만진다.
+  ///   Warning: valid only while the event runs. Methods that change headers or give a response work only inside it;
+  ///   taking it outside and calling them touches a freed request.
   /// </remarks>
   TWebViewRequest = record
   private
@@ -420,118 +414,116 @@ type
     FHeaders: string;
     FContext: TWebViewResourceContext;
   public
-    /// <summary>머리말 하나의 값. 없으면 빈 문자열.</summary>
-    /// <param name="AName">머리말 이름(대소문자 무시).</param>
+    /// <summary>Value of one header. Empty string if absent.</summary>
+    /// <param name="AName">Header name (case ignored).</param>
     function HeaderValue(const AName: string): string;
-    /// <summary>머리말을 넣거나 바꾼다 — 허용한 출처에만 <c>Authorization</c> 을 싣는 자리다.</summary>
-    /// <returns>넣었으면 True.</returns>
+    /// <summary>Adds or changes a header — the place to carry <c>Authorization</c> only to allowed origins.</summary>
+    /// <returns>True if added.</returns>
     function SetHeader(const AName, AValue: string): Boolean;
-    /// <summary>머리말을 뗀다.</summary>
-    /// <returns>뗐으면 True.</returns>
+    /// <summary>Removes a header.</summary>
+    /// <returns>True if removed.</returns>
     function RemoveHeader(const AName: string): Boolean;
-    /// <summary>네트워크로 보내지 않고 이 응답으로 답한다.</summary>
-    /// <param name="AStatusCode">HTTP 상태 코드.</param>
-    /// <param name="AReason">상태 문구(예: <c>OK</c>).</param>
-    /// <param name="AHeaders">"Name: value" 줄을 CRLF 로 이은 머리말.</param>
-    /// <param name="ABody">본문 바이트.</param>
-    /// <returns>응답을 걸었으면 True.</returns>
+    /// <summary>Answers with this response without sending to the network.</summary>
+    /// <param name="AStatusCode">HTTP status code.</param>
+    /// <param name="AReason">Reason phrase (e.g. <c>OK</c>).</param>
+    /// <param name="AHeaders">Headers as "Name: value" lines joined with CRLF.</param>
+    /// <param name="ABody">Body bytes.</param>
+    /// <returns>True if the response was set.</returns>
     function Respond(AStatusCode: Integer; const AReason, AHeaders: string;
       const ABody: TBytes): Boolean;
-    /// <summary>요청 주소.</summary>
+    /// <summary>Request address.</summary>
     property Uri: string read FUri;
-    /// <summary>HTTP 메서드.</summary>
+    /// <summary>HTTP method.</summary>
     property Method: string read FMethod;
-    /// <summary>"Name: value" 줄을 CRLF 로 이은 머리말.</summary>
+    /// <summary>Headers as "Name: value" lines joined with CRLF.</summary>
     property Headers: string read FHeaders;
-    /// <summary>요청의 종류.</summary>
+    /// <summary>Kind of request.</summary>
     property Context: TWebViewResourceContext read FContext;
   end;
 
-  /// <summary>필터에 걸린 요청이 나가기 직전에 발생한다.</summary>
-  /// <param name="ARequest">요청 — 이벤트 동안만 유효하다.</param>
-  /// <param name="AHandled">True 면 처리한 것으로 보고 내장 서빙(<c>scres://</c>)을 건너뛴다.
-  ///   응답을 준(<c>Respond</c>) 요청은 따로 세우지 않아도 처리한 것으로 본다.</param>
+  /// <summary>Raised just before a request caught by a filter goes out.</summary>
+  /// <param name="ARequest">Request — valid only during the event.</param>
+  /// <param name="AHandled">True counts it as handled and skips the built-in serving (<c>scres://</c>).
+  ///   A request given a response (<c>Respond</c>) counts as handled without setting it.</param>
   /// <remarks>
-  ///   주의: <b>WebView2 이벤트 스택 위에서 동기로</b> 불린다 — 머리말만 고치고 곧바로 나간다.
-  ///   모달 창을 띄우거나 메시지를 펌핑하지 않는다. 필터에 걸린 요청만 오므로 필터를 좁게 건다.
+  ///   Warning: called synchronously on the WebView2 event stack — only change headers and leave right away.
+  ///   Do not open modal windows or pump messages. Only filtered requests come, so set narrow filters.
   /// </remarks>
   TWebViewRequestEvent = procedure(ASender: TObject; const ARequest: TWebViewRequest;
     var AHandled: Boolean) of object;
 
-  /// <summary>걸러 낸 응답의 상태 코드가 왔다 — 401 로 세션이 끝난 것을 알아채는 자리다.</summary>
+  /// <summary>The status code of a filtered response arrived — the place to notice a session ended by 401.</summary>
   TWebViewResponseEvent = procedure(ASender: TObject; const AUri: string;
     AStatusCode: Integer) of object;
 
-  /// <summary>비동기 확장 명령의 답 — 값의 뜻은 명령마다 다르다.</summary>
+  /// <summary>Answer of an asynchronous extended command — the meaning of the value differs per command.</summary>
   TWebViewIntProc = reference to procedure(AValue: Integer);
 
-  /// <summary>쿠키 목록의 답. <c>ACount</c> 가 음수면 실패다.</summary>
+  /// <summary>Answer of the cookie list. A negative <c>ACount</c> is failure.</summary>
   TWebViewCookiesProc = reference to procedure(ACount: Integer; const ACookies: string);
 
   /// <summary>
-  ///   lumiwebview.dll(WebView2 기반) 을 자식 HWND 로 호스팅하는 VCL 컨트롤.
-  ///   디자인타임 또는 WebView2 런타임 미설치 환경에서는 D2D 플레이스홀더를 표시합니다.
+  ///   VCL control hosting lumiwebview.dll (WebView2 based) as a child HWND.
+  ///   At design time or without the WebView2 runtime it shows a D2D placeholder.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TWebView = class(TCustomControl, IAccessibleControl, INavigateTarget, IViewTarget)
   private
     /// <summary>
-    ///   준비 전에 등록된 가상 호스트. 한 줄에 <c>호스트=폴더</c> 로 담는다.
+    ///   Virtual hosts registered before ready. Kept one per line as <c>host=folder</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>네이티브는 웹뷰가 만들어진 뒤에만 매핑을 받는다</b> — 생성이 비동기라
-    ///   <c>Create</c> 직후에 부르면 <c>WebViewContext::AddVirtualHost</c> 가
-    ///   <c>if (!m_webview) return;</c> 로 <b>조용히 버린다</b>. 그러면 페이지가 열리기는
-    ///   하는데 가상 호스트만 없어, 「검색이 안 된다」처럼 <b>엉뚱한 증상</b>으로 나타난다.
-    ///   <c>FPendingUrl</c> 과 같은 이유로 여기 모아 두었다가 준비 콜백에서 한꺼번에 건다.
+    ///   Warning: the native side accepts mappings only after the web view is made — creation is asynchronous, so
+    ///   calling right after <c>Create</c> makes <c>WebViewContext::AddVirtualHost</c> silently discard it with
+    ///   <c>if (!m_webview) return;</c>. Then the page opens but only the virtual host is missing, showing as an
+    ///   unrelated symptom like "search does not work".
+    ///   For the same reason as <c>FPendingUrl</c>, they are gathered here and set all at once in the ready callback.
     /// </remarks>
     FPendingHosts: TStringList;
-    /// <summary>창이 부서지는 동안 웹뷰를 보관 창에 맡겼다 — 새 창이 서면 되붙인다.</summary>
+    /// <summary>The web view was entrusted to a parking window while the window was destroyed — reattached when the new window stands.</summary>
     FParked: Boolean;
-    /// <summary>보관 중에 페이지가 보낸 메시지 — 되붙인 뒤 차례대로 넘긴다.</summary>
+    /// <summary>Messages the page sent while parked — passed in order after reattaching.</summary>
     FParkedMessages: TStringList;
-    /// <summary>준비 전에 호출된 <see cref="SetArchiveMemory"/> 의 바이트. 준비되면 적용한다.</summary>
+    /// <summary>Bytes of <see cref="SetArchiveMemory"/> called before ready. Applied when ready.</summary>
     /// <remarks>
-    ///   주의: <c>FPendingHosts</c> 와 같은 이유 — <c>WebViewContext::SetArchiveMemory</c> 도
-    ///   웹뷰가 만들어진 뒤에만 유효하다. 여기 모아 뒀다가 준비 콜백에서 한 번 적용한다.
+    ///   Warning: same reason as <c>FPendingHosts</c> — <c>WebViewContext::SetArchiveMemory</c> is also valid only
+    ///   after the web view is made. Gathered here and applied once in the ready callback.
     /// </remarks>
     FPendingArchive: TBytes;
-    /// <summary><see cref="FPendingArchive"/> 와 함께 보관하는 암호(없으면 빈 문자열).</summary>
+    /// <summary>Password kept together with <see cref="FPendingArchive"/> (empty string if none).</summary>
     FPendingArchivePassword: string;
-    /// <summary>준비 전에 <see cref="SetArchiveMemory"/> 가 <b>호출된 적이 있다</b>.</summary>
+    /// <summary><see cref="SetArchiveMemory"/> has been called before ready.</summary>
     /// <remarks>
-    ///   주의: <c>FPendingArchive</c> 의 <c>Length &gt; 0</c> 만으로는 「빈 배열로 호출했다」와
-    ///   「한 번도 안 불렸다」를 구별할 수 없다 — 준비된 뒤 빈 배열은 <b>아카이브 해제</b>로
-    ///   동작해야 하므로(<c>WebViewContext::SetArchiveMemory</c>), 호출 여부 자체를 따로 든다.
+    ///   Warning: <c>Length &gt; 0</c> of <c>FPendingArchive</c> alone cannot tell "called with an empty array" from
+    ///   "never called" — after ready an empty array must act as archive release
+    ///   (<c>WebViewContext::SetArchiveMemory</c>), so whether it was called is kept separately.
     /// </remarks>
     FHasPendingArchive: Boolean;
-    /// <summary><c>WV_CreateAsync</c> 가 아직 돌아오지 않았다.</summary>
+    /// <summary><c>WV_CreateAsync</c> has not returned yet.</summary>
     /// <remarks>
-    ///   주의: <b>「아직 생성 중」과 「이미 파괴됨」을 가르는 유일한 표식</b>이다. 둘 다
-    ///   <c>FWebView = nil</c> 이라 그 값만으로는 구별할 수 없는데, 앞의 것은 준비
-    ///   콜백을 받아야 하고 뒤의 것은 <b>절대 받으면 안 된다</b>(해제된 컨텍스트를
-    ///   부르면 AV). 이 플래그가 없으면 창을 닫을 때마다 죽는다.
+    ///   Warning: the only mark separating "still creating" from "already destroyed". Both have <c>FWebView = nil</c>,
+    ///   so that value alone cannot tell them apart, yet the former must receive the ready callback and the latter must
+    ///   never receive it (calling a freed context is an AV). Without this flag it dies every time a window closes.
     /// </remarks>
     FCreating: Boolean;
-    /// <summary>중첩된 <see cref="ExecuteScriptSync"/> 동기 대기의 깊이.</summary>
+    /// <summary>Depth of nested <see cref="ExecuteScriptSync"/> synchronous waits.</summary>
     /// <remarks>
-    ///   주의: <b>Boolean 이 아니라 카운터다.</b> 대기 중 네이티브 펌프가 다른 콜백
-    ///   (<c>WV_NavCompletedCB</c> 등)을 태울 수 있고, 그 핸들러가 <c>ExecuteScriptSync</c>
-    ///   를 다시 부르면 안쪽 호출이 끝나며 내리는 플래그가 Boolean 이었다면 바깥 대기가
-    ///   무방비가 된다. 0 보다 크면 재진입 중.
-    ///   <para>이 값이 서 있는 동안 도착한 메시지는 <see cref="FDeferredMessages"/> 에
-    ///   모아 두고, 0 으로 내려간 직후 한 번에 처리한다.</para>
+    ///   Warning: a counter, not a Boolean. While waiting, the native pump may run other callbacks
+    ///   (<c>WV_NavCompletedCB</c> etc.), and if their handler calls <c>ExecuteScriptSync</c> again, with a Boolean
+    ///   flag the inner call ending would lower it and leave the outer wait unprotected. Greater than 0 means
+    ///   reentering.
+    ///   <para>Messages arriving while this is set are collected in <see cref="FDeferredMessages"/> and processed at
+    ///   once right after it drops to 0.</para>
     /// </remarks>
     FSyncScriptDepth: Integer;
-    /// <summary><see cref="FSyncScriptDepth"/> &gt; 0 인 동안 도착한 메시지의 힙 문자열.</summary>
+    /// <summary>Heap strings of messages that arrived while <see cref="FSyncScriptDepth"/> &gt; 0.</summary>
     /// <remarks>
-    ///   주의: <b>다시 Post 하면 안 된다.</b> 네이티브 <c>PumpWaitForEvent</c> 의 안쪽
-    ///   <c>PeekMessageW(PM_REMOVE)</c> 루프는 절대 비지 않아, 도착한 메시지를 같은
-    ///   큐에 그대로 되돌리면 <b>무한 루프</b>가 된다(재진입 처방 1차 시도가
-    ///   이 사고를 냈다 — 편집 중 메시지가 계속 오는 마크다운 편집기에서는 드문
-    ///   조건이 아니라 평시 조건이었다). 큐 대신 이 목록에 포인터만 보관한다.
-    ///   <para>소멸 경로에서도 남은 포인터를 해제해야 한다(창 메시지 드레인과 같은
-    ///   이유) — <see cref="ClearDeferredMessages"/> 참조.</para>
+    ///   Warning: they must not be posted again. The inner <c>PeekMessageW(PM_REMOVE)</c> loop of the native
+    ///   <c>PumpWaitForEvent</c> never empties, so putting an arrived message straight back in the same queue is an
+    ///   infinite loop (in a markdown editor, where messages keep coming while editing, this is not a rare condition but
+    ///   the normal one). Only the pointers are kept in this list instead of the queue.
+    ///   <para>The destruction path must also free remaining pointers (same reason as draining window messages) — see
+    ///   <see cref="ClearDeferredMessages"/>.</para>
     /// </remarks>
     FDeferredMessages: TList<Pointer>;
     FAcceptHostFileDrop: Boolean;
@@ -546,32 +538,31 @@ type
     FDropTarget: IUnknown;
     FDefaultBackgroundColor: TColor;
     FPendingUrl: string;
-    /// <summary>준비 전에 <see cref="NavigateToString"/> 으로 받은 글. 준비되면 띄운다.</summary>
+    /// <summary>Text received by <see cref="NavigateToString"/> before ready. Shown when ready.</summary>
     /// <remarks>
-    ///   주의: <b>준비 전이라고 버리지 않는다</b>. 부모가 아직 안 보이면 웹뷰의 창조차
-    ///   만들어지지 않으므로(VCL 의 <c>UpdateShowing</c>), 창을 <c>ShowModal</c> 로 띄우기
-    ///   <b>전에</b> 내용을 실은 대화상자는 버리면 <b>빈 웹뷰로 뜬다</b> — 예외도 로그도 없다.
-    ///   <c>FPendingUrl</c> 과 같은 처방이다.
+    ///   Warning: it is not discarded for being before ready. If the parent is not visible yet, the web view's window is
+    ///   not even made (VCL's <c>UpdateShowing</c>), so a dialog that loaded content before showing the window with
+    ///   <c>ShowModal</c> would, if discarded, open with an empty web view — no exception, no log.
+    ///   Same remedy as <c>FPendingUrl</c>.
     /// </remarks>
     FPendingHtml: string;
-    /// <summary><see cref="NavigateToString"/> 이 <b>불린 적이 있다</b>.</summary>
-    /// <remarks>주의: 빈 글도 유효한 호출이라 <c>Length</c> 로는 「안 불렸다」와 가를 수 없다
-    ///   (<see cref="FHasPendingArchive"/> 와 같은 이유).</remarks>
+    /// <summary><see cref="NavigateToString"/> has been called.</summary>
+    /// <remarks>Warning: empty text is a valid call too, so <c>Length</c> cannot separate it from "not called"
+    ///   (same reason as <see cref="FHasPendingArchive"/>).</remarks>
     FHasPendingHtml: Boolean;
     FReady: Boolean;
-    /// <summary>숨겨서 낳은 웹뷰를 아직 보이지 않았다.</summary>
+    /// <summary>A web view born hidden has not been shown yet.</summary>
     FRevealPending: Boolean;
-    /// <summary>신호가 안 와도 보이게 하는 상한 타이머.</summary>
+    /// <summary>Upper limit timer that shows it even if the signal does not come.</summary>
     FRevealTimer: TTimer;
-    /// <summary><see cref="SetSetting"/> 으로 <b>값을 정한 적이 있는</b> 설정.</summary>
+    /// <summary>Settings whose value has been set with <see cref="SetSetting"/>.</summary>
     /// <remarks>
-    ///   주의: <b>「무엇을 켰나」와 「무엇을 정했나」는 다르다.</b> 켠 것만 들고 있으면
-    ///   「끄기로 정했다」와 「건드린 적이 없다」를 구별할 수 없어, 웹뷰가 준비된 뒤
-    ///   <b>끄기 지시가 통째로 사라진다</b>. 그래서 지정 여부와 값을 따로 든다
-    ///   (<c>FHasPendingArchive</c> 와 같은 이유).
+    ///   Warning: "what was turned on" and "what was decided" differ. Holding only what was turned on cannot tell
+    ///   "decided off" from "never touched", so after the web view is ready the off instruction vanishes entirely. So
+    ///   whether specified and the value are kept separately (same reason as <c>FHasPendingArchive</c>).
     /// </remarks>
     FSettingsAssigned: TWebViewSettings;
-    /// <summary><see cref="FSettingsAssigned"/> 중 True 로 정한 것.</summary>
+    /// <summary>Those of <see cref="FSettingsAssigned"/> set to True.</summary>
     FSettingsEnabled: TWebViewSettings;
     FUrl: string;
     FUserDataFolder: string;
@@ -592,54 +583,56 @@ type
     FOnWebMessage: TWebViewMessageEvent;
     FOnWebResourceRequested: TWebViewRequestEvent;
     FOnWebResourceResponseReceived: TWebViewResponseEvent;
-    /// <summary>더한 요청 필터 — 한 줄에 <c>문맥=패턴</c>. 웹뷰가 다시 태어나면 다시 건다.</summary>
+    /// <summary>Added request filters — <c>context=pattern</c> per line. Set again if the web view is reborn.</summary>
     FRequestFilters: TStringList;
     FResponseStatusFilter: Integer;
-    /// <summary>보관 직전 호스트 창의 DPI — 되붙일 때 다르면 래스터 배율을 새 창에 맞춘다. 0 = 모름.</summary>
+    /// <summary>DPI of the host window just before parking — if different on reattach, the raster scale is fitted to the new window. 0 = unknown.</summary>
     FParkedDpi: UINT;
-    /// <summary>폼 창 안에서 네이티브 웹뷰가 놓인 자리(폼 창 좌표) — 바뀔 때만 네이티브에 알린다.</summary>
+    /// <summary>Position of the native web view in the form window (form window coordinates) — the native side is told only on change.</summary>
     FHostPlace: TRect;
-    /// <summary>네이티브 웹뷰가 지금 보이게 해 둔 상태(숨겨서 낳기가 끝난 뒤의 것).</summary>
+    /// <summary>Visibility the native web view is set to now (after born-hidden ends).</summary>
     FHostShown: Boolean;
 
-    /// <summary>새로 만든 네이티브 웹뷰에 요청 필터·요청 콜백·응답 콜백을 건다.</summary>
+    /// <summary>Sets the request filters, request callback and response callback on a newly made native web view.</summary>
     procedure ApplyRequestHooks;
-    /// <summary>확장 명령을 지금 부를 수 있는가 — 안 되면 그 까닭을 <c>AResult</c> 에 둔다.</summary>
+    /// <summary>Whether an extended command can be called now — if not, puts the reason in <c>AResult</c>.</summary>
     function  CanUseExtension(out AResult: TWebViewResult): Boolean;
     procedure SetOnWebResourceResponseReceived(const AValue: TWebViewResponseEvent);
     procedure SetResponseStatusFilter(AValue: Integer);
 
-    /// <summary>지금 테마를 페이지에 심는다 — 다음 문서부터(첫 칠 전)와 지금 문서(실시간) 둘 다.</summary>
+    /// <summary>Injects the current theme into the page — both from the next document (before first paint) and the current document (live).</summary>
     /// <remarks>
-    ///   주의: <b>「웹뷰 첫 화면만 테마가 틀리다」의 처방</b>이다. 테마를 <c>ready</c> 뒤 메시지로만
-    ///   보내면 그 사이 페이지는 제 CSS 기본값(편집기 흰색·채팅 검은색)으로 그린다 —
-    ///   뿌리는 「첫 칠 때 테마를 모른다」이다.
-    ///   <para>네이티브의 문서 생성 스크립트로 <b>페이지 스크립트보다 먼저</b> <c>:root</c> 에
-    ///   <c>--sc-*</c>·<c>color-scheme</c> 을 심고, 프로필의 색 구성표(스크롤바·폼 컨트롤·
-    ///   <c>prefers-color-scheme</c>)도 앱 테마에 맞춘다.</para>
+    ///   Warning: the remedy for "only the first screen of the web view has the wrong theme". Sending the theme only as
+    ///   a message after <c>ready</c> leaves the page drawing meanwhile with its own CSS defaults (editor white, chat
+    ///   black) — the root is "the theme is unknown at first paint".
+    ///   <para>With the native document creation script, <c>--sc-*</c> and <c>color-scheme</c> are injected into
+    ///   <c>:root</c> before page scripts, and the profile's color scheme (scrollbars, form controls,
+    ///   <c>prefers-color-scheme</c>) is fitted to the app theme too.</para>
     /// </remarks>
     procedure ApplyPageTheme;
     procedure SetPageColorScheme(AValue: TWebViewColorScheme);
     procedure SetPageTheme(AValue: Boolean);
     procedure SetPageThemeCss(const AValue: string);
     procedure SetPageThemeScript(const AValue: string);
-    /// <summary>이 웹뷰가 쓸 배경색 — <see cref="DefaultBackgroundColor"/>, 없으면 테마의 <c>bg</c>.</summary>
-    /// <remarks>주의: 생성 인자로 네이티브에 넘어간다(판 200). 전역 기본색은 없다 — 웹뷰마다 제 색이다.</remarks>
+    /// <summary>Background color this web view uses — <see cref="DefaultBackgroundColor"/>, or the theme's <c>bg</c>.</summary>
+    /// <remarks>Warning: passed to the native side as a creation argument (version 200). There is no global default
+    ///   color — each web view has its own.</remarks>
     function  ResolveBackgroundColor: TColor;
-    /// <summary><see cref="FDeferredMessages"/> 에 쌓인 힙 문자열을 전부 해제하고 비운다.</summary>
+    /// <summary>Frees all heap strings piled in <see cref="FDeferredMessages"/> and empties it.</summary>
     procedure ClearDeferredMessages;
-    /// <summary>큐에 남은 <c>WM_WEBVIEW_MESSAGE</c> 를 꺼내 실린 문자열을 해제합니다.</summary>
-    /// <remarks>주의: 창이 파괴되면 큐는 통째로 버려지고 <c>LParam</c> 의 힙 문자열은 아무도
-    ///   해제하지 않는다. 기존 <c>WM_WEBVIEW_READY</c> 는 <c>LParam</c> 이 0 이라
-    ///   그 걱정이 없었지만, <b>페이로드를 실은 메시지에는 그 논리가 성립하지 않는다.</b></remarks>
+    /// <summary>Takes <c>WM_WEBVIEW_MESSAGE</c>s left in the queue and frees the carried strings.</summary>
+    /// <remarks>Warning: when a window is destroyed the queue is discarded wholesale and no one frees the heap strings
+    ///   in <c>LParam</c>. The existing <c>WM_WEBVIEW_READY</c> has <c>LParam</c> 0 so there was no such worry, but
+    ///   that logic does not hold for messages carrying a payload.</remarks>
     procedure DrainQueuedMessages;
-    /// <summary>보관 직전에 큐에 남은 메시지를 <see cref="FParkedMessages"/> 로 거둔다.</summary>
-    /// <remarks>주의: HWND 가 부서지면 큐가 버려져 메시지가 사라지고 힙 문자열이 샌다. 이미 낸 준비 통보가
-    ///   처리 전에 버려지면 <c>FReady</c> 만 참으로 남아 되붙일 때 초기화가 영영 돌지 않으므로 되돌린다.</remarks>
+    /// <summary>Just before parking, collects messages left in the queue into <see cref="FParkedMessages"/>.</summary>
+    /// <remarks>Warning: when the HWND is destroyed the queue is discarded, losing messages and leaking heap strings.
+    ///   If an already issued ready notification is discarded before processing, only <c>FReady</c> stays true and
+    ///   initialization never runs on reattach, so it is reverted.</remarks>
     procedure HarvestQueuedMessages;
     function  GetURL: string;
-    /// <summary>네이티브 웹뷰를 <b>안전한 순서로</b> 놓는다.</summary>
-    /// <remarks>구현부의 설명 참조 — 순서가 이 메서드의 전부다.</remarks>
+    /// <summary>Releases the native web view in a safe order.</summary>
+    /// <remarks>See the description in the implementation — the order is everything about this method.</remarks>
     procedure ReleaseWebView;
     function  GetWebViewRevealed: Boolean;
     procedure RevealTimerTick(ASender: TObject);
@@ -650,119 +643,116 @@ type
     procedure SetAllowExternalDrop(AValue: Boolean);
     procedure SetShowBorder(AValue: Boolean);
     procedure SetAcceptHostFileDrop(AValue: Boolean);
-    /// <summary>WebView2 의 자식 창들에서 드롭 대상을 걷어내고 우리 것을 건다.</summary>
+    /// <summary>Removes drop targets from WebView2's child windows and sets ours.</summary>
     procedure InstallHostDropTarget;
     /// <summary>
-    ///   네이티브 웹뷰를 올려 둘 실제 창 — 이 컨트롤을 그리는 폼 창.
+    ///   Actual window to put the native web view on — the form window drawing this control.
     /// </summary>
     /// <remarks>
-    ///   주의: 컨트롤은 창이 없고 <c>Handle</c> 은 메시지 전용 창이다 — 그 자식으로 만든 웹뷰는
-    ///   화면에 나오지 않는다. 폼 창의 자식으로 만들고 이 컨트롤의 자리를 따라가게 한다.
+    ///   Warning: the control has no window and <c>Handle</c> is a message-only window — a web view made as its child
+    ///   does not appear on screen. It is made as a child of the form window and follows this control's position.
     /// </remarks>
     function HostWindow: HWND;
-    /// <summary>네이티브 웹뷰를 이 컨트롤의 자리(폼 창 좌표)와 보임에 맞춘다. 그릴 때마다 부른다.</summary>
+    /// <summary>Fits the native web view to this control's position (form window coordinates) and visibility. Called on every paint.</summary>
     procedure SyncHostWindow;
-    /// <summary>이 웹뷰의 네이티브 창들(폼 창의 자식 중 이 자리에 놓인 것)에 같은 일을 한다.</summary>
+    /// <summary>Does the same to this web view's native windows (children of the form window placed here).</summary>
     procedure ForEachNativeWindow(const AProc: TProc<HWND>);
-    /// <summary>걸어 둔 드롭 대상을 거둔다.</summary>
+    /// <summary>Removes the drop targets set.</summary>
     procedure RemoveHostDropTarget;
-    /// <summary>호스트가 받은 외부 파일 드롭을 알린다.</summary>
+    /// <summary>Reports an external file drop the host received.</summary>
     procedure DoExternalFileDrop(const AFiles: TArray<string>);
     procedure SetZoomFactor(const AValue: Double);
-    /// <summary>메시지 도착 통보를 받아 <c>OnWebMessage</c> 를 낸다.</summary>
+    /// <summary>Receives the message arrival notification and raises <c>OnWebMessage</c>.</summary>
     /// <remarks>
-    ///   주의: <c>WV_MessageCB</c> 가 힙에 복사해 둔 문자열을 <c>LParam</c> 으로 실어 보낸다 —
-    ///   여기서 꺼내고 <b>해제</b>한 뒤 <c>DoWebMessage</c> 를 부른다.
-    ///   <para>주의: 이 우회는 <b>스레드가 아니라 재진입 때문</b>이다. 콜백은 실측상 메인
-    ///   스레드로 오지만(<c>WV_MessageCB</c> 참조), WebView2 <b>자기 스택 위</b>라 그 안에서
-    ///   VCL 이벤트를 내면 사용자 핸들러가 네이티브를 되부를 수 있다.</para>
+    ///   Warning: <c>WV_MessageCB</c> sends the string it copied to the heap in <c>LParam</c> — here it is taken out
+    ///   and freed, then <c>DoWebMessage</c> is called.
+    ///   <para>Warning: this detour is for reentrancy, not threads. The callback comes on the main thread (see
+    ///   <c>WV_MessageCB</c>), but on WebView2's own stack, so raising a VCL event inside it lets a user handler call
+    ///   back into native code.</para>
     /// </remarks>
     procedure WMWebViewMessage(var AMessage: TMessage); message WM_WEBVIEW_MESSAGE;
-    /// <summary>준비 통보를 받아 <b>실제 초기화</b>를 한다(크기·줌·가상 호스트·탐색).</summary>
-    /// <param name="AMessage">창 메시지.</param>
+    /// <summary>Receives the ready notification and does the actual initialization (size, zoom, virtual hosts, navigation).</summary>
+    /// <param name="AMessage">Window message.</param>
     /// <remarks>
-    ///   주의: <b>콜백 안에서 네이티브를 되부르지 않기 위한 자리</b>다. 준비 콜백은
-    ///   WebView2 가 <b>자기 스택 위에서</b> 부르는 것이라, 그 안에서 <c>WV_Navigate</c>
-    ///   같은 함수를 되부르면 해제·재진입 타이밍에 따라 <b>이미 무효해진 컨텍스트</b>를
-    ///   만지게 된다 — 가드를 몇 겹 두어도 경우의 수를 다 막지 못한다.
-    ///   <para>메시지로 미루면 <b>창이 파괴될 때 큐의 메시지도 함께 사라지므로</b>
-    ///   OS 가 대신 막아 준다. 타이밍을 우리가 따질 일이 없어진다.</para>
+    ///   Warning: the place so as not to call back native code from inside a callback. The ready callback is called by
+    ///   WebView2 on its own stack, so calling back functions like <c>WV_Navigate</c> inside it touches, depending on
+    ///   release/reentrancy timing, an already invalidated context — however many guards, not all cases are blocked.
+    ///   <para>Deferring by message means messages in the queue vanish when the window is destroyed, so the OS blocks it
+    ///   for us. No timing for us to reason about.</para>
     /// </remarks>
     procedure WMWebViewReady(var AMessage: TMessage); message WM_WEBVIEW_READY;
     function  IsZoomFactorStored: Boolean;
   protected
-    /// <summary>탭으로 들어오면 페이지 안으로 포커스를 넘깁니다.</summary>
+    /// <summary>Passes focus into the page when entered by Tab.</summary>
     /// <remarks>
-    ///   주의: <b>들어온 방향을 그대로 전한다</b> — Shift+Tab 으로 들어왔으면 페이지의
-    ///   <b>마지막</b> 요소부터 잡혀야 한다. 방향 없이 넘기면(PROGRAMMATIC) 늘 첫
-    ///   요소로 가서 역방향 탭 이동이 어색해진다.
+    ///   Warning: the direction of entry is passed as is — entering with Shift+Tab, the page's last element must be
+    ///   focused first. Passing without direction (PROGRAMMATIC) always goes to the first element, making reverse tab
+    ///   navigation awkward.
     /// </remarks>
     procedure DoEnter; override;
-    /// <summary>페이지가 포커스를 호스트로 돌려줄 때 다음/이전 컨트롤로 넘깁니다.</summary>
+    /// <summary>When the page returns focus to the host, passes to the next/previous control.</summary>
     /// <remarks>
-    ///   주의: <b>이것이 없으면 Tab 이 페이지 안에 갇힌다</b> — 마지막 요소에서 Tab 을 눌러도
-    ///   밖으로 나오지 못한다. 네이티브의 <c>MoveFocusRequested</c> 를 받아 VCL
-    ///   <c>SelectNext</c> 로 넘겨야 폼의 탭 순서가 이어진다.
-    ///   주의: <b>형제 탭스톱이 없으면 그것만으로 부족하다</b> — <c>TMarkdownEditor</c>
-    ///   처럼 이 컨트롤 하나만 자식으로 두는 래퍼가 <c>Parent</c> 면, <c>Parent</c> 안의
-    ///   탭스톱 후보가 자기 자신뿐이라 <c>TWinControl.FindNextControl</c> 이 <b>자기
-    ///   자신을 그대로 돌려준다</b>(RTL 실측). 그러면 Tab 을 눌러도 다시 페이지로
-    ///   들어가는 <b>포커스 트랩</b>이 된다 — 조상으로 한 단계씩 올라가며 진짜 다른
-    ///   후보를 찾는다(구현부 참조).
+    ///   Warning: without this Tab is trapped inside the page — pressing Tab on the last element cannot get out. The
+    ///   native <c>MoveFocusRequested</c> must be received and passed to VCL <c>SelectNext</c> to continue the form's
+    ///   tab order.
+    ///   Warning: without sibling tab stops that alone is not enough — if <c>Parent</c> is a wrapper with only this
+    ///   control as child, like <c>TMarkdownEditor</c>, the only tab stop candidate inside <c>Parent</c> is itself, so
+    ///   <c>TWinControl.FindNextControl</c> returns itself. Then pressing Tab goes back into the page, a focus trap —
+    ///   it climbs ancestors one level at a time to find a really different candidate (see implementation).
     /// </remarks>
     procedure MoveFocusOut(AForward: Boolean);
-    /// <summary>윈도우 핸들 생성 후 WebView2 인스턴스를 비동기 생성합니다.</summary>
+    /// <summary>Creates the WebView2 instance asynchronously after the window handle is created.</summary>
     procedure CreateWnd; override;
-    /// <summary>윈도우 핸들 소멸 전 WebView2 인스턴스를 해제합니다.</summary>
+    /// <summary>Releases the WebView2 instance before the window handle is destroyed.</summary>
     procedure DestroyWnd; override;
-    /// <summary>accelerator 키 이벤트 디스패처. 호스트가 가져가면 True 를 돌려준다.</summary>
-    /// <param name="AKey">가상 키 코드.</param>
-    /// <param name="AShift">눌려 있는 보조키.</param>
-    /// <returns>호스트로 넘길 키면 True. 핸들러가 없으면 <b>항상 False</b>.</returns>
+    /// <summary>Accelerator key event dispatcher. Returns True if the host takes it.</summary>
+    /// <param name="AKey">Virtual key code.</param>
+    /// <param name="AShift">Modifier keys held.</param>
+    /// <returns>True for a key to pass to the host. Always False without a handler.</returns>
     /// <remarks>
-    ///   주의: <b>기본값이 False 인 것은 의도다</b> — 근거는 <see cref="OnAcceleratorKey"/> 참조.
+    ///   Warning: the default False is intentional — see <see cref="OnAcceleratorKey"/> for the grounds.
     /// </remarks>
     function  DoAcceleratorKey(AKey: Word; AShift: TShiftState): Boolean; virtual;
-    /// <summary>컨텍스트 메뉴 이벤트 디스패처.</summary>
-    /// <param name="AInfo">연 자리의 정보.</param>
-    /// <param name="AMenu">띄울 메뉴(기본 항목이 이미 들어 있을 수 있다).</param>
-    /// <returns>호스트가 직접 처리해 메뉴를 띄우지 말아야 하면 True.</returns>
+    /// <summary>Context menu event dispatcher.</summary>
+    /// <param name="AInfo">Information about the place opened.</param>
+    /// <param name="AMenu">Menu to show (default items may already be in it).</param>
+    /// <returns>True if the host handled it itself and the menu should not be shown.</returns>
     function  DoContextMenu(const AInfo: TWebViewContextMenuInfo; AMenu: TPopupMenu): Boolean; virtual;
-    /// <summary>문서 제목 변경 이벤트 디스패처.</summary>
+    /// <summary>Document title change event dispatcher.</summary>
     procedure DoDocumentTitleChanged(const ATitle: string); virtual;
-    /// <summary>탐색 완료 이벤트 디스패처.</summary>
+    /// <summary>Navigation completed event dispatcher.</summary>
     procedure DoNavigationCompleted(ASuccess: Boolean; AStatusCode: Integer); virtual;
-    /// <summary>디자인타임 / WebView2 미설치 시 플레이스홀더를 D2D 로 그립니다.</summary>
+    /// <summary>Draws the placeholder with D2D at design time or without WebView2.</summary>
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>권한 요청 이벤트 디스패처. <c>AState</c> 에는 기본 판정이 담겨 온다.</summary>
+    /// <summary>Permission request event dispatcher. <c>AState</c> carries the default judgment.</summary>
     procedure DoPermissionRequested(const AUri: string; AKind: TWebViewPermissionKind;
       AUserInitiated: Boolean; var AState: TWebViewPermissionState); virtual;
-    /// <summary>웹뷰 준비 완료 이벤트 디스패처.</summary>
+    /// <summary>Web view ready event dispatcher.</summary>
     procedure DoReady; virtual;
-    /// <summary>JS 대화상자 디스패처 — 핸들러가 처리했으면 True.</summary>
-    /// <remarks>주의: False 를 돌려주면 <see cref="BuiltInScriptDialogs"/> 에 따라 SC 대화상자가 뜬다.</remarks>
+    /// <summary>JS dialog dispatcher — True if the handler handled it.</summary>
+    /// <remarks>Warning: returning False makes an SC dialog appear according to <see cref="BuiltInScriptDialogs"/>.</remarks>
     function  DoScriptDialog(AKind: TWebViewScriptDialogKind; const AUri, AMessage: string;
       var AText: string; var AAccept: Boolean): Boolean; virtual;
-    /// <summary>소스 URL 변경 이벤트 디스패처.</summary>
+    /// <summary>Source URL change event dispatcher.</summary>
     procedure DoSourceChanged(const AUri: string); virtual;
-    /// <summary>웹 메시지 수신 이벤트 디스패처.</summary>
+    /// <summary>Web message received event dispatcher.</summary>
     procedure DoWebMessage(const AJson: string); virtual;
-    /// <summary>크기 변경 시 네이티브 웹뷰를 함께 조정합니다.</summary>
+    /// <summary>Adjusts the native web view along on size change.</summary>
     procedure Resize; override;
     procedure ShowingChanged; override;
-    /// <summary>테마가 바뀌면 웹뷰 배경색을 새 테마색으로 갱신합니다.</summary>
+    /// <summary>When the theme changes, updates the web view background color to the new theme color.</summary>
     /// <remarks>
-    ///   주의: <b>전역과 이 인스턴스를 둘 다 갱신한다</b> — 전역만 고치면 이미 떠 있는 웹뷰가
-    ///   옛 테마색을 들고 있어, 페이지를 다시 열 때 그 색이 한 번 번쩍인다
-    ///   (선례: <c>TWebBrowser.ThemeChanged</c>).
+    ///   Warning: both the global and this instance are updated — fixing only the global leaves already open web views
+    ///   holding the old theme color, which flashes once when the page is reopened
+    ///   (precedent: <c>TWebBrowser.ThemeChanged</c>).
     /// </remarks>
     procedure ThemeChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    // IAccessibleControl — WebView2 호스팅 컨테이너(역할만, 패턴 없음).
-    // WebView2 는 자체 UIA 트리를 보유하므로 내부 문서 콘텐츠는 별도로 노출하지 않는다.
+    // IAccessibleControl — WebView2 hosting container (role only, no patterns).
+    // WebView2 holds its own UIA tree, so the inner document content is not exposed separately.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -785,324 +775,317 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    /// <summary>가로챌 요청의 필터를 더한다 — 걸린 요청만 <see cref="OnWebResourceRequested"/> 로 온다.</summary>
-    /// <param name="AUriPattern">WebView2 와일드카드(<c>*</c> 0 글자 이상, <c>?</c> 한 글자). 예: <c>https://api.example.com/*</c>.</param>
-    /// <param name="AContext">요청 종류. <c>wrcAll</c> 이면 전부.</param>
-    /// <returns>건 결과. 준비 전이면 들고 있다가 준비되면 걸고 <c>wvrOk</c> 를 돌려준다.</returns>
+    /// <summary>Adds a filter of requests to intercept — only caught requests come to <see cref="OnWebResourceRequested"/>.</summary>
+    /// <param name="AUriPattern">WebView2 wildcard (<c>*</c> 0 or more characters, <c>?</c> one character). E.g. <c>https://api.example.com/*</c>.</param>
+    /// <param name="AContext">Request kind. <c>wrcAll</c> for all.</param>
+    /// <returns>Result of setting. Before ready it is held, set when ready, and <c>wvrOk</c> returned.</returns>
     /// <remarks>
-    ///   주의: 필터는 이 컨트롤이 기억한다 — 테마·부모 변경으로 웹뷰가 다시 태어나도 다시 건다.
-    ///   주의: 필터가 넓을수록 요청마다 이 앱으로 건너오는 비용이 붙는다. 머리말을 실을 출처만 건다.
+    ///   Warning: this control remembers the filters — they are set again if the web view is reborn by theme or parent
+    ///   change.
+    ///   Warning: the broader the filter, the more cost of crossing to this app per request. Set only the origins
+    ///   headers are to be carried to.
     /// </remarks>
     function  AddRequestFilter(const AUriPattern: string;
       AContext: TWebViewResourceContext = wrcAll): TWebViewResult;
-    /// <summary>더한 필터를 뗀다(같은 패턴·같은 종류).</summary>
-    /// <returns>뗀 결과. 그런 필터가 없으면 <c>wvrInvalidArg</c>.</returns>
+    /// <summary>Removes an added filter (same pattern, same kind).</summary>
+    /// <returns>Result of removal. <c>wvrInvalidArg</c> if there is no such filter.</returns>
     function  RemoveRequestFilter(const AUriPattern: string;
       AContext: TWebViewResourceContext = wrcAll): TWebViewResult;
-    /// <summary>메서드·머리말·본문을 정해 탐색한다 — POST 로 여는 화면·토큰을 머리말로 넘기는 첫 탐색.</summary>
-    /// <param name="AUrl">주소.</param>
-    /// <param name="AMethod">HTTP 메서드. 비면 <c>GET</c>.</param>
-    /// <param name="AHeaders">"Name: value" 줄을 CRLF 로 이은 머리말.</param>
-    /// <param name="ABody">본문 바이트(없으면 nil).</param>
-    /// <returns>보낸 결과. 준비 전이면 <c>wvrNotReady</c> — 미루지 않는다.</returns>
+    /// <summary>Navigates with method, headers and body — screens opened by POST, a first navigation passing a token by header.</summary>
+    /// <param name="AUrl">Address.</param>
+    /// <param name="AMethod">HTTP method. <c>GET</c> if empty.</param>
+    /// <param name="AHeaders">Headers as "Name: value" lines joined with CRLF.</param>
+    /// <param name="ABody">Body bytes (nil if none).</param>
+    /// <returns>Result of sending. <c>wvrNotReady</c> before ready — not deferred.</returns>
     function  NavigateWithRequest(const AUrl, AMethod, AHeaders: string;
       const ABody: TBytes): TWebViewResult;
-    /// <summary>쿠키 하나를 넣거나 바꾼다.</summary>
-    /// <param name="AExpiresUnix">만료 시각(1970 기준 초). 0 이면 세션 쿠키.</param>
+    /// <summary>Adds or changes one cookie.</summary>
+    /// <param name="AExpiresUnix">Expiry time (seconds since 1970). 0 is a session cookie.</param>
     function  AddCookie(const AName, AValue, ADomain, APath: string; AHttpOnly: Boolean = False;
       ASecure: Boolean = False; AExpiresUnix: Double = 0): TWebViewResult;
-    /// <summary>이름·도메인·경로가 맞는 쿠키를 지운다.</summary>
-    /// <param name="APath">비우면 그 이름·도메인의 모든 경로.</param>
-    /// <remarks>주의: 지우기를 기다리지 않는다 — 곧바로 <see cref="GetCookies"/> 를 부르면 아직 보일 수 있다
-    ///   (한 번 더 물으면 사라져 있다). <see cref="DeleteAllCookies"/> 도 같다.</remarks>
+    /// <summary>Deletes cookies matching name, domain and path.</summary>
+    /// <param name="APath">Empty means all paths of that name and domain.</param>
+    /// <remarks>Warning: it does not wait for deletion — calling <see cref="GetCookies"/> right away may still show
+    ///   them (asking once more they are gone). <see cref="DeleteAllCookies"/> likewise.</remarks>
     function  DeleteCookies(const AName, ADomain: string; const APath: string = ''): TWebViewResult;
-    /// <summary>이 프로필의 쿠키를 모두 지운다.</summary>
-    /// <remarks>주의: <b>프로필 단위</b>다 — 같은 사용자 데이터 폴더를 쓰는 웹뷰 모두의 쿠키가 지워진다.</remarks>
+    /// <summary>Deletes all cookies of this profile.</summary>
+    /// <remarks>Warning: per profile — cookies of all web views using the same user data folder are deleted.</remarks>
     function  DeleteAllCookies: TWebViewResult;
-    /// <summary><c>AUri</c> 로 보낼 쿠키를 모두 지운다 — 이름을 몰라도 한 출처를 비운다(로그아웃).</summary>
-    /// <param name="AOnDone">끝나면 지운 개수로 불린다(실패면 음수). 메인 스레드다.</param>
-    /// <returns>보낸 결과 — <c>wvrOk</c> 일 때만 <c>AOnDone</c> 이 온다.</returns>
+    /// <summary>Deletes all cookies that would be sent to <c>AUri</c> — empties one origin without knowing names (logout).</summary>
+    /// <param name="AOnDone">Called with the number deleted when done (negative on failure). On the main thread.</param>
+    /// <returns>Result of sending — <c>AOnDone</c> comes only when <c>wvrOk</c>.</returns>
     function  DeleteCookiesForUri(const AUri: string;
       const AOnDone: TWebViewIntProc = nil): TWebViewResult;
-    /// <summary><c>AUri</c> 로 보낼 쿠키를 받는다(HttpOnly 포함).</summary>
-    /// <returns>보낸 결과 — <c>wvrOk</c> 일 때만 <c>AOnDone</c> 이 온다.</returns>
+    /// <summary>Gets the cookies that would be sent to <c>AUri</c> (including HttpOnly).</summary>
+    /// <returns>Result of sending — <c>AOnDone</c> comes only when <c>wvrOk</c>.</returns>
     function  GetCookies(const AUri: string; const AOnDone: TWebViewCookiesProc): TWebViewResult;
-    /// <summary>탐색 데이터를 지운다.</summary>
-    /// <param name="AKinds">지울 것. 빈 묶음이면 전부.</param>
-    /// <param name="AOnDone">끝나면 <c>1</c>(성공)·<c>0</c>(실패)로 불린다.</param>
-    /// <param name="AStartUnix">범위 시작(1970 기준 초).</param>
-    /// <param name="AEndUnix">범위 끝. <c>AStartUnix</c> 보다 크면 그 범위만 지운다.</param>
-    /// <returns>보낸 결과 — <c>wvrOk</c> 일 때만 <c>AOnDone</c> 이 온다.</returns>
-    /// <remarks>주의: <b>프로필 단위</b>다(<see cref="DeleteAllCookies"/> 와 같다).</remarks>
+    /// <summary>Deletes browsing data.</summary>
+    /// <param name="AKinds">What to delete. An empty set means all.</param>
+    /// <param name="AOnDone">Called with <c>1</c> (success) or <c>0</c> (failure) when done.</param>
+    /// <param name="AStartUnix">Range start (seconds since 1970).</param>
+    /// <param name="AEndUnix">Range end. If greater than <c>AStartUnix</c>, only that range is deleted.</param>
+    /// <returns>Result of sending — <c>AOnDone</c> comes only when <c>wvrOk</c>.</returns>
+    /// <remarks>Warning: per profile (same as <see cref="DeleteAllCookies"/>).</remarks>
     function  ClearBrowsingData(AKinds: TWebViewBrowsingDataKinds;
       const AOnDone: TWebViewIntProc = nil; AStartUnix: Double = 0;
       AEndUnix: Double = 0): TWebViewResult;
-    /// <summary>웹뷰가 그리는 래스터 배율을 받는다(1.0 = 96 DPI).</summary>
+    /// <summary>Gets the raster scale the web view draws at (1.0 = 96 DPI).</summary>
     function  GetRasterizationScale(out AScale: Double): TWebViewResult;
-    /// <summary>래스터 배율을 정한다.</summary>
-    /// <remarks>주의: 모니터 배율을 따라가게 두면(<see cref="SetDetectMonitorScaleChanges"/>) 모니터가 바뀔 때 덮인다.</remarks>
+    /// <summary>Sets the raster scale.</summary>
+    /// <remarks>Warning: if left following the monitor scale (<see cref="SetDetectMonitorScaleChanges"/>), it is overwritten when the monitor changes.</remarks>
     function  SetRasterizationScale(AScale: Double): TWebViewResult;
-    /// <summary>모니터 배율 변화를 웹뷰가 스스로 따라갈지 정한다(WebView2 기본은 따라간다).</summary>
+    /// <summary>Sets whether the web view follows monitor scale changes itself (WebView2 default is to follow).</summary>
     function  SetDetectMonitorScaleChanges(ADetect: Boolean): TWebViewResult;
-    /// <summary>지금 부모 창의 DPI 로 래스터 배율을 맞춘다.</summary>
+    /// <summary>Fits the raster scale to the current parent window's DPI.</summary>
     /// <remarks>
-    ///   주의: 웹뷰는 모니터 배율만 따라가므로 DPI 가 다른 창으로 옮겨 붙으면(떼어 낸 창) 옛 배율로 그린다.
-    ///   이 컨트롤은 보관했다 되붙일 때 스스로 부른다. 배율이 같으면 아무것도 바꾸지 않는다.
+    ///   Warning: the web view follows only the monitor scale, so when moved to a window of different DPI (torn-off
+    ///   window) it draws at the old scale. This control calls it itself when reattaching after parking. Changes
+    ///   nothing if the scale is the same.
     /// </remarks>
     function  SyncRasterizationScale: TWebViewResult;
-    /// <summary>숨긴 웹뷰의 렌더러를 잠재운다 — 가려진 탭의 CPU·메모리를 줄인다.</summary>
-    /// <param name="AOnDone">끝나면 <c>1</c>(잠듦)·<c>0</c>(못 잠듦)으로 불린다.</param>
-    /// <returns>보낸 결과.</returns>
-    /// <remarks>주의: WebView2 는 숨긴 웹뷰만 잠재우므로 네이티브가 웹뷰를 <b>숨기고</b> 잠재운다 —
-    ///   가려진 탭에만 부른다. <see cref="Resume"/> 이 숨김을 되돌린다.</remarks>
+    /// <summary>Puts the renderer of a hidden web view to sleep — reduces CPU and memory of hidden tabs.</summary>
+    /// <param name="AOnDone">Called with <c>1</c> (asleep) or <c>0</c> (could not sleep) when done.</param>
+    /// <returns>Result of sending.</returns>
+    /// <remarks>Warning: WebView2 puts only hidden web views to sleep, so the native side hides the web view and then
+    ///   puts it to sleep — call only on hidden tabs. <see cref="Resume"/> reverts the hiding.</remarks>
     function  TrySuspend(const AOnDone: TWebViewIntProc = nil): TWebViewResult;
-    /// <summary>잠재운 렌더러를 깨우고, 잠재우려고 숨긴 웹뷰를 다시 보인다.</summary>
+    /// <summary>Wakes the sleeping renderer and shows again the web view hidden to put it to sleep.</summary>
     function  Resume: TWebViewResult;
-    /// <summary>렌더러의 메모리 목표를 정한다.</summary>
-    /// <returns>런타임에 <c>ICoreWebView2_19</c> 가 없으면 <c>wvrNotSupported</c>.</returns>
+    /// <summary>Sets the renderer's memory target.</summary>
+    /// <returns><c>wvrNotSupported</c> if the runtime has no <c>ICoreWebView2_19</c>.</returns>
     function  SetMemoryUsageTargetLevel(ALevel: TWebViewMemoryLevel): TWebViewResult;
-    /// <summary><see cref="OnWebResourceResponseReceived"/> 로 넘길 가장 낮은 상태 코드. 기본 400.</summary>
+    /// <summary>Lowest status code to pass to <see cref="OnWebResourceResponseReceived"/>. Default 400.</summary>
     property ResponseStatusFilter: Integer read FResponseStatusFilter write SetResponseStatusFilter;
     /// <summary>
-    ///   로컬 폴더를 <c>https://&lt;호스트&gt;/</c> 로 보이게 매핑합니다.
+    ///   Maps a local folder to be seen as <c>https://&lt;host&gt;/</c>.
     /// </summary>
-    /// <param name="AHostName">가상 호스트 이름(예: <c>help.myapp.local</c>).</param>
-    /// <param name="AFolderPath">그 호스트가 가리킬 폴더의 절대 경로.</param>
+    /// <param name="AHostName">Virtual host name (e.g. <c>help.myapp.local</c>).</param>
+    /// <param name="AFolderPath">Absolute path of the folder the host points to.</param>
     /// <remarks>
-    ///   주의: <b>왜 필요한가</b>: 같은 파일을 <c>file:///</c> 로 열면 브라우저가 그것을
-    ///   <b>출처 없는 문서</b>로 다루어 <c>fetch</c>·XHR 이 막힌다 — MkDocs·검색 색인처럼
-    ///   <b>자기 파일을 읽어야 하는 문서가 통째로 죽는다</b>. 가상 호스트로 열면 같은
-    ///   폴더인데도 정상 출처가 되어 웹과 똑같이 동작하고, <b>네트워크는 타지 않는다</b>.
-    ///   <para>웹뷰가 준비되기 전에 불러도 된다 — 준비되면 자동으로 걸린다.</para>
-    ///   <para>주의: 같은 호스트 이름을 다시 등록하면 <b>나중 것이 이긴다</b>(WebView2 규칙).</para>
+    ///   Warning: why needed: opening the same file as <c>file:///</c> makes the browser treat it as an origin-less
+    ///   document, blocking <c>fetch</c> and XHR — documents that must read their own files, like MkDocs and search
+    ///   indexes, die entirely. Opened by virtual host, the same folder becomes a normal origin and works as on the web,
+    ///   without going to the network.
+    ///   <para>May be called before the web view is ready — applied automatically when ready.</para>
+    ///   <para>Warning: registering the same host name again, the later one wins (WebView2 rule).</para>
     /// </remarks>
     procedure AddVirtualHost(const AHostName, AFolderPath: string);
-    /// <summary>이전 페이지로 이동 가능한지 반환합니다.</summary>
+    /// <summary>Returns whether going to the previous page is possible.</summary>
     function  CanGoBack: Boolean;
-    /// <summary>다음 페이지로 이동 가능한지 반환합니다.</summary>
+    /// <summary>Returns whether going to the next page is possible.</summary>
     function  CanGoForward: Boolean;
-    /// <summary>지금 보이는 페이지를 <b>PDF 파일</b>로 저장합니다.</summary>
-    /// <param name="AFileName">쓸 파일 경로. 이미 있으면 덮어씁니다.</param>
-    /// <param name="ALandscape">True 면 가로.</param>
-    /// <param name="AScale">확대 비율(1.0 = 100%).</param>
-    /// <returns>성공하면 True. 웹뷰가 없거나 준비 전이면 False.</returns>
+    /// <summary>Saves the currently shown page as a PDF file.</summary>
+    /// <param name="AFileName">File path to write. Overwritten if it exists.</param>
+    /// <param name="ALandscape">True is landscape.</param>
+    /// <param name="AScale">Zoom ratio (1.0 = 100%).</param>
+    /// <returns>True on success. False without a web view or before ready.</returns>
     /// <remarks>
-    ///   주의: <b>동기다 — 최대 30초 블록된다</b>(네이티브가 그렇게 기다린다). UI 스레드에서
-    ///   부르면 그동안 창이 멈추므로, 부르는 쪽이 「저장 중」임을 먼저 보여 주는 편이 좋다.
-    ///   주의: <b>머리글·쪽번호는 넣지 않는다</b> — 브라우저가 붙이는 URL·날짜 머리글은 앱이
-    ///   만든 문서에 어울리지 않는다. 필요하면 페이지의 <c>@page</c> 로 앱이 직접 그린다.
+    ///   Warning: synchronous — blocks up to 30 seconds (the native side waits so). Calling on the UI thread freezes
+    ///   the window meanwhile, so the caller had better show "saving" first.
+    ///   Warning: no header or page numbers are added — the URL and date header the browser adds does not suit a
+    ///   document the app made. If needed, the app draws it itself with the page's <c>@page</c>.
     /// </remarks>
     function  PrintToPdf(const AFileName: string; ALandscape: Boolean = False;
       AScale: Double = 1.0): Boolean;
-    /// <summary>지금 페이지를 PDF 로 굽는다 — <b>기다리지 않는다</b>.</summary>
-    /// <param name="AFileName">쓸 파일 경로.</param>
-    /// <param name="ASettings">용지·여백·배경·머리글. <c>TWebViewPrintSettings.Default</c> 에서 시작한다.</param>
-    /// <returns><b>보냈으면</b> True. 웹뷰가 없거나 준비 전이면 False.</returns>
+    /// <summary>Bakes the current page into PDF — does not wait.</summary>
+    /// <param name="AFileName">File path to write.</param>
+    /// <param name="ASettings">Paper, margins, background, header. Start from <c>TWebViewPrintSettings.Default</c>.</param>
+    /// <returns>True if sent. False without a web view or before ready.</returns>
     /// <remarks>
-    ///   주의: <b>True 는 「보냈다」이지 「구웠다」가 아니다</b> — 결과는 <see cref="OnPrintDone"/> 로만 온다.
-    ///   주의: <b>이것이 <c>PrintToPdf</c> 를 대신한다.</b> 그쪽은 최대 30초 창을 멈추는데, 그 30초가
-    ///   메시지 펌프를 도는 동안 사용자가 창을 닫으면 해제 중인 컨트롤 위에서 콜백이 돈다 —
-    ///   「닫히지 않는 앱」을 만드는 것과 같은 모양이다.
+    ///   Warning: True means "sent", not "baked" — the result comes only via <see cref="OnPrintDone"/>.
+    ///   Warning: this replaces <c>PrintToPdf</c>. That one freezes the window up to 30 seconds, and if the user closes
+    ///   the window while it pumps messages during those 30 seconds, the callback runs on a control being freed —
+    ///   the same shape as making an "app that does not close".
     /// </remarks>
     function  PrintToPdfAsync(const AFileName: string;
       const ASettings: TWebViewPrintSettings): Boolean;
-    /// <summary>프린터로 인쇄한다 — <b>화면 그대로</b>.</summary>
-    /// <param name="AShowDialog">True 면 브라우저의 인쇄 미리보기를 띄운다(사용자가 고른다).
-    ///   그때 <paramref name="ASettings"/> 는 <b>쓰이지 않는다</b> — 대화상자가 자기 설정을 쥔다.</param>
-    /// <returns>보냈으면 True. 런타임이 이 기능을 모르면 False(부르는 쪽이 옛 길로 물러날 수 있게).</returns>
-    /// <remarks>주의: 종이와 PDF 와 화면이 <b>같은 CSS</b>를 쓴다 — 인쇄 결과가 화면과 달라지는 길이 없다.</remarks>
+    /// <summary>Prints to a printer — the screen as is.</summary>
+    /// <param name="AShowDialog">True shows the browser's print preview (the user chooses).
+    ///   Then <paramref name="ASettings"/> is not used — the dialog holds its own settings.</param>
+    /// <returns>True if sent. False if the runtime does not know the feature (so the caller can fall back to the old way).</returns>
+    /// <remarks>Warning: paper, PDF and screen use the same CSS — there is no path for print results to differ from the screen.</remarks>
     function  Print(const ASettings: TWebViewPrintSettings;
       AShowDialog: Boolean = True): Boolean;
-    /// <summary>창과 웹뷰를 <b>지금</b> 만든다 — 보이지 않는 도킹 탭·화면 밖에서도 미리 준비해 둘 때.</summary>
-    /// <remarks>부모 사슬이 창을 가질 수 있어야 한다(<c>Parent</c> 가 정해져 있어야 한다).</remarks>
+    /// <summary>Creates the window and web view now — to prepare beforehand even in invisible dock tabs or off screen.</summary>
+    /// <remarks>The parent chain must be able to have a window (<c>Parent</c> must be set).</remarks>
     procedure EnsureCreated;
-    /// <summary>JavaScript 를 비동기 실행합니다. 웹뷰가 준비된 경우에만 실행됩니다.</summary>
+    /// <summary>Runs JavaScript asynchronously. Runs only when the web view is ready.</summary>
     procedure ExecuteScript(const AScript: string);
-    /// <summary>스크립트를 실행하고 결과를 기다려 돌려받습니다.</summary>
-    /// <param name="AScript">실행할 JavaScript 식.</param>
+    /// <summary>Runs a script and waits for and returns the result.</summary>
+    /// <param name="AScript">JavaScript expression to run.</param>
     /// <param name="AResult">
-    ///   주의: <b>JSON 으로 인코딩된 결과가 아니다</b> — 네이티브가 결과값이 문자열이면
-    ///   양끝 따옴표를 벗기고 이스케이프를 해제해서 돌려준다(<c>WebViewContext::
-    ///   ExecuteScriptSync</c> 실측). 숫자·불리언·<c>null</c>·객체는 JSON 그대로 온다.
-    ///   주의: 빈 문자열 결과는 길이 0 이라 <b>실패와 구분이 안 된다</b> — 문자열을 돌려줄
-    ///   여지가 있는 스크립트는 호출자가 <c>JSON.stringify(...)</c> 로 감싸 최소
-    ///   <c>""</c> 두 글자가 오게 할 것(래퍼가 대신 감싸지 않는다 — 이미 문자열을
-    ///   만들어 오는 스크립트와 이중으로 감싸는 사고를 피하기 위해서다).
+    ///   Warning: not a JSON-encoded result — if the result value is a string, the native side strips the outer quotes
+    ///   and unescapes before returning (<c>WebViewContext::ExecuteScriptSync</c>). Numbers, booleans, <c>null</c> and
+    ///   objects come as JSON as is.
+    ///   Warning: an empty string result has length 0 and cannot be told from failure — for scripts that may return a
+    ///   string, the caller should wrap with <c>JSON.stringify(...)</c> so that at least the two characters <c>""</c>
+    ///   come (the wrapper does not wrap for you — to avoid double wrapping with scripts that already produce strings).
     /// </param>
-    /// <param name="ATimeoutMs">이 시간 안에 안 끝나면 False.</param>
+    /// <param name="ATimeoutMs">False if it does not finish within this time.</param>
     /// <returns>
-    ///   성공하면 True. 결과 버퍼(4096자)를 넘쳐 <b>잘렸을 때도 False</b> — 그때도
-    ///   <c>AResult</c> 에는 잘린 값이 그대로 담긴다(길이만으로 성공을 판단하지 말 것).
+    ///   True on success. False also when truncated by overflowing the result buffer (4096 characters) — even then
+    ///   <c>AResult</c> holds the truncated value (do not judge success by length alone).
     /// </returns>
     /// <remarks>
-    ///   주의: 메시지 펌프를 도는 <b>동기 대기</b>다 — UI 스레드에서만, 짧은 조회에만 쓴다.
-    ///   본문처럼 길이를 모르는 것은 이것으로 가져오지 말고 <see cref="OnWebMessage"/> 로 받는다.
-    ///   주의: 네이티브가 대기 중 <b>메시지 펌프를 그대로 돌린다</b> — 그래서 이 호출
-    ///   한복판에서 <c>WM_WEBVIEW_MESSAGE</c> 가 재진입할 수 있다. 큐에 그대로
-    ///   되돌리면(재-Post) 네이티브 펌프의 안쪽 루프가 절대 비지 않아 <b>무한 루프</b>가
-    ///   되므로, 이 호출이 도는 동안 도착한 메시지는 처리를 미뤄 두었다가 이 호출이
-    ///   끝난 직후 한 번에 <see cref="OnWebMessage"/> 를 낸다(<c>WMWebViewMessage</c> 참조).
-    ///   <para>주의: 그래도 남는 위험: 대기 중 폼 자체가 파괴되면(펌프가 <c>WM_CLOSE</c> 를
-    ///   태울 때) 네이티브가 이 호출 스택 아래에서 컨텍스트를 지울 수 있다. 이 메서드는
-    ///   그 근본 위험까지 막지는 못한다 — 동기 대기 중에는 폼을 닫지 않을 것.</para>
+    ///   Warning: a synchronous wait that pumps messages — only on the UI thread and only for short queries.
+    ///   Do not fetch things of unknown length such as a body with this; receive them with <see cref="OnWebMessage"/>.
+    ///   Warning: the native side keeps pumping messages while waiting — so <c>WM_WEBVIEW_MESSAGE</c> may reenter in the
+    ///   middle of this call. Putting it straight back in the queue (re-Post) never empties the inner loop of the
+    ///   native pump, an infinite loop, so messages arriving while this call runs are deferred and
+    ///   <see cref="OnWebMessage"/> is raised at once right after the call ends (see <c>WMWebViewMessage</c>).
+    ///   <para>Warning: a remaining risk: if the form itself is destroyed while waiting (when the pump processes
+    ///   <c>WM_CLOSE</c>), the native side may erase the context beneath this call stack. This method cannot block that
+    ///   root risk — do not close the form during a synchronous wait.</para>
     /// </remarks>
     function  ExecuteScriptSync(const AScript: string; out AResult: string;
       ATimeoutMs: Cardinal = 3000): Boolean;
-    /// <summary>이전 페이지로 이동합니다.</summary>
+    /// <summary>Goes to the previous page.</summary>
     procedure GoBack;
-    /// <summary>이동 명령을 할 수 있는가(INavigateTarget).</summary>
+    /// <summary>Whether a navigation command can be done (INavigateTarget).</summary>
     function  CanNavigate(ACommand: TNavigateCommand): Boolean;
-    /// <summary>이동 명령을 수행한다(INavigateTarget).</summary>
+    /// <summary>Performs a navigation command (INavigateTarget).</summary>
     procedure ExecuteNavigate(ACommand: TNavigateCommand);
-    /// <summary>보기 명령을 할 수 있는가(IViewTarget).</summary>
+    /// <summary>Whether the view command can be done (IViewTarget).</summary>
     function  CanView(ACommand: TViewCommand): Boolean;
-    /// <summary>보기 명령을 수행한다(IViewTarget).</summary>
+    /// <summary>Performs the view command (IViewTarget).</summary>
     procedure ExecuteView(ACommand: TViewCommand);
-    /// <summary>다음 페이지로 이동합니다.</summary>
+    /// <summary>Goes to the next page.</summary>
     procedure GoForward;
-    /// <summary>WebView2 런타임이 설치됐으면 True, 아니면 False 반환.</summary>
+    /// <summary>Returns True if the WebView2 runtime is installed, otherwise False.</summary>
     /// <remarks>
-    ///   <c>class function</c> 이라 인스턴스 없이 <c>TWebView.IsRuntimeInstalled</c> 로
-    ///   바로 물을 수 있다 — 웹뷰를 만들기 전에(폼 생성 전이라도) 설치 여부부터 판단할
-    ///   때 쓴다.
-    ///   <para>주의: <c>lumiwebview.dll</c> 을 delayed 로 처음 건드리는 호출이라, DLL 자체가
-    ///   배포돼 있지 않으면 예외가 날 수 있다 — 이 메서드는 그 예외를 삼키고 False 를
-    ///   돌려준다. <see cref="TWebView.CreateWnd"/> 도 웹뷰 생성 전에 이 메서드를 그대로
-    ///   불러 판단한다. "미설치"를 묻는 창구가 미설치 그 자체 때문에 예외로 죽으면 앱이
-    ///   이 값으로 아무 결정도 내릴 수 없다.</para>
-    ///   <para>주의: <c>lumiwebview.dll</c> 의 ABI 판 번호가 이 바인딩(200)과 다르면 역시 False 다 —
-    ///   이름이 같고 인자가 다른 DLL 로 웹뷰를 만들면 스택이 조용히 틀어진다. 그때는 판 번호를
-    ///   로그(<c>TLog</c>, 태그 <c>WebView</c>)에 한 번 남긴다.</para>
-    ///   <para>주의: 즉 False 는 <b>런타임 미설치 또는 lumiwebview.dll 판 불일치</b>(또는 DLL 미배포)다 —
-    ///   앱이 이 값만 보고 「WebView2 런타임을 설치하라」고 안내하지 말 것. 판이 어긋난 PC 에서 런타임을
-    ///   다시 깔아도 고쳐지지 않는다.</para>
+    ///   A <c>class function</c>, so it can be asked directly without an instance as <c>TWebView.IsRuntimeInstalled</c>
+    ///   — used to judge installation before making a web view (even before the form is created).
+    ///   <para>Warning: it is the first call touching <c>lumiwebview.dll</c> delayed, so if the DLL itself is not
+    ///   deployed an exception may occur — this method swallows it and returns False. <see cref="TWebView.CreateWnd"/>
+    ///   also calls this method as is to judge before creating the web view. If the place asking "not installed" died
+    ///   by exception because of not being installed, the app could make no decision with this value.</para>
+    ///   <para>Warning: it is also False if the ABI version number of <c>lumiwebview.dll</c> differs from this binding
+    ///   (200) — making a web view with a DLL of the same name and different arguments silently corrupts the stack.
+    ///   Then the version number is logged once (<c>TLog</c>, tag <c>WebView</c>).</para>
+    ///   <para>Warning: that is, False means runtime not installed or lumiwebview.dll version mismatch (or DLL not
+    ///   deployed) — the app must not, looking only at this value, tell the user to "install the WebView2 runtime". On a
+    ///   PC with mismatched versions reinstalling the runtime does not fix it.</para>
     /// </remarks>
     class function IsRuntimeInstalled: Boolean;
-    /// <summary>지정한 URL 로 탐색합니다. 웹뷰가 준비되지 않았으면 준비 후 자동 탐색.</summary>
+    /// <summary>Navigates to the given URL. If the web view is not ready, navigates automatically once ready.</summary>
     procedure Navigate(const AUrl: string);
-    /// <summary>HTML 문자열을 그대로 표시합니다.</summary>
-    /// <param name="AHtml">표시할 HTML 문서 전문.</param>
+    /// <summary>Shows an HTML string as is.</summary>
+    /// <param name="AHtml">Full HTML document to show.</param>
     /// <remarks>
-    ///   주의: <b>준비 전에는 버려진다</b> — <c>Navigate</c> 와 달리 대기 자리가 없다. 문자열을
-    ///   붙들고 있으면 큰 문서에서 메모리를 오래 잡는 데다, 이 메서드를 쓰는 자리는
-    ///   대개 이벤트 응답이라 늦게 불린다. 생성 직후 곧바로 보여 줄 것이 있으면
-    ///   <c>data:</c> URL 이나 파일 + <see cref="AddVirtualHost"/> 를 쓴다.
+    ///   Before the web view is ready the string is kept and shown once it is (a later Navigate or NavigateToString
+    ///   replaces what waits).
     /// </remarks>
     procedure NavigateToString(const AHtml: string);
-    /// <summary>페이지로 문자열을 보냅니다(JS 의 <c>message</c> 이벤트로 도착).</summary>
-    /// <param name="AJson">페이지로 보낼 문자열. JS 쪽은 <c>message</c> 이벤트의
-    ///   <c>event.data</c> 로 그대로 받는다.</param>
+    /// <summary>Sends a string to the page (arrives in JS's <c>message</c> event).</summary>
+    /// <param name="AJson">String to send to the page. The JS side receives it as is in <c>event.data</c> of the
+    ///   <c>message</c> event.</param>
     /// <remarks>
-    ///   주의: 웹뷰가 준비되지 않았으면 무시됩니다 — 대기 자리가 없다(<see cref="NavigateToString"/>
-    ///   과 같은 이유).
+    ///   Warning: ignored if the web view is not ready — there is no waiting slot.
     /// </remarks>
     procedure PostWebMessage(const AJson: string);
-    /// <summary>WebView2 환경을 <b>미리</b> 만들어 둡니다. 첫 웹뷰가 뜨는 속도를 위한 것입니다.</summary>
+    /// <summary>Creates the WebView2 environment beforehand. It is for the speed of the first web view appearing.</summary>
     /// <param name="AUserDataFolder">
-    ///   WebView2 사용자 데이터 폴더. 비우면 이 컨트롤이 쓰는 기본 경로
-    ///   (<c>&lt;홈&gt;\SCWebView2</c>)를 그대로 씁니다.
+    ///   WebView2 user data folder. If empty, the default path this control uses (<c>&lt;home&gt;\SCWebView2</c>) as is.
     /// </param>
     /// <remarks>
-    ///   주의: <b>부르지 않으면 그 비용을 사용자가 눈으로 본다.</b> WebView2 환경 생성은
-    ///   브라우저 프로세스를 띄우는 일이라 수백 ms~수 초가 걸리는데, 지금까지는 그것이
-    ///   <b>첫 편집기를 여는 순간</b> 일어났다. 그래서 ①빈 화면에 캡션만 뜨고
-    ///   ②브라우저가 <b>검게</b> 나타났다가 ③다 뜬 뒤에야 제 색이 되는 과정이 그대로
-    ///   보였다(실측 증상). 앱 시작 때 미리 만들어 두면 그 시간이 사용자가 다른 일을
-    ///   하는 동안 지나간다.
-    ///   <para>주의: <b>부르는 자리는 폼을 만들기 전, <c>.fpr</c> 의 초기화 자리</b>다 —
-    ///   <c>InitTheme</c> 다음, <c>Application.CreateForm</c> 앞. 인스턴스가 생기기 전에
-    ///   불러야 뜻이 있으므로 <c>class procedure</c> 로 냈다.</para>
-    ///   <para>주의: <b>여기서 정한 폴더가 그 뒤 모든 웹뷰의 폴더가 된다.</b> 네이티브는
-    ///   캐시된 환경이 있으면 <c>WebView_Create</c>·<c>WebView_CreateAsync</c> 에 넘어온
-    ///   폴더를 <b>쓰지 않는다</b> — 두 함수 모두 폴더를 계산해 두고 캐시가 없을 때만
-    ///   쓴다(<c>WebViewContext.cpp</c> 실측). 즉 환경은 프로세스에 <b>하나뿐</b>이고,
-    ///   이 호출 뒤에는 개별 웹뷰의 <see cref="UserDataFolder"/> 가 조용히 죽는다.
-    ///   앱이 폴더를 지정해 쓴다면 <b>같은 값</b>을 여기에도 넘겨야 한다.</para>
-    ///   <para>주의: <b>그래서 빈 값을 네이티브에 그대로 넘기지 않는다.</b> 네이티브의 빈 값
-    ///   기본은 <c>&lt;dll&gt;\cache</c> 인데 이 컨트롤의 기본은 <c>&lt;홈&gt;\SCWebView2</c> 라,
-    ///   그대로 넘기면 <b>이 메서드를 부르기만 해도 데이터 폴더가 옮겨간다</b> — 쿠키·
-    ///   로컬 저장이 통째로 날아간 것처럼 보이고, 원인이 「속도를 위해 추가한 한 줄」이라
-    ///   아무도 의심하지 않는다. 그래서 빈 값이면 <b>컨트롤의 기본</b>을 채워 넘긴다.</para>
-    ///   <para>주의: 두 번째 호출부터는 아무 일도 하지 않는다(네이티브의 <c>g_envRequested</c>
-    ///   가 한 번만 통과시킨다) — 여러 번 불러도 안전하다.</para>
-    ///   <para>주의: <c>lumiwebview.dll</c> 을 delayed 로 처음 건드리는 호출일 수 있다.
-    ///   DLL 이 없으면 예외가 나므로 <see cref="IsRuntimeInstalled"/> 와 같은 방식으로
-    ///   삼킨다 — <b>사전 초기화가 실패해도 앱은 떠야 한다</b>(못 만들었으면
-    ///   첫 웹뷰가 만들 뿐이다).</para>
+    ///   Warning: without calling it the user sees the cost. Creating the WebView2 environment launches browser
+    ///   processes and takes hundreds of ms to seconds, which would otherwise happen the moment the first editor opens.
+    ///   So ① only the caption appears on an empty screen, ② the browser appears black, and ③ gets its color only after
+    ///   it is fully up. Created at app start, that time passes while the user does other things.
+    ///   <para>Warning: call it before creating forms, in the initialization of the <c>.fpr</c> — after
+    ///   <c>InitTheme</c>, before <c>Application.CreateForm</c>. It is meaningful only if called before instances exist,
+    ///   so it is a <c>class procedure</c>.</para>
+    ///   <para>Warning: the folder set here becomes the folder of all web views afterwards. If there is a cached
+    ///   environment, the native side does not use the folder passed to <c>WebView_Create</c> or
+    ///   <c>WebView_CreateAsync</c> — both compute the folder and use it only without a cache
+    ///   (<c>WebViewContext.cpp</c>). So there is only one environment per process, and after this call an individual
+    ///   web view's <see cref="UserDataFolder"/> is silently dead. If the app specifies a folder, pass the same value
+    ///   here too.</para>
+    ///   <para>Warning: so an empty value is not passed to the native side as is. The native default for empty is
+    ///   <c>&lt;dll&gt;\cache</c>, but this control's default is <c>&lt;home&gt;\SCWebView2</c>, so passing it as is
+    ///   would move the data folder just by calling this method — cookies and local storage look entirely wiped, and
+    ///   since the cause is "one line added for speed" no one suspects it. So an empty value is filled with the
+    ///   control's default.</para>
+    ///   <para>Warning: from the second call it does nothing (the native <c>g_envRequested</c> lets it through only
+    ///   once) — calling several times is safe.</para>
+    ///   <para>Warning: it may be the first call touching <c>lumiwebview.dll</c> delayed. Without the DLL an exception
+    ///   occurs, so it is swallowed the same way as in <see cref="IsRuntimeInstalled"/> — the app must come up even if
+    ///   pre-initialization fails (if it could not be made, the first web view just makes it).</para>
     /// </remarks>
     class procedure PreInitialize(const AUserDataFolder: string = '');
-    /// <summary>웹뷰 컨트롤러를 <b>미리</b> 만들어 둡니다(기본 1개, 상한 4개).</summary>
-    /// <param name="ACount">예열할 개수. 0 이면 예열분을 비웁니다.</param>
-    /// <param name="AUserDataFolder">데이터 폴더. 비우면 <see cref="PreInitialize"/> 와 같은 기본.</param>
+    /// <summary>Creates web view controllers beforehand (default 1, max 4).</summary>
+    /// <param name="ACount">Number to prewarm. 0 empties the prewarmed ones.</param>
+    /// <param name="AUserDataFolder">Data folder. If empty, the same default as <see cref="PreInitialize"/>.</param>
     /// <remarks>
-    ///   주의: <b><see cref="PreInitialize"/> 와 덮는 구간이 다르다.</b> 그쪽은 <b>환경</b>
-    ///   생성(~550ms)을 미리 하고, 이쪽은 그 뒤의 <b>컨트롤러</b> 생성을 미리 한다.
-    ///   컨트롤러 생성은 실측 100~150ms 로, 편집기가 뜨는 데 걸리는 211~231ms 의 절반이
-    ///   넘는다 — 페이지를 아무리 줄여도 남는 몫이 이것이다.
-    ///   <para>부르는 자리는 <b>앱이 한가할 때</b>다(기동 직후·유휴). 예열분 하나가
-    ///   브라우저 프로세스 메모리를 쓰므로 필요한 만큼만 둔다.</para>
-    ///   <para>주의: 예열분이 없으면 <b>평소대로</b> 만든다 — 이 호출은 순전히 속도를 위한
-    ///   것이고, 실패해도(DLL 미배포 포함) 동작은 달라지지 않는다.</para>
+    ///   Warning: it covers a different stretch from <see cref="PreInitialize"/>. That one does environment creation
+    ///   beforehand, this one the controller creation after it.
+    ///   Controller creation is more than half of the time an editor takes to appear — this is the share left however
+    ///   much the page is trimmed.
+    ///   <para>Call it when the app is idle (right after startup, idle time). Each prewarmed one uses browser process
+    ///   memory, so keep only as many as needed.</para>
+    ///   <para>Warning: without prewarmed ones it is made as usual — this call is purely for speed, and even if it fails
+    ///   (including the DLL not deployed) behavior does not change.</para>
     /// </remarks>
     class procedure Prewarm(ACount: Integer = 1; const AUserDataFolder: string = '');
-    /// <summary>현재 페이지를 새로 고칩니다.</summary>
+    /// <summary>Reloads the current page.</summary>
     procedure Reload;
-    /// <summary>zip 바이트를 사이트 루트로 삼습니다(파일로 풀지 않습니다).</summary>
-    /// <param name="AData">zip 바이트 전체.</param>
-    /// <param name="APassword">암호가 걸린 zip 이면 지정. 없으면 빈 문자열.</param>
+    /// <summary>Uses zip bytes as the site root (not unpacked into files).</summary>
+    /// <param name="AData">Whole zip bytes.</param>
+    /// <param name="APassword">Give for a password-protected zip. Empty string if none.</param>
     /// <remarks>
-    ///   주의: DLL 이 버퍼를 내부 복사하므로 호출 뒤 원본을 해제해도 된다.
-    ///   주의: 핸들 생성 전에 불러도 된다 — 보관했다가 준비된 뒤 적용한다(<see cref="AddVirtualHost"/>
-    ///   와 같은 방식).
+    ///   Warning: the DLL copies the buffer internally, so the source may be freed after the call.
+    ///   Warning: may be called before the handle is created — kept and applied after ready (same way as
+    ///   <see cref="AddVirtualHost"/>).
     /// </remarks>
     procedure SetArchiveMemory(const AData: TBytes; const APassword: string = '');
-    /// <summary>교차 출처 제한(CORS·동일 출처 정책)을 켜거나 끕니다. 프로세스 전체에 한 번 정해집니다.</summary>
-    /// <param name="AEnabled">켜면 True. <b>기본은 꺼짐</b>(lumiwebview.dll 의 옛 동작 그대로).</param>
-    /// <returns>반영됐으면 True. 이미 웹뷰 환경이 만들어졌으면 False(늦었다).</returns>
+    /// <summary>Turns cross-origin restriction (CORS, same-origin policy) on or off. Decided once for the whole process.</summary>
+    /// <param name="AEnabled">True to turn on. The default is off (lumiwebview.dll's old behavior as is).</param>
+    /// <returns>True if applied. False if the web view environment already exists (too late).</returns>
     /// <remarks>
-    ///   주의: <b>첫 웹뷰보다 먼저</b> — <c>.fpr</c> 에서 <see cref="PreInitialize"/> 앞에 부른다.
-    ///   브라우저 인자는 환경마다 한 번 정해지고 프로세스가 끝날 때까지 바뀌지 않는다.
-    ///   <para>주의: 꺼진 상태에서는 이 앱의 <b>모든</b> 웹뷰 페이지가 교차 출처 제한 없이 돈다.
-    ///   외부 사이트를 띄우는 앱은 켠다. 우리 페이지가 꺼진 상태에 기대고 있어 켤 수 없으면,
-    ///   외부 사이트를 띄우는 웹뷰만 따로 <c>TWebBrowser.Isolated</c>(=<c>WebView_CreateIsolated</c>,
-    ///   제한이 켜진 별도 환경)로 만든다.</para>
-    ///   <para>주의: 같은 사용자 데이터 폴더를 쓰는 앱끼리 값이 다르면 나중 앱의 환경 생성이
-    ///   실패한다 — 값을 바꾸는 앱은 <see cref="UserDataFolder"/> 도 따로 둔다.</para>
+    ///   Warning: before the first web view — call it in the <c>.fpr</c> before <see cref="PreInitialize"/>.
+    ///   Browser arguments are decided once per environment and do not change until the process ends.
+    ///   <para>Warning: when off, all web view pages of this app run without cross-origin restriction.
+    ///   Apps showing external sites should turn it on. If our pages rely on it being off and it cannot be turned on,
+    ///   make only the web views showing external sites separately with <c>TWebBrowser.Isolated</c>
+    ///   (=<c>WebView_CreateIsolated</c>, a separate environment with restriction on).</para>
+    ///   <para>Warning: if apps using the same user data folder have different values, the later app's environment
+    ///   creation fails — an app changing the value also uses a separate <see cref="UserDataFolder"/>.</para>
     /// </remarks>
     class function SetWebSecurityEnabled(AEnabled: Boolean): Boolean;
-    /// <summary>테마와 함께 첫 칠 전에 심을 <b>추가</b> CSS.</summary>
+    /// <summary>Additional CSS to inject together with the theme, before the first paint.</summary>
     /// <remarks>
-    ///   페이지가 자기 이름의 CSS 변수를 쓰면 여기서 <c>--sc-*</c> 로 이어 준다 — 그러면 그 번들의
-    ///   기본값(대개 한쪽 테마에 고정된 색)이 첫 칠에 나오지 않는다.
-    ///   예: <c>:root{--md-bg:var(--sc-bg)}</c>.
-    ///   주의: <b>색을 값으로 적지 말고 <c>var(--sc-*)</c> 로 적는다</b> — 이 글은 테마가 바뀌어도
-    ///   다시 만들지 않는다. 값은 <c>--sc-*</c> 쪽이 바뀐다.
-    ///   주의: 심는 시트는 페이지 CSS <b>뒤에</b> 붙으므로 같은 선택자면 이쪽이 이긴다.
+    ///   If the page uses CSS variables of its own names, map them to <c>--sc-*</c> here - then the bundle's
+    ///   defaults (usually colors fixed to one theme) do not show in the first paint.
+    ///   Example: <c>:root{--md-bg:var(--sc-bg)}</c>.
+    ///   Warning: write colors as <c>var(--sc-*)</c>, not as values - this text is not rebuilt when the theme
+    ///   changes. The values change on the <c>--sc-*</c> side.
+    ///   Warning: the injected sheet is appended after the page CSS, so for the same selector this one wins.
     /// </remarks>
     property PageThemeCss: string read FPageThemeCss write SetPageThemeCss;
-    /// <summary>테마가 적용될 때마다 도는 페이지 JS 본문 - 인자 <c>dark</c>(boolean)를 받는다.</summary>
+    /// <summary>Body of page JS that runs every time the theme is applied - it receives the argument <c>dark</c> (boolean).</summary>
     /// <remarks>
-    ///   첫 칠 전(문서 생성 시점)에 한 번, 이후 앱 테마가 바뀔 때마다 다시 돈다. 테마를 페이지 고유의 속성·클래스로
-    ///   옮겨야 하는 페이지에 쓴다(<see cref="PageThemeCss"/> 로는 닿지 않는 DOM 속성).
-    ///   주의: 문서 생성 시점이라 <c>&lt;html&gt;</c>·<c>&lt;body&gt;</c> 가 아직 없을 수 있다 - 없으면
-    ///   <c>MutationObserver</c> 로 생길 때를 기다려야 한다.
-    ///   실행 중 예외와 <b>문법 오류</b>는 이 본문 안에서 그친다 - 나머지 테마 스크립트(<c>--sc-*</c>·
-    ///   <c>data-sc-theme</c>·<c>sc-theme</c> 이벤트)와 첫 문서 신호는 그대로 돈다.
+    ///   Runs once before the first paint (at document creation), then again whenever the app theme changes. Use it
+    ///   for pages that need the theme moved into page-specific attributes or classes (DOM attributes that
+    ///   <see cref="PageThemeCss"/> cannot reach).
+    ///   Warning: at document creation <c>&lt;html&gt;</c> and <c>&lt;body&gt;</c> may not exist yet - if missing,
+    ///   wait for them with a <c>MutationObserver</c>.
+    ///   Runtime exceptions and syntax errors stay within this body - the rest of the theme script (<c>--sc-*</c>,
+    ///   <c>data-sc-theme</c>, the <c>sc-theme</c> event) and the first document signal still run.
     /// </remarks>
     property PageThemeScript: string read FPageThemeScript write SetPageThemeScript;
-    /// <summary>이 웹뷰의 WebView2 설정 하나를 켜거나 끕니다.</summary>
-    /// <param name="ASetting">바꿀 설정.</param>
-    /// <param name="AEnabled">켜면 True.</param>
+    /// <summary>Turns one WebView2 setting of this web view on or off.</summary>
+    /// <param name="ASetting">The setting to change.</param>
+    /// <param name="AEnabled">True to turn it on.</param>
     /// <remarks>
-    ///   주의: 웹뷰가 준비되기 전에 불러도 된다 — 보관했다가 준비되면 적용한다
-    ///   (<see cref="AddVirtualHost"/> 와 같은 방식). 네이티브
-    ///   <c>WebViewContext::SetSetting</c> 은 웹뷰가 없으면 <b>조용히 버린다</b>.
-    ///   <para>주의: 기본값은 <b>네이티브가 정한다</b> — 이 컨트롤은 부르지 않은 설정을
-    ///   건드리지 않는다. 어느 쪽이 기본인지는 <see cref="TWebViewSetting"/> 의 각
-    ///   항목에 적어 두었다.</para>
+    ///   Warning: may be called before the web view is ready - the value is kept and applied once ready
+    ///   (the same way as <see cref="AddVirtualHost"/>). The native
+    ///   <c>WebViewContext::SetSetting</c> silently drops it if there is no web view.
+    ///   <para>Warning: the defaults are decided by the native side - this control does not touch settings that
+    ///   were not called. Which value is the default is noted on each item of
+    ///   <see cref="TWebViewSetting"/>.</para>
     /// </remarks>
     procedure SetSetting(ASetting: TWebViewSetting; AEnabled: Boolean);
-    /// <summary>현재 탐색을 중단합니다.</summary>
+    /// <summary>Stops the current navigation.</summary>
     procedure Stop;
   published
     property Align;
@@ -1111,165 +1094,167 @@ type
     property TabStop;
     property Visible;
 
-    /// <summary>이 웹뷰만의 초기 배경색. <c>clNone</c> 이면 테마의 <c>bg</c> 를 씁니다.</summary>
+    /// <summary>Initial background color of this web view only. <c>clNone</c> uses the theme's <c>bg</c>.</summary>
     /// <remarks>
-    ///   주의: <b>생성 인자로 네이티브에 넘어간다</b>(lumiwebview.dll 판 200) — 컨트롤러는 보관 창에서
-    ///   이 색을 입은 뒤에 이 컨트롤의 창으로 옮겨지므로, 첫 프레임부터 이 색이다.
-    ///   <para>주의: 준비된 뒤에 바꾸면 이 웹뷰에 곧바로 다시 입힌다.</para>
+    ///   Warning: passed to the native side as a creation argument (lumiwebview.dll version 200) - the controller
+    ///   takes on this color in the holding window before it is moved into this control's window, so it has this
+    ///   color from the first frame.
+    ///   <para>Warning: changing it after ready re-applies it to this web view right away.</para>
     /// </remarks>
     property DefaultBackgroundColor: TColor read FDefaultBackgroundColor write SetDefaultBackgroundColor default clNone;
-    /// <summary>탐색할 URL. 웹뷰가 준비되면 자동으로 탐색합니다.</summary>
+    /// <summary>URL to navigate to. Navigates automatically once the web view is ready.</summary>
     property URL: string read GetURL write SetURL;
-    /// <summary>WebView2 사용자 데이터 폴더 경로. 비어있으면 기본 경로를 사용합니다.</summary>
+    /// <summary>Path of the WebView2 user data folder. Empty uses the default path.</summary>
     property UserDataFolder: string read FUserDataFolder write SetUserDataFolder;
-    /// <summary>웹뷰가 화면에 드러났는가 — 숨겨서 낳은 뒤 첫 문서 신호·탐색 실패·상한 중 하나를 지났다.</summary>
+    /// <summary>Whether the web view has been revealed on screen - after being created hidden, it has passed one of
+/// the first document signal, a navigation failure or the time limit.</summary>
     property WebViewRevealed: Boolean read GetWebViewRevealed;
-    /// <summary>바깥(윈도우 탐색기·다른 앱)에서 끌어온 것을 <b>페이지가 받을지</b>. 기본 True.</summary>
+    /// <summary>Whether the page receives things dragged in from outside (Windows Explorer, other apps). Default True.</summary>
     /// <remarks>
-    ///   주의: <b>False 로 두면 드롭이 호스트 창으로 떨어진다.</b> WebView2 가 외부 드롭을 사양하므로
-    ///   그 자리의 드롭을 <b>호스트가 등록한 드롭 대상</b>(<c>DragAcceptFiles</c>·<c>IDropTarget</c>)이
-    ///   받는다 — 호스트는 <b>파일 경로</b>를 그대로 얻는다.
-    ///   <para>주의: 그냥 두면(True) 페이지가 HTML5 <c>drop</c> 으로 받는데, 웹의 <c>File</c> 객체에는
-    ///   <b>이름만 있고 경로가 없다</b>(브라우저 보안 모델). 그림처럼 <b>내용</b>이 필요하면 그쪽이
-    ///   맞고, 「이 파일을 열어라」처럼 <b>경로</b>가 필요하면 이것을 꺼야 한다.</para>
-    ///   <para>주의: 런타임이 오래돼 <c>ICoreWebView2Controller4</c> 가 없으면 조용히 무시된다
-    ///   (1.0.1293.44 이상 필요) — 그때는 페이지가 받는다.</para>
+    ///   Warning: with False the drop falls to the host window. WebView2 declines external drops, so a drop there
+    ///   is received by the drop target the host registered (<c>DragAcceptFiles</c>, <c>IDropTarget</c>) -
+    ///   the host gets the file paths as they are.
+    ///   <para>Warning: left alone (True), the page receives it as an HTML5 <c>drop</c>, and the web <c>File</c>
+    ///   object has only a name and no path (browser security model). That is right if you need the contents, as
+    ///   with a picture; if you need the path, as in "open this file", turn this off.</para>
+    ///   <para>Warning: silently ignored if the runtime is too old to have <c>ICoreWebView2Controller4</c>
+    ///   (1.0.1293.44 or later is needed) - then the page receives the drop.</para>
     /// </remarks>
     property AllowExternalDrop: Boolean read FAllowExternalDrop write SetAllowExternalDrop default True;
-    /// <summary>오른쪽 클릭에 SC 편집 메뉴(실행 취소·잘라내기·복사·붙여넣기·모두 선택 …)를 띄울지. 기본 True.</summary>
+    /// <summary>Whether right click shows the SC edit menu (undo, cut, copy, paste, select all ...). Default True.</summary>
     /// <remarks>
-    ///   주의: WebView2 의 기본 메뉴는 꺼 두므로, 이것을 끄면 <b>오른쪽 클릭에 아무것도 뜨지 않아</b>
-    ///   마우스로는 복사할 길이 없다.
-    ///   <para>뜨는 것은 그 자리에서 <b>할 수 있는 편집 명령뿐</b>이다. 뒤로·새로 고침·인쇄·검사처럼
-    ///   브라우저 티가 나는 항목은 싣지 않는다. 더 넣으려면 <see cref="OnContextMenu"/>.</para>
-    ///   <para>주의: 페이지가 <c>contextmenu</c> 에서 <c>preventDefault</c> 하면(자기 메뉴를 가진 편집기)
-    ///   이 메뉴는 뜨지 않는다 — 페이지 쪽 메뉴가 이긴다.</para>
-    ///   <para>주의: <c>SetSetting(wvsContextMenus, True)</c> 로 크로미움 기본 메뉴를 켠 웹뷰에서는
-    ///   이 값과 상관없이 그쪽이 뜬다.</para>
+    ///   Warning: WebView2's default menu is kept off, so turning this off means right click shows nothing and
+    ///   there is no way to copy with the mouse.
+    ///   <para>Only the edit commands that are possible at that spot are shown. Browser-looking items such as back,
+    ///   reload, print and inspect are not included. To add more, use <see cref="OnContextMenu"/>.</para>
+    ///   <para>Warning: if the page calls <c>preventDefault</c> on <c>contextmenu</c> (an editor with its own menu),
+    ///   this menu does not show - the page's menu wins.</para>
+    ///   <para>Warning: in a web view where <c>SetSetting(wvsContextMenus, True)</c> turned on Chromium's default
+    ///   menu, that one shows regardless of this value.</para>
     /// </remarks>
     property BuiltInContextMenu: Boolean read FBuiltInContextMenu write FBuiltInContextMenu default True;
-    /// <summary>페이지의 <c>alert</c>·<c>confirm</c>·<c>prompt</c> 를 SC 대화상자로 띄울지. 기본 True.</summary>
+    /// <summary>Whether the page's <c>alert</c>, <c>confirm</c> and <c>prompt</c> are shown as SC dialogs. Default True.</summary>
     /// <remarks>
-    ///   주의: 기본 대화상자는 꺼 두므로, 이것을 끄면 <b>조용히 사라진다</b> —
-    ///   <c>alert</c> 는 그냥 지나가고 <c>confirm</c> 은 늘 False 다.
-    ///   <para>주의: <c>beforeunload</c>(「페이지를 나가시겠습니까?」)는 묻지 않고 나간다 — 저장하지
-    ///   않은 변경을 지키는 것은 호스트 앱의 몫이라, 페이지가 한 번 더 물으면 같은 질문이 두 번이 된다.</para>
-    ///   <para>False 면 조용히 취소된다. <see cref="OnScriptDialog"/> 가 처리하면 그것이 먼저다.</para>
+    ///   Warning: the default dialogs are kept off, so turning this off makes them silently disappear -
+    ///   <c>alert</c> just passes and <c>confirm</c> is always False.
+    ///   <para>Warning: <c>beforeunload</c> ("leave this page?") leaves without asking - protecting unsaved changes
+    ///   is the host app's job, so if the page asked again the same question would be asked twice.</para>
+    ///   <para>When False they are cancelled silently. If <see cref="OnScriptDialog"/> handles it, that comes
+    ///   first.</para>
     /// </remarks>
     property BuiltInScriptDialogs: Boolean read FBuiltInScriptDialogs write FBuiltInScriptDialogs default True;
-    /// <summary>앱 테마를 페이지에 심을지. 기본 True.</summary>
+    /// <summary>Whether to inject the app theme into the page. Default True.</summary>
     /// <remarks>
-    ///   켜 두면 모든 문서가 <b>첫 칠 전에</b> 다음을 받고, 테마가 바뀌면 떠 있는 문서도 곧바로
-    ///   따라간다(<c>window</c> 에 <c>sc-theme</c> 이벤트):
-    ///   <para>① <c>:root</c> 의 <c>--sc-*</c> — 테마 색 전부(<c>--sc-bg</c>·<c>--sc-text-link</c> …),
-    ///   <c>--sc-font</c>·<c>--sc-font-mono</c>·<c>--sc-font-size</c>, 치수(<c>--sc-radius-sm</c>·
-    ///   <c>--sc-spacing-md</c>·<c>--sc-control-height-md</c>·<c>--sc-type-body</c> …, 96DPI 논리 px).</para>
-    ///   <para>② 기본 레이어 <c>@layer sc-base</c> — 선택 영역·포커스 링·체크박스 강조색·
-    ///   글꼴. <b>페이지 CSS 가 정한 것에는 늘 진다</b>(레이어 규칙). 빈자리만 채운다.</para>
-    ///   <para>③ <c>html[data-sc-theme]</c> = <c>light</c>/<c>dark</c>, 그리고 프로필의 색 구성표
-    ///   (<c>prefers-color-scheme</c>·스크롤바·폼 컨트롤).</para>
-    ///   <para>주의: <b><c>color-scheme</c> 은 기본으로 앱 테마를 따른다</b> - <see cref="PageColorScheme"/>
-    ///   참조. 흰 바탕을 직접 칠하고 글자색은 정하지 않은 페이지는 <c>pcsLight</c> 로 둔다.</para>
-    ///   <para>④ SC 스크롤바(<c>::-webkit-scrollbar</c>) - 기본 레이어라 페이지가 덮을 수 있다.</para>
-    ///   <para>주의: <b>인쇄는 밝게</b> — <c>@media print</c> 에서는 <c>color-scheme:light</c> 다.</para>
-    ///   <para>주의: <b>외부 사이트</b>를 띄우는 웹뷰라면 끈다 — 남의 페이지에 우리 변수를 심을 까닭이 없고,
-    ///   <c>color-scheme</c> 이 그 사이트의 기본 모양을 바꾼다.</para>
-    ///   <para>주의: <b>이미 만들어진 웹뷰</b>에서 끄면 다음 문서부터 심지 않는다. 떠 있는 문서는 그대로다.</para>
-    ///   <para>꺼도 첫 문서 신호(<c>{"__sc":"shown"}</c>)는 건다 - 숨겨 태어난 웹뷰가 그것으로 드러난다.</para>
+    ///   When on, every document receives the following before its first paint, and when the theme changes the
+    ///   documents already open follow right away (<c>sc-theme</c> event on <c>window</c>):
+    ///   <para>(1) <c>--sc-*</c> on <c>:root</c> - all theme colors (<c>--sc-bg</c>, <c>--sc-text-link</c> ...),
+    ///   <c>--sc-font</c>, <c>--sc-font-mono</c>, <c>--sc-font-size</c>, and sizes (<c>--sc-radius-sm</c>,
+    ///   <c>--sc-spacing-md</c>, <c>--sc-control-height-md</c>, <c>--sc-type-body</c> ..., 96 DPI logical px).</para>
+    ///   <para>(2) A base layer <c>@layer sc-base</c> - selection, focus ring, checkbox accent color and font.
+    ///   It always loses to whatever the page CSS sets (layer rules). It only fills the gaps.</para>
+    ///   <para>(3) <c>html[data-sc-theme]</c> = <c>light</c>/<c>dark</c>, and the profile's color scheme
+    ///   (<c>prefers-color-scheme</c>, scrollbars, form controls).</para>
+    ///   <para>Warning: <c>color-scheme</c> follows the app theme by default - see <see cref="PageColorScheme"/>.
+    ///   Set pages that paint a white background themselves without setting a text color to <c>pcsLight</c>.</para>
+    ///   <para>(4) SC scrollbars (<c>::-webkit-scrollbar</c>) - in the base layer, so the page can override them.</para>
+    ///   <para>Warning: printing is light - under <c>@media print</c> it is <c>color-scheme:light</c>.</para>
+    ///   <para>Warning: turn this off for web views that show external sites - there is no reason to inject our
+    ///   variables into someone else's page, and <c>color-scheme</c> changes that site's default look.</para>
+    ///   <para>Warning: turning it off on an already created web view stops injection from the next document. The
+    ///   document already open stays as it is.</para>
+    ///   <para>Even when off, the first document signal (<c>{"__sc":"shown"}</c>) is still installed - a web view
+    ///   created hidden is revealed by it.</para>
     /// </remarks>
     property PageTheme: Boolean read FPageTheme write SetPageTheme default True;
-    /// <summary>문서의 <c>color-scheme</c> 을 누가 정하는가. 기본은 앱 테마를 따른다(<c>pcsApp</c>).</summary>
-    /// <remarks>흰 바탕을 직접 칠하고 글자색은 정하지 않은 페이지는 다크 앱에서 글자가 흐려진다 -
-    ///   그런 자리는 <c>pcsLight</c> 로 둔다. <see cref="PageTheme"/> 가 꺼져 있으면 아무 일도 없다.</remarks>
+    /// <summary>Who decides the document's <c>color-scheme</c>. By default it follows the app theme (<c>pcsApp</c>).</summary>
+    /// <remarks>A page that paints a white background itself without setting a text color gets faint text in a dark
+    ///   app - set such places to <c>pcsLight</c>. Has no effect if <see cref="PageTheme"/> is off.</remarks>
     property PageColorScheme: TWebViewColorScheme read FPageColorScheme write SetPageColorScheme default pcsApp;
-    /// <summary>테두리를 그릴지. 기본 True.</summary>
+    /// <summary>Whether to draw a border. Default True.</summary>
     /// <remarks>
-    ///   주의: <b>이 테두리는 <u>네이티브가 없을 때만</u> 보인다</b> — 웹뷰가 서면 그 자식 창이
-    ///   클라이언트 영역을 덮는다. 그런데 <b>서기 전·크기가 바뀌는 동안</b>에는 드러나서,
-    ///   테두리 없는 화면에 얹어 두면 선이 <b>생겼다 사라진다</b>.
-    ///   주의: <b>콘텐츠를 통째로 맡기는 자리</b>(문서 뷰어처럼 크롬이 없는 곳)에서는 끈다.
-    ///   팔레트에서 끌어다 놓고 쓰는 자리에서는 켜 두는 편이 낫다 — 그래야 디자이너에서
-    ///   컨트롤이 어디 있는지 보인다.
+    ///   Warning: this border is visible only when there is no native view - once the web view is up, its child
+    ///   window covers the client area. But it shows before the view is up and while resizing, so on a screen
+    ///   without borders the line appears and disappears.
+    ///   Warning: turn it off where the content takes over completely (a place without chrome, like a document
+    ///   viewer). Where the control is dragged from the palette, it is better left on - that way the designer
+    ///   shows where the control is.
     /// </remarks>
     property ShowBorder: Boolean read FShowBorder write SetShowBorder default True;
     /// <summary>
-    ///   바깥에서 끌어온 파일을 <b>호스트가 직접</b> 받는다(전체 경로). 기본 False.
+    ///   The host receives files dragged in from outside itself (full paths). Default False.
     /// </summary>
     /// <remarks>
-    ///   주의: <b><c>AllowExternalDrop := False</c> 로는 안 된다</b>. 그것은 WebView2 의
-    ///   드롭 대상을 <b>해제하지 않고 거절만</b> 하는데, OLE 는 대상이 <b>있는</b> 창에서 조상 탐색을
-    ///   멈추므로 호스트까지 오지 않는다 — 미리보기 위의 드롭이 전부 죽기만 한다.
-    ///   그래서 이 프로퍼티는 <b>WebView2 자식 창의 드롭 대상을 걷어내고 우리 것을 건다</b>.
-    ///   <para>주의: <b>페이지 안의 드롭이 죽는다</b> — 파일을 페이지에 떨어뜨려 처리하던 기능(그림 삽입
-    ///   등)이 있으면 켜지 말 것. 켠 쪽은 <see cref="OnExternalFileDrop"/> 로 <b>경로</b>를 받아
-    ///   호스트가 직접 처리한다.</para>
-    ///   <para>주의: WebView2 의 <b>내부 창 구조에 기대는 코드</b>다. 런타임이 창을 다시 만들면 등록이
-    ///   풀리므로 탐색이 끝날 때마다 다시 건다. 그래도 새치기가 나면 이 프로퍼티를 끄면 된다.</para>
+    ///   Warning: <c>AllowExternalDrop := False</c> does not work for this. It does not unregister WebView2's drop
+    ///   target, it only refuses, and OLE stops walking up to ancestors at a window that has a target, so it never
+    ///   reaches the host - every drop over the preview just dies.
+    ///   So this property removes the drop target of the WebView2 child window and installs ours.
+    ///   <para>Warning: drops inside the page stop working - do not turn it on if a feature handles files dropped
+    ///   on the page (inserting pictures and so on). When on, the host receives the path through
+    ///   <see cref="OnExternalFileDrop"/> and handles it itself.</para>
+    ///   <para>Warning: this code relies on the internal window structure of WebView2. If the runtime recreates its
+    ///   windows the registration is lost, so it is reinstalled every time a navigation completes. If it still gets
+    ///   overtaken, turn this property off.</para>
     /// </remarks>
     property AcceptHostFileDrop: Boolean read FAcceptHostFileDrop write SetAcceptHostFileDrop default False;
-    /// <summary>바깥에서 끌어온 파일을 호스트가 받았다 — <b>전체 경로</b>가 온다.</summary>
-    /// <remarks>주의: <see cref="AcceptHostFileDrop"/> 를 켠 경우에만 발생한다.</remarks>
+    /// <summary>The host received a file dragged in from outside - the full path is given.</summary>
+    /// <remarks>Warning: raised only when <see cref="AcceptHostFileDrop"/> is on.</remarks>
     property OnExternalFileDrop: TWebViewFilesEvent read FOnExternalFileDrop write FOnExternalFileDrop;
-    /// <summary>페이지 줌 배율. 1.0 = 100%. 웹뷰 생성 후 적용됩니다.</summary>
+    /// <summary>Page zoom factor. 1.0 = 100%. Applied after the web view is created.</summary>
     property ZoomFactor: Double read FZoomFactor write SetZoomFactor stored IsZoomFactorStored;
 
     /// <summary>
-    ///   페이지에 포커스가 있는 동안 키가 눌릴 때 발생합니다. 호스트가 가져갈 키면
-    ///   <c>AForwardToHost</c> 를 True 로 세웁니다.
+    ///   Raised when a key is pressed while the page has focus. For a key the host should take, set
+    ///   <c>AForwardToHost</c> to True.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>왜 이 훅이 필요한가</b>: WebView2 는 자기 자식 HWND 로 키를 <b>전부</b>
-    ///   받아 페이지에 넘긴다. 그래서 편집기 안에 포커스가 있으면 <c>Ctrl+S</c> 같은
-    ///   <b>호스트 단축키가 폼에 도달하지 않는다</b> — 메뉴에 단축키를 걸어 두어도
-    ///   눌리지 않고, 빌드도 테스트도 초록불이라 「키보드로 저장할 수 없는 편집기」가
-    ///   조용히 완성된다. 이 이벤트가 그 키를 되찾는 <b>유일한 길</b>이다.
+    ///   Warning: why this hook is needed: WebView2 receives all keys through its own child HWND and passes them
+    ///   to the page. So while focus is inside an editor, host shortcuts such as <c>Ctrl+S</c> do not reach the
+    ///   form - a shortcut set on a menu is not triggered, and with the build and tests green an "editor you cannot
+    ///   save from the keyboard" is silently finished. This event is the only way to get those keys back.
     ///   <para>
-    ///   주의: <b>핸들러가 없으면 아무 키도 가져오지 않는다</b>(지금까지와 똑같이 페이지가
-    ///   다 먹는다). 이것이 기본값인 근거: 호스트가 가져간 키는 네이티브가
-    ///   <c>put_Handled(TRUE)</c> 로 <b>페이지에서 완전히 빼앗는다</b>. 컨트롤은 어떤 키가
-    ///   호스트 소유인지 알 길이 없으므로, 그럴듯한 목록을 짐작해 기본값으로 넣으면
-    ///   WYSIWYG 편집기에서 <c>Ctrl+B</c>·<c>Ctrl+C</c>·<c>Ctrl+Z</c> 가 <b>말없이 죽는다</b>.
-    ///   무엇이 자기 단축키인지 아는 것은 호스트뿐이라, 목록은 호스트가 낸다.
+    ///   Warning: without a handler no key is taken (the page consumes everything). This is the default because a
+    ///   key the host takes is removed from the page entirely by the native <c>put_Handled(TRUE)</c>. The control
+    ///   cannot know which keys belong to the host, so guessing a plausible default list would silently kill
+    ///   <c>Ctrl+B</c>, <c>Ctrl+C</c> and <c>Ctrl+Z</c> in a WYSIWYG editor. Only the host knows its shortcuts, so
+    ///   the host provides the list.
     ///   </para>
     ///   <para>
-    ///   주의: <b>가져오는 것만으로는 아무 일도 일어나지 않는다 — 그 키를 실제로 처리하는
-    ///   코드가 폼에 따로 있어야 한다.</b> 이 훅은 키를 페이지에서 빼앗아 폼까지
-    ///   <b>배달</b>할 뿐이다. 「True 로 세웠는데 왜 아무 일도 안 나지」의 답은 대개
-    ///   받는 쪽이 없어서다. 받는 자리는 넷 중 하나다(Delphi 13 RTL 추적):
+    ///   Warning: taking a key alone does nothing - the form must have separate code that actually handles it. This
+    ///   hook only removes the key from the page and delivers it to the form. The answer to "I set True, why does
+    ///   nothing happen" is usually that there is no receiver. The receiver is one of four:
     ///   </para>
     ///   <para>
-    ///   ① 폼이 소유한 <c>TActionList</c> 의 <b>진짜</b> <c>TAction.ShortCut</c> —
-    ///   <c>TCustomWinForm.IsShortCut</c> 이 <c>TCustomActionList</c> 만 훑는다.
-    ///   ② 폼의 <c>OnShortCut</c>. ③ <c>Application.OnShortCut</c>(<c>TCommandManager</c> 가
-    ///   전역 스코프 명령에 이것을 건다). ④ 위 셋에서 <b>아무도 안 먹으면</b> 메시지가
-    ///   그대로 디스패치되어 <b>루트 폼의</b> <c>OnKeyDown</c> 이 불린다 — 메시지가 그 폼
-    ///   자신의 창으로 가므로 <c>KeyPreview</c> 는 필요 없다.
+    ///   (1) a real <c>TAction.ShortCut</c> in a <c>TActionList</c> owned by the form -
+    ///   <c>TCustomWinForm.IsShortCut</c> scans only <c>TCustomActionList</c>.
+    ///   (2) the form's <c>OnShortCut</c>. (3) <c>Application.OnShortCut</c> (<c>TCommandManager</c> uses this for
+    ///   global scope commands). (4) If none of the three above consumes it, the message is dispatched as it is and
+    ///   the root form's <c>OnKeyDown</c> is called - the message goes to that form's own window, so
+    ///   <c>KeyPreview</c> is not needed.
     ///   </para>
     ///   <para>
-    ///   주의: <b>①~③ 에서 소비되면 <c>OnKeyDown</c> 은 불리지 않는다</b>(<c>IsMenuKey</c> 가
-    ///   거기서 <c>Exit</c> 해 <c>TranslateMessage</c>/<c>DispatchMessage</c> 자체가 생략된다).
-    ///   둘 다 걸어 두고 양쪽에서 처리하려 들면 <b>한쪽은 죽은 코드</b>가 된다.
-    ///   주의: 그리고 <c>TMenuBar</c>·<c>TMenuItem</c> 의 단축키는 <b>이 경로에 없다</b> —
-    ///   <c>TCollectionItem</c> 파생이라 <c>TCustomWinForm.IsShortCut</c> 이 보는 VCL
-    ///   <c>Menu</c>(<c>TMainMenu</c>)에도, <c>TCustomActionList</c> 에도 걸리지 않는다.
-    ///   SC 메뉴로 만든 앱은 항목에 <c>Action</c> 을 물려 <b>ActionList 를 통해</b>
-    ///   받거나 ④를 쓴다.
+    ///   Warning: if (1) to (3) consume it, <c>OnKeyDown</c> is not called (<c>IsMenuKey</c> does <c>Exit</c>
+    ///   there, so <c>TranslateMessage</c>/<c>DispatchMessage</c> are skipped altogether). If you hook both and try
+    ///   to handle it on both sides, one of them is dead code.
+    ///   Warning: also, the shortcuts of <c>TMenuBar</c> and <c>TMenuItem</c> are not on this path - they derive
+    ///   from <c>TCollectionItem</c>, so they match neither the VCL <c>Menu</c> (<c>TMainMenu</c>) that
+    ///   <c>TCustomWinForm.IsShortCut</c> looks at nor <c>TCustomActionList</c>. Apps built with SC menus give the
+    ///   item an <c>Action</c> so it is received through the ActionList, or use (4).
     ///   </para>
-    ///   <para>주의: <c>Tab</c>·<c>Shift+Tab</c> 은 이 훅으로 가져갈 필요가 없다 — 포커스가
-    ///   페이지 밖으로 나가는 것은 <c>MoveFocusRequested</c> 가 따로 처리한다.</para>
+    ///   <para>Warning: <c>Tab</c> and <c>Shift+Tab</c> do not need to be taken with this hook - focus moving out of
+    ///   the page is handled separately by <c>MoveFocusRequested</c>.</para>
     ///   <para>
-    ///   주의: <b>코드로 막지 않은 이유</b>: 핸들러 안에서 <c>ExecuteScriptSync</c>·모달·해제를
-    ///   부르는 것은 <see cref="TWebViewAccelKeyEvent"/> 에 적은 대로 금지지만, 코드
-    ///   가드는 두지 않았다. 막을 수 있는 것은 <c>ExecuteScriptSync</c> 하나뿐인데(모달과
-    ///   <c>Free</c> 는 플래그로 잡을 수 없다) 그 하나만 막으면 <b>나머지가 막혔다는 착각</b>을
-    ///   준다. 게다가 막는 방법도 나쁘다 — 조용히 False 를 돌려주면 호출자가 「빈 결과」와
-    ///   구분하지 못하고, 예외를 던지면 네이티브 C++ 프레임을 거슬러 올라가 막으려던 것보다
-    ///   더 나쁜 일이 된다. 그래서 규칙 하나로 통일해 문서에 못 박았다.
+    ///   Warning: why this is not blocked in code: calling <c>ExecuteScriptSync</c>, modals or freeing inside the
+    ///   handler is forbidden, as written on <see cref="TWebViewAccelKeyEvent"/>, but there is no code guard. Only
+    ///   <c>ExecuteScriptSync</c> could be blocked (modals and <c>Free</c> cannot be caught with a flag), and
+    ///   blocking just that one gives the illusion that the rest is blocked. The ways to block it are also bad:
+    ///   quietly returning False is indistinguishable from an "empty result" for the caller, and raising an
+    ///   exception unwinds through native C++ frames, which is worse than what it was meant to prevent. So it is
+    ///   one rule, stated in the documentation.
     ///   </para>
     /// </remarks>
     /// <example>
     ///   <code>
-    ///   // ① 가져올 키를 고른다. 판정만 하고 나간다.
+    ///   // (1) Choose the keys to take. Only decide, then leave.
     ///   procedure TForm1.WebAccelKey(ASender: TObject; AKey: Word;
     ///     AShift: TShiftState; var AForwardToHost: Boolean);
     ///   begin
@@ -1279,9 +1264,9 @@ type
     ///     end;
     ///   end;
     ///
-    ///   // ② 받는 쪽이 없으면 ①은 아무 일도 하지 않는다.
-    ///   //    actSave.ShortCut := TextToShortCut('Ctrl+S') 로 폼의 ActionList 가 받거나,
-    ///   //    아래처럼 루트 폼의 OnKeyDown 이 받는다(KeyPreview 불필요).
+    ///   // (2) Without a receiver, (1) does nothing.
+    ///   //    The form's ActionList receives it with actSave.ShortCut := TextToShortCut('Ctrl+S'),
+    ///   //    or the root form's OnKeyDown receives it as below (KeyPreview not needed).
     ///   procedure TForm1.FormKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
     ///   begin
     ///     if (AShift = [ssCtrl]) and (AKey = Ord('S')) then
@@ -1293,75 +1278,79 @@ type
     ///   </code>
     /// </example>
     property OnAcceleratorKey: TWebViewAccelKeyEvent read FOnAcceleratorKey write FOnAcceleratorKey;
-    /// <summary>컨텍스트 메뉴를 띄우기 직전에 발생합니다 — 항목을 더하거나 직접 처리할 수 있습니다.</summary>
-    /// <remarks>주의: 메뉴의 수명과 인자는 <see cref="TWebViewContextMenuEvent"/> 참조.</remarks>
+    /// <summary>Raised right before the context menu is shown - you can add items or handle it yourself.</summary>
+    /// <remarks>Warning: for the menu's lifetime and arguments see <see cref="TWebViewContextMenuEvent"/>.</remarks>
     property OnContextMenu: TWebViewContextMenuEvent read FOnContextMenu write FOnContextMenu;
-    /// <summary>문서 제목이 변경될 때 발생합니다.</summary>
+    /// <summary>Raised when the document title changes.</summary>
     property OnDocumentTitleChanged: TWebViewTitleEvent read FOnDocumentTitleChanged write FOnDocumentTitleChanged;
-    /// <summary>탐색이 완료될 때 발생합니다.</summary>
+    /// <summary>Raised when a navigation completes.</summary>
     property OnNavigationCompleted: TWebViewNavCompletedEvent read FOnNavigationCompleted write FOnNavigationCompleted;
-    /// <summary>페이지가 카메라·마이크·위치·클립보드 읽기 같은 권한을 요청할 때 발생합니다.</summary>
+    /// <summary>Raised when the page requests a permission such as camera, microphone, location or clipboard read.</summary>
     /// <remarks>
-    ///   주의: <b>기본 판정</b>은 우리 페이지만 허용하고, 그 밖의 출처는 브라우저가 사용자에게 묻는다.
-    ///   판정의 범위와 핸들러 규칙은 <see cref="TWebViewPermissionEvent"/> 참조.
+    ///   Warning: the default decision allows only our own pages; for other origins the browser asks the user.
+    ///   For the scope of the decision and the handler rules see <see cref="TWebViewPermissionEvent"/>.
     /// </remarks>
     property OnPermissionRequested: TWebViewPermissionEvent read FOnPermissionRequested write FOnPermissionRequested;
-    /// <summary>웹뷰가 <b>준비됐습니다</b> — 이제 탐색·스크립트가 곧바로 듣습니다.</summary>
+    /// <summary>The web view is ready - navigation and script now take effect right away.</summary>
     /// <remarks>
-    ///   주의: <b>이 신호가 없어서 앱마다 덮개를 자작하고 있었다.</b> 준비 여부를 밖에서 알 길이
-    ///   없으니 「첫 <c>OnNavigationCompleted</c> 까지 가린다」로 에두를 수밖에 없었는데, 그
-    ///   길은 탐색이 <b>한 번도 성공하지 않으면</b> 영영 걷히지 않는다.
-    ///   주의: <b>보류된 탐색을 실행한 <u>뒤</u>에 온다</b> — 이 핸들러에서 <c>Navigate</c> 를
-    ///   부르면 그것이 이긴다(앞의 것을 덮는다).
-    ///   주의: <b>준비는 한 번이 아니다</b>: 테마·부모 변경으로 창이 다시 만들어지면 웹뷰도 다시
-    ///   태어나 이 이벤트가 또 온다.
+    ///   Warning: without this signal every app was making its own cover. With no way to know readiness from
+    ///   outside, the only workaround was "hide it until the first <c>OnNavigationCompleted</c>", and that cover is
+    ///   never removed if no navigation ever succeeds.
+    ///   Warning: it comes after the pending navigation has run - calling <c>Navigate</c> in this handler wins (it
+    ///   replaces the earlier one).
+    ///   Warning: ready does not happen only once: when the window is recreated by a theme or parent change, the web
+    ///   view is created again and this event comes again.
     /// </remarks>
     property OnReady: TNotifyEvent read FOnReady write FOnReady;
-    /// <summary>페이지가 <c>alert</c>·<c>confirm</c>·<c>prompt</c>·<c>beforeunload</c> 를 띄우려 할 때 발생합니다.</summary>
-    /// <remarks>주의: 처리하지 않으면 <see cref="BuiltInScriptDialogs"/> 가 정한다. 인자는
-    ///   <see cref="TWebViewScriptDialogEvent"/> 참조.</remarks>
+    /// <summary>Raised when the page is about to show <c>alert</c>, <c>confirm</c>, <c>prompt</c> or <c>beforeunload</c>.</summary>
+    /// <remarks>Warning: if not handled, <see cref="BuiltInScriptDialogs"/> decides. For the arguments see
+    ///   <see cref="TWebViewScriptDialogEvent"/>.</remarks>
     property OnScriptDialog: TWebViewScriptDialogEvent read FOnScriptDialog write FOnScriptDialog;
-    /// <summary>인쇄·PDF 굽기가 끝났다 — <see cref="PrintToPdfAsync"/> · <see cref="Print"/> 의 답.</summary>
-    /// <remarks>주의: <b>대화상자를 띄운 인쇄에는 오지 않는다</b>(언제 닫을지 우리는 모른다).</remarks>
+    /// <summary>Printing or PDF generation finished - the answer to <see cref="PrintToPdfAsync"/> and <see cref="Print"/>.</summary>
+    /// <remarks>Warning: not raised for printing that showed a dialog (we do not know when it will be closed).</remarks>
     property OnPrintDone: TWebViewPrintDoneEvent read FOnPrintDone write FOnPrintDone;
-    /// <summary>웹뷰의 프로세스가 죽었다 — <b>듣지 않으면 화면이 말없이 죽는다</b>.</summary>
+    /// <summary>The web view's process died - if you do not listen, the screen dies silently.</summary>
     property OnProcessFailed: TWebViewProcessFailedEvent read FOnProcessFailed write FOnProcessFailed;
-    /// <summary>소스 URL 이 변경될 때 발생합니다.</summary>
+    /// <summary>Raised when the source URL changes.</summary>
     property OnSourceChanged: TWebViewSourceEvent read FOnSourceChanged write FOnSourceChanged;
-    /// <summary>페이지가 메시지를 보낼 때 발생합니다(JS 쪽의 <c>window.chrome.webview.postMessage</c>).</summary>
-    /// <remarks>주의: 메인 스레드에서 불린다 — DLL 콜백을 그대로 잇지 않고 창 메시지로 넘긴다.</remarks>
+    /// <summary>Raised when the page sends a message (<c>window.chrome.webview.postMessage</c> on the JS side).</summary>
+    /// <remarks>Warning: called on the main thread - the DLL callback is not passed straight through but forwarded
+    /// as a window message.</remarks>
     property OnWebMessage: TWebViewMessageEvent read FOnWebMessage write FOnWebMessage;
-    /// <summary><see cref="AddRequestFilter"/> 로 건 필터에 걸린 요청이 나가기 직전에 발생합니다.</summary>
-    /// <remarks>주의: 동기로 불린다 — 규칙은 <see cref="TWebViewRequestEvent"/> 참조.</remarks>
+    /// <summary>Raised right before a request that matched a filter set with <see cref="AddRequestFilter"/> goes out.</summary>
+    /// <remarks>Warning: called synchronously - for the rules see <see cref="TWebViewRequestEvent"/>.</remarks>
     property OnWebResourceRequested: TWebViewRequestEvent read FOnWebResourceRequested write FOnWebResourceRequested;
-    /// <summary>상태 코드가 <see cref="ResponseStatusFilter"/> 이상인 응답이 왔습니다.</summary>
-    /// <remarks>주의: 이 이벤트가 비어 있으면 네이티브가 응답 관찰을 아예 걸지 않는다 — 모든 응답에 오는 이벤트라서다.</remarks>
+    /// <summary>A response arrived whose status code is <see cref="ResponseStatusFilter"/> or higher.</summary>
+    /// <remarks>Warning: if this event is unassigned, the native side does not observe responses at all - because
+    /// the event would come for every response.</remarks>
     property OnWebResourceResponseReceived: TWebViewResponseEvent read FOnWebResourceResponseReceived write SetOnWebResourceResponseReceived;
   end;
 
-/// <summary>앱 테마를 페이지에 심는 스크립트 — 지금 테마로 만든다.</summary>
-/// <param name="AExtraCss">테마 시트 뒤에 덧붙일 CSS(<see cref="TWebView.PageThemeCss"/> 와 같은 뜻).</param>
-/// <param name="AScheme">문서의 <c>color-scheme</c> 을 누가 정하는가(<see cref="TWebView.PageColorScheme"/>).</param>
+/// <summary>Script that injects the app theme into a page - built from the current theme.</summary>
+/// <param name="AExtraCss">CSS to append after the theme sheet (same meaning as <see cref="TWebView.PageThemeCss"/>).</param>
+/// <param name="AScheme">Who decides the document's <c>color-scheme</c> (<see cref="TWebView.PageColorScheme"/>).</param>
 /// <param name="AExtraJs">
-///   테마가 적용될 때마다(문서 생성 시점·테마 전환 때) 도는 JS 본문. 인자 <c>dark</c>(boolean)를 받는다.
-///   문서 생성 시점이라 <c>&lt;html&gt;</c>·<c>&lt;body&gt;</c> 가 아직 없을 수 있다.
-///   실행 중 예외도, <b>문법 오류</b>도 이 본문 안에서 그친다 - 나머지 테마 스크립트와 첫 문서 신호는 그대로 돈다.
+///   Body of JS that runs every time the theme is applied (at document creation and on theme switches). It receives
+///   the argument <c>dark</c> (boolean). At document creation <c>&lt;html&gt;</c> and <c>&lt;body&gt;</c> may not
+///   exist yet.
+///   Runtime exceptions and syntax errors stay within this body - the rest of the theme script and the first
+///   document signal still run.
 /// </param>
 /// <returns>
-///   문서 생성 스크립트로 걸어도, 떠 있는 문서에 <c>ExecuteScript</c> 로 밀어도 되는 JS.
-///   <c>:root</c> 에 <c>--sc-*</c>(테마 색 전부·글꼴·치수)를 심고, 빈자리를 메우는 기본 레이어
-///   <c>@layer sc-base</c> 를 얹고, <c>html[data-sc-theme]</c> 을 세우며 <c>window</c> 에
-///   <c>sc-theme</c> 이벤트를 낸다. 끝에 첫 문서 신호(<c>{"__sc":"shown"}</c>)가 붙는다.
+///   JS that can be installed as a document creation script or pushed into an open document with
+///   <c>ExecuteScript</c>. It puts <c>--sc-*</c> (all theme colors, fonts, sizes) on <c>:root</c>, adds the base
+///   layer <c>@layer sc-base</c> that fills gaps, sets <c>html[data-sc-theme]</c> and fires the <c>sc-theme</c>
+///   event on <c>window</c>. The first document signal (<c>{"__sc":"shown"}</c>) is appended at the end.
 /// </returns>
 /// <remarks>
-///   주의: <see cref="TWebView"/> 는 이것을 스스로 건다. DLL 을 직접 부르는 호스트
-///   (<c>TWebBrowser</c>)가 같은 모양을 쓰도록 공개한다 — 두 벌이 되면 한쪽만 고쳐진다.
-///   주의: <b>테마가 바뀌면 다시 만들어야 한다</b>(색이 값으로 박힌다).
+///   Warning: <see cref="TWebView"/> installs this itself. It is public so that hosts that call the DLL directly
+///   (<c>TWebBrowser</c>) use the same shape - with two copies only one would get fixed.
+///   Warning: it must be rebuilt when the theme changes (colors are baked in as values).
 /// </remarks>
 function WebViewPageThemeScript(const AExtraCss: string; AScheme: TWebViewColorScheme;
   const AExtraJs: string = ''): string;
 
-/// <summary>지금 테마에 맞는 WebView2 색 구성표 값(1 = LIGHT · 2 = DARK).</summary>
+/// <summary>WebView2 color scheme value matching the current theme (1 = LIGHT, 2 = DARK).</summary>
 function WebViewPreferredColorScheme: Integer;
 
 resourcestring

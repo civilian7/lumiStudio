@@ -1,6 +1,6 @@
 ﻿unit Vcl.TextEditor.SQL.MySQL;
 
-/// <summary>MySQL/MariaDB 방언 등록(uses 포함 시 자동).</summary>
+/// <summary>Registers the MySQL/MariaDB dialect (automatic when in uses).</summary>
 
 interface
 

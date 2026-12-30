@@ -16,7 +16,7 @@
 ///   <para>Names are Delphi's: <c>Caption</c>, <c>Text</c>, <c>OnClick</c>; a method answers to its first letter in
 ///   lower case as well (<c>btnSave.click()</c>). <c>host</c> gives <c>log</c>, <c>showMessage</c> and
 ///   <c>confirm</c>; <c>console.log</c>/<c>warn</c>/<c>error</c> go to <c>host.log</c> (OnLog).</para>
-///   <para>Note: <b>the script's state lives until <see cref="TFormScript.Reset"/></b> (or the component goes): an
+///   <para>Note: the script's state lives until <see cref="TFormScript.Reset"/> (or the component goes): an
 ///   event a script set keeps calling its function, and <see cref="TFormScript.Eval"/> and
 ///   <see cref="TFormScript.Call"/> run in the same globals. Reset gives the events back as they were before.</para>
 ///   <para>Note: the components are the ones the form holds when the script starts; one made later is not there by

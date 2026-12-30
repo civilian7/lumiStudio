@@ -6,18 +6,18 @@ uses
   System.SysUtils;
 
 type
-  /// <summary>이미지 처리 오류. Status 로 원인 코드를 본다.</summary>
+  /// <summary>Image processing error. See Status for the cause code.</summary>
   EImageError = class(Exception)
   strict private
     FStatus: Integer;
   public
     constructor Create(AStatus: Integer; const AMessage: string);
 
-    /// <summary>오류 코드(생성자의 AStatus 값).</summary>
+    /// <summary>Error code (the AStatus value of the constructor).</summary>
     property Status: Integer read FStatus;
   end;
 
-  /// <summary>픽셀 형식(채널 구성·비트 깊이).</summary>
+  /// <summary>Pixel format (channel layout, bit depth).</summary>
   TImagePixelFormat = (
     pfUnknown,
     pfGray8,
@@ -27,7 +27,7 @@ type
     pfBGR8,
     pfBGRA8);
 
-  /// <summary>이미지 파일 형식. ifAuto 는 형식을 자동으로 정한다.</summary>
+  /// <summary>Image file format. ifAuto decides the format automatically.</summary>
   TImageFormat = (
     ifAuto,
     ifJPEG,
@@ -44,11 +44,11 @@ type
     ifPNM,
     ifHEIF);
 
-  /// <summary>리샘플링 필터 종류.</summary>
+  /// <summary>Kind of resampling filter.</summary>
   TResampleFilter = (
     rfNearest,
     rfBilinear,
-    rfBicubic,        // = Lanczos3 (호환성)
+    rfBicubic,        // = Lanczos3 (compatibility)
     rfBox,
     rfTriangle,       // = Bilinear
     rfHermite,
@@ -70,7 +70,7 @@ const
   rfSpline = rfBSpline;
 
 type
-  /// <summary>이미지 크기·행 간격·픽셀 형식 정보.</summary>
+  /// <summary>Image size, row pitch and pixel format information.</summary>
   TImageDataInfo = record
     Width: Cardinal;
     Height: Cardinal;
@@ -79,7 +79,7 @@ type
     Premultiplied: Boolean;
   end;
 
-  /// <summary>픽셀 버퍼 잠금 정보. Pixels 는 첫 픽셀의 주소.</summary>
+  /// <summary>Pixel buffer lock information. Pixels is the address of the first pixel.</summary>
   TLockInfo = record
     Pixels: PByte;
     Stride: Cardinal;

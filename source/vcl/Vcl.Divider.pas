@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   구분선 컨트롤. 가로/세로 테마 구분선과 선택적 캡션을 표시합니다.
+///   Divider control. Shows a horizontal or vertical themed divider and an optional caption.
 /// </summary>
 unit Vcl.Divider;
 
@@ -11,10 +11,10 @@ uses
   System.SysUtils,
   System.Classes,
   System.Types,
-  Winapi.Messages,  { TMessage · CM_TEXTCHANGED — 캡션 갱신 훅 }
+  Winapi.Messages,  { TMessage · CM_TEXTCHANGED — caption update hook }
   Vcl.WinControls,
   Vcl.Color,
-  Vcl.PropertyTypes,     { TProperty — Line 그룹 프로퍼티 }
+  Vcl.PropertyTypes,     { TProperty — Line group property }
   Vcl.Controls,
   Vcl.Themes,
   Vcl.UIAProvider;
@@ -22,7 +22,7 @@ uses
 
 type
   /// <summary>
-  ///   구분선 방향
+  ///   Divider direction
   /// </summary>
   TDividerOrientation = (
     doHorizontal,
@@ -30,7 +30,7 @@ type
   );
 
   /// <summary>
-  ///   캡션 정렬 (가로 구분선 전용)
+  ///   Caption alignment (horizontal dividers only)
   /// </summary>
   TDividerCaptionAlign = (
     dcaLeft,
@@ -38,7 +38,7 @@ type
     dcaRight
   );
 
-  /// <summary>구분선 선 모양.</summary>
+  /// <summary>Divider line shape.</summary>
   TDividerLineStyle = (
     dlsSolid,
     dlsDash,
@@ -46,14 +46,13 @@ type
   );
 
   /// <summary>
-  ///   구분선의 선 속성(색·굵기·모양·불투명도)을 묶는 그룹 프로퍼티.
+  ///   Group property bundling a divider's line attributes (color, width, shape, opacity).
   /// </summary>
   /// <remarks>
-  ///   <para>주의: <c>Alpha</c>·<c>Width</c> 는 <c>Single</c> 이라 <b><c>default</c> 를 쓸 수 없다</b>
-  ///   — Delphi 의 <c>default</c> 지시어는 서수형에만 붙는다. 실수 프로퍼티에 아무것도 달지
-  ///   않으면 RTL 은 <b>0 을 기본값으로 간주</b>하므로, 기본값이 0 이 아닌 <c>0.6</c>·<c>1.0</c>
-  ///   은 <b>손대지 않은 폼에서도 매번 <c>.dfm</c> 에 기록된다</b>. 그래서 <c>stored</c> 판정
-  ///   함수를 둔다.</para>
+  ///   <para>Warning: <c>Alpha</c> and <c>Width</c> are <c>Single</c>, so <c>default</c> cannot be used — Delphi's
+  ///   <c>default</c> directive attaches only to ordinal types. With nothing on a float property the RTL regards 0 as
+  ///   the default, so the defaults <c>0.6</c> and <c>1.0</c>, which are not 0, would be written to the <c>.dfm</c>
+  ///   every time even in untouched forms. Hence <c>stored</c> test functions.</para>
   /// </remarks>
   TDividerLine = class(TProperty)
   strict private
@@ -71,23 +70,23 @@ type
     constructor Create(AOwner: TPersistent = nil); reintroduce;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>선 불투명도(0.0~1.0, 기본 0.6). 범위를 벗어나면 클램프한다.</summary>
+    /// <summary>Line opacity (0.0~1.0, default 0.6). Clamped if out of range.</summary>
     property Alpha: Single read FAlpha write SetAlpha stored IsAlphaStored;
-    /// <summary>선 색. <c>clNone</c>(기본)이면 스타일시트/테마 <c>border</c> 를 쓴다.</summary>
+    /// <summary>Line color. <c>clNone</c> (default) uses the stylesheet/theme <c>border</c>.</summary>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>선 모양(실선/파선/점선, 기본 실선).</summary>
+    /// <summary>Line shape (solid/dashed/dotted, default solid).</summary>
     property Style: TDividerLineStyle read FStyle write SetStyle default dlsSolid;
-    /// <summary>선 굵기(px, 기본 1.0). 최소 0.5.</summary>
+    /// <summary>Line width (px, default 1.0). At least 0.5.</summary>
     property Width: Single read FWidth write SetWidth stored IsWidthStored;
   end;
 
   /// <summary>
-  ///   테마 적용 구분선. 가로/세로 선을 그리며, 가로일 때 캡션을 끼워 넣을 수 있습니다.
-  ///   선의 색·굵기·모양·불투명도는 <see cref="TDivider.Line"/> 그룹으로 제어합니다.
+  ///   Themed divider. Draws a horizontal or vertical line; when horizontal a caption can be inserted.
+  ///   Line color, width, shape and opacity are controlled by the <see cref="TDivider.Line"/> group.
   ///
-  ///   HWND 가 없는 그래픽 컨트롤이라 OS 가 스스로 발견하지 못한다 — UIA 에는 부모 SC 컨트롤의
-  ///   <b>프래그먼트</b>로 노출된다(<c>TUIAProvider.AppendGraphicChildren</c>).
-  ///   따라서 <b>부모가 SC 컨트롤일 때만</b> 접근성 트리에 나타난다.
+  ///   A graphic control without an HWND, so the OS cannot discover it by itself — exposed to UIA as a fragment of the
+  ///   parent SC control (<c>TUIAProvider.AppendGraphicChildren</c>).
+  ///   So it appears in the accessibility tree only when the parent is an SC control.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDivider = class(TGraphicControl, IAccessibleControl)
@@ -98,39 +97,39 @@ type
 
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure LineChanged(ASender: TObject);
-    procedure Repaint2;   // 값 변경 공통 리페인트
+    procedure Repaint2;   // Common repaint on value change
     procedure SetLine(const AValue: TDividerLine);
     procedure SetCaptionAlign(AValue: TDividerCaptionAlign);
     procedure SetOrientation(AValue: TDividerOrientation);
   protected
     /// <summary>
-    ///   현재 DPI(이 컨트롤의 CurrentPPI)를 반환합니다.
+    ///   Returns the current DPI (this control's CurrentPPI).
     /// </summary>
     function  GetDividerPPI: Integer;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     /// <summary>
-    ///   선 색을 결정한다 — <c>LineColor</c> 가 지정돼 있으면 그것이 최우선이고 항상 그린다.
-    ///   미지정이면 호출측이 스타일시트/테마로 해석해 넘긴 값(<c>ACascaded</c>)을 쓰되,
-    ///   <c>ACascadedDraw</c> 가 False(스타일시트가 <c>border-color: transparent</c> 로
-    ///   테두리 없음을 지정)면 선을 그리지 말아야 한다는 뜻으로 <c>ADraw</c> 를 False 로 낸다.
+    ///   Decides the line color — if <c>LineColor</c> is set it has top priority and is always drawn.
+    ///   If unset, uses the value the caller resolved from stylesheet/theme (<c>ACascaded</c>), but if
+    ///   <c>ACascadedDraw</c> is False (the stylesheet specifies no border with <c>border-color: transparent</c>),
+    ///   returns <c>ADraw</c> False meaning the line should not be drawn.
     /// </summary>
-    /// <param name="ACascaded">스타일시트/테마 캐스케이드로 이미 해석된 색.</param>
-    /// <param name="ACascadedDraw"><c>ResolveStyleColor</c> 가 돌려준, 캐스케이드 색이 실제로
-    ///   그릴 수 있는 색인지 여부.</param>
-    /// <param name="ADraw">선을 그려야 하면 True, transparent 로 생략해야 하면 False.</param>
+    /// <param name="ACascaded">Color already resolved by the stylesheet/theme cascade.</param>
+    /// <param name="ACascadedDraw">Whether the cascade color is actually drawable, as returned by
+    ///   <c>ResolveStyleColor</c>.</param>
+    /// <param name="ADraw">True if the line should be drawn, False if omitted for transparent.</param>
     function  ResolvedLineColor(ACascaded: TColor; ACascadedDraw: Boolean; out ADraw: Boolean): TColor;
-    /// <summary>선 모양에 맞춰 수평선을 그린다(실선/파선/점선 공통 진입점).</summary>
+    /// <summary>Draws a horizontal line according to the line shape (common entry for solid/dashed/dotted).</summary>
     procedure PaintHLine(AX1, AX2, AY: Integer; AColor: TColor);
     procedure DoPaint; override;
 
-    // IAccessibleControl — 구분선은 조작 대상이 아니라 <b>영역 경계</b>다. 캡션이 있으면 그것이
-    // 곧 섹션 제목이라 스크린 리더가 읽어야 한다. 패턴은 없다(그래픽 자식은 Id 위임 경로가
-    // 없어 패턴을 광고하면 죽은 패턴이 된다 — Vcl.UIAProvider.AppendGraphicChildren 주석 참조).
-    /// <summary>UIA 역할 — 캡션이 있으면 텍스트, 없으면 장식용 그룹.</summary>
+    // IAccessibleControl — a divider is not an operation target but an area boundary. With a caption it is the section
+    // title, so screen readers must read it. There are no patterns (graphic children have no Id delegation path, so
+    // advertising a pattern makes a dead pattern — see the Vcl.UIAProvider.AppendGraphicChildren comment).
+    /// <summary>UIA role — text if there is a caption, otherwise a decorative group.</summary>
     function  UIARole: TUIARole;
-    /// <summary>UIA Name — 캡션(없으면 Hint → 컴포넌트 Name).</summary>
+    /// <summary>UIA Name — caption (else Hint → component Name).</summary>
     function  UIAName: string;
-    /// <summary>UIA Value — 캡션과 동일(읽기 전용).</summary>
+    /// <summary>UIA Value — same as the caption (read-only).</summary>
     function  UIAValue: string;
     function  UIAPatterns: TUIAPatterns;
     function  UIAEnabled: Boolean;
@@ -153,29 +152,29 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary><c>AddControl&lt;T&gt;</c> 가 넘긴 글자를 <b>자체 캡션</b>에 넣습니다.</summary>
-    /// <param name="AValue">표시할 글자(구분선 가운데에 들어가는 섹션 제목).</param>
-    /// <returns>항상 True.</returns>
+    /// <summary>Puts the text <c>AddControl&lt;T&gt;</c> passed into its own caption.</summary>
+    /// <param name="AValue">Text to show (section title placed in the middle of the divider).</param>
+    /// <returns>Always True.</returns>
     /// <remarks>
-    ///   주의: 조상 <c>TGraphicControl</c> 은 글자를 받지 않는다고 답한다 — 재정의하지 않으면
-    ///   <c>AddControl</c> 이 「글자를 받지 않는다」며 <c>EControlError</c> 를 낸다.
+    ///   Warning: the ancestor <c>TGraphicControl</c> answers that it takes no text — without overriding,
+    ///   <c>AddControl</c> raises <c>EControlError</c> saying it takes no text.
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
   published
     /// <summary>
-    ///   가로 구분선 중앙에 표시할 캡션. 비우면 선만 그립니다.
+    ///   Caption shown in the middle of a horizontal divider. If empty only the line is drawn.
     /// </summary>
     property Caption;
     /// <summary>
-    ///   캡션 정렬 (가로 전용)
+    ///   Caption alignment (horizontal only)
     /// </summary>
     property CaptionAlign: TDividerCaptionAlign read FCaptionAlign write SetCaptionAlign default dcaCenter;
     /// <summary>
-    ///   선의 색·굵기·모양·불투명도 그룹.
+    ///   Group of line color, width, shape and opacity.
     /// </summary>
     property Line: TDividerLine read FLine write SetLine;
     /// <summary>
-    ///   구분선 방향
+    ///   Divider direction
     /// </summary>
     property Orientation: TDividerOrientation read FOrientation write SetOrientation default doHorizontal;
   end;

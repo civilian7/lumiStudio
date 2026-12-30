@@ -1,12 +1,12 @@
 ﻿/// <summary>
-///   <c>lumibarcode.dll</c> 바인딩. 이 유닛은 <b>네이티브 구조 그대로</b>를 다루고,
-///   델파이 값 타입으로의 변환은 <c>System.Barcode.Engine</c> 이 한다.
+///   Binding of <c>lumibarcode.dll</c>. This unit handles the native structures as is;
+///   conversion to Delphi value types is done by <c>System.Barcode.Engine</c>.
 /// </summary>
 /// <remarks>
-///   주의: DLL 은 <b>지연 로드</b>한다. 바코드를 안 쓰는 앱이 DLL 이 없다고 죽으면 안 되고,
-///   디자이너에서도 마찬가지다 — <see cref="BarcodeApiAvailable"/> 로 확인 후 쓴다.
-///   <para>주의: 호출 규약은 <c>cdecl</c> 다. x86 에서 <c>stdcall</c> 이면 export 이름이
-///   <c>_Name@N</c> 으로 데코레이션되어 32비트에서만 로드가 실패한다(실제로 겪은 함정).</para>
+///   Warning: the DLL is delay loaded. An app that does not use barcodes must not die for lack of the DLL,
+///   and neither may the designer: check with <see cref="BarcodeApiAvailable"/> before use.
+///   <para>Warning: the calling convention is <c>cdecl</c>. With <c>stdcall</c> on x86 the export name is
+///   decorated as <c>_Name@N</c>, so loading fails only on 32-bit.</para>
 /// </remarks>
 unit System.Barcode.Api;
 
@@ -18,21 +18,21 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>네이티브 DLL 이름. 32/64 동일명 — 배포 폴더로 구분한다.</summary>
+  /// <summary>Native DLL name. Same name for 32/64: distinguished by deployment folder.</summary>
   BARCODE_DLL = 'lumibarcode.dll';
 
-  /// <summary>오류 문구 버퍼 크기(lumi_barcode.h 와 짝).</summary>
+  /// <summary>Error message buffer size (pairs with lumi_barcode.h).</summary>
   BC_ERRMSG_LEN = 256;
 
-  /// <summary>zint 오류 경계 — 이 값 이상이면 실패, 1~4 는 경고.</summary>
+  /// <summary>zint error boundary: this value or above is a failure, 1 to 4 are warnings.</summary>
   BC_ERROR = 5;
 
-  /// <summary>찾을 심볼로지 비트마스크. 0 이면 DataMatrix 만 본다(우리 기본 용도).</summary>
+  /// <summary>Bit mask of symbologies to look for. If 0, only DataMatrix (our default use).</summary>
   /// <remarks>
-  ///   주의: 전부 켜면 느려지고 <b>오탐이 생긴다</b> — 본문 글자 뭉치를 1D 로 읽는 일이 있다.
-  ///   주의: 아래 어느 비트에도 걸리지 않는 값(오타 난 마스크)도 <b>조용히 DataMatrix</b> 로
-  ///   떨어진다 — 빈 집합을 "제한 없음"으로 읽어 전 심볼로지를 뒤지는, 가장 느리고
-  ///   오탐 많은 경로로 잘못된 호출을 보내느니 기본 용도로 떨어뜨린 것이다.
+  ///   Warning: turning all on is slower and causes false positives: a clump of body text is sometimes read as 1D.
+  ///   Warning: a value that matches none of the bits below (a mistyped mask) also silently falls to
+  ///   DataMatrix: rather than sending a wrong call down the slowest, most false-positive path that reads the empty
+  ///   set as "no restriction" and searches all symbologies, it falls to the default use.
   /// </remarks>
   BC_SYM_DATAMATRIX = $0001;
   BC_SYM_QRCODE     = $0002;
@@ -42,29 +42,29 @@ const
   BC_SYM_CODE39     = $0020;
   BC_SYM_EAN13      = $0040;
   BC_SYM_EAN8       = $0080;
-  { 2026-12-27 부터(<see cref="BarcodeReaderFormats"/> 로 확인). UPCA 를 켜면 0 으로 시작하는 EAN-13 이
-    12자리 UPC-A 로 온다 — 같은 막대다. }
+  { Check with <see cref="BarcodeReaderFormats"/>. With UPCA on, an EAN-13 starting with 0 comes as a
+    12-digit UPC-A: the same bars. }
   BC_SYM_ITF        = $0100;
   BC_SYM_UPCA       = $0200;
   BC_SYM_UPCE       = $0400;
   BC_SYM_CODE93     = $0800;
   BC_SYM_CODABAR    = $1000;
 
-  /// <summary>회전·반전까지 뒤진다. 느리지만 사진 판독에는 켠다.</summary>
+  /// <summary>Also searches rotations and inversions. Slow, but turn it on for reading photos.</summary>
   BC_READ_TRY_HARDER    = $0001;
-  /// <summary>한 장에서 여러 개를 찾는다. 끄면 처음 하나에서 멈춘다.</summary>
+  /// <summary>Finds several in one image. If off, stops at the first one.</summary>
   BC_READ_MULTI         = $0002;
-  /// <summary>찾았으나 못 푼 심볼도 돌려준다(<c>Ok</c>=0, 위치는 채워짐).</summary>
+  /// <summary>Also returns symbols found but not decoded (<c>Ok</c>=0, position filled in).</summary>
   BC_READ_RETURN_ERRORS = $0004;
-  /// <summary>못 찾았을 때만 그림을 30도와 60도 돌려 막대 코드를 다시 찾는다. 자리는 원래 그림의 것이다.</summary>
+  /// <summary>Only when nothing was found, rotates the picture by 30 and 60 degrees and searches bar codes again. Positions are those of the original picture.</summary>
   BC_READ_TRY_TILT      = $0008;
-  /// <summary>문자 집합을 밝히지 않은 글이 UTF-8 이 아니면 한국어 완성형(CP949)으로 본다.</summary>
+  /// <summary>If text with no declared character set is not UTF-8, treats it as Korean Wansung (CP949).</summary>
   BC_READ_KOREAN        = $0010;
-  /// <summary><c>BC_READ_MULTI</c> 로 찾을 개수(1~255)의 자리. 0 이면 8.</summary>
+  /// <summary>Place for the number (1 to 255) to find with <c>BC_READ_MULTI</c>. 0 means 8.</summary>
   BC_READ_MAX_SHIFT     = 8;
 
 type
-  /// <summary>사각형(바·모듈). 단위는 모듈.</summary>
+  /// <summary>Rectangle (bar/module). Units are modules.</summary>
   TBcNativeRect = record
     X: Single;
     Y: Single;
@@ -73,7 +73,7 @@ type
   end;
   PBcNativeRect = ^TBcNativeRect;
 
-  /// <summary>육각형 모듈(MaxiCode).</summary>
+  /// <summary>Hexagonal module (MaxiCode).</summary>
   TBcNativeHexagon = record
     CX: Single;
     CY: Single;
@@ -82,7 +82,7 @@ type
   end;
   PBcNativeHexagon = ^TBcNativeHexagon;
 
-  /// <summary>원(MaxiCode 중앙 과녁 등).</summary>
+  /// <summary>Circle (MaxiCode central bullseye etc.).</summary>
   TBcNativeCircle = record
     CX: Single;
     CY: Single;
@@ -91,7 +91,7 @@ type
   end;
   PBcNativeCircle = ^TBcNativeCircle;
 
-  /// <summary>HRT 한 조각. 문자열은 TextOffset 이 가리키는 풀 안에 있다.</summary>
+  /// <summary>One piece of HRT. The string is in the pool that TextOffset points into.</summary>
   TBcNativeText = record
     X: Single;
     Y: Single;
@@ -102,7 +102,7 @@ type
   end;
   PBcNativeText = ^TBcNativeText;
 
-  /// <summary>인코딩 결과. 네이티브가 단일 블록으로 할당한다.</summary>
+  /// <summary>Encoding result. The native side allocates it as a single block.</summary>
   TBcNativeResult = record
     Width: Single;
     Height: Single;
@@ -124,7 +124,7 @@ type
   end;
   PBcNativeResult = ^TBcNativeResult;
 
-  /// <summary>인코딩 옵션(lumi_barcode.h 의 lumi_bc_options 와 필드 순서·타입이 같아야 한다).</summary>
+  /// <summary>Encoding options (field order and types must match lumi_bc_options of lumi_barcode.h).</summary>
   TBcNativeOptions = record
     Height: Integer;
     WhitespaceWidth: Integer;
@@ -140,12 +140,12 @@ type
     DotSize: Single;
     GuardDescent: Single;
     TextGap: Single;
-    /// <summary>1차 메시지(NUL 종결 UTF-8). nil 이면 지정하지 않음.</summary>
+    /// <summary>Primary message (NUL-terminated UTF-8). If nil, not specified.</summary>
     /// <remarks>
-    ///   주의: <b>이 필드는 셰임 구조체의 맨 끝에 있어야 한다.</b> 중간에 끼워 넣으면
-    ///   그 뒤 필드가 전부 밀려, <b>옛 DLL 이 놓여 있을 때 엉뚱한 값을 읽는다</b> —
-    ///   컴파일도 로드도 통과하고 인코딩 결과만 이상해진다.
-    ///   lumibarcode.dll 을 함께 배포할 것(<c>third_party\win64</c>, built by <c>third_party\src\build.ps1 -Only barcode</c>).
+    ///   Warning: this field must be at the very end of the shim structure. Inserting it in the middle
+    ///   pushes all later fields, so an old DLL in place reads wrong values:
+    ///   compile and load pass and only the encoding result is odd.
+    ///   Deploy lumibarcode.dll with it (<c>third_party\win64</c>, built by <c>third_party\src\build.ps1 -Only barcode</c>).
     /// </remarks>
     Primary: PAnsiChar;
   end;
@@ -159,24 +159,20 @@ type
   TBcSupportedFunc = function(ASymbology: Integer): Integer; cdecl;
   TBcCapsFunc = function(ASymbology: Integer): Cardinal; cdecl;
 
-  /// <summary><c>TBcSymbol</c> 를 가리키는 포인터.</summary>
+  /// <summary>Pointer to <c>TBcSymbol</c>.</summary>
   PBcSymbol = ^TBcSymbol;
   /// <summary>
-  ///   읽힌 심볼 하나. <c>lumi_barcode.h</c> 의 <c>lumi_bc_symbol</c> 과 필드 순서·타입이
-  ///   같아야 한다.
+  ///   One symbol read. Field order and types must match <c>lumi_bc_symbol</c> of <c>lumi_barcode.h</c>.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>packed 로 선언하지 않는다.</b> x64 에서 <c>BytesLen</c> 뒤에 자연 정렬로
-  ///   4바이트 구멍이 생긴다 — packed 로 선언하면 <c>Text</c> 부터 뒤 필드가 전부
-  ///   4바이트씩 밀린다. sizeof 는 x64 88, x86 76 이어야 한다(헤더 배치표·
-  ///   <c>test_read_layout</c> 기준).
-  ///   <para>주의: 판독 성공 판정은 <c>Ok &lt;&gt; 0</c> 이다. <c>ModulePx</c> 는 성공 판별에
-  ///   쓰지 않는다 — 디코드 실패 심볼도 0 이 아닐 수 있고, DataMatrix·QRCode 가 아니면
-  ///   언제나 0 이다.</para>
-  ///   <para>주의: <c>Bytes</c> 는 원시 바이트다 — UUID 같은 이진 데이터는 <c>Text</c> 로
-  ///   받을 수 없다.</para>
-  ///   <para>주의: <c>W</c>/<c>H</c> 는 코너 좌표의 차라 "덮은 픽셀 수 − 1" 이다. <c>Angle</c>
-  ///   은 양수가 시계 방향이고 정수 도라 "모름"과 "정확히 0°"가 구별되지 않는다.</para>
+  ///   Warning: do not declare it packed. On x64 natural alignment leaves a 4-byte hole after <c>BytesLen</c>:
+  ///   declared packed, all fields from <c>Text</c> on shift by 4 bytes. sizeof must be 88 on x64 and 76 on x86
+  ///   (per the header layout table and <c>test_read_layout</c>).
+  ///   <para>Warning: judge read success by <c>Ok &lt;&gt; 0</c>. Do not use <c>ModulePx</c> to judge success:
+  ///   a symbol that failed to decode may be non-zero too, and unless it is DataMatrix/QRCode it is always 0.</para>
+  ///   <para>Warning: <c>Bytes</c> is raw bytes: binary data such as a UUID cannot be received through <c>Text</c>.</para>
+  ///   <para>Warning: <c>W</c>/<c>H</c> are differences of corner coordinates, so "covered pixel count − 1". <c>Angle</c>
+  ///   is clockwise when positive and in whole degrees, so "unknown" and "exactly 0°" cannot be told apart.</para>
   /// </remarks>
   TBcSymbol = record
     Ok: Integer;
@@ -188,16 +184,16 @@ type
     Y: Integer;
     W: Integer;
     H: Integer;
-    /// <summary>네 코너의 픽셀 좌표(좌상·우상·우하·좌하, 심볼 기준).</summary>
+    /// <summary>Pixel coordinates of the four corners (top-left, top-right, bottom-right, bottom-left, relative to the symbol).</summary>
     CornerX: array[0..3] of Integer;
     CornerY: array[0..3] of Integer;
     Angle: Single;
     ModulePx: Single;
   end;
 
-  /// <summary>판독 결과. <c>lumi_bc_read_free</c> 로 해제한다.</summary>
+  /// <summary>Read result. Free with <c>lumi_bc_read_free</c>.</summary>
   PBcReadResult = ^TBcReadResult;
-  /// <summary>판독 결과. 심볼 개수와 심볼 배열 포인터를 담는다.</summary>
+  /// <summary>Read result. Holds the symbol count and a pointer to the symbol array.</summary>
   TBcReadResult = record
     Count: Integer;
     Symbols: PBcSymbol;
@@ -211,53 +207,53 @@ type
   TBcReadFormatsFunc = function: Cardinal; cdecl;
 
 var
-  /// <summary>인코딩. 성공 0, 1~4 경고, 5 이상 실패. 실패해도 AErrMsg 는 채운다.</summary>
+  /// <summary>Encode. Success 0, warnings 1 to 4, failure 5 or more. AErrMsg is filled even on failure.</summary>
   lumi_bc_encode: TBcEncodeFunc = nil;
-  /// <summary>결과 해제. nil 허용.</summary>
+  /// <summary>Frees a result. nil allowed.</summary>
   lumi_bc_free: TBcFreeProc = nil;
-  /// <summary>감싼 zint 버전 문자열.</summary>
+  /// <summary>Version string of the wrapped zint.</summary>
   lumi_bc_version: TBcVersionFunc = nil;
-  /// <summary>심볼로지 지원 여부(1/0).</summary>
+  /// <summary>Whether the symbology is supported (1/0).</summary>
   lumi_bc_symbology_supported: TBcSupportedFunc = nil;
-  /// <summary>심볼로지 능력 비트(ZINT_CAP_*).</summary>
+  /// <summary>Symbology capability bits (ZINT_CAP_*).</summary>
   lumi_bc_symbology_caps: TBcCapsFunc = nil;
 
-  /// <summary>회색조 버퍼에서 심볼을 읽는다. 성공(0개를 찾은 것 포함) 0, 인자 오류 -1,
-  ///   내부 실패 -2.</summary>
+  /// <summary>Reads symbols from a grayscale buffer. Success (including finding 0) 0, argument error -1,
+  ///   internal failure -2.</summary>
   /// <remarks>
-  ///   주의: 결과는 반드시 <c>lumi_bc_read_free</c> 로 해제한다.
-  ///   주의: <c>AResult</c> 는 <b>성공(0)일 때만</b> 설정된다 — 인자 오류(-1) 뿐 아니라
-  ///   내부 실패(-2)에서도 설정되지 않으므로, 호출 전에 반드시 nil 로 초기화해 둔다.
-  ///   주의: 호출 전 <see cref="BarcodeReaderAvailable"/> 로 확인한다. 확인 없이 부르면
-  ///   구버전 DLL(판독 미포함)에서는 이 포인터가 nil 이라 AV 가 난다.
+  ///   Warning: the result must be freed with <c>lumi_bc_read_free</c>.
+  ///   Warning: <c>AResult</c> is set only on success (0): it is not set on an argument error (-1) nor on an
+  ///   internal failure (-2), so always initialize it to nil before the call.
+  ///   Warning: check with <see cref="BarcodeReaderAvailable"/> before calling. Calling without checking causes an AV
+  ///   on an old DLL (without reading), because this pointer is nil.
   /// </remarks>
   lumi_bc_read: TBcReadFunc = nil;
-  /// <summary>lumi_bc_read 가 돌려준 결과를 해제한다. nil 허용.</summary>
+  /// <summary>Frees a result returned by lumi_bc_read. nil allowed.</summary>
   lumi_bc_read_free: TBcReadFreeProc = nil;
-  /// <summary>감싼 zxing-cpp 버전 문자열.</summary>
+  /// <summary>Version string of the wrapped zxing-cpp.</summary>
   lumi_bc_reader_version: TBcReaderVersionFunc = nil;
-  /// <summary>이 DLL 이 아는 <c>BC_SYM_*</c>. 옛 DLL 에는 없다(nil) — <see cref="BarcodeReaderFormats"/> 를 쓴다.</summary>
+  /// <summary>The <c>BC_SYM_*</c> this DLL knows. Old DLLs do not have it (nil): use <see cref="BarcodeReaderFormats"/>.</summary>
   lumi_bc_read_formats: TBcReadFormatsFunc = nil;
 
-/// <summary>DLL 을 (필요하면) 로드하고 진입점이 모두 확보됐는지 반환합니다.</summary>
-/// <returns>바코드 API 를 쓸 수 있으면 True.</returns>
-/// <remarks>여러 번 불러도 로드는 한 번이다. 실패는 기억해 두고 매번 재시도하지 않는다.</remarks>
+/// <summary>Loads the DLL (if needed) and returns whether all entry points were obtained.</summary>
+/// <returns>True if the barcode API can be used.</returns>
+/// <remarks>Calling it several times loads only once. A failure is remembered and not retried every time.</remarks>
 function BarcodeApiAvailable: Boolean;
 
-/// <summary>DLL 로드에 실패한 사유(성공했거나 아직 시도 전이면 빈 문자열).</summary>
+/// <summary>Why loading the DLL failed (empty string if it succeeded or has not been tried).</summary>
 function BarcodeApiLoadError: string;
 
-/// <summary>판독 진입점(<c>lumi_bc_read</c> 등)이 로드됐는지 반환합니다.</summary>
-/// <returns>구버전 DLL(판독 미포함)이면 False. 이때도 인코딩은 <see cref="BarcodeApiAvailable"/>
-///   가 True 면 그대로 쓸 수 있다 — 판독 유무가 인코딩 가용성에 영향을 주지 않는다.</returns>
+/// <summary>Returns whether the reading entry points (<c>lumi_bc_read</c> etc.) were loaded.</summary>
+/// <returns>False for an old DLL (without reading). Even then encoding can be used as is if <see cref="BarcodeApiAvailable"/>
+///   is True: reading availability does not affect encoding availability.</returns>
 /// <remarks>
-///   주의: 이 값을 확인하지 않고 <c>lumi_bc_read</c> 를 부르면 함수 포인터가 nil 이라 AV 가
-///   난다. <c>BarcodeApiAvailable</c> 과 마찬가지로 반드시 먼저 확인한 뒤 부른다.
+///   Warning: calling <c>lumi_bc_read</c> without checking this value causes an AV because the function pointer is nil.
+///   As with <c>BarcodeApiAvailable</c>, always check first and then call.
 /// </remarks>
 function BarcodeReaderAvailable: Boolean;
 
-/// <summary>읽을 수 있는 <c>BC_SYM_*</c> 의 합. 판독이 없으면 0, 종류를 더하기 전의 DLL 이면 처음 여덟 가지.</summary>
-/// <remarks>주의: DLL 은 <b>모르는 비트를 조용히 무시한다</b>. 부르기 전에 이것으로 확인한다.</remarks>
+/// <summary>Sum of the readable <c>BC_SYM_*</c>. 0 without reading, the first eight kinds for a DLL from before kinds were added.</summary>
+/// <remarks>Warning: the DLL silently ignores bits it does not know. Check with this before calling.</remarks>
 function BarcodeReaderFormats: Cardinal;
 
 implementation

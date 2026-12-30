@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   각 페이지(탭)에 TForm 을 임베드하는 페이지 컨트롤.
-///   TPageControl 을 확장하여, AddForm 으로 넘긴 폼 클래스를 인스턴스화하고
-///   해당 페이지에 캡션·테두리 없이 alClient 로 임베드합니다.
+///   Page control that embeds a TForm on each page (tab).
+///   Extends TPageControl: instantiates the form class given to AddForm and embeds it on the page with alClient,
+///   without caption or border.
 /// </summary>
 unit Vcl.FormContainer;
 
@@ -19,25 +19,24 @@ uses
 
 resourcestring
   SClassNameEmpty = '클래스 이름이 비어 있습니다.';
-  // 주의: 원문은 'sLineBreak' 로 두 리터럴을 이어붙였으나, sLineBreak 는 컴파일 타임 상수가
-  // 아니라(System.SysUtils 의 var) resourcestring 리터럴 안에 쓸 수 없다. 같은 값(Win64=CRLF)
-  // 을 내는 #13#10 으로 대체 — 문구 자체는 바뀌지 않았다.
+  // Warning: the original joined two literals with 'sLineBreak', but sLineBreak is not a compile time constant (it is a
+  // var in System.SysUtils) and cannot be used in a resourcestring literal. Replaced with #13#10, which gives the same
+  // value (Win64=CRLF) - the text itself did not change.
   SClassNotRegistered = '등록되지 않은 클래스입니다: %s'#13#10'해당 유닛의 initialization 에 RegisterClass(%s) 를 추가하세요.';
   SNotDescendantOf = '%s 는 %s 파생이 아닙니다.';
   SNotFormOrFrame = '%s 는 TForm 도 TWinFrame 도 아닙니다.';
 
 type
-  /// <summary>폼/프레임 컨테이너 오류(미등록 클래스 등).</summary>
+  /// <summary>Form or frame container error (unregistered class and so on).</summary>
   EFormContainerError = class(Exception);
 
 
-  /// <summary>임베드할 프레임 클래스 참조(메타클래스). AddFrame 의 인자 타입.</summary>
+  /// <summary>Frame class reference (metaclass) to embed. Argument type of AddFrame.</summary>
   TFrameClass = class of TWinFrame;
 
   /// <summary>
-  ///   페이지마다 TForm 을 임베드하는 페이지 컨트롤. 각 탭이 하나의 폼을 순수
-  ///   콘텐츠(캡션/테두리 없음)로 담습니다. 폼의 수명은 소속 페이지에 종속되어,
-  ///   탭을 닫으면 임베드된 폼도 함께 해제됩니다.
+  ///   Page control that embeds a TForm per page. Each tab holds one form as pure content (no caption or border).
+  ///   The form's lifetime depends on its page, so closing a tab also frees the embedded form.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TFormPageControl = class(TPageControl)
@@ -49,83 +48,82 @@ type
     function  ResolveClass(const AClassName: string; AExpected: TClass): TPersistentClass;
   public
     /// <summary>
-    ///   새 페이지(탭)를 만들고 AFormClass 를 인스턴스화하여 그 페이지에
-    ///   캡션·테두리 없이 alClient 로 임베드합니다.
-    ///   생성된 폼의 Owner 는 페이지가 되어, 탭을 닫으면 폼도 자동 해제됩니다.
+    ///   Creates a new page (tab), instantiates AFormClass and embeds it on that page with alClient, without caption
+    ///   or border. The Owner of the created form is the page, so closing the tab frees the form too.
     /// </summary>
     /// <param name="AFormClass">
-    ///   임베드할 TForm 파생 클래스. DFM 리소스를 가진 폼이어야 합니다(표준 Create 사용).
-    ///   nil 이면 아무 동작 없이 nil 을 반환합니다.
+    ///   TForm descendant class to embed. It must be a form with a DFM resource (the standard Create is used).
+    ///   If nil, does nothing and returns nil.
     /// </param>
     /// <param name="ACaption">
-    ///   탭 제목. 빈 문자열이면 폼의 Caption 을, 그것도 비어 있으면 폼의 ClassName 을 사용합니다.
+    ///   Tab title. If empty, the form's Caption is used, and if that is empty too, the form's ClassName.
     /// </param>
-    /// <returns>임베드된 폼 인스턴스. AFormClass 가 nil 이면 nil.</returns>
+    /// <returns>The embedded form instance. nil if AFormClass is nil.</returns>
     function AddForm(AFormClass: TFormClass; const ACaption: string = ''): TForm; overload;
 
     /// <summary>
-    ///   <b>클래스 이름만으로</b> 폼을 만들어 새 탭에 임베드합니다.
-    ///   클래스는 미리 <c>RegisterClass</c>(또는 <c>RegisterClasses</c>)로 등록돼 있어야 합니다.
+    ///   Creates a form by class name only and embeds it in a new tab.
+    ///   The class must be registered beforehand with <c>RegisterClass</c> (or <c>RegisterClasses</c>).
     /// </summary>
-    /// <param name="AClassName">등록된 폼 클래스 이름(예: <c>'TfrmCustomer'</c>).</param>
-    /// <param name="ACaption">탭 제목. 빈 문자열이면 폼 Caption → ClassName 순으로 정합니다.</param>
-    /// <returns>임베드된 폼 인스턴스.</returns>
+    /// <param name="AClassName">Registered form class name (for example <c>'TfrmCustomer'</c>).</param>
+    /// <param name="ACaption">Tab title. If empty it is decided in the order form Caption, ClassName.</param>
+    /// <returns>The embedded form instance.</returns>
     /// <exception cref="EFormContainerError">
-    ///   이름이 등록돼 있지 않거나, 등록된 클래스가 <c>TForm</c> 파생이 아닐 때.
+    ///   When the name is not registered or the registered class is not a <c>TForm</c> descendant.
     /// </exception>
     /// <remarks>
-    ///   주의: <b>등록은 앱의 몫입니다.</b> 유닛의 <c>initialization</c> 에
-    ///   <c>RegisterClass(TfrmCustomer)</c> 를 넣어 두면, 화면 전환 로직이 폼 유닛을
-    ///   uses 하지 않고도 이름 문자열만으로 화면을 열 수 있습니다(메뉴·설정·스크립트 연동).
-    ///   등록을 잊었을 때는 조용히 실패하지 않고 <b>클래스 이름을 담은 예외</b>를 던집니다.
+    ///   Warning: registration is the app's job. Put <c>RegisterClass(TfrmCustomer)</c> in the unit's
+    ///   <c>initialization</c>, and screen switching logic can open screens by name string without using the form unit
+    ///   (menu, settings, script integration). Forgetting to register does not fail silently; it raises an exception
+    ///   containing the class name.
     /// </remarks>
     function AddForm(const AClassName: string; const ACaption: string = ''): TForm; overload;
 
     /// <summary>
-    ///   프레임을 만들어 새 탭에 임베드합니다. 폼보다 가벼운 화면 단위를 담을 때 씁니다.
+    ///   Creates a frame and embeds it in a new tab. Use it for screen units lighter than a form.
     /// </summary>
-    /// <param name="AFrameClass">임베드할 <c>TWinFrame</c> 파생 클래스. nil 이면 nil 반환.</param>
-    /// <param name="ACaption">탭 제목. 빈 문자열이면 클래스 이름을 씁니다.</param>
-    /// <returns>임베드된 프레임 인스턴스.</returns>
+    /// <param name="AFrameClass">A <c>TWinFrame</c> descendant class to embed. Returns nil if nil.</param>
+    /// <param name="ACaption">Tab title. If empty the class name is used.</param>
+    /// <returns>The embedded frame instance.</returns>
     function AddFrame(AFrameClass: TFrameClass; const ACaption: string = ''): TWinFrame; overload;
 
-    /// <summary><b>클래스 이름만으로</b> 프레임을 만들어 새 탭에 임베드합니다.</summary>
-    /// <param name="AClassName">등록된 프레임 클래스 이름(예: <c>'TframeOrders'</c>).</param>
-    /// <param name="ACaption">탭 제목. 빈 문자열이면 클래스 이름을 씁니다.</param>
-    /// <returns>임베드된 프레임 인스턴스.</returns>
+    /// <summary>Creates a frame by class name only and embeds it in a new tab.</summary>
+    /// <param name="AClassName">Registered frame class name (for example <c>'TframeOrders'</c>).</param>
+    /// <param name="ACaption">Tab title. If empty the class name is used.</param>
+    /// <returns>The embedded frame instance.</returns>
     /// <exception cref="EFormContainerError">
-    ///   이름이 등록돼 있지 않거나, 등록된 클래스가 <c>TWinFrame</c> 파생이 아닐 때.
+    ///   When the name is not registered or the registered class is not a <c>TWinFrame</c> descendant.
     /// </exception>
     function AddFrame(const AClassName: string; const ACaption: string = ''): TWinFrame; overload;
 
     /// <summary>
-    ///   이름으로 화면을 <b>열거나 이미 열려 있으면 그 탭을 활성화</b>합니다.
-    ///   폼이든 프레임이든 등록된 것을 알아서 판별합니다.
+    ///   Opens a screen by name, or activates its tab if it is already open.
+    ///   Works out by itself whether the registered one is a form or a frame.
     /// </summary>
-    /// <param name="AClassName">등록된 폼 또는 프레임 클래스 이름.</param>
-    /// <param name="ACaption">탭 제목(신규 생성 시에만 사용).</param>
-    /// <returns>임베드된 폼 또는 프레임.</returns>
-    /// <exception cref="EFormContainerError">이름이 등록돼 있지 않을 때.</exception>
+    /// <param name="AClassName">Registered form or frame class name.</param>
+    /// <param name="ACaption">Tab title (used only when newly created).</param>
+    /// <returns>The embedded form or frame.</returns>
+    /// <exception cref="EFormContainerError">When the name is not registered.</exception>
     /// <remarks>
-    ///   주의: 같은 화면을 두 번 여는 것을 막는 것이 목적입니다. 메뉴에서 같은 항목을 반복
-    ///   클릭했을 때 탭이 계속 늘어나는 것이 흔한 불편입니다.
+    ///   Warning: the purpose is to prevent opening the same screen twice. Tabs piling up when the same menu item is
+    ///   clicked repeatedly is a common annoyance.
     /// </remarks>
     function OpenByName(const AClassName: string; const ACaption: string = ''): TWinControl;
 
-    /// <summary>지정 클래스 이름의 콘텐츠가 임베드된 탭 인덱스를 찾습니다.</summary>
-    /// <param name="AClassName">찾을 폼/프레임 클래스 이름(대소문자 무시).</param>
-    /// <returns>탭 인덱스. 없으면 -1.</returns>
+    /// <summary>Finds the tab index where content of the given class name is embedded.</summary>
+    /// <param name="AClassName">Form or frame class name to find (case insensitive).</param>
+    /// <returns>Tab index. -1 if none.</returns>
     function IndexOfClass(const AClassName: string): Integer;
 
     /// <summary>
-    ///   현재 활성 탭에 임베드된 폼을 반환합니다. 활성 탭이 없거나 폼이 없으면 nil.
+    ///   Returns the form embedded on the currently active tab. nil if there is no active tab or no form.
     /// </summary>
-    /// <returns>활성 페이지의 임베드 폼, 없으면 nil.</returns>
+    /// <returns>The embedded form of the active page, or nil.</returns>
     function ActiveForm: TForm;
 
     /// <summary>
-    ///   AIndex 번째 페이지에 임베드된 폼을 반환합니다. 범위를 벗어나거나 폼이
-    ///   없으면 nil 입니다(예: AddTab 으로 만든 폼 없는 일반 탭).
+    ///   Returns the form embedded on page AIndex. nil if out of range or there is no form (for example an ordinary
+    ///   tab without a form made with AddTab).
     /// </summary>
     property Forms[AIndex: Integer]: TForm read GetForm;
   end;

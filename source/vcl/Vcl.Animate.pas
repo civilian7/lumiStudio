@@ -1,27 +1,28 @@
 ﻿/// <summary>
-///   애니메이션 <b>코드 헬퍼</b> — 한 줄로 프로퍼티를 움직입니다.
+///   Animation code helper: moves a property in one line.
 /// </summary>
 /// <remarks>
-///   <para>엔진(<c>Vcl.AnimEngine</c>)이 시간을 굴리고, 이 유닛이 "무엇을 어떻게 바꿀지"를 맡는다.
-///   대상 프로퍼티는 이름으로 지정하며 <c>published</c> 여야 한다(RTTI 로 찾는다).</para>
+///   <para>The engine (<c>Vcl.AnimEngine</c>) drives the time and this unit takes "what to change and how". The
+///   target property is given by name and must be <c>published</c> (found by RTTI).</para>
 ///
 ///   <code>
-///   TAnimate.Byte_(Panel1, 'Opacity', 0, 200, ekOutCubic);      // 서서히 사라짐
-///   TAnimate.Color(Btn1, 'Color', clRed, 150);                  // 색 전환
-///   TAnimate.Int(Panel1, 'Height', 0, 250, ekInOutCubic);       // 접기
-///   TAnimate.Run(Self, 300, ekOutBack,                          // 직접 계산
+///   TAnimate.Byte_(Panel1, 'Opacity', 0, 200, ekOutCubic);      // fade out slowly
+///   TAnimate.Color(Btn1, 'Color', clRed, 150);                  // color transition
+///   TAnimate.Int(Panel1, 'Height', 0, 250, ekInOutCubic);       // collapse
+///   TAnimate.Run(Self, 300, ekOutBack,                          // compute yourself
 ///     procedure(AProgress: Single)
 ///     begin
 ///       FScale := LerpSingle(1.0, 1.2, AProgress);
 ///     end);
 ///   </code>
 ///
-///   <para>주의: <b>시작값은 현재값이다.</b> 호출 시점의 프로퍼티 값에서 목표까지 간다 — 진행 중에
-///   다시 부르면 <b>지금 보이는 위치에서</b> 새 목표로 이어져, 마우스를 빠르게 들락거려도
-///   튀지 않는다(같은 대상·같은 프로퍼티의 이전 애니메이션은 자동으로 취소한다).</para>
+///   <para>Warning: the start value is the current value. It goes from the property value at the time of the
+///   call to the target: calling again while running continues from the visible position to the new target, so
+///   moving the mouse in and out quickly does not jump (the previous animation on the same target and property is
+///   cancelled automatically).</para>
 ///
-///   <para>주의: <b>"동작 줄이기"는 엔진이 처리한다</b> — 이 유닛은 신경 쓰지 않아도 되고,
-///   그 경우 목표값이 즉시 적용된다.</para>
+///   <para>Warning: "reduce motion" is handled by the engine: this unit need not care, and in that case the
+///   target value is applied at once.</para>
 /// </remarks>
 unit Vcl.Animate;
 
@@ -29,7 +30,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils,   { Exception — 예외 클래스 선언 }
+  System.SysUtils,   { Exception: exception class declaration }
   System.Classes,
   System.Types,
   System.UITypes,
@@ -44,131 +45,136 @@ resourcestring
   SAnimPropFloatNotFound = 'published 실수 프로퍼티를 찾지 못했습니다: %s.%s';
 
 type
-  /// <summary>순차 묶음의 한 단계. <see cref="TAnimate.Sequence"/> 참조.</summary>
+  /// <summary>One step of a sequence. See <see cref="TAnimate.Sequence"/>.</summary>
   TAnimSeqStep = record
-    /// <summary>이 단계에 쓸 시간(밀리초).</summary>
+    /// <summary>Time for this step (milliseconds).</summary>
     DurationMs: Integer;
-    /// <summary>이 단계의 이징.</summary>
+    /// <summary>Easing of this step.</summary>
     Ease: TEaseKind;
-    /// <summary>이 단계가 굴릴 것. 진행률은 <b>이 단계 안에서</b> 0..1 이다.</summary>
+    /// <summary>What this step drives. The progress is 0..1 within this step.</summary>
     OnStep: TAnimStepProc;
   end;
 
-  /// <summary>프로퍼티 애니메이션 진입점(전부 클래스 메서드).</summary>
+  /// <summary>Property animation entry point (all class methods).</summary>
   TAnimate = class
   private
-    /// <summary>대상·프로퍼티가 쓸 만한지 확인한다. 아니면 False.</summary>
+    /// <summary>Checks that the target and property are usable. False otherwise.</summary>
     class function  CheckProp(ATarget: TComponent; const APropName: string): Boolean; static;
-    /// <summary>같은 대상·같은 프로퍼티의 이전 애니메이션을 지운다.</summary>
+    /// <summary>Removes the previous animation on the same target and property.</summary>
     class procedure CancelSame(ATarget: TComponent; const APropName: string); static;
-    /// <summary>이 대상·프로퍼티 조합을 등록해 둔다(다음 호출이 취소할 수 있도록).</summary>
+    /// <summary>Registers this target and property combination (so the next call can cancel it).</summary>
     class procedure Register(ATarget: TComponent; const APropName: string;
       AHandle: TAnimHandle); static;
   public
-    /// <summary>정수 프로퍼티를 목표값까지 움직입니다(Left/Top/Width/Height 등).</summary>
-    /// <param name="ATarget">대상. 파괴되면 자동 취소됩니다.</param>
-    /// <param name="APropName">published 정수 프로퍼티 이름.</param>
-    /// <param name="ATo">목표값.</param>
-    /// <param name="ADurationMs">진행 시간(밀리초).</param>
-    /// <param name="AEase">이징 곡선.</param>
-    /// <param name="AOnDone">끝났을 때 호출(생략 가능).</param>
-    /// <returns>손잡이. 즉시 완료됐으면 0.</returns>
-    /// <exception cref="EAnimatePropertyError">프로퍼티를 찾지 못하거나 종류가 맞지 않을 때.</exception>
+    /// <summary>Moves an integer property to the target value (Left/Top/Width/Height and so on).</summary>
+    /// <param name="ATarget">Target. Cancelled automatically when destroyed.</param>
+    /// <param name="APropName">Published integer property name.</param>
+    /// <param name="ATo">Target value.</param>
+    /// <param name="ADurationMs">Duration (milliseconds).</param>
+    /// <param name="AEase">Easing curve.</param>
+    /// <param name="AOnDone">Called when finished (optional).</param>
+    /// <returns>Handle. 0 if completed immediately.</returns>
+    /// <exception cref="EAnimatePropertyError">When the property is not found or its kind does not match.</exception>
     class function Int(ATarget: TComponent; const APropName: string; ATo: Integer;
       ADurationMs: Integer; AEase: TEaseKind = ekOutCubic;
       const AOnDone: TAnimDoneProc = nil): TAnimHandle; overload; static;
 
-    /// <summary>현재 정수 값에서 목표값으로 보간하고 반올림해 적용하며, 반복·왕복·지연을 지정할 수 있다.</summary>
+    /// <summary>Interpolates from the current integer value to the target and applies it rounded; loop, ping-pong and
+///   delay can be specified.</summary>
     class function Int(ATarget: TComponent; const APropName: string; ATo: Integer;
       ADurationMs: Integer; AEase: TEaseKind; const AOnDone: TAnimDoneProc;
       const AOptions: TAnimOptions): TAnimHandle; overload; static;
 
-    /// <summary>바이트 프로퍼티를 움직입니다(<c>Opacity</c> 등).</summary>
-    /// <remarks>이름이 <c>Byte_</c> 인 것은 <c>Byte</c> 가 예약된 타입 이름이기 때문입니다.</remarks>
+    /// <summary>Moves a byte property (<c>Opacity</c> and so on).</summary>
+    /// <remarks>Named <c>Byte_</c> because <c>Byte</c> is a reserved type name.</remarks>
     class function Byte_(ATarget: TComponent; const APropName: string; ATo: System.Byte;
       ADurationMs: Integer; AEase: TEaseKind = ekOutCubic;
       const AOnDone: TAnimDoneProc = nil): TAnimHandle; overload; static;
 
-    /// <summary>현재 바이트 값에서 목표값으로 보간해 0..255 범위로 제한하며, 반복·왕복·지연을 지정할 수 있다.</summary>
+    /// <summary>Interpolates from the current byte value to the target, clamped to 0..255; loop, ping-pong and delay can
+///   be specified.</summary>
     class function Byte_(ATarget: TComponent; const APropName: string; ATo: System.Byte;
       ADurationMs: Integer; AEase: TEaseKind; const AOnDone: TAnimDoneProc;
       const AOptions: TAnimOptions): TAnimHandle; overload; static;
 
-    /// <summary>색 프로퍼티를 움직입니다.</summary>
-    /// <remarks>시스템 색(<c>clBtnFace</c> 등)은 실제 RGB 로 풀어서 섞습니다.</remarks>
+    /// <summary>Moves a color property.</summary>
+    /// <remarks>System colors (<c>clBtnFace</c> and so on) are resolved to actual RGB before mixing.</remarks>
     class function Color(ATarget: TComponent; const APropName: string; ATo: TColor;
       ADurationMs: Integer; AEase: TEaseKind = ekOutCubic;
       const AOnDone: TAnimDoneProc = nil): TAnimHandle; overload; static;
 
-    /// <summary>현재 색과 목표 색을 RGB 채널별로 보간하며, 반복·왕복·지연을 지정할 수 있다.</summary>
+    /// <summary>Interpolates the current color and target color per RGB channel; loop, ping-pong and delay can be
+///   specified.</summary>
     class function Color(ATarget: TComponent; const APropName: string; ATo: TColor;
       ADurationMs: Integer; AEase: TEaseKind; const AOnDone: TAnimDoneProc;
       const AOptions: TAnimOptions): TAnimHandle; overload; static;
 
-    /// <summary>부동소수 프로퍼티를 움직입니다.</summary>
+    /// <summary>Moves a floating point property.</summary>
     class function Float(ATarget: TComponent; const APropName: string; ATo: Single;
       ADurationMs: Integer; AEase: TEaseKind = ekOutCubic;
       const AOnDone: TAnimDoneProc = nil): TAnimHandle; overload; static;
 
-    /// <summary>현재 실수 값에서 목표값으로 보간하며, 반복·왕복·지연을 지정할 수 있다.</summary>
+    /// <summary>Interpolates from the current float value to the target; loop, ping-pong and delay can be
+///   specified.</summary>
     class function Float(ATarget: TComponent; const APropName: string; ATo: Single;
       ADurationMs: Integer; AEase: TEaseKind; const AOnDone: TAnimDoneProc;
       const AOptions: TAnimOptions): TAnimHandle; overload; static;
 
     /// <summary>
-    ///   프로퍼티 대신 <b>직접 계산</b>합니다. 진행률만 받아 무엇이든 할 수 있습니다.
+    ///   Computes yourself instead of a property. Receives only the progress and can do anything.
     /// </summary>
-    /// <param name="ATarget">대상(수명 추적·다시 그리기용). nil 도 됩니다.</param>
-    /// <param name="ADurationMs">진행 시간(밀리초).</param>
-    /// <param name="AEase">이징 곡선.</param>
-    /// <param name="AOnStep">매 프레임 진행률(0..1).</param>
-    /// <param name="AOnDone">끝났을 때 호출(생략 가능).</param>
-    /// <param name="ADelayMs">시작 전 대기.</param>
+    /// <param name="ATarget">Target (for lifetime tracking and repainting). nil is allowed.</param>
+    /// <param name="ADurationMs">Duration (milliseconds).</param>
+    /// <param name="AEase">Easing curve.</param>
+    /// <param name="AOnStep">Progress (0..1) every frame.</param>
+    /// <param name="AOnDone">Called when finished (optional).</param>
+    /// <param name="ADelayMs">Wait before starting.</param>
     class function Run(ATarget: TComponent; ADurationMs: Integer; AEase: TEaseKind;
       const AOnStep: TAnimStepProc; const AOnDone: TAnimDoneProc = nil;
       ADelayMs: Integer = 0): TAnimHandle; overload; static;
 
     /// <summary>
-    ///   옵션(반복·왕복·지연)을 지정해 굴립니다.
+    ///   Runs with options (loop, ping-pong, delay).
     /// </summary>
-    /// <param name="AOptions"><c>TAnimOptions.Default</c> 로 만든 뒤 필요한 것만 바꿉니다.</param>
+    /// <param name="AOptions">Make with <c>TAnimOptions.Default</c> and change only what is needed.</param>
     /// <remarks>
-    ///   주의: <b>반복은 스스로 끝나지 않는다</b> — <see cref="Stop"/> 으로 멈춰야 하며 완료
-    ///   콜백도 불리지 않는다. 손잡이를 보관하거나 대상 단위로 멈출 수 있어야 한다.
+    ///   Warning: a loop does not end by itself: it must be stopped with <see cref="Stop"/>, and the
+    ///   completion callback is not called either. You must keep the handle or be able to stop per target.
     /// </remarks>
     class function Run(ATarget: TComponent; ADurationMs: Integer; AEase: TEaseKind;
       const AOnStep: TAnimStepProc; const AOnDone: TAnimDoneProc;
       const AOptions: TAnimOptions): TAnimHandle; overload; static;
 
     /// <summary>
-    ///   여러 단계를 <b>차례로</b> 굴립니다 — 각 단계의 시작 시각을 누적 지연으로 계산합니다.
+    ///   Runs several steps in sequence: each step's start time is computed as an accumulated delay.
     /// </summary>
-    /// <param name="ATarget">대상(수명 감시·무효화 기준).</param>
-    /// <param name="ASteps">단계들. 앞 단계가 끝나면 다음이 이어집니다.</param>
-    /// <param name="AOnDone">마지막 단계가 끝나면 한 번 호출됩니다.</param>
-    /// <returns>단계별 손잡이. 개별 취소가 필요할 때 씁니다(보통은 <see cref="Stop"/> 로 충분).</returns>
+    /// <param name="ATarget">Target (for lifetime watching and invalidation).</param>
+    /// <param name="ASteps">Steps. The next one follows when the previous one ends.</param>
+    /// <param name="AOnDone">Called once when the last step ends.</param>
+    /// <returns>Handle per step. Used when individual cancellation is needed (usually <see cref="Stop"/> is
+    ///   enough).</returns>
     /// <remarks>
-    ///   <para>주의: <b>단계들은 서로를 기다리지 않는다</b> — 시작할 때 계산한 지연으로 각자 돈다.
-    ///   그래서 중간에 한 단계만 취소해도 뒤 단계는 예정대로 시작한다. 전체를 멈추려면
-    ///   <see cref="Stop"/> 으로 대상 단위 취소를 쓴다.</para>
+    ///   <para>Warning: steps do not wait for each other: each runs on its own with the delay computed at the
+    ///   start. So cancelling only one step in the middle still lets later steps start on schedule. To stop all, use
+    ///   per-target cancellation with <see cref="Stop"/>.</para>
     ///
-    ///   <para>동시에 굴리려면(병렬) 그냥 <see cref="Run"/> 을 여러 번 부르면 된다 —
-    ///   따로 묶는 함수를 두지 않았다.</para>
+    ///   <para>To run them simultaneously (in parallel), just call <see cref="Run"/> several times: no separate
+    ///   bundling function was provided.</para>
     /// </remarks>
     class function Sequence(ATarget: TComponent; const ASteps: TArray<TAnimSeqStep>;
       const AOnDone: TAnimDoneProc = nil): TArray<TAnimHandle>; static;
 
-    /// <summary>대상에 걸린 애니메이션을 모두 취소합니다(현재 모습 유지).</summary>
+    /// <summary>Cancels all animations on the target (keeps the current look).</summary>
     class procedure Stop(ATarget: TComponent); static;
 
-    /// <summary>대상의 애니메이션을 끝 상태로 즉시 보냅니다.</summary>
+    /// <summary>Sends the target's animations to their end state at once.</summary>
     class procedure Finish(ATarget: TComponent); static;
 
-    /// <summary>대상에 진행 중인 애니메이션이 있는지.</summary>
+    /// <summary>Whether there is an animation in progress on the target.</summary>
     class function IsAnimating(ATarget: TComponent): Boolean; static;
   end;
 
-  /// <summary>프로퍼티를 찾지 못했거나 종류가 맞지 않을 때.</summary>
+  /// <summary>When the property is not found or its kind does not match.</summary>
   EAnimatePropertyError = class(Exception);
 
 implementation

@@ -147,7 +147,7 @@ type
     procedure SetPhase(var AOutput: TNetOutput);
     procedure TellEnd(AContext: THttpContext; AWhat: THttpNoticeKind; var AOutput: TNetOutput);
   public
-    /// <summary>ARouter 와 AJudges 는 서버의 것이고 연결보다 오래 산다.</summary>
+    /// <summary>ARouter and AJudges belong to the server and outlive the connections.</summary>
     constructor Create(ARules: THttpRules; ARouter: THttpRouter; AJudges: PBoolean);
     destructor Destroy; override;
     procedure Started(var AOutput: TNetOutput); override;
@@ -161,24 +161,27 @@ type
     procedure Closed(const AError: TNetError); override;
   end;
 
-  /// <summary>본문을 받기 전의 판정. 고치지 않으면 통과다.</summary>
+  /// <summary>Check made before the body is received. If left unchanged, it passes.</summary>
   THttpJudgement = record
-    /// <summary>이 요청의 본문 한도. 처음 값은 라우트의 것(OnRequest 를 정했어도), 없으면 서버의 것이다. 줄여도 되고 그보다 늘려도 된다. 0 은 한도
-    ///   없음. 길이를 적지 않은(chunked) 본문은 넘는 순간 413 이다.</summary>
+    /// <summary>Body limit of this request. The initial value is the route's (even if OnRequest is set), otherwise the
+    /// server's. It may be lowered or raised. 0 is no limit. A body with no stated length (chunked) gets 413 the moment
+    /// it exceeds it.</summary>
     MaxBodyBytes: Int64;
-    /// <summary>이 요청의 본문을 다 받는 시간의 합. 처음 값은 서버의 것, 0 은 없음.</summary>
+    /// <summary>Total time to receive the whole body of this request. The initial value is the server's, 0 is none.</summary>
     BodyTotalMs: Integer;
-    /// <summary>0 이면 통과.</summary>
+    /// <summary>0 means it passes.</summary>
     RefusedStatus: Integer;
     RefusedText: string;
     ToFile: Boolean;
     Folder: string;
-    /// <summary>본문을 받지 않고 거절한다. 상태는 400 부터 599. 답하고 연결을 닫는다. 헤더는 Context.Reply 에 적는다.</summary>
+    /// <summary>Rejects without receiving the body. Status 400 through 599. Answers and closes the connection. Write headers
+/// to Context.Reply.</summary>
     procedure Refuse(AStatus: Integer; const AText: string = '');
-    /// <summary>본문을 메모리에 모으지 않고 오는 대로 파일에 쓴다. 처리기는 Request.BodyFile 을 본다. AFolder 는 있어야 하고(없으면
-    ///   500), 비면 UploadFolder, 그것도 비면 임시 폴더 아래다. 디스크가 차면 507. 폼은 폼으로 받는다: multipart 의 큰 파트는
-    ///   이 폴더로 가고, URL 인코딩 폼은 UploadMemoryBytes 까지만 폼이며 그보다 크거나 값이 하나도 없으면 파일이다
-    ///   (BodyKind 가 hbBytes 가 된다).</summary>
+    /// <summary>Writes the body to a file as it arrives instead of collecting it in memory. The handler looks at
+    /// Request.BodyFile. AFolder must exist (500 if not); if empty, UploadFolder, and if that is empty too, under the
+    /// temp folder. 507 if the disk is full. Forms are received as forms: large parts of multipart go to this folder,
+    /// and a URL-encoded form is a form only up to UploadMemoryBytes; if larger or it has not a single value, it is a
+    /// file (BodyKind becomes hbBytes).</summary>
     procedure BodyToFile(const AFolder: string = '');
   end;
 
@@ -188,8 +191,9 @@ type
   THttpPeerEvent = reference to procedure(AConnectionId: Int64; const APeer: TNetAddress);
   THttpPeerEndEvent = reference to procedure(AConnectionId: Int64; const APeer: TNetAddress; const AError: TNetError);
 
-  /// <summary>HTTP/1.1 서버. 만든 쪽이 Free 한다. Free 는 도는 처리기가 끝난 뒤에 돌아오고, 자기 처리기 안에서는 부를 수 없다(거기서는
-  ///   Stop). 이벤트와 Options 는 시작하기 전에 정한다. 처리기는 연결마다 하나씩, 여러 연결의 것은 동시에 돈다.</summary>
+  /// <summary>HTTP/1.1 server. The creator frees it. Free returns after running handlers finish and cannot be called
+  /// inside its own handler (use Stop there). Set events and Options before starting. Handlers run one at a time per
+  /// connection, and those of several connections concurrently.</summary>
   THttpServer = class
   strict private
     FListener: TTcpListener;
@@ -227,52 +231,61 @@ type
     function GetAddresses: TListenAddresses;
     function GetFailures: TArray<TNetError>;
   public
-    /// <summary>한도와 시한. Start 나 첫 Adopt 가 읽는다.</summary>
+    /// <summary>Limits and time limits. Read by Start or the first Adopt.</summary>
     Options: THttpServerOptions;
-    /// <summary>받은 연결마다 HTTP 아래에 깔 프로토콜을 만든다. 없으면 평문이다. https 는 Net.Tls.Link 의
-    /// TTlsAcceptor 를 서버보다 오래 두고 그 NewProtocol 을 건다. 인증서는 도는 중에 그 Replace 로 바꾼다.</summary>
+    /// <summary>Creates the protocol to lay under HTTP for each accepted connection. Without it the connection is plain. For
+    /// https, keep a TTlsAcceptor of Net.Tls.Link longer than the server and attach its NewProtocol. Change
+    /// certificates while running with its Replace.</summary>
     OnLowerProtocol: TProtocolFactory;
-    /// <summary>본문이 있는 요청의 머리가 왔다. 요청마다 한 번, 100 Continue 보다 먼저. 본문이 없는 요청(Content-Length: 0 도)은 오지
-    ///   않는다. 길이가 한도를 넘는 요청도 온다: 여기서 한도를 늘리지 않으면 413 이다. 예외를 던지면 거절이다.</summary>
+    /// <summary>The head of a request with a body has arrived. Once per request, before 100 Continue. Requests without a
+    ///   body (including Content-Length: 0) do not come. Requests whose length exceeds the limit come too: unless you
+    ///   raise the limit here, they get 413. Raising an exception rejects.</summary>
     property OnJudge: THttpJudgeEvent read FOnJudge write FOnJudge;
-    /// <summary>정하면 라우터 대신 모든 온전한 요청을 이 처리기가 받는다. 그래도 Router 에 맞는 라우트가 있으면 본문 한도는
-    ///   그 라우트의 것이다: 여기서 Router.Handle 을 불러도 라우트의 한도가 지켜진다.</summary>
+    /// <summary>If set, this handler receives every complete request instead of the router. Still, if Router has a matching
+    /// route, the body limit is that route's: the route limit is honored even if you call Router.Handle here.</summary>
     property OnRequest: THttpHandler read FOnRequest write FOnRequest;
-    /// <summary>요청마다 정확히 한 번: 답이 다 나갔거나, 나가지 못하고 끝났을 때. 거절한 요청도, 받다 끊긴 요청도 온다. 사건의 흐름은
-    ///   열린 때에 온다.</summary>
+    /// <summary>Exactly once per request: when the answer has gone out completely, or ended without going out. Rejected
+    /// requests and requests cut off while being received come too. An event stream comes when it is opened.</summary>
     property OnRequestEnd: THttpDoneEvent read FOnRequestEnd write FOnRequestEnd;
   public
-    /// <summary>해석하지 못했거나 거절한 요청. 답이 나가기 전에 불리므로 헤더를 더할 수 있다.</summary>
+    /// <summary>A request that could not be parsed or was rejected. Called before the answer goes out, so headers can be
+/// added.</summary>
     OnRefused: THttpRefusedEvent;
-    /// <summary>처리기나 훅이 상태 없는 예외를 던졌다. 상대는 500 만 받으므로 기록은 여기서 한다.</summary>
+    /// <summary>A handler or hook raised an exception without a status. The peer only gets a 500, so log it here.</summary>
     OnFault: THttpFaultEvent;
-    /// <summary>파일로 받는 본문의 스트림을 대신 만든다. 시험에서 느리거나 가득 찬 디스크를 흉내 낼 때 쓴다. 없으면 NewBodyStream.</summary>
+    /// <summary>Creates the stream for a body received as a file instead. Used in tests to imitate a slow or full disk.
+/// Without it, NewBodyStream.</summary>
     OnBodyStream: TBodyStreamMaker;
     OnConnectionOpened: THttpPeerEvent;
-    /// <summary>모든 요청의 끝을 알린 뒤에. AError 는 어떻게 끝났는가(제대로 닫혔으면 Ok).</summary>
+    /// <summary>After the end of every request has been reported. AError is how it ended (Ok if closed properly).</summary>
     OnConnectionClosed: THttpPeerEndEvent;
-    /// <summary>소켓을 받자마자 상대를 보고 거절한다.</summary>
+    /// <summary>Looks at the peer as soon as the socket is accepted and rejects it.</summary>
     OnAdmit: TLinkAdmitEvent;
-    /// <summary>아래 프로토콜이 준비되지 못했다. TLS 면 nfTls 와 까닭, 시한(HandshakeMs)이 지났으면 nfTimeout, 멈추는 중이었으면
-    /// nfCancelled 다. 이런 연결은 OnConnectionOpened 도 OnConnectionClosed 도 오지 않는다.</summary>
+    /// <summary>The protocol below did not become ready. For TLS nfTls with the reason, nfTimeout if the time limit
+    /// (HandshakeMs) passed, nfCancelled if it was stopping. Such connections get neither OnConnectionOpened nor
+    /// OnConnectionClosed.</summary>
     OnHandshakeFailed: TLinkEndEvent;
-    /// <param name="AThreads">0 이면 프로세스가 나눠 쓰는 스레드 묶음. 처리기가 오래 막히는 서버는 제 묶음을 준다.</param>
+    /// <param name="AThreads">If 0, the thread pool the process shares. A server whose handlers block for long gives its
+/// own pool.</param>
     constructor Create(AThreads: Integer = 0);
     procedure BeforeDestruction; override;
     destructor Destroy; override;
-    /// <summary>듣기 시작한다. 주소는 숫자이거나 'localhost', 빈 글은 모든 주소다. 포트 0 이면 고른다(Port). 실패하면 까닭을
-    ///   돌려준다. 멈춘 서버를 다시 시작하면 앞의 처리기가 끝나기를 기다린다.</summary>
+    /// <summary>Starts listening. The address is numeric or 'localhost'; empty text is all addresses. Port 0 picks one
+    /// (Port). Returns the reason on failure. Restarting a stopped server waits for the earlier handlers to
+    /// finish.</summary>
     function Start(const AHost: string; APort: Word): TNetError;
-    /// <summary>듣기만 끝낸다. 있는 연결은 계속 답한다.</summary>
+    /// <summary>Ends only listening. Existing connections keep answering.</summary>
     procedure StopListening;
-    /// <summary>멈춘다. 듣기를 끝내고, 쉬는 연결과 핸드셰이크 중인 연결은 바로 닫고, 답할 것이 있는 연결은 답한 뒤 닫는다. ALimitMs 가 지나면 남은 것을
-    ///   끊는다. 0 이면 바로 모두 끊고 기다리지 않는다. 자기 처리기 안에서는 기다릴 수 없으므로 0 과 같다. 모두 제 발로 끝났으면
-    ///   참.</summary>
+    /// <summary>Stops. Ends listening, closes idle and handshaking connections at once, and closes connections that have
+    /// something to answer after answering. After ALimitMs the rest are cut off. 0 cuts all at once and does not wait.
+    /// Inside its own handler it cannot wait, so it is the same as 0. True if all ended by themselves.</summary>
     function Stop(ALimitMs: Integer = 0): Boolean;
-    /// <summary>밖에서 받아들인 소켓을 맡는다. 듣고 있지 않아도 된다. 부른 순간부터 소켓은 서버의 것이다.</summary>
+    /// <summary>Takes over a socket accepted elsewhere. It need not be listening. The socket belongs to the server from the
+/// moment of the call.</summary>
     function Adopt(ASocket: TBackendSocket): TNetError;
-    /// <summary>요청을 기다리며 쉬는 연결을 닫는다(프로세스를 바꿀 때). 요청을 받고 있거나 답할 것이 있는 연결은 그대로 두고, 갓 맺어
-    ///   아직 요청이 없는 연결은 1초 동안 봐준다.</summary>
+    /// <summary>Closes connections idling while waiting for a request (when swapping processes). Connections receiving a
+    /// request or having something to answer are left, and newly made connections with no request yet are given 1
+    /// second.</summary>
     procedure CloseIdle;
     property Router: THttpRouter read FRouter;
     property Port: Word read GetPort;
@@ -280,7 +293,7 @@ type
     property Addresses: TListenAddresses read GetAddresses;
     property Failures: TArray<TNetError> read GetFailures;
     property ConnectionCount: Integer read GetConnectionCount;
-    /// <summary>MaxConnections 를 넘어 받자마자 닫은 수.</summary>
+    /// <summary>Number closed right after accepting because MaxConnections was exceeded.</summary>
     property RefusedConnections: Integer read GetRefusedCount;
   end;
 

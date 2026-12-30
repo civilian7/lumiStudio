@@ -134,7 +134,8 @@ type
     FSyncEditWordBorder: TColor;
     FWordWrapIndicatorArrow: TColor;
     FWordWrapIndicatorLines: TColor;
-    /// <summary>「기본」으로 삼은 값 — 이것과 같은 색은 .dfm 에 쓰지 않는다(<see cref="MarkDefaults"/>).</summary>
+    /// <summary>The value taken as "default": a color equal to it is not written to the .dfm
+    ///   (<see cref="MarkDefaults"/>).</summary>
     FBaseline: TTextEditorColors;
     function IsActiveLineBackgroundStored: Boolean;
     function IsActiveLineBackgroundUnfocusedStored: Boolean;
@@ -391,11 +392,12 @@ type
     destructor Destroy; override;
     procedure Assign(ASource: TPersistent); override;
     procedure SetDefaults;
-    /// <summary>지금 값을 「기본」으로 삼는다 — 이 값과 같은 색은 .dfm 에 쓰지 않는다.</summary>
+    /// <summary>Takes the current value as "default": a color equal to it is not written to the .dfm.</summary>
     /// <remarks>
-    ///   주의: 편집기가 테마로 색을 칠한 뒤 부른다. 테마가 칠한 색을 기본으로 보지 않으면 새로 놓은 편집기
-    ///   하나가 색 120여 줄을 .dfm 에 쓰고, 그 폼을 다른 테마에서 열면 설계할 때의 테마 색이 덮어 쓴다.
-    ///   부르지 않으면 <see cref="SetDefaults"/> 의 값이 기본이다.
+    ///   Warning: called after the editor has painted the colors from the theme. If the theme's colors are not
+    ///   taken as default, a newly placed editor writes some 120 color lines to the .dfm, and opening that form
+    ///   under another theme overwrites with the theme colors of design time.
+    ///   If not called, the values of <see cref="SetDefaults"/> are the default.
     /// </remarks>
     procedure MarkDefaults;
     property InDesign: Boolean read FInDesign write FInDesign;
@@ -439,7 +441,7 @@ type
     property EditorCharacterForeground: TColor read FEditorCharacterForeground write SetEditorCharacterForeground stored IsEditorCharacterForegroundStored;
     property EditorCommentBackground: TColor read FEditorCommentBackground write SetEditorCommentBackground stored IsEditorCommentBackgroundStored;
     property EditorCommentForeground: TColor read FEditorCommentForeground write SetEditorCommentForeground stored IsEditorCommentForegroundStored;
-    // 주석 태그(--! / --? / --* / --TODO) — 주석 마커 직후 첫 글자에 따른 강조색
+    // comment tags (--! / --? / --* / --TODO): highlight color by the first character right after the comment marker
     property EditorCommentTagQuestionBackground: TColor read FEditorCommentTagQuestionBackground write SetEditorCommentTagQuestionBackground stored IsEditorCommentTagQuestionBackgroundStored;
     property EditorCommentTagQuestionForeground: TColor read FEditorCommentTagQuestionForeground write SetEditorCommentTagQuestionForeground stored IsEditorCommentTagQuestionForegroundStored;
     property EditorCommentTagBangBackground: TColor read FEditorCommentTagBangBackground write SetEditorCommentTagBangBackground stored IsEditorCommentTagBangBackgroundStored;
@@ -509,9 +511,9 @@ type
     property ScrollBarThumbHot: TColor read FScrollBarThumbHot write SetScrollBarThumbHot stored IsScrollBarThumbHotStored;
     property ScrollBarTrack: TColor read FScrollBarTrack write SetScrollBarTrack stored IsScrollBarTrackStored;
     property SearchHighlighterBackground: TColor read FSearchHighlighterBackground write SetSearchHighlighterBackground stored IsSearchHighlighterBackgroundStored;
-    /// <summary><b>지금 서 있는</b> 일치에만 칠하는 배경 — 나머지와 갈라 보이게 한다.</summary>
-    /// <remarks>주의: <c>SysNone</c>(기본)이면 <see cref="SearchHighlighterBackground"/> 를 그대로
-    ///   쓴다 — 이 색을 모르는 앱의 화면이 달라지지 않는다.</remarks>
+    /// <summary>Background painted only on the match currently stood on, to tell it from the rest.</summary>
+    /// <remarks>Warning: with <c>SysNone</c> (default) <see cref="SearchHighlighterBackground"/> is used as is:
+    ///   screens of apps that do not know this color do not change.</remarks>
     property SearchHighlighterActive: TColor read FSearchHighlighterActive write SetSearchHighlighterActive stored IsSearchHighlighterActiveStored;
     property SearchHighlighterBorder: TColor read FSearchHighlighterBorder write SetSearchHighlighterBorder stored IsSearchHighlighterBorderStored;
     property SearchHighlighterForeground: TColor read FSearchHighlighterForeground write SetSearchHighlighterForeground stored IsSearchHighlighterForegroundStored;
@@ -523,8 +525,9 @@ type
     property SelectionBackgroundUnfocused: TColor read FSelectionBackgroundUnfocused write SetSelectionBackgroundUnfocused stored IsSelectionBackgroundUnfocusedStored;
     property SelectionForeground: TColor read FSelectionForeground write SetSelectionForeground stored IsSelectionForegroundStored;
     property SelectionForegroundUnfocused: TColor read FSelectionForegroundUnfocused write SetSelectionForegroundUnfocused stored IsSelectionForegroundUnfocusedStored;
-    /// <summary>선택 배경 알파(0..1). 1.0(기본)=불투명. 0&lt;값&lt;1 이면 D2D 선택 밴드를
-    ///   반투명으로 깔아 형광펜처럼 글자가 비쳐 보인다. SelectionForeground=SysNone 과 함께 쓰면 구문색 유지.</summary>
+    /// <summary>Selection background alpha (0..1). 1.0 (default) = opaque. With 0&lt;value&lt;1 the D2D selection band
+    ///   is translucent, so text shows through like a highlighter. With SelectionForeground=SysNone the syntax
+    ///   colors are kept.</summary>
     property SelectionAlpha: Single read FSelectionAlpha write FSelectionAlpha stored IsSelectionAlphaStored;
     property SyncEditBackground: TColor read FSyncEditBackground write SetSyncEditBackground stored IsSyncEditBackgroundStored;
     property SyncEditEditBorder: TColor read FSyncEditEditBorder write SetSyncEditEditBorder stored IsSyncEditEditBorderStored;

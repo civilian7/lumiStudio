@@ -1,126 +1,126 @@
 ﻿/// <summary>
-///   비동기 실행 단일 진입점. 메인 마샬링·백그라운드(전용/풀)·병렬·취소·진행률을
-///     UI 안전(컴포넌트 수명/종료 가드)하게 통합한다. 상세 사용법은 아래 가이드 주석 참조.
+///   Single entry point for asynchronous execution. Integrates main-thread marshaling, background (dedicated/pool),
+///     parallelism, cancellation and progress in a UI-safe way (component lifetime/shutdown guards). See the guide comment below for details.
 /// </summary>
 {*******************************************************************************
-  System.Async 사용 가이드  (추후 사용 시 이 주석을 기준으로 삼을 것)
+  System.Async usage guide  (use this comment as the reference in later use)
 ================================================================================
 
-[핵심 원칙]
-  - 모든 콜백(OnSuccess/OnError/OnFinally/OnCancel/OnDone/Post/Delay/Progress)은
-    *메인 스레드*에서 실행되며 자동으로 ShuttingDown 가드 + 예외 로깅된다.
-  - work/body 람다는 *백그라운드*에서 실행된다(메인 아님) → 그 안에서 UI/VCL 접근 금지.
-  - TThread.Queue / Synchronize / ForceQueue / CreateAnonymousThread 를 직접 쓰지 말 것.
-    반드시 TAsync 를 경유한다(일관된 에러처리·종료가드·정책 제어를 위해).
+[Core principles]
+  - All callbacks (OnSuccess/OnError/OnFinally/OnCancel/OnDone/Post/Delay/Progress) run
+    on the *main thread* and automatically get a ShuttingDown guard + exception logging.
+  - work/body lambdas run in the *background* (not main): no UI/VCL access inside them.
+  - Do not use TThread.Queue / Synchronize / ForceQueue / CreateAnonymousThread directly.
+    Always go through TAsync (for consistent error handling, shutdown guards and policy control).
 
 ================================================================================
-[1] 무엇을 언제 쓰나 (의사결정)
+[1] What to use when (decision)
 --------------------------------------------------------------------------------
-  메인에서 "잠깐 뒤" 실행            → Post(proc) / Delay(ms, proc)
-  메인에서 "지금 즉시" 동기 실행     → Sync(proc)            (MCP/서버 등)
-  백그라운드 + 완료콜백              → Run(work, done, onError [, exec])
-  결과를 받아 UI 갱신(빌더)          → Start<T>(func)....OnSuccess(...).Launch
-  백그라운드에서 결과를 동기 취득     → Await<T>(func)        (메인 호출 금지!)
-  여러 작업 동시 → 전부/하나 완료    → WhenAll / WhenAny
-  컬렉션/정수구간 병렬 처리          → ParallelForEach<T> / ParallelFor
-  진행률 보고                        → NewProgress(proc) + IProgress.Report
-  취소                               → NewCancellationToken / CancelAfter /
-                                        NewLinkedToken / token.ThrowIfCancelled
+  Run "a moment later" on main              → Post(proc) / Delay(ms, proc)
+  Synchronous "right now" run on main       → Sync(proc)            (MCP/server etc.)
+  Background + completion callback          → Run(work, done, onError [, exec])
+  Receive a result and update UI (builder)  → Start<T>(func)....OnSuccess(...).Launch
+  Get a result synchronously in background  → Await<T>(func)        (no calls from main!)
+  Several tasks at once → all/one complete  → WhenAll / WhenAny
+  Parallel collection/integer range         → ParallelForEach<T> / ParallelFor
+  Progress reporting                        → NewProgress(proc) + IProgress.Report
+  Cancellation                              → NewCancellationToken / CancelAfter /
+                                               NewLinkedToken / token.ThrowIfCancelled
 
 ================================================================================
-[2] 실행 정책 TAsyncExec  (aeDedicated vs aePooled)
+[2] Execution policy TAsyncExec  (aeDedicated vs aePooled)
 --------------------------------------------------------------------------------
-  aeDedicated (기본): 작업마다 전용 OS 스레드. 장기/블로킹 작업에 안전.
-      → 네트워크/디스크 IO, Sleep/대기, 외부 DLL 호출, 수백 ms+ 작업.
-  aePooled: 델파이의 TThreadPool.Default 재사용. 짧고 잦은 CPU 작업에 고속(스레드 생성비 절감).
-      → 계산/파싱/변환 등 수 ms 내 CPU 작업, 고빈도 호출.
-      ⚠️ 풀 스레드에서 블로킹(네트워크/Sleep) 금지 — 풀 고갈로 전체 정체.
-  판단 한 줄: "이 작업이 수 ms 안에 CPU 로만 끝나는가?" 예→aePooled, 아니오→aeDedicated.
-  (ParallelForEach/ParallelFor 의 워커는 내부적으로 aePooled. CPU 병렬 전제.)
+  aeDedicated (default): a dedicated OS thread per task. Safe for long/blocking tasks.
+      → network/disk IO, Sleep/waits, external DLL calls, tasks of hundreds of ms or more.
+  aePooled: reuses Delphi's TThreadPool.Default. Fast for short, frequent CPU tasks (saves thread creation cost).
+      → CPU tasks within a few ms such as computation/parsing/conversion, high-frequency calls.
+      ⚠️ No blocking (network/Sleep) on pool threads: pool starvation stalls everything.
+  One-line judgment: "Does this task finish within a few ms on CPU only?" Yes→aePooled, no→aeDedicated.
+  (The workers of ParallelForEach/ParallelFor are internally aePooled. They assume CPU parallelism.)
 
 ================================================================================
-[3] API + 예제
+[3] API + examples
 --------------------------------------------------------------------------------
-  // 메인 지연 / 1회성 타이머
+  // Main delay / one-shot timer
   TAsync.Post(procedure begin FStatus.Caption := '완료'; end);
   TAsync.Delay(500, procedure begin FHint.Hide; end);
 
-  // 백그라운드 + 완료 (fire-and-forget)
+  // Background + completion (fire-and-forget)
   TAsync.Run(
     procedure begin Client.Connect; end,            // bg
-    procedure begin FBtn.Enabled := True; end,       // 메인(완료)
-    procedure(E: Exception) begin Toast(E.Message); end);  // 메인(에러)
+    procedure begin FBtn.Enabled := True; end,       // main (done)
+    procedure(E: Exception) begin Toast(E.Message); end);  // main (error)
 
-  // 결과 있는 작업 (UI 빌더) — 권장 패턴
+  // Task with a result (UI builder): recommended pattern
   TAsync.Start<TQuote>(function: TQuote begin Result := FetchQuote(ASym); end)
-    .Target(Self)                                    // 폼 파괴 시 콜백 스킵
-    .Cancelable(FToken)                              // 취소 연결
+    .Target(Self)                                    // skip callbacks when the form is destroyed
+    .Cancelable(FToken)                              // connect cancellation
     .OnSuccess(procedure(const Q: TQuote) begin ShowQuote(Q); end)
     .OnError(procedure(E: Exception) begin ShowError(E); end)
     .OnFinally(procedure begin FLoading := False; end)
-    .Pooled                                          // (선택) 짧은 CPU면 풀에서
+    .Pooled                                          // (optional) use the pool for short CPU work
     .Launch;
 
-  // 백그라운드 파이프라인 (순차 합성) — Await 는 Run 안에서
+  // Background pipeline (sequential composition): Await goes inside Run
   TAsync.Run(procedure
   begin
     var raw  := TAsync.Await<string>(function: string begin Result := Http.Get(url); end);
-    var data := Parse(raw);                          // bg 계속
-    TAsync.Post(procedure begin Render(data); end);// 결과는 메인으로
+    var data := Parse(raw);                          // continues in bg
+    TAsync.Post(procedure begin Render(data); end);// result goes to main
   end);
 
-  // 병렬 배리어
+  // Parallel barrier
   TAsync.WhenAll([
       procedure begin Step1; end,
       procedure begin Step2; end],
-    procedure begin AllDone; end);                   // 메인, 전부 끝나면 1회
+    procedure begin AllDone; end);                   // main, once when all finish
 
-  // 다종목 병렬 계산
+  // Parallel computation over many symbols
   TAsync.ParallelForEach<string>(Symbols,
-    procedure(const ASym: string) begin ComputeIndicators(ASym); end, // bg, 스레드안전해야
-    procedure begin Grid.Refresh; end,               // 메인, 완료 시
-    8);                                              // 최대 동시성(0=CPU수)
+    procedure(const ASym: string) begin ComputeIndicators(ASym); end, // bg, must be thread-safe
+    procedure begin Grid.Refresh; end,               // main, on completion
+    8);                                              // max concurrency (0=CPU count)
 
-  // 진행률
+  // Progress
   var LProg := TAsync.NewProgress(procedure(N: Integer) begin Bar.Position := N; end);
   TAsync.Run(procedure
   begin
-    for var I := 0 to 99 do begin DoChunk(I); LProg.Report(I + 1); end;  // Report→메인
+    for var I := 0 to 99 do begin DoChunk(I); LProg.Report(I + 1); end;  // Report→main
   end);
 
-  // 취소
+  // Cancellation
   FToken := TAsync.NewCancellationToken;
-  FToken.CancelAfter(5000);                          // 5초 타임아웃
-  // ... 워커 루프 안에서:  FToken.ThrowIfCancelled;   또는  if FToken.IsCancelled then Exit;
-  // DLL 에 넘길 때:        SomeDllCall(..., FToken.FlagPtr);
-  // 두 취소원 결합:        LLinked := TAsync.NewLinkedToken(FUserToken, FTimeoutToken);
+  FToken.CancelAfter(5000);                          // 5 second timeout
+  // ... inside the worker loop:  FToken.ThrowIfCancelled;   or  if FToken.IsCancelled then Exit;
+  // When passing to a DLL:        SomeDllCall(..., FToken.FlagPtr);
+  // Combining two cancel sources: LLinked := TAsync.NewLinkedToken(FUserToken, FTimeoutToken);
 
 ================================================================================
-[4] 함정 (반드시 숙지)
+[4] Traps (must know)
 --------------------------------------------------------------------------------
-  (1) OnFinally 는 Target Alive 와 무관하게 *무조건* 실행된다(OnSuccess/OnError/
-      OnCancel 은 Target 파괴 시 스킵). 폼 필드를 만지는 UI 복원은 OnFinally 가
-      아니라 OnSuccess/OnError 에 둘 것 — 안 그러면 파괴된 Self 접근으로 AV.
-  (2) Target(comp) 는 *콜백*만 보호한다. work/body 람다 자체는 끝까지 실행된다.
-      work 가 외부 소유 객체를 참조하면 그 객체가 work 보다 먼저 Free 되면 댕글링.
-      → 객체 수명은 busy 카운터(+소멸자 대기) 와 취소 토큰으로 별도 보장.
-      work 가 토큰 인터페이스를 캡처하면 토큰 수명은 work 종료까지 보장된다.
-  (3) Await 는 메인 스레드에서 호출 금지 → EAsyncError. 반드시 Run/스레드 안에서.
-      (Await 의 워커는 항상 aeDedicated 이므로 풀 안에서 호출해도 풀 고갈 없음.)
-  (4) aePooled 작업에서 블로킹(네트워크/Sleep/대기) 금지 — 풀 고갈.
-  (5) 콜백은 메인에서 실행되므로 콘솔/서비스(메시지 루프 없음)에서는
-      CheckSynchronize 를 펌프해야 OnDone/Post/Progress 가 실행된다.
-  (6) 클로저가 캡처하는 변수는 *var 블록*으로 선언(인라인 var 캡처 시 컴파일/동작 오류).
-  (7) ParallelForEach/ParallelFor 의 body 는 스레드 안전해야 한다(공유 상태는
-      TInterlocked/락). body 안에서 UI/VCL 접근 금지(메인 아님).
-  (8) Progress.Report 를 초고빈도로 호출하면 메인 큐가 폭주한다 → 호출측에서 throttle.
+  (1) OnFinally runs *unconditionally* regardless of Target being alive (OnSuccess/OnError/
+      OnCancel are skipped when the Target is destroyed). Put UI restoration that touches form
+      fields in OnSuccess/OnError, not OnFinally: otherwise AV from accessing a destroyed Self.
+  (2) Target(comp) protects only the *callbacks*. The work/body lambda itself runs to the end.
+      If work refers to an externally owned object that is Freed before work ends, it dangles.
+      → guarantee object lifetime separately with a busy counter (+destructor wait) and a cancel token.
+      If work captures the token interface, the token lifetime is guaranteed until work ends.
+  (3) No Await on the main thread → EAsyncError. Always inside Run/a thread.
+      (Await's worker is always aeDedicated, so calling it inside the pool cannot starve the pool.)
+  (4) No blocking (network/Sleep/waits) in aePooled tasks: pool starvation.
+  (5) Callbacks run on main, so in a console/service (no message loop)
+      you must pump CheckSynchronize for OnDone/Post/Progress to run.
+  (6) Declare variables captured by closures in a *var block* (capturing inline vars causes compile/behavior errors).
+  (7) The body of ParallelForEach/ParallelFor must be thread-safe (shared state with
+      TInterlocked/locks). No UI/VCL access inside body (not main).
+  (8) Calling Progress.Report at very high frequency floods the main queue → throttle at the caller.
 
 ================================================================================
-[5] 금지
+[5] Forbidden
 --------------------------------------------------------------------------------
-  TThread.Queue / TThread.Synchronize / TThread.ForceQueue /
-  TThread.CreateAnonymousThread 직접 호출 금지 → 전부 TAsync 로 대체.
-  (Post=ForceQueue, Sync=Synchronize, Run/Start=CreateAnonymousThread+Queue 대체)
+  Do not call TThread.Queue / TThread.Synchronize / TThread.ForceQueue /
+  TThread.CreateAnonymousThread directly → replace all with TAsync.
+  (Post=ForceQueue, Sync=Synchronize, Run/Start=CreateAnonymousThread+Queue replacement)
 *******************************************************************************}
 
 unit System.Async;
@@ -139,133 +139,133 @@ resourcestring
 
 type
   /// <summary>
-  ///   비동기 오용(예: Await 를 메인 스레드에서 호출).
+  ///   Misuse of async (e.g. calling Await on the main thread).
   /// </summary>
   EAsyncError = class(Exception);
 
   /// <summary>
-  ///   백그라운드 실행 정책.
-  ///     aeDedicated = 작업마다 전용 OS 스레드(장기/블로킹 IO 안전, 기본).
-  ///     aePooled    = TThreadPool.Default 재사용(짧고 잦은 CPU 작업 고속, 블로킹 금지).
+  ///   Background execution policy.
+  ///     aeDedicated = a dedicated OS thread per task (safe for long/blocking IO, default).
+  ///     aePooled    = reuse of TThreadPool.Default (fast for short frequent CPU work, no blocking).
   /// </summary>
   TAsyncExec = (aeDedicated, aePooled);
 
   /// <summary>
-  ///   소유자가 죽은 뒤에도 큐에 남아 실행되는 콜백으로부터 <b>UAF 를 막는</b> 생존 표식.
+  ///   Liveness marker that prevents UAF from callbacks that stay in the queue and run after the owner has died.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>메인 큐에 넣은 익명 메서드는 취소할 수 없다.</b> <see cref="TAsync.Post"/> 는
-  ///   <c>ForceQueue(nil, …)</c> 라 지울 열쇠(<c>FThread</c>·<c>FMethod</c>)가 둘 다 없고,
-  ///   <c>TThread.RemoveQueuedEvents(nil)</c> 은 <b>아무것도 지우지 않는다</b> — RTL 판정이
-  ///   <c>nil</c> 에서 항상 거짓이라 no-op 이다(1인자 판은 조건이 <c>AThread &lt;&gt; nil</c>,
-  ///   메서드 판은 <c>(nil, nil)</c> 로 넘어간다. Delphi 13 실측).
-  ///   그래서 "실행되지 않게" 하는 대신 <b>실행돼도 아무것도 만지지 않게</b> 한다.
-  ///   <para>주의: 지울 수 있는 경우도 있다 — <c>procedure of object</c> 로 큐잉했다면
-  ///   <c>RemoveQueuedEvents(그 메서드)</c> 는 실제로 지운다. 익명 메서드만 못 지운다.</para>
-  ///   <para>쓰는 법: 컨트롤이 토큰을 필드로 들고, 콜백은 <c>Self</c> 가 아니라 <b>토큰을</b>
-  ///   캡처한다. 소멸자에서 <c>Alive := False</c> 로 내리면, 토큰은 참조 카운트로 여전히
-  ///   살아 있으므로 나중에 실행되는 콜백이 <b>안전하게 읽고</b> 그냥 물러난다.
-  ///   <see cref="TAsync.PostAlive"/> 가 이 확인을 대신 해 준다.</para>
-  ///   <para>워커가 읽고 메인이 쓰는 자리라 값은 <c>TInterlocked</c> 로 다룬다.</para>
+  ///   Warning: anonymous methods put on the main queue cannot be cancelled. <see cref="TAsync.Post"/> is
+  ///   <c>ForceQueue(nil, …)</c>, so it has neither key to remove it by (<c>FThread</c>, <c>FMethod</c>), and
+  ///   <c>TThread.RemoveQueuedEvents(nil)</c> removes nothing: the RTL test is always false for
+  ///   <c>nil</c>, so it is a no-op (the 1-argument version has the condition <c>AThread &lt;&gt; nil</c>, and the
+  ///   method version falls to <c>(nil, nil)</c>).
+  ///   So instead of making it "not run", make it touch nothing even if it runs.
+  ///   <para>Warning: there are cases that can be removed: if queued as a <c>procedure of object</c>,
+  ///   <c>RemoveQueuedEvents(that method)</c> really removes it. Only anonymous methods cannot be removed.</para>
+  ///   <para>How to use: the control holds the token as a field, and the callback captures the token, not
+  ///   <c>Self</c>. When the destructor sets <c>Alive := False</c>, the token is still alive by reference count,
+  ///   so a callback that runs later reads it safely and just backs off.
+  ///   <see cref="TAsync.PostAlive"/> does this check for you.</para>
+  ///   <para>The worker reads and the main writes, so the value is handled with <c>TInterlocked</c>.</para>
   /// </remarks>
   IAliveToken = interface
     ['{9B3E7D14-58C2-4A6F-B0E5-1D74C9F2A836}']
-    /// <summary><c>Alive</c> 의 게터.</summary>
+    /// <summary>Getter of <c>Alive</c>.</summary>
     function  GetAlive: Boolean;
-    /// <summary><c>Alive</c> 의 세터.</summary>
+    /// <summary>Setter of <c>Alive</c>.</summary>
     procedure SetAlive(AValue: Boolean);
-    /// <summary>소유자가 아직 살아 있는지. 소멸자에서 <c>False</c> 로 내린다.</summary>
+    /// <summary>Whether the owner is still alive. Set to <c>False</c> in the destructor.</summary>
     property Alive: Boolean read GetAlive write SetAlive;
   end;
 
   /// <summary>
-  ///   협력형 취소 토큰. UI 에서 Cancel 호출 시 워커는 IsCancelled 체크로 중단,
-  ///   완료 콜백은 OnCancel 로 분기. DLL 전달용 FlagPtr(PInteger) 제공.
+  ///   Cooperative cancellation token. When the UI calls Cancel, the worker stops by checking IsCancelled and
+  ///   the completion callback branches to OnCancel. Provides FlagPtr(PInteger) for passing to a DLL.
   /// </summary>
   ICancellationToken = interface
     ['{C8A7B6D1-5E4F-4A3B-9D2C-8F7E6B5A4D3C}']
-    /// <summary>토큰의 취소 플래그를 1로 설정해 작업에 중단을 요청한다.</summary>
+    /// <summary>Sets the token's cancel flag to 1, requesting the task to stop.</summary>
     procedure Cancel;
     /// <summary>
-    ///   AMs 밀리초 후 자동 취소(타임아웃). 그 전에 완료해도 무해(플래그만 셋).
+    ///   Cancels automatically after AMs milliseconds (timeout). Harmless if completed earlier (only the flag is set).
     /// </summary>
     procedure CancelAfter(AMs: Cardinal);
     /// <summary>
-    ///   DLL 의 ACancelled: PInteger 파라미터로 넘기기 위한 플래그 포인터.
-    ///   0 이면 계속, 1 이면 취소. Cancel 호출 시 1 로 바뀜.
+    ///   Flag pointer to pass as the ACancelled: PInteger parameter of a DLL.
+    ///   0 means continue, 1 means cancel. Changes to 1 when Cancel is called.
     /// </summary>
     function  FlagPtr: PInteger;
-    /// <summary>자체 플래그가 설정됐거나 연결된 원본 토큰 중 하나라도 취소됐으면 <c>True</c> 를 반환한다.</summary>
+    /// <summary>Returns <c>True</c> if its own flag is set or any of the linked source tokens has been cancelled.</summary>
     function  IsCancelled: Boolean;
     /// <summary>
-    ///   취소됐으면 EOperationCancelled 을 던짐(워커 루프 중단용).
+    ///   Raises EOperationCancelled if cancelled (for stopping worker loops).
     /// </summary>
     procedure ThrowIfCancelled;
   end;
 
   /// <summary>
-  ///   진행률 보고자. 워커에서 Report 호출 시 값을 메인 스레드로 마샬링.
+  ///   Progress reporter. Marshals the value to the main thread when Report is called on a worker.
   /// </summary>
   IProgress = interface
     ['{1F2E3D4C-5B6A-4079-8C1D-2E3F4A5B6C7D}']
-    /// <summary>등록된 진행률 콜백에 <c>AValue</c> 를 전달하도록 메인 스레드에 큐잉한다.</summary>
+    /// <summary>Queues to the main thread to pass <c>AValue</c> to the registered progress callback.</summary>
     procedure Report(AValue: Integer);
   end;
 
   /// <summary>
-  ///   완료 카운터(내부용). 모든 작업이 Done 하면 OnDone 을 메인에서 1회 호출.
+  ///   Completion counter (internal). When all tasks are Done, calls OnDone once on main.
   /// </summary>
   ICounter = interface
     ['{6A5B4C3D-2E1F-4980-A7B6-C5D4E3F2A1B0}']
-    /// <summary>남은 작업 수가 0이 될 때(전체 완료) 또는 첫 완료 때(하나 완료) 메인 스레드에 콜백을 한 번 큐잉한다.</summary>
+    /// <summary>Queues the callback once on the main thread when the remaining count reaches 0 (all complete) or at the first completion (one complete).</summary>
     procedure Done;
   end;
 
   /// <summary>
-  ///   타입 있는 결과를 가진 fluent 비동기 작업. TAsync.Start&lt;T&gt; 로 생성.
+  ///   Fluent async task with a typed result. Created with TAsync.Start&lt;T&gt;.
   /// </summary>
   IAsyncTask<T> = interface
     ['{8B4F4E2C-4A89-4A7B-9E55-2C5C1F6D7A01}']
     /// <summary>
-    ///   취소 토큰 연결. 완료 시점에 토큰이 Cancelled 이면 OnSuccess/OnError 스킵 + OnCancel 호출.
+    ///   Connects a cancellation token. If the token is Cancelled at completion, skips OnSuccess/OnError and calls OnCancel.
     /// </summary>
     function  Cancelable(const AToken: ICancellationToken): IAsyncTask<T>;
     /// <summary>
-    ///   작업 시작. 호출 후 빌더 참조 해제 시 작업은 계속 진행.
+    ///   Starts the task. The task continues even if the builder reference is released after the call.
     /// </summary>
     procedure Launch;
     /// <summary>
-    ///   취소 시 메인 스레드에서 호출 (UI 정리용).
+    ///   Called on the main thread on cancellation (for UI cleanup).
     /// </summary>
     function  OnCancel(const AProc: TProc): IAsyncTask<T>;
     /// <summary>
-    ///   메인 스레드에서 예외를 받아 처리. 미지정 시 로그만 남음.
+    ///   Receives and handles the exception on the main thread. If not given, only a log remains.
     /// </summary>
     function  OnError(const AProc: TProc<Exception>): IAsyncTask<T>;
     /// <summary>
-    ///   성공/실패/취소 무관하게 메인 스레드에서 마지막에 실행. UI 복원용.
+    ///   Runs last on the main thread regardless of success/failure/cancellation. For UI restoration.
     /// </summary>
     function  OnFinally(const AProc: TProc): IAsyncTask<T>;
     /// <summary>
-    ///   메인 스레드에서 결과를 받아 처리.
+    ///   Receives and handles the result on the main thread.
     /// </summary>
     function  OnSuccess(const AProc: TProc<T>): IAsyncTask<T>;
     /// <summary>
-    ///   TThreadPool.Default(풀)에서 실행(짧은 CPU 작업용). 기본은 전용 스레드.
+    ///   Runs on TThreadPool.Default (the pool) (for short CPU work). The default is a dedicated thread.
     /// </summary>
     function  Pooled: IAsyncTask<T>;
     /// <summary>
-    ///   대상 컴포넌트가 파괴되면 OnSuccess/OnError 스킵 (OnFinally 는 실행).
+    ///   Skips OnSuccess/OnError if the target component is destroyed (OnFinally still runs).
     /// </summary>
     function  Target(AComp: TComponent): IAsyncTask<T>;
   end;
 
   /// <summary>
-  ///   작업의 대상 컴포넌트를 지켜본다 — 대상이 해제되면 통지를 받아 놓는다. 내부용.
+  ///   Watches the target component of a task: on the notification that the target is being freed, lets go of it. Internal.
   /// </summary>
   /// <remarks>
-  ///   주의: 전에는 대상의 포인터만 쥐고 완료 때 <c>ComponentState</c> 를 읽었다 — 작업이 도는 동안 폼이 해제되면
-  ///   해제된 메모리를 읽었고, 그 자리가 다시 쓰였으면 죽은 폼으로 콜백이 나갔다.
+  ///   Warning: holding only the target pointer and reading <c>ComponentState</c> at completion would read freed memory
+  ///   if the form is freed while the task runs, and if that place was reused a callback would go to a dead form.
   /// </remarks>
   TAsyncTargetGuard = class(TComponent)
   private
@@ -274,14 +274,14 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     constructor CreateFor(ATarget: TComponent);
-    /// <summary>메인 스레드에서 해제한다(다른 스레드면 메인 스레드에 맡긴다).</summary>
+    /// <summary>Frees it on the main thread (from another thread, hands it to the main thread).</summary>
     class procedure Release(AGuard: TAsyncTargetGuard); static;
-    /// <summary>대상이 살아 있고 콜백을 받을 수 있는가.</summary>
+    /// <summary>Whether the target is alive and can receive callbacks.</summary>
     function Alive: Boolean;
   end;
 
   /// <summary>
-  ///   IAsyncTask&lt;T&gt; 의 내부 구현. 직접 생성하지 말 것 — TAsync.Start&lt;T&gt; 사용.
+  ///   Internal implementation of IAsyncTask&lt;T&gt;. Do not create directly: use TAsync.Start&lt;T&gt;.
   /// </summary>
   TAsyncTask<T> = class(TInterfacedObject, IAsyncTask<T>)
   private
@@ -299,27 +299,27 @@ type
     constructor Create(const AFunc: TFunc<T>);
     destructor Destroy; override;
 
-    /// <summary>작업이 끝난 뒤 메인 스레드에서 완료 콜백을 고를 때 확인할 취소 토큰을 연결한다.</summary>
+    /// <summary>Connects the cancellation token checked when choosing the completion callback on the main thread after the task ends.</summary>
     function  Cancelable(const AToken: ICancellationToken): IAsyncTask<T>;
-    /// <summary>설정된 실행 정책으로 작업을 시작하고 완료 콜백 처리까지 빌더 참조를 유지한다.</summary>
+    /// <summary>Starts the task with the configured execution policy and keeps the builder reference until completion callbacks are processed.</summary>
     procedure Launch;
-    /// <summary>완료 처리 시 토큰이 취소 상태이면 메인 스레드에서 실행할 콜백을 등록한다.</summary>
+    /// <summary>Registers the callback to run on the main thread if the token is cancelled at completion handling.</summary>
     function  OnCancel(const AProc: TProc): IAsyncTask<T>;
-    /// <summary>취소되지 않은 작업에서 예외가 발생하면 메인 스레드에서 그 예외를 받을 콜백을 등록한다.</summary>
+    /// <summary>Registers the callback that receives the exception on the main thread when a non-cancelled task raises.</summary>
     function  OnError(const AProc: TProc<Exception>): IAsyncTask<T>;
-    /// <summary>성공·실패·취소 콜백 처리 뒤 메인 스레드에서 실행할 콜백을 등록한다.</summary>
-    /// <remarks>주의: 대상 컴포넌트의 상태와 무관하게 실행되므로 이 콜백에서 대상의 필드에 접근하면 파괴 중이거나 파괴된 객체를 참조할 수 있다.</remarks>
+    /// <summary>Registers the callback to run on the main thread after success/failure/cancel callback handling.</summary>
+    /// <remarks>Warning: it runs regardless of the target component's state, so accessing the target's fields in this callback may refer to an object being destroyed or destroyed.</remarks>
     function  OnFinally(const AProc: TProc): IAsyncTask<T>;
-    /// <summary>취소되지 않은 작업이 성공하면 메인 스레드에서 그 결과를 받을 콜백을 등록한다.</summary>
+    /// <summary>Registers the callback that receives the result on the main thread when a non-cancelled task succeeds.</summary>
     function  OnSuccess(const AProc: TProc<T>): IAsyncTask<T>;
-    /// <summary>작업을 <c>TThreadPool.Default</c> 에서 실행하도록 설정한다.</summary>
+    /// <summary>Configures the task to run on <c>TThreadPool.Default</c>.</summary>
     function  Pooled: IAsyncTask<T>;
-    /// <summary>성공·오류·취소 콜백 실행 전에 파괴 중이거나 디자인 중인지 확인할 컴포넌트를 지정한다.</summary>
+    /// <summary>Specifies the component to check for being destroyed or in design mode before running success/error/cancel callbacks.</summary>
     function  Target(AComp: TComponent): IAsyncTask<T>;
   end;
 
   /// <summary>
-  ///   비동기 유틸리티. 모든 비동기 호출의 단일 진입점.
+  ///   Async utility. The single entry point of all async calls.
   /// </summary>
   TAsync = class
   strict private
@@ -327,115 +327,115 @@ type
     class var FContextRestore: TProc<string>;
   private
     /// <summary>
-    ///   AProc 를 정책에 따라 백그라운드에서 실행(전용 스레드 또는 풀).
+    ///   Runs AProc in the background according to the policy (dedicated thread or pool).
     /// </summary>
     class procedure RunOnBackground(AExec: TAsyncExec; const AProc: TProc); static;
     /// <summary>
-    ///   완료 카운터 생성(WhenAll/병렬 내부용, 비제네릭).
+    ///   Creates a completion counter (internal for WhenAll/parallel, non-generic).
     /// </summary>
     class function  NewCounter(ACount: Integer; const AOnDone: TProc): ICounter; static;
     /// <summary>
-    ///   작업 1건을 백그라운드 실행하고 끝나면 카운터 Done(비제네릭).
+    ///   Runs one task in the background and does counter Done when it finishes (non-generic).
     /// </summary>
     class procedure SpawnCounted(AExec: TAsyncExec; const AWork: TProc; const ACounter: ICounter); static;
   public
     /// <summary>
-    ///   워커 람다가 캡처한 VCL 컴포넌트가 아직 유효한지 판정.
-    ///     - nil이면 False
-    ///     - csDestroying 진행 중이면 False
-    ///     - TAppInfo.ShuttingDown이면 False
-    ///   람다 안에서 `if not TAsync.Alive(LTab) then Exit;` 관례로 사용.
+    ///   Judges whether a VCL component captured by a worker lambda is still valid.
+    ///     - False if nil
+    ///     - False if csDestroying is in progress
+    ///     - False if TAppInfo.ShuttingDown
+    ///   Use inside lambdas by the convention `if not TAsync.Alive(LTab) then Exit;`.
     /// </summary>
     class function Alive(AComp: TComponent): Boolean; static;
 
     /// <summary>
-    ///   TAsyncTask 및 내부 비동기 콜백 공통 에러 로거.
+    ///   Common error logger of TAsyncTask and internal async callbacks.
     /// </summary>
     class procedure LogError(E: Exception; const AContext: string); static;
 
     /// <summary>
-    ///   새 취소 토큰 생성. UI 측에서 보관하다 Cancel 호출.
+    ///   Creates a new cancellation token. The UI side keeps it and calls Cancel.
     /// </summary>
     class function NewCancellationToken: ICancellationToken; static;
 
-    /// <summary>새 생존 토큰을 만든다(<c>Alive = True</c> 상태로).</summary>
-    /// <remarks>컨트롤 생성자에서 만들어 필드에 두고, 소멸자에서 <c>Alive := False</c>.</remarks>
-    /// <returns>살아 있는 상태의 토큰.</returns>
+    /// <summary>Creates a new liveness token (in the <c>Alive = True</c> state).</summary>
+    /// <remarks>Create in the control constructor and keep in a field; set <c>Alive := False</c> in the destructor.</remarks>
+    /// <returns>A token in the alive state.</returns>
     class function NewAliveToken: IAliveToken; static;
 
-    /// <summary>토큰이 아직 살아 있을 때만 메인 스레드에서 실행한다.</summary>
+    /// <summary>Runs on the main thread only while the token is still alive.</summary>
     /// <remarks>
-    ///   주의: <see cref="Post"/> + 생존 확인을 한 자리에 모은 것이다. 확인을 호출부에 맡기면
-    ///   <b>빠뜨린 곳만 조용히 죽는다</b> — 그 결함은 종료 시점에만 드러나 재현이 어렵다.
+    ///   Warning: it gathers <see cref="Post"/> + the liveness check in one place. Leaving the check to callers means
+    ///   only the places that forgot it die silently: that defect appears only at shutdown and is hard to reproduce.
     /// </remarks>
-    /// <param name="AToken">소유자의 생존 토큰. <c>nil</c> 이면 확인 없이 실행한다.</param>
-    /// <param name="AProc">메인 스레드에서 실행할 코드.</param>
+    /// <param name="AToken">The owner's liveness token. If <c>nil</c>, runs without the check.</param>
+    /// <param name="AProc">Code to run on the main thread.</param>
     class procedure PostAlive(const AToken: IAliveToken; const AProc: TProc); static;
 
     /// <summary>
-    ///   메인 스레드에서 지연 실행합니다.
-    ///   TThread.ForceQueue 대체. ShuttingDown 시 자동 스킵.
-    ///   예외 발생 시 출력 패널에 에러 로그 + ODS 출력.
+    ///   Runs deferred on the main thread.
+    ///   Replaces TThread.ForceQueue. Skipped automatically when ShuttingDown.
+    ///   On exception, logs an error to the output panel + ODS output.
     /// </summary>
     class procedure Post(const AProc: TProc); static;
 
     /// <summary>
-    ///   백그라운드 스레드에서 AWork를 실행하고, 완료 후 메인 스레드에서 ADone을 호출합니다.
-    ///   AWork 중 예외 발생 시 AOnError가 있으면 메인 스레드에서 호출, 없으면 출력 패널에 로그.
-    ///   TThread.CreateAnonymousThread + TThread.Queue 대체.
+    ///   Runs AWork on a background thread and calls ADone on the main thread when done.
+    ///   If AWork raises, calls AOnError on the main thread if given, otherwise logs to the output panel.
+    ///   Replaces TThread.CreateAnonymousThread + TThread.Queue.
     /// </summary>
     class procedure Run(const AWork: TProc; const ADone: TProc = nil; const AOnError: TProc<Exception> = nil; AExec: TAsyncExec = aeDedicated); overload; static;
 
     /// <summary>
-    ///   AMs 밀리초 후 메인 스레드에서 AProc 실행(1회성 UI 타이머). ShuttingDown 시 스킵.
+    ///   Runs AProc on the main thread after AMs milliseconds (one-shot UI timer). Skipped when ShuttingDown.
     /// </summary>
     class procedure Delay(AMs: Cardinal; const AProc: TProc); static;
 
     /// <summary>
-    ///   백그라운드에서 AFunc 실행하고 결과가 나올 때까지 호출 스레드를 블록(결과 반환).
-    ///   메인 스레드에서 호출 금지(UI 프리즈) — EOperationCancelled 가 아닌 EAsyncError 발생.
-    ///   백그라운드 파이프라인/순차합성(MCP 등)에서 사용. 워커 예외는 호출 스레드로 재전파.
+    ///   Runs AFunc in the background and blocks the calling thread until the result is ready (returns the result).
+    ///   Do not call from the main thread (UI freeze): raises EAsyncError, not EOperationCancelled.
+    ///   Used in background pipelines/sequential composition (MCP etc.). Worker exceptions are re-raised in the calling thread.
     /// </summary>
     class function Await<T>(const AFunc: TFunc<T>): T; static;
 
     /// <summary>
-    ///   여러 작업을 병렬 실행하고 전부 끝나면 메인에서 AOnDone 1회 호출.
+    ///   Runs several tasks in parallel and calls AOnDone once on main when all finish.
     /// </summary>
     class procedure WhenAll(const AWorks: array of TProc; const AOnDone: TProc = nil; AExec: TAsyncExec = aePooled); static;
     /// <summary>
-    ///   여러 작업 중 하나라도 끝나면 메인에서 AOnAny 1회 호출(나머지는 계속 진행).
+    ///   Calls AOnAny once on main as soon as any one of several tasks finishes (the others continue).
     /// </summary>
     class procedure WhenAny(const AWorks: array of TProc; const AOnAny: TProc = nil; AExec: TAsyncExec = aePooled); static;
 
     /// <summary>
-    ///   배열 항목을 병렬 처리. 완료 시 메인에서 AOnDone. AMaxConcurrency&lt;=0 이면 CPU 수.
+    ///   Processes array items in parallel. AOnDone on main at completion. If AMaxConcurrency&lt;=0, the CPU count.
     /// </summary>
     class procedure ParallelForEach<T>(const AItems: TArray<T>; const ABody: TProc<T>; const AOnDone: TProc = nil; AMaxConcurrency: Integer = 0); static;
     /// <summary>
-    ///   [ALow..AHigh] 정수 구간 병렬 루프. 완료 시 메인에서 AOnDone.
+    ///   Parallel loop over the integer range [ALow..AHigh]. AOnDone on main at completion.
     /// </summary>
     class procedure ParallelFor(ALow, AHigh: Integer; const ABody: TProc<Integer>; const AOnDone: TProc = nil; AMaxConcurrency: Integer = 0); static;
 
     /// <summary>
-    ///   진행률 보고자 생성. AProc 는 메인 스레드에서 호출됨.
+    ///   Creates a progress reporter. AProc is called on the main thread.
     /// </summary>
     class function NewProgress(const AProc: TProc<Integer>): IProgress; static;
     /// <summary>
-    ///   두 토큰 중 하나라도 취소되면 취소된 것으로 보이는 링크 토큰.
+    ///   Linked token that appears cancelled if either of two tokens is cancelled.
     /// </summary>
     class function NewLinkedToken(const A, B: ICancellationToken): ICancellationToken; static;
 
     /// <summary>
-    ///   컨텍스트 자동 상속 — 메인 스레드의 ThreadVar 값을 워커에 전파.
-    ///   호출 시 메인에서 ACapture() 호출하여 값 캡처, 워커 진입 시 ARestore(value) 로 복원.
-    ///   현재 사용처: SCPluginManifest 의 GThreadCurrentPlugin 자동 상속(플러그인 권한 검사).
-    ///   nil 등록 해제 가능. core 가 app 에 의존하지 않도록 콜백 등록 방식.
+    ///   Automatic context inheritance: propagates main thread ThreadVar values to workers.
+    ///   Calls ACapture() on main at call time to capture the value and restores it with ARestore(value) on worker entry.
+    ///   Current use: automatic inheritance of GThreadCurrentPlugin of SCPluginManifest (plugin permission checks).
+    ///   nil can unregister. Callback registration so that core does not depend on app.
     /// </summary>
-    /// <remarks>반드시 startup 에서 1회만 등록한다. 진행 중인 Run/Await 가 이 핸들러를 읽는 동안
-    ///   런타임에 교체하면(비동기화 class-var 인터페이스 스왑) 이론적 UAF 가 있으므로 런타임 교체 금지.</remarks>
+    /// <remarks>Register only once at startup. Replacing it at run time while a running Run/Await reads this handler
+    ///   (unsynchronized class-var interface swap) has a theoretical UAF, so run-time replacement is forbidden.</remarks>
     class procedure SetContextHandlers(const ACapture: TFunc<string>; const ARestore: TProc<string>); static;
 
-    /// <summary>타입 있는 비동기 작업을 시작합니다. fluent 체이닝 빌더를 반환.
+    /// <summary>Starts a typed async task. Returns a fluent chaining builder.
     /// <code>
     /// TAsync.Start&lt;string&gt;(function: string begin Result := DoWork; end)
     ///   .Target(Self)
@@ -448,8 +448,8 @@ type
     class function Start<T>(const AFunc: TFunc<T>): IAsyncTask<T>; static;
 
     /// <summary>
-    ///   현재 스레드를 블록하고 메인 스레드에서 AProc을 실행합니다.
-    ///   TThread.Synchronize 대체. MCP 서버 등에서 사용.
+    ///   Blocks the current thread and runs AProc on the main thread.
+    ///   Replaces TThread.Synchronize. Used in MCP servers etc.
     /// </summary>
     class procedure Sync(const AProc: TProc); static;
   end;

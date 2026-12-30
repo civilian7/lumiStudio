@@ -1,14 +1,15 @@
 ﻿unit AppShell.ContextHolder;
 
-/// <summary>인터페이스 하나를 프로세스 수명 동안 등록해두고, 순환 참조 없이 다른 유닛에서
-/// 꺼내 쓰는 범용 register/get 싱글턴.</summary>
+/// <summary>A general register/get singleton that registers one interface for the lifetime of the process and lets
+/// other units take it out without circular references.</summary>
 /// <remarks>
-///   주의: 저장소는 <c>TContextRegistry</c>(rtl)다. 제네릭 클래스의 <c>class var</c> 는
-///   <b>그 특수화를 쓰는 모듈(exe·BPL)마다 따로</b> 생긴다 — exe 가 등록한 값을 업무 BPL 이 못 보고,
-///   공용 패키지에 별칭을 선언해도 같다. 그래서 <c>T</c> 의 GUID 로 프로세스에 하나뿐인 저장소를
-///   보아 모듈 경계를 넘어 같은 값을 본다. <c>T</c> 에는 <b>GUID 가 있어야</b> 한다.
-///   레지스트리가 락을 쥐므로 스레드 제약도 없다(등록된 객체의 스레드 안전성은 별개).
-///   새 코드는 <c>TContextRegistry</c> 를 직접 쓴다. 이 클래스는 기존 호출 모양을 위한 얇은 껍데기다.
+///   Warning: the storage is <c>TContextRegistry</c> (rtl). The <c>class var</c> of a generic class is created
+///   <b>separately for each module (exe or BPL) that uses that specialization</b>: a business BPL does not see the
+///   value the exe registered, and declaring an alias in a common package gives the same result. So it looks in the one
+///   storage per process by the GUID of <c>T</c>, seeing the same value across module boundaries. <c>T</c> <b>must have
+///   a GUID</b>. The registry holds a lock, so there is no thread restriction either (the thread safety of the
+///   registered object is another matter).
+///   New code uses <c>TContextRegistry</c> directly. This class is a thin shell for the existing call shape.
 /// </remarks>
 
 interface
@@ -16,17 +17,17 @@ interface
 type
   TContextHolder<T: IInterface> = class
   public
-    // 주의: static 아님. Get 이 Self.ClassName(메타클래스 참조)을 쓰는데 정적 클래스
-    // 메서드에는 Self 가 없어 컴파일 실패한다. 일반 class 메서드는 Self(메타클래스)를
-    // 가지므로 클래스명으로 호출해도 정상 동작한다.
-    /// <summary>컨텍스트를 등록한다. 이미 등록되어 있으면 덮어쓴다.</summary>
+    // Warning: not static. Get uses Self.ClassName (a metaclass reference), and a static class
+    // method has no Self, so compilation would fail. An ordinary class method has Self (the metaclass),
+    // so calling it by class name also works correctly.
+    /// <summary>Registers the context. Overwrites if one is already registered.</summary>
     class procedure Register(const AInstance: T);
-    /// <summary>등록을 해제한다(없으면 아무 일도 하지 않는다).</summary>
+    /// <summary>Unregisters (does nothing if there is none).</summary>
     class procedure Unregister;
-    /// <summary>등록된 컨텍스트를 반환한다.</summary>
-    /// <exception cref="Exception">아직 아무것도 등록되지 않았으면 발생</exception>
+    /// <summary>Returns the registered context.</summary>
+    /// <exception cref="Exception">Raised if nothing has been registered yet</exception>
     class function Get: T;
-    /// <summary>등록 여부를 예외 없이 확인한다.</summary>
+    /// <summary>Checks whether registered, without exceptions.</summary>
     class function TryGet(out AInstance: T): Boolean;
   end;
 

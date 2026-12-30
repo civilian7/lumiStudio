@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   High-level MySQL/MariaDB wrapper. DLL 호출을 Delphi 타입으로 래핑합니다.
+///   High-level MySQL/MariaDB wrapper. Wraps DLL calls in Delphi types.
 /// </summary>
 unit Data.Sql.MySQL.Database;
 
@@ -20,13 +20,14 @@ uses
 
 type
   /// <summary>
-  ///   MySQL 호환 서버 종류 — Open 시 SELECT VERSION() 으로 자동 감지.
+  ///   Kind of MySQL-compatible server — detected automatically with SELECT VERSION() on Open.
   /// </summary>
   TMySQLServerKind = (skUnknown, skMySQL, skMariaDB, skPercona, skTiDB);
 
   /// <summary>
-  ///   활성 페이징 커서를 finalize 하는 콜백(소유 Connection.CloseCursor).
-  ///   method pointer 라 참조 카운트에 영향을 주지 않고, 등록/해제 시 비교 가능.
+  ///   Callback that finalizes the active paging cursor (the owning Connection.CloseCursor).
+  ///   It is a method pointer, so it does not affect reference counts and can be compared on
+  ///   registration/removal.
   /// </summary>
   TCursorCloseNotify = procedure of object;
 
@@ -35,39 +36,39 @@ type
   /// </summary>
   TMySQLDatabase = class
   private
-    { 스키마 메타데이터 캐시 — DLL 호출 + JSON 파싱 중복 제거.
-      DDL 실행/Close 시 InvalidateSchemaCache 로 전체 무효화된다.
-      세대 카운터/락/딕셔너리 스캐폴딩은 TSchemaCache 로 추출됨. }
+    { Schema metadata cache — removes duplicate DLL calls + JSON parsing.
+      Invalidated wholly by InvalidateSchemaCache on DDL execution/Close.
+      The generation counter/lock/dictionary scaffolding has been extracted into TSchemaCache. }
     FCache: TSchemaCache;
     FConnectionURI: string;
     FHandle: HMySQLDB;
-    { 명령 하나의 답을 기다리는 최대 시간(ms, 0 = 제한 없음). 다시 열어도 유지된다. }
+    { Maximum time to wait for the answer of one command (ms, 0 = no limit). Kept across reopening. }
     FCommandTimeoutMs: Integer;
 
-    { 핸들 필드(FHandle/FMetaHandle)의 read/write/native-close 직렬화 전용 락.
-      ODBC(Data.Sql.Odbc.Database)의 검증된 패턴 — 임계영역은 핸들 접근/native close 로만
-      최소화하고, 긴 메타 조회 본문은 AcquireMetaHandle 스냅샷으로 락 밖에서
-      수행한다(사용 구간은 FMetaBusy 카운터로 별도 표시 — 아래 주석 참조). }
+    { Lock dedicated to serializing read/write/native-close of the handle fields (FHandle/FMetaHandle).
+      The verified pattern of ODBC (Data.Sql.Odbc.Database) — the critical section is kept to handle access/native
+      close only, and the long metadata query body runs outside the lock with an AcquireMetaHandle snapshot (the
+      usage period is marked separately with the FMetaBusy counter — see the comment below). }
     FHandleLock: TCriticalSection;
     FMetaHandle: HMySQLDB;
 
-    { AcquireMetaHandle 로 핸들을 받아간 뒤 아직 ReleaseMetaHandle 을 호출하지
-      않은 진행 중 사용 건수. Close 는 native close 전에 이 값이 0이 될 때까지
-      (상한 대기) 기다려, 메타 조회 중인 핸들을 Close 가 먼저 native close 하는
-      use-after-free 창을 줄인다. TInterlocked 로 락 없이 증감한다. }
+    { Number of uses in progress that took the handle with AcquireMetaHandle and have not yet called
+      ReleaseMetaHandle. Close waits (with an upper limit) until this becomes 0 before native close, narrowing the
+      use-after-free window where Close natively closes a handle a metadata query is using. Incremented and
+      decremented without a lock with TInterlocked. }
     FMetaBusy: Integer;
-    { Close 진행 중 표시. True 인 동안 AcquireMetaHandle 은 신규 사용을 nil 로
-      거부해 드레인 대기가 무한정 늘어나는 것을 막는다. FHandleLock 로 보호. }
+    { Marks Close in progress. While True, AcquireMetaHandle refuses new uses with nil, so that the drain wait does
+      not grow without end. Protected by FHandleLock. }
     FClosing: Boolean;
 
-    { 소유 Connection 들이 등록한 커서 finalize 콜백. Close/Destroy 가 네이티브
-      핸들을 닫기 '전에' 호출해, 커서 stmt 가 닫힌 핸들보다 오래 살아 stale-handle
-      finalize(use-after-free)로 이어지는 것을 차단한다. Provider.Close/재연결 Open 이
-      Connection.CloseCursor 를 우회해도 여기서 일괄 정리된다. }
+    { Cursor finalize callbacks registered by the owning Connections. Close/Destroy call them 'before' closing the
+      native handle, preventing a cursor stmt from outliving the closed handle and leading to a stale-handle
+      finalize (use-after-free). Even if Provider.Close/reconnecting Open bypasses Connection.CloseCursor, they
+      are cleaned up here together. }
     FCursorClosers: TList<TCursorCloseNotify>;
     FServerKind: TMySQLServerKind;
-    FCipherName: string;          { 연결의 TLS 암호 이름. 비면 암호화되지 않은 연결 }
-    FServerVersion: string;       { 'X.Y.Z' (MariaDB 의 '5.5.5-' prefix 제거) }
+    FCipherName: string;          { TLS cipher name of the connection. If empty, an unencrypted connection }
+    FServerVersion: string;       { 'X.Y.Z' (MariaDB's '5.5.5-' prefix removed) }
     FServerVersionMajor: Integer;
     FServerVersionMinor: Integer;
     FServerVersionPatch: Integer;
@@ -76,16 +77,15 @@ type
     function  GetConnected: Boolean;
     function  GetMetaHandle: HMySQLDB;
     /// <summary>
-    ///   메타데이터 조회(CallMetaAPI 등)를 위해 워커 핸들을 '사용 중'으로 표시하고
-    ///   반환합니다. Close 진행 중이거나 연결이 없으면 nil 을 반환합니다.
-    ///   반환값이 nil 이 아니면 사용이 끝난 뒤 반드시 ReleaseMetaHandle 을
-    ///   호출해야 합니다(try..finally 권장) — 그래야 Close 가 이 핸들을
-    ///   native close 하기 전에 대기합니다.
+    ///   Marks the worker handle as 'in use' for metadata queries (CallMetaAPI etc.) and returns it. Returns nil
+    ///   if Close is in progress or there is no connection.
+    ///   If the return value is not nil, ReleaseMetaHandle must be called after use (try..finally recommended) —
+    ///   that way Close waits before natively closing this handle.
     /// </summary>
     function  AcquireMetaHandle: HMySQLDB;
     /// <summary>
-    ///   AcquireMetaHandle 로 nil 이 아닌 핸들을 받은 경우, 사용이 끝났음을
-    ///   표시합니다. Acquire 가 nil 을 반환했을 때는 호출하지 않습니다.
+    ///   Marks the end of use when a non-nil handle was received with AcquireMetaHandle. Do not call it when
+    ///   Acquire returned nil.
     /// </summary>
     procedure ReleaseMetaHandle;
     procedure DetectServerKind;
@@ -96,206 +96,216 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   소유 Connection 이 자신의 CloseCursor 콜백을 등록합니다.
-    ///   등록된 콜백은 Close/Destroy 진입 시 네이티브 핸들이 유효한 동안 호출됩니다.
+    ///   The owning Connection registers its CloseCursor callback.
+    ///   Registered callbacks are called on entering Close/Destroy while the native handle is valid.
     /// </summary>
     /// <param name="ANotify">
-    ///   커서 finalize 콜백 (보통 Connection.CloseCursor)
+    ///   Cursor finalize callback (usually Connection.CloseCursor)
     /// </param>
     procedure RegisterCursorCloser(const ANotify: TCursorCloseNotify);
     /// <summary>
-    ///   등록한 커서 finalize 콜백을 해제합니다.
-    ///   Connection 이 Database 보다 먼저 소멸할 때 dangling 콜백을 막기 위해
-    ///   반드시 소멸자에서 호출해야 합니다.
+    ///   Removes a registered cursor finalize callback.
+    ///   Must be called in the destructor to prevent a dangling callback when the Connection is destroyed before
+    ///   the Database.
     /// </summary>
     /// <param name="ANotify">
-    ///   해제할 콜백
+    ///   Callback to remove
     /// </param>
     procedure UnregisterCursorCloser(const ANotify: TCursorCloseNotify);
 
     /// <summary>
-    ///   스키마 메타데이터 캐시를 전체 무효화합니다 (모든 테이블).
-    ///   DDL 실행 후 / 연결 종료 시 / 명시적 새로고침 시 호출.
+    ///   Invalidates the whole schema metadata cache (all tables).
+    ///   Called after DDL execution / at connection end / on explicit refresh.
     /// </summary>
     procedure InvalidateSchemaCache;
-    /// <summary>세션을 접속 직후로 되돌립니다: 설정, 임시 표, 사용자 변수, 잠금, 준비된 문장. 문자 집합은 다시 정합니다.</summary>
-    /// <param name="ADatabaseChanged">USE 로 데이터베이스를 바꿨는지. True 면 접속한 데이터베이스로 돌아갑니다.</param>
-    /// <exception cref="EMySQLError">되돌리지 못했으면. 그 연결은 다시 쓰지 말아야 합니다.</exception>
+    /// <summary>Returns the session to the state right after connecting: settings, temporary tables, user variables,
+/// locks, prepared statements. The character set is set again.</summary>
+    /// <param name="ADatabaseChanged">Whether the database was changed with USE. If True, goes back to the database
+    /// connected to.</param>
+    /// <exception cref="EMySQLError">If it could not revert. That connection must not be used again.</exception>
     procedure ResetSession(ADatabaseChanged: Boolean);
     /// <summary>
-    ///   특정 테이블의 스키마 메타데이터 캐시만 무효화합니다.
-    ///   테이블 목록 캐시도 함께 무효화 (테이블 추가/삭제 가능성).
+    ///   Invalidates only the schema metadata cache of a particular table.
+    ///   The table list cache is invalidated too (a table may have been added or deleted).
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     procedure InvalidateTableSchemaCache(const ATable: string);
 
     /// <summary>
-    ///   MySQL 서버에 URI로 연결합니다.
+    ///   Connects to a MySQL server with a URI.
     /// </summary>
     /// <param name="AURI">
-    ///   mysql://user:password@host:port/database?sslmode=require 형식 URI.
-    ///   TLS 는 <c>sslmode</c> 로 정한다: <c>disable</c>(평문), <c>prefer</c>(서버가 하면 TLS, 인증서 확인 없음),
-    ///   <c>require</c>(TLS 필수, 인증서 확인 없음), <c>verify-full</c>(TLS 필수, 인증서와 호스트 이름 확인,
-    ///   <c>sslca=PEM 파일</c> 로 CA 지정). <c>require</c>·<c>verify-full</c> 은 서버가 TLS 를 못 하면 로그인을
-    ///   보내기 전에 실패한다. 옛 표기 <c>sslverify=0</c> 은 require, <c>ssl=1</c>·<c>sslca</c> 는 verify-full 이다.
-    ///   아무것도 적지 않으면 verify-full 이다. TLS 를 못 하는 서버에는 <c>prefer</c> 나 <c>disable</c> 을 적어야 붙는다.
+    ///   URI of the form mysql://user:password@host:port/database?sslmode=require.
+    ///   TLS is set with <c>sslmode</c>: <c>disable</c> (plain text), <c>prefer</c> (TLS if the server does it, no
+    ///   certificate check), <c>require</c> (TLS required, no certificate check), <c>verify-full</c> (TLS required,
+    ///   certificate and host name check, CA given with <c>sslca=PEM file</c>). <c>require</c> and
+    ///   <c>verify-full</c> fail before sending the login if the server cannot do TLS. The old notation
+    ///   <c>sslverify=0</c> is require, and <c>ssl=1</c> and <c>sslca</c> are verify-full.
+    ///   If nothing is written it is verify-full. For a server that cannot do TLS, <c>prefer</c> or
+    ///   <c>disable</c> must be written to connect.
     /// </param>
     procedure Open(const AURI: string);
 
     /// <summary>
-    ///   연결을 닫습니다.
+    ///   Closes the connection.
     /// </summary>
     procedure Close;
 
     /// <summary>
-    ///   SQL 실행 (SELECT 없는 DML/DDL)
+    ///   Executes SQL (DML/DDL without SELECT)
     /// </summary>
     /// <param name="ASQL">
-    ///   SQL 문
+    ///   SQL statement
     /// </param>
     procedure Execute(const ASQL: string);
 
     /// <summary>
-    ///   마지막 에러 메시지
+    ///   Last error message
     /// </summary>
     function ErrorMessage: string;
 
     /// <summary>
-    ///   테이블/뷰 목록 조회
+    ///   Queries the list of tables/views
     /// </summary>
     function GetTables: TArray<TNavTableInfo>;
 
     /// <summary>
-    ///   테이블 컬럼 목록 조회
+    ///   Queries the column list of a table
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     function GetColumns(const ATable: string): TArray<TNavColumnInfo>;
 
     /// <summary>
-    ///   테이블 인덱스 목록 조회
+    ///   Queries the index list of a table
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     function GetIndexes(const ATable: string): TArray<TNavIndexInfo>;
 
     /// <summary>
-    ///   테이블 외래 키 목록 조회
+    ///   Queries the foreign key list of a table
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     function GetForeignKeys(const ATable: string): TArray<TNavForeignKeyInfo>;
 
     /// <summary>
-    ///   테이블 트리거 목록 조회
+    ///   Queries the trigger list of a table
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     function GetTriggers(const ATable: string): TArray<TNavTriggerInfo>;
 
     /// <summary>
-    ///   CREATE TABLE/VIEW SQL 조회
+    ///   Queries CREATE TABLE/VIEW SQL
     /// </summary>
     /// <param name="ATable">
-    ///   테이블/뷰명
+    ///   Table/view name
     /// </param>
     function GetTableSQL(const ATable: string): string;
 
     /// <summary>
-    ///   테이블 통합 상세 정보 조회
+    ///   Queries the combined detail information of a table
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     function GetTableInfo(const ATable: string): TNavTableDetail;
 
     /// <summary>
-    ///   실행 중인 쿼리를 중단합니다.
+    ///   Interrupts the running query.
     /// </summary>
     /// <remarks>
-    ///   FHandle(primary) 접근과 LumiMysql_Kill 호출은 핸들 락(FHandleLock)으로
-    ///   보호되어 Close 와 직렬화됩니다 — 해제된 핸들 kill 로 인한
-    ///   use-after-free 가 차단됩니다. 메타데이터 조회(GetTables/GetColumns 등)는
-    ///   AcquireMetaHandle/ReleaseMetaHandle 쌍으로 사용 구간을 표시해
-    ///   Close 가 그 구간이 끝나길(상한 대기) 기다린 뒤 native close 하도록
-    ///   합니다 — 완전한 차단은 아닙니다. 상세 보장 범위는 GetMetaHandle 과
-    ///   AcquireMetaHandle 의 주석을 참조하십시오.
+    ///   Access to FHandle (primary) and the LumiMysql_Kill call are protected by the handle lock (FHandleLock)
+    ///   and serialized with Close — use-after-free from killing a released handle is blocked. Metadata queries
+    ///   (GetTables/GetColumns etc.) mark their usage period with the AcquireMetaHandle/ReleaseMetaHandle pair so
+    ///   that Close waits (with an upper limit) for that period to end before native close — this is not a complete
+    ///   block. For the detailed scope of guarantees see the comments of GetMetaHandle and AcquireMetaHandle.
     /// </remarks>
     procedure Interrupt;
     /// <summary>
-    ///   명령 하나의 답을 기다리는 최대 시간(ms)을 정합니다. 0 은 제한 없음(기본).
-    ///   그 시간 동안 서버가 답하지 않으면 그 호출은 예외로 끝나고 연결은 망가진 것으로 표시됩니다(<see cref="Broken"/>).
+    ///   Sets the maximum time to wait for the answer of one command (ms). 0 is no limit (default).
+    ///   If the server does not answer for that time, the call ends with an exception and the connection is marked
+    ///   broken (<see cref="Broken"/>).
     /// </summary>
     /// <param name="ATimeoutMs">
-    ///   제한 시간(ms). 0 이하는 제한 없음
+    ///   Time limit (ms). 0 or less is no limit
     /// </param>
     procedure SetCommandTimeout(ATimeoutMs: Integer);
     /// <summary>
-    ///   답이 없어 버린 연결인지. True 면 닫는 것 말고는 쓸 수 없습니다(이후의 호출은 서버에 가지 않고 바로 실패).
+    ///   Whether the connection was discarded for no answer. If True, it cannot be used except to close it (later
+    ///   calls fail at once without going to the server).
     /// </summary>
     function Broken: Boolean;
     /// <summary>
-    ///   <see cref="SetCommandTimeout"/> 으로 정한 제한 시간(ms). 0 은 제한 없음.
+    ///   Time limit (ms) set with <see cref="SetCommandTimeout"/>. 0 is no limit.
     /// </summary>
     property CommandTimeoutMs: Integer read FCommandTimeoutMs;
 
     /// <summary>
-    ///   연결의 TLS 암호 이름(예: <c>TLS_AES_256_GCM_SHA384</c>). 암호화되지 않은 연결이거나 열려 있지 않으면 빈 문자열.
+    ///   TLS cipher name of the connection (e.g. <c>TLS_AES_256_GCM_SHA384</c>). An empty string for an
+    ///   unencrypted connection or if not open.
     /// </summary>
     property CipherName: string read FCipherName;
-    /// <summary>주 연결 핸들이 nil이 아니면 True를 반환합니다.</summary>
+    /// <summary>Returns True if the primary connection handle is not nil.</summary>
     property Connected: Boolean read GetConnected;
     /// <summary>
-    ///   연결이 TLS 로 암호화되어 있으면 True. 주소에 <c>sslmode=prefer</c> 를 적었는데 서버가 TLS 를 못 하면 False 인
-    ///   채로 열리고, 그 서버(호스트:포트)에 대해 프로세스에서 한 번 경고를 로그에 남깁니다.
+    ///   True if the connection is encrypted with TLS. If the address says <c>sslmode=prefer</c> and the server
+    ///   cannot do TLS, it opens with False, and a warning about that server (host:port) is left in the log once
+    ///   per process.
     /// </summary>
     property Encrypted: Boolean read GetEncrypted;
-    /// <summary>연결에 사용한 URI를 표시용으로 저장합니다. 파싱에 성공하면 비밀번호와 쿼리 옵션을 뺍니다.</summary>
-    /// <remarks>주의: 파싱에 실패하면 비밀번호가 포함될 수 있는 원본 URI를 반환합니다.</remarks>
+    /// <summary>Stores the URI used for the connection for display. If parsing succeeds, removes the password and
+/// query options.</summary>
+    /// <remarks>Warning: if parsing fails, returns the original URI, which may contain the password.</remarks>
     property ConnectionURI: string read FConnectionURI;
-    /// <summary>SQL 실행에 쓰는 주 연결의 네이티브 핸들을 반환합니다. 연결이 없으면 nil입니다.</summary>
+    /// <summary>Returns the native handle of the primary connection used for SQL execution. nil if there is no
+/// connection.</summary>
     property Handle: HMySQLDB read FHandle;
-    /// <summary>메타데이터 조회 전용 핸들을 반환합니다. 전용 핸들이 없으면 주 연결 핸들을 반환합니다.</summary>
-    /// <remarks>주의: 핸들을 읽은 뒤 다른 스레드에서 Close를 호출하면 사용 중인 핸들이 해제될 수 있습니다.</remarks>
+    /// <summary>Returns the handle dedicated to metadata queries. If there is none, returns the primary connection
+/// handle.</summary>
+    /// <remarks>Warning: if another thread calls Close after the handle is read, a handle in use may be
+    /// released.</remarks>
     property MetaHandle: HMySQLDB read GetMetaHandle;
-    /// <summary>구 이름 — <see cref="MetaHandle"/> 를 쓰십시오(당분간 유지).</summary>
+    /// <summary>Old name — use <see cref="MetaHandle"/> (kept for the time being).</summary>
     /// <remarks>
-    ///   주의: 두 번째 연결은 <b>메타데이터 조회 전용</b>인데 이름이 worker 라, 실제로 일을
-    ///   하는 primary 와 주객이 뒤바뀌어 읽혔다. 바깥 코드가 깨지지 않도록 구 이름을
-    ///   당분간 남겨 둔다.
+    ///   Warning: the second connection is for metadata queries only but was named worker, so it read as if
+    ///   it and the primary, which actually does the work, had swapped roles. The old name is kept for the time
+    ///   being so outside code does not break.
     /// </remarks>
     property WorkerHandle: HMySQLDB read GetMetaHandle;
     /// <summary>
-    ///   MySQL 호환 서버 종류 — Open 후 자동 감지.
+    ///   Kind of MySQL-compatible server — detected automatically after Open.
     /// </summary>
     property ServerKind: TMySQLServerKind read FServerKind;
     /// <summary>
-    ///   X.Y.Z 형식 버전 문자열 (MariaDB '5.5.5-' prefix 제거 후).
+    ///   Version string of the form X.Y.Z (after removing the MariaDB '5.5.5-' prefix).
     /// </summary>
     property ServerVersion: string read FServerVersion;
-    /// <summary>서버 버전 X.Y.Z의 첫 번째 숫자입니다. 해당 값을 읽지 못하면 0입니다.</summary>
+    /// <summary>The first number of the server version X.Y.Z. 0 if the value could not be read.</summary>
     property ServerVersionMajor: Integer read FServerVersionMajor;
-    /// <summary>서버 버전 X.Y.Z의 두 번째 숫자입니다. 해당 값을 읽지 못하면 0입니다.</summary>
+    /// <summary>The second number of the server version X.Y.Z. 0 if the value could not be read.</summary>
     property ServerVersionMinor: Integer read FServerVersionMinor;
-    /// <summary>서버 버전 X.Y.Z의 세 번째 숫자입니다. 해당 값을 읽지 못하면 0입니다.</summary>
+    /// <summary>The third number of the server version X.Y.Z. 0 if the value could not be read.</summary>
     property ServerVersionPatch: Integer read FServerVersionPatch;
 
     /// <summary>
-    ///   지정 X.Y.Z 이상이면 True. 0=현재 버전과 비교.
+    ///   True if at least the given X.Y.Z. 0=compare with the current version.
     /// </summary>
     function VersionAtLeast(AMajor, AMinor, APatch: Integer): Boolean;
     /// <summary>
-    ///   MariaDB 인지 (skMariaDB).
+    ///   Whether it is MariaDB (skMariaDB).
     /// </summary>
     function IsMariaDB: Boolean; inline;
     /// <summary>
-    ///   SEQUENCE 객체 지원 (MariaDB 10.3+).
+    ///   SEQUENCE object support (MariaDB 10.3+).
     /// </summary>
     function SupportsSequence: Boolean;
     /// <summary>
@@ -303,11 +313,11 @@ type
     /// </summary>
     function SupportsSystemVersioning: Boolean;
     /// <summary>
-    ///   INVISIBLE 컬럼 (MySQL 8.0.23+, MariaDB 10.3+).
+    ///   INVISIBLE columns (MySQL 8.0.23+, MariaDB 10.3+).
     /// </summary>
     function SupportsInvisibleColumns: Boolean;
     /// <summary>
-    ///   CHECK 제약 강제 (MySQL 8.0.16+, MariaDB 10.2+).
+    ///   CHECK constraints enforced (MySQL 8.0.16+, MariaDB 10.2+).
     /// </summary>
     function EnforcesCheckConstraints: Boolean;
     /// <summary>

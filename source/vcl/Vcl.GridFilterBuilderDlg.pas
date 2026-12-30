@@ -1,12 +1,12 @@
 ﻿/// <summary>
-///   필터 조건 트리를 편집하는 모달 다이얼로그.
+///   Modal dialog that edits a filter condition tree.
 /// </summary>
 /// <remarks>
-///   주의: 모델(<see cref="Vcl.GridFilterBuilder"/>)과 별도 유닛이다 — <c>Vcl.Grid.pas</c> 가
-///   <c>FilterTree</c> 프로퍼티 때문에 <c>Vcl.GridFilterBuilder</c> 를 interface 에서 참조하는데,
-///   이 다이얼로그는 트리 표시에 <c>TTreeList</c>(<c>Vcl.TreeList</c> 유닛, 내부적으로
-///   <c>Vcl.Grid</c> 를 참조)가 필요하다. 두 다이얼로그 유닛을 하나로 합치면
-///   <c>Vcl.Grid → Vcl.GridFilterBuilder → Vcl.TreeList → Vcl.Grid</c> 순환 참조(F2047)가 난다.
+///   Warning: it is a unit separate from the model (<see cref="Vcl.GridFilterBuilder"/>) — <c>Vcl.Grid.pas</c> refers
+///   to <c>Vcl.GridFilterBuilder</c> in interface because of the <c>FilterTree</c> property, and this dialog needs
+///   <c>TTreeList</c> (unit <c>Vcl.TreeList</c>, which refers to <c>Vcl.Grid</c> internally) to show the tree. Merging
+///   the two dialog units into one causes the circular reference
+///   <c>Vcl.Grid → Vcl.GridFilterBuilder → Vcl.TreeList → Vcl.Grid</c> (F2047).
 /// </remarks>
 unit Vcl.GridFilterBuilderDlg;
 
@@ -30,7 +30,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>필터 트리 편집 다이얼로그. <see cref="EditFilterTree"/> 로만 쓴다.</summary>
+  /// <summary>Filter tree edit dialog. Use only through <see cref="EditFilterTree"/>.</summary>
   TFilterBuilderForm = class(TReadyDialog)
     tree: TTreeList;
     pnlEdit: TPanel;
@@ -47,11 +47,11 @@ type
     btnDelete: TButton;
     btnToggleGroup: TButton;
   private
-    { 주의: 편집 패널이 <b>지금 싣고 있는</b> 모델 노드. tree.Row 를 그때그때 다시 조회하면
-      접기/펴기로 가시 행이 바뀐 순간 같은 Row 가 다른 노드를 가리켜 편집이 엉뚱한 조건에
-      기록된다. 노드가 사라지는 경로(DeleteClick·RebuildTree)에서 반드시 무효화한다. }
+    { Warning: the model node the edit panel is loaded with now. If tree.Row were looked up again each time,
+      the moment expand/collapse changes the visible rows the same Row points to another node and the edit is written
+      to the wrong condition. Must be invalidated on every path that removes nodes (DeleteClick, RebuildTree). }
     FColumnNames: TStringList;
-    { 고를 수 있는 첫 열 — 새 조건이 처음 가리키는 열이다. 없으면 -1. }
+    { The first selectable column: the column a new condition points to at first. -1 if none. }
     FFirstSelectableCol: Integer;
     FEditNode: TFilterNode;
     FGetColumnKind: TFilterColumnKindProc;
@@ -60,28 +60,28 @@ type
 
     procedure AddConditionClick(ASender: TObject);
     procedure AddGroupClick(ASender: TObject);
-    /// <summary>컬럼 인덱스에 대응하는 표시 이름. 목록에 없으면 빈 문자열.</summary>
+    /// <summary>Display name for the column index. Empty string if not in the list.</summary>
     function  ColumnName(AColIndex: Integer): string;
     procedure DeleteClick(ASender: TObject);
-    /// <summary>트리에 보일 한 줄 요약 — 요약 문구는 Vcl.GridFilterBuilder 에 한 벌로 둔다.</summary>
+    /// <summary>One-line summary shown in the tree. The summary wording is kept as a single copy in Vcl.GridFilterBuilder.</summary>
     function  DescribeNode(ANode: TFilterNode): string;
     procedure EditChanged(ASender: TObject);
-    /// <summary>루트부터 재귀로 훑어 <paramref name="ATarget"/> 의 부모 그룹을 찾는다.</summary>
+    /// <summary>Searches recursively from the root for the parent group of <paramref name="ATarget"/>.</summary>
     function  FindParent(AGroup, ATarget: TFilterNode): TFilterNode;
-    /// <summary>모델(FRoot)로 tree 를 다시 그린다. <paramref name="ASelectNode"/> 가 새로
-    ///   생기거나 남아 있는 노드면 그 노드를 선택 상태로 남긴다.</summary>
+    /// <summary>Redraws the tree from the model (FRoot). If <paramref name="ASelectNode"/> is a newly
+    ///   created or remaining node, that node is left selected.</summary>
     procedure RebuildTree(ASelectNode: TFilterNode);
     function  SelectedNode: TFilterNode;
-    /// <summary>조건/그룹 추가 버튼이 붙일 대상 그룹. 그룹이 선택돼 있으면 그 그룹,
-    ///   조건이 선택돼 있으면 그 조건의 부모 그룹, 선택이 없으면 루트.</summary>
+    /// <summary>Target group for the add condition/group buttons. If a group is selected, that group;
+    ///   if a condition is selected, its parent group; with no selection, the root.</summary>
     function  TargetGroupForAdd: TFilterNode;
     procedure ToggleGroupClick(ASender: TObject);
-    /// <summary>키보드로 트리 선택이 바뀌었을 때만 편집 패널을 다시 채운다.</summary>
+    /// <summary>Refills the edit panel only when the tree selection changed by keyboard.</summary>
     procedure TreeKeyUp(ASender: TObject; var AKey: Word; AShift: TShiftState);
     procedure TreeSelected(ASender: TObject; ANode: TTreeListNode);
     procedure UpdateEditPanel;
     procedure UpdateOpList;
-    /// <summary>연산자에 따라 edtValue1/edtValue2/lblTilde 의 표시·값을 맞춘다.</summary>
+    /// <summary>Sets the visibility and values of edtValue1/edtValue2/lblTilde according to the operator.</summary>
     procedure UpdateValueEditors(ANode: TFilterNode);
   protected
     { the controls are there from here on: the form file is read in the constructor }
@@ -89,18 +89,18 @@ type
   public
     destructor Destroy; override;
 
-    /// <summary>편집 결과를 대상 트리에 옮긴다. 확인을 눌렀을 때만 호출한다.</summary>
-    /// <param name="ATree">기록할 대상 트리(루트 그룹).</param>
+    /// <summary>Moves the edit result to the target tree. Called only when OK was pressed.</summary>
+    /// <param name="ATree">Target tree to write to (root group).</param>
     procedure ApplyTo(ATree: TFilterNode);
-    /// <summary>편집할 트리와 컬럼 정보를 준다(복사본을 만든다).</summary>
-    /// <param name="ATree">편집할 트리(루트 그룹). 이 인스턴스는 건드리지 않는다 — 내부에서 Clone.</param>
+    /// <summary>Gives the tree to edit and the column information (makes a copy).</summary>
+    /// <param name="ATree">Tree to edit (root group). This instance is not touched; it is Cloned internally.</param>
     /// <param name="AColumnNames">
-    ///   컬럼 이름들. <b>인덱스가 곧 ColIndex</b> 이므로 고를 수 없는 컬럼도 자리를 지켜야 한다.
+    ///   Column names. The index is the ColIndex, so columns that cannot be selected must keep their place too.
     /// </param>
-    /// <param name="AGetColumnKind">그 컬럼의 종류 — 연산자 목록을 가른다.</param>
+    /// <param name="AGetColumnKind">The kind of the column: selects the operator list.</param>
     /// <param name="AIsSelectable">
-    ///   드롭다운에 넣을 컬럼인지. nil 이면 전부 넣는다. 여기서 걸러도 <b>이름은 남으므로</b>
-    ///   이미 그 컬럼을 보고 있던 조건은 제 이름 그대로 보인다.
+    ///   Whether the column goes in the drop-down. If nil, all go in. Even if filtered out here the name remains,
+    ///   so a condition that already looked at that column shows under its own name.
     /// </param>
     procedure Setup(ATree: TFilterNode; AColumnNames: TStrings;
       const AGetColumnKind: TFilterColumnKindProc;
@@ -108,17 +108,16 @@ type
   end;
 
 /// <summary>
-///   필터 트리 편집 다이얼로그를 연다. 확인을 누르면 <paramref name="ATree"/> 에 반영한다.
+///   Opens the filter tree edit dialog. Pressing OK applies the changes to <paramref name="ATree"/>.
 /// </summary>
 /// <remarks>
-///   주의: 다이얼로그는 <b>복사본</b>을 편집하고 확인일 때만 원본에 옮긴다 — 취소가 실제로
-///   취소여야 한다.
+///   Warning: the dialog edits a copy and moves it to the original only on OK — cancel must really be cancel.
 /// </remarks>
-/// <param name="ATree">편집할 트리(루트 그룹).</param>
-/// <param name="AColumnNames">컬럼 이름들. 인덱스가 곧 ColIndex 이므로 고를 수 없는 컬럼도 자리를 지킨다.</param>
-/// <param name="AGetColumnKind">그 컬럼의 종류 — 연산자 목록을 가른다.</param>
-/// <param name="AIsSelectable">드롭다운에 넣을 컬럼인지. nil 이면 전부 넣는다.</param>
-/// <returns>확인을 눌렀으면 True.</returns>
+/// <param name="ATree">Tree to edit (root group).</param>
+/// <param name="AColumnNames">Column names. The index is the ColIndex, so columns that cannot be selected keep their place too.</param>
+/// <param name="AGetColumnKind">The kind of the column: selects the operator list.</param>
+/// <param name="AIsSelectable">Whether the column goes in the drop-down. If nil, all go in.</param>
+/// <returns>True if OK was pressed.</returns>
 function EditFilterTree(ATree: TFilterNode; AColumnNames: TStrings;
   const AGetColumnKind: TFilterColumnKindProc;
   const AIsSelectable: TFilterColumnFlagProc = nil): Boolean;

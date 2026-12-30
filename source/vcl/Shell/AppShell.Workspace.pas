@@ -1,22 +1,24 @@
 ﻿/// <summary>
-///   셸 워크스페이스 — 화면(탭)을 담는 호스트들(메인과 떠 있는 창)과 그 배치 나무(그룹·분할), 탭 끌어 놓기와 떼어내기,
-///   창 명령, 배치 저장·복원.
+///   Shell workspace: hosts that hold screens (tabs) (main and floating windows) and their layout trees (groups and
+///   splits), tab drag and drop and tearing off, window commands, saving and restoring the layout.
 /// </summary>
 /// <remarks>
-///   <para><see cref="TShellWorkspace"/> 가 메인 호스트의 뷰이자 워크스페이스 전체의 주인이다. 셸 코어
-///   (<c>AppShell.Core</c>)를 하나 품고 그 메인 UI(<c>IAppShellView</c>)가 된다 — 호스트 ID 는 코어의 작업 창 ID,
-///   탭 하나가 화면 인스턴스 하나다. 화면 열기·요청 라우팅·창 간 이동은 코어를 탄다.</para>
-///   <para>호스트마다 <see cref="TWorkspaceHostView"/> 하나가 배치 나무(<c>TLayoutTree</c>)를 읽어 그룹마다
-///   <c>TPageControl</c>(<see cref="TWorkspaceGroup"/>), 분할마다 <c>TDockSplitter</c> 를 짓는다. 나무가 단일
-///   권위다 — 컨트롤은 나무를 따라 놓일 뿐이다.</para>
-///   <para>옮기기는 화면을 다시 만들지 않는다(<c>IScreenHostTransfer</c>). 인스턴스 ID·화면 객체·상태·구독이 그대로다.
-///   포커스 자리를 기억했다가 되돌리고, 열린 팝업은 닫고, 배율이 다른 호스트로 가면 VCL 이 부모를 바꿀 때 한 번
-///   <c>ScaleForPPI</c> 한다.</para>
-///   <para>주의: VCL 은 부모가 바뀌면 자식의 <b>창 핸들</b>은 다시 만든다(객체는 그대로). 글·선택은 컨트롤이 핸들을 다시
-///   만들 때 지키고, WebView 는 <c>TWebView</c> 의 주차 창(Park)이 컨트롤러를 살려 둔다. 핸들에 상태를 두는 화면은 옮긴
-///   뒤 그것을 잃는다.</para>
-///   <para>주의: 모달이 떠 있는 화면은 옮기지 않는다 — 끌기를 시작하지 않고, 명령·서비스는 <c>EShellError</c> 를 낸다.</para>
-///   <para>주의: 메인 스레드 전용이다.</para>
+///   <para><see cref="TShellWorkspace"/> is the view of the main host and the owner of the whole workspace. It holds one
+///   shell core (<c>AppShell.Core</c>) and becomes its main UI (<c>IAppShellView</c>): the host ID is the core's work
+///   window ID, and one tab is one screen instance. Opening screens, request routing and moving between windows go
+///   through the core.</para>
+///   <para>For each host, one <see cref="TWorkspaceHostView"/> reads the layout tree (<c>TLayoutTree</c>) and builds a
+///   <c>TPageControl</c> per group (<see cref="TWorkspaceGroup"/>) and a <c>TDockSplitter</c> per split. The tree is
+///   the single authority: controls are just placed following the tree.</para>
+///   <para>Moving does not recreate the screen (<c>IScreenHostTransfer</c>). Instance ID, screen object, state and
+///   subscriptions stay as they are. The focus position is remembered and restored, open popups are closed, and when
+///   going to a host with a different scale, <c>ScaleForPPI</c> is done once when VCL changes the parent.</para>
+///   <para>Warning: when the parent changes, VCL recreates the <b>window handles</b> of children (the objects stay).
+///   Controls keep text and selection when recreating their handles, and for WebView the parking window (Park) of
+///   <c>TWebView</c> keeps the controller alive. A screen that keeps state in the handle loses it after a move.</para>
+///   <para>Warning: screens with a modal open are not moved: no drag starts, and commands and services raise
+///   <c>EShellError</c>.</para>
+///   <para>Warning: main thread only.</para>
 /// </remarks>
 unit AppShell.Workspace;
 
@@ -56,51 +58,52 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>메인 창 호스트의 이름(<c>open.host</c>·<c>TLaunchSpec.Host</c>).</summary>
+  /// <summary>Name of the main window host (<c>open.host</c>, <c>TLaunchSpec.Host</c>).</summary>
   WORKSPACE_MAIN_HOST = 'main';
-  /// <summary>홈 탭의 화면 코드 — <see cref="TShellWorkspace.RegisterHome"/> 으로 등록한 앱에서 이 코드를 열면 홈으로 간다.</summary>
+  /// <summary>Screen code of the home tab: in an app that registered it with <see cref="TShellWorkspace.RegisterHome"/>,
+/// opening this code goes home.</summary>
   WORKSPACE_HOME = 'home';
-  /// <summary>활성 탭을 새 떠 있는 창으로(Ctrl+Shift+N).</summary>
+  /// <summary>Active tab to a new floating window (Ctrl+Shift+N).</summary>
   WS_CMD_MOVE_TO_NEW_WINDOW = 'window.moveToNewWindow';
-  /// <summary>활성 탭을 메인으로(Ctrl+Shift+M).</summary>
+  /// <summary>Active tab to main (Ctrl+Shift+M).</summary>
   WS_CMD_MOVE_TO_MAIN = 'window.moveToMain';
-  /// <summary>활성 탭을 다음 호스트로.</summary>
+  /// <summary>Active tab to the next host.</summary>
   WS_CMD_MOVE_TO_NEXT_WINDOW = 'window.moveToNextWindow';
-  /// <summary>다음 호스트로 포커스(Ctrl+`).</summary>
+  /// <summary>Focus to the next host (Ctrl+`).</summary>
   WS_CMD_FOCUS_NEXT_WINDOW = 'window.focusNextWindow';
-  /// <summary>메인으로 포커스.</summary>
+  /// <summary>Focus to main.</summary>
   WS_CMD_FOCUS_MAIN = 'window.focusMain';
-  /// <summary>모든 떠 있는 창을 메인으로.</summary>
+  /// <summary>All floating windows to main.</summary>
   WS_CMD_MERGE_ALL = 'window.mergeAll';
-  /// <summary>활성 화면을 닫는다.</summary>
+  /// <summary>Closes the active screen.</summary>
   WS_CMD_CLOSE = 'window.close';
-  /// <summary>활성 호스트의 다른 화면을 닫는다.</summary>
+  /// <summary>Closes the other screens of the active host.</summary>
   WS_CMD_CLOSE_OTHERS = 'window.closeOthers';
-  /// <summary>다음 화면(모든 호스트를 가로질러, Ctrl+Tab).</summary>
+  /// <summary>Next screen (across all hosts, Ctrl+Tab).</summary>
   WS_CMD_NEXT = 'window.next';
-  /// <summary>앞 화면(Ctrl+Shift+Tab).</summary>
+  /// <summary>Previous screen (Ctrl+Shift+Tab).</summary>
   WS_CMD_PREV = 'window.prev';
-  /// <summary>활성 탭을 오른쪽에 새 그룹으로.</summary>
+  /// <summary>Active tab to a new group on the right.</summary>
   WS_CMD_SPLIT_RIGHT = 'workspace.split.right';
-  /// <summary>활성 탭을 아래에 새 그룹으로.</summary>
+  /// <summary>Active tab to a new group below.</summary>
   WS_CMD_SPLIT_DOWN = 'workspace.split.down';
-  /// <summary>왼쪽 그룹으로 포커스.</summary>
+  /// <summary>Focus to the left group.</summary>
   WS_CMD_FOCUS_GROUP_LEFT = 'workspace.focusGroup.left';
-  /// <summary>오른쪽 그룹으로 포커스.</summary>
+  /// <summary>Focus to the right group.</summary>
   WS_CMD_FOCUS_GROUP_RIGHT = 'workspace.focusGroup.right';
-  /// <summary>위 그룹으로 포커스.</summary>
+  /// <summary>Focus to the group above.</summary>
   WS_CMD_FOCUS_GROUP_UP = 'workspace.focusGroup.up';
-  /// <summary>아래 그룹으로 포커스.</summary>
+  /// <summary>Focus to the group below.</summary>
   WS_CMD_FOCUS_GROUP_DOWN = 'workspace.focusGroup.down';
 
 type
-  /// <summary>워크스페이스 방식.</summary>
+  /// <summary>Workspace mode.</summary>
   TWorkspaceMode = (
-    /// <summary>화면 하나 — 탭 줄을 숨기고 나누지 않는다.</summary>
+    /// <summary>One screen: hides the tab strip and does not split.</summary>
     wsmSingle,
-    /// <summary>호스트마다 탭 그룹 하나 — 나누지 않는다.</summary>
+    /// <summary>One tab group per host: does not split.</summary>
     wsmTabs,
-    /// <summary>탭 그룹과 분할(기본).</summary>
+    /// <summary>Tab groups and splits (default).</summary>
     wsmSplit
   );
 
@@ -108,7 +111,7 @@ type
   TWorkspaceHostView = class;
   TWorkspaceScreenHost = class;
 
-  /// <summary>화면 하나를 담는 탭 시트.</summary>
+  /// <summary>Tab sheet holding one screen.</summary>
   TWorkspaceSheet = class(TPageTabSheet)
   private
     FContent: TWinControl;
@@ -127,25 +130,25 @@ type
     destructor Destroy; override;
     function  CanClose: Boolean; override;
     function  ShowsPin: Boolean; override;
-    /// <summary>홈 탭인가 — 늘 메인의 맨 앞에 있고 닫거나 옮기지 못한다.</summary>
+    /// <summary>Whether it is the home tab: always at the very front of main and cannot be closed or moved.</summary>
     property Home: Boolean read FHome;
-    /// <summary>담긴 화면 컨트롤. 없으면 nil.</summary>
+    /// <summary>The screen control held. nil if none.</summary>
     property Content: TWinControl read FContent;
-    /// <summary>화면의 설계 크기(얹기 전 클라이언트 크기, 화면 px). 모르면 0.</summary>
+    /// <summary>Design size of the screen (client size before placing, screen px). 0 if unknown.</summary>
     property DesignSize: TSize read FDesignSize;
-    /// <summary>화면 인스턴스 ID(셸 코어). 붙기 전에는 0.</summary>
+    /// <summary>Screen instance ID (shell core). 0 before attaching.</summary>
     property InstanceId: Integer read FInstanceId;
-    /// <summary>배치 나무의 탭 키.</summary>
+    /// <summary>Tab key of the layout tree.</summary>
     property Key: string read FKey;
-    /// <summary>화면을 연 메뉴 ID.</summary>
+    /// <summary>Menu ID that opened the screen.</summary>
     property MenuId: string read FMenuId;
-    /// <summary>화면 코드.</summary>
+    /// <summary>Screen code.</summary>
     property ScreenId: string read FScreenId;
-    /// <summary>이 시트가 든 호스트 뷰.</summary>
+    /// <summary>Host view holding this sheet.</summary>
     property View: TWorkspaceHostView read FView;
   end;
 
-  /// <summary>탭 그룹 — 탭을 끌어 다른 그룹·호스트·새 창으로 옮긴다.</summary>
+  /// <summary>Tab group: drags tabs to another group, host or new window.</summary>
   TWorkspaceGroup = class(TPageControl)
   private
     FDragging: Boolean;
@@ -166,25 +169,25 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
   public
-    /// <summary>그룹을 만든다.</summary>
+    /// <summary>Creates the group.</summary>
     constructor CreateGroup(AView: TWorkspaceHostView);
-    /// <summary>그 번호의 탭이 지금 활성인 시트. 없으면 nil.</summary>
+    /// <summary>The sheet whose tab of that number is active now. nil if none.</summary>
     function  ActiveSheet: TWorkspaceSheet;
-    /// <summary>탭 줄(화면 좌표).</summary>
+    /// <summary>Tab strip (screen coordinates).</summary>
     function  StripScreenRect: TRect;
-    /// <summary>본문(화면 좌표).</summary>
+    /// <summary>Body (screen coordinates).</summary>
     function  BodyScreenRect: TRect;
-    /// <summary>탭마다의 사각형(화면 좌표, 탭 차례).</summary>
+    /// <summary>Rectangle of each tab (screen coordinates, in tab order).</summary>
     function  TabScreenRects: TArray<TRect>;
-    /// <summary>탭을 끄는 중인가(워크스페이스 끌기).</summary>
+    /// <summary>Whether a tab is being dragged (workspace drag).</summary>
     property Dragging: Boolean read FDragging;
-    /// <summary>배치 나무의 그룹 번호.</summary>
+    /// <summary>Group number of the layout tree.</summary>
     property GroupId: Integer read FGroupId;
-    /// <summary>이 그룹이 든 호스트 뷰.</summary>
+    /// <summary>Host view holding this group.</summary>
     property View: TWorkspaceHostView read FView;
   end;
 
-  /// <summary>화면 그릇 — 셸 코어가 화면마다 하나 받는다.</summary>
+  /// <summary>Screen container: the shell core receives one per screen.</summary>
   TWorkspaceScreenHost = class(TInterfacedObject, IScreenHost, IScreenHostTransfer)
   private
     FFocus: TWinControl;
@@ -195,26 +198,28 @@ type
   public
     constructor Create(AWorkspace: TShellWorkspace; AHostId: Integer; ASheet: TWorkspaceSheet);
     destructor Destroy; override;
-    /// <summary>화면 컨트롤을 시트에 얹는다. 폼이면 테두리 없이 채운다.</summary>
+    /// <summary>Places a screen control on the sheet. A form fills it without a border.</summary>
     procedure Embed(AControl: TWinControl);
-    /// <summary>그릇의 시트. 닫혔으면 nil.</summary>
+    /// <summary>Sheet of the container. nil if closed.</summary>
     property Sheet: TWorkspaceSheet read FSheet;
 
     { IScreenHost }
-    /// <summary>이 그릇이 든 호스트 ID.</summary>
+    /// <summary>ID of the host holding this container.</summary>
     function  WindowId: Integer;
-    /// <summary>탭 제목을 바꾼다.</summary>
+    /// <summary>Changes the tab title.</summary>
     procedure SetCaption(const ACaption: string);
-    /// <summary>탭을 앞으로 가져오고, 옮겨 왔으면 포커스 자리를 되돌린다.</summary>
+    /// <summary>Brings the tab forward, and if it was moved in, restores the focus position.</summary>
     procedure Activate;
-    /// <summary>화면과 탭을 풀고 나무에서 뺀다.</summary>
+    /// <summary>Releases the screen and tab and removes it from the tree.</summary>
     procedure Close;
     { IScreenHostTransfer }
-    /// <summary>화면을 다시 만들지 않고 다른 그릇으로 옮긴다. 모달이 떠 있으면 <c>EShellError</c>.</summary>
+    /// <summary>Moves the screen to another container without recreating it. <c>EShellError</c> if a modal is
+/// open.</summary>
     procedure TransferTo(const ATarget: IScreenHost);
   end;
 
-  /// <summary>호스트 하나의 뷰 — 배치 나무를 그룹·분할 컨트롤로 짓는다. 서브 폼에 놓고 <see cref="HostName"/> 을 주면 그 폼의 워크스페이스가 된다.</summary>
+  /// <summary>View of one host: builds the layout tree as group and split controls. Place it on a sub form and give it
+/// <see cref="HostName"/> to make it that form's workspace.</summary>
   [ComponentPlatforms(pfidWindows)]
   TWorkspaceHostView = class(TPanel)
   private type
@@ -247,56 +252,62 @@ type
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>뷰를 만든다. 워크스페이스가 붙인다(<see cref="Attach"/>).</summary>
+    /// <summary>Creates the view. The workspace attaches it (<see cref="Attach"/>).</summary>
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure BeforeDestruction; override;
-    /// <summary>워크스페이스와 호스트 ID 를 잇는다.</summary>
+    /// <summary>Connects the workspace and host ID.</summary>
     procedure Attach(AWorkspace: TShellWorkspace; AHostId: Integer);
 
-    /// <summary>나무를 따라 그룹 컨트롤과 탭 차례를 맞춘다.</summary>
+    /// <summary>Matches the group controls and tab order to the tree.</summary>
     procedure SyncFromTree;
-    /// <summary>그룹·분할선의 자리를 나무의 비율대로 다시 잡는다.</summary>
+    /// <summary>Repositions groups and splitters according to the ratios of the tree.</summary>
     procedure LayoutGroups;
-    /// <summary>그룹들의 맞히기 자료(화면 좌표).</summary>
+    /// <summary>Hit data of the groups (screen coordinates).</summary>
     function  Geometry: TArray<TWsGroupGeometry>;
-    /// <summary>그 번호의 그룹 컨트롤. 없으면 nil.</summary>
+    /// <summary>Group control of that number. nil if none.</summary>
     function  Group(AGroupId: Integer): TWorkspaceGroup;
-    /// <summary>활성 그룹의 활성 시트. 없으면 nil.</summary>
+    /// <summary>Active sheet of the active group. nil if none.</summary>
     function  ActiveSheet: TWorkspaceSheet;
-    /// <summary>키로 시트를 찾는다. 없으면 nil.</summary>
+    /// <summary>Finds a sheet by key. nil if none.</summary>
     function  FindSheet(const AKey: string): TWorkspaceSheet;
-    /// <summary>나무 차례의 시트들.</summary>
+    /// <summary>Sheets in tree order.</summary>
     function  Sheets: TArray<TWorkspaceSheet>;
-    /// <summary>시트를 나무와 목록에서 빼고 푼다(내용은 먼저 놓았어야 한다).</summary>
+    /// <summary>Removes the sheet from the tree and list and frees it (the contents must have been released
+/// first).</summary>
     procedure RemoveSheet(ASheet: TWorkspaceSheet);
-    /// <summary>이 뷰를 담은 최상위 폼.</summary>
+    /// <summary>Top-level form holding this view.</summary>
     function  HostForm: TCustomWinForm;
-    /// <summary>화면이 하나도 없을 때 보일 뷰(메인의 환영 화면). 화면이 있으면 숨긴다.</summary>
+    /// <summary>View shown when there is no screen (the main welcome screen). Hidden if there are screens.</summary>
     procedure SetWelcome(AControl: TWinControl);
 
-    /// <summary>그룹·분할선이 놓이는 판.</summary>
+    /// <summary>Panel on which groups and splitters are placed.</summary>
     property Body: TPanel read FBody;
-    /// <summary>호스트 ID.</summary>
+    /// <summary>Host ID.</summary>
     property HostId: Integer read FHostId;
-    /// <summary>배치 나무.</summary>
+    /// <summary>Layout tree.</summary>
     property Tree: TLayoutTree read FTree;
-    /// <summary>환영 뷰. 없으면 nil.</summary>
+    /// <summary>Welcome view. nil if none.</summary>
     property Welcome: TWinControl read FWelcome;
-    /// <summary>워크스페이스.</summary>
+    /// <summary>Workspace.</summary>
     property Workspace: TShellWorkspace read FWorkspace;
-    /// <summary>화면 하나만 담는 호스트(일반 창·모달) — 탭 줄이 없고 다른 화면을 받지 않는다.</summary>
+    /// <summary>Host holding just one screen (ordinary window or modal): has no tab strip and does not accept other
+/// screens.</summary>
     property SingleScreen: Boolean read FSingleScreen write SetSingleScreen;
-    /// <summary>앱이 서브 폼에 놓아 워크스페이스에 이은 호스트인가(<see cref="HostName"/>).</summary>
+    /// <summary>Whether it is a host the app placed on a sub form and connected to the workspace
+/// (<see cref="HostName"/>).</summary>
     property External: Boolean read FExternal;
   published
     /// <summary>
-    ///   서브 폼의 워크스페이스로 쓸 이름. 이 뷰를 아무 폼에나 놓고 이름을 주면, 폼이 만들어질 때 셸 워크스페이스에
-    ///   호스트로 이어진다 — 메뉴의 <c>open.host</c>·<c>TLaunchSpec.Host</c> 가 이 이름으로 화면을 얹는다.
+    ///   Name to use as the workspace of a sub form. Place this view on any form and give it a name, and when the form
+    ///   is created it is connected to the shell workspace as a host: the menu's <c>open.host</c> and
+    ///   <c>TLaunchSpec.Host</c> place screens by this name.
     /// </summary>
     /// <remarks>
-    ///   주의: 폼이 풀릴 때 그 안의 화면은 닫지 않고 메인 창으로 돌려보낸다 — 입력 중이던 것을 잃지 않는다.
-    ///   주의: 배치 저장(<c>SaveLayout</c>)에 들지 않는다 — 서브 폼의 수명은 앱이 정한다.
+    ///   Warning: when the form is freed, the screens inside are not closed but returned to the main window: what was
+    ///   being typed is not lost.
+    ///   Warning: it is not included in layout saving (<c>SaveLayout</c>): the lifetime of the sub form is decided by
+    ///   the app.
     /// </remarks>
     property HostName: string read FHostName write FHostName;
     property Align;
@@ -305,31 +316,38 @@ type
     property Visible;
   end;
 
-  /// <summary>화면을 다시 열 때 메뉴 ID·권한을 확인하는 손(배치 복원). <c>AAllowed</c> 를 False 로 두면 건너뛴다.</summary>
+  /// <summary>Handler that checks menu ID and permission when reopening screens (layout restore). Setting
+/// <c>AAllowed</c> to False skips it.</summary>
   TWorkspaceReopenEvent = procedure(ASender: TObject; const AMenuId: string; var ACode: string;
     var AAllowed: Boolean) of object;
   /// <summary>
-  ///   아직 실리지 않은 패키지의 화면을 열기 전에 부른다 — 패키지 관리자가 싣고 True 를 돌려주면 레지스트리를 다시 본다.
+  ///   Called before opening a screen of a package not yet loaded: if the package manager loads it and returns True,
+  ///   the registry is looked at again.
   /// </summary>
   TWorkspaceEnsurePackageEvent = function(const ACode, APackageId: string): Boolean of object;
-  /// <summary>알림을 띄우는 손(셸이 토스트에 잇는다).</summary>
+  /// <summary>Handler that shows notifications (the shell connects it to toasts).</summary>
   TWorkspaceNotifyEvent = procedure(ASender: TObject; const AText: string; AKind: TNotifyKind) of object;
-  /// <summary>메인 호스트의 상태 문구를 받는 손(셸이 상태바 메시지 패널에 잇는다).</summary>
+  /// <summary>Handler that receives the status text of the main host (the shell connects it to the status bar message
+/// panel).</summary>
   TWorkspaceStatusEvent = procedure(ASender: TObject; const AText: string) of object;
-  /// <summary>떠 있는 창에서 팔레트를 여는 손. <c>AMenuMode</c> 면 메뉴 트리를 연다.</summary>
+  /// <summary>Handler that opens the palette in a floating window. If <c>AMenuMode</c>, opens the menu tree.</summary>
   TWorkspacePaletteEvent = procedure(AWindow: TWorkspaceWindow; AMenuMode: Boolean) of object;
-  /// <summary>떠 있는 창이 생기고 사라질 때(셸이 팔레트를 그 창의 검색 상자에 붙이고 뗀다).</summary>
+  /// <summary>When a floating window appears and disappears (the shell attaches and detaches the palette to that
+/// window's search box).</summary>
   TWorkspaceWindowEvent = procedure(AWindow: TWorkspaceWindow) of object;
   /// <summary>
-  ///   레지스트리가 네이티브가 아니라고 한 화면(웹 화면 등)의 컨트롤을 만드는 손. nil 을 돌려주면 열 수 없는 화면이다.
+  ///   Handler that makes the control of a screen the registry says is not native (web screens and so on). Returning
+  ///   nil means the screen cannot be opened.
   /// </summary>
-  /// <remarks>워크스페이스가 그 컨트롤을 탭에 얹고 감싼다 — 컨트롤이 <c>IShellScreen</c> 이면 닫기 물음·명령을 그것에 넘긴다.</remarks>
+  /// <remarks>The workspace places the control on a tab and wraps it: if the control is <c>IShellScreen</c>, the close
+  /// question and commands are passed to it.</remarks>
   TWorkspaceCreateScreenEvent = function(const ASource: TScreenSource; const AParams: IValue): TWinControl of object;
 
   /// <summary>
-  ///   셸 워크스페이스 — 메인 호스트의 뷰이자 모든 호스트의 주인(유닛 머리 참조).
+  ///   Shell workspace: the view of the main host and owner of all hosts (see the top of the unit).
   /// </summary>
-  /// <remarks>주의: 디자이너에서는 짓지 않는다 — 셸 폼이 <c>BuildFrame</c> 에서 <see cref="Build"/> 를 부른다.</remarks>
+  /// <remarks>Warning: not built in the designer: the shell form calls <see cref="Build"/> in
+  /// <c>BuildFrame</c>.</remarks>
   [ComponentPlatforms(pfidWindows)]
   TShellWorkspace = class(TWorkspaceHostView, IAppShellView, IAppShellViewLayout)
   private type
@@ -362,7 +380,7 @@ type
     FHomeCaption: string;
     FHomeClass: TWinControlClass;
     FHomeIcon: string;
-    FHomeShown: string;            { 우리가 붙인 기본 제목 }
+    FHomeShown: string;            { the default title we put on }
     FOpeningHome: Boolean;
     FLangObserver: Integer;
     FMainForm: TCustomWinForm;
@@ -446,239 +464,261 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   셸 코어를 세우고 메인 호스트가 된다. 셸 폼이 <c>BuildFrame</c> 안에서 부른다. 두 번째부터는 아무 일도 하지 않는다.
+    ///   Sets up the shell core and becomes the main host. The shell form calls it inside <c>BuildFrame</c>. From the
+    ///   second call on, does nothing.
     /// </summary>
-    /// <param name="AMainForm">메인 폼(명령 범위·떠 있는 창의 단축키를 맡는다).</param>
+    /// <param name="AMainForm">Main form (handles command scope and shortcuts of floating windows).</param>
     procedure Build(AMainForm: TCustomWinForm);
-    /// <summary>모든 화면을 닫고 떠 있는 창을 푼다. 셸 폼이 서비스를 거두기 전에 부른다.</summary>
+    /// <summary>Closes all screens and frees floating windows. The shell form calls it before withdrawing
+/// services.</summary>
     procedure Shutdown;
     /// <summary>
-    ///   메인 폼이 처리한 메시지를 넘겨받는다 — 활성화(활성 호스트 추적)와 최소화·복원(<see cref="FloatingFollowMain"/>).
-    ///   셸 폼이 <c>WndProc</c> 에서 부른다.
+    ///   Receives messages the main form handled: activation (tracking the active host) and minimize/restore
+    ///   (<see cref="FloatingFollowMain"/>). The shell form calls it from <c>WndProc</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 메인 폼의 <c>WindowProc</c> 를 갈아 끼우지 않는다 — 다른 컴포넌트가 그 뒤에 또 끼우면 되돌릴 때 사슬이 끊겨, 풀린
-    ///   워크스페이스나 빈 처리기를 부른다.
+    ///   Warning: does not swap the main form's <c>WindowProc</c>: if another component swaps it again afterwards, the
+    ///   chain breaks when restoring and a freed workspace or empty handler gets called.
     /// </remarks>
     procedure MainFormMessage(const AMessage: TMessage);
 
     /// <summary>
-    ///   앱을 닫아도 되는지 모든 호스트의 화면에 묻는다. 모두 허락하면 지금 배치를 기억해 둔 뒤(<see cref="SaveLayout"/>)
-    ///   화면을 닫고 True.
+    ///   Asks the screens of all hosts whether the app may close. If all allow, remembers the current layout
+    ///   (<see cref="SaveLayout"/>), closes the screens and returns True.
     /// </summary>
     function  CloseQueryAll: Boolean;
 
-    { 화면·호스트 }
-    /// <summary>화면을 연다.</summary>
-    /// <param name="ACode">화면 코드(레지스트리).</param>
-    /// <param name="AParams">매개변수. 없으면 nil.</param>
-    /// <param name="AHostId">열 호스트. 0 이면 활성 호스트.</param>
-    /// <param name="AMenuId">연 메뉴 ID(배치 저장에 적는다).</param>
-    /// <returns>인스턴스 ID. 권한이 없거나 열지 못하면 <c>EShellError</c>.</returns>
+    { screens and hosts }
+    /// <summary>Opens a screen.</summary>
+    /// <param name="ACode">Screen code (registry).</param>
+    /// <param name="AParams">Parameters. nil if none.</param>
+    /// <param name="AHostId">Host to open in. If 0, the active host.</param>
+    /// <param name="AMenuId">Menu ID that opened it (written in layout saving).</param>
+    /// <returns>Instance ID. <c>EShellError</c> if there is no permission or it cannot open.</returns>
     function  OpenScreen(const ACode: string; const AParams: IValue = nil; AHostId: Integer = 0;
       const AMenuId: string = ''): Integer;
     /// <summary>
-    ///   홈 탭으로 쓸 클래스를 등록한다. 워크스페이스가 그것으로 메인의 맨 앞에 홈 탭을 만든다.
+    ///   Registers the class to use as the home tab. The workspace makes a home tab with it at the very front of main.
     /// </summary>
-    /// <param name="AClass">앱의 홈 화면(프레임·폼·컨트롤). nil 이면 홈 탭을 두지 않는다.</param>
-    /// <param name="ACaption">탭 제목. 비우면 프레임·폼의 <c>Caption</c>, 그것도 비었으면 「홈」.</param>
-    /// <param name="AIconName">탭 아이콘(SVG 이름). 비우면 없음.</param>
+    /// <param name="AClass">The app's home screen (frame, form, control). If nil, no home tab.</param>
+    /// <param name="ACaption">Tab title. If empty, the frame or form's <c>Caption</c>, and if that is also empty,
+    /// "홈".</param>
+    /// <param name="AIconName">Tab icon (SVG name). None if empty.</param>
     /// <remarks>
-    ///   <para>셸 폼은 <c>ConfigureShellEx</c> 에서 <c>AShell.Workspace.Home(…)</c> 으로 등록한다. 탭은 첫 표시 뒤(로그인을 기다리는
-    ///   셸이면 <c>RestoreWorkspaces</c> 때)에 저장한 화면들보다 먼저 열린다.</para>
-    ///   <para>홈 탭은 닫거나 떼거나 옮길 수 없고 배치에 저장하지 않는다. 화면 코드는 <see cref="WORKSPACE_HOME"/> — 그 코드를
-    ///   열면 홈으로 간다. 화면 레지스트리에는 따로 등록하지 않는다.</para>
+    ///   <para>The shell form registers it with <c>AShell.Workspace.Home(…)</c> in <c>ConfigureShellEx</c>. The tab is
+    ///   opened before the saved screens after the first show (for a shell waiting for login, at
+    ///   <c>RestoreWorkspaces</c>).</para>
+    ///   <para>The home tab cannot be closed, torn off or moved, and is not saved in the layout. Its screen code is
+    ///   <see cref="WORKSPACE_HOME"/>: opening that code goes home. It is not registered separately in the screen
+    ///   registry.</para>
     /// </remarks>
     procedure RegisterHome(AClass: TWinControlClass; const ACaption: string = ''; const AIconName: string = '');
-    /// <summary>홈 탭을 앞으로 가져온다. 아직 없으면 만든다.</summary>
-    /// <returns>화면 인스턴스 ID. 등록한 홈이 없으면 0.</returns>
+    /// <summary>Brings the home tab forward. Makes it if not there yet.</summary>
+    /// <returns>Screen instance ID. 0 if no home is registered.</returns>
     function  OpenHome: Integer;
-    /// <summary>홈 탭이 없으면 만들되, 이미 열린 화면이 있으면 그것을 앞에 둔다.</summary>
+    /// <summary>Makes the home tab if it is missing, but if there is an already open screen, keeps that one in
+/// front.</summary>
     procedure EnsureHome;
-    /// <summary>실행 명세대로 화면을 연다(<c>IWorkspaceServices.Open</c>). 열지 못했으면 0.</summary>
+    /// <summary>Opens a screen according to the run specification (<c>IWorkspaceServices.Open</c>). 0 if it could not
+/// open.</summary>
     function  Open(const ASpec: TLaunchSpec): Integer;
-    /// <summary>빈 떠 있는 호스트를 만든다.</summary>
-    /// <param name="AMonitor">모니터 번호(작업 영역 목록 차례). -1 이면 커서가 있는 모니터.</param>
-    /// <param name="ARect">자리(화면 좌표). 비면 그 모니터 가운데.</param>
-    /// <returns>호스트 ID.</returns>
+    /// <summary>Makes an empty floating host.</summary>
+    /// <param name="AMonitor">Monitor number (order of the work area list). If -1, the monitor with the cursor.</param>
+    /// <param name="ARect">Position (screen coordinates). If empty, the center of that monitor.</param>
+    /// <returns>Host ID.</returns>
     function  NewHost(AMonitor: Integer; const ARect: TRect): Integer;
     /// <summary>
-    ///   서브 폼에 놓인 호스트 뷰를 워크스페이스 호스트로 잇는다. 뷰의 <c>HostName</c> 이 있으면 <c>Loaded</c> 가 부르므로
-    ///   보통 직접 부를 일이 없다(코드로 만든 뷰일 때 부른다). 워크스페이스를 아직 짓지 않았으면 지을 때 잇는다.
+    ///   Connects a host view placed on a sub form as a workspace host. If the view has <c>HostName</c>, <c>Loaded</c>
+    ///   calls it, so usually you do not call it directly (call it for a view made by code). If the workspace is not
+    ///   built yet, it is connected when built.
     /// </summary>
-    /// <returns>호스트 ID. 지을 때까지 미뤘으면 0.</returns>
+    /// <returns>Host ID. 0 if deferred until built.</returns>
     function  RegisterHostView(AView: TWorkspaceHostView): Integer;
-    /// <summary>서브 폼의 호스트를 뗀다 — 그 안의 화면은 메인 창으로 돌려보낸다. 뷰가 풀릴 때 스스로 부른다.</summary>
+    /// <summary>Detaches the sub form host: the screens inside are returned to the main window. Called by the view itself
+/// when freed.</summary>
     procedure UnregisterHostView(AView: TWorkspaceHostView);
     /// <summary>
-    ///   화면을 다시 만들지 않고 옮긴다. <c>ADrop.Kind = sdkNewHost</c> 면 <c>AHostId</c> 는 무시하고 새 떠 있는 창을 만든다.
+    ///   Moves a screen without recreating it. If <c>ADrop.Kind = sdkNewHost</c>, <c>AHostId</c> is ignored and a new
+    ///   floating window is made.
     /// </summary>
-    /// <remarks>모달이 떠 있는 화면, 떼어내기를 끈 채 새 창으로 옮기기는 <c>EShellError</c>.</remarks>
+    /// <remarks>A screen with a modal open, or moving to a new window with tearing off turned off, raises
+    /// <c>EShellError</c>.</remarks>
     procedure MoveScreen(AInstanceId, AHostId: Integer; const ADrop: TDropSpec);
-    /// <summary>떠 있는 호스트의 배치 나무 전체를 다른 호스트의 그룹 자리에 붙인다. 붙였으면 True.</summary>
+    /// <summary>Attaches the whole layout tree of a floating host at a group place of another host. True if
+/// attached.</summary>
     function  MergeHost(ASourceHostId, ATargetHostId, AGroupId: Integer; AZone: TLayoutDropZone): Boolean;
     /// <summary>
-    ///   떠 있는 호스트를 닫는다. <paramref name="AReturnScreens"/> 면 화면을 메인의 활성 그룹으로 돌려보내고, 아니면 화면마다
-    ///   <c>CanClose</c> 를 묻는다(하나라도 거부하면 닫지 않는다). 메인 호스트면 False.
+    ///   Closes a floating host. With <paramref name="AReturnScreens"/>, returns the screens to the main active group;
+    ///   otherwise asks <c>CanClose</c> per screen (if any refuses, it is not closed). False for the main host.
     /// </summary>
     function  CloseHost(AHostId: Integer; AReturnScreens: Boolean): Boolean; overload;
-    /// <summary>떠 있는 호스트를 기본 정책(<see cref="FloatingCloseReturnsScreens"/>)으로 닫는다.</summary>
+    /// <summary>Closes a floating host with the default policy (<see cref="FloatingCloseReturnsScreens"/>).</summary>
     function  CloseHost(AHostId: Integer): Boolean; overload;
-    /// <summary>화면을 닫는다(<c>CanClose</c> 를 묻는다).</summary>
+    /// <summary>Closes a screen (asks <c>CanClose</c>).</summary>
     function  CloseScreen(AInstanceId: Integer): Boolean;
-    /// <summary>화면을 앞으로 가져오고 그 호스트를 활성화한다.</summary>
+    /// <summary>Brings a screen forward and activates its host.</summary>
     procedure ActivateScreen(AInstanceId: Integer);
-    /// <summary>호스트를 앞으로 가져온다(메인이면 메인 폼).</summary>
+    /// <summary>Brings a host forward (the main form for main).</summary>
     procedure ActivateHost(AHostId: Integer);
-    /// <summary>모달이 떠 있는 화면인가 — 화면을 담은 호스트 창이나 화면 폼이 주인인 모달 창이 보이면 True.</summary>
+    /// <summary>Whether the screen has a modal open: True if a modal window owned by the host window holding the screen or
+/// by the screen form is visible.</summary>
     function  ScreenHasModal(AInstanceId: Integer): Boolean;
-    /// <summary>호스트 ID 들(메인이 먼저, 나머지는 만든 차례).</summary>
+    /// <summary>Host IDs (main first, the others in order of creation).</summary>
     function  HostIds: TArray<Integer>;
-    /// <summary>호스트의 뷰. 없으면 nil.</summary>
+    /// <summary>View of a host. nil if none.</summary>
     function  ViewOf(AHostId: Integer): TWorkspaceHostView;
-    /// <summary>떠 있는 호스트의 창. 메인·없는 호스트면 nil.</summary>
+    /// <summary>Window of a floating host. nil for main or a missing host.</summary>
     function  WindowOf(AHostId: Integer): TWorkspaceWindow;
-    /// <summary>화면이 든 호스트. 없으면 0.</summary>
+    /// <summary>Host holding the screen. 0 if none.</summary>
     function  HostOf(AInstanceId: Integer): Integer;
-    /// <summary>열린 화면들(모든 호스트, 나무 차례).</summary>
+    /// <summary>Open screens (all hosts, tree order).</summary>
     function  AllScreens: TArray<Integer>;
-    /// <summary>그 코드로 열린 화면 수(모든 호스트) — 패키지 관리자가 내리기 전에 센다.</summary>
+    /// <summary>Number of screens open with that code (all hosts): the package manager counts before unloading.</summary>
     function  CountScreens(const ACode: string): Integer;
-    /// <summary>그 모듈(BPL)의 클래스로 만든 화면 수(모든 호스트, 떠 있는 창 포함).</summary>
+    /// <summary>Number of screens made with classes of that module (BPL) (all hosts, including floating windows).</summary>
     function  CountModuleScreens(AModule: HMODULE): Integer;
     /// <summary>
-    ///   그 모듈의 화면을 모든 호스트에서 닫는다 — 먼저 모두에게 <c>CanClose</c> 를 묻고, 하나라도 거부하면 아무것도 닫지 않고
-    ///   False.
+    ///   Closes the screens of that module in all hosts: first asks <c>CanClose</c> of all, and if any refuses, closes
+    ///   nothing and returns False.
     /// </summary>
     function  CloseModuleScreens(AModule: HMODULE): Boolean;
-    /// <summary>잔여물 검사의 뿌리 — 메인 폼과 모든 떠 있는 창.</summary>
+    /// <summary>Roots of the leftover check: the main form and all floating windows.</summary>
     function  HostRoots: TArray<TComponent>;
-    /// <summary>호스트를 담은 최상위 폼(메인이면 메인 폼).</summary>
+    /// <summary>Top-level form holding the host (the main form for main).</summary>
     function  HostFormOf(AHostId: Integer): TCustomWinForm;
-    /// <summary>모니터들 — 시험이 <see cref="MonitorSource"/> 로 갈아 끼운다.</summary>
+    /// <summary>Monitors: tests swap them with <see cref="MonitorSource"/>.</summary>
     function  Monitors: TArray<TWsMonitor>;
 
-    { 끌기 — 그룹이 부른다 }
-    /// <summary>탭 끌기를 시작한다. 모달이 떠 있으면 거절하고 False.</summary>
+    { dragging: the groups call it }
+    /// <summary>Starts dragging a tab. If a modal is open, refuses and returns False.</summary>
     function  BeginTabDrag(AGroup: TWorkspaceGroup; ASheet: TWorkspaceSheet; const AScreenPos: TPoint): Boolean;
-    /// <summary>끄는 중 커서가 움직였다.</summary>
+    /// <summary>The cursor moved during dragging.</summary>
     procedure TabDragMove(const AScreenPos: TPoint);
-    /// <summary>놓았다 — 판정한 자리로 옮긴다.</summary>
+    /// <summary>Dropped: moves to the judged place.</summary>
     procedure TabDragDrop(const AScreenPos: TPoint);
-    /// <summary>끌기를 접는다(Esc·캡처를 빼앗김).</summary>
+    /// <summary>Cancels the drag (Esc, or capture taken away).</summary>
     procedure TabDragCancel;
-    /// <summary>지금 판정한 놓을 자리(시험용). 끄는 중이 아니면 HostId=-1.</summary>
+    /// <summary>The drop place judged now (for tests). HostId=-1 if not dragging.</summary>
     function  DragTarget: TWsDropTarget;
 
-    { 명령 }
-    /// <summary>창 명령을 실행한다(<c>window.*</c>·<c>workspace.*</c>). 없는 명령이면 False.</summary>
+    { commands }
+    /// <summary>Runs a window command (<c>window.*</c>, <c>workspace.*</c>). False for a command that does not
+/// exist.</summary>
     function  ExecuteCommand(const AName: string): Boolean;
 
-    { 배치 }
-    /// <summary>모든 호스트의 배치와 화면 목록을 배치 문서(JSON)로.</summary>
+    { layout }
+    /// <summary>The layout of all hosts and the screen list as a layout document (JSON).</summary>
     function  SaveLayout: string;
     /// <summary>
-    ///   배치 문서를 되살린다 — 떠 있는 호스트를 지금 모니터에 맞춰 만들고 화면을 레지스트리로 다시 연다. 열지 못한 화면은
-    ///   건너뛰고 경고로 돌려준다.
+    ///   Restores the layout document: makes floating hosts to fit the current monitors and reopens screens with the
+    ///   registry. Screens that could not be opened are skipped and returned as warnings.
     /// </summary>
     function  RestoreLayout(const AJson: string): TArray<string>;
 
-    { 알림 }
-    /// <summary>알림을 구독한다.</summary>
+    { notifications }
+    /// <summary>Subscribes to notifications.</summary>
     function  AddNotifier(const ANotifier: IWorkspaceNotifier): Integer;
-    /// <summary>구독을 푼다.</summary>
+    /// <summary>Releases the subscription.</summary>
     procedure RemoveNotifier(AIndex: Integer);
 
-    /// <summary>마지막으로 활성화된 호스트.</summary>
+    /// <summary>The last activated host.</summary>
     property ActiveHostId: Integer read FActiveHostId;
-    /// <summary>마지막으로 활성화된 화면. 없으면 0.</summary>
+    /// <summary>The last activated screen. 0 if none.</summary>
     property ActiveInstance: Integer read FActiveInstance;
-    /// <summary>화면 열기 권한 판정(셸 코어에 넘긴다).</summary>
+    /// <summary>Judges the permission to open a screen (passed to the shell core).</summary>
     property Authorizer: TScreenAuthorizer read FAuthorizer write FAuthorizer;
-    /// <summary>셸을 지었는가.</summary>
+    /// <summary>Whether the shell is built.</summary>
     property Built: Boolean read FBuilt;
-    /// <summary>메인 폼.</summary>
+    /// <summary>Main form.</summary>
     property MainForm: TCustomWinForm read FMainForm;
-    /// <summary>모니터 목록을 주는 손(시험용). 비면 실제 모니터.</summary>
+    /// <summary>Handler that gives the monitor list (for tests). If empty, the real monitors.</summary>
     property MonitorSource: TFunc<TArray<TWsMonitor>> read FMonitorSource write FMonitorSource;
-    /// <summary>화면 레지스트리. 비면 <c>TScreenRegistry.Instance</c>.</summary>
+    /// <summary>Screen registry. If empty, <c>TScreenRegistry.Instance</c>.</summary>
     property Registry: IScreenRegistry read FRegistry write FRegistry;
-    /// <summary>워크스페이스 서비스(셸이 서비스 표에 넣는다).</summary>
+    /// <summary>Workspace service (the shell puts it into the service table).</summary>
     property Service: IWorkspaceServices read FService;
-    /// <summary>확장 관리자에 걸 연결(<c>IAddOnServices2.AddHostLink</c>) — 확장을 내릴 때 모든 호스트의 화면을 닫는다.</summary>
+    /// <summary>Link to attach to the add-on manager (<c>IAddOnServices2.AddHostLink</c>): closes the screens of all hosts
+/// when unloading an add-on.</summary>
     property AddOnLink: IAddOnHostLink read FAddOnLink;
-    /// <summary>셸 코어. <see cref="Build"/> 전에는 nil.</summary>
+    /// <summary>Shell core. nil before <see cref="Build"/>.</summary>
     property Shell: TAppShell read FShell;
     /// <summary>
-    ///   새 떠 있는 창을 띄울 때 활성화할 것인가(기본 True). False 면 <c>SW_SHOWNOACTIVATE</c> 로 띄운다(시험).
+    ///   Whether to activate when showing a new floating window (default True). If False, shown with
+    ///   <c>SW_SHOWNOACTIVATE</c> (tests).
     /// </summary>
     property ShowNewHostsActive: Boolean read FShowNewHosts write FShowNewHosts;
     /// <summary>
-    ///   모달 창(<c>somDialog</c>)을 띄우는 손. 비면 <c>ShowModal</c>. 시험이 모달 고리 없이 닫기 경로를 돌릴 때 끼운다
-    ///   (<see cref="ShowNewHostsActive"/> 처럼 포커스를 빼앗지 않기 위한 시험 길).
+    ///   Handler that shows a modal window (<c>somDialog</c>). If empty, <c>ShowModal</c>. Tests plug it in to run the
+    ///   close path without a modal loop (a test path for not stealing focus, like <see cref="ShowNewHostsActive"/>).
     /// </summary>
     property ModalRunner: TProc<TWorkspaceWindow> read FModalRunner write FModalRunner;
-    /// <summary>네이티브가 아닌 화면(웹 화면 등)을 만드는 손. 비면 그런 화면은 열지 못한다.</summary>
+    /// <summary>Handler that makes non-native screens (web screens and so on). If empty, such screens cannot be
+/// opened.</summary>
     property OnCreateScreen: TWorkspaceCreateScreenEvent read FOnCreateScreen write FOnCreateScreen;
   published
     property Align;
-    /// <summary>떠 있는 창을 닫으면 화면을 메인으로 돌려보낸다(기본 True). False 면 화면과 함께 닫는다(<c>CanClose</c> 를 묻는다).</summary>
+    /// <summary>Closing a floating window returns its screens to main (default True). If False, closes the screens with it
+/// (asks <c>CanClose</c>).</summary>
     property FloatingCloseReturnsScreens: Boolean read FFloatingCloseReturnsScreens
       write FFloatingCloseReturnsScreens default True;
-    /// <summary>메인을 최소화하면 떠 있는 창을 함께 숨기고 복원하면 함께 보인다(기본 False).</summary>
+    /// <summary>Minimizing main also hides the floating windows, and restoring shows them together (default
+/// False).</summary>
     property FloatingFollowMain: Boolean read FFloatingFollowMain write FFloatingFollowMain default False;
-    /// <summary>떠 있는 창에 한 줄 상태줄을 둔다(기본 True).</summary>
+    /// <summary>Puts a one-line status line on floating windows (default True).</summary>
     property FloatingStatusBar: Boolean read FFloatingStatusBar write FFloatingStatusBar default True;
-    /// <summary>워크스페이스 방식(기본 <c>wsmSplit</c>).</summary>
+    /// <summary>Workspace mode (default <c>wsmSplit</c>).</summary>
     property Mode: TWorkspaceMode read FMode write FMode default wsmSplit;
-    /// <summary>탭 줄 맨 왼쪽에 열린 탭을 골라 가는 드롭다운 단추를 둔다(기본 True).</summary>
+    /// <summary>Puts a drop-down button at the far left of the tab strip for picking an open tab to go to (default
+/// True).</summary>
     property TabListButton: Boolean read FTabListButton write SetTabListButton default True;
-    /// <summary>첫 탭 앞의 여백(96DPI 논리 픽셀, 기본 8).</summary>
+    /// <summary>Margin before the first tab (96DPI logical pixels, default 8).</summary>
     property TabMarginStart: Integer read FTabMarginStart write SetTabMarginStart default 8;
-    /// <summary>사용자가 탭을 옮길 수 있는가(기본 True) — 줄 안에서 차례 바꾸기, 다른 그룹·창으로 끌기, 나누기.</summary>
+    /// <summary>Whether the user can move tabs (default True): reordering within the strip, dragging to another group or
+/// window, splitting.</summary>
     /// <remarks>
-    ///   떼어내기는 <see cref="TearOff"/>, 나누기만 막으려면 <c>Mode := wsmTabs</c>. 끄더라도 코드의 <c>MoveScreen</c> 과
-    ///   떼어 낸 창을 메인으로 돌려보내는 것은 된다.
+    ///   Tearing off is <see cref="TearOff"/>, and to block only splitting use <c>Mode := wsmTabs</c>. Even when off,
+    ///   <c>MoveScreen</c> in code and returning a torn-off window to the main one still work.
     /// </remarks>
     property TabMove: Boolean read FTabMove write SetTabMove default True;
-    /// <summary>탭을 떼어 떠 있는 창으로 만들 수 있는가(기본 True).</summary>
+    /// <summary>Whether a tab can be torn off into a floating window (default True).</summary>
     property TearOff: Boolean read FTearOff write FTearOff default True;
-    /// <summary>열지 못한 패키지 화면을 싣는 손(패키지 관리자).</summary>
+    /// <summary>Handler that loads package screens that could not be opened (package manager).</summary>
     property OnEnsurePackage: TWorkspaceEnsurePackageEvent read FOnEnsurePackage write FOnEnsurePackage;
-    /// <summary>알림을 띄우는 손.</summary>
+    /// <summary>Handler that shows notifications.</summary>
     property OnNotify: TWorkspaceNotifyEvent read FOnNotify write FOnNotify;
-    /// <summary>떠 있는 창에서 팔레트를 여는 손.</summary>
+    /// <summary>Handler that opens the palette in a floating window.</summary>
     property OnPalette: TWorkspacePaletteEvent read FOnPalette write FOnPalette;
-    /// <summary>배치를 되살릴 때 메뉴 ID·권한을 확인하는 손.</summary>
+    /// <summary>Handler that checks menu ID and permission when restoring the layout.</summary>
     property OnReopen: TWorkspaceReopenEvent read FOnReopen write FOnReopen;
-    /// <summary>메인 호스트의 상태 문구를 받는 손.</summary>
+    /// <summary>Handler that receives the status text of the main host.</summary>
     property OnStatusText: TWorkspaceStatusEvent read FOnStatusText write FOnStatusText;
-    /// <summary>떠 있는 창이 생겼다.</summary>
+    /// <summary>A floating window was created.</summary>
     property OnWindowCreated: TWorkspaceWindowEvent read FOnWindowCreated write FOnWindowCreated;
-    /// <summary>떠 있는 창을 풀려 한다.</summary>
+    /// <summary>A floating window is about to be freed.</summary>
     property OnWindowDestroying: TWorkspaceWindowEvent read FOnWindowDestroying write FOnWindowDestroying;
 
     { IAppShellView }
-    /// <summary>작업 창(호스트)을 만든다. 첫 창은 메인, 그다음부터는 보이지 않는 떠 있는 창이다.</summary>
+    /// <summary>Makes a work window (host). The first window is main, the following ones are invisible floating
+/// windows.</summary>
     function  CreateWindow: Integer;
-    /// <summary>떠 있는 창을 푼다. 메인은 무시한다.</summary>
+    /// <summary>Frees a floating window. Main is ignored.</summary>
     procedure CloseWindow(AWindowId: Integer);
-    /// <summary>그 호스트에 시트를 하나 세워 그릇을 돌려준다.</summary>
+    /// <summary>Sets up a sheet in that host and returns the container.</summary>
     function  CreateScreenHost(AWindowId: Integer; const AScreenId: string): IScreenHost;
-    /// <summary>알림을 띄운다(<see cref="OnNotify"/>). 손이 없으면 메인 상태 문구로.</summary>
+    /// <summary>Shows a notification (<see cref="OnNotify"/>). If there is no handler, as main status text.</summary>
     procedure ShowNotification(const AText: string; AKind: TNotifyKind);
-    /// <summary>호스트의 상태 문구를 바꾼다.</summary>
+    /// <summary>Changes the status text of a host.</summary>
     procedure SetStatusText(AWindowId: Integer; const AText: string);
     { IAppShellViewLayout }
-    /// <summary>호스트 창의 자리.</summary>
+    /// <summary>Position of a host window.</summary>
     function  GetPlacement(AWindowId: Integer): TShellWindowPlacement;
-    /// <summary>호스트 창의 자리를 정한다.</summary>
+    /// <summary>Sets the position of a host window.</summary>
     procedure SetPlacement(AWindowId: Integer; const APlacement: TShellWindowPlacement);
-    /// <summary>모니터 작업 영역(주 모니터가 [0]).</summary>
+    /// <summary>Monitor work areas (the primary monitor is [0]).</summary>
     function  MonitorWorkAreas: TArray<TRect>;
   end;
 
-/// <summary>지금 모니터들(장치 이름·작업 영역·배율). 주 모니터가 먼저다.</summary>
+/// <summary>Current monitors (device name, work area, scale). The primary monitor comes first.</summary>
 function WorkspaceSystemMonitors: TArray<TWsMonitor>;
 
 resourcestring

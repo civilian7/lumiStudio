@@ -41,37 +41,39 @@ const
   WsDefaultFragmentBytes = 64 * 1024;
 
 type
-  /// <summary>연결의 어느 쪽인가. 마스크하는 방향만 다르다: 클라이언트가 보내는 프레임은 모두 가린다.</summary>
+  /// <summary>Which side of the connection. Only the masking direction differs: every frame the client sends is masked.</summary>
   TWebSocketRole = (wrServer, wrClient);
 
-  /// <summary>메시지의 종류.</summary>
+  /// <summary>Kind of message.</summary>
   TWebSocketMessageKind = (wmText, wmBinary);
 
-  /// <summary>사건의 종류. 끝의 둘은 세션(Net.WebSocket.Session)만 낸다.</summary>
+  /// <summary>Kind of event. The last two are raised only by the session (Net.WebSocket.Session).</summary>
   TWebSocketEventKind = (
-    /// <summary>글 메시지 하나. Data 는 UTF-8 이다(검사를 마친 것).</summary>
+    /// <summary>One text message. Data is UTF-8 (already checked).</summary>
     wekText,
-    /// <summary>바이너리 메시지 하나.</summary>
+    /// <summary>One binary message.</summary>
     wekBinary,
-    /// <summary>글 메시지의 조각(조각으로 받기를 켰을 때). 문자의 가운데에서 끊길 수 있다.</summary>
+    /// <summary>A piece of a text message (when receiving in pieces is on). It may be cut in the middle of a character.</summary>
     wekTextPiece,
-    /// <summary>바이너리 메시지의 조각.</summary>
+    /// <summary>A piece of a binary message.</summary>
     wekBinaryPiece,
     wekPing,
     wekPong,
-    /// <summary>상대의 닫기 프레임. Code 는 받은 코드(없으면 1005, 위법한 닫기면 1002), Text 는 사유, Data 는 본문 그대로.</summary>
+    /// <summary>The peer's close frame. Code is the received code (1005 if none, 1002 for an illegal close), Text the reason,
+/// Data the body as is.</summary>
     wekClose,
-    /// <summary>실패. 연결마다 한 번. Code 는 보낼 닫기 코드이고, 1006 이면 보내지 않고 끊는다.</summary>
+    /// <summary>A failure. Once per connection. Code is the close code to send; if 1006, disconnect without sending.</summary>
     wekFailure,
-    /// <summary>맡은 보내기가 나가지 못했다. Tag 가 그 보내기다.</summary>
+    /// <summary>A send that was taken could not go out. Tag is that send.</summary>
     wekSendFailed,
-    /// <summary>연결이 끝났다. Code 는 상대가 준 닫기 코드, 닫기 프레임이 없었으면 1006.</summary>
+    /// <summary>The connection ended. Code is the close code the peer gave, 1006 if there was no close frame.</summary>
     wekEnded);
 
-  /// <summary>사건 하나. 값이라 다른 스레드로 넘겨도 된다. Data 는 고치지 않는다(퐁이 핑의 본문을 나눠 쓴다).</summary>
+  /// <summary>One event. It is a value, so it may be passed to another thread. Data is not modified (a pong shares the
+/// ping's body).</summary>
   TWebSocketEvent = record
     Kind: TWebSocketEventKind;
-    /// <summary>조각: 메시지의 마지막 조각인가. 끝: 닫기 프레임을 서로 주고받았는가.</summary>
+    /// <summary>Piece: whether it is the last piece of the message. End: whether close frames were exchanged.</summary>
     Completed: Boolean;
     Failure: TNetFailure;
     Code: Word;
@@ -80,7 +82,7 @@ type
     Text: string;
   end;
 
-  /// <summary>사건 목록. 부르는 쪽이 갖고 있다가 비워서 다시 쓴다.</summary>
+  /// <summary>List of events. The caller keeps it, empties it and reuses it.</summary>
   TWebSocketEvents = record
     Items: TArray<TWebSocketEvent>;
     Count: Integer;
@@ -91,58 +93,60 @@ type
     procedure AddFailure(AFailure: TNetFailure; ACode: Word; const AText: string);
   end;
 
-  /// <summary>보낼 바이트 한 토막. Data 의 First 부터 Count 바이트다. Data 는 보내는 쪽이 준 배열일 수 있으므로 고치지 않는다.</summary>
+  /// <summary>One chunk of bytes to send: Count bytes of Data from First. Data may be an array the sender gave, so do not
+/// modify it.</summary>
   TWebSocketSlice = record
     Data: TBytes;
     First: NativeInt;
     Count: NativeInt;
-    /// <summary>이 토막이 나가면 밀린 양에서 뺄, 사용자가 준 평문 바이트.</summary>
+    /// <summary>Plain bytes given by the user to subtract from the backlog once this chunk has gone out.</summary>
     Credit: NativeInt;
-    /// <summary>이 토막이 나가면 성공으로 끝나는 보내기. 0 이면 없다.</summary>
+    /// <summary>A send that succeeds once this chunk has gone out. 0 is none.</summary>
     Tag: UInt64;
   end;
 
-  /// <summary>보낼 토막의 목록. 차례대로 내보낸다.</summary>
+  /// <summary>List of chunks to send. Send them in order.</summary>
   TWebSocketOutput = record
     Items: TArray<TWebSocketSlice>;
     Count: Integer;
-    /// <summary>모든 토막의 바이트 합.</summary>
+    /// <summary>Sum of the bytes of all chunks.</summary>
     Total: Int64;
     class operator Initialize(out ATarget: TWebSocketOutput);
     procedure Clear;
     procedure Add(const AData: TBytes; AFirst, ACount: NativeInt);
-    /// <summary>토막을 하나로 이은 것. 시험이나 작은 출력에 쓴다.</summary>
+    /// <summary>The chunks joined into one. For tests or small outputs.</summary>
     function Join: TBytes;
   end;
 
-  /// <summary>한 연결에서 정해진 permessage-deflate.</summary>
+  /// <summary>The permessage-deflate agreed on one connection.</summary>
   TWebSocketDeflate = record
     Enabled: Boolean;
-    /// <summary>우리가 압축할 때의 창(9~15비트).</summary>
+    /// <summary>Window when we compress (9 to 15 bits).</summary>
     SendWindowBits: Integer;
-    /// <summary>우리가 메시지마다 압축 문맥을 비우는가.</summary>
+    /// <summary>Whether we empty the compression context for every message.</summary>
     SendNoContext: Boolean;
     class function Off: TWebSocketDeflate; static;
     class function Make(ASendWindowBits: Integer; ASendNoContext: Boolean): TWebSocketDeflate; static;
   end;
 
-  /// <summary>읽기의 설정.</summary>
+  /// <summary>Settings of reading.</summary>
   TWebSocketReadOptions = record
     Role: TWebSocketRole;
-    /// <summary>압축을 협상했는가. 푸는 창은 늘 15비트이고 문맥은 늘 이어 가므로 상대의 설정은 필요 없다.</summary>
+    /// <summary>Whether compression was negotiated. The decompression window is always 15 bits and the context always carries
+/// over, so the peer's settings are not needed.</summary>
     Deflate: Boolean;
-    /// <summary>프레임 하나의 상한. 0 이면 메시지의 상한만 본다.</summary>
+    /// <summary>Limit of one frame. If 0, only the message limit is looked at.</summary>
     MaxFrameBytes: Int64;
-    /// <summary>메시지의 상한. 받은 바이트의 합과 압축을 푼 결과에 따로 건다. 0 이면 꺼짐.</summary>
+    /// <summary>Limit of a message. Applied separately to the sum of received bytes and to the decompressed result. 0 is off.</summary>
     MaxMessageBytes: Int64;
-    /// <summary>메시지를 모으지 않고 들어오는 대로 조각으로 준다.</summary>
+    /// <summary>Gives pieces as they arrive without collecting the message.</summary>
     GivePieces: Boolean;
-    /// <summary>글의 UTF-8 을 검사한다.</summary>
+    /// <summary>Checks the UTF-8 of text.</summary>
     CheckUtf8: Boolean;
     class function Defaults(ARole: TWebSocketRole): TWebSocketReadOptions; static;
   end;
 
-  /// <summary>끊어 들어오는 바이트의 UTF-8 검사(RFC 3629 4절). 문자의 가운데에서 끊겨도 이어서 본다.</summary>
+  /// <summary>UTF-8 check of bytes arriving cut (RFC 3629 section 4). Continues even if cut in the middle of a character.</summary>
   TUtf8Checker = record
   strict private
     FMissing: Integer;
@@ -150,13 +154,14 @@ type
     FHigh: Byte;
   public
     procedure Reset;
-    /// <summary>이어지는 바이트를 본다. 틀린 바이트가 있으면 거짓.</summary>
+    /// <summary>Looks at the following bytes. False if there is a wrong byte.</summary>
     function Accept(AData: PByte; ACount: NativeInt): Boolean;
-    /// <summary>문자의 가운데가 아닌가.</summary>
+    /// <summary>Whether it is not in the middle of a character.</summary>
     function AtBoundary: Boolean;
   end;
 
-  /// <summary>프레임 읽기. 바이트를 아무 데서나 끊어 넣어도 같은 사건이 나온다. 잠금이 없으므로 한 번에 한 스레드만 쓴다.</summary>
+  /// <summary>Frame reading. Bytes cut anywhere give the same events. There is no lock, so only one thread uses it at a
+/// time.</summary>
   TWebSocketReader = class
   strict private type
     TPhase = (rpHeader, rpData, rpControl, rpEnded);
@@ -204,23 +209,24 @@ type
   public
     constructor Create(const AOptions: TWebSocketReadOptions);
     destructor Destroy; override;
-    /// <summary>받은 바이트를 넣는다. 모두 쓰고, 나온 사건을 목록 뒤에 붙인다. 실패나 닫기 프레임 뒤의 바이트는 버린다.</summary>
+    /// <summary>Puts in received bytes. Uses them all and appends the resulting events to the list. Bytes after a failure or a
+/// close frame are discarded.</summary>
     procedure Feed(ASource: PByte; ACount: NativeInt; var AEvents: TWebSocketEvents); overload;
-    /// <summary>받은 바이트를 넣는다.</summary>
+    /// <summary>Puts in received bytes.</summary>
     procedure Feed(const ABytes: TBytes; var AEvents: TWebSocketEvents); overload;
-    /// <summary>더 읽지 않는다. 모으던 것을 놓고, 뒤에 오는 바이트는 버린다.</summary>
+    /// <summary>Reads no more. Releases what was being gathered and discards bytes that come later.</summary>
     procedure Stop;
-    /// <summary>실패했거나, 닫기 프레임을 받았거나, 멈췄는가.</summary>
+    /// <summary>Whether it failed, received a close frame, or stopped.</summary>
     function Ended: Boolean;
-    /// <summary>조각난 메시지가 끝나지 않았는가.</summary>
+    /// <summary>Whether a fragmented message is unfinished.</summary>
     function Assembling: Boolean;
-    /// <summary>조각난 메시지의 번호. 새 메시지가 시작될 때마다 오른다.</summary>
+    /// <summary>Number of the fragmented message. Goes up each time a new message starts.</summary>
     property AssemblySerial: Cardinal read FSerial;
-    /// <summary>모으는 중인 메시지가 잡은 메모리.</summary>
+    /// <summary>Memory held by the message being gathered.</summary>
     function BufferedCapacity: NativeInt;
   end;
 
-  /// <summary>프레임 쓰기. 마스크와 압축 문맥을 갖는다. 잠금이 없으므로 한 번에 한 스레드만 쓴다.</summary>
+  /// <summary>Frame writing. Holds the mask and compression context. There is no lock, so only one thread uses it at a time.</summary>
   TWebSocketWriter = class
   strict private const
     KeysPerFill = 64;
@@ -237,47 +243,50 @@ type
     procedure Pack(ASource: PByte; ACount: NativeInt; AFlush: Boolean);
     procedure ReleaseDeflater;
   public
-    /// <summary>AFragmentBytes 보다 큰 메시지는 그 크기의 프레임으로 나눈다. 0 이면 나누지 않는다.</summary>
+    /// <summary>Messages larger than AFragmentBytes are split into frames of that size. If 0, not split.</summary>
     constructor Create(ARole: TWebSocketRole; const ADeflate: TWebSocketDeflate;
       AFragmentBytes: NativeInt = WsDefaultFragmentBytes);
     destructor Destroy; override;
-    /// <summary>프레임 하나. 서버 쪽의 큰 본문은 복사하지 않고 AData 의 토막으로 내놓는다.</summary>
+    /// <summary>One frame. A large body on the server side is not copied but given out as a chunk of AData.</summary>
     procedure WriteFrame(AOpcode: Byte; AFin, ACompressed: Boolean; const AData: TBytes; AFirst, ACount: NativeInt;
       var AOutput: TWebSocketOutput);
-    /// <summary>AData 의 AOffset 부터 프레임 하나를 쓰고 AOffset 을 옮긴다. 메시지의 첫 프레임이면 AStarted 가 거짓이다(쓰고
-    ///   나면 참). AIsLast 는 AData 가 메시지의 끝인가. AData 를 다 썼으면 참을 돌려준다. ACompress 는 메시지 안에서 바꾸지
-    ///   않고, 압축한 메시지는 AData 하나로 되어 있어야 한다.</summary>
+    /// <summary>Writes one frame of AData from AOffset and moves AOffset. AStarted is False for the first frame of a message
+    ///   (True after writing). AIsLast is whether AData is the end of the message. Returns True if all of AData was
+    ///   written. ACompress is not changed within a message, and a compressed message must consist of one AData.</summary>
     function WriteNext(AKind: TWebSocketMessageKind; const AData: TBytes; var AOffset: NativeInt; var AStarted: Boolean;
       AIsLast, ACompress: Boolean; var AOutput: TWebSocketOutput): Boolean;
-    /// <summary>메시지 하나를 통째로 쓴다. 압축을 협상했으면 압축한다.</summary>
+    /// <summary>Writes a whole message. Compresses it if compression was negotiated.</summary>
     procedure WriteMessage(AKind: TWebSocketMessageKind; const AData: TBytes; var AOutput: TWebSocketOutput);
-    /// <summary>제어 프레임 하나. 본문은 125바이트까지다.</summary>
+    /// <summary>One control frame. The body is up to 125 bytes.</summary>
     procedure WriteControl(AOpcode: Byte; const AData: TBytes; var AOutput: TWebSocketOutput);
     property Deflate: TWebSocketDeflate read FDeflate;
   end;
 
-/// <summary>본문을 키로 가리거나 푼다(RFC 6455 5.3). AOffset 은 프레임 본문에서의 자리다. ASource 와 ATarget 은 같아도 된다. 키는 전선의
-///   네 바이트를 메모리에 놓인 그대로 담은 값이다.</summary>
+/// <summary>Masks or unmasks a body with the key (RFC 6455 5.3). AOffset is the position in the frame body. ASource and
+///   ATarget may be the same. The key is a value holding the four bytes on the wire as they lie in memory.</summary>
 procedure WebSocketMask(ASource, ATarget: PByte; ACount: NativeInt; AKey: Cardinal; AOffset: Int64 = 0);
 
-/// <summary>프레임 머리를 ATarget(14바이트 이상)에 쓰고 그 길이를 돌려준다. 길이는 가장 짧은 꼴로 적는다.</summary>
+/// <summary>Writes a frame head into ATarget (14 bytes or more) and returns its length. The length is written in the
+/// shortest form.</summary>
 function WebSocketWriteHeader(ATarget: PByte; AOpcode: Byte; AFin, ACompressed, AMasked: Boolean; AKey: Cardinal;
   ALength: Int64): Integer;
 
-/// <summary>주어진 키로 프레임 하나를 만든다. 시험과 진단에 쓴다.</summary>
+/// <summary>Builds one frame with the given key. For tests and diagnostics.</summary>
 function WebSocketBuildFrame(AOpcode: Byte; AFin, ACompressed, AMasked: Boolean; AKey: Cardinal;
   const APayload: TBytes): TBytes;
 
-/// <summary>전선에 실을 수 있는 닫기 코드인가: 1000~1003, 1007~1014, 3000~4999.</summary>
+/// <summary>Whether it is a close code that may go on the wire: 1000 to 1003, 1007 to 1014, 3000 to 4999.</summary>
 function WebSocketIsCloseCode(ACode: Integer): Boolean;
 
-/// <summary>닫기 본문. 코드 0 은 빈 본문이다. 사유는 문자 경계에서 123바이트까지 자른다. 보낼 수 없는 코드면 ENetError.</summary>
+/// <summary>Close body. Code 0 is an empty body. The reason is cut at a character boundary to 123 bytes. ENetError for a
+/// code that cannot be sent.</summary>
 function WebSocketBuildClose(ACode: Integer; const AReason: string): TBytes;
 
-/// <summary>받은 닫기 본문을 검사하고 읽는다. 빈 본문은 1005. 위법하면 거짓이고 코드는 1002, 사유는 빈 글이다.</summary>
+/// <summary>Checks and reads a received close body. An empty body is 1005. False if illegal, with code 1002 and empty
+/// reason.</summary>
 function WebSocketReadClose(const APayload: TBytes; out ACode: Word; out AReason: string): Boolean;
 
-/// <summary>검사하지 않고 읽는다(표시용). 틀린 UTF-8 은 대체 문자가 된다. 코드가 없으면 1005.</summary>
+/// <summary>Reads without checking (for display). Wrong UTF-8 becomes replacement characters. 1005 if there is no code.</summary>
 procedure WebSocketPeekClose(const APayload: TBytes; out ACode: Word; out AReason: string);
 
 implementation

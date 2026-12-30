@@ -1,14 +1,16 @@
 ﻿/// <summary>
-///   Ed25519 서명(RFC 8032) — libsodium 과 같은 키·서명 형식과 같은 검증 규칙.
+///   Ed25519 signatures (RFC 8032): the same key and signature formats and the same verification rules as libsodium.
 /// </summary>
 /// <remarks>
-///   <para>개인키 64바이트는 libsodium 처럼 시드 32바이트 + 공개키 32바이트다. 서명은 결정적이라 같은 키·메시지면
-///   libsodium 과 바이트까지 같다.</para>
-///   <para>검증은 libsodium 의 기본 규칙을 따른다: S 가 L 이상이면, R 이나 공개키가 작은 위수 점이면, 공개키가
-///   정규형이 아니면 거부한다. 비교는 인코딩한 R 과 한다(공인자 없는 검증).</para>
-///   <para>체 연산은 16비트 limb 16개(Int64)로 한다 — 한 번 서명·검증에 수 ms 라 시작 때 한 번 하는 라이선스·
-///   업데이트 확인에 충분하다.</para>
-///   주의: 서명은 비밀 스칼라로 상수 시간 조건 교환(cswap)만 쓴다. 비밀에 따라 갈라지는 분기·표 조회를 넣지 않는다.
+///   <para>The 64-byte private key is a 32-byte seed + 32-byte public key, as in libsodium. Signatures are
+///   deterministic, so the same key and message give output byte-identical to libsodium.</para>
+///   <para>Verification follows libsodium's default rules: it rejects if S is L or greater, if R or the public key is
+///   a small-order point, or if the public key is not canonical. The comparison is against the encoded R (cofactorless
+///   verification).</para>
+///   <para>Field arithmetic uses 16 16-bit limbs (Int64). One signature or verification takes a few ms, which is
+///   enough for license and update checks done once at startup.</para>
+///   Warning: signing uses only constant-time conditional swaps (cswap) on the secret scalar. Do not add branches or
+///   table lookups that depend on the secret.
 /// </remarks>
 unit System.Crypt.Ed25519;
 
@@ -23,11 +25,11 @@ uses
   System.SysUtils;
 {$ENDREGION}
 
-/// <summary>시드 32바이트로 공개키 32바이트를 만든다.</summary>
+/// <summary>Creates the 32-byte public key from a 32-byte seed.</summary>
 function Ed25519PublicKey(const ASeed: TBytes): TBytes;
-/// <summary>개인키(시드+공개키 64바이트)로 메시지에 서명한다(64바이트).</summary>
+/// <summary>Signs a message with the private key (64 bytes of seed + public key) and returns 64 bytes.</summary>
 function Ed25519Sign(const AMsg, ASecretKey: TBytes): TBytes;
-/// <summary>서명을 확인한다. 길이가 틀리거나 형식이 어긋나도 False 다.</summary>
+/// <summary>Verifies a signature. Returns False also when a length is wrong or the format is invalid.</summary>
 function Ed25519Verify(const AMsg, ASignature, APublicKey: TBytes): Boolean;
 
 implementation

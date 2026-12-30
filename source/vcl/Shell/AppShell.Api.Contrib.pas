@@ -1,14 +1,16 @@
 ﻿/// <summary>
-///   기여 표식과 알림 목록 — 확장이 셸에 넣은 것을 되돌리고, 셸이 구독자에게 알리는 공통 틀.
+///   Contribution tokens and notification lists: the common framework for undoing what an add-on put into the shell,
+///   and for the shell to notify subscribers.
 /// </summary>
 /// <remarks>
-///   <para>셸 서비스의 <c>Add…</c> 는 모두 <c>IContribution</c> 을 돌려준다. 표식에는 <b>지금 확장의 ID</b>
-///   (<c>TAddOnScope.Current</c>)가 붙고, 확장을 내릴 때 셸이 <c>TContributionList.RevokeOwner</c> 로
-///   그 확장의 것만 <b>넣은 역순으로</b> 걷는다.</para>
-///   <para>알림은 IDE ToolsAPI 모양이다: <c>AddNotifier(N): Integer</c> / <c>RemoveNotifier(Index)</c>.
-///   구독자 하나가 예외를 내도 나머지는 알림을 받는다. 구독에도 그때의 확장 ID 가 붙어, 확장을 내릴 때 셸이
-///   <c>TNotifierListBase.RemoveOwnerEverywhere</c> 로 그 확장의 구독을 모든 목록에서 뺀다.</para>
-///   <para>주의: 메인 스레드 전용이다 — 잠금이 없다.</para>
+///   <para>The shell services' <c>Add…</c> all return <c>IContribution</c>. The ID of the current add-on
+///   (<c>TAddOnScope.Current</c>) is attached to the token, and when an add-on is unloaded the shell removes only that
+///   add-on's ones, in reverse order of insertion, with <c>TContributionList.RevokeOwner</c>.</para>
+///   <para>Notifications have the shape of the IDE ToolsAPI: <c>AddNotifier(N): Integer</c> /
+///   <c>RemoveNotifier(Index)</c>. Even if one subscriber raises an exception, the others are notified. A
+///   subscription also carries the add-on ID of that time, and when an add-on is unloaded the shell removes its
+///   subscriptions from all lists with <c>TNotifierListBase.RemoveOwnerEverywhere</c>.</para>
+///   <para>Warning: main thread only: there is no locking.</para>
 /// </remarks>
 unit AppShell.Api.Contrib;
 
@@ -22,24 +24,27 @@ uses
 
 type
   /// <summary>
-  ///   셸에 넣은 것 하나(명령·메뉴 항목·판·상태 패널·러너 …)의 표식. <c>Revoke</c> 로 되돌린다.
+  ///   Token of one thing put into the shell (command, menu item, panel, status panel, runner …). Undone with
+  ///   <c>Revoke</c>.
   /// </summary>
   /// <remarks>
-  ///   주의: 표식을 놓아도(참조 0) 되돌려지지 <b>않는다</b>. 기여는 <c>Revoke</c> 를 부르거나 셸이 그 확장을
-  ///   내릴 때까지 산다 — <c>initialization</c> 에서 결과를 버려도 등록이 사라지지 않게 하려는 것이다.
+  ///   Warning: releasing the token (reference 0) does not undo it. A contribution lives until <c>Revoke</c> is called
+  ///   or the shell unloads the add-on, so that a registration does not disappear even if the result is discarded in
+  ///   <c>initialization</c>.
   /// </remarks>
   IContribution = interface
     ['{5891C8E9-6F4B-439F-8C18-3194DCC61E79}']
-    /// <summary>되돌린다. 두 번째부터는 아무 일도 하지 않는다.</summary>
+    /// <summary>Undoes it. From the second call on, does nothing.</summary>
     procedure Revoke;
-    /// <summary>넣은 확장의 ID. 셸이나 앱이 넣었으면 빈 문자열.</summary>
+    /// <summary>ID of the add-on that put it in. An empty string if the shell or app put it in.</summary>
     function  OwnerId: string;
-    /// <summary>이미 되돌렸는가.</summary>
+    /// <summary>Whether it has already been undone.</summary>
     function  Revoked: Boolean;
   end;
 
   /// <summary>
-  ///   기본 기여 표식 — 되돌릴 때 부를 프로시저를 들고 있다. 서비스 구현이 만들어 돌려준다.
+  ///   Default contribution token: holds the procedure to call when undoing. Service implementations create and return
+  ///   it.
   /// </summary>
   TContribution = class(TInterfacedObject, IContribution)
   strict private
@@ -47,142 +52,152 @@ type
     FRevoke: TProc;
     FRevoked: Boolean;
   public
-    /// <summary>지금 확장(<c>TAddOnScope.Current</c>)을 주인으로 만든다.</summary>
-    /// <param name="ARevoke">되돌릴 때 한 번 부를 것. nil 이면 표시만 바꾼다.</param>
+    /// <summary>Creates with the current add-on (<c>TAddOnScope.Current</c>) as owner.</summary>
+    /// <param name="ARevoke">What to call once when undoing. If nil, only the mark changes.</param>
     constructor Create(const ARevoke: TProc); overload;
-    /// <summary>주인을 지정해 만든다.</summary>
-    /// <param name="AOwnerId">주인 확장 ID. 빈 문자열이면 셸·앱.</param>
-    /// <param name="ARevoke">되돌릴 때 한 번 부를 것.</param>
+    /// <summary>Creates with an explicit owner.</summary>
+    /// <param name="AOwnerId">Owner add-on ID. An empty string means shell or app.</param>
+    /// <param name="ARevoke">What to call once when undoing.</param>
     constructor Create(const AOwnerId: string; const ARevoke: TProc); overload;
 
     /// <summary>
-    ///   되돌린다. 되돌림 프로시저를 먼저 놓고 부르므로, 그것이 다시 <c>Revoke</c> 를 불러도 한 번만 돈다.
+    ///   Undoes it. The undo procedure is released first and then called, so even if it calls <c>Revoke</c> again it
+    ///   runs only once.
     /// </summary>
     procedure Revoke;
-    /// <summary>주인 확장 ID.</summary>
+    /// <summary>Owner add-on ID.</summary>
     function  OwnerId: string;
-    /// <summary>이미 되돌렸는가.</summary>
+    /// <summary>Whether it has already been undone.</summary>
     function  Revoked: Boolean;
   end;
 
   /// <summary>
-  ///   지금 셸에 무엇인가를 넣고 있는 확장 — 셸이 확장의 <c>Initialize</c> 를 부르는 동안 쌓는다.
+  ///   The add-on currently putting something into the shell: stacked while the shell calls the add-on's
+  ///   <c>Initialize</c>.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>Enter</c> 와 <c>Leave</c> 는 짝으로 <c>try..finally</c> 안에서 부른다. 짝이 어긋나면 그 뒤의
-  ///   기여가 엉뚱한 확장에 붙어, 그 확장을 내릴 때 남의 것이 함께 걷힌다.
+  ///   Warning: call <c>Enter</c> and <c>Leave</c> as a pair inside <c>try..finally</c>. If the pair is off, later
+  ///   contributions attach to the wrong add-on, and unloading that add-on removes someone else's too.
   /// </remarks>
   TAddOnScope = record
   public
-    /// <summary>확장 문맥에 들어간다(겹쳐 들어갈 수 있다).</summary>
+    /// <summary>Enters an add-on context (can be nested).</summary>
     class procedure Enter(const AOwnerId: string); static;
-    /// <summary>가장 안쪽 문맥에서 나온다. 문맥 밖이면 아무 일도 하지 않는다.</summary>
+    /// <summary>Leaves the innermost context. Does nothing outside a context.</summary>
     class procedure Leave; static;
-    /// <summary>가장 안쪽 확장의 ID. 문맥 밖이면 빈 문자열(셸·앱).</summary>
+    /// <summary>ID of the innermost add-on. An empty string outside a context (shell or app).</summary>
     class function  Current: string; static;
-    /// <summary>겹친 깊이.</summary>
+    /// <summary>Nesting depth.</summary>
     class function  Depth: Integer; static;
   end;
 
   /// <summary>
-  ///   셸이 받은 기여 표식 목록. 확장마다 넣은 역순으로 되돌린다.
+  ///   List of contribution tokens the shell received. Undoes them per add-on in reverse order of insertion.
   /// </summary>
   TContributionList = class
   strict private
     FItems: TList<IContribution>;
-    // 주의: 인스턴스 필드 뒤에 둔다 — class var 뒤에 적은 필드는 같은 구역에서 모두 클래스 변수가 된다.
+    // Warning: keep it after the instance fields: fields written after a class var in the same section all become class variables.
     class var FDefault: TContributionList;
     procedure Prune;
     function  RevokeWhere(const AOwnerId: string; AAll: Boolean): Integer;
   public
     constructor Create;
-    /// <summary>남은 기여를 모두 되돌리고 해제한다.</summary>
+    /// <summary>Undoes and frees all remaining contributions.</summary>
     destructor Destroy; override;
 
-    /// <summary>표식을 넣고 그대로 돌려준다(서비스가 <c>Result := List.Add(…)</c> 로 쓴다).</summary>
+    /// <summary>Inserts a token and returns it as is (services use it as <c>Result := List.Add(…)</c>).</summary>
     function  Add(const AContribution: IContribution): IContribution;
-    /// <summary>아직 되돌리지 않은 표식 수.</summary>
+    /// <summary>Number of tokens not yet undone.</summary>
     function  Count: Integer;
-    /// <summary>그 확장의 되돌리지 않은 표식 수(대소문자 무시).</summary>
+    /// <summary>Number of tokens of that add-on not yet undone (case-insensitive).</summary>
     function  CountOf(const AOwnerId: string): Integer;
     /// <summary>
-    ///   그 확장의 표식을 넣은 역순으로 되돌리고 목록에서 뺀다. 되돌림 하나가 예외를 내도 나머지는 계속한다.
+    ///   Undoes that add-on's tokens in reverse order of insertion and removes them from the list. Even if one undo
+    ///   raises an exception, the rest go on.
     /// </summary>
-    /// <returns>되돌린 수.</returns>
+    /// <returns>Number undone.</returns>
     function  RevokeOwner(const AOwnerId: string): Integer;
-    /// <summary>모든 표식을 넣은 역순으로 되돌린다.</summary>
+    /// <summary>Undoes all tokens in reverse order of insertion.</summary>
     function  RevokeAll: Integer;
     /// <summary>
-    ///   확장이 넣은 표식을 셸의 목록(<see cref="Default"/>)에 넣고 그대로 돌려준다 — 셸 본체가 아닌 곳의 서비스
-    ///   (업무 셸이 꽂는 실행·권한·웹 화면 서비스)가 <c>Result := TContributionList.Track(…)</c> 로 쓴다.
+    ///   Puts a token an add-on inserted into the shell's list (<see cref="Default"/>) and returns it as is: services
+    ///   outside the shell body (the run, permission and web screen services the business shell plugs in) use it as
+    ///   <c>Result := TContributionList.Track(…)</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 넣지 않으면 확장을 내려도 그 표식이 걷히지 않는다 — 서비스가 확장의 코드(러너·싱크·op 처리기)를 쥔 채로
-    ///   남았다가, 서비스가 풀릴 때 내려간 BPL 의 코드를 불러 AV 가 난다.
-    ///   주의: 앱·셸이 넣은 표식(주인 없음)은 넣지 않는다 — 셸이 목록을 걷을 때는 그 서비스가 이미 풀렸을 수 있다.
-    ///   그것들은 넣은 쪽이 스스로 되돌린다.
+    ///   Warning: if not put in, that token is not removed even when the add-on is unloaded: the service stays holding
+    ///   the add-on's code (runner, sink, op handler), and when the service is released later it calls code of the
+    ///   unloaded BPL and raises an AV.
+    ///   Warning: tokens put in by the app or shell (no owner) are not added: when the shell removes the list, the
+    ///   service may already be released. The one who put them in undoes them.
     /// </remarks>
     class function Track(const AContribution: IContribution): IContribution; static;
-    /// <summary>셸의 기여 목록 — 셸 문맥이 만들 때 정하고 풀 때 비운다. 셸이 없으면 nil.</summary>
+    /// <summary>The shell's contribution list: set by the shell context when it is created and cleared when released. nil
+/// if there is no shell.</summary>
     class property Default: TContributionList read FDefault write FDefault;
   end;
 
   /// <summary>
-  ///   알림 받는 쪽의 뿌리. 셸의 알림 인터페이스(<c>ISC…Notifier</c>)는 모두 이것을 상속한다.
+  ///   Root of notification receivers. All shell notification interfaces (<c>ISC…Notifier</c>) inherit from it.
   /// </summary>
   INotifier = interface
     ['{946E9438-4BFE-471E-98B0-76F755D9CB09}']
     /// <summary>
-    ///   알림을 보내던 서비스가 사라진다. 받는 쪽은 들고 있던 서비스 참조와 구독 번호를 놓는다
-    ///   (이 뒤로 <c>RemoveNotifier</c> 를 부를 필요가 없다).
+    ///   The service that was sending notifications is going away. The receiver releases the service reference and
+    ///   subscription number it holds (there is no need to call <c>RemoveNotifier</c> after this).
     /// </summary>
     procedure Destroyed;
   end;
 
-  /// <summary>구독자 예외를 넘겨받는 처리기.</summary>
+  /// <summary>Handler that receives subscriber exceptions.</summary>
   TNotifierErrorProc = reference to procedure(E: Exception);
 
   /// <summary>
-  ///   알림 목록의 제네릭이 아닌 바탕 — 예외 처리를 한 번만 컴파일되는 자리에 둔다.
+  ///   Non-generic base of notification lists: places exception handling where it is compiled only once.
   /// </summary>
   TNotifierListBase = class
   strict private
     FErrorCount: Integer;
     FOnError: TNotifierErrorProc;
   protected
-    /// <summary>구독자 하나의 예외를 처리한다 — <c>OnError</c> 가 있으면 넘기고, 없으면 로그에 남긴다.</summary>
+    /// <summary>Handles the exception of one subscriber: passed to <c>OnError</c> if set, otherwise logged.</summary>
     procedure HandleError(E: Exception);
   public
-    /// <summary>목록을 만들고 프로세스의 목록 표에 올린다.</summary>
+    /// <summary>Creates the list and puts it on the process's table of lists.</summary>
     constructor Create;
-    /// <summary>목록 표에서 내린다.</summary>
+    /// <summary>Removes it from the table of lists.</summary>
     destructor Destroy; override;
-    /// <summary>그 확장이 넣은 구독을 모두 뺀다(<c>Destroyed</c> 는 부르지 않는다).</summary>
-    /// <param name="AOwnerId">확장 ID. 빈 문자열이면 아무것도 빼지 않는다(셸·앱의 구독).</param>
-    /// <returns>뺀 수.</returns>
+    /// <summary>Removes all subscriptions that add-on put in (does not call <c>Destroyed</c>).</summary>
+    /// <param name="AOwnerId">Add-on ID. If an empty string, nothing is removed (shell and app
+    /// subscriptions).</param>
+    /// <returns>Number removed.</returns>
     function  RemoveOwner(const AOwnerId: string): Integer; virtual; abstract;
     /// <summary>
-    ///   살아 있는 모든 알림 목록에서 그 확장의 구독을 뺀다 — 확장 관리자가 확장을 내릴 때 부른다.
+    ///   Removes that add-on's subscriptions from all live notification lists: called by the add-on manager when
+    ///   unloading an add-on.
     /// </summary>
-    /// <returns>뺀 수.</returns>
+    /// <returns>Number removed.</returns>
     class function RemoveOwnerEverywhere(const AOwnerId: string): Integer; static;
-    /// <summary>지금까지 구독자가 낸 예외 수(진단·시험용).</summary>
+    /// <summary>Number of exceptions subscribers have raised so far (for diagnosis and tests).</summary>
     property ErrorCount: Integer read FErrorCount;
-    /// <summary>구독자 예외 처리기. 비우면 <c>Log</c> 에 오류로 남긴다.</summary>
+    /// <summary>Subscriber exception handler. If empty, logged as an error in <c>Log</c>.</summary>
     property OnError: TNotifierErrorProc read FOnError write FOnError;
   end;
 
   /// <summary>
-  ///   ToolsAPI 모양의 알림 목록 — 번호로 넣고 빼며, 알림 도중에 넣거나 빼도 안전하다.
+  ///   Notification list in the ToolsAPI shape: add and remove by number, and adding or removing during a notification
+  ///   is safe.
   /// </summary>
   /// <remarks>
-  ///   <para>번호는 다시 쓰지 않는다. 뺀 번호로 <c>Remove</c> 를 또 불러도 남의 구독이 빠지지 않는다.</para>
-  ///   <para>주의: 알림 도중에 뺀 구독자는 <b>그 회차에서도</b> 더 받지 않는다. 알림 도중에 넣은 구독자는 다음
-  ///   회차부터 받는다.</para>
+  ///   <para>Numbers are not reused. Calling <c>Remove</c> again with a removed number does not remove someone else's
+  ///   subscription.</para>
+  ///   <para>Warning: a subscriber removed during a notification receives nothing more, <b>even in that round</b>. A
+  ///   subscriber added during a notification receives from the next round.</para>
   /// </remarks>
   TNotifierList<T: INotifier> = class(TNotifierListBase)
   public type
-    /// <summary>구독자 하나에게 할 일.</summary>
+    /// <summary>What to do for one subscriber.</summary>
     TNotifyProc = reference to procedure(const ANotifier: T);
   strict private type
     TSlot = record
@@ -200,19 +215,22 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>구독자를 넣고 번호를 돌려준다(0 부터, 다시 쓰지 않는다). 지금 확장(<c>TAddOnScope.Current</c>)이 주인이 된다.</summary>
+    /// <summary>Adds a subscriber and returns its number (from 0, not reused). The current add-on
+/// (<c>TAddOnScope.Current</c>) becomes the owner.</summary>
     function  Add(const ANotifier: T): Integer;
-    /// <summary>그 번호의 구독자를 뺀다. 없는 번호면 아무 일도 하지 않는다.</summary>
+    /// <summary>Removes the subscriber of that number. Does nothing for a number that does not exist.</summary>
     procedure Remove(AIndex: Integer);
-    /// <summary>살아 있는 구독자 수.</summary>
+    /// <summary>Number of live subscribers.</summary>
     function  Count: Integer;
     /// <summary>
-    ///   살아 있는 구독자마다 <c>AProc</c> 를 부른다. 구독자 하나의 예외는 <c>HandleError</c> 로 보내고 계속한다.
+    ///   Calls <c>AProc</c> for each live subscriber. The exception of one subscriber is sent to <c>HandleError</c> and
+    ///   the loop continues.
     /// </summary>
     procedure Notify(const AProc: TNotifyProc);
-    /// <summary>모든 구독자에게 <c>Destroyed</c> 를 알리고 목록을 비운다(서비스가 사라질 때).</summary>
+    /// <summary>Notifies all subscribers with <c>Destroyed</c> and empties the list (when the service goes
+/// away).</summary>
     procedure DestroyAll;
-    /// <summary>그 확장이 넣은 구독을 모두 뺀다.</summary>
+    /// <summary>Removes all subscriptions that add-on put in.</summary>
     function  RemoveOwner(const AOwnerId: string): Integer; override;
   end;
 

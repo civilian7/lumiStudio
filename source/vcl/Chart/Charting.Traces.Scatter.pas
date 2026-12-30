@@ -1,5 +1,5 @@
-﻿/// <summary>scatter 트레이스 렌더러 — lines/markers/lines+markers.
-/// NaN 은 선을 끊는다(connectgaps=False). initialization 에서 'scatter' 로 자가 등록.</summary>
+﻿/// <summary>scatter trace renderer: lines/markers/lines+markers.
+/// NaN breaks the line (connectgaps=False). Self-registers as 'scatter' in initialization.</summary>
 unit Charting.Traces.Scatter;
 
 interface
@@ -12,10 +12,11 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>scatter 트레이스 렌더러 구현.</summary>
+  /// <summary>scatter trace renderer implementation.</summary>
   TChartScatterRenderer = class(TInterfacedObject, IChartTraceRenderer)
   public
-    /// <summary>lines/markers 모드에 따라 연속 구간 선과 마커를 그린다. Decimate 면 픽셀열 min/max 로 줄여 그린다.</summary>
+    /// <summary>Draws continuous interval lines and markers according to the lines/markers mode. With Decimate, reduces to
+/// pixel column min/max and draws.</summary>
     procedure Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
       const ACanvas: TCanvasBase);
   end;

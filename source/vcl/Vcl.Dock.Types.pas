@@ -1,13 +1,13 @@
 ﻿unit Vcl.Dock.Types;
 
 {
-  SC 도킹 컴포넌트 — 공용 타입.
+  SC docking component — common types.
 
-  컨트롤·VCL 비의존(System.* 만 사용). 레이아웃 계산기(Vcl.Dock.Layout)와 매니저·사이트·
-  플로팅이 공유하는 열거형/레코드를 모은다. VCL 을 끌어들이지 않아야 순수 계산 계층이
-  단위테스트 가능하게 유지된다.
+  No dependency on controls or VCL (uses only System.*). Gathers enumerations/records shared by the layout calculator
+  (Vcl.Dock.Layout), manager, site and floating. VCL must not be pulled in so that the pure computation layer stays
+  unit-testable.
 
-  설계: LumiReport/docs/design/25-sc-docking-component.md §2
+  Design: LumiReport/docs/design/25-sc-docking-component.md §2
 }
 
 interface
@@ -19,8 +19,8 @@ uses
 
 type
   /// <summary>
-  ///   드롭 대상 영역. 드래그 중인 패널을 기준 리프의 어느 쪽에 붙일지 나타낸다.
-  ///   daCenter 는 분할이 아니라 <b>탭으로 합류</b>를 뜻한다(탭 도킹).
+  ///   Drop target area. Indicates which side of the reference leaf the dragged panel is attached to.
+  ///   daCenter means not a split but joining as a tab (tab docking).
   /// </summary>
   TDockArea = (
     daNone,
@@ -32,17 +32,17 @@ type
   );
 
   /// <summary>
-  ///   드롭 대상 영역의 집합. 패널이 <b>어디에 붙을 수 있는지</b>를 제한하는 데 쓴다.
+  ///   Set of drop target areas. Used to restrict where a panel can attach.
   /// </summary>
   TDockAreas = set of TDockArea;
 
-  /// <summary>분할 방향. doHorizontal = 자식이 좌→우로 배열(수직 분할선).</summary>
+  /// <summary>Split direction. doHorizontal = children arranged left to right (vertical split line).</summary>
   TDockOrientation = (
     doHorizontal,
     doVertical
   );
 
-  /// <summary>크기 표기 종류. CSS grid 관례를 따른다('200px' / '30%' / '1fr').</summary>
+  /// <summary>Size notation kind. Follows CSS grid conventions ('200px' / '30%' / '1fr').</summary>
   TDockSizeKind = (
     dskPixel,
     dskPercent,
@@ -50,40 +50,40 @@ type
   );
 
   /// <summary>
-  ///   분할 축 방향의 크기 지정. 고정(px) → 비율(%) → 나머지 가중분배(fr) 순으로 배분된다.
+  ///   Size specification along the split axis. Distributed in order: fixed (px) → ratio (%) → weighted remainder (fr).
   /// </summary>
   TDockSize = record
     Kind: TDockSizeKind;
     Value: Double;
 
-    /// <summary>'200px' / '30%' / '1fr' 표기를 파싱한다. 실패하면 False.</summary>
+    /// <summary>Parses '200px' / '30%' / '1fr' notation. False on failure.</summary>
     class function TryParse(const AText: string; out ASize: TDockSize): Boolean; static;
-    /// <summary>파싱 가능한 표기로 되돌린다(직렬화용).</summary>
+    /// <summary>Turns back into parseable notation (for serialization).</summary>
     function  ToString: string;
-    /// <summary>px 고정 크기를 만든다.</summary>
+    /// <summary>Makes a fixed px size.</summary>
     class function Pixel(AValue: Double): TDockSize; static;
-    /// <summary>백분율 크기를 만든다(0~100).</summary>
+    /// <summary>Makes a percentage size (0~100).</summary>
     class function Percent(AValue: Double): TDockSize; static;
-    /// <summary>나머지 공간 가중치를 만든다.</summary>
+    /// <summary>Makes a weight of the remaining space.</summary>
     class function Fraction(AValue: Double): TDockSize; static;
   end;
 
-  /// <summary>도킹 레이아웃 관련 오류의 공통 베이스.</summary>
+  /// <summary>Common base of docking layout errors.</summary>
   EDockError = class(Exception);
 
 const
   /// <summary>
-  ///   실제로 도킹 가능한 네 방향 + 탭 합류. <c>daNone</c> 은 "대상 없음" 신호라 제외한다.
+  ///   The four actually dockable directions + joining as a tab. <c>daNone</c> is excluded as it signals "no target".
   /// </summary>
   DOCK_ALL_AREAS: TDockAreas = [daLeft, daRight, daTop, daBottom, daCenter];
 
-/// <summary>분할 방향에 대한 표시 문자열(직렬화용).</summary>
+/// <summary>Display string for a split direction (for serialization).</summary>
 function DockOrientationToStr(AValue: TDockOrientation): string;
-/// <summary>표시 문자열 → 분할 방향. 미인식이면 doHorizontal.</summary>
+/// <summary>Display string → split direction. doHorizontal if unrecognized.</summary>
 function DockStrToOrientation(const AText: string): TDockOrientation;
-/// <summary>도킹 영역에 대한 표시 문자열(직렬화용): none/left/right/top/bottom/center.</summary>
+/// <summary>Display string for a docking area (for serialization): none/left/right/top/bottom/center.</summary>
 function DockAreaToStr(AValue: TDockArea): string;
-/// <summary>표시 문자열 → 도킹 영역. 미인식이면 daNone.</summary>
+/// <summary>Display string → docking area. daNone if unrecognized.</summary>
 function DockStrToArea(const AText: string): TDockArea;
 
 implementation

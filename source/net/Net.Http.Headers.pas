@@ -12,36 +12,42 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>헤더 목록: 순서와 중복을 지키고 이름의 대소문자를 무시하는 값 타입.</summary>
+  /// <summary>Header list: a value type that keeps order and duplicates and ignores the case of names.</summary>
   THttpHeaders = TNameValues;
 
-/// <summary>헤더 블록 글을 관대하게 읽는다: 콜론 없는 줄은 버리고, 접힌 줄은 공백 하나로 잇는다.</summary>
+/// <summary>Reads header block text leniently: lines without a colon are dropped, and folded lines are joined with one
+/// space.</summary>
 function ParseHeaderBlock(const AText: string): THttpHeaders;
-/// <summary>헤더 블록 글을 만든다(끝의 빈 줄 포함). 이름과 값의 CR, LF, NUL 은 뺀다.</summary>
+/// <summary>Builds header block text (including the trailing blank line). CR, LF and NUL are removed from names and
+/// values.</summary>
 function BuildHeaderBlock(const AHeaders: THttpHeaders): string;
-/// <summary>CR, LF, NUL 을 뺀다.</summary>
+/// <summary>Removes CR, LF and NUL.</summary>
 function StripLineBreaks(const AText: string): string;
 
-/// <summary>Content-Length 값: 십진 숫자만, 63비트까지.</summary>
+/// <summary>Content-Length value: decimal digits only, up to 63 bits.</summary>
 function TryParseContentLength(const AText: string; out ALength: Int64): Boolean;
-/// <summary>chunk 크기 줄(CRLF 를 뺀 것): 16진수, 공백, 버리는 확장. 2,147,483,647 까지.</summary>
+/// <summary>Chunk size line (without CRLF): hexadecimal, white space, an extension that is discarded. Up to
+/// 2,147,483,647.</summary>
 function TryParseChunkSize(ALine: PByte; ACount: Integer; out ASize: Integer): Boolean; overload;
 function TryParseChunkSize(const ALine: string; out ASize: Integer): Boolean; overload;
 
 type
-  /// <summary>따옴표 속 역슬래시를 읽는 법. bsEscapes: 다음 글자를 그대로(RFC 9110). bsQuoteOnly: 따옴표와 역슬래시
-  ///   앞에서만 — 폼의 파일 이름에는 Windows 경로가 온다.</summary>
+  /// <summary>How to read a backslash inside quotes. bsEscapes: take the next character as is (RFC 9110). bsQuoteOnly:
+  /// only before a quote or backslash, because file names of forms carry Windows paths.</summary>
   TBackslashRule = (bsEscapes, bsQuoteOnly);
 
-/// <summary>값의 첫 세미콜론 앞(예: Content-Type 의 미디어 타입), 앞뒤 공백 없이.</summary>
+/// <summary>The part of a value before the first semicolon (e.g. the media type of Content-Type), without surrounding
+/// spaces.</summary>
 function HeaderMainValue(const AValue: string): string;
-/// <summary>값의 세미콜론 뒤 매개변수 하나를 찾는다. 이름은 대소문자를 무시하고, 닫히지 않은 따옴표는 없는 것으로 친다.</summary>
+/// <summary>Finds one parameter after a semicolon of a value. The name is case-insensitive, and an unclosed quote is
+/// treated as absent.</summary>
 function TryGetParameter(const AValue, AName: string; out AParameter: string;
   ABackslash: TBackslashRule = bsEscapes): Boolean;
-/// <summary>쉼표로 나눈 토큰 목록에 토큰이 있는가(Connection, Upgrade).</summary>
+/// <summary>Whether the token is in a comma-separated token list (Connection, Upgrade).</summary>
 function HasListToken(const AValue, AToken: string): Boolean;
-/// <summary>RFC 8187 의 확장 값(charset'lang'%XX)을 푼다. UTF-8 과 ISO-8859-1 만 안다. 깨진 이스케이프, 이스케이프해야 하는데
-///   하지 않은 글자, UTF-8 이 아닌 바이트가 있으면 거짓이다: 그 값은 없는 것으로 친다.</summary>
+/// <summary>Decodes an RFC 8187 extended value (charset'lang'%XX). Only UTF-8 and ISO-8859-1 are known. False for a
+/// broken escape, a character that should have been escaped but was not, or bytes that are not UTF-8: the value is
+/// treated as absent.</summary>
 function TryDecodeExtendedValue(const AText: string; out AValue: string): Boolean;
 
 implementation

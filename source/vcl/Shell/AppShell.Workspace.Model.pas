@@ -1,19 +1,20 @@
 ﻿/// <summary>
-///   워크스페이스의 UI 없는 계산 — 끌어 놓을 자리 판정(가이드 맞히기)과 배치 문서(<c>workspaces</c>)의 읽기·쓰기·복원
-///   자리 계산.
+///   Workspace computations without UI: judging the drop place (hitting the guides) and reading, writing and computing
+///   restore positions of the layout document (<c>workspaces</c>).
 /// </summary>
 /// <remarks>
-///   <para>뷰(<c>AppShell.Workspace</c>)는 화면 좌표의 사각형만 모아 넘기고, 판정은 여기서 한다 — 그래서 시험이 창 없이
-///   가이드 판정과 복원 자리를 본다.</para>
-///   <para>배치 문서 모양:</para>
+///   <para>The view (<c>AppShell.Workspace</c>) only gathers rectangles in screen coordinates and passes them, and the
+///   judgment is made here: so tests can see guide judgments and restore positions without windows.</para>
+///   <para>Layout document shape:</para>
 ///   <code>{"version":1,"monitors":[{"id":"\\.\DISPLAY2","work":[1920,0,3840,1040],"dpi":144}],
 /// "hosts":[{"id":1,"main":true,"tree":{…}},
 ///          {"id":2,"placement":{"monitor":"\\.\DISPLAY2","rect":[10,20,800,600],"maximized":false},"tree":{…}}],
 /// "screens":{"s:OR0100#3":{"code":"OR0100","menuId":"or.order","state":"…"}}}</code>
-///   <para><c>rect</c> 는 그 모니터 작업 영역의 왼쪽 위에서 잰 <b>96dpi 논리값</b> [왼쪽, 위, 폭, 높이]다. 되살릴 때 그
-///   모니터의 지금 배율로 키우고, 모니터가 사라졌으면 주 모니터에 두고 <c>FitPlacement</c> 로 보정한다.</para>
-///   <para>주의: 문서에 화면 매개변수·컨텍스트·토큰을 싣지 않는다. <c>state</c> 는 화면이
-///   <c>IScreenState.SaveState</c> 로 내놓은 것만이다.</para>
+///   <para><c>rect</c> is [left, top, width, height] in <b>96dpi logical values</b> measured from the top left of that
+///   monitor's work area. When restoring, it is scaled up with that monitor's current scale, and if the monitor is gone
+///   it is put on the primary monitor and corrected with <c>FitPlacement</c>.</para>
+///   <para>Warning: screen parameters, context and tokens are not put in the document. <c>state</c> is only what a
+///   screen gave with <c>IScreenState.SaveState</c>.</para>
 /// </remarks>
 unit AppShell.Workspace.Model;
 
@@ -30,83 +31,87 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>워크스페이스 배치 문서의 판.</summary>
+  /// <summary>Version of the workspace layout document.</summary>
   WORKSPACE_DOC_VERSION = 1;
 
 type
-  /// <summary>그룹 하나의 맞히기 자료(모두 화면 좌표).</summary>
+  /// <summary>Hit data of one group (all in screen coordinates).</summary>
   TWsGroupGeometry = record
-    /// <summary>그룹 번호(배치 나무).</summary>
+    /// <summary>Group number (layout tree).</summary>
     GroupId: Integer;
-    /// <summary>탭 줄 아래 본문.</summary>
+    /// <summary>Body below the tab strip.</summary>
     Body: TRect;
-    /// <summary>탭 줄.</summary>
+    /// <summary>Tab strip.</summary>
     Strip: TRect;
-    /// <summary>탭마다의 사각형(탭 차례).</summary>
+    /// <summary>Rectangle of each tab (in tab order).</summary>
     Tabs: TArray<TRect>;
-    /// <summary>자료를 만든다.</summary>
+    /// <summary>Creates the data.</summary>
     class function Make(AGroupId: Integer; const ABody, AStrip: TRect; const ATabs: TArray<TRect>): TWsGroupGeometry; static;
   end;
 
-  /// <summary>끌어 놓을 자리 판정 결과.</summary>
+  /// <summary>Result of judging the drop place.</summary>
   TWsDropTarget = record
-    /// <summary>놓을 호스트. 0 이면 새 떠 있는 호스트.</summary>
+    /// <summary>Host to drop on. If 0, a new floating host.</summary>
     HostId: Integer;
-    /// <summary>놓을 자리.</summary>
+    /// <summary>Place to put it.</summary>
     Spec: TDropSpec;
-    /// <summary>그룹 본문 위였다면 그 자리(가운데·가장자리). 탭 줄·새 호스트면 <c>sdzNone</c>.</summary>
+    /// <summary>If it was over a group body, that place (center or edge). <c>sdzNone</c> for the tab strip or a new
+/// host.</summary>
     Zone: TLayoutDropZone;
-    /// <summary>놓으면 차지할 자리(화면 좌표). 탭 줄에 끼우면 빈 사각형.</summary>
+    /// <summary>The place it will occupy when dropped (screen coordinates). An empty rectangle when inserting into a tab
+/// strip.</summary>
     Preview: TRect;
-    /// <summary>탭 줄에 끼울 때 표시선(화면 좌표). 아니면 빈 사각형.</summary>
+    /// <summary>Marker line when inserting into a tab strip (screen coordinates). Otherwise an empty rectangle.</summary>
     Marker: TRect;
-    /// <summary>가이드를 띄울 그룹 본문(화면 좌표). 없으면 빈 사각형.</summary>
+    /// <summary>Group body over which to show the guides (screen coordinates). An empty rectangle if none.</summary>
     GuideBody: TRect;
   end;
 
-  /// <summary>모니터 하나(배치 문서·복원 계산용).</summary>
+  /// <summary>One monitor (for the layout document and restore computations).</summary>
   TWsMonitor = record
-    /// <summary>장치 이름(<c>\\.\DISPLAY1</c>).</summary>
+    /// <summary>Device name (<c>\\.\DISPLAY1</c>).</summary>
     Id: string;
-    /// <summary>작업 영역(작업 표시줄 제외, 화면 좌표).</summary>
+    /// <summary>Work area (excluding the taskbar, screen coordinates).</summary>
     Work: TRect;
-    /// <summary>배율(96 = 100%).</summary>
+    /// <summary>Scale (96 = 100%).</summary>
     Dpi: Integer;
-    /// <summary>주 모니터인가.</summary>
+    /// <summary>Whether it is the primary monitor.</summary>
     Primary: Boolean;
-    /// <summary>자료를 만든다.</summary>
+    /// <summary>Creates the data.</summary>
     class function Make(const AId: string; const AWork: TRect; ADpi: Integer; APrimary: Boolean = False): TWsMonitor; static;
   end;
 
-  /// <summary>배치 문서의 화면 하나.</summary>
+  /// <summary>One screen of the layout document.</summary>
   TWsScreenEntry = record
-    /// <summary>배치 나무의 탭 키.</summary>
+    /// <summary>Tab key of the layout tree.</summary>
     Key: string;
-    /// <summary>화면 코드.</summary>
+    /// <summary>Screen code.</summary>
     Code: string;
-    /// <summary>화면을 연 메뉴 ID. 코드로 바로 열었으면 빈다.</summary>
+    /// <summary>Menu ID that opened the screen. Empty if opened directly by code.</summary>
     MenuId: string;
-    /// <summary>화면이 내놓은 상태(<c>IScreenState</c>). 없으면 빈다.</summary>
+    /// <summary>State the screen gave (<c>IScreenState</c>). Empty if none.</summary>
     State: string;
   end;
 
-  /// <summary>배치 문서의 호스트 하나.</summary>
+  /// <summary>One host of the layout document.</summary>
   TWsHostEntry = record
-    /// <summary>저장할 때의 호스트 ID(되살리면 새 ID 를 받는다).</summary>
+    /// <summary>Host ID at the time of saving (it gets a new ID when restored).</summary>
     Id: Integer;
-    /// <summary>메인 셸 폼인가. 메인의 창 자리는 폼의 <c>PositionKey</c> 가 맡아 문서에 적지 않는다.</summary>
+    /// <summary>Whether it is the main shell form. The main window position is handled by the form's <c>PositionKey</c>
+/// and is not written in the document.</summary>
     Main: Boolean;
-    /// <summary>있던 모니터의 장치 이름.</summary>
+    /// <summary>Device name of the monitor it was on.</summary>
     Monitor: string;
-    /// <summary>모니터 작업 영역 왼쪽 위에서 잰 96dpi 논리값 [왼쪽·위·폭·높이] — <c>Right</c>·<c>Bottom</c> 은 폭·높이다.</summary>
+    /// <summary>96dpi logical values [left, top, width, height] measured from the top left of the monitor work area:
+/// <c>Right</c> and <c>Bottom</c> are width and height.</summary>
     Rect: TRect;
-    /// <summary>최대화돼 있었는가.</summary>
+    /// <summary>Whether it was maximized.</summary>
     Maximized: Boolean;
-    /// <summary>배치 나무 JSON(<c>TLayoutTree.ToJson</c>).</summary>
+    /// <summary>Layout tree JSON (<c>TLayoutTree.ToJson</c>).</summary>
     Tree: string;
   end;
 
-  /// <summary>워크스페이스 배치 문서.</summary>
+  /// <summary>Workspace layout document.</summary>
   TWorkspaceDocument = class
   strict private
     FHosts: TList<TWsHostEntry>;
@@ -116,58 +121,64 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>모두 비운다.</summary>
+    /// <summary>Empties everything.</summary>
     procedure Clear;
-    /// <summary>키로 화면을 찾는다.</summary>
+    /// <summary>Finds a screen by key.</summary>
     function  FindScreen(const AKey: string; out AEntry: TWsScreenEntry): Boolean;
-    /// <summary>JSON 으로 적는다.</summary>
+    /// <summary>Writes as JSON.</summary>
     function  ToJson: string;
     /// <summary>
-    ///   JSON 을 읽는다. 문법·모양이 틀렸거나 판이 이 셸보다 새로우면 비운 채 False. 호스트 하나가 틀렸으면 그 호스트만
-    ///   건너뛴다.
+    ///   Reads JSON. If the syntax or shape is wrong or the version is newer than this shell, leaves it empty and
+    ///   returns False. If one host is wrong, only that host is skipped.
     /// </summary>
     function  FromJson(const AJson: string): Boolean;
 
-    /// <summary>호스트들(메인이 먼저).</summary>
+    /// <summary>Hosts (the main one first).</summary>
     property Hosts: TList<TWsHostEntry> read FHosts;
-    /// <summary>저장할 때의 모니터들.</summary>
+    /// <summary>Monitors at the time of saving.</summary>
     property Monitors: TList<TWsMonitor> read FMonitors;
-    /// <summary>화면들.</summary>
+    /// <summary>Screens.</summary>
     property Screens: TList<TWsScreenEntry> read FScreens;
   end;
 
 /// <summary>
-///   커서 자리에서 끌어 놓을 자리를 정한다 — 가이드 판정의 순수 함수.
+///   Determines the drop place from the cursor position: the pure function of guide judgment.
 /// </summary>
-/// <param name="AHostId">커서 아래의 호스트(창 차례로 찾은 것). 0 이면 어느 호스트 위도 아니다.</param>
-/// <param name="AGroups">그 호스트의 그룹들.</param>
-/// <param name="AActiveGroupId">그 호스트의 활성 그룹(그룹이 아닌 자리 — 크롬 위 — 에 놓을 때).</param>
-/// <param name="APoint">커서(화면 좌표).</param>
-/// <param name="AGuideZone">커서가 가이드 다이아몬드 칸 위면 그 칸, 아니면 <c>sdzNone</c>(그러면 본문 띠로 정한다).</param>
-/// <param name="ASplitAllowed">나누기를 허용하는가(<c>wsmSplit</c>). 아니면 가장자리도 가운데로 본다.</param>
-/// <param name="AMarkerWidth">탭 줄 표시선 두께(px).</param>
-/// <param name="ANewHostSize">새 호스트로 놓을 때의 크기(원래 그룹 크기).</param>
-/// <param name="AWorkAreas">모니터 작업 영역(주 모니터가 [0]). 새 호스트 자리를 보정한다.</param>
+/// <param name="AHostId">Host under the cursor (found in window order). If 0, over no host.</param>
+/// <param name="AGroups">Groups of that host.</param>
+/// <param name="AActiveGroupId">Active group of that host (when dropping on a place that is not a group, over the
+/// chrome).</param>
+/// <param name="APoint">Cursor (screen coordinates).</param>
+/// <param name="AGuideZone">The cell if the cursor is over a guide diamond cell, otherwise <c>sdzNone</c> (then decided
+/// by the body strip).</param>
+/// <param name="ASplitAllowed">Whether splitting is allowed (<c>wsmSplit</c>). If not, edges count as center.</param>
+/// <param name="AMarkerWidth">Thickness of the tab strip marker line (px).</param>
+/// <param name="ANewHostSize">Size when putting into a new host (size of the original group).</param>
+/// <param name="AWorkAreas">Monitor work areas (the primary monitor is [0]). Corrects the position of a new
+/// host.</param>
 function WorkspaceResolveDrop(AHostId: Integer; const AGroups: TArray<TWsGroupGeometry>; AActiveGroupId: Integer;
   const APoint: TPoint; AGuideZone: TLayoutDropZone; ASplitAllowed: Boolean; AMarkerWidth: Integer;
   const ANewHostSize: TSize; const AWorkAreas: TArray<TRect>): TWsDropTarget;
 
-/// <summary>탭 줄 안 커서 자리에 끼울 탭 번호 — 커서가 지난 탭 가운데의 수.</summary>
+/// <summary>Tab number to insert at the cursor position in the tab strip: the number of tab centers the cursor has
+/// passed.</summary>
 function WorkspaceTabInsertIndex(const ATabs: TArray<TRect>; const APoint: TPoint): Integer;
 
-/// <summary>화면 좌표 사각형을 그 모니터의 논리값(작업 영역 왼쪽 위 기준, [왼쪽·위·폭·높이])으로 바꾼다.</summary>
+/// <summary>Converts a screen coordinate rectangle to logical values of the monitor (from the top left of the work
+/// area, [left, top, width, height]).</summary>
 function WorkspaceToLogical(const AScreenRect: TRect; const AMonitor: TWsMonitor): TRect;
 
-/// <summary>사각형이 가장 많이 걸친 모니터의 번호. 걸친 것이 없으면 주 모니터, 목록이 비면 -1.</summary>
+/// <summary>Number of the monitor the rectangle overlaps most. The primary monitor if it overlaps none, -1 if the list
+/// is empty.</summary>
 function WorkspaceMonitorOf(const AMonitors: TArray<TWsMonitor>; const AScreenRect: TRect): Integer;
 
 /// <summary>
-///   저장한 호스트를 지금 모니터 구성에 놓을 자리 — 같은 장치가 있으면 그 모니터의 지금 배율로 키우고, 없으면 주 모니터에
-///   두고, 끝으로 <c>FitPlacement</c> 로 보정한다.
+///   Where to put a saved host in the current monitor configuration: if the same device exists, scaled up with that
+///   monitor's current scale; otherwise put on the primary monitor; finally corrected with <c>FitPlacement</c>.
 /// </summary>
 function WorkspacePlaceHost(const AEntry: TWsHostEntry; const AMonitors: TArray<TWsMonitor>): TShellWindowPlacement;
 
-/// <summary>모니터들의 작업 영역(주 모니터가 [0]).</summary>
+/// <summary>Work areas of the monitors (the primary monitor is [0]).</summary>
 function WorkspaceWorkAreas(const AMonitors: TArray<TWsMonitor>): TArray<TRect>;
 
 implementation

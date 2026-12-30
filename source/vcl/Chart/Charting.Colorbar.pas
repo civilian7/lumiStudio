@@ -1,5 +1,5 @@
-﻿/// <summary>컬러바 렌더러 — colorscale 그라디언트 막대 + 값 눈금. surface/cone 등 colorscale
-/// 기반 트레이스의 값↔색 대응을 표시한다. plot 우측 가장자리에 세로 막대로 그린다.</summary>
+﻿/// <summary>Colorbar renderer: colorscale gradient bar + value ticks. Shows the value↔color mapping of
+/// colorscale-based traces such as surface and cone. Drawn as a vertical bar at the right edge of the plot.</summary>
 unit Charting.Colorbar;
 
 interface
@@ -11,11 +11,11 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>colorscale 막대와 범위 라벨을 그리는 정적 도우미.</summary>
+  /// <summary>Static helper that draws the colorscale bar and range labels.</summary>
   TChartColorbarRenderer = class
   public
-    /// <summary>plot 우측에 colorscale 막대 + min/mid/max 라벨을 그린다.
-    /// AFontName 은 라벨 폰트(빈 문자열이면 캔버스 기본).</summary>
+    /// <summary>Draws the colorscale bar + min/mid/max labels to the right of the plot.
+    /// AFontName is the label font (an empty string means the canvas default).</summary>
     class procedure Draw(const APlotRect: TRectF; const AColorscale: string;
       AVMin, AVMax: Single; const ACanvas: TCanvasBase; const AFontName: string = '맑은 고딕');
   end;

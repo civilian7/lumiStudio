@@ -1,10 +1,13 @@
 ﻿/// <summary>
-///   엑셀 열 너비의 단위 — 통합 문서 기본 글꼴의 숫자 너비, 그것으로 파일의 너비와 96DPI 픽셀을 서로 바꾸는 계산.
+///   The unit of Excel column width — the digit width of the workbook's default font, and the calculation that
+///   converts between the file's width and 96 DPI pixels with it.
 /// </summary>
 /// <remarks>
-///   <para>파일의 너비는 글자 수라 기본 글꼴을 알아야 픽셀이 된다(ECMA-376 18.3.1.13). 기본 글꼴은 엑셀이 하는 대로
-///   styles 의 첫 글꼴이다. Normal 스타일의 xf 가 다른 글꼴을 가리켜도 엑셀은 첫 글꼴로 잰다.</para>
-///   <para>화면이 없어도 된다. 메모리 DC 에서 GDI 로 재고, 재지 못하면 크기로 어림한다. 한 번 잰 글꼴은 다시 재지 않는다.</para>
+///   <para>The file's width is a character count, so the default font must be known to get pixels (ECMA-376
+///   18.3.1.13). The default font is the first font of styles, as Excel does. Even if the xf of the Normal style
+///   points to another font, Excel measures with the first font.</para>
+///   <para>No screen is needed. Measured with GDI on a memory DC; if it cannot be measured, estimated from the
+///   size. A font measured once is not measured again.</para>
 /// </remarks>
 unit Data.Excel.Xlsx.Widths;
 
@@ -16,33 +19,36 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>글꼴 하나 — styles 의 font 에서 숫자 너비를 정하는 것만.</summary>
+  /// <summary>One font — only what determines the digit width among a font of styles.</summary>
   TXlsxFont = record
     Name: string;
-    /// <summary>포인트.</summary>
+    /// <summary>Points.</summary>
     Size: Double;
     Bold: Boolean;
     Italic: Boolean;
-    /// <summary>글꼴 계열(1 로만, 2 스위스, 3 고정폭…). 그 이름의 글꼴이 없을 때 대신할 글꼴을 고른다. 0 은 모름.</summary>
+    /// <summary>Font family (1 roman, 2 swiss, 3 fixed width…). Selects a substitute when there is no font of that
+/// name. 0 is unknown.</summary>
     Family: Integer;
     CharSet: Integer;
     class function Create(const AName: string; ASize: Double; ABold: Boolean = False; AItalic: Boolean = False): TXlsxFont; static;
   end;
 
-/// <summary>통합 문서의 기본 글꼴. 테마 글꼴이면 엑셀처럼 화면 언어에 맞는 것을 고른다.</summary>
+/// <summary>The default font of the workbook. For a theme font, picks the one matching the screen language as
+/// Excel does.</summary>
 function XlsxDefaultFont(ABook: TXlsxBook): TXlsxFont;
 /// <summary>
-///   테마 글꼴(AScheme 은 minor, major)의 이름. 화면 언어의 문자에 정해 둔 것, 없으면 동아시아 글꼴 — 한국어 엑셀에서 확인한 차례다.
-///   둘 다 없으면 빈 글자이고, 그때 엑셀은 styles 에 적힌 이름을 쓴다.
+///   Name of the theme font (AScheme is minor or major). The one set for the screen language's script, otherwise
+///   the East Asian font — the order confirmed in Korean Excel.
+///   If neither exists it is an empty string, and then Excel uses the name written in styles.
 /// </summary>
 function XlsxThemeFontName(ABook: TXlsxBook; const AScheme: string): string;
-/// <summary>엑셀이 열 너비의 단위로 쓰는 숫자 너비(96DPI 픽셀).</summary>
+/// <summary>The digit width Excel uses as the unit of column width (96 DPI pixels).</summary>
 function XlsxDigitWidth(const AFont: TXlsxFont): Integer;
-/// <summary>파일의 너비를 픽셀로.</summary>
+/// <summary>The file's width to pixels.</summary>
 function XlsxWidthToPixels(AWidth: Double; ADigitWidth: Integer): Integer;
-/// <summary>픽셀을 파일의 너비로. 다시 읽으면 같은 픽셀이 된다.</summary>
+/// <summary>Pixels to the file's width. Reading it back gives the same pixels.</summary>
 function XlsxPixelsToWidth(APixels, ADigitWidth: Integer): Double;
-/// <summary>너비를 적지 않은 열의 픽셀. ACharacters 는 baseColWidth(기본 8).</summary>
+/// <summary>Pixels of a column with no width written. ACharacters is baseColWidth (default 8).</summary>
 function XlsxDefaultColumnPixels(ADigitWidth: Integer; ACharacters: Integer = 8): Integer;
 
 implementation

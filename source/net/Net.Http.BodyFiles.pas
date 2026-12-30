@@ -24,17 +24,17 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>받은 것을 디스크에 두지 못했다.</summary>
+  /// <summary>What was received could not be stored on disk.</summary>
   EBodyFile = class(ENetError)
   strict private
     FIsFull: Boolean;
   public
     constructor Create(const AText: string; AIsFull: Boolean = False);
-    /// <summary>디스크가 찼는가(할당량도).</summary>
+    /// <summary>Whether the disk is full (quota too).</summary>
     property IsFull: Boolean read FIsFull;
   end;
 
-  /// <summary>새 파일을 쓰는 스트림을 만든다. 파일은 아직 없어야 한다.</summary>
+  /// <summary>Creates a stream that writes a new file. The file must not exist yet.</summary>
   TBodyStreamMaker = reference to function(const AFileName: string): TStream;
 
   TBodyFile = class
@@ -51,30 +51,31 @@ type
     { a rename; False: not possible, and then it is copied }
     function Rename(const ATarget: string): Boolean; virtual;
   public
-    /// <summary>폴더는 있어야 한다(BodyFolder). 파일은 Open 이나 첫 Write 가 만든다.</summary>
+    /// <summary>The folder must exist (BodyFolder). Open or the first Write creates the file.</summary>
     constructor Create(const AFolder: string; const AMaker: TBodyStreamMaker = nil);
-    /// <summary>옮기지 않았으면 지운다.</summary>
+    /// <summary>Deletes it unless it was moved.</summary>
     destructor Destroy; override;
     procedure Open;
-    /// <summary>못 쓰면 EBodyFile.</summary>
+    /// <summary>EBodyFile if it cannot be written.</summary>
     procedure Write(const AData: TBytes);
-    /// <summary>다 받았다. 이제 다른 쪽이 열 수 있다.</summary>
+    /// <summary>Everything has been received. Others may now open it.</summary>
     procedure Close;
-    /// <summary>파일을 옮긴다. 있는 파일은 덮어쓰지 않는다. 거짓이면 파일은 그대로 있고, 다시 해 볼 수 있다.</summary>
+    /// <summary>Moves the file. An existing file is not overwritten. If False, the file stays and you can try again.</summary>
     function MoveTo(const ATarget: string): Boolean;
-    /// <summary>끝. 옮기지 않은 파일을 지운다. 거짓이면 지우지 못했다(누가 열어 두었다).</summary>
+    /// <summary>The end. Deletes a file that was not moved. False if it could not be deleted (someone has it open).</summary>
     function Drop: Boolean;
     property FileName: string read FFileName;
     property Size: Int64 read FSize;
   end;
 
-/// <summary>AGiven 이 있으면 그대로(있어야 하는 폴더다), 없으면 AUsual, 그것도 없으면 임시 폴더 아래. 뒤의 둘은 없으면 만든다.</summary>
+/// <summary>AGiven as is if present (the folder must exist), otherwise AUsual, otherwise under the temp folder. The
+/// latter two are created if missing.</summary>
 function BodyFolder(const AGiven, AUsual: string): string;
-/// <summary>짐작할 수 없는 이름. 상대가 보낸 것은 아무것도 들어가지 않는다.</summary>
+/// <summary>An unguessable name. Nothing sent by the peer goes into it.</summary>
 function NewBodyFileName(const AFolder: string): string;
-/// <summary>있는 파일이면 실패하고, 자식 프로세스에 물려주지 않는다. 실패하면 EBodyFile.</summary>
+/// <summary>Fails if the file exists, and is not inherited by child processes. EBodyFile on failure.</summary>
 function NewBodyStream(const AFileName: string): TFileStream;
-/// <summary>이 시스템 오류가 디스크가 찼다는 것인가.</summary>
+/// <summary>Whether this system error means the disk is full.</summary>
 function IsDiskFull(AError: Integer): Boolean;
 
 implementation

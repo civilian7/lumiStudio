@@ -1,6 +1,8 @@
 ﻿/// <summary>
-///   자식 컨트롤을 담은 것의 내용을 굴리는 데 쓰는 한 벌 — 내용의 크기를 재고, 막대에 맞춰 자식을 옮기고, 가려진 칸을 보인다.
-///   <c>TScrollBox</c>(<see cref="TScrollContent"/>)와 스스로 스크롤하는 폼(<see cref="TFormScrollContent"/>)이 함께 쓴다.
+///   The set used to scroll the content of something holding child controls: measures the content size, moves
+///   children according to the bars and reveals hidden cells.
+///   Shared by <c>TScrollBox</c> (<see cref="TScrollContent"/>) and self-scrolling forms
+///   (<see cref="TFormScrollContent"/>).
 /// </summary>
 unit Vcl.ScrollContent;
 
@@ -23,11 +25,12 @@ type
   TScrollContent = class;
 
   /// <summary>
-  ///   델파이 <c>TControlScrollBar</c> — 스크롤 상자나 폼의 한쪽 막대를 델파이 이름으로 다룬다
-  ///   (<c>VertScrollBar.Position</c>). 값을 따로 들지 않고 스크롤 상태를 그대로 읽고 쓴다.
+  ///   Delphi's <c>TControlScrollBar</c>: handles one bar of a scroll box or form by Delphi names
+  ///   (<c>VertScrollBar.Position</c>). Holds no value of its own; reads and writes the scroll state directly.
   /// </summary>
   /// <remarks>
-  ///   굴리는 것이 없는 동안(<c>AutoScroll</c> 이 꺼진 폼)은 값만 간직하고, 켜면 그 값에서 시작한다.
+  ///   While nothing scrolls (a form with <c>AutoScroll</c> off) it only keeps the values, and starts from them when
+  ///   turned on.
   /// </remarks>
   TControlScrollBar = class(TPersistent)
   private
@@ -37,7 +40,7 @@ type
     FSmooth: Boolean;
     FMinRange: Integer;
     FMargin: Integer;
-    { 굴리는 것이 없을 때 간직하는 값 }
+    { Values kept while nothing scrolls }
     FHeldPosition: Integer;
     FHeldVisible: Boolean;
     FHeldIncrement: Integer;
@@ -53,42 +56,45 @@ type
     function  IsRangeSet: Boolean;
   public
     constructor Create(AContent: TScrollContent; AVertical: Boolean);
-    /// <summary>다른 막대의 값(범위·위치·보임·한 칸·Tracking·Smooth)을 가져온다.</summary>
+    /// <summary>Takes another bar's values (range, position, visibility, step, Tracking, Smooth).</summary>
     procedure Assign(Source: TPersistent); override;
-    /// <summary>막대가 지금 보일 만큼 내용이 넘치는지.</summary>
+    /// <summary>Whether the content overflows enough for the bar to show now.</summary>
     function IsScrollBarVisible: Boolean;
   published
-    /// <summary>이 방향의 막대를 쓸지 — 상자의 <c>ScrollBarVisible</c>.</summary>
+    /// <summary>Whether to use the bar of this direction: the box's <c>ScrollBarVisible</c>.</summary>
     property Visible: Boolean read GetVisible write SetVisible default True;
     /// <summary>
-    ///   내용의 크기(px). 읽으면 지금의 크기이고, 쓰면 그 값이 최소 크기가 된다 — 자식이 그보다 멀리 있으면
-    ///   자식의 자리까지 넓어진다(델파이는 쓴 값 그대로다).
+    ///   Content size (px). Reading gives the current size; writing makes that value the minimum size: it grows to
+    ///   a child's position if a child is farther (Delphi keeps the written value).
     /// </summary>
     property Range: Integer read GetRange write SetRange stored IsRangeSet;
     /// <summary>
-    ///   자식의 끝에 더하는 이 방향의 여백(px, 기본 0) — 끝까지 굴렸을 때와 <c>ScrollInView</c> 가 보인 컨트롤 옆에 남는
-    ///   빈자리다.
+    ///   Margin in this direction added past the end of the children (px, default 0): the empty space left when
+    ///   scrolled to the end and beside a control shown by <c>ScrollInView</c>.
     /// </summary>
-    /// <remarks>상자의 <c>ContentMargin</c> 은 두 방향에 함께 더하고, 둘을 다 정하면 더해진다.</remarks>
+    /// <remarks>The box's <c>ContentMargin</c> is added to both directions; if both are set they add up.</remarks>
     property Margin: Integer read FMargin write SetMargin default 0;
     /// <summary>
-    ///   한 칸의 크기(px). 상자에서는 <c>ScrollStep</c>(두 방향이 함께 쓴다)이다. 폼에서는 값만 간직한다 — 폼은 휠과
-    ///   막대의 화살표로만 굴고, 그 한 칸은 모든 스크롤 컨트롤이 같다.
+    ///   Size of one step (px). In a box it is <c>ScrollStep</c> (shared by both directions). In a form the value is
+    ///   only kept: a form scrolls only by wheel and the bar arrows, and that step is the same for all scroll
+    ///   controls.
     /// </summary>
     property Increment: Integer read GetIncrement write SetIncrement default 8;
-    /// <summary>값만 보관한다 — 끄는 동안에도 늘 따라 움직인다.</summary>
+    /// <summary>Value is only stored: it always follows even while dragging.</summary>
     property Tracking: Boolean read FTracking write FTracking default True;
     property Smooth: Boolean read FSmooth write FSmooth default False;
-    /// <summary>스크롤 위치(px) — 상자의 <c>ScrollTop</c>·<c>ScrollLeft</c>.</summary>
+    /// <summary>Scroll position (px): the box's <c>ScrollTop</c>/<c>ScrollLeft</c>.</summary>
     property Position: Integer read GetPosition write SetPosition stored False;
   end;
 
   /// <summary>
-  ///   컨트롤 하나의 내용을 굴린다. 자식을 다른 컨트롤로 옮겨 담지 않고, 제자리에서 스크롤한 만큼 옮긴다.
+  ///   Scrolls the content of one control. Children are not moved into another control; they are moved in place by
+  ///   the scrolled amount.
   /// </summary>
   /// <remarks>
-  ///   설계 계약: 자식의 자리는 델파이처럼 <b>지금 보이는 창 좌표</b>다 — 스크롤된 상태에서 자식을 (0, 0) 에 놓으면 내용의
-  ///   맨 위가 아니라 지금 보이는 자리의 맨 위에 놓인다. 맨 위에 두려면 -Position 을 준다.
+  ///   Design contract: as in Delphi, a child's position is in currently visible window coordinates: placing
+  ///   a child at (0, 0) while scrolled puts it at the top of what is visible, not of the content. To put it at the
+  ///   top, give -Position.
   /// </remarks>
   TScrollContent = class(TContentScroll)
   private
@@ -99,13 +105,13 @@ type
     FAutoScroll: Boolean;
     FContentMargin: Integer;
     FUpdating: Boolean;
-    { 아직 잴 수 없을 때 안쪽 칸이 포커스를 받았다 — 재고 나서 그 칸을 보인다 }
+    { An inner cell got focus while measuring was not possible yet: after measuring, show that cell }
     FRevealLater: Boolean;
-    { 마지막으로 자식에 반영한 스크롤 위치 }
+    { Scroll position last applied to the children }
     FShiftedX: Integer;
     FShiftedY: Integer;
-    { 마지막으로 잰 자식들의 오른쪽·아래 끝(스크롤하지 않은 자리 기준, 여백 없이)과 그 끝을 정한 자식.
-      주의: 자식 포인터는 <b>비교만</b> 한다 — 이미 해제됐을 수 있다. }
+    { Right and bottom ends of the children last measured (in unscrolled coordinates, without margin) and the child that set them.
+      Warning: child pointers are only compared: they may already be freed. }
     FExtent: TSize;
     FMeasures: Integer;
     FRightmost: TObject;
@@ -114,18 +120,21 @@ type
     procedure SetContentMargin(AValue: Integer);
     procedure RevealFocus;
   protected
-    /// <summary>내용을 담은 것들. 첫째가 주인이고, 폼은 내용을 담은 판이 하나 더 있을 수 있다.</summary>
+    /// <summary>Things holding the content. The first is the owner; a form may have one more panel holding
+/// content.</summary>
     function  Containers: TArray<Vcl.Base.Controls.TControl>; virtual;
-    /// <summary>지금 잴 수 있는가.</summary>
+    /// <summary>Whether it can be measured now.</summary>
     function  Ready: Boolean; virtual;
-    /// <summary>자식 하나가 움직일 때마다 따라갈 때인가. 배치를 멈춘 동안은 그것이 끝날 때 한 번에 잰다.</summary>
+    /// <summary>Whether to follow each time one child moves. While layout is suspended, measure once when it
+/// ends.</summary>
     function  Follows: Boolean; virtual;
     procedure HoldLayout(AHold: Boolean); virtual;
-    /// <summary>스크롤하지 않은 자리로 되돌린 자식의 오른쪽·아래 끝. 내용으로 치지 않는 방향은 0.</summary>
+    /// <summary>Right and bottom ends of a child put back to unscrolled coordinates. 0 for directions not counted as
+/// content.</summary>
     procedure EndsOf(AContainer, AChild: Vcl.Base.Controls.TControl; out ARight, ABottom: Integer); virtual;
-    /// <summary>자식을 모두 훑어 내용이 어디서 끝나는지 잰다. 자식 하나가 움직였다고 매번 부르지 않는다.</summary>
+    /// <summary>Measures where content ends by walking all children. Not called each time one child moves.</summary>
     procedure Measure; virtual;
-    /// <summary>잰 크기에 여백과 <c>Range</c> 를 더한 내용의 크기.</summary>
+    /// <summary>Content size: measured size plus margin and <c>Range</c>.</summary>
     function  WantedSize: TSize; virtual;
     procedure Apply; virtual;
     function  GetIncrement: Integer; virtual;
@@ -134,7 +143,7 @@ type
     property Owner: Vcl.Base.Controls.TControl read FOwner;
   public
     constructor Create(AOwner: Vcl.Base.Controls.TControl; ABars: TScrollBars);
-    /// <summary>막대 둘이 이것을 굴리게 한다.</summary>
+    /// <summary>Makes the two bars scroll this.</summary>
     procedure Attach(AHorz, AVert: TControlScrollBar);
 
     function  StaysPut(AContainer, AChild: Vcl.Base.Controls.TControl): Boolean; override;
@@ -149,40 +158,41 @@ type
     function  WheelLeft(AContainer: Vcl.Base.Controls.TControl; ADelta: Integer; AKeys: Word): Boolean; override;
     function  PageLeft(AContainer: Vcl.Base.Controls.TControl; ADown: Boolean): Boolean; override;
 
-    /// <summary>내용의 크기를 다시 재고 막대와 자식을 거기에 맞춘다.</summary>
+    /// <summary>Measures the content size again and fits bars and children to it.</summary>
     procedure Update;
-    /// <summary>스크롤 위치가 바뀐 만큼 자식을 옮긴다. 바뀌지 않았으면 아무 일도 하지 않는다.</summary>
+    /// <summary>Moves children by the change of scroll position. Does nothing if unchanged.</summary>
     procedure Shift;
-    /// <summary>안쪽 어디에 있든 <paramref name="AControl"/> 이 보이게 꼭 필요한 만큼만, 막대의 <c>Margin</c> 을 두고 굴린다.</summary>
+    /// <summary>Scrolls just enough, keeping the bar's <c>Margin</c>, to make <paramref name="AControl"/> visible,
+/// however deeply nested.</summary>
     procedure ScrollInView(AControl: Vcl.Base.Controls.TControl);
     property Bars: TScrollBars read FBars;
-    /// <summary>자식을 모두 훑은 횟수 — 하나 움직일 때마다 훑지 않는지 시험이 본다.</summary>
+    /// <summary>Number of times all children were walked; tests check it does not walk on each single move.</summary>
     property Measures: Integer read FMeasures;
     property AutoScroll: Boolean read FAutoScroll write SetAutoScroll;
     property ContentMargin: Integer read FContentMargin write SetContentMargin;
   end;
 
   /// <summary>
-  ///   스스로 스크롤하는 폼(<c>AutoScroll</c>)의 내용. 막대와 그 상태를 스스로 가진다.
+  ///   Content of a self-scrolling form (<c>AutoScroll</c>). Has its own bars and their state.
   /// </summary>
   /// <remarks>
-  ///   <para>자리를 지키는 것(<c>KeepsPlace</c> — 캡션바, 메뉴 막대, 리본, 상태 표시줄, 대화상자의 단추 줄)은 가장자리에 먼저 놓이고
-  ///   그 사이에서만 내용이 굴러간다.</para>
-  ///   <para>내용의 폭은 정렬하지 않은 컨트롤과 <c>alLeft</c>, 높이는 정렬하지 않은 컨트롤과 <c>alTop</c> 이 정한다. 나머지 정렬은 보이는
-  ///   자리에 맞춰지므로 넘치지 않는다. 오른쪽·아래에 앵커를 건 컨트롤은 막대의 안쪽을 따라오고, 그래도 밖에 있을 때만
-  ///   친다.</para>
+  ///   <para>Things that keep their place (<c>KeepsPlace</c>: caption bar, menu bar, ribbon, status bar, dialog
+  ///   button row) are placed at the edges first, and content scrolls only between them.</para>
+  ///   <para>Content width is decided by unaligned controls and <c>alLeft</c>, height by unaligned controls and
+  ///   <c>alTop</c>. Other alignments fit the visible area, so they do not overflow. Controls anchored to the right
+  ///   or bottom follow the inside of the bar, and count only when they are still outside.</para>
   /// </remarks>
   TFormScrollContent = class(TScrollContent)
   private
     FController: TScrollController;
     FForm: TCustomWinForm;
     FPanel: TCustomWinControl;
-    { 자리를 지키는 것들 사이 — 막대의 자리를 포함한다. 폼의 좌표 }
+    { Area between the things that keep their place, including the bars' spots. In form coordinates }
     FBetween: TRect;
-    { 지금 배치가 자리를 비워 둔 막대. 컨트롤러는 크기가 바뀌는 대로 답이 달라지지만 이것은 다시 배치할 때만 바뀐다 }
+    { Bars the current layout left room for. The controller's answer changes with size, but this changes only on re-layout }
     FLaidV: Boolean;
     FLaidH: Boolean;
-    { 그 막대를 뺀, 배치가 쓴 자리 }
+    { Area the layout used, without those bars }
     FLaidView: TRect;
     procedure FindBetween;
     procedure SyncBars;
@@ -198,19 +208,21 @@ type
     function  WantedSize: TSize; override;
     procedure Apply; override;
   public
-    /// <summary><paramref name="AForm"/> 을 굴린다. <paramref name="APanel"/> 은 그 폼의 내용을 담은 판(없으면 nil).</summary>
+    /// <summary>Scrolls <paramref name="AForm"/>. <paramref name="APanel"/> is the panel holding that form's content
+/// (nil if none).</summary>
     constructor Create(AForm: TCustomWinForm; APanel: TCustomWinControl);
-    /// <summary>내용을 처음 자리로 돌려놓고 물러난다. 막대는 그때의 값을 간직한다.</summary>
+    /// <summary>Puts the content back to its first position and steps back. The bars keep their values of that
+/// time.</summary>
     destructor Destroy; override;
-    /// <summary>막대 둘이 폼을 굴리게 한다. 막대가 간직하던 값에서 시작한다.</summary>
+    /// <summary>Makes the two bars scroll the form, starting from the values the bars kept.</summary>
     procedure Start(AHorz, AVert: TControlScrollBar);
     procedure TakeBars(AContainer: Vcl.Base.Controls.TControl; var AArea: TRectF); override;
     function  StaysPut(AContainer, AChild: Vcl.Base.Controls.TControl): Boolean; override;
     procedure AnchorSize(AContainer: Vcl.Base.Controls.TControl; var AWidth, AHeight: Single); override;
     function  ClipsTo(AContainer: Vcl.Base.Controls.TControl; out AView: TRectF): Boolean; override;
-    /// <summary>폼 위에서 돈 휠. 굴릴 것이 있으면 True.</summary>
+    /// <summary>Wheel turned over the form. True if there was something to scroll.</summary>
     function  Wheel(AShift: TShiftState; ADelta: Integer): Boolean;
-    /// <summary>막대를 끄는 동안의 마우스는 폼에 잡혀 있다. True 면 막대의 것이다.</summary>
+    /// <summary>While a bar is dragged the mouse is captured by the form. True if it belongs to the bar.</summary>
     function  DragMove(AShift: TShiftState; X, Y: Integer): Boolean;
     function  DragEnd(AButton: TMouseButton; AShift: TShiftState; X, Y: Integer): Boolean;
   end;

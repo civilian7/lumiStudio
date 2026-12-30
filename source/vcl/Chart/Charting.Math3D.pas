@@ -1,5 +1,5 @@
-﻿/// <summary>3D 선형대수 — 벡터/행렬 순수 연산. UI·렌더 비의존(전수 단위 테스트).
-/// 행렬은 행우선 M[row,col], 열벡터를 좌측 곱(v' = M·v)으로 변환한다.</summary>
+﻿/// <summary>3D linear algebra: pure vector/matrix operations. Independent of UI and rendering (fully unit tested).
+/// Matrices are row-major M[row,col], and column vectors are transformed by multiplying on the left (v' = M·v).</summary>
 unit Charting.Math3D;
 
 interface
@@ -10,45 +10,46 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>3D 벡터.</summary>
+  /// <summary>3D vector.</summary>
   TChartVec3 = record
     X: Single;
     Y: Single;
     Z: Single;
     class operator Add(const A, B: TChartVec3): TChartVec3;
     class operator Subtract(const A, B: TChartVec3): TChartVec3;
-    /// <summary>스칼라 배.</summary>
+    /// <summary>Scalar multiple.</summary>
     function Scale(AScalar: Single): TChartVec3;
-    /// <summary>내적.</summary>
+    /// <summary>Dot product.</summary>
     function Dot(const B: TChartVec3): Single;
-    /// <summary>외적.</summary>
+    /// <summary>Cross product.</summary>
     function Cross(const B: TChartVec3): TChartVec3;
-    /// <summary>길이(노름).</summary>
+    /// <summary>Length (norm).</summary>
     function Length: Single;
-    /// <summary>단위 벡터(길이 0 이면 그대로).</summary>
+    /// <summary>Unit vector (unchanged if the length is 0).</summary>
     function Normalize: TChartVec3;
   end;
 
-  /// <summary>4×4 행렬 (행우선). 변환·투영용.</summary>
+  /// <summary>4×4 matrix (row-major). For transforms and projection.</summary>
   TChartMat4 = record
     M: array[0..3, 0..3] of Single;
-    /// <summary>행렬 곱 Self·B.</summary>
+    /// <summary>Matrix product Self·B.</summary>
     function Mult(const B: TChartMat4): TChartMat4;
-    /// <summary>점 변환(w=1 가정) 후 원근 분할 → TChartVec3 (NDC). AW 로 분할 전 w 반환.</summary>
+    /// <summary>Transforms a point (assuming w=1), then perspective divide → TChartVec3 (NDC). AW returns w before the
+/// divide.</summary>
     function Transform(const V: TChartVec3; out AW: Single): TChartVec3;
   end;
 
-/// <summary>벡터 생성 헬퍼.</summary>
+/// <summary>Vector creation helper.</summary>
 function Vec3(AX, AY, AZ: Single): TChartVec3;
-/// <summary>단위 행렬.</summary>
+/// <summary>Identity matrix.</summary>
 function Mat4Identity: TChartMat4;
-/// <summary>이동 행렬.</summary>
+/// <summary>Translation matrix.</summary>
 function Mat4Translation(AX, AY, AZ: Single): TChartMat4;
-/// <summary>카메라 뷰 행렬 (eye 에서 target 을 바라봄, up 기준).</summary>
+/// <summary>Camera view matrix (looks from eye to target, relative to up).</summary>
 function Mat4LookAt(const AEye, ATarget, AUp: TChartVec3): TChartMat4;
-/// <summary>원근 투영 행렬. AFovY 라디안, AAspect=폭/높이.</summary>
+/// <summary>Perspective projection matrix. AFovY in radians, AAspect = width/height.</summary>
 function Mat4Perspective(AFovY, AAspect, ANear, AFar: Single): TChartMat4;
-/// <summary>직교 투영 행렬.</summary>
+/// <summary>Orthographic projection matrix.</summary>
 function Mat4Ortho(ALeft, ARight, ABottom, ATop, ANear, AFar: Single): TChartMat4;
 
 implementation

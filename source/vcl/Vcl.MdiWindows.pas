@@ -1,5 +1,6 @@
 ﻿/// <summary>
-///   MDI 의 「기타 창」 대화상자 — 창 메뉴의 목록에 다 나오지 못한 자식 창을 고른다(Windows 의 Select Window).
+///   The MDI "more windows" dialog: picks a child window that did not fit in the window menu list (Windows Select
+///   Window).
 /// </summary>
 unit Vcl.MdiWindows;
 
@@ -20,7 +21,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>열린 자식 창을 모두 늘어놓고 하나를 고르게 한다.</summary>
+  /// <summary>Lists all open child windows and lets one be picked.</summary>
   TMdiWindowsDialog = class(TDialog)
   private
     FList: TListBox;
@@ -37,12 +38,12 @@ type
   public
     constructor CreateFor(AClient: TMdiClient); reintroduce;
 
-    /// <summary>목록에서 고른 창. 고르지 않았으면 nil.</summary>
+    /// <summary>Window picked in the list. nil if none picked.</summary>
     property Chosen: TMdiChildFrame read GetChosen;
     property List: TListBox read FList;
   end;
 
-/// <summary>대화상자를 띄워 자식 창 하나를 고르게 한다. 취소하면 nil.</summary>
+/// <summary>Shows the dialog to pick one child window. nil if canceled.</summary>
 function SelectMdiWindow(AClient: TMdiClient): TMdiChildFrame;
 
 implementation

@@ -1,20 +1,23 @@
 ﻿(******************************************************************************
-  Vcl.MenuActions — 메뉴 항목이 눌렸을 때 <b>폼을 띄우는</b> 기본 동작.
+  Vcl.MenuActions: default actions that <c>show a form</c> when a menu item is clicked.
 
-  <c>TMenuManager</c> 는 항목의 <c>"action"</c> 키로 등록된 동작을 실행한다. 이 유닛이 그 가운데 폼을 띄우는 둘을 등록한다
-  (<c>uses Vcl.MenuActions</c> 만으로 켜진다):
+  <c>TMenuManager</c> runs the action registered under an item's <c>"action"</c> key. Among them, this unit registers the
+  two that show forms (turned on just by <c>uses Vcl.MenuActions</c>):
 
-    package — 패키지(.fpl)를 로드해 그 안의 폼을 만들어 띄운다(<c>TFormManager</c>).
+    package: loads a package (.fpl), creates a form in it and shows it (<c>TFormManager</c>).
       { "id": "orders", "caption": "주문", "action": "package", "package": "OrderPkg", "form": "OrderScreen" }
-      "mode": "modeless"(기본) | "modal" · "title": 창 제목 · "multiple": true 면 이미 떠 있어도 또 연다
-      "screen": "화면ID" 를 <c>package</c>/<c>form</c> 대신 쓰면 <c>TFormManager.RegisterScreen</c> 으로 등록한 화면을 연다.
+      "mode": "modeless" (default) | "modal" · "title": window title · "multiple": if true, opens again even if open
+      Using "screen": "screenID" instead of <c>package</c>/<c>form</c> opens a screen registered with
+      <c>TFormManager.RegisterScreen</c>.
 
-    form — exe 에 내장된 폼을 만들어 띄운다.
+    form: creates a form built into the exe and shows it.
       { "id": "settings", "caption": "설정", "action": "form", "form": "TSettingsForm", "mode": "modal" }
-      폼은 <c>RegisterClass</c> 로 등록된 클래스 이름이거나 <see cref="TMenuActions.RegisterForm"/> 으로 등록한 이름이다.
+      The form is a class name registered with <c>RegisterClass</c> or a name registered with
+      <see cref="TMenuActions.RegisterForm"/>.
 
-  띄운 폼이 <see cref="IMenuTarget"/>(<c>Vcl.MenuForms</c>)을 구현하면 보이기 직전에 <c>MenuOpened</c> 로 눌린 항목의 정보(자유 키 포함)를
-  받는다 — 폼이 자기 매개변수를 항목 JSON 에서 읽는 길이다.
+  If the shown form implements <see cref="IMenuTarget"/> (<c>Vcl.MenuForms</c>), just before showing it receives the
+  clicked item's information (including free keys) through <c>MenuOpened</c>: this is how a form reads its parameters
+  from the item JSON.
 *****************************************************************************)
 unit Vcl.MenuActions;
 
@@ -35,11 +38,11 @@ resourcestring
   SMenuActionFormUnknownFormat = '메뉴 "%s": 내장 폼 "%s" 을(를) 찾을 수 없습니다(RegisterClass 또는 RegisterForm).';
 
 type
-  /// <summary>내장 폼을 만드는 공장.</summary>
+  /// <summary>Factory that creates a built-in form.</summary>
   TMenuFormFactory = reference to function: TWinForm;
 
   /// <summary>
-  ///   패키지 폼·내장 폼 동작. 정적 클래스 — 직접 만들지 않는다.
+  ///   Package form and built-in form actions. A static class: do not create it.
   /// </summary>
   TMenuActions = class sealed
   strict private
@@ -51,16 +54,17 @@ type
     class function  CreateBuiltIn(const AInfo: TMenuInfo): TWinForm; static;
   public
     /// <summary>
-    ///   이름으로 내장 폼의 공장을 등록한다(<c>action: "form"</c> 의 <c>form</c> 값). 등록하지 않아도 <c>RegisterClass</c> 로
-    ///   등록된 폼 클래스는 클래스 이름(<c>T</c> 를 뺀 이름도)으로 찾는다.
+    ///   Registers a built-in form factory by name (the <c>form</c> value of <c>action: "form"</c>). Without
+    ///   registering, form classes registered with <c>RegisterClass</c> are found by class name (also the name without
+    ///   the <c>T</c>).
     /// </summary>
     class procedure RegisterForm(const AName: string; const AFactory: TMenuFormFactory); static;
     /// <summary>
-    ///   <c>package</c>·<c>form</c> 동작을 <c>TMenuManager</c> 에 등록한다. 이 유닛의 initialization 이 이미 부르므로
-    ///   보통 부를 일이 없다.
+    ///   Registers the <c>package</c> and <c>form</c> actions with <c>TMenuManager</c>. The initialization of this unit
+    ///   already calls it, so normally there is no need.
     /// </summary>
     class procedure Install; static;
-    /// <summary>등록한 동작을 뺀다(유닛 종료가 부른다).</summary>
+    /// <summary>Removes the registered actions (called on unit finalization).</summary>
     class procedure Uninstall; static;
   end;
 

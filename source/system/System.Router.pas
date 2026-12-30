@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   범용 명령 라우터. TDictionary 기반 문자열 키 → 핸들러 매핑.
+///   General command router. TDictionary based string key → handler mapping.
 /// </summary>
 unit System.Router;
 
@@ -13,9 +13,9 @@ uses
 
 type
   /// <summary>
-  ///   범용 명령 라우터
+  ///   General command router
   /// </summary>
-  /// <typeparam name="T">핸들러 타입 (reference to procedure/function)</typeparam>
+  /// <typeparam name="T">Handler type (reference to procedure/function)</typeparam>
   TRouter<T> = class
   private
     FRoutes: TDictionary<string, T>;
@@ -24,30 +24,30 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   명령 핸들러를 등록합니다.
+    ///   Registers a command handler.
     /// </summary>
     /// <param name="ACommand">
-    ///   명령 이름
+    ///   Command name
     /// </param>
     /// <param name="AHandler">
-    ///   핸들러
+    ///   Handler
     /// </param>
     procedure Add(const ACommand: string; const AHandler: T);
     /// <summary>
-    ///   등록된 명령 수
+    ///   Number of registered commands
     /// </summary>
     function Count: Integer;
     /// <summary>
-    ///   명령 핸들러를 조회합니다.
+    ///   Looks up a command handler.
     /// </summary>
     /// <param name="ACommand">
-    ///   명령 이름
+    ///   Command name
     /// </param>
     /// <param name="AHandler">
-    ///   조회된 핸들러 (출력)
+    ///   Handler found (output)
     /// </param>
     /// <returns>
-    ///   핸들러 존재 여부
+    ///   Whether the handler exists
     /// </returns>
     function TryGet(const ACommand: string; out AHandler: T): Boolean;
   end;

@@ -1,4 +1,4 @@
-﻿/// <summary>색 시스템 — 기본 colorway(트레이스 순환색) 팔레트.</summary>
+﻿/// <summary>Color system: the default colorway (colors cycled through by traces) palette.</summary>
 unit Charting.Color;
 
 interface
@@ -10,20 +10,21 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>차트 기본 글꼴 이름(맑은 고딕).</summary>
+  /// <summary>Default chart font name (Malgun Gothic).</summary>
   DEFAULT_FONT_NAME = '맑은 고딕';
-  /// <summary>차트 기본 글꼴 크기(pt).</summary>
+  /// <summary>Default chart font size (pt).</summary>
   DEFAULT_FONT_SIZE = 9;
 
-  /// <summary>금융형 차트(캔들/OHLC/Renko/P&F/EquiVolume/Waterfall)의 공통 상승·하락 색.
-  ///   트레이스 유닛들이 함께 쓴다 — 팔레트를 바꿀 때 여기 한 곳만 고친다.</summary>
-  UP_COLOR: TChartColor = (Value: $FF26A69A);     // 상승(teal)
-  DOWN_COLOR: TChartColor = (Value: $FFEF5350);   // 하락(red)
+  /// <summary>Common up and down colors of financial charts (candle/OHLC/Renko/P&F/EquiVolume/Waterfall).
+  ///   The trace units use them together: to change the palette, fix it only here.</summary>
+  UP_COLOR: TChartColor = (Value: $FF26A69A);     // up (teal)
+  DOWN_COLOR: TChartColor = (Value: $FFEF5350);   // down (red)
 
-  /// <summary>기본 colorway — ECharts 기본 팔레트 9색(파랑·초록·노랑·빨강·하늘·청록·주황·보라·분홍)
-  ///   뒤에 첫 색을 한 번 더 둔 10칸.</summary>
-  /// <remarks>주의: 열째 칸이 첫째와 같은 파랑이다 — 트레이스 0 과 9 가 같은 색으로 그려진다.
-  ///   골든 기준 이미지가 이 순환에 맞춰져 있어 칸을 빼려면 기준 이미지와 함께 바꾼다.</remarks>
+  /// <summary>Default colorway: 10 slots, the 9 colors of the default ECharts palette (blue, green, yellow, red, sky,
+  ///   teal, orange, purple, pink) followed by the first color once more.</summary>
+  /// <remarks>Warning: the tenth slot is the same blue as the first: traces 0 and 9 are drawn in the same color.
+  ///   The golden reference images are matched to this cycle, so to remove the slot change it together with the
+  ///   reference images.</remarks>
   COLORWAY: array[0..9] of TChartColor = (
     (Value: $FF5470C6),
     (Value: $FF91CC75),
@@ -38,7 +39,7 @@ const
   );
 
 type
-  /// <summary>colorscale 정지점 — 위치 0..1 의 색.</summary>
+  /// <summary>Colorscale stop: the color at position 0..1.</summary>
   TChartColorStop = record
     Pos: Double;
     R: Byte;
@@ -46,29 +47,34 @@ type
     B: Byte;
   end;
 
-/// <summary>순환 인덱스의 팔레트 색. 오버라이드가 설정돼 있으면 그 팔레트를, 없으면 기본 COLORWAY 를 순환.</summary>
+/// <summary>Palette color of a cyclic index. Cycles through the override palette if one is set, otherwise the default
+/// COLORWAY.</summary>
 function ColorwayAt(AIndex: Integer): TChartColor;
-/// <summary>피겨-스코프 colorway 오버라이드 설정 — 비어있지 않으면 ColorwayAt 가 이 팔레트를 순환한다.
-/// 파싱/렌더 진입부에서 set→(작업)→복원(save/restore) 브래킷으로만 사용한다.</summary>
+/// <summary>Sets the figure-scope colorway override: if not empty, ColorwayAt cycles through this palette.
+/// Use only in a set→(work)→restore (save/restore) bracket at the entry of parsing/rendering.</summary>
 procedure SetColorwayOverride(const APalette: TArray<TChartColor>);
-/// <summary>현재 colorway 오버라이드를 반환한다(브래킷 저장/복원용).</summary>
+/// <summary>Returns the current colorway override (for save/restore brackets).</summary>
 function GetColorwayOverride: TArray<TChartColor>;
-/// <summary>RGB → 불투명 TChartColor.</summary>
+/// <summary>RGB → opaque TChartColor.</summary>
 function MakeRgb(AR, AG, AB: Byte): TChartColor;
-/// <summary>정지점 배열에서 t(0..1) 보간색. t 가 NaN(결측)이면 투명.</summary>
+/// <summary>Color interpolated at t (0..1) over a stop array. Transparent if t is NaN (missing).</summary>
 function InterpStops(const AStops: array of TChartColorStop; AT: Double): TChartColor;
-/// <summary>이름 있는 colorscale 의 t(0..1) 샘플. 미지원 이름은 Viridis. t 가 NaN(결측)이면 투명.</summary>
+/// <summary>Sample at t (0..1) of a named colorscale. Unsupported names give Viridis. Transparent if t is NaN
+/// (missing).</summary>
 function ColorscaleAt(const AName: string; AT: Double): TChartColor;
-/// <summary>CSS 색 문자열 파싱 — '#rgb'/'#rgba'/'#rrggbb'/'#rrggbbaa'/'rgb(...)'/'rgba(...)'(백분율·소수·공백 꼴)/'transparent'/이름 일부. 실패 시 ADefault.</summary>
+/// <summary>Parses a CSS color string: '#rgb'/'#rgba'/'#rrggbb'/'#rrggbbaa'/'rgb(...)'/'rgba(...)' (percentage,
+/// decimal and space forms)/'transparent'/some names. ADefault on failure.</summary>
 function ParseColor(const AText: string; ADefault: TChartColor): TChartColor;
-/// <summary>TChartColor → '#rrggbb' 또는 'rgba(...)' (알파&lt;255 시).</summary>
+/// <summary>TChartColor → '#rrggbb' or 'rgba(...)' (when alpha&lt;255).</summary>
 function ChartColorToString(AColor: TChartColor): string;
-/// <summary>RGB 에 밝기 계수를 곱한 색(알파 유지). 1 미만은 어둡게(깊이 큐잉·음영), 1 초과는
-/// 밝게(강조 하이라이트) — 채널은 255 에서 포화한다. 음수·NaN 계수는 0(검정).</summary>
+/// <summary>Color with RGB multiplied by a brightness factor (alpha kept). Below 1 darkens (depth cueing, shading),
+/// above 1 brightens (emphasis highlight): channels saturate at 255. A negative or NaN factor gives 0 (black).</summary>
 function ScaleBrightness(AColor: TChartColor; AFactor: Single): TChartColor;
-/// <summary>알파에 계수(0..1)를 곱한 색(RGB 유지). 호버 강조의 흐림·graphic 불투명도용.</summary>
+/// <summary>Color with alpha multiplied by a factor (0..1) (RGB kept). For dimming in hover emphasis and graphic
+/// opacity.</summary>
 function DimAlpha(AColor: TChartColor; AFactor: Single): TChartColor;
-/// <summary>배경색 명도에 따른 대비 텍스트 색 — 밝은 배경(휘도>150)은 진회, 어두우면 흰색.</summary>
+/// <summary>Contrasting text color according to the background lightness: dark gray on a light background
+/// (luminance>150), white on a dark one.</summary>
 function ContrastText(AColor: TChartColor): TChartColor;
 
 implementation

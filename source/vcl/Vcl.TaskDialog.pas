@@ -1,19 +1,21 @@
 ﻿/// <summary>
-///   Windows TaskDialog 의 <b>모양</b>을 우리 스택으로 옮긴 다이얼로그.
-///   주 지시문(Instruction) + 본문(Content) + 커맨드 링크 + 라디오 + 확장 영역 +
-///   확인 체크박스 + 푸터 노트를 지원합니다.
+///   A dialog that brings the look of the Windows TaskDialog to our stack.
+///   Supports a main instruction + content + command links + radio buttons + expandable area +
+///   verification check box + footer note.
 /// </summary>
 /// <remarks>
-///   <para>주의: 네이티브 <c>TaskDialogIndirect</c> 를 쓰지 않는 이유 — <c>TASKDIALOGCONFIG</c> 에는
-///   색 필드가 없고, 본문 텍스트가 실제 STATIC 컨트롤이 아니라 다이얼로그가 <c>DrawThemeText</c> 로
-///   직접 그리기 때문에 <c>WM_CTLCOLOR*</c> 서브클래싱 우회도 통하지 않는다. 다크 모드 대응도
-///   비공식 API에 기대야 하고 Windows 빌드마다 다르며, 잘 돼야 밝게/어둡게 둘 중 하나다.
-///   우리 테마는 팔레트 프리셋 + accent 파생 토큰이라 네이티브로는 원리적으로 맞출 수 없다.</para>
+///   <para>Warning: why the native <c>TaskDialogIndirect</c> is not used — <c>TASKDIALOGCONFIG</c> has no color
+///   fields, and the body text is not a real STATIC control but drawn by the dialog itself with
+///   <c>DrawThemeText</c>, so the <c>WM_CTLCOLOR*</c> subclassing workaround does not work either. Dark mode
+///   support also has to rely on unofficial APIs, differs between Windows builds, and at best gives only light or
+///   dark. Our theme is palette presets + accent-derived tokens, which a native dialog cannot match in
+///   principle.</para>
 ///
-///   <para>색은 전부 테마 토큰에서 온다 — 본문 <c>bg</c> / 버튼 밴드 <c>bg.secondary</c> /
-///   푸터 <c>bg.tertiary</c> / 주 지시문 <c>accent</c>(대비 부족 시 <c>text</c> 폴백) /
-///   아이콘 <c>accent</c>·<c>status.warning</c>·<c>status.danger</c>·<c>status.success</c>.
-///   <c>Vcl.Style</c> 캐스케이드에 <c>taskdialog.*</c> 파트를 열어 두어 프리셋이 개별로 덮을 수 있다.</para>
+///   <para>All colors come from theme tokens — body <c>bg</c> / button band <c>bg.secondary</c> /
+///   footer <c>bg.tertiary</c> / main instruction <c>accent</c> (falls back to <c>text</c> when contrast is low) /
+///   icons <c>accent</c>, <c>status.warning</c>, <c>status.danger</c>, <c>status.success</c>.
+///   <c>taskdialog.*</c> parts are opened in the <c>Vcl.Style</c> cascade so that presets can override them
+///   individually.</para>
 /// </remarks>
 unit Vcl.TaskDialog;
 
@@ -33,11 +35,11 @@ uses
   Vcl.Labels,
   Vcl.Panel,
   Vcl.Base.Dialogs,  { TD_TIMEOUT }
-  Vcl.UIAProvider;   { IAccessibleControl — 접근성 계약 }
+  Vcl.UIAProvider;   { IAccessibleControl: accessibility contract }
 {$ENDREGION}
 
 type
-  /// <summary>다이얼로그 아이콘 종류. 색은 테마 토큰에서 정해진다.</summary>
+  /// <summary>Dialog icon kind. The color is decided by theme tokens.</summary>
   TTaskDialogIcon = (
     tdiNone,
     tdiInfo,
@@ -48,12 +50,12 @@ type
     tdiShield,
 
     /// <summary>
-    ///   앱이 정한 아이콘. <c>IconName</c>·<c>IconColor</c> 를 함께 채웁니다.
+    ///   Icon chosen by the app. Fill <c>IconName</c> and <c>IconColor</c> along with it.
     /// </summary>
     tdiCustom
   );
 
-  /// <summary>공용 버튼 종류.</summary>
+  /// <summary>Common button kinds.</summary>
   TTaskDialogButton = (
     tdbOK,
     tdbYes,
@@ -63,15 +65,15 @@ type
     tdbClose
   );
 
-  /// <summary>다이얼로그에 표시할 공용 버튼이나 기본 버튼 후보를 지정하는 집합.</summary>
+  /// <summary>Set that specifies the common buttons to show in the dialog or the default button candidates.</summary>
   TTaskDialogButtons = set of TTaskDialogButton;
 
   /// <summary>
-  ///   커맨드 링크 — 큰 제목 한 줄 + 작은 설명 여러 줄을 가진 선택 버튼.
+  ///   Command link — a choice button with a large title line and several lines of small description.
   /// </summary>
   /// <remarks>
-  ///   TaskDialog 의 command link 대응. 눌리면 <see cref="TTaskDialog"/> 가 곧바로 닫히고
-  ///   해당 링크 인덱스를 결과로 돌려준다.
+  ///   Corresponds to the TaskDialog command link. When clicked, <see cref="TTaskDialog"/> closes at once and
+  ///   returns the link's index as the result.
   /// </remarks>
   TCommandLink = class(TButtonControl, IAccessibleControl)
   private
@@ -83,11 +85,11 @@ type
   protected
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
 
-    { IAccessibleControl — 이름은 <b>제목</b>, 값은 <b>설명</b>이다. }
+    { IAccessibleControl — the name is the title and the value is the description. }
     /// <remarks>
-    ///   주의: <c>Caption</c> 을 쓰지 않는다 — 커맨드 링크는 제목·설명 두 줄을 <b>직접</b>
-    ///   그리므로 Caption 이 비어 있다. 베이스의 구현을 그대로 물려받으면 낭독기가
-    ///   <b>이름 없는 버튼</b>을 읽는다.
+    ///   Warning: <c>Caption</c> is not used — the command link draws the two lines of title and description itself,
+    ///   so Caption is empty. Inheriting the base implementation as is would make a screen reader read an unnamed
+    ///   button.
     /// </remarks>
     function  UIARole: TUIARole;
     function  UIAName: string;
@@ -111,27 +113,27 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
   public
-    /// <summary>제목·설명을 담는 데 필요한 높이를 잰다(폭이 정해져야 한다).</summary>
-    /// <param name="ATitle">제목 줄.</param>
-    /// <param name="ANote">설명. 비어 있으면 제목 높이만 센다.</param>
-    /// <param name="AWidth">배치될 폭(픽셀).</param>
-    /// <param name="APPI">현재 DPI. 96 이면 논리 크기 그대로.</param>
-    /// <returns>필요한 높이(픽셀).</returns>
+    /// <summary>Measures the height needed to hold the title and description (the width must be fixed).</summary>
+    /// <param name="ATitle">Title line.</param>
+    /// <param name="ANote">Description. If empty, only the title height is counted.</param>
+    /// <param name="AWidth">Width it will be laid out in (pixels).</param>
+    /// <param name="APPI">Current DPI. At 96 the logical size is used as is.</param>
+    /// <returns>Required height (pixels).</returns>
     class function MeasureHeight(const ATitle, ANote: string; AWidth, APPI: Integer): Integer;
 
-    /// <summary>큰 글씨 제목.</summary>
+    /// <summary>Title in large text.</summary>
     property Title: string read FTitle write SetTitle;
-    /// <summary>제목 아래 작은 설명. 비어 있으면 제목만 그린다.</summary>
+    /// <summary>Small description below the title. If empty, only the title is drawn.</summary>
     property Note: string read FNote write SetNote;
   end;
 
   /// <summary>
-  ///   테마를 따르는 TaskDialog. 설정한 뒤 <see cref="Execute"/> 로 띄운다.
+  ///   A TaskDialog that follows the theme. Set it up, then show it with <see cref="Execute"/>.
   /// </summary>
   /// <remarks>
-  ///   <para>결과 값 — 공용 버튼은 <c>mrOk</c>/<c>mrYes</c>/<c>mrNo</c>/<c>mrCancel</c>/
-  ///   <c>mrRetry</c>/<c>mrClose</c>, 커스텀 버튼은 <c>TD_CUSTOM_BASE + 인덱스</c>,
-  ///   커맨드 링크는 <c>TD_LINK_BASE + 인덱스</c> 다.</para>
+  ///   <para>Result values — common buttons give <c>mrOk</c>/<c>mrYes</c>/<c>mrNo</c>/<c>mrCancel</c>/
+  ///   <c>mrRetry</c>/<c>mrClose</c>, custom buttons <c>TD_CUSTOM_BASE + index</c>,
+  ///   command links <c>TD_LINK_BASE + index</c>.</para>
   /// </remarks>
   TCustomTaskDialog = class(TDialog)
   private
@@ -156,7 +158,7 @@ type
 
     FBandButtons: TArray<TButton>;
 
-    /// <summary>기본 단추 — 창이 뜰 때 여기에 포커스를 준다.</summary>
+    /// <summary>Default button — receives the focus when the window appears.</summary>
     FBtnDefault: TButton;
     FBtnExpander: TButton;
     FChkVerify: TCheckBox;
@@ -172,18 +174,18 @@ type
     FPanelNote: TPanel;
     FRadios: TArray<TRadioButton>;
 
-    { 자동 닫힘의 남은 시간을 보여 주는 라벨. Timeout=0 이면 nil. }
+    { Label that shows the time left before auto close. nil if Timeout=0. }
     FLblCountdown: TLabel;
 
-    /// <summary>본문·밴드·푸터 패널과 자식들을 만든다(높이는 Relayout 이 정한다).</summary>
+    /// <summary>Creates the body, band and footer panels and their children (Relayout decides the heights).</summary>
     procedure Build;
-    /// <summary>공용/커스텀 버튼을 만든다(위치는 LayoutButtons 가 정한다).</summary>
+    /// <summary>Creates the common and custom buttons (LayoutButtons decides the positions).</summary>
     procedure BuildButtons;
-    /// <summary>버튼을 밴드 오른쪽부터 채운다.</summary>
+    /// <summary>Fills the band with buttons from the right.</summary>
     procedure LayoutButtons;
-    /// <summary>버튼과 확인 체크박스가 한 줄에 들어가도록 필요하면 폭을 넓힌다.</summary>
+    /// <summary>Widens if needed so that the buttons and the verification check box fit on one line.</summary>
     procedure EnsureWidth;
-    /// <summary>아이콘 이름·색을 종류에서 정한다.</summary>
+    /// <summary>Decides the icon name and color from the kind.</summary>
     procedure ResolveIcon;
 
     procedure DoButtonClick(ASender: TObject);
@@ -194,79 +196,81 @@ type
 
     function  BodyTextLeft: Integer;
     /// <summary>
-    ///   콘텐츠 패널이 이미 두고 있는 사방 여백(px). 본문 <b>위</b>와 맨 아래 밴드
-    ///   <b>아래</b>에만 이 여백이 더해져, 같은 값을 넣어도 눈에는 한쪽만 넓어 보인다.
+    ///   The margin on all sides that the content panel already has (px). This margin is added only above the body
+    ///   and below the bottom band, so the same value looks wider on one side only.
     /// </summary>
-    /// <returns>콘텐츠 패널의 여백. 패널이 없으면 0.</returns>
+    /// <returns>Margin of the content panel. 0 if there is no panel.</returns>
     function  BodyOuterPad: Integer;
     function  BodyTextWidth: Integer;
-    /// <summary>DPI 스케일(96 기준 논리값 → 현재 픽셀).</summary>
+    /// <summary>DPI scale (logical value based on 96 → current pixels).</summary>
     function  Sc(AValue: Integer): Integer;
 
-    /// <summary>단추 크기·밴드 높이(96DPI 논리값을 현재 DPI 로 환산).</summary>
+    /// <summary>Button size and band height (96 DPI logical values converted to the current DPI).</summary>
     /// <remarks>
-    ///   주의: <b>단추 줄은 <c>Density</c> 와 무관하게 늘 고밀도다</b> — 까닭은 구현부 주석.
-    ///   <c>Density</c> 는 본문(여백·글자)에만 쓰인다.
+    ///   Warning: the button row is always high density regardless of <c>Density</c> — see the comment in the
+    ///   implementation for why. <c>Density</c> is used only for the body (margins and text).
     /// </remarks>
     function  BtnW: Integer;
     function  BtnH: Integer;
     function  BandH: Integer;
   protected
     procedure DoStartUp; override;
-    /// <summary>남은 시간을 버튼 왼쪽의 라벨에 보인다.</summary>
+    /// <summary>Shows the time left in the label to the left of the buttons.</summary>
     procedure ShowCountdown(const AText: string); override;
-    /// <summary>본문을 세로로 흘려 배치하고 다이얼로그 높이를 확정한다.</summary>
+    /// <summary>Flows the body vertically and fixes the dialog height.</summary>
     procedure Relayout;
     procedure Resize; override;
   public
-    /// <summary>커맨드 링크·커스텀 버튼·라디오 항목 목록을 만들고 확인 버튼과 정보 아이콘을 기본으로 설정한다.</summary>
+    /// <summary>Creates the lists of command links, custom buttons and radio items, and sets the OK button and the
+/// information icon as defaults.</summary>
     constructor CreateNew(AOwner: TComponent; Dummy: Integer = 0); override;
     destructor Destroy; override;
 
-    /// <summary>커맨드 링크를 하나 붙입니다.</summary>
-    /// <param name="ATitle">큰 글씨 제목.</param>
-    /// <param name="ANote">제목 아래 설명. 생략하면 제목만 나옵니다.</param>
+    /// <summary>Adds one command link.</summary>
+    /// <param name="ATitle">Title in large text.</param>
+    /// <param name="ANote">Description below the title. If omitted, only the title appears.</param>
     procedure AddCommandLink(const ATitle: string; const ANote: string = '');
 
-    /// <summary>커스텀 버튼을 하나 붙입니다(공용 버튼 왼쪽에 놓입니다).</summary>
-    /// <param name="ACaption">버튼 캡션.</param>
+    /// <summary>Adds one custom button (placed to the left of the common buttons).</summary>
+    /// <param name="ACaption">Button caption.</param>
     procedure AddCustomButton(const ACaption: string);
 
-    /// <summary>라디오 항목을 하나 붙입니다.</summary>
-    /// <param name="ACaption">항목 캡션.</param>
+    /// <summary>Adds one radio item.</summary>
+    /// <param name="ACaption">Item caption.</param>
     procedure AddRadioButton(const ACaption: string);
 
-    /// <summary>다이얼로그를 모달로 띄웁니다.</summary>
+    /// <summary>Shows the dialog modally.</summary>
     /// <returns>
-    ///   선택 결과. 공용 버튼은 <c>mrOk</c> 등, 커스텀 버튼은 <c>TD_CUSTOM_BASE + 인덱스</c>,
-    ///   커맨드 링크는 <c>TD_LINK_BASE + 인덱스</c>.
+    ///   The selected result. Common buttons give <c>mrOk</c> and so on, custom buttons
+    ///   <c>TD_CUSTOM_BASE + index</c>, command links <c>TD_LINK_BASE + index</c>.
     /// </returns>
     function Execute: Integer;
 
-    /// <summary>메시지 한 건을 바로 띄우는 지름길.</summary>
-    /// <param name="AInstruction">주 지시문(큰 글씨).</param>
-    /// <param name="AContent">본문. 비워도 됩니다.</param>
-    /// <param name="AIcon">아이콘 종류.</param>
-    /// <param name="AButtons">표시할 공용 버튼.</param>
+    /// <summary>Shortcut that shows a single message right away.</summary>
+    /// <param name="AInstruction">Main instruction (large text).</param>
+    /// <param name="AContent">Body. May be empty.</param>
+    /// <param name="AIcon">Icon kind.</param>
+    /// <param name="AButtons">Common buttons to show.</param>
     /// <param name="ATimeout">
-    ///   자동으로 닫힐 시간(ms). 0(기본)이면 닫히지 않습니다. 시간이 다 되면
-    ///   <c>TD_TIMEOUT</c> 을 돌려줍니다(자세한 것은 <see cref="Timeout"/>).
+    ///   Time after which it closes by itself (ms). With 0 (default) it does not close. When the time is up it
+    ///   returns <c>TD_TIMEOUT</c> (see <see cref="Timeout"/> for details).
     /// </param>
     /// <param name="ACaption">
-    ///   창 제목(캡션바). 비우면(기본) <c>Application.Title</c> 을 씁니다 — Windows TaskDialog
-    ///   규약대로 캡션에는 프로그램 이름을 두고, 알림의 성격은 아이콘과 주 지시문이 전달합니다.
-    ///   레거시 <c>MessageBox</c> 를 옮겨 올 때처럼 제목을 따로 지정해야 할 때만 채웁니다.
+    ///   Window title (caption bar). If empty (default), <c>Application.Title</c> is used — following the Windows
+    ///   TaskDialog convention, the caption holds the program name, and the nature of the notice is conveyed by the
+    ///   icon and main instruction. Fill it only when a title has to be given separately, as when porting a legacy
+    ///   <c>MessageBox</c>.
     /// </param>
-    /// <returns><see cref="Execute"/> 와 같은 결과 값.</returns>
+    /// <returns>The same result values as <see cref="Execute"/>.</returns>
     /// <param name="ADefaultButtons">
-    ///   <b>기본 단추</b>(Enter 로 눌리는 것). 비우면(기본) 부정 단추(아니오 → 취소 → 닫기 차례)가
-    ///   기본이고, 셋 다 없으면 확인입니다.
+    ///   Default button (the one pressed by Enter). If empty (default), a negative button (in the order No, Cancel,
+    ///   Close) is the default, and OK if none of the three is present.
     /// </param>
     /// <remarks>
-    ///   주의: <b>되돌릴 수 없는 동작에는 <c>[tdbNo]</c> 를 준다.</b> 확인 창은 습관적으로
-    ///   Enter 를 치는 자리라, 기본이 「예」면 그 습관 하나로 지워진다.
-    ///   주의: <b>집합으로 받는다</b> — 열거형에는 「지정 안 함」을 뜻하는 값이 없어, 빈 집합이
-    ///     그 자리를 대신한다. 둘 이상 주면 첫 번째만 쓴다.
+    ///   Warning: pass <c>[tdbNo]</c> for actions that cannot be undone. A confirmation window is where people press
+    ///   Enter by habit, so if the default is "Yes", that habit alone deletes things.
+    ///   Warning: it is taken as a set — the enumeration has no value meaning "not specified", so the empty set takes
+    ///     that place. If two or more are given, only the first is used.
     /// </remarks>
     class function Show(const AInstruction, AContent: string;
       AIcon: TTaskDialogIcon = tdiInfo;
@@ -276,56 +280,59 @@ type
       AHost: TControl = nil;
       ADefaultButtons: TTaskDialogButtons = []): Integer;
 
-    /// <summary>표시할 공용 버튼 집합. 기본 <c>[tdbOK]</c>.</summary>
+    /// <summary>Set of common buttons to show. Default <c>[tdbOK]</c>.</summary>
     property Buttons: TTaskDialogButtons read FButtons write FButtons;
-    /// <summary>본문 텍스트(주 지시문 아래 작은 글씨). 비워도 됩니다.</summary>
+    /// <summary>Body text (small text below the main instruction). May be empty.</summary>
     property Content: string read FContent write FContent;
-    /// <summary>Enter 로 눌리는 기본 버튼. <c>Buttons</c> 에 없으면 무시됩니다.</summary>
+    /// <summary>Default button pressed by Enter. Ignored if not in <c>Buttons</c>.</summary>
     property DefaultButton: TTaskDialogButton read FDefaultButton write FDefaultButton;
-    /// <summary>확장 영역 토글 버튼의 캡션. 비우면 '자세히'.</summary>
+    /// <summary>Caption of the button that toggles the expandable area. If empty, '자세히'.</summary>
     property ExpandControlText: string read FExpandControlText write FExpandControlText;
-    /// <summary>확장 영역이 처음부터 펼쳐져 있는지.</summary>
+    /// <summary>Whether the expandable area is open from the start.</summary>
     property Expanded: Boolean read FExpanded write FExpanded;
-    /// <summary>확장 영역 텍스트. 비어 있으면 토글 자체가 나오지 않습니다.</summary>
+    /// <summary>Text of the expandable area. If empty, the toggle itself does not appear.</summary>
     property ExpandedText: string read FExpandedText write FExpandedText;
-    /// <summary>푸터 노트 아이콘.</summary>
+    /// <summary>Footer note icon.</summary>
     property FooterIcon: TTaskDialogIcon read FFooterIcon write FFooterIcon;
-    /// <summary>맨 아래 푸터 노트. 비어 있으면 그 띠가 통째로 빠집니다.</summary>
+    /// <summary>Footer note at the very bottom. If empty, that whole band is omitted.</summary>
     property FooterText: string read FFooterText write FFooterText;
-    /// <summary>주 아이콘 종류.</summary>
+    /// <summary>Main icon kind.</summary>
     property Icon: TTaskDialogIcon read FIcon write FIcon;
 
     /// <summary>
-    ///   주 아이콘의 SVG 이름. <c>Icon = tdiCustom</c> 일 때만 쓰입니다.
+    ///   SVG name of the main icon. Used only when <c>Icon = tdiCustom</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>SvgIcons</c> 에 <b>실재하는 이름</b>이어야 합니다 — 없는 이름은 오류 없이
-    ///    <b>빈 자리</b>로 남습니다.
-    ///   주의: 종류를 늘리는 대신 이 길을 둔 까닭: 앱마다 「백업 중」·「라이선스」처럼 제 사정에
-    ///    맞는 그림이 필요한데, 그것을 전부 열거형에 넣으면 <b>라이브러리가 앱의 사정을
-    ///    알게 된다</b>.
+    ///   Warning: it must be a name that really exists in <c>SvgIcons</c> — a missing name is left as a blank space
+    ///    without an error.
+    ///   Warning: why this route exists instead of adding more kinds: every app needs pictures suited to its own
+    ///    situation, such as "backing up" or "license", and putting them all in the enumeration would make the
+    ///    library know about the app's situation.
     /// </remarks>
     property IconName: string read FIconName write FIconName;
 
-    /// <summary>주 아이콘 색. <c>clDefault</c>(기본)면 테마 <c>accent</c>.</summary>
+    /// <summary>Main icon color. With <c>clDefault</c> (default), the theme <c>accent</c>.</summary>
     property IconColor: TColor read FIconColor write FIconColor;
 
     /// <summary>
-    ///   창 너비(96DPI 논리 px). 0(기본)이면 표준 폭(440)이고, <b>표준보다 좁게는 만들지 않으며</b> 최대 660 까지다.
+    ///   Window width (96 DPI logical px). 0 (default) gives the standard width (440), it is never made narrower
+    ///   than the standard, and the maximum is 660.
     /// </summary>
     /// <remarks>
-    ///   주의: 본문이 짧은 안내인데 표준 폭에서 여러 줄로 접히면 읽기 어렵다 — 그럴 때 넓혀 준다. 본문 줄바꿈은 폭에 따라 다시 잡힌다.
-    ///   주의: 버튼 밴드가 더 넓게 필요하면 지금처럼 스스로 늘어난다(이 값은 <b>바닥</b>이다).
+    ///   Warning: a short informational body that wraps into many lines at the standard width is hard to read —
+    ///   widen it then. The body line breaks are recalculated according to the width.
+    ///   Warning: if the button band needs more width, it still grows by itself (this value is a floor).
     /// </remarks>
     property DialogWidth: Integer read FDialogWidth write FDialogWidth;
 
-    /// <summary>주 지시문(큰 글씨). 비어 있으면 본문만 나옵니다.</summary>
+    /// <summary>Main instruction (large text). If empty, only the body appears.</summary>
     property Instruction: string read FInstruction write FInstruction;
-    /// <summary>선택된 라디오 인덱스. 라디오가 없으면 -1.</summary>
+    /// <summary>Selected radio index. -1 if there are no radio items.</summary>
     property RadioIndex: Integer read FRadioIndex write FRadioIndex;
-    /// <summary>확인 체크박스의 상태. 닫힌 뒤 읽어 씁니다.</summary>
+    /// <summary>State of the verification check box. Read it after the dialog closes.</summary>
     property VerificationChecked: Boolean read FVerificationChecked write FVerificationChecked;
-    /// <summary>확인 체크박스 캡션(예: '다시 묻지 않음'). 비어 있으면 나오지 않습니다.</summary>
+    /// <summary>Caption of the verification check box (for example, '다시 묻지 않음'). If empty, it does not
+/// appear.</summary>
     property VerificationText: string read FVerificationText write FVerificationText;
   end;
 
@@ -333,126 +340,128 @@ type
   end;
 
 const
-  /// <summary>커스텀 버튼 결과의 시작값 — 결과 = 이 값 + 버튼 인덱스.</summary>
+  /// <summary>Starting value of custom button results — result = this value + button index.</summary>
   TD_CUSTOM_BASE = 100;
-  /// <summary>커맨드 링크 결과의 시작값 — 결과 = 이 값 + 링크 인덱스.</summary>
+  /// <summary>Starting value of command link results — result = this value + link index.</summary>
   TD_LINK_BASE = 200;
   /// <summary>
-  ///   <see cref="TTaskDialog.Timeout"/> 이 다 되어 저절로 닫혔을 때의 결과값.
+  ///   Result value when the dialog closed by itself because <see cref="TTaskDialog.Timeout"/> ran out.
   /// </summary>
   /// <remarks>
-  ///   주의: 공용 버튼(<c>mrOk</c>=1..<c>mrYesToAll</c>=13)보다 크고 커스텀/링크 시작값(100/200)보다
-  ///   작은 자리를 골랐다 — 어느 쪽과도 겹치지 않는다.
+  ///   Warning: a place larger than the common buttons (<c>mrOk</c>=1..<c>mrYesToAll</c>=13) and smaller than the
+  ///   custom/link starting values (100/200) was chosen — it overlaps neither.
   /// </remarks>
   TD_TIMEOUT = Vcl.Base.Dialogs.TD_TIMEOUT;
 
-/// <summary>정보 메시지를 띄웁니다(<c>ShowMessage</c> 대체).</summary>
-/// <param name="AText">메시지 본문.</param>
+/// <summary>Shows an information message (replaces <c>ShowMessage</c>).</summary>
+/// <param name="AText">Message body.</param>
 procedure ShowInfoMessage(const AText: string; AHost: TControl = nil); overload;
 
-/// <summary>서식 문자열로 정보 메시지를 띄웁니다(<c>ShowMessageFmt</c> 대체).</summary>
-/// <param name="AText">서식 문자열(<c>Format</c> 규칙).</param>
-/// <param name="AArgs">서식 인자.</param>
+/// <summary>Shows an information message from a format string (replaces <c>ShowMessageFmt</c>).</summary>
+/// <param name="AText">Format string (<c>Format</c> rules).</param>
+/// <param name="AArgs">Format arguments.</param>
 procedure ShowInfoMessage(const AText: string; const AArgs: array of const; AHost: TControl = nil); overload;
 
-/// <summary>창 제목을 지정해 정보 메시지를 띄웁니다.</summary>
-/// <param name="AText">메시지 본문.</param>
+/// <summary>Shows an information message with the given window title.</summary>
+/// <param name="AText">Message body.</param>
 /// <param name="ACaption">
-///   창 제목. 비우면 <c>Application.Title</c>. 자세한 것은
-///   <see cref="TTaskDialog.Show"/> 의 같은 이름 인자를 참고합니다.
+///   Window title. If empty, <c>Application.Title</c>. For details see the argument of the same name of
+///   <see cref="TTaskDialog.Show"/>.
 /// </param>
 /// <remarks>
-///   주의: 서식 오버로드와 헷갈리지 않습니다 — <c>array of const</c> 는 대괄호가 필수라
-///   <c>ShowInfoMessage('a', ['b'])</c>(서식)와 <c>ShowInfoMessage('a', 'b')</c>(제목)가
-///   컴파일 단계에서 갈립니다.
+///   Warning: not confused with the format overload — <c>array of const</c> requires square brackets, so
+///   <c>ShowInfoMessage('a', ['b'])</c> (format) and <c>ShowInfoMessage('a', 'b')</c> (title) are told apart at
+///   compile time.
 /// </remarks>
 procedure ShowInfoMessage(const AText, ACaption: string; AHost: TControl = nil); overload;
 
-/// <summary>경고 메시지를 띄웁니다.</summary>
-/// <param name="AText">메시지 본문.</param>
-/// <param name="ACaption">창 제목. 비우면(기본) <c>Application.Title</c>.</param>
+/// <summary>Shows a warning message.</summary>
+/// <param name="AText">Message body.</param>
+/// <param name="ACaption">Window title. If empty (default), <c>Application.Title</c>.</param>
 procedure ShowWarningMessage(const AText: string; const ACaption: string = ''; AHost: TControl = nil);
 
-/// <summary>오류 메시지를 띄웁니다.</summary>
-/// <param name="AText">메시지 본문.</param>
-/// <param name="ACaption">창 제목. 비우면(기본) <c>Application.Title</c>.</param>
+/// <summary>Shows an error message.</summary>
+/// <param name="AText">Message body.</param>
+/// <param name="ACaption">Window title. If empty (default), <c>Application.Title</c>.</param>
 procedure ShowErrorMessage(const AText: string; const ACaption: string = ''; AHost: TControl = nil);
 
-/// <summary>예/아니오를 묻습니다.</summary>
-/// <param name="AText">질문. 생략 인자만 쓰면 이것이 <b>주 지시문(큰 글씨)</b>이 됩니다.</param>
+/// <summary>Asks yes or no.</summary>
+/// <param name="AText">Question. With only the omitted arguments, this becomes the main instruction (large
+///   text).</param>
 /// <param name="AInstruction">
-///   주 지시문을 따로 두고 싶을 때만 채웁니다. 채우면 이것이 큰 글씨가 되고
-///   <c>AText</c> 는 그 아래 본문으로 내려갑니다.
+///   Fill this only when you want a separate main instruction. If filled, it becomes the large text and
+///   <c>AText</c> moves down into the body below it.
 /// </param>
-/// <param name="ACaption">창 제목(캡션바). 비우면(기본) <c>Application.Title</c>.</param>
-/// <returns>예를 골랐으면 True.</returns>
+/// <param name="ACaption">Window title (caption bar). If empty (default), <c>Application.Title</c>.</param>
+/// <returns>True if Yes was chosen.</returns>
 /// <remarks>
-///   주의: <b>질문 자체가 주 지시문이다.</b> TaskDialog 에서 큰 글씨는 "무엇을 물었는가" 를
-///   담는 자리다. 지시문 자리에 '확인' 같은 낱말을 박으면 정보가 없는 낱말이 크게 뜨고
-///   정작 읽어야 할 질문이 작은 본문으로 밀린다.
+///   Warning: the question itself is the main instruction. In a TaskDialog the large text is where "what was asked"
+///   goes. Putting a word like '확인' in the instruction shows a word without information in large type and pushes
+///   the question that must be read into the small body.
 ///
-///   주의: 캡션바에는 <b>프로그램 이름</b>을 둔다 — Windows TaskDialog 규약이며, 캡션은 좁아
-///   잘리기 쉽고 스크린리더도 주 지시문을 먼저 읽는다. 레거시 <c>MessageBox</c> 를 옮겨
-///   오느라 제목이 필요하면 <c>ACaption</c> 을 채운다.
+///   Warning: the caption bar holds the program name — this is the Windows TaskDialog convention, the caption is
+///   narrow and easily truncated, and screen readers read the main instruction first anyway. If you need a title
+///   because you are porting a legacy <c>MessageBox</c>, fill <c>ACaption</c>.
 /// </remarks>
 /// <summary>
-///   아이콘 종류를 <b>앱이 가로채</b> 다른 그림·색으로 바꾸는 자리.
+///   Where the app intercepts an icon kind and replaces it with another picture and color.
 /// </summary>
-/// <param name="AIcon">바꿔 달라고 들어온 종류.</param>
-/// <param name="AName">쓸 SVG 이름을 채웁니다.</param>
-/// <param name="AColor">쓸 색을 채웁니다.</param>
+/// <param name="AIcon">The kind to be replaced.</param>
+/// <param name="AName">Fill in the SVG name to use.</param>
+/// <param name="AColor">Fill in the color to use.</param>
 /// <returns>
-///   <c>True</c> 면 채운 값을 씁니다. <c>False</c> 면 라이브러리 기본 그림으로 갑니다 —
-///   <b>일부만</b> 바꾸고 나머지는 기본에 맡길 수 있습니다.
+///   With <c>True</c> the filled values are used. With <c>False</c> the library's default picture is used — you can
+///   replace only some and leave the rest to the default.
 /// </returns>
 type
   TTaskDialogIconResolver = reference to function(AIcon: TTaskDialogIcon;
     var AName: string; var AColor: TColor): Boolean;
 
 /// <summary>
-///   모든 태스크 다이얼로그의 아이콘 매핑을 <b>앱이 정하게</b> 합니다. <c>nil</c> 이면
-///   기본으로 되돌립니다.
+///   Lets the app decide the icon mapping of all task dialogs. <c>nil</c> restores the default.
 /// </summary>
 /// <remarks>
-///   주의: <b>창마다 지정하는 것과 다르다.</b> <c>tdiCustom</c> + <c>IconName</c> 은 <b>그
-///    한 창</b>의 그림을 정하는 길이고, 이것은 <b>앱 전체</b>의 그림 집합을 갈아 끼우는
-///    길이다 — 앱 고유의 아이콘 세트를 쓰는데 확인 창만 라이브러리 그림이면 그것만 튄다.
-///   주의: <c>.fpr</c> 의 <c>InitTheme</c> 옆에서 한 번 걸어 두면 된다.
-///   주의: 해석기 안에서 대화상자를 띄우지 말 것 — 그리는 도중에 불린다.
+///   Warning: this differs from specifying it per window. <c>tdiCustom</c> + <c>IconName</c> sets the picture of
+///    that one window, while this swaps the picture set of the whole app — if the app uses its own icon set and
+///    only the confirmation window uses the library pictures, it stands out.
+///   Warning: registering it once next to <c>InitTheme</c> in the <c>.fpr</c> is enough.
+///   Warning: do not open a dialog inside the resolver — it is called during drawing.
 /// </remarks>
 procedure SetTaskDialogIconResolver(const AResolver: TTaskDialogIconResolver);
 
-/// <summary>예/아니오를 묻는다. 기본 버튼은 「아니오」이다.</summary>
-/// <param name="AText">본문에 표시할 질문.</param>
-/// <param name="AInstruction">본문 위에 큰 글씨로 표시할 주 지시문. 비우면 본문만 나온다.</param>
-/// <param name="ACaption">창 제목. 비우면 <c>Application.Title</c> 을 쓴다.</param>
-/// <returns>결과가 <c>mrYes</c> 이면 <c>True</c>.</returns>
+/// <summary>Asks yes or no. The default button is "No".</summary>
+/// <param name="AText">Question to show in the body.</param>
+/// <param name="AInstruction">Main instruction shown in large text above the body. If empty, only the body
+///   appears.</param>
+/// <param name="ACaption">Window title. If empty, <c>Application.Title</c> is used.</param>
+/// <returns><c>True</c> if the result is <c>mrYes</c>.</returns>
 function ConfirmYesNo(const AText: string; const AInstruction: string = '';
   const ACaption: string = ''; AHost: TControl = nil): Boolean;
 
 /// <summary>
-///   <b>되돌릴 수 없는</b> 동작을 묻습니다 — 기본 버튼이 <b>「아니오」</b>입니다.
+///   Asks about an action that cannot be undone — the default button is "No".
 /// </summary>
 /// <remarks>
-///   주의: <b>확인 창은 습관적으로 Enter 를 치는 자리다.</b> 기본이 「예」면 그 습관 하나로
-///   지워지고 되돌릴 방법이 없다. 기본을 「아니오」로 두면 최악의 경우가 <b>아무 일도
-///   안 일어나는 것</b>이 된다 — 한 번 더 눌러야 하는 비용은 그것과 비교가 안 된다.
-///   주의: <b>가르는 기준은 「잘못 눌렀을 때 되돌릴 수 있는가」</b>다. 지우기·덮어쓰기·
-///   초기화는 이쪽, 저장·적용·계속은 <see cref="ConfirmYesNo"/> 쪽이다.
-///   주의: <b>아이콘도 다르다</b> — 물음표가 아니라 경고다. 「고를 수 있는 일」이 아니라
-///   「조심할 일」이라는 뜻을 그림이 먼저 전한다.
+///   Warning: a confirmation window is where people press Enter by habit. If the default is "Yes", that habit alone
+///   deletes things with no way back. With "No" as the default, the worst case is that nothing happens — the cost
+///   of one more click does not compare.
+///   Warning: the criterion is "can it be undone if pressed by mistake". Deleting, overwriting and resetting belong
+///   here; saving, applying and continuing belong to <see cref="ConfirmYesNo"/>.
+///   Warning: the icon differs too — a warning, not a question mark. The picture says first that this is "something
+///   to be careful about", not "something you may choose".
 /// </remarks>
 function ConfirmDanger(const AText: string; const AInstruction: string = '';
   const ACaption: string = ''; AHost: TControl = nil): Boolean;
 
-/// <summary>예/아니오/취소를 묻습니다 — 취소를 따로 구분해야 할 때.</summary>
-/// <param name="AText">질문. 생략 인자만 쓰면 이것이 <b>주 지시문(큰 글씨)</b>이 됩니다.</param>
+/// <summary>Asks yes, no or cancel — when cancel has to be told apart.</summary>
+/// <param name="AText">Question. With only the omitted arguments, this becomes the main instruction (large
+///   text).</param>
 /// <param name="AInstruction">
-///   주 지시문을 따로 두고 싶을 때만 채웁니다. 채우면 <c>AText</c> 가 본문으로 내려갑니다.
+///   Fill this only when you want a separate main instruction. If filled, <c>AText</c> moves down into the body.
 /// </param>
-/// <param name="ACaption">창 제목(캡션바). 비우면(기본) <c>Application.Title</c>.</param>
+/// <param name="ACaption">Window title (caption bar). If empty (default), <c>Application.Title</c>.</param>
 /// <returns><c>mrYes</c> / <c>mrNo</c> / <c>mrCancel</c>.</returns>
-/// <remarks><see cref="ConfirmYesNo"/> 과 같은 규칙입니다.</remarks>
+/// <remarks>The same rules as <see cref="ConfirmYesNo"/>.</remarks>
 function ConfirmCancel(const AText: string; const AInstruction: string = '';
   const ACaption: string = ''; AHost: TControl = nil): Integer;
 

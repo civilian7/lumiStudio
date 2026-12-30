@@ -1,21 +1,21 @@
 ﻿/// <summary>
-///   인터페이스 GUID 로 찾는 프로세스 전역 컨텍스트 저장소. exe 와 모든 BPL 이 <b>같은 값</b>을 본다.
+///   Process-wide context store looked up by interface GUID. The exe and every BPL see the same values.
 /// </summary>
 /// <remarks>
-///   주의: 왜 따로 두는가 — 런타임 패키지(dcc64 37.0)에서 제네릭 클래스의
-///   <c>class var</c>(<c>TContextHolder&lt;T&gt;.FInstance</c> 같은 것)는 <b>그 특수화를 쓰는
-///   모듈마다 따로</b> 생긴다. exe 가 등록한 값을 업무 BPL 이 보지 못하고, 공용 패키지
-///   interface 에 별칭(<c>TFooHolder = TContextHolder&lt;IFoo&gt;</c>)을 선언해도 같다.
-///   여기는 저장소가 <b>제네릭이 아닌 클래스</b>의 class var 이고 이 유닛이 FBCore 에 들어
-///   있으므로 프로세스에 하나뿐이다. 제네릭은 편의 메서드(<c>Get&lt;T&gt;</c>)에만 쓰고,
-///   그것들은 GUID 로 바꿔 이 하나뿐인 저장소를 본다.
+///   Warning: why it is kept separately: with runtime packages (dcc64 37.0), a generic class's <c>class var</c>
+///   (such as <c>TContextHolder&lt;T&gt;.FInstance</c>) is created separately in each module that uses that
+///   specialization. A business BPL does not see the value the exe registered, and declaring an alias
+///   (<c>TFooHolder = TContextHolder&lt;IFoo&gt;</c>) in a common package interface is the same.
+///   Here the store is a class var of a non-generic class, and this unit is in FBCore, so there is only one in the
+///   process. Generics are used only for convenience methods (<c>Get&lt;T&gt;</c>), which convert to a GUID and look at
+///   this single store.
 ///
-///   - 키는 인터페이스 GUID 다. GUID 없는 인터페이스는 거부한다.
-///   - 등록한 객체가 든 모듈(VMT 기준)을 기억하고, 그 모듈이 언로드되면 자동으로 뺀다
-///     (BPL 객체를 붙든 채 언로드되어 댕글링이 되는 것을 막는다).
-///   - 레지스트리는 스레드 안전하다. 등록된 객체 자체의 스레드 안전성은 그 객체의 몫이다.
-///   - 업무 화면용 공유 상태(환자·내원 등)는 이것이 아니라 셸의 Context(범위·변경 통지·
-///     로그아웃 초기화)를 쓴다. 이것은 서비스 객체를 순환 참조 없이 찾는 용도다.
+///   - The key is the interface GUID. Interfaces without a GUID are rejected.
+///   - Remembers the module (by VMT) of each registered object and removes it automatically when that module is unloaded
+///     (prevents dangling by holding a BPL object after unload).
+///   - The registry is thread-safe. The thread safety of the registered objects themselves is theirs.
+///   - Shared state for business screens (patient, visit etc.) uses the shell's Context (scope, change notification,
+///     reset on logout) rather than this. This is for finding service objects without circular references.
 /// </remarks>
 unit System.ContextRegistry;
 
@@ -29,10 +29,10 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>등록 규칙 위반(GUID 없는 인터페이스, 미등록 조회).</summary>
+  /// <summary>Registration rule violation (interface without GUID, lookup of unregistered).</summary>
   EContextError = class(Exception);
 
-  /// <summary>인터페이스 GUID → 인스턴스. 프로세스에 하나.</summary>
+  /// <summary>Interface GUID → instance. One per process.</summary>
   TContextRegistry = class sealed
   strict private
     type
@@ -47,36 +47,36 @@ type
     class function  OwnerModule(const AInstance: IInterface): HMODULE; static;
   public
     /// <summary>
-    ///   <c>T</c> 의 GUID 를 돌려줍니다. GUID 없는 인터페이스면 <c>EContextError</c>.
+    ///   Returns the GUID of <c>T</c>. <c>EContextError</c> for an interface without a GUID.
     /// </summary>
     class function  GuidOf<T: IInterface>: TGUID; static;
 
-    /// <summary>등록합니다. 이미 있으면 <b>덮어씁니다</b>.</summary>
+    /// <summary>Registers. If it exists already, overwrites it.</summary>
     class procedure Register(const AIID: TGUID; const AInstance: IInterface); overload; static;
-    /// <summary>등록합니다(<c>T</c> 의 GUID 키). 이미 있으면 <b>덮어씁니다</b>.</summary>
+    /// <summary>Registers (keyed by the GUID of <c>T</c>). If it exists already, overwrites it.</summary>
     class procedure Register<T: IInterface>(const AInstance: T); overload; static;
-    /// <summary>등록을 해제합니다. 없으면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Unregisters. Does nothing if absent.</summary>
     class procedure Unregister(const AIID: TGUID); overload; static;
-    /// <summary><c>T</c> 의 등록을 해제합니다.</summary>
+    /// <summary>Unregisters <c>T</c>.</summary>
     class procedure Unregister<T: IInterface>; overload; static;
     /// <summary>
-    ///   그 GUID 로 등록되어 있고 <b>지금 그 인스턴스일 때만</b> 해제합니다. 다른 쪽이 이미
-    ///   덮어썼으면 그대로 둡니다 — 객체가 소멸하며 자기 등록만 지울 때 씁니다.
+    ///   Unregisters only if registered under that GUID and it is that instance now. If someone else has already
+    ///   overwritten it, leaves it: use when an object removes only its own registration while being destroyed.
     /// </summary>
     class procedure UnregisterInstance(const AIID: TGUID; const AInstance: IInterface); static;
 
-    /// <summary>조회합니다. 없으면 <c>False</c>.</summary>
+    /// <summary>Looks up. <c>False</c> if absent.</summary>
     class function  TryGet<T: IInterface>(out AInstance: T): Boolean; static;
-    /// <summary>조회합니다. 없으면 <c>EContextError</c>.</summary>
+    /// <summary>Looks up. <c>EContextError</c> if absent.</summary>
     class function  Get<T: IInterface>: T; static;
-    /// <summary>그 GUID 로 등록된 것이 있는지.</summary>
+    /// <summary>Whether something is registered under that GUID.</summary>
     class function  Contains(const AIID: TGUID): Boolean; static;
-    /// <summary>등록 수.</summary>
+    /// <summary>Number of registrations.</summary>
     class function  Count: Integer; static;
 
     /// <summary>
-    ///   그 모듈(exe·BPL)에 클래스가 있는 등록을 모두 빼고 그 수를 돌려줍니다.
-    ///   패키지 언로드 때 자동으로 불립니다(<c>AddModuleUnloadProc</c>).
+    ///   Removes all registrations whose class is in that module (exe, BPL) and returns the count.
+    ///   Called automatically on package unload (<c>AddModuleUnloadProc</c>).
     /// </summary>
     class function  PurgeModule(AModule: HMODULE): Integer; static;
   end;

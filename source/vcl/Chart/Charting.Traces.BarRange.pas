@@ -1,5 +1,6 @@
-﻿/// <summary>barrange 트레이스 — 각 X 위치에 Finance.Low~High 구간을 채운 막대(floating bar).
-/// 값이 0 이 아닌 하한에서 시작하는 구간 막대(기온 범위·주가 변동폭 등). 'barrange' 자가 등록.</summary>
+﻿/// <summary>barrange trace: a bar filled over the interval Finance.Low~High at each X position (floating bar).
+/// Interval bars whose value starts from a non-zero lower bound (temperature range, price range and so on).
+/// Self-registers 'barrange'.</summary>
 unit Charting.Traces.BarRange;
 
 interface
@@ -12,10 +13,10 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>'barrange' 트레이스 렌더러. Finance.Low 에서 High 까지 구간 막대를 그린다.</summary>
+  /// <summary>'barrange' trace renderer. Draws interval bars from Finance.Low to High.</summary>
   TChartBarRangeRenderer = class(TInterfacedObject, IChartTraceRenderer)
   public
-    /// <summary>인접 X 간격의 80% 폭으로 구간 막대를 그린다. NaN 이 있는 점은 건너뛴다.</summary>
+    /// <summary>Draws interval bars at 80% of the adjacent X spacing. Points with NaN are skipped.</summary>
     procedure Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
       const ACanvas: TCanvasBase);
   end;

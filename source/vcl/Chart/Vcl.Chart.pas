@@ -1,6 +1,6 @@
-﻿/// <summary>TChart — figure 를 호스팅하는 VCL 차트 컨트롤.
-/// Paint 에서 D2D DC 캔버스를 바인딩해 파이프라인을 실행한다. Figure 대입은 소유권 이전.
-/// 마우스 휠 줌·드래그 팬·더블클릭 리셋(autorange) 인터랙션 지원.</summary>
+﻿/// <summary>TChart: a VCL chart control that hosts a figure.
+/// In Paint, binds the D2D DC canvas and runs the pipeline. Assigning Figure transfers ownership.
+/// Supports mouse wheel zoom, drag pan and double-click reset (autorange) interaction.</summary>
 unit Vcl.Chart;
 
 interface
@@ -37,54 +37,58 @@ uses
 
 type
   /// <summary>
-  ///   차트 컨트롤. 생성 시 빈 figure 를 가지며, Figure 대입은 소유권 이전
-  ///   (기존 figure 는 해제). 공유가 필요하면 호출자가 복제해서 넘긴다.
+  ///   Chart control. Has an empty figure when created, and assigning Figure transfers ownership
+  ///   (the existing figure is freed). If sharing is needed, the caller passes a clone.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
-  /// <summary>그림에서 고를 수 있는 부분.</summary>
+  /// <summary>Parts of the picture that can be picked.</summary>
   TChartPart = (
     chpNone,
-    /// <summary>다른 무엇도 아닌 자리 — 그림의 바탕.</summary>
+    /// <summary>A place that is nothing else: the background of the picture.</summary>
     chpPaper,
     chpTitle,
     chpSubtitle,
     chpLegend,
-    /// <summary>plot 영역의 빈 자리.</summary>
+    /// <summary>An empty place in the plot area.</summary>
     chpPlot,
-    /// <summary>주 수평축과 주 수직축 — 놓인 쪽(Position)과 무관하게 Layout.XAxis, Layout.YAxis.</summary>
+    /// <summary>The primary horizontal and vertical axes: Layout.XAxis and Layout.YAxis regardless of which side they are
+/// on (Position).</summary>
     chpXAxis,
     chpYAxis,
-    /// <summary>보조 축(Layout.XAxisTop, Layout.YAxisRight). 그 축을 쓰는 시리즈가 있을 때만 잡힌다.</summary>
+    /// <summary>Secondary axes (Layout.XAxisTop, Layout.YAxisRight). Picked only when there is a series using the
+/// axis.</summary>
     chpXAxisTop,
     chpYAxisRight,
-    /// <summary>시리즈 — 점, 선, 막대의 몸통.</summary>
+    /// <summary>Series: the body of points, lines and bars.</summary>
     chpTrace);
 
-  /// <summary>그림의 한 부분을 눌렀을 때.</summary>
-  /// <param name="ATrace">chpTrace 이면 그 시리즈, chpLegend 이면 누른 항목의 시리즈(항목 밖이면 nil), 그 밖에는 nil.</param>
-  /// <param name="APoint">누른 점이나 막대의 번호, 범례에서는 조각의 번호. 알 수 없으면 -1.</param>
+  /// <summary>When a part of the picture is pressed.</summary>
+  /// <param name="ATrace">The series for chpTrace; for chpLegend the series of the pressed item (nil outside the
+  /// items); otherwise nil.</param>
+  /// <param name="APoint">Number of the pressed point or bar; in the legend, the slice number. -1 if unknown.</param>
   TChartPartEvent = procedure(ASender: TObject; APart: TChartPart; ATrace: TChartTrace; APoint: Integer) of object;
 
   TChart = class(TChartControl, IAccessibleControl, IViewTarget, IEditTarget, IExportTarget)
   private
     FAnimPhase: Single;
     FAnimTimer: TTimer;
-    FRevealPhase: Single;   // 로드 reveal 진행률(1=완료)
+    FRevealPhase: Single;   // load reveal progress (1 = done)
     FFigure: TChartFigure;
     FEmphasisIdx: Integer;
     FHoverIdx: Integer;
     FHoverTrace: TChartTrace;
     FHitIndexes: TObjectDictionary<TChartTrace, TChartHitIndex>;
-    FDragIdx: Integer;      // 드래그 중인 점 인덱스(-1=없음)
-    FDragTrace: TChartTrace;   // 드래그 중인 트레이스
-    { 그리기 모드에서 마지막으로 점을 더한 트레이스와 시각 — 더블클릭의 첫 클릭이 더한 점을 걷어 낸다. }
+    FDragIdx: Integer;      // index of the point being dragged (-1 = none)
+    FDragTrace: TChartTrace;   // trace being dragged
+    { the trace a point was last added to in drawing mode, and the time: removes the point the first click of a double
+  click added. }
     FDrawLastTrace: TChartTrace;
     FDrawLastTick: UInt64;
     FInteractive: Boolean;
     FLastInfo: TChartPlotInfo;
     FPanLast: TPoint;
     FPanning: Boolean;
-    FSlideMode: Integer;    // 0=없음 1=창이동 2=좌핸들 3=우핸들
+    FSlideMode: Integer;    // 0=none 1=window move 2=left handle 3=right handle
     FSlideStartX: Integer;
     FSlideStartLo: Double;
     FSlideStartHi: Double;
@@ -100,11 +104,14 @@ type
     function BarAt(AX, AY: Single; out APoint: Integer): TChartTrace;
     procedure SetSelectedTrace(AValue: TChartTrace);
     function ShownEmphasis: Integer;
-    /// <summary>현재 Vcl.Themes 색을 Figure.Layout 에 매핑한다. 생성·테마 변경·ThemeColors 를 켤 때 호출.</summary>
-    /// <remarks>주의: Figure 를 갈아 끼울 때는 부르지 않는다 — 새 figure 가 들고 온 배경·축 색(JSON 의
-    ///   <c>backgroundColor</c> 등)을 지우지 않기 위해서다. 테마 색을 입히려면 대입 뒤 ThemeColors 를 껐다 켠다.</remarks>
+    /// <summary>Maps the current Vcl.Themes colors to Figure.Layout. Called on creation, on theme change and when
+    /// ThemeColors is turned on.</summary>
+    /// <remarks>Warning: not called when Figure is swapped, so that the background and axis colors the new figure
+    ///   brought (JSON <c>backgroundColor</c> and so on) are not erased. To apply theme colors, turn ThemeColors off
+    ///   and on after assigning.</remarks>
     procedure ApplyThemeToLayout;
-    /// <summary>호버·드래그가 가리키는 트레이스가 아직 figure 에 있는지 보고, 없으면 그 상태를 지운다.</summary>
+    /// <summary>Checks whether the trace that hover or drag points to is still in the figure, and if not clears that
+/// state.</summary>
     procedure DropStaleTraceRefs;
     procedure SetThemeColors(AValue: Boolean);
     procedure DoViewChanged;
@@ -119,7 +126,7 @@ type
     function  DomainToPixelY(AValue: Double; ARightAxis: Boolean = False): Single;
     procedure ApplyRangeX(const ARange: TChartRange);
     procedure ApplyRangeY(const ARange: TChartRange);
-    { 트레이스의 점 찾기. 다시 그리면 버린다 }
+    { finds points of traces. Discarded on redraw }
     function  HitIndex(ATrace: TChartTrace): TChartHitIndex;
     function  TraceXformX(ATrace: TChartTrace): TChartAxisXform;
     function  TraceXformY(ATrace: TChartTrace): TChartAxisXform;
@@ -130,8 +137,9 @@ type
     procedure UpdateAnimation;
     procedure RenderToCanvas(const ACanvas: TCanvasBase; ALogW, ALogH: Single);
   protected
-    /// <summary>테마가 바뀌면 Layout 의 '감싸는' 색(배경·축·격자·라벨)을 다시 매핑하고 재그린다.
-    ///   데이터 계열 색(Colorway)은 건드리지 않는다 — 계열 구분은 테마가 아니라 데이터 표현이다.</summary>
+    /// <summary>When the theme changes, remaps the Layout's surrounding colors (background, axes, grid, labels) and
+    ///   redraws. The data series colors (Colorway) are not touched: telling series apart is data representation, not
+    ///   theme.</summary>
     procedure ThemeChanged; override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     function  UsesStyleFont: Boolean; override;
@@ -153,10 +161,10 @@ type
     destructor Destroy; override;
 
 
-    { IAccessibleControl — 차트는 UIA 상 '이미지'다. 스크린리더가 픽셀을 읽을 수는 없으므로,
-      제목과 계열 구성을 Name/Value 로 노출해 "무엇을 보여주는 그림인지" 를 전달한다.
-      데이터 점 하나하나를 자식 요소로 펼치지는 않는다 — 수천 점짜리 트레이스에서
-      UIA 트리가 폭발하고, 스크린리더 탐색이 사실상 불가능해지기 때문이다. }
+    { IAccessibleControl: in UIA a chart is an 'image'. A screen reader cannot read pixels, so the title and series
+      composition are exposed as Name/Value to convey "what picture it is". The individual data points are not expanded
+      as child elements, because with traces of thousands of points the UIA tree explodes and screen reader navigation
+      becomes practically impossible. }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -179,104 +187,114 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    /// <summary>현재 보기를 데이터 전체로 리셋(autorange 복원) 후 다시 그린다.</summary>
+    /// <summary>Resets the current view to the whole data (restores autorange) and redraws.</summary>
     procedure ResetView;
-    /// <summary>보기 명령을 할 수 있는가(IViewTarget).</summary>
+    /// <summary>Whether the view command can be done (IViewTarget).</summary>
     function  CanView(ACommand: TViewCommand): Boolean;
-    /// <summary>보기 명령을 수행한다(IViewTarget).</summary>
+    /// <summary>Performs the view command (IViewTarget).</summary>
     procedure ExecuteView(ACommand: TViewCommand);
-    // IEditTarget — 복사만 한다(읽기 전용 표시). 나머지는 False 라 그 액션이 흐려진다.
-    /// <summary>False — 잘라낼 수 없다.</summary>
+    // IEditTarget: copy only (read-only display). The rest are False, so those actions are grayed out.
+    /// <summary>False: cannot cut.</summary>
     function  CanCut: Boolean;
-    /// <summary>복사할 것이 있으면 True.</summary>
+    /// <summary>True if there is something to copy.</summary>
     function  CanCopy: Boolean;
-    /// <summary>False — 붙여넣을 수 없다.</summary>
+    /// <summary>False: cannot paste.</summary>
     function  CanPaste: Boolean;
-    /// <summary>False — 지울 수 없다.</summary>
+    /// <summary>False: cannot delete.</summary>
     function  CanDelete: Boolean;
-    /// <summary>False — 전체 선택이 없다.</summary>
+    /// <summary>False: there is no select all.</summary>
     function  CanSelectAll: Boolean;
-    /// <summary>아무것도 하지 않는다.</summary>
+    /// <summary>Does nothing.</summary>
     procedure EditCut;
-    /// <summary>복사한다.</summary>
+    /// <summary>Copies.</summary>
     procedure EditCopy;
-    /// <summary>아무것도 하지 않는다.</summary>
+    /// <summary>Does nothing.</summary>
     procedure EditPaste;
-    /// <summary>아무것도 하지 않는다.</summary>
+    /// <summary>Does nothing.</summary>
     procedure EditDelete;
-    /// <summary>아무것도 하지 않는다.</summary>
+    /// <summary>Does nothing.</summary>
     procedure EditSelectAll;
 
     /// <summary>
-    ///   X 가시 범위(뷰포트)를 [AMin, AMax] 로 설정(AutoRange=False)하고 다시 그린다.
-    ///   범주 축이면 데이터 도메인 [-0.5, N-0.5] 으로 자동 클램프된다.
+    ///   Sets the visible X range (viewport) to [AMin, AMax] (AutoRange=False) and redraws.
+    ///   On a category axis it is clamped automatically to the data domain [-0.5, N-0.5].
     /// </summary>
     procedure SetViewRangeX(AMin, AMax: Double);
-    /// <summary>X 축을 AutoRange(전체 표시)로 되돌리고 다시 그린다.</summary>
+    /// <summary>Returns the X axis to AutoRange (show all) and redraws.</summary>
     procedure SetViewAutoX;
-    /// <summary>현재 X 가시 범위. AutoRange 면 마지막 렌더의 실제 범위를 반환.</summary>
+    /// <summary>The current visible X range. If AutoRange, returns the actual range of the last render.</summary>
     function ViewRangeX: TChartRange;
-    /// <summary>X 범주 축의 범주 개수(범주 축이 아니면 0).</summary>
+    /// <summary>Number of categories of the X category axis (0 if not a category axis).</summary>
     function CategoryCountX: Integer;
 
-    /// <summary>figure 가 3D 트레이스를 포함하는지(3D 파이프라인으로 렌더되는지).</summary>
+    /// <summary>Whether the figure contains 3D traces (is rendered with the 3D pipeline).</summary>
     function Is3DScene: Boolean;
 
-    /// <summary>현재 figure 를 PNG 파일로 저장한다. 애니메이션·강조·reveal 은 정지 상태(완료)로 렌더된다.</summary>
-    /// <param name="APath">저장할 PNG 파일 경로.</param>
-    /// <param name="AScale">해상도 배율(기본 1.0) — 1보다 크면 더 높은 해상도의 PNG 를 만든다.</param>
+    /// <summary>Saves the current figure as a PNG file. Animation, emphasis and reveal are rendered in the stopped
+/// (finished) state.</summary>
+    /// <param name="APath">Path of the PNG file to save.</param>
+    /// <param name="AScale">Resolution factor (default 1.0): greater than 1 makes a higher-resolution PNG.</param>
     procedure SaveToPng(const APath: string; AScale: Single = 1.0);
-    /// <summary>현재 figure 를 비트맵으로 렌더해 클립보드에 복사한다. 애니메이션·강조·reveal 은 정지 상태로 렌더된다.</summary>
-    /// <param name="AScale">해상도 배율(기본 1.0) — 1보다 크면 더 높은 해상도로 렌더 후 복사한다.</param>
+    /// <summary>Renders the current figure to a bitmap and copies it to the clipboard. Animation, emphasis and reveal are
+/// rendered in the stopped state.</summary>
+    /// <param name="AScale">Resolution factor (default 1.0): greater than 1 renders at higher resolution before
+    /// copying.</param>
     procedure CopyToClipboard(AScale: Single = 1.0);
-    /// <summary>현재 figure 를 SVG 파일로 저장한다(벡터, 해상도 독립). 애니메이션·강조·reveal 은 정지 상태로 렌더된다.</summary>
-    /// <param name="APath">저장할 SVG 파일 경로.</param>
+    /// <summary>Saves the current figure as an SVG file (vector, resolution independent). Animation, emphasis and reveal
+/// are rendered in the stopped state.</summary>
+    /// <param name="APath">Path of the SVG file to save.</param>
     procedure SaveToSvg(const APath: string);
-    /// <summary>이 형식으로 내보낼 수 있는가(IExportTarget).</summary>
+    /// <summary>Whether it can be exported in this format (IExportTarget).</summary>
     function  CanExport(AFormat: TExportFormat): Boolean;
-    /// <summary>파일로 내보낸다(IExportTarget).</summary>
+    /// <summary>Exports to a file (IExportTarget).</summary>
     procedure ExportFile(AFormat: TExportFormat; const AFileName: string);
 
-    /// <summary>차트 명세(모델 객체). 대입 시 소유권이 컨트롤로 이전되고 다시 그린다.
-    /// 코드 전용 — DFM/Object Inspector 에는 노출되지 않는다(SSOT 는 FigureJson).</summary>
+    /// <summary>Chart specification (model object). On assignment ownership moves to the control and it redraws.
+    /// Code only: not exposed in the DFM or Object Inspector (the SSOT is FigureJson).</summary>
     property Figure: TChartFigure read FFigure write SetFigure;
-    /// <summary>컨트롤 좌표 (AX, AY) 에 있는 시리즈 — 막대 몸통, 점, 선의 순서로 본다. 없으면 nil. 범례는 보지 않는다(PartAt 이 본다).</summary>
-    /// <param name="APoint">그 자리의 점이나 막대의 번호. 알 수 없으면 -1.</param>
-    /// <remarks>주의: 마지막으로 그린 그림으로 잰다 — 그리기 전이거나 3D 그림이면 nil 이다.</remarks>
+    /// <summary>The series at the control coordinates (AX, AY): looks at bar bodies, points, then lines. nil if none. The
+/// legend is not looked at (PartAt looks at it).</summary>
+    /// <param name="APoint">Number of the point or bar at that place. -1 if unknown.</param>
+    /// <remarks>Warning: measured on the last drawn picture: nil before drawing or for a 3D picture.</remarks>
     function TraceAt(AX, AY: Integer; out APoint: Integer): TChartTrace;
-    /// <summary>고른 시리즈. 다른 시리즈가 흐려져 이것이 도드라진다(시리즈가 둘 이상일 때). nil 이면 고른 것이 없다.</summary>
-    /// <remarks>주의: figure 를 바꾸거나 그 트레이스가 Data 에서 빠지면 저절로 nil 이 된다.</remarks>
+    /// <summary>The picked series. The other series are dimmed so that this one stands out (when there are two or more
+/// series). nil means nothing is picked.</summary>
+    /// <remarks>Warning: becomes nil by itself when the figure is changed or the trace is removed from Data.</remarks>
     property SelectedTrace: TChartTrace read FSelectedTrace write SetSelectedTrace;
-    /// <summary>컨트롤 좌표 (AX, AY) 에 있는 부분. 시리즈가 가장 먼저고, 그다음이 제목·부제·범례·plot·축, 남는 자리는 바탕이다.</summary>
-    /// <remarks>주의: 마지막으로 그린 그림으로 잰다 — 그리기 전이거나 3D 그림이면 chpNone 이다.</remarks>
+    /// <summary>The part at the control coordinates (AX, AY). Series come first, then title, subtitle, legend, plot and
+/// axes, and the remaining places are the background.</summary>
+    /// <remarks>Warning: measured on the last drawn picture: chpNone before drawing or for a 3D picture.</remarks>
     function PartAt(AX, AY: Integer; out ATrace: TChartTrace; out APoint: Integer): TChartPart;
-    /// <summary>그 부분이 차지한 자리(96DPI 논리 좌표). 시리즈와 chpNone 은 빈 사각형이다.</summary>
-    /// <remarks>축의 자리는 plot 과 바깥 여백 사이의 띠다 — 눈금 이름과 축 제목이 그 안에 있다.</remarks>
+    /// <summary>The place that part occupies (96DPI logical coordinates). Series and chpNone give an empty
+/// rectangle.</summary>
+    /// <remarks>The place of an axis is the strip between the plot and the outer margin: tick names and the axis title
+    /// are inside it.</remarks>
     function PartRect(APart: TChartPart): TRectF;
-    /// <summary>고른 부분 — 그 둘레에 끊긴 테두리가 그려진다(내보낸 그림에는 없다). chpTrace 는 SelectedTrace 로 고른다.</summary>
+    /// <summary>The picked part: a dashed outline is drawn around it (not in exported pictures). chpTrace is picked with
+/// SelectedTrace.</summary>
     property SelectedPart: TChartPart read FSelectedPart write SetSelectedPart;
 
   published
     /// <summary>
-    ///   디자인타임 Plotly/ECharts option JSON — 설정 시 파싱해 Figure 로 표시(디자이너 미리보기).
-    ///   DFM 에는 이 JSON 문자열만 저장된다(SSOT 유지).
+    ///   Design-time Plotly/ECharts option JSON: when set, it is parsed and shown as the Figure (designer preview).
+    ///   Only this JSON string is stored in the DFM (keeps the SSOT).
     /// </summary>
     property FigureJson: TStrings read FFigureJson write SetFigureJson;
 
-    /// <summary>휠 줌·드래그 팬·더블클릭 리셋 활성 (기본 True).</summary>
+    /// <summary>Enables wheel zoom, drag pan and double-click reset (default True).</summary>
     property Interactive: Boolean read FInteractive write FInteractive default True;
-    /// <summary>마우스 hover 시 최근접 점 강조+툴팁 (기본 True).</summary>
+    /// <summary>On mouse hover, emphasizes the nearest point and shows a tooltip (default True).</summary>
     property ShowTooltip: Boolean read FShowTooltip write FShowTooltip default True;
     /// <summary>
-    ///   차트를 <b>감싸는</b> 색(배경·축·격자·라벨·제목·범례)을 현재 Vcl.Themes 에서 가져올지 여부 (기본 True).
-    ///   테마가 바뀌면 자동으로 다시 매핑된다.
-    ///   <para>주의: <b>figure 가 자기 색을 들고 오는 경우 False 로 둘 것</b> — True 이면 테마 적용이
-    ///   Layout 의 해당 색들을 덮어쓰므로, JSON/코드로 지정한 <c>paper_bgcolor</c> 같은 값이 사라진다.
-    ///   데이터 계열 색(<c>Colorway</c>)은 이 속성과 무관하게 <b>절대 건드리지 않는다</b>.</para>
+    ///   Whether the colors surrounding the chart (background, axes, grid, labels, title, legend) are taken from the
+    ///   current Vcl.Themes (default True). They are remapped automatically when the theme changes.
+    ///   <para>Warning: leave it False when the figure brings its own colors: if True, applying the theme overwrites
+    ///   those colors of the Layout, so values such as <c>paper_bgcolor</c> given by JSON or code disappear.
+    ///   The data series colors (<c>Colorway</c>) are never touched regardless of this property.</para>
     /// </summary>
     property ThemeColors: Boolean read FThemeColors write SetThemeColors default True;
 
-    // 표준 레이아웃·외관 속성(디자이너 노출)
+    // standard layout and appearance properties (exposed in the designer)
     property Align;
     property Anchors;
     property Color;
@@ -291,15 +309,17 @@ type
     property TabStop;
     property Visible;
 
-    /// <summary>드래그 팬·휠 줌으로 가시 범위가 바뀐 직후 발생(스크롤바 동기화용).</summary>
+    /// <summary>Raised right after drag pan or wheel zoom changes the visible range (for scroll bar sync).</summary>
     property OnViewChanged: TNotifyEvent read FOnViewChanged write FOnViewChanged;
     /// <summary>
-    ///   그림을 눌렀다 뗐을 때(끌지 않고) 그 자리의 부분을 알린다 — 제목, 부제, 범례, 축, plot, 시리즈, 바탕.
-    ///   고른 표시는 저절로 하지 않는다: <c>SelectedPart</c>(시리즈는 <c>SelectedTrace</c>)에 넣어야 한다.
+    ///   When the picture is pressed and released (without dragging), reports the part at that place: title, subtitle,
+    ///   legend, axis, plot, series, background.
+    ///   The selection mark is not made by itself: you must put it in <c>SelectedPart</c> (<c>SelectedTrace</c> for a
+    ///   series).
     /// </summary>
     property OnPartClick: TChartPartEvent read FOnPartClick write FOnPartClick;
 
-    // 표준 입력 이벤트(디자이너 노출) — 모든 마우스/키 override 가 inherited 를 호출하므로 발생함
+    // standard input events (exposed in the designer): all mouse/key overrides call inherited, so they are raised
     property OnClick;
     property OnContextPopup;
     property OnDblClick;
@@ -315,17 +335,22 @@ type
     property OnResize;
   end;
 
-/// <summary>축 종류를 따르는 휠 줌 — 로그 축은 log10 공간에서 피벗을 고정해 당기고 민다.</summary>
-/// <remarks>주의: 로그 축을 선형으로 줌하면 축소 한 번에 최솟값이 0 이하로 내려가 그림이 통째로 사라진다.</remarks>
+/// <summary>Wheel zoom that follows the axis type: a log axis keeps the pivot fixed and pulls and pushes in log10
+/// space.</summary>
+/// <remarks>Warning: zooming a log axis linearly drops the minimum to 0 or less after one zoom out, and the whole
+/// picture disappears.</remarks>
 function ZoomAxisRange(const ARange: TChartRange; APivot, AFactor: Double;
   AType: TChartAxisType): TChartRange;
-/// <summary>축 종류를 따르는 팬 — AFrom 에 있던 값이 ATo 로 가도록 옮긴다(로그 축은 비율로).</summary>
+/// <summary>Pan that follows the axis type: moves so that the value at AFrom goes to ATo (by ratio on a log
+/// axis).</summary>
 function PanAxisRange(const ARange: TChartRange; AFrom, ATo: Double;
   AType: TChartAxisType): TChartRange;
-/// <summary>dataZoom 슬라이더 끌기 — 시작 창 [ALo, AHi](%)를 ADeltaPct 만큼 옮기거나(AMode=1) 왼쪽(2)·오른쪽(3)
-/// 핸들을 움직인 새 창. 결과는 언제나 0..100 안이고, 핸들로 줄일 때는 폭 2% 를 남긴다.</summary>
-/// <remarks>주의: 시작 창이 이미 범위를 벗어나 있어도(JSON 의 start/end) 0..100 으로 접는다. 창이 2% 보다 좁은 채
-///   끝에 붙어 있으면 핸들 한계가 범위 밖이 되는데, EnsureRange 로 자르면 음수 시작·100 넘는 끝이 나온다.</remarks>
+/// <summary>Dragging the dataZoom slider: the new window obtained by moving the start window [ALo, AHi] (%) by
+/// ADeltaPct (AMode=1) or moving the left (2) or right (3) handle. The result is always within 0..100, and when
+/// shrinking by a handle a width of 2% remains.</summary>
+/// <remarks>Warning: even if the start window is already out of range (JSON start/end), it is folded into 0..100. If
+///   a window narrower than 2% sits against an end, the handle limit is out of range, and clipping with EnsureRange
+///   gives a negative start or an end beyond 100.</remarks>
 function SlideZoomWindow(AMode: Integer; ALo, AHi, ADeltaPct: Double): TChartRange;
 
 implementation

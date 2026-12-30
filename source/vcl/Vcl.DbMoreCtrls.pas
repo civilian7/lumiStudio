@@ -1,13 +1,14 @@
 ﻿/// <summary>
-///   DB 연동 컨트롤 — 증감·스크롤바, 글꼴·선·무늬 콤보, 색 팔레트, 체크·라디오 묶음, 드롭다운 단추, 좌우 목록,
-///   검색 상자, 폴더 고르기, 이름/값 표와 표시 전용(게이지·흐르는 글자; 바코드는 Vcl.DbBarcode).
+///   DB-bound controls — up-down and scroll bar, font, line and pattern combos, color palette, check and radio
+///   groups, drop-down button, dual lists, search box, folder picker, name/value table and display only (gauge,
+///   scrolling text; barcode is Vcl.DbBarcode).
 /// </summary>
 /// <remarks>
-///   <c>Vcl.DataControls</c>·<c>Vcl.DbValueCtrls</c> 와 같은 계약이다: <c>DataSource</c>·<c>DataField</c> 로 데이터셋에 잇거나
-///   <c>BindTo</c> 로 다른 소스(JSON·XML)에 잇는다. 사용자가 값을 바꾸면 레코드를 편집 상태로 올리고,
-///   레코드가 저장될 때 필드에 쓴다.
-///   주의: 편집 상태로 올리지 못하면(읽기 전용 데이터셋·필드) 화면 값을 필드 값으로 <b>되돌린다</b> —
-///   화면만 바뀌고 저장되지 않는 값을 남기지 않는다.
+///   Same contract as <c>Vcl.DataControls</c> and <c>Vcl.DbValueCtrls</c>: link to a dataset with <c>DataSource</c>
+///   and <c>DataField</c>, or to another source (JSON, XML) with <c>BindTo</c>. When the user changes the value the
+///   record is put into edit state, and it is written to the field when the record is saved.
+///   Warning: if it cannot be put into edit state (read-only dataset or field), the screen value is reverted to the
+///   field value — no value is left that changed only on screen and is not saved.
 /// </remarks>
 unit Vcl.DbMoreCtrls;
 
@@ -45,10 +46,10 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>증감 단추. <c>Position</c> 을 정수 필드와 양방향으로 잇는다. 필드가 NULL 이면 <c>Min</c> 을 보인다.</summary>
+  /// <summary>Up-down button. Links <c>Position</c> with an integer field both ways. If the field is NULL it shows <c>Min</c>.</summary>
   /// <remarks>
-  ///   주의: 편집으로 치는 것은 <b>단추·키로 한 조작</b>뿐이다. 코드가 <c>Position</c> 에 넣은 값은 필드에 쓰지 않는다
-  ///   (조상이 그 경로에서는 <c>OnClick</c> 을 내지 않는다).
+  ///   Warning: only operations by the buttons and keys count as editing. A value code puts into <c>Position</c> is
+  ///   not written to the field (the ancestor does not raise <c>OnClick</c> on that path).
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBUpDown = class(TUpDown)
@@ -69,29 +70,29 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>단추나 키로 값을 올리고 내렸을 때 발생한다.</summary>
+    /// <summary>Fired when the value was stepped with buttons or keys.</summary>
     property OnClick: TUpDownClickEvent read FUserOnClick write FUserOnClick;
   end;
 
-  /// <summary>스크롤바. <c>Position</c> 을 정수 필드와 양방향으로 잇는다. 필드가 NULL 이면 <c>Min</c> 을 보인다.</summary>
+  /// <summary>Scroll bar. Links <c>Position</c> with an integer field both ways. If the field is NULL it shows <c>Min</c>.</summary>
   /// <remarks>
-  ///   주의: 조상은 코드가 <c>Position</c> 에 넣은 값에도 <c>OnChange</c> 를 낸다 — 그래서 코드로 옮긴 위치도
-  ///   편집으로 쳐서 필드에 쓴다.
+  ///   Warning: the ancestor raises <c>OnChange</c> also for values code puts into <c>Position</c> — so a position
+  ///   moved by code is also treated as editing and written to the field.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBScrollBar = class(TScrollBar)
@@ -112,28 +113,29 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>위치가 바뀌면 발생한다(사용자 조작과 필드 변화 모두).</summary>
+    /// <summary>Fired when the position changes (both user action and field change).</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
-  /// <summary>글꼴 콤보. 글꼴 이름(<c>SelectedFont</c>)을 문자열 필드와 양방향으로 잇는다. 필드가 NULL 이면 칸을 비운다.</summary>
+  /// <summary>Font combo. Links the font name (<c>SelectedFont</c>) with a string field both ways. If the field is NULL the box is emptied.</summary>
   /// <remarks>
-  ///   주의: 필드에 쓰는 것은 <b>확정한 값</b>뿐이다(목록에서 고르기·Enter·포커스 이동). 치는 도중의 글자는 쓰지 않는다.
+  ///   Warning: only a committed value (pick from the list, Enter, focus move) is written to the field. Text being
+  ///   typed is not written.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBFontComboBox = class(TFontComboBox)
@@ -154,29 +156,29 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>사용자가 글꼴을 확정했을 때 발생한다.</summary>
+    /// <summary>Fired when the user committed a font.</summary>
     property OnFontChange: TFontNameEvent read FUserOnFontChange write FUserOnFontChange;
   end;
 
-  /// <summary>글꼴 크기 콤보. 크기(<c>SelectedSize</c>)를 실수 필드와 양방향으로 잇는다. 필드가 NULL 이면 칸을 비운다.</summary>
+  /// <summary>Font size combo. Links the size (<c>SelectedSize</c>) with a float field both ways. If the field is NULL the box is emptied.</summary>
   /// <remarks>
-  ///   주의: 필드에 쓰는 것은 <b>확정한 값</b>뿐이다(목록에서 고르기·Enter·포커스 이동). 숫자로 읽히지 않는 글자는
-  ///   조상이 확정으로 치지 않으므로 필드에 가지 않는다.
+  ///   Warning: only a committed value (pick from the list, Enter, focus move) is written to the field. The ancestor
+  ///   does not treat text that cannot be read as a number as committed, so it does not reach the field.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBFontSizeComboBox = class(TFontSizeComboBox)
@@ -195,33 +197,34 @@ type
     procedure UserChanged;
     procedure InternalSizeChange(ASender: TObject; ASize: Double);
   protected
-    /// <summary>글자를 고치는 즉시 편집을 시작한다. <c>OnSizeChange</c> 는 칸을 떠날 때 온다.</summary>
+    /// <summary>Editing starts as soon as text is changed. <c>OnSizeChange</c> comes when the box is left.</summary>
     procedure DoChange; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>사용자가 크기를 확정했을 때 발생한다.</summary>
+    /// <summary>Fired when the user committed a size.</summary>
     property OnSizeChange: TFontSizeEvent read FUserOnSizeChange write FUserOnSizeChange;
   end;
 
-  /// <summary>선모양 콤보. 고른 모양(<c>Kind</c>)의 서수를 정수 필드와 양방향으로 잇는다.</summary>
+  /// <summary>Line shape combo. Links the ordinal of the picked shape (<c>Kind</c>) with an integer field both ways.</summary>
   /// <remarks>
-  ///   주의: 필드가 NULL 이거나 목록에 없는 서수면 <b>고른 것이 없는 상태</b>(<c>ItemIndex = -1</c>)로 둔다 —
-  ///   그대로 두면 앞 레코드의 모양이 이 레코드의 값처럼 보인다. 그 상태에서 <c>Kind</c> 는 <c>lskSolid</c> 를 돌려준다.
+  ///   Warning: if the field is NULL or an ordinal not in the list, nothing is selected (<c>ItemIndex = -1</c>) —
+  ///   leaving it would make the previous record's shape look like this record's value. In that state <c>Kind</c>
+  ///   returns <c>lskSolid</c>.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBLineStyleComboBox = class(TLineStyleComboBox)
@@ -242,30 +245,30 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>고른 값이 바뀌면 발생한다.</summary>
+    /// <summary>Fired when the picked value changes.</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
-  /// <summary>선굵기 콤보. 고른 굵기(<c>LineWidth</c>)를 실수 필드와 양방향으로 잇는다.</summary>
+  /// <summary>Line width combo. Links the picked width (<c>LineWidth</c>) with a float field both ways.</summary>
   /// <remarks>
-  ///   주의: 목록에 없는 굵기는 <b>가장 가까운 항목</b>으로 보인다(조상의 규칙). 사용자가 고르기 전에는 필드 값을
-  ///   건드리지 않으므로 보기만 해서는 값이 바뀌지 않는다.
-  ///   주의: 필드가 NULL 이면 고른 것이 없는 상태(<c>ItemIndex = -1</c>)로 둔다.
+  ///   Warning: a width not in the list shows as the nearest item (the ancestor's rule). Until the user picks, the
+  ///   field value is not touched, so merely viewing does not change the value.
+  ///   Warning: if the field is NULL, nothing is selected (<c>ItemIndex = -1</c>).
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBLineWidthComboBox = class(TLineWidthComboBox)
@@ -286,29 +289,29 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>고른 값이 바뀌면 발생한다.</summary>
+    /// <summary>Fired when the picked value changes.</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
-  /// <summary>채우기 무늬 콤보. 고른 무늬(<c>BrushStyle</c>)의 서수를 정수 필드와 양방향으로 잇는다.</summary>
+  /// <summary>Fill pattern combo. Links the ordinal of the picked pattern (<c>BrushStyle</c>) with an integer field both ways.</summary>
   /// <remarks>
-  ///   주의: 필드가 NULL 이거나 <c>TBrushStyle</c> 범위 밖이면 고른 것이 없는 상태(<c>ItemIndex = -1</c>)로 둔다.
-  ///   그 상태에서 <c>BrushStyle</c> 은 <c>bsSolid</c> 를 돌려준다.
+  ///   Warning: if the field is NULL or outside the <c>TBrushStyle</c> range, nothing is selected
+  ///   (<c>ItemIndex = -1</c>). In that state <c>BrushStyle</c> returns <c>bsSolid</c>.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBBrushComboBox = class(TBrushComboBox)
@@ -329,29 +332,29 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>고른 값이 바뀌면 발생한다.</summary>
+    /// <summary>Fired when the picked value changes.</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
-  /// <summary>색 팔레트. 고른 색(<c>Selected</c>)을 <c>TColor</c> 값 그대로 정수 필드와 양방향으로 잇는다. 필드가 NULL 이면 <c>clNone</c>.</summary>
+  /// <summary>Color palette. Links the picked color (<c>Selected</c>) as the <c>TColor</c> value with an integer field both ways. <c>clNone</c> if the field is NULL.</summary>
   /// <remarks>
-  ///   사용자가 색을 고르면 <c>Selected</c> 를 그 색으로 옮긴 뒤 필드에 쓴다(조상은 고른 색을 알리기만 하고
-  ///   <c>Selected</c> 는 호출측에 맡긴다). <c>OnPick</c> 은 그 뒤에 그대로 발생한다.
+  ///   When the user picks a color, <c>Selected</c> is moved to it and then written to the field (the ancestor only
+  ///   reports the picked color and leaves <c>Selected</c> to the caller). <c>OnPick</c> still fires afterwards.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBColorPalette = class(TColorPalette)
@@ -368,30 +371,30 @@ type
     procedure UpdateData(ASender: TObject);
     procedure UserChanged;
   protected
-    /// <summary>고른 색을 <c>Selected</c> 와 필드에 옮긴 뒤 조상의 통지를 낸다.</summary>
-    /// <param name="AColor">사용자가 고른 색.</param>
+    /// <summary>Moves the picked color to <c>Selected</c> and the field, then raises the ancestor's notification.</summary>
+    /// <param name="AColor">Color the user picked.</param>
     procedure DoPick(AColor: TColor); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
   end;
 
-  /// <summary>글꼴 스타일 단추 묶음. 켜진 속성(<c>Features</c>)을 비트마스크로 정수 필드와 양방향으로 잇는다. 필드가 NULL 이면 모두 끈다.</summary>
-  /// <remarks>비트 번호는 <c>Ord(TFontFeature)</c> 다 — 굵게 1, 기울임 2, 밑줄 4, 취소선 8, 위 첨자 16, 아래 첨자 32.</remarks>
+  /// <summary>Font style button group. Links the turned-on attributes (<c>Features</c>) as a bit mask with an integer field both ways. All off if the field is NULL.</summary>
+  /// <remarks>Bit numbers are <c>Ord(TFontFeature)</c> — bold 1, italic 2, underline 4, strikeout 8, superscript 16, subscript 32.</remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBFontStyleGroup = class(TFontStyleGroup)
   strict private
@@ -411,33 +414,33 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>사용자가 속성 단추를 켜고 껐을 때 발생한다.</summary>
+    /// <summary>Fired when the user turned an attribute button on or off.</summary>
     property OnFeatureToggle: TFontFeatureEvent read FUserOnFeatureToggle write FUserOnFeatureToggle;
   end;
 
-  /// <summary>라디오 단추 하나. 필드 글자가 <c>ValueChecked</c> 와 같으면 켜지고, 누르면 <c>ValueChecked</c> 를 필드에 쓴다.</summary>
+  /// <summary>One radio button. It is on if the field text equals <c>ValueChecked</c>; pressing it writes <c>ValueChecked</c> to the field.</summary>
   /// <remarks>
-  ///   한 필드의 선택지마다 단추를 하나씩 두고 같은 <c>DataField</c>·<c>GroupIndex</c> 에 서로 다른
-  ///   <c>ValueChecked</c> 를 준다. 필드가 NULL 이거나 어느 값과도 맞지 않으면 모두 꺼진다.
-  ///   주의: 누르면 레코드를 편집 상태로 올리고 <b>그 자리에서</b> 필드에 쓴다(저장은 레코드를 저장할 때).
-  ///   다른 컨트롤처럼 저장 때까지 미루면, 같은 필드의 다른 단추가 편집 진입 통지에 옛 값으로 되켜지면서
-  ///   방금 누른 단추를 끈다.
-  ///   주의: 비교는 <b>대소문자를 가린다</b>.
+  ///   Put one button per choice of a field, with the same <c>DataField</c> and <c>GroupIndex</c> and different
+  ///   <c>ValueChecked</c>. If the field is NULL or matches no value, all are off.
+  ///   Warning: pressing puts the record into edit state and writes to the field right then (saving happens when the
+  ///   record is saved). Postponing until save like other controls would let another button of the same field turn
+  ///   back on with the old value on the edit notification and turn off the button just pressed.
+  ///   Warning: the comparison is case-sensitive.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBRadioButton = class(TRadioButton)
@@ -460,36 +463,38 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>이 단추가 뜻하는 필드 값. 필드 글자가 이것과 같으면 켜진다.</summary>
+    /// <summary>Field value this button stands for. It is on when the field text equals this.</summary>
     property ValueChecked: string read FValueChecked write FValueChecked;
-    /// <summary>눌러서 켰을 때 발생한다.</summary>
+    /// <summary>Fired when turned on by pressing.</summary>
     property OnClick: TNotifyEvent read FUserOnClick write FUserOnClick;
   end;
 
   /// <summary>
-  ///   체크 묶음. 켜진 항목을 <b>항목 번호의 비트마스크</b>로 정수 필드에, <c>StoreValues</c> 를 켜면 <b>저장값의 목록</b>으로
-  ///   문자열 필드에 잇는다. 필드가 NULL 이면 모두 끈다.
+  ///   Check group. Links the turned-on items to an integer field as a bit mask of item numbers, or, with
+  ///   <c>StoreValues</c> on, to a string field as a list of stored values. If the field is NULL all are off.
   /// </summary>
   /// <remarks>
-  ///   비트마스크에서는 항목 0 이 1, 항목 1 이 2, 항목 2 가 4 … 이다. 중간 상태(<c>scsGrayed</c>)는 꺼진 것으로 쓴다.
-  ///   주의: 비트는 <b>항목의 자리</b>를 가리킨다. 항목을 끼워 넣거나 옮기거나 <c>Sorted</c> 로 순서가 바뀌면 이미 저장된
-  ///   값이 다른 항목을 가리킨다 — 새 항목은 끝에만 더한다. 자리가 바뀔 수 있으면 <c>StoreValues</c> 를 쓴다.
-  ///   주의: 32비트 정수 필드에는 31개, 64비트 필드에는 63개까지 담긴다.
+  ///   In the bit mask, item 0 is 1, item 1 is 2, item 2 is 4 … . The indeterminate state (<c>scsGrayed</c>) is
+  ///   written as off.
+  ///   Warning: a bit points at the position of an item. If items are inserted or moved, or <c>Sorted</c> changes the
+  ///   order, values already saved point at other items — add new items only at the end. If positions can change, use
+  ///   <c>StoreValues</c>.
+  ///   Warning: a 32-bit integer field holds up to 31, a 64-bit field up to 63.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBCheckGroup = class(TCheckGroup)
@@ -521,45 +526,49 @@ type
     procedure UserChanged;
     procedure InternalItemCheck(ASender: TObject; AIndex: Integer);
   protected
-    /// <summary>레코드보다 늦게 온 항목, 자리나 저장값이 바뀐 항목에 필드 값을 다시 맞춘다. 필드는 바꾸지 않는다.</summary>
+    /// <summary>Matches the field value again to items that arrived after the record, or whose position or stored value changed. Does not change the field.</summary>
     procedure ItemsCountChanged; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>켜진 항목을 자리의 비트 대신 <b>저장값</b>(<c>Value</c>, 없으면 캡션)으로 쓴다: <c>A,C</c>. 기본 False.</summary>
+    /// <summary>Writes turned-on items as stored values (<c>Value</c>, or the caption if none) instead of position bits: <c>A,C</c>. Default False.</summary>
     /// <remarks>
-    ///   <para>항목을 옮기거나 정렬하거나 가운데에 더해도 저장된 뜻이 그대로다. 문자열 필드에 잇는다. 저장값을 찾는 규칙은
-    ///   라디오 그룹과 같고, 켜진 것이 없으면 NULL 을 쓴다.</para>
-    ///   <para>필드에 있으나 항목에 없는 값은 보이지 않지만 <b>지우지 않는다</b> — 체크를 바꿔 저장해도 뒤에 남는다.</para>
-    ///   <para>주의: 저장값이 비었거나 <c>Delimiter</c> 가 들어 있는 항목을 켜면, 또 목록이 필드보다 길면 쓸 때
-    ///   <c>EDatabaseError</c> 가 난다. 잘린 목록을 저장하지 않는다.</para>
-    ///   <para>주의: 이미 저장된 비트 값을 바꿔 주지는 않는다. 자료가 있는 필드에서 켜려면 자료를 먼저 옮긴다.</para>
+    ///   <para>The stored meaning stays the same even if items are moved, sorted or added in the middle. Links to a
+    ///   string field. The rule for finding stored values is the same as for a radio group, and NULL is written if
+    ///   nothing is on.</para>
+    ///   <para>A value in the field but not among the items is not shown but not erased either — it stays at the end
+    ///   even after changing checks and saving.</para>
+    ///   <para>Warning: turning on an item whose stored value is empty or contains <c>Delimiter</c>, or a list longer
+    ///   than the field, raises <c>EDatabaseError</c> on write. A truncated list is not saved.</para>
+    ///   <para>Warning: it does not convert bit values already saved. To turn it on for a field with data, migrate
+    ///   the data first.</para>
     /// </remarks>
     property StoreValues: Boolean read FStoreValues write SetStoreValues default False;
-    /// <summary><c>StoreValues</c> 일 때 필드 안에서 저장값을 가르는 글자(기본 쉼표).</summary>
+    /// <summary>Character separating stored values within the field when <c>StoreValues</c> (default comma).</summary>
     property Delimiter: Char read FDelimiter write SetDelimiter default ',';
-    /// <summary>항목 하나의 체크 상태가 바뀌면 발생한다(사용자 조작과 필드 변화 모두).</summary>
+    /// <summary>Fired when the check state of one item changes (both user action and field change).</summary>
     property OnItemCheck: TCheckGroupItemEvent read FUserOnItemCheck write FUserOnItemCheck;
   end;
 
-  /// <summary>체크 목록 드롭다운 단추. 체크한 항목의 캡션을 <c>Delimiter</c> 로 이어 문자열 필드와 양방향으로 잇는다. 필드가 NULL 이면 모두 끈다.</summary>
+  /// <summary>Check list drop-down button. Links the captions of checked items, joined by <c>Delimiter</c>, with a string field both ways. All off if the field is NULL.</summary>
   /// <remarks>
-  ///   주의: 필드에 적힌 이름 중 <c>Items</c> 에 <b>없는 것은 보이지 않고</b>, 사용자가 체크를 바꿔 저장하면
-  ///   필드에서도 사라진다. 캡션에 <c>Delimiter</c> 글자가 들어 있으면 나뉘어 읽힌다.
+  ///   Warning: names written in the field that are not in <c>Items</c> are not shown, and when the user changes
+  ///   checks and saves, they disappear from the field too. A caption containing the <c>Delimiter</c> character is
+  ///   read as split.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBDropDownCheckBoxButton = class(TDropDownCheckBoxButton)
@@ -577,37 +586,38 @@ type
     procedure UpdateData(ASender: TObject);
     procedure UserChanged;
   protected
-    /// <summary>목록에서 체크가 바뀐 것을 필드에 옮긴 뒤 조상의 통지(<c>OnCheckChange</c>)를 낸다.</summary>
-    /// <param name="AContent">열려 있는 드롭다운 내용.</param>
+    /// <summary>Moves a check change in the list to the field, then raises the ancestor's notification (<c>OnCheckChange</c>).</summary>
+    /// <param name="AContent">The open drop-down content.</param>
     procedure DoContentPreview(AContent: TDropDownContent); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>필드 안에서 이름을 가르는 글자(기본 쉼표).</summary>
+    /// <summary>Character separating names within the field (default comma).</summary>
     property Delimiter: Char read FDelimiter write FDelimiter default ',';
   end;
 
-  /// <summary>좌우 목록. 오른쪽(고른) 목록의 문구를 <c>Delimiter</c> 로 이어 문자열 필드와 양방향으로 잇는다. 필드가 NULL 이면 고른 것이 없다.</summary>
+  /// <summary>Dual lists. Links the texts of the right (chosen) list, joined by <c>Delimiter</c>, with a string field both ways. Nothing chosen if the field is NULL.</summary>
   /// <remarks>
-  ///   고를 수 있는 항목 전체는 미리 넣어 둔다(<c>AddAvailable</c>). 레코드가 바뀌면 필드에 적힌 순서대로 오른쪽에
-  ///   옮겨 놓고 나머지는 왼쪽에 둔다.
-  ///   주의: 필드에 적힌 이름 중 <b>어느 목록에도 없는 것은 보이지 않고</b>, 사용자가 항목을 옮겨 저장하면 필드에서도
-  ///   사라진다. 문구에 <c>Delimiter</c> 글자가 들어 있으면 나뉘어 읽힌다.
-  ///   주의: 잠긴 항목(<c>Locked</c>)도 필드 값을 따라 옮겨진다 — 잠금은 사용자 조작만 막는다.
+  ///   All selectable items are put in beforehand (<c>AddAvailable</c>). When the record changes they are moved to the
+  ///   right in the order written in the field, and the rest stay on the left.
+  ///   Warning: names written in the field that are in neither list are not shown, and when the user moves items and
+  ///   saves, they disappear from the field too. A text containing the <c>Delimiter</c> character is read as split.
+  ///   Warning: locked items (<c>Locked</c>) are also moved according to the field value — locking only blocks user
+  ///   actions.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBDualListBox = class(TDualListBox)
@@ -627,35 +637,36 @@ type
     procedure UserChanged;
     procedure InternalMove(ASender: TObject; AToSelected: Boolean);
   protected
-    /// <summary>데이터 소스에 이어져 있으면 고른 목록을 <c>.dfm</c> 에 쓰지 않는다 — 그것은 필드 값에서 온다.</summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <summary>When linked to a data source, the chosen list is not written to the <c>.dfm</c> — it comes from the field value.</summary>
+    /// <returns>True if it should be written.</returns>
     function  IsSelectedItemsStored: Boolean; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>필드 안에서 이름을 가르는 글자(기본 쉼표).</summary>
+    /// <summary>Character separating names within the field (default comma).</summary>
     property Delimiter: Char read FDelimiter write FDelimiter default ',';
-    /// <summary>사용자가 항목을 옮길 때마다 발생한다.</summary>
+    /// <summary>Fired each time the user moves an item.</summary>
     property OnMove: TDualMoveEvent read FUserOnMove write FUserOnMove;
   end;
 
-  /// <summary>검색 상자. 글자를 문자열 필드와 양방향으로 잇는다. 필드가 NULL 이면 칸을 비운다.</summary>
+  /// <summary>Search box. Links the text with a string field both ways. If the field is NULL the box is emptied.</summary>
   /// <remarks>
-  ///   <c>OnTextChanged</c> 는 글자 변화를 모아서 알리지만(<c>ChangeDelay</c>), 필드에는 친 글자가 바로 이어진다.
+  ///   <c>OnTextChanged</c> reports text changes batched (<c>ChangeDelay</c>), but typed text reaches the field right
+  ///   away.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBSearchBox = class(TSearchBox)
@@ -672,31 +683,31 @@ type
     procedure UpdateData(ASender: TObject);
     procedure UserChanged;
   protected
-    /// <summary>사용자가 바꾼 글자를 필드에 옮긴 뒤 조상의 통지(<c>OnTextChanged</c>)를 낸다.</summary>
-    /// <param name="AText">바뀐 검색어.</param>
+    /// <summary>Moves text the user changed to the field, then raises the ancestor's notification (<c>OnTextChanged</c>).</summary>
+    /// <param name="AText">Changed search term.</param>
     procedure DoTextChanged(const AText: string); override;
     procedure TextTyped; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
   end;
 
-  /// <summary>폴더 고르기 칸. 고른 경로(<c>Path</c>)를 문자열 필드와 양방향으로 잇는다. 필드가 NULL 이면 칸을 비운다.</summary>
-  /// <remarks>필드의 경로가 지금 이 컴퓨터에 없어도 글자 그대로 보인다 — 있는지는 드롭다운을 열 때만 본다.</remarks>
+  /// <summary>Folder picker box. Links the picked path (<c>Path</c>) with a string field both ways. If the field is NULL the box is emptied.</summary>
+  /// <remarks>Even if the field's path does not exist on this computer now, it shows as text — existence is checked only when the drop-down opens.</remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBShellTreeComboBox = class(TShellTreeComboBox)
   strict private
@@ -716,30 +727,31 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>사용자가 폴더를 골랐을 때 발생한다.</summary>
+    /// <summary>Fired when the user picked a folder.</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
-  /// <summary>여러 칸 목록 드롭다운 단추. 고른 행의 <c>KeyColumn</c> 칸 글자를 문자열 필드와 양방향으로 잇는다.</summary>
+  /// <summary>Multi-column list drop-down button. Links the text of the <c>KeyColumn</c> cell of the picked row with a string field both ways.</summary>
   /// <remarks>
-  ///   필드 값과 <c>KeyColumn</c> 칸이 같은 <b>첫 행</b>을 고른 것으로 보이고, 단추에는 그 행의 첫 칸을 적는다
-  ///   (조상이 고를 때 하는 것과 같다).
-  ///   주의: 필드가 NULL 이거나 맞는 행이 없으면 고른 것이 없는 상태(<c>SelectedRow = -1</c>)가 되고 단추 글자를 비운다.
+  ///   The first row whose <c>KeyColumn</c> cell equals the field value shows as selected, and the button shows that
+  ///   row's first cell (the same as the ancestor does on picking).
+  ///   Warning: if the field is NULL or no row matches, nothing is selected (<c>SelectedRow = -1</c>) and the button
+  ///   text is emptied.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBListButton = class(TListButton)
@@ -762,35 +774,38 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>필드에 담을 값이 있는 칸 번호(0부터, 기본 0).</summary>
+    /// <summary>Column number (from 0, default 0) holding the value to store in the field.</summary>
     property KeyColumn: Integer read FKeyColumn write FKeyColumn default 0;
-    /// <summary>사용자가 행을 골라 확정했을 때 발생한다.</summary>
+    /// <summary>Fired when the user picked and confirmed a row.</summary>
     property OnSelect: TNotifyEvent read FUserOnSelect write FUserOnSelect;
   end;
 
-  /// <summary>트리 드롭다운 단추. 고른 노드의 <b>경로</b>(뿌리부터 노드 글자를 <c>PathDelimiter</c> 로 이은 것)를 문자열 필드와 양방향으로 잇는다.</summary>
+  /// <summary>Tree drop-down button. Links the path of the picked node (node texts from the root joined by <c>PathDelimiter</c>) with a string field both ways.</summary>
   /// <remarks>
-  ///   노드 글자만 담으면 가지가 달라도 이름이 같은 노드를 가르지 못해 경로를 담는다.
-  ///   주의: 조상의 <c>SelectedNode</c> 는 드롭다운에서 고를 때만 바뀌고 밖에서 넣을 길이 없다. 그래서 이 클래스가
-  ///   <c>SelectedNode</c> 를 <b>다시 선언</b>해 필드가 가리키는 노드를 돌려준다 — 변수를 조상 타입
-  ///   (<c>TDropDownTreeViewButton</c>)으로 잡고 읽으면 마지막으로 <b>드롭다운에서 고른</b> 노드가 나온다.
-  ///   주의: 필드가 NULL 이거나 경로에 맞는 노드가 없으면 <c>SelectedNode</c> 는 nil 이고 단추 글자를 비운다.
-  ///   노드 글자에 <c>PathDelimiter</c> 가 들어 있으면 경로가 어긋난다.
+  ///   Storing only node text could not tell apart nodes of the same name in different branches, so the path is
+  ///   stored.
+  ///   Warning: the ancestor's <c>SelectedNode</c> changes only when picked in the drop-down and cannot be set from
+  ///   outside. So this class redeclares <c>SelectedNode</c> and returns the node the field points at — reading it
+  ///   through a variable of the ancestor type (<c>TDropDownTreeViewButton</c>) gives the node last picked in the
+  ///   drop-down.
+  ///   Warning: if the field is NULL or no node matches the path, <c>SelectedNode</c> is nil and the button text is
+  ///   emptied.
+  ///   The path breaks if node text contains <c>PathDelimiter</c>.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBDropDownTreeViewButton = class(TDropDownTreeViewButton)
@@ -816,38 +831,40 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
-    /// <summary>필드가 가리키는(또는 방금 고른) 노드. 없으면 nil.</summary>
-    /// <remarks>주의: 경로로 매번 찾는다 — 노드를 지우거나 이름을 바꾼 뒤에도 사라진 노드를 가리키지 않는다.</remarks>
+    /// <summary>Node the field points at (or just picked). nil if none.</summary>
+    /// <remarks>Warning: looked up by path each time — it does not point at a gone node after nodes are deleted or renamed.</remarks>
     property SelectedNode: TTreeNode read GetSelectedNode;
-    /// <summary>고른 노드의 경로. 필드에 담기는 값 그대로다.</summary>
+    /// <summary>Path of the picked node. The same as the value stored in the field.</summary>
     property SelectedPath: string read FNodePath;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>경로에서 노드 글자를 가르는 글자(기본 <c>/</c>).</summary>
+    /// <summary>Character separating node texts in the path (default <c>/</c>).</summary>
     property PathDelimiter: Char read FPathDelimiter write FPathDelimiter default '/';
-    /// <summary>사용자가 노드를 골라 확정했을 때 발생한다.</summary>
+    /// <summary>Fired when the user picked and confirmed a node.</summary>
     property OnSelect: TNotifyEvent read FUserOnSelect write FUserOnSelect;
   end;
 
-  /// <summary>이름/값 표. 행들을 <c>이름=값</c> 줄로 적어 메모·문자열 필드 하나와 양방향으로 잇는다.</summary>
+  /// <summary>Name/value table. Writes rows as <c>name=value</c> lines and links them with one memo or string field both ways.</summary>
   /// <remarks>
-  ///   <c>RowsFromField</c> 가 꺼져 있으면(기본) 행은 컨트롤에 정해 둔 그대로이고 값만 이름으로 찾아 채운다 —
-  ///   필드에 없는 이름은 빈 값이 되고, 필드가 NULL 이면 모든 값이 빈다. 켜면 레코드마다 필드의 줄로 행을 다시 만든다.
-  ///   주의: 꺼진 상태에서 필드에만 있는 이름은 <b>보이지 않고</b>, 사용자가 값을 고쳐 저장하면 필드에서도 사라진다.
-  ///   주의: 값에 줄바꿈이 들어 있으면 다음 줄이 다른 행으로 읽힌다. 이름에는 <c>=</c> 를 쓸 수 없다.
+  ///   With <c>RowsFromField</c> off (default) the rows stay as set in the control and only values are filled by name
+  ///   — names missing from the field get an empty value, and if the field is NULL all values are empty. On, the rows
+  ///   are rebuilt from the field's lines for each record.
+  ///   Warning: when off, names only in the field are not shown, and when the user edits values and saves, they
+  ///   disappear from the field too.
+  ///   Warning: a line break in a value makes the next line read as another row. Names cannot use <c>=</c>.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBValueListEditor = class(TValueListEditor)
@@ -870,29 +887,29 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 필드 이름.</summary>
+    /// <summary>Name of the field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>켜면 레코드마다 필드의 줄로 행을 다시 만든다. 끄면(기본) 정해 둔 행에 값만 채운다.</summary>
-    /// <remarks>주의: 켜 두면 코드나 디자이너로 넣어 둔 행은 필드를 읽는 순간 지워진다.</remarks>
+    /// <summary>On, rows are rebuilt from the field's lines for each record. Off (default), only values are filled into the set rows.</summary>
+    /// <remarks>Warning: when on, rows put in by code or the designer are erased the moment the field is read.</remarks>
     property RowsFromField: Boolean read FRowsFromField write SetRowsFromField default False;
-    /// <summary>사용자가 값을 고쳐 확정했을 때 발생한다.</summary>
+    /// <summary>Fired when the user edited and confirmed a value.</summary>
     property OnValueChanged: TValueListEditChangeEvent read FUserOnValueChanged write FUserOnValueChanged;
   end;
 
-  /// <summary>게이지. 숫자 필드의 값을 <c>Value</c> 로 <b>보여 주기만</b> 한다. 필드가 NULL 이면 <c>Minimum</c> 을 가리킨다.</summary>
+  /// <summary>Gauge. Only shows the value of a numeric field as <c>Value</c>. If the field is NULL it points at <c>Minimum</c>.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBGauge = class(TGauge)
   strict private
@@ -906,24 +923,24 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>보여 줄 필드 이름.</summary>
+    /// <summary>Name of the field to show.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
   end;
 
-  /// <summary>흐르는 글자판. 문자열·메모 필드의 내용을 <c>Lines</c> 로 <b>보여 주기만</b> 한다. 필드가 NULL 이면 비운다.</summary>
+  /// <summary>Scrolling text board. Only shows the content of a string or memo field as <c>Lines</c>. Emptied if the field is NULL.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBScrollText = class(TScrollText)
   strict private
@@ -937,20 +954,20 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>보여 줄 필드 이름.</summary>
+    /// <summary>Name of the field to show.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
   end;
 

@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   행/열 그리드 배치 컨테이너. VCL TGridPanel 간소 대응 SC D2D 버전.
+///   Row/column grid layout container. A simple SC D2D counterpart of the VCL TGridPanel.
 /// </summary>
 unit Vcl.GridPanel;
 
@@ -21,12 +21,12 @@ uses
   Vcl.Container,
   Vcl.Direct2D,
   Vcl.Themes,
-  Vcl.UITypes;      { Theme() — 칸 경계선·글자색의 기본값을 토큰으로 묻는다 }
+  Vcl.UITypes;      { Theme(): asks tokens for the defaults of cell border lines and text color }
 {$ENDREGION}
 
 type
   /// <summary>
-  ///   그리드 셀 크기 스타일.
+  ///   Grid cell size style.
   /// </summary>
   TGridSizeStyle = (
     gssAbsolute,
@@ -35,7 +35,7 @@ type
   );
 
   /// <summary>
-  ///   그리드 열/행 정의 아이템.
+  ///   Grid column/row definition item.
   /// </summary>
   TGridBand = class(TCollectionItem)
   private
@@ -49,22 +49,22 @@ type
     procedure Assign(ASource: TPersistent); override;
 
   published
-    /// <summary>크기 스타일 (기본 gssPercent).</summary>
+    /// <summary>Size style (default gssPercent).</summary>
     /// <remarks>
-    ///   주의: <b><c>gssAuto</c> 는 "내용 크기" 가 아니다</b> — 절대·비율 밴드가 가져가고 <b>남은
-    ///   공간을 auto 밴드끼리 균등 분배</b>한다. 자식의 크기를 재지 않는다.
-    ///   <para>섞어 쓸 수 있다: 절대 밴드가 먼저 자리를 가져가고, 남은 길이를 비율 밴드가
-    ///   나누고, 그 나머지를 auto 가 균등하게 갖는다.</para>
+    ///   Warning: <c>gssAuto</c> is not "content size" — absolute and percent bands take theirs and the
+    ///   remaining space is split evenly among the auto bands. The child's size is not measured.
+    ///   <para>They can be mixed: absolute bands take their place first, percent bands share the remaining length,
+    ///   and auto bands split the rest evenly.</para>
     /// </remarks>
     property SizeStyle: TGridSizeStyle read FSizeStyle write SetSizeStyle default gssPercent;
-    /// <summary>크기 값. gssAbsolute: 픽셀(96DPI 논리), gssPercent: 백분율(0-100), gssAuto: 무시.</summary>
+    /// <summary>Size value. gssAbsolute: pixels (96 DPI logical), gssPercent: percentage (0-100), gssAuto: ignored.</summary>
     property Value: Double read FValue write SetValue;
   end;
 
   TCustomGridPanel = class;
 
   /// <summary>
-  ///   그리드 열/행 컬렉션.
+  ///   Grid column/row collection.
   /// </summary>
   TGridBands = class(TControlOwnedCollection)
   private
@@ -75,86 +75,86 @@ type
   public
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>컬렉션에 새 밴드를 추가합니다(기본 <c>gssPercent</c>).</summary>
+    /// <summary>Adds a new band to the collection (default <c>gssPercent</c>).</summary>
     function Add: TGridBand; overload;
     /// <summary>
-    ///   크기까지 지정해 새 밴드를 추가합니다 — 코드로 레이아웃을 조립할 때 한 줄로 끝난다.
+    ///   Adds a new band with its size given: a single line when assembling a layout in code.
     /// </summary>
-    /// <param name="AValue">크기 값. <c>gssAbsolute</c>=픽셀(96DPI 논리),
-    ///   <c>gssPercent</c>=백분율(0~100), <c>gssAuto</c>=무시.</param>
-    /// <param name="ASizeStyle">크기 스타일(기본 <c>gssPercent</c>).</param>
-    /// <returns>추가된 밴드.</returns>
+    /// <param name="AValue">Size value. <c>gssAbsolute</c>=pixels (96 DPI logical),
+    ///   <c>gssPercent</c>=percentage (0-100), <c>gssAuto</c>=ignored.</param>
+    /// <param name="ASizeStyle">Size style (default <c>gssPercent</c>).</param>
+    /// <returns>The added band.</returns>
     function Add(AValue: Double; ASizeStyle: TGridSizeStyle = gssPercent): TGridBand; overload;
     /// <summary>
-    ///   밴드를 한 번에 다시 정의합니다 — 기존 밴드를 <b>모두 지우고</b> 주어진 값으로 채운다.
+    ///   Redefines the bands at once: deletes all existing bands and fills in the given values.
     /// </summary>
-    /// <param name="AValues">각 밴드의 크기 값. 빈 배열이면 아무것도 하지 않는다.</param>
-    /// <param name="ASizeStyle">모든 밴드에 적용할 크기 스타일(기본 <c>gssPercent</c>).</param>
+    /// <param name="AValues">Size value of each band. Does nothing if the array is empty.</param>
+    /// <param name="ASizeStyle">Size style applied to all bands (default <c>gssPercent</c>).</param>
     /// <remarks>
-    ///   주의: <c>BeginUpdate</c>/<c>EndUpdate</c> 로 감싸므로 밴드마다 재배치가 일어나지 않는다.
+    ///   Warning: it is wrapped in <c>BeginUpdate</c>/<c>EndUpdate</c>, so no re-layout happens per band.
     /// </remarks>
     procedure SetBands(const AValues: array of Double; ASizeStyle: TGridSizeStyle = gssPercent);
-    /// <summary>인덱스로 밴드에 접근합니다.</summary>
+    /// <summary>Accesses a band by index.</summary>
     property Items[AIndex: Integer]: TGridBand read GetItem write SetItem; default;
   end;
 
   /// <summary>
-  ///   자식 하나의 셀 배치. <b>지정하지 않은 자식은 행 우선으로 흘러</b> 들어간다.
+  ///   Cell placement of one child. Children with none set flow in row-major order.
   /// </summary>
   /// <remarks>
-  ///   <c>Col</c>/<c>Row</c> 가 −1 이면 "빈 칸에 알아서" 라는 뜻이고, 0 이상이면 그 칸에
-  ///   고정한다. 병합(span)은 두 경우 모두 적용된다.
-  ///   <para>주의: 코드에서 값을 주고받는 <b>가벼운 판</b>이다. 저장되는 실체는
-  ///   <see cref="TGridPlacementItem"/> 이고, 이 레코드는 그것을 읽고 쓰는 통로다.</para>
+  ///   <c>Col</c>/<c>Row</c> of −1 means "put it in an empty cell"; 0 or more fixes it to that cell. Spanning applies
+  ///   in both cases.
+  ///   <para>Warning: this is the lightweight version for passing values in code. What gets stored is
+  ///   <see cref="TGridPlacementItem"/>, and this record is the channel to read and write it.</para>
   /// </remarks>
   TGridPlacement = record
-    /// <summary>대상 자식.</summary>
+    /// <summary>Target child.</summary>
     Control: TControl;
-    /// <summary>고정할 열. −1 이면 자동.</summary>
+    /// <summary>Column to fix to. −1 means automatic.</summary>
     Col: Integer;
-    /// <summary>고정할 행. −1 이면 자동.</summary>
+    /// <summary>Row to fix to. −1 means automatic.</summary>
     Row: Integer;
-    /// <summary>가로로 합칠 칸 수(1 이상).</summary>
+    /// <summary>Number of cells to span horizontally (1 or more).</summary>
     ColSpan: Integer;
-    /// <summary>세로로 합칠 칸 수(1 이상).</summary>
+    /// <summary>Number of cells to span vertically (1 or more).</summary>
     RowSpan: Integer;
   end;
 
-  /// <summary>칸 안에서 자식 컨트롤이 앉는 자리.</summary>
+  /// <summary>Where the child control sits within the cell.</summary>
   /// <remarks>
-  ///   주의: <c>gcaFill</c> 이 아니면 컨트롤은 <b>자기 크기를 지킨다</b> — 칸을 채우지 않으므로
-  ///   같은 칸의 <c>Caption</c> 이 함께 보인다. 합친 제목 칸 오른쪽에 단추를 얹는 식이다.
+  ///   Warning: unless it is <c>gcaFill</c>, the control keeps its own size — it does not fill the cell, so
+  ///   the <c>Caption</c> of the same cell shows too. For example, a button placed at the right of a merged title cell.
   /// </remarks>
   TGridContentAlign = (
-    /// <summary>칸을 꽉 채운다(기본) — 폭도 높이도 칸을 따라간다.</summary>
+    /// <summary>Fills the cell (default): both width and height follow the cell.</summary>
     gcaFill,
-    /// <summary>폭만 칸을 채우고 <b>높이는 자기 것</b>을 지킨다. 세로는 가운데.</summary>
+    /// <summary>Only the width fills the cell and the height stays its own. Vertically centered.</summary>
     gcaFillWidth,
-    /// <summary>왼쪽에 붙인다. 크기는 자기 것, 세로는 가운데.</summary>
+    /// <summary>Sticks to the left. Keeps its own size, vertically centered.</summary>
     gcaLeft,
-    /// <summary>가운데에 놓는다. 크기는 자기 것.</summary>
+    /// <summary>Placed in the center. Keeps its own size.</summary>
     gcaCenter,
-    /// <summary>오른쪽에 붙인다. 크기는 자기 것, 세로는 가운데.</summary>
+    /// <summary>Sticks to the right. Keeps its own size, vertically centered.</summary>
     gcaRight
   );
 
-  /// <summary>칸이 글자를 어떻게 다루는지.</summary>
+  /// <summary>How a cell handles text.</summary>
   TGridCellKind = (
-    /// <summary>보통 글자 — <c>Alignment</c> 대로 그린다.</summary>
+    /// <summary>Ordinary text: drawn according to <c>Alignment</c>.</summary>
     gckText,
-    /// <summary>수치 + 단위 — 수치를 오른쪽 정렬하고 단위를 그 뒤에 붙인다.</summary>
+    /// <summary>Number + unit: the number is right aligned and the unit is attached after it.</summary>
     gckValue
   );
 
   /// <summary>
-  ///   자식 하나의 셀 배치 — <b>폼 디자이너에서 편집되고 <c>.dfm</c> 에 저장되는</b> 항목.
+  ///   Cell placement of one child: the item edited in the form designer and stored in the <c>.dfm</c>.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>컨트롤을 <u>이름</u>으로 붙든다.</b> 컬렉션 항목은 다른 컴포넌트를 가리키는
-  ///   포인터를 스트리밍할 수 없다 — <c>.dfm</c> 이 실을 수 있는 것은 값과 이름뿐이다.
-  ///   그래서 저장되는 것은 <see cref="ControlName"/> 이고, <c>Loaded</c> 에서 그 이름을
-  ///   같은 폼의 컨트롤로 되살린다. 런타임에 코드로 만든(이름 없는) 자식은
-  ///   <see cref="Control"/> 에 직접 대입하면 된다 — 저장 대상이 아니므로 이름이 필요 없다.
+  ///   Warning: it holds the control by <u>name</u>. A collection item cannot stream a pointer to another
+  ///   component — what a <c>.dfm</c> can carry is only values and names. So what is stored is
+  ///   <see cref="ControlName"/>, and in <c>Loaded</c> that name is resolved back to the control of the same form.
+  ///   A child created by code at run time (without a name) can be assigned directly to <see cref="Control"/> — it is
+  ///   not stored, so it needs no name.
   /// </remarks>
   TGridPlacementItem = class(TCollectionItem)
   private
@@ -201,122 +201,126 @@ type
     procedure SetRowSpan(AValue: Integer);
     procedure SetTextColor(AValue: TColor);
   protected
-    /// <summary>오브젝트 인스펙터의 목록에 보일 한 줄.</summary>
+    /// <summary>The line to show in the Object Inspector list.</summary>
     function  GetDisplayName: string; override;
-    /// <summary>컨트롤이 든 칸인가 — 아직 이름만 있고 컨트롤을 못 찾은 것도 그렇다.</summary>
+    /// <summary>Whether the cell holds a control, including one that has only a name so far and whose control was not found.</summary>
     function  HasControl: Boolean;
-    /// <summary>컨트롤을 빼도 남길 것이 있는 칸인가(글자·바탕색·합친 칸).</summary>
+    /// <summary>Whether the cell has something to keep even if the control is removed (text, background color, merged cells).</summary>
     function  HasCell: Boolean;
-    /// <summary>칸은 두고 컨트롤만 뺍니다. 주의: 통지하지 않는다 — 배치·해제 중에 부른다.</summary>
+    /// <summary>Keeps the cell and removes only the control. Warning: does not notify; called during layout and destruction.</summary>
     procedure ReleaseControl;
-    /// <summary><c>ASource</c> 의 컨트롤과 그 놓임새를 이 칸으로 가져옵니다. 주의: 통지하지 않는다.</summary>
+    /// <summary>Brings the control of <c>ASource</c> and how it is placed into this cell. Warning: does not notify.</summary>
     procedure TakeControl(ASource: TGridPlacementItem);
   public
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
 
-    /// <summary>다른 항목의 값을 복사합니다.</summary>
-    /// <param name="ASource">복사할 원본.</param>
+    /// <summary>Copies the values of another item.</summary>
+    /// <param name="ASource">Source to copy.</param>
     procedure Assign(ASource: TPersistent); override;
 
     /// <summary>
-    ///   배치 대상 자식. <b>스트리밍되지 않습니다</b> — 저장은 <see cref="ControlName"/> 이 맡습니다.
+    ///   The child to place. Not streamed — storing is done by <see cref="ControlName"/>.
     /// </summary>
     property Control: TControl read FControl write SetControl;
   published
     /// <summary>
-    ///   <b>컨트롤 없이</b> 이 칸에 그릴 글자. 채워 두면 칸이 라벨처럼 쓰입니다.
+    ///   Text drawn in this cell without a control. When filled, the cell is used like a label.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>칸의 기본 쓰임이 라벨입니다.</b> 항목을 추가하고 칸과 글자만 주면
-    ///   <c>TLabel</c> 을 따로 만들지 않아도 됩니다 — 화면에 라벨이 수백 개인 화면에서
-    ///   컨트롤이 수백 개 생기지 않는다는 뜻입니다(패널 하나가 다 그립니다).
-    ///   <para><see cref="Control"/> 이 지정된 항목에서는 <b>무시됩니다</b> —
-    ///   그 칸은 컨트롤의 것이고, 글자는 그 컨트롤이 그립니다.</para>
+    ///   Warning: being a label is the basic use of a cell. Just add an item and give it a cell and text, with
+    ///   no need to create a separate <c>TLabel</c> — a screen with hundreds of labels then does not create hundreds
+    ///   of controls (one panel draws them all).
+    ///   <para>On an item with <see cref="Control"/> set it is ignored —
+    ///   that cell belongs to the control, and the control draws the text.</para>
     /// </remarks>
     property Caption: string read FCaption write SetCaption;
     /// <summary>
-    ///   글자를 다루는 방식 — 보통 글자인지, <b>수치 + 단위</b> 인지.
+    ///   How the text is handled: ordinary text, or number + unit.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>gckValue</c> 는 <see cref="Alignment"/> 를 <b>무시</b>합니다. 수치는 언제나
-    ///   오른쪽 정렬이고 단위가 그 뒤에 붙습니다 — 그러려고 있는 종류입니다.
+    ///   Warning: <c>gckValue</c> ignores <see cref="Alignment"/>. The number is always right aligned with the
+    ///   unit after it — that is what this kind is for.
     /// </remarks>
     property CellKind: TGridCellKind read FCellKind write SetCellKind default gckText;
     /// <summary>
-    ///   <c>gckValue</c> 일 때 수치 뒤에 붙일 단위(<c>mg/dL</c>·<c>%</c>·<c>원</c> 등).
+    ///   Unit attached after the number when <c>gckValue</c> (<c>mg/dL</c>, <c>%</c>, "원" etc.).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>단위 자리는 열 전체에서 같은 폭</b>입니다 — 그 열의 가장 긴 단위에 맞춥니다.
-    ///   그래야 단위 길이가 달라도(<c>%</c> 와 <c>mg/dL</c>) <b>숫자가 줄 맞춰</b> 섭니다.
-    ///   단위를 각자 붙이면 숫자 끝이 들쭉날쭉해져 읽기 어려워집니다.
+    ///   Warning: the unit area has the same width throughout a column — it fits the longest unit of that column.
+    ///   That way the numbers line up even when unit lengths differ (<c>%</c> and <c>mg/dL</c>).
+    ///   Attaching units individually would make the number ends ragged and hard to read.
     /// </remarks>
     property Units: string read FUnits write SetUnits;
-    /// <summary><see cref="Caption"/> 의 가로 정렬(기본 왼쪽). <c>gckValue</c> 에서는 쓰이지 않습니다.</summary>
+    /// <summary>Horizontal alignment of <see cref="Caption"/> (default left). Not used with <c>gckValue</c>.</summary>
     property Alignment: TAlignment read FAlignment write SetAlignment default taLeftJustify;
-    /// <summary><see cref="Caption"/> 의 글자색. <c>clNone</c> 이면 테마의 <c>text</c>.</summary>
+    /// <summary>Text color of <see cref="Caption"/>. <c>clNone</c> means the theme's <c>text</c>.</summary>
     property TextColor: TColor read FTextColor write SetTextColor default clNone;
     /// <summary>
-    ///   칸 배경색. <c>clNone</c>(기본)이면 칠하지 않습니다.
+    ///   Cell background color. With <c>clNone</c> (default) it is not painted.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>컨트롤이 들어간 칸에도 칠합니다</b> — 항목명 열에 옅은 바탕을 까는 것이
-    ///   표에서 가장 흔한 쓰임이고, 그 칸에 컨트롤이 있을 수도 있다.
-    ///   병합된 칸은 <b>합친 넓이 전체</b>가 칠해집니다.
+    ///   Warning: cells containing a control are painted too — laying a light background on the item-name column
+    ///   is the most common use in a table, and that cell may also have a control.
+    ///   A merged cell has its whole combined area painted.
     /// </remarks>
     property BackColor: TColor read FBackColor write SetBackColor default clNone;
-    /// <summary>칸 글꼴 이름. 비우면(기본) 패널의 <c>Font</c> 를 씁니다.</summary>
+    /// <summary>Cell font name. If empty (default), the panel's <c>Font</c> is used.</summary>
     property FontName: string read FFontName write SetFontName;
-    /// <summary>칸 글꼴 크기(pt). 0(기본)이면 패널의 <c>Font.Size</c>.</summary>
+    /// <summary>Cell font size (pt). 0 (default) means the panel's <c>Font.Size</c>.</summary>
     property FontSize: Integer read FFontSize write SetFontSize default 0;
-    /// <summary>칸 글꼴 스타일 — 굵게·기울임만 반영됩니다(밑줄·취소선은 그리지 않습니다).</summary>
+    /// <summary>Cell font style: only bold and italic are applied (underline and strikeout are not drawn).</summary>
     property FontStyle: TFontStyles read FFontStyle write SetFontStyle default [];
-    /// <summary>배치할 자식의 <c>Name</c>. 폼 디자이너에서 고르는 값입니다.</summary>
+    /// <summary><c>Name</c> of the child to place. The value picked in the form designer.</summary>
     property ControlName: string read GetControlName write SetControlName;
     /// <summary>
-    ///   이 칸을 고칠 편집기의 클래스 이름(<c>TEdit</c>·<c>TComboBox</c> …). 비우면(기본) 고칠 수 없는 글자 칸입니다.
+    ///   Class name of the editor that edits this cell (<c>TEdit</c>, <c>TComboBox</c> …). If empty (default), it is a
+    ///   text cell that cannot be edited.
     /// </summary>
     /// <remarks>
-    ///   평소에는 <see cref="Caption"/> 을 글자로 그리기만 하고, 칸을 누르거나 Tab·F2·Enter 로 들어올 때 편집기를
-    ///   <b>그때 만들어</b> 칸에 놓습니다. 마치면(Enter·Tab·다른 곳을 누름) 값이 <c>Caption</c> 으로 돌아오고
-    ///   Esc 는 버립니다. 늘 보여야 하는 컨트롤(단추 등)은 <see cref="ControlName"/> 으로 미리 넣어 두십시오 —
-    ///   그런 칸에서는 이 값을 쓰지 않습니다.
-    ///   <para><c>GridCellEditClasses</c> 의 이름은 그대로 쓸 수 있습니다. 다른 컨트롤은 앱이 <c>RegisterClass</c>
-    ///   로 등록해야 합니다.</para>
+    ///   Normally <see cref="Caption"/> is only drawn as text; when the cell is pressed or entered with Tab, F2 or
+    ///   Enter, the editor is created then and placed in the cell. On finishing (Enter, Tab, pressing elsewhere)
+    ///   the value returns to <c>Caption</c>, and Esc discards it. Put controls that must always show (buttons etc.) in
+    ///   advance with <see cref="ControlName"/> —
+    ///   this value is not used in such cells.
+    ///   <para>The names in <c>GridCellEditClasses</c> can be used as they are. Other controls must be registered by
+    ///   the app with <c>RegisterClass</c>.</para>
     /// </remarks>
     property EditClass: string read FEditClass write SetEditClass;
-    /// <summary>편집기가 콤보 상자일 때 고를 값들.</summary>
+    /// <summary>Values to choose from when the editor is a combo box.</summary>
     property PickList: TStrings read FPickList write SetPickList stored IsPickListStored;
     /// <summary>
-    ///   칸 벽과 컨트롤 사이의 여백 — 왼쪽·위·오른쪽·아래(96DPI 논리 px, 기본 0: 칸 전체를 차지).
+    ///   Margin between the cell walls and the control: left, top, right, bottom (96 DPI logical px, default 0: takes
+    ///   the whole cell).
     /// </summary>
     /// <remarks>
-    ///   주의: 여백을 칸보다 크게 줘도 컨트롤은 <b>칸 밖으로 나가지 않습니다</b> — 줄어들 뿐입니다.
-    ///   <para>컨트롤 자신의 <c>AlignWithMargins</c> 를 켰다면 그 <c>Margins</c> 도 더합니다. 글자의 여백은
-    ///   패널의 <c>CellPadding</c> 입니다.</para>
+    ///   Warning: even with margins larger than the cell, the control does not go outside the cell — it only
+    ///   shrinks.
+    ///   <para>If the control's own <c>AlignWithMargins</c> is on, its <c>Margins</c> are added too. The margin of text
+    ///   is the panel's <c>CellPadding</c>.</para>
     /// </remarks>
     property Margins: TPadding read FMargins write SetMargins;
     /// <summary>
-    ///   칸 안에서 자식이 앉는 자리(기본 <c>gcaFill</c> — 칸을 꽉 채웁니다).
+    ///   Where the child sits within the cell (default <c>gcaFill</c>: fills the cell).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>채우지 않으면 자식은 자기 크기를 지킵니다</b> — 단추가 칸 높이만큼 늘어나
-    ///   어색해지는 것을 막고, 같은 칸의 <see cref="Caption"/> 도 함께 보입니다.
-    ///   합친 제목 칸 위에 글자를 두고 오른쪽에 단추를 얹는 것이 그 쓰임입니다.
-    ///   <para>주의: <c>gcaFill</c> 일 때는 글자를 그리지 않습니다 — 어차피 컨트롤이 덮습니다.</para>
+    ///   Warning: if it does not fill, the child keeps its own size — this keeps a button from stretching to the
+    ///   cell height and looking awkward, and the <see cref="Caption"/> of the same cell shows too.
+    ///   The use is putting text on a merged title cell and a button at its right.
+    ///   <para>Warning: with <c>gcaFill</c> the text is not drawn — the control covers it anyway.</para>
     /// </remarks>
     property ControlAlign: TGridContentAlign read FControlAlign write SetControlAlign default gcaFill;
-    /// <summary>고정할 열(0 기준). −1 이면 빈 칸으로 흘려보냅니다.</summary>
+    /// <summary>Column to fix to (0-based). −1 lets it flow into an empty cell.</summary>
     property Col: Integer read FCol write SetCol default -1;
-    /// <summary>고정할 행(0 기준). −1 이면 빈 칸으로 흘려보냅니다.</summary>
+    /// <summary>Row to fix to (0-based). −1 lets it flow into an empty cell.</summary>
     property Row: Integer read FRow write SetRow default -1;
-    /// <summary>가로로 합칠 칸 수(1 이상).</summary>
+    /// <summary>Number of cells to span horizontally (1 or more).</summary>
     property ColSpan: Integer read FColSpan write SetColSpan default 1;
-    /// <summary>세로로 합칠 칸 수(1 이상).</summary>
+    /// <summary>Number of cells to span vertically (1 or more).</summary>
     property RowSpan: Integer read FRowSpan write SetRowSpan default 1;
   end;
 
-  /// <summary>셀 배치 항목의 컬렉션.</summary>
+  /// <summary>Collection of cell placement items.</summary>
   TGridPlacements = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TGridPlacementItem;
@@ -324,79 +328,78 @@ type
   protected
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>컬렉션을 만듭니다.</summary>
-    /// <param name="AOwner">소유 패널.</param>
+    /// <summary>Creates the collection.</summary>
+    /// <param name="AOwner">Owning panel.</param>
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>그 포인터가 이 컬렉션의 항목이면 그 번호, 아니면 −1.</summary>
+    /// <summary>The number if that pointer is an item of this collection, otherwise −1.</summary>
     function  IndexOfItem(AItem: Pointer): Integer;
-    /// <summary>빈 배치 항목을 추가합니다.</summary>
+    /// <summary>Adds an empty placement item.</summary>
     function  Add: TGridPlacementItem; overload;
-    /// <summary>자식과 칸을 한 번에 지정해 추가합니다.</summary>
-    /// <param name="AControl">배치할 자식.</param>
-    /// <param name="ACol">열(0 기준).</param>
-    /// <param name="ARow">행(0 기준).</param>
-    /// <param name="AColSpan">가로 병합 칸 수.</param>
-    /// <param name="ARowSpan">세로 병합 칸 수.</param>
-    /// <returns>추가된 항목.</returns>
+    /// <summary>Adds an item with child and cell given at once.</summary>
+    /// <param name="AControl">Child to place.</param>
+    /// <param name="ACol">Column (0-based).</param>
+    /// <param name="ARow">Row (0-based).</param>
+    /// <param name="AColSpan">Number of cells spanned horizontally.</param>
+    /// <param name="ARowSpan">Number of cells spanned vertically.</param>
+    /// <returns>The added item.</returns>
     function  Add(AControl: TControl; ACol, ARow: Integer;
       AColSpan: Integer = 1; ARowSpan: Integer = 1): TGridPlacementItem; overload;
-    /// <summary>글자 칸을 한 줄로 추가합니다(컨트롤 없이 라벨로 쓰는 칸).</summary>
-    /// <param name="ACol">열(0 기준).</param>
-    /// <param name="ARow">행(0 기준).</param>
-    /// <param name="ACaption">칸에 그릴 글자.</param>
-    /// <returns>추가된 항목 — 이어서 색·글꼴을 손볼 수 있습니다.</returns>
+    /// <summary>Adds a text cell as a single line (a cell used as a label without a control).</summary>
+    /// <param name="ACol">Column (0-based).</param>
+    /// <param name="ARow">Row (0-based).</param>
+    /// <param name="ACaption">Text to draw in the cell.</param>
+    /// <returns>The added item; color and font can be adjusted next.</returns>
     function  AddText(ACol, ARow: Integer; const ACaption: string): TGridPlacementItem;
     /// <summary>
-    ///   <b>수치 + 단위</b> 칸을 한 줄로 추가합니다 — 수치는 오른쪽 정렬, 단위는 그 뒤.
+    ///   Adds a number + unit cell as a single line: the number is right aligned, the unit after it.
     /// </summary>
-    /// <param name="ACol">열(0 기준).</param>
-    /// <param name="ARow">행(0 기준).</param>
-    /// <param name="AValue">수치 글자(예: '104', '1,250').</param>
-    /// <param name="AUnits">단위(예: 'mg/dL', '%', '원').</param>
-    /// <returns>추가된 항목.</returns>
+    /// <param name="ACol">Column (0-based).</param>
+    /// <param name="ARow">Row (0-based).</param>
+    /// <param name="AValue">Number text (e.g. '104', '1,250').</param>
+    /// <param name="AUnits">Unit (e.g. 'mg/dL', '%', '원').</param>
+    /// <returns>The added item.</returns>
     function  AddValue(ACol, ARow: Integer; const AValue, AUnits: string): TGridPlacementItem;
     /// <summary>
-    ///   그 칸의 <b>글자 항목</b>을 찾습니다(컨트롤이 없는 항목). 없으면 nil.
+    ///   Finds the text item of that cell (an item without a control). nil if none.
     /// </summary>
     /// <remarks>
-    ///   주의: 한 칸에 <b>항목이 둘</b>일 수 있다 — 글자 한 줄과 그 위에 얄은 단추는
-    ///   각각 한 항목이다(<c>ControlAlign</c> 가 <c>gcaFill</c> 이 아닌 때). 그래서 여기는
-    ///   <b>컨트롤이 없는</b> 항목만 돌려준다 — 아니면 글자를 단추 항목에 써넣어
-    ///   단추 밑에 글자가 깔리는 일이 생긴다.
+    ///   Warning: one cell can have two items — a line of text and a button placed on it are one item each
+    ///   (when <c>ControlAlign</c> is not <c>gcaFill</c>). So only the item without a control is returned here —
+    ///   otherwise text would be written into the button item and end up lying under the button.
     /// </remarks>
-    /// <param name="ACol">열(0 기준).</param>
-    /// <param name="ARow">행(0 기준).</param>
-    /// <returns>배치 항목 또는 nil.</returns>
+    /// <param name="ACol">Column (0-based).</param>
+    /// <param name="ARow">Row (0-based).</param>
+    /// <returns>Placement item or nil.</returns>
     function  FindByCell(ACol, ARow: Integer): TGridPlacementItem;
-    /// <summary>그 자식의 배치 항목을 찾습니다. 없으면 nil.</summary>
-    /// <param name="AControl">찾을 자식.</param>
-    /// <returns>배치 항목 또는 nil.</returns>
+    /// <summary>Finds the placement item of that child. nil if none.</summary>
+    /// <param name="AControl">Child to find.</param>
+    /// <returns>Placement item or nil.</returns>
     function  FindByControl(AControl: TControl): TGridPlacementItem;
-    /// <summary>이름으로 배치 항목을 찾습니다(대소문자 무시). 없으면 nil.</summary>
-    /// <param name="AName">자식의 <c>Name</c>.</param>
-    /// <returns>배치 항목 또는 nil.</returns>
+    /// <summary>Finds a placement item by name (case-insensitive). nil if none.</summary>
+    /// <param name="AName">The child's <c>Name</c>.</param>
+    /// <returns>Placement item or nil.</returns>
     function  FindByName(const AName: string): TGridPlacementItem;
 
-    /// <summary>인덱스로 항목에 접근합니다.</summary>
+    /// <summary>Accesses an item by index.</summary>
     property Items[AIndex: Integer]: TGridPlacementItem read GetItem write SetItem; default;
   end;
 
   /// <summary>
-  ///   자식을 <b>행·열 격자</b>에 배치하는 컨테이너. 각 칸의 크기는 절대값·비율·자동 중
-  ///   하나로 지정합니다.
+  ///   Container that places children in a row and column grid. The size of each cell is given as one of
+  ///   absolute, percent or auto.
   /// </summary>
-  /// <summary>칸 편집기를 만들었을 때.</summary>
+  /// <summary>When a cell editor was created.</summary>
   TGridCellEditorEvent = procedure(ASender: TObject; AItem: TGridPlacementItem; AEditor: TControl) of object;
-  /// <summary>칸 편집이 끝나 값이 바뀔 때. <c>AText</c> 를 고쳐 넣거나 <c>AAccept</c> 를 False 로 해 편집을 계속하게 할 수 있다.</summary>
+  /// <summary>When a cell edit ends and the value changes. <c>AText</c> can be rewritten, or <c>AAccept</c> set to False to keep editing.</summary>
   TGridCellEditedEvent = procedure(ASender: TObject; AItem: TGridPlacementItem; var AText: string;
     var AAccept: Boolean) of object;
 
   TCustomGridPanel = class(TCustomContainer, IDesignCells, ITabCells)
   private
-    { 다음 EndEdit 는 값만 넣고 편집기를 열어 둔다(FinishEdit 를 제자리에서) }
+    { the next EndEdit only puts in the value and leaves the editor open (FinishEdit in place) }
     FEditorStays: Boolean;
-    FTypedKeptBack: Boolean;   // 취소로 포커스가 떠나는 중 — 고치던 칸을 그대로 둔다
+    FTypedKeptBack: Boolean;   // focus is leaving because of Cancel - leave the cell being edited as is
     FCellPadding: Integer;
     FColumnCollection: TGridBands;
     FControlCollection: TGridPlacements;
@@ -406,26 +409,26 @@ type
     FRowCollection: TGridBands;
     FUnitWidth: Integer;
 
-    { 마지막 배치에서 각 칸이 <b>어느 덩어리</b>에 속했는지 — 병합 안쪽 선을 지우는 데 쓴다.
-      −1 은 빈 칸. AlignControls 가 채우고 PaintGridLines 가 읽는다(배치가 늘 먼저 돈다). }
+    { Which block each cell belonged to in the last layout, used to erase lines inside a merge.
+      −1 is an empty cell. AlignControls fills it and PaintGridLines reads it (layout always runs first). }
     FCellOwner: TArray<Integer>;
     FOwnerCols: Integer;
     FOwnerRows: Integer;
-    { 칸을 채우지 않는 자식의 제 크기 — 칸이 좁아 줄였다가 넓어지면 되돌린다. }
+    { own size of a child that does not fill its cell: shrunk when the cell is narrow, restored when it widens. }
     FOwnSizes: TDictionary<TControl, TSize>;
-    { 지금 고치는 칸과 그 편집기. 끝난 편집기는 숨겨 두었다가 다음 편집이 끝날 때 해제한다 — 편집은 편집기 자신의
-      키·포커스 처리 안에서 끝나므로 그 자리에서 해제할 수 없다. }
+    { The cell being edited now and its editor. A finished editor is hidden and freed when the next edit ends: the edit
+      ends inside the editor's own key and focus handling, so it cannot be freed on the spot. }
     FEditItem: TGridPlacementItem;
     FEditor: TControl;
     FEndedEditor: TControl;
-    { 편집기에 값을 넣은 직후 읽은 값 — 그대로면 고치지 않은 것이다(날짜·수의 표기가 저절로 바뀌지 않게). }
+    { Value read right after putting it into the editor: if unchanged, nothing was edited (so the notation of dates and numbers does not change by itself). }
     FEditStart: string;
-    { 마지막으로 고친 칸 — F2·Enter 로 다시 들어간다. }
+    { The last edited cell: F2 and Enter go back into it. }
     FCurrentItem: TGridPlacementItem;
     FOnCreateEditor: TGridCellEditorEvent;
     FOnCellEdited: TGridCellEditedEvent;
 
-    { 배치가 스스로 자식을 놓는 중 — 그 SetBounds 는 자식이 움직인 것이 아니다. }
+    { layout is placing children itself: that SetBounds is not the child moving. }
     FPlacing: Boolean;
 
     function  HasEditCells: Boolean;
@@ -433,15 +436,15 @@ type
     function  EditorHasPopup: Boolean;
     procedure EditorExit(ASender: TObject);
     procedure EditorKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
-    { 항목이 없어진다 — 고치던 칸이면 편집기도 거둔다. }
+    { The item is going away: if it was the cell being edited, take the editor away too. }
     procedure ForgetItem(AItem: TGridPlacementItem);
     procedure HideEditor;
     function  MoveTab(AFrom: Vcl.Base.Controls.TControl; AStops: TList; ABackwards: Boolean): Boolean;
 
     procedure PlaceChildren;
-    { 디자이너가 자식을 AX, AY 에 놓았다: 그 칸으로 보낸다(그 칸의 컨트롤과는 자리를 바꾼다). 음수면 제 칸으로 되돌린다. }
+    { The designer put a child at AX, AY: send it to that cell (swapping places with that cell's control). Negative returns it to its own cell. }
     procedure DesignPlaceChild(AChild: Vcl.Base.Controls.TControl; AX, AY: Integer);
-    /// <summary>점이 든 칸(열·행). 격자 밖이면 False.</summary>
+    /// <summary>The cell (column, row) containing the point. False if outside the grid.</summary>
     function  DesignCellAt(AX, AY: Integer; out ACol, ARow: Integer): Boolean;
 
     procedure SetCellPadding(AValue: Integer);
@@ -451,137 +454,136 @@ type
     procedure SetGridLineColor(AValue: TColor);
     procedure SetGridLines(AValue: Boolean);
     procedure SetUnitWidth(AValue: Integer);
-    /// <summary>자식의 배치 정보를 컬렉션에 반영한다(없으면 항목을 만든다).</summary>
+    /// <summary>Applies a child's placement information to the collection (creates an item if none).</summary>
     procedure SetPlacement(const AValue: TGridPlacement);
-    { 열(행)을 끼우거나 지운 만큼 밴드와 배치를 옮긴다 }
+    { move bands and placements by the number of columns (rows) inserted or deleted }
     procedure InsertBand(ABands: TGridBands; AIndex: Integer);
     procedure DeleteBand(ABands: TGridBands; AIndex: Integer);
     procedure SetRowCollection(AValue: TGridBands);
-    /// <summary>자식이 붙거나 떨어질 때 VCL 이 보내는 통지.</summary>
+    /// <summary>Notification VCL sends when a child is attached or detached.</summary>
     procedure CMControlChange(var AMsg: TCMControlChange); message CM_CONTROLCHANGE;
     function  IsControlCollectionStored: Boolean;
   protected
-    /// <summary>디자인 중 글 칸(컨트롤 없이 글만 있는 배치) → 그 배치.</summary>
+    /// <summary>Text cell during design (a placement with only text and no control) → that placement.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
-    /// <summary>디자인 중 글 칸을 끌어 놓은 칸으로 옮긴다(그 칸의 배치와 자리를 바꾼다).</summary>
+    /// <summary>Moves a text cell during design to the cell it was dragged to (swapping places with that cell's placement).</summary>
     procedure DesignDropItem(AItem: TPersistent; AX, AY: Integer); override;
-    { 주의: private 이었던 것을 protected 로 올린다 — 파생(TLayoutPanel)이 <b>같은</b> 배치
-      규칙으로 칸 좌표를 구해야 한다. 규칙을 두 벌 두면 한쪽만 고쳐지는 날이 온다. }
+    { Warning: what was private is raised to protected: a descendant (TLayoutPanel) must compute cell coordinates with
+      the same layout rules. With two copies of the rules, the day comes when only one gets fixed. }
     function  CalcBandSizes(ABands: TGridBands; ATotal: Integer): TArray<Integer>;
     function  PlacementOf(AControl: TControl): TGridPlacement;
     procedure AlignControls(AControl: TControl; var ARect: TRect); override;
     function  TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean; override;
-    /// <summary>그 칸을 지금 고칠 수 있는지. 칸을 누르고 Tab 으로 도는 모든 길이 이것을 묻는다.</summary>
+    /// <summary>Whether that cell can be edited now. Every path, pressing a cell or cycling with Tab, asks this.</summary>
     function  CanEdit(AItem: TGridPlacementItem): Boolean; virtual;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
-    { 칸에 놓는 동안은 바탕 배치를 막는다 — Align 이 있는 자식의 SetBounds 가 그것을 불러 판 전체로 되돌린다. }
+    { Block the base layout while placing into a cell: SetBounds of a child with Align calls it and returns it to the whole panel. }
     procedure LayoutChildren; override;
-    { 자식이 스스로 움직이거나 커졌다(코드의 SetBounds·글자에 맞춘 라벨): 칸 안으로 다시 놓는다. }
+    { A child moved or grew by itself (SetBounds in code, a label sized to its text): place it back inside the cell. }
     procedure ChildBoundsChanged(AChild: Vcl.Base.Controls.TControl); override;
-    /// <summary>자식이 붙고 떨어질 때 — 디자인타임에서는 배치 항목을 함께 만들고 지운다.</summary>
+    /// <summary>When a child is attached or detached: at design time the placement item is created and deleted with it.</summary>
     /// <remarks>
-    ///   주의: 디자이너에서 컨트롤을 끌어다 놓는 순간 항목이 생겨야 <b>오브젝트 인스펙터에서
-    ///   칸을 지정</b>할 수 있다. 항목이 없으면 그 자식은 자동 흐름으로만 들어가고,
-    ///   칸을 지정할 방법이 코드밖에 없다(이 컨트롤이 오래 그런 상태였다).
-    ///   런타임에는 만들지 않는다 — 코드로 놓는 쪽은 <see cref="SetCell"/> 이 항목을 만든다.
+    ///   Warning: the item must appear the moment a control is dragged and dropped in the designer so that the
+    ///   cell can be set in the Object Inspector. Without an item the child only goes in by automatic flow,
+    ///   and code is the only way to set the cell (this control was in that state for a long time).
+    ///   It is not created at run time — code that places children has <see cref="SetCell"/> create the item.
     /// </remarks>
-    /// <param name="AControl">붙거나 떨어진 자식.</param>
-    /// <param name="AInserting">True 면 붙는 중.</param>
+    /// <param name="AControl">The child attached or detached.</param>
+    /// <param name="AInserting">True while attaching.</param>
     procedure ChangeChild(AControl: TControl; AInserting: Boolean);
     /// <summary>
-    ///   <c>.dfm</c> 을 다 읽은 뒤 이름으로 저장된 배치를 실제 컨트롤로 되살린다.
+    ///   After the whole <c>.dfm</c> is read, resolves the placements stored by name to actual controls.
     /// </summary>
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
-    /// <summary>배경·칸 글자·칸 경계선을 한 번의 D2D 세션에서 그린다.</summary>
+    /// <summary>Draws the background, cell text and cell border lines in one D2D session.</summary>
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     /// <summary>
-    ///   그 자식이 앉은 <b>칸의 바탕색</b>을 돌려준다 — 칸마다 색이 다르기 때문이다.
+    ///   Returns the background color of the cell the child sits in, because each cell has its own color.
     /// </summary>
     /// <remarks>
-    ///   주의: 이것이 없으면 짙은 칸 위에 얹은 둥근 컨트롤의 <b>모서리만 패널 바탕색</b>으로
-    ///   메워져 네 귀퉁이가 밝게 뜬다. 자식은 자기 뒤가 무슨 색인지 부모에게 묻는데,
-    ///   격자는 <b>자리마다 다른 색</b>이라 한 색으로 답할 수 없다.
+    ///   Warning: without this, a rounded control placed on a dark cell has only its corners filled with the panel
+    ///   background color, showing four bright corners. A child asks its parent what color is behind it, and a
+    ///   grid has a different color at each place, so one color cannot answer.
     /// </remarks>
-    /// <param name="AChild">묻는 자식.</param>
-    /// <returns>그 칸의 바탕색. 칸에 색이 없으면 패널의 배경색.</returns>
+    /// <param name="AChild">The asking child.</param>
+    /// <returns>That cell's background color. The panel's background color if the cell has none.</returns>
     function  PaintedBgColorFor(AChild: TControl): TColor; override;
-    /// <summary><c>BackColor</c> 가 지정된 칸의 바탕을 칠한다(컨트롤이 든 칸도 포함).</summary>
+    /// <summary>Paints the background of cells with <c>BackColor</c> set (including cells containing controls).</summary>
     procedure PaintCellBackgrounds;
-    /// <summary>컨트롤이 없는 칸의 <c>Caption</c> 을 그린다 — 칸을 라벨로 쓰는 길.</summary>
+    /// <summary>Draws the <c>Caption</c> of cells without a control: the path that uses a cell as a label.</summary>
     procedure PaintCaptions;
-    /// <summary>그 항목의 글꼴을 캔버스에 건다(비어 있는 값은 패널 <c>Font</c> 로 채운다).</summary>
-    /// <param name="AItem">글꼴을 가져올 항목.</param>
+    /// <summary>Applies that item's font to the canvas (empty values are filled from the panel's <c>Font</c>).</summary>
+    /// <param name="AItem">Item to take the font from.</param>
     procedure ApplyItemFont(AItem: TGridPlacementItem);
-    /// <summary>열마다 <b>가장 긴 단위</b>의 폭을 잰다 — 수치 오른쪽에 비워 둘 자리.</summary>
-    /// <returns>열 인덱스별 단위 폭(px). 단위가 없는 열은 0.</returns>
+    /// <summary>Measures the width of the longest unit of each column: the space to leave at the right of numbers.</summary>
+    /// <returns>Unit width (px) per column index. 0 for a column without units.</returns>
     function  MeasureUnitGutters: TArray<Integer>;
-    /// <summary>칸 경계선을 그린다(<see cref="GridLines"/> 가 켜졌을 때만).</summary>
+    /// <summary>Draws the cell border lines (only when <see cref="GridLines"/> is on).</summary>
     procedure PaintGridLines;
     /// <summary>
-    ///   창 핸들이 생긴 뒤 배치를 한 번 더 돌린다.
+    ///   Runs the layout once more after the window handle is created.
     /// </summary>
     /// <remarks>
-    ///   주의: <b><c>Loaded</c> 에서 부른 <c>Realign</c> 은 아무 일도 하지 않는다.</b>
-    ///   VCL 의 <c>TWinControl.AlignControl</c> 이 <c>not HandleAllocated</c> 면 그냥
-    ///   빠져나가기 때문이다. 이 패널은 크기가 <c>.dfm</c> 에 고정돼 있어 그 뒤로 크기가
-    ///   바뀌는 일도 없으니, <b>배치가 영영 한 번도 돌지 않는다</b> — 자식이 디자인 시절
-    ///   좌표에 그대로 남는다.
+    ///   Warning: <c>Realign</c> called from <c>Loaded</c> does nothing. That is because VCL's
+    ///   <c>TWinControl.AlignControl</c> just returns if <c>not HandleAllocated</c>. This panel has its size fixed in
+    ///   the <c>.dfm</c> and it does not change afterwards, so the layout would never run even once — the
+    ///   children would stay at their design-time coordinates.
     /// </remarks>
     procedure CreateWnd; override;
-    /// <summary>이름으로 저장된 배치를 지금 폼의 컨트롤과 다시 잇는다.</summary>
+    /// <summary>Reconnects the placements stored by name to the form's current controls.</summary>
     procedure ResolvePlacements;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>고치던 칸을 확정한다. False 면 값이 거부되어 편집기가 남았다.</summary>
+    /// <summary>Commits the cell being edited. False means the value was rejected and the editor remains.</summary>
     function  HoldsTyped: Boolean; override;
     procedure KeepBackTyped(AOn: Boolean); override;
     procedure DropTyped; override;
     function  FinishEdit: Boolean; override;
-    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.InputUnread"/>.</summary>
     function InputUnread(out AReason: string): Boolean; override;
 
     /// <summary>
-    ///   컬렉션 변경 시 호출되어 자식을 재배치하고 다시 그립니다.
+    ///   Called when the collection changes; re-places the children and repaints.
     /// </summary>
     procedure BandChanged;
 
     /// <summary>
-    ///   자식을 <b>여러 칸에 걸치게</b> 합니다(셀 병합). 위치는 여전히 행 우선 흐름으로 정합니다.
+    ///   Makes a child span several cells (cell merge). The position is still set by row-major flow.
     /// </summary>
     /// <remarks>
-    ///   주의: 이것으로 <b>비정형 그리드</b>를 만든다 — 지정하지 않은 자식은 한 칸씩 순서대로 들어간다.
+    ///   Warning: this makes an irregular grid — unspecified children go in one cell at a time in order.
     /// </remarks>
-    /// <param name="AControl">대상 자식.</param>
-    /// <param name="AColSpan">가로로 합칠 칸 수(1 이상).</param>
-    /// <param name="ARowSpan">세로로 합칠 칸 수(1 이상).</param>
+    /// <param name="AControl">Target child.</param>
+    /// <param name="AColSpan">Number of cells to span horizontally (1 or more).</param>
+    /// <param name="ARowSpan">Number of cells to span vertically (1 or more).</param>
     procedure SetSpan(AControl: TControl; AColSpan, ARowSpan: Integer);
-    /// <summary>자식을 지정한 칸에 고정하고(선택적으로) 병합합니다.</summary>
-    /// <param name="AControl">대상 자식.</param>
-    /// <param name="ACol">열 인덱스(0 기준).</param>
-    /// <param name="ARow">행 인덱스(0 기준).</param>
-    /// <param name="AColSpan">가로로 합칠 칸 수(기본 1).</param>
-    /// <param name="ARowSpan">세로로 합칠 칸 수(기본 1).</param>
+    /// <summary>Fixes a child to the given cell and (optionally) spans it.</summary>
+    /// <param name="AControl">Target child.</param>
+    /// <param name="ACol">Column index (0-based).</param>
+    /// <param name="ARow">Row index (0-based).</param>
+    /// <param name="AColSpan">Number of cells to span horizontally (default 1).</param>
+    /// <param name="ARowSpan">Number of cells to span vertically (default 1).</param>
     procedure SetCell(AControl: TControl; ACol, ARow: Integer;
       AColSpan: Integer = 1; ARowSpan: Integer = 1);
     /// <summary>
-    ///   그 칸의 <b>글자를 넣거나 바꿉니다</b> — 없으면 만들고, 있으면 글자만 갈아 끼웁니다.
+    ///   Puts in or changes the text of that cell: creates it if missing, otherwise only swaps the text.
     /// </summary>
     /// <remarks>
-    ///   라벨을 수백 개 놓는 화면을 위한 지름길이다. 처음 한 번과 갱신할 때가
-    ///   <b>같은 호출</b>이라, 「처음이면 Add 아니면 Caption」 분기를 호출측에 두지 않는다.
-    ///   <para>주의: <b>인자는 열·행 순서다</b>(<c>ACol, ARow</c>) — 이 컴포넌트의 다른 멤버
-    ///   (<c>SetCell</c>·<c>CellRect</c>·<c>AddText</c>)와 같고, VCL <c>TStringGrid.Cells[ACol, ARow]</c>
-    ///   와도 같다. 둘 다 <c>Integer</c> 라 <b>바꿔 넣어도 컴파일된다</b> — 순서를 한 벌로
-    ///   묶어 두는 것이 그것을 막는 유일한 방법이다.</para>
+    ///   A shortcut for screens with hundreds of labels. The first time and updates are the same call, so the
+    ///   caller needs no "Add the first time, else Caption" branch.
+    ///   <para>Warning: the arguments are in column, row order (<c>ACol, ARow</c>) — the same as the other
+    ///   members of this component (<c>SetCell</c>, <c>CellRect</c>, <c>AddText</c>) and as VCL
+    ///   <c>TStringGrid.Cells[ACol, ARow]</c>. Both are <c>Integer</c>, so swapped arguments still compile —
+    ///   keeping one single order is the only way to prevent it.</para>
     /// </remarks>
-    /// <param name="ACol">열 인덱스(0 기준).</param>
-    /// <param name="ARow">행 인덱스(0 기준).</param>
-    /// <param name="AText">칸에 그릴 글자.</param>
-    /// <returns>그 칸의 배치 항목 — 이어서 색·글꼴·정렬을 손볼 수 있습니다.</returns>
+    /// <param name="ACol">Column index (0-based).</param>
+    /// <param name="ARow">Row index (0-based).</param>
+    /// <param name="AText">Text to draw in the cell.</param>
+    /// <returns>The placement item of that cell; color, font and alignment can be adjusted next.</returns>
     /// <example>
     ///   <code>
     ///   Grid.SetLabel(0, 0, '환자명');
@@ -591,95 +593,95 @@ type
     /// </example>
     function  SetLabel(ACol, ARow: Integer; const AText: string): TGridPlacementItem; overload;
     /// <summary>
-    ///   서식으로 칸 글자를 넣거나 바꿉니다 — <c>Format(AFormat, AArgs)</c> 결과를 씁니다.
+    ///   Puts in or changes the cell text with a format: uses the result of <c>Format(AFormat, AArgs)</c>.
     /// </summary>
-    /// <param name="ACol">열 인덱스(0 기준).</param>
-    /// <param name="ARow">행 인덱스(0 기준).</param>
-    /// <param name="AFormat">서식 문자열.</param>
-    /// <param name="AArgs">서식 인자.</param>
-    /// <returns>그 칸의 배치 항목.</returns>
-    /// <exception cref="EConvertError">서식과 인자가 맞지 않으면 발생합니다.</exception>
+    /// <param name="ACol">Column index (0-based).</param>
+    /// <param name="ARow">Row index (0-based).</param>
+    /// <param name="AFormat">Format string.</param>
+    /// <param name="AArgs">Format arguments.</param>
+    /// <returns>The placement item of that cell.</returns>
+    /// <exception cref="EConvertError">Raised if the format and arguments do not match.</exception>
     function  SetLabel(ACol, ARow: Integer; const AFormat: string;
       const AArgs: array of const): TGridPlacementItem; overload;
     /// <summary>
-    ///   그 칸을 <b>수치 + 단위</b> 칸으로 넣거나 바꿉니다 — <c>SetLabel</c> 의 수치 판.
+    ///   Puts in or changes that cell as a number + unit cell: the numeric version of <c>SetLabel</c>.
     /// </summary>
     /// <remarks>
-    ///   수치는 오른쪽 정렬되고 단위는 그 뒤에 붙는다. 단위 자리 폭은 열 전체가 같아
-    ///   <c>'%'</c> 든 <c>'mmol/L'</c> 든 숫자 끝이 한 줄로 선다(<see cref="UnitWidth"/>).
+    ///   The number is right aligned and the unit follows it. The unit area width is the same for the whole column, so
+    ///   with <c>'%'</c> or <c>'mmol/L'</c> the number ends stand in one line (<see cref="UnitWidth"/>).
     /// </remarks>
-    /// <param name="ACol">열 인덱스(0 기준).</param>
-    /// <param name="ARow">행 인덱스(0 기준).</param>
-    /// <param name="AValue">수치 글자.</param>
-    /// <param name="AUnits">단위.</param>
-    /// <returns>그 칸의 배치 항목.</returns>
+    /// <param name="ACol">Column index (0-based).</param>
+    /// <param name="ARow">Row index (0-based).</param>
+    /// <param name="AValue">Number text.</param>
+    /// <param name="AUnits">Unit.</param>
+    /// <returns>The placement item of that cell.</returns>
     function  SetValue(ACol, ARow: Integer; const AValue, AUnits: string): TGridPlacementItem;
     /// <summary>
-    ///   그 칸의 편집을 시작합니다 — <see cref="TGridPlacementItem.EditClass"/> 의 편집기를 만들어 놓습니다.
+    ///   Starts editing that cell: creates and places the editor of <see cref="TGridPlacementItem.EditClass"/>.
     /// </summary>
-    /// <returns>고칠 수 없는 칸이거나, 고치던 다른 칸의 값이 거부되면 False.</returns>
+    /// <returns>False if the cell cannot be edited, or if the value of another cell being edited is rejected.</returns>
     function  EditCell(ACol, ARow: Integer): Boolean;
-    /// <summary>하던 편집을 끝냅니다. <c>AAccept</c> 가 False 면 고친 값을 버립니다.</summary>
-    /// <returns><see cref="OnCellEdited"/> 가 값을 거부해 편집이 계속되면 False.</returns>
+    /// <summary>Ends the current edit. If <c>AAccept</c> is False, the edited value is discarded.</summary>
+    /// <returns>False if <see cref="OnCellEdited"/> rejected the value and editing continues.</returns>
     function  EndEdit(AAccept: Boolean = True): Boolean;
-    /// <summary>지금 떠 있는 편집기(없으면 nil).</summary>
+    /// <summary>The editor that is up now (nil if none).</summary>
     property Editor: TControl read FEditor;
     /// <summary>
-    ///   그 칸을 차지한 배치 항목 — 합친 덩어리면 안쪽 어느 칸으로 물어도 같은 항목이다. 없으면 nil.
+    ///   The placement item occupying that cell: for a merged block, asking any inner cell gives the same item. nil if none.
     /// </summary>
-    /// <remarks>글자 항목과 컨트롤 항목이 한 칸에 함께 있으면 글자 항목을 돌려준다.</remarks>
+    /// <remarks>If a text item and a control item share a cell, the text item is returned.</remarks>
     function  CellItemAt(ACol, ARow: Integer): TGridPlacementItem;
     /// <summary>
-    ///   칸 범위를 <b>합친 덩어리가 잘리지 않는</b> 가장 작은 범위로 넓힙니다. 격자 밖은 잘라 냅니다.
+    ///   Widens a cell range to the smallest range that does not cut merged blocks. Cuts off what is outside the grid.
     /// </summary>
     procedure ExpandRange(var ACol, ARow, AColSpan, ARowSpan: Integer);
     /// <summary>
-    ///   칸 범위를 하나로 합칩니다. 글자는 왼쪽 위부터 차례로 이어 붙이고, 색·글꼴은 첫 항목의 것을 씁니다.
+    ///   Merges a cell range into one. Texts are joined in order from the top left; color and font are those of the first item.
     /// </summary>
-    /// <remarks>범위에 걸친 덩어리는 통째로 들어갑니다(<see cref="ExpandRange"/>).</remarks>
-    /// <returns>합친 칸의 항목. 범위에 컨트롤이 둘 이상이면 합치지 않고 nil.</returns>
+    /// <remarks>Blocks straddling the range go in whole (<see cref="ExpandRange"/>).</remarks>
+    /// <returns>The item of the merged cell. nil, without merging, if the range has two or more controls.</returns>
     function  MergeCells(ACol, ARow, AColSpan, ARowSpan: Integer): TGridPlacementItem;
-    /// <summary>그 칸이 든 덩어리를 다시 나눕니다. 내용은 왼쪽 위 칸에 남습니다.</summary>
+    /// <summary>Splits the block containing that cell again. The content stays in the top left cell.</summary>
     procedure UnmergeCells(ACol, ARow: Integer);
     /// <summary>
-    ///   열과 행의 수를 정합니다. 늘리면 끝에 더하고, 줄이면 끝에서 지웁니다(<see cref="DeleteColumn"/> 참조).
+    ///   Sets the number of columns and rows. Increasing adds at the end; decreasing deletes from the end (see <see cref="DeleteColumn"/>).
     /// </summary>
     procedure SetGridSize(AColCount, ARowCount: Integer);
-    /// <summary><c>AIndex</c> 자리에 열을 끼웁니다. 그 자리를 걸치는 덩어리는 한 칸 넓어집니다.</summary>
+    /// <summary>Inserts a column at <c>AIndex</c>. A block straddling that place gets one cell wider.</summary>
     procedure InsertColumn(AIndex: Integer);
-    /// <summary><c>AIndex</c> 자리에 행을 끼웁니다. 그 자리를 걸치는 덩어리는 한 칸 높아집니다.</summary>
+    /// <summary>Inserts a row at <c>AIndex</c>. A block straddling that place gets one cell taller.</summary>
     procedure InsertRow(AIndex: Integer);
     /// <summary>
-    ///   열을 지웁니다. 걸친 덩어리는 한 칸 줄고, 그 열의 글자 칸은 없어지며, 컨트롤은 남아 빈 칸으로 흘러갑니다.
-    ///   마지막 한 열은 지우지 않습니다.
+    ///   Deletes a column. A straddling block shrinks by one cell, text cells of that column disappear, and controls
+    ///   remain and flow into empty cells. The last remaining column is not deleted.
     /// </summary>
     procedure DeleteColumn(AIndex: Integer);
-    /// <summary>행을 지웁니다 — 규칙은 <see cref="DeleteColumn"/> 과 같습니다.</summary>
+    /// <summary>Deletes a row: the rules are the same as <see cref="DeleteColumn"/>.</summary>
     procedure DeleteRow(AIndex: Integer);
-    /// <summary>모든 셀 배치 지정을 지웁니다 — 자식이 다시 한 칸씩 순서대로 흐릅니다.</summary>
+    /// <summary>Clears all cell placement settings: the children flow one cell at a time in order again.</summary>
     procedure ClearPlacements;
     /// <summary>
-    ///   그 칸이 차지하는 사각형(클라이언트 좌표). 밴드가 없거나 범위를 벗어나면 빈 사각형.
+    ///   Rectangle occupied by that cell (client coordinates). Empty rectangle if there is no band or it is out of range.
     /// </summary>
-    /// <param name="ACol">열 인덱스(0 기준).</param>
-    /// <param name="ARow">행 인덱스(0 기준).</param>
-    /// <remarks>주의: 배치(<c>AlignControls</c>)와 <b>같은 계산</b>을 쓴다 — 안내선과 실제 자리가
-    ///   어긋나지 않도록 한 곳에서 낸다.</remarks>
+    /// <param name="ACol">Column index (0-based).</param>
+    /// <param name="ARow">Row index (0-based).</param>
+    /// <remarks>Warning: uses the same calculation as layout (<c>AlignControls</c>) — produced in one place so
+    ///   guide lines and actual positions do not drift apart.</remarks>
     function  CellRect(ACol, ARow: Integer): TRect; overload;
     /// <summary>
-    ///   병합까지 셈한 칸 사각형 — <c>ACol..ACol+AColSpan-1</c>, <c>ARow..ARow+ARowSpan-1</c>.
+    ///   Cell rectangle including spanning: <c>ACol..ACol+AColSpan-1</c>, <c>ARow..ARow+ARowSpan-1</c>.
     /// </summary>
-    /// <param name="ACol">시작 열(0 기준).</param>
-    /// <param name="ARow">시작 행(0 기준).</param>
-    /// <param name="AColSpan">가로 병합 칸 수(1 이상).</param>
-    /// <param name="ARowSpan">세로 병합 칸 수(1 이상).</param>
-    /// <returns>클라이언트 좌표 사각형. 범위를 벗어나면 빈 사각형.</returns>
+    /// <param name="ACol">Start column (0-based).</param>
+    /// <param name="ARow">Start row (0-based).</param>
+    /// <param name="AColSpan">Number of cells spanned horizontally (1 or more).</param>
+    /// <param name="ARowSpan">Number of cells spanned vertically (1 or more).</param>
+    /// <returns>Rectangle in client coordinates. Empty rectangle if out of range.</returns>
     function  CellRect(ACol, ARow, AColSpan, ARowSpan: Integer): TRect; overload;
 
 
   published
-    { 상속 프로퍼티 재노출 — public 이 아니라 published 여야 오브젝트 인스펙터에 보이고
-      .dfm 에 저장된다. }
+    { Re-exposes inherited properties: they must be published, not public, to show in the Object Inspector and be saved
+      in the .dfm. }
     property Align;
     property AlignWithMargins;
     property Anchors;
@@ -702,59 +704,60 @@ type
     property OnMouseMove;
     property OnMouseUp;
     property OnResize;
-    /// <summary>열 정의 컬렉션. gssPercent/gssAbsolute/gssAuto 조합으로 열 너비를 결정합니다.</summary>
+    /// <summary>Column definition collection. Column widths are decided by a mix of gssPercent/gssAbsolute/gssAuto.</summary>
     property ColumnCollection: TGridBands read FColumnCollection write SetColumnCollection;
-    /// <summary>행 정의 컬렉션. gssPercent/gssAbsolute/gssAuto 조합으로 행 높이를 결정합니다.</summary>
+    /// <summary>Row definition collection. Row heights are decided by a mix of gssPercent/gssAbsolute/gssAuto.</summary>
     property RowCollection: TGridBands read FRowCollection write SetRowCollection;
     /// <summary>
-    ///   자식이 어느 칸에 들어갈지 — <b>폼 디자이너에서 편집되고 <c>.dfm</c> 에 저장됩니다</b>.
+    ///   Which cell each child goes in: edited in the form designer and stored in the <c>.dfm</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 디자이너에서 자식을 얹으면 항목이 자동으로 생깁니다. 항목의 <c>Col</c>/<c>Row</c> 를
-    ///   −1 로 두면 그 자식은 <b>빈 칸으로 흘러</b> 들어갑니다.
-    ///   <para>코드에서는 <see cref="SetCell"/>·<see cref="SetSpan"/> 이 같은 컬렉션을 고칩니다 —
-    ///   두 길이 <b>한 저장소</b>를 본다는 것이 요점입니다.</para>
+    ///   Warning: placing a child in the designer creates an item automatically. With an item's <c>Col</c>/<c>Row</c>
+    ///   at −1, that child flows into an empty cell.
+    ///   <para>In code, <see cref="SetCell"/> and <see cref="SetSpan"/> edit the same collection —
+    ///   the point is that both paths look at one store.</para>
     /// </remarks>
     property ControlCollection: TGridPlacements read FControlCollection write SetControlCollection stored IsControlCollectionStored;
-    /// <summary>칸 경계선을 그릴지(기본 False).</summary>
+    /// <summary>Whether to draw cell border lines (default False).</summary>
     /// <remarks>
-    ///   주의: <b>병합된 덩어리 안쪽에는 선을 긋지 않습니다</b> — 합친 칸이 하나로 보여야
-    ///   합친 것이다. 바깥 테두리와 덩어리 경계만 남습니다.
+    ///   Warning: no lines are drawn inside a merged block — merged cells must look like one to be merged.
+    ///   Only the outer border and the block boundaries remain.
     /// </remarks>
     property GridLines: Boolean read FGridLines write SetGridLines default False;
-    /// <summary>칸 경계선 색. <c>clNone</c> 이면 테마의 <c>border</c> 를 씁니다.</summary>
+    /// <summary>Cell border line color. With <c>clNone</c>, the theme's <c>border</c> is used.</summary>
     property GridLineColor: TColor read FGridLineColor write SetGridLineColor default clNone;
     /// <summary>
-    ///   칸 글자의 안쪽 여백(96DPI 논리 px). 컨트롤의 여백은 칸마다 <see cref="TGridPlacementItem.Margins"/> 입니다.
+    ///   Inner margin of cell text (96 DPI logical px). The margin of a control is per cell: <see cref="TGridPlacementItem.Margins"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: 칸 경계선과 글자가 맞붙으면 표가 답답해 보인다. 컨트롤은 칸 전체를 차지하므로 이 값을 쓰지 않는다.
+    ///   Warning: when text touches the cell border lines the table looks cramped. Controls take the whole cell, so they do not use this value.
     /// </remarks>
     property CellPadding: Integer read FCellPadding write SetCellPadding default 3;
     /// <summary>
-    ///   칸에 넣은 자식의 <b>자체 테두리를 지울지</b>(기본 True).
+    ///   Whether to remove the own border of children put into cells (default True).
     /// </summary>
     /// <remarks>
-    ///   주의: 칸 경계선 안에 컨트롤 테두리가 또 있으면 선이 두 겹으로 보인다. 칸에 들어간
-    ///   <see cref="Vcl.Controls.TBorderedControl"/> 파생의 <c>Border.Visible</c> 을 끈다.
-    ///   <para>주의: <b>디자인타임에는 건드리지 않는다</b> — 자식의 프로퍼티를 바꾸면 그 값이
-    ///   <c>.dfm</c> 에 저장돼, 나중에 이 옵션을 꺼도 테두리가 돌아오지 않는다.</para>
+    ///   Warning: a control border inside the cell border looks like a double line. Turns off <c>Border.Visible</c> of
+    ///   <see cref="Vcl.Controls.TBorderedControl"/> descendants in cells.
+    ///   <para>Warning: not touched at design time — changing a child's property would store that value in the
+    ///   <c>.dfm</c>, and the border would not come back even if this option were turned off later.</para>
     /// </remarks>
     property FlatCellControls: Boolean read FFlatCellControls write SetFlatCellControls default True;
     /// <summary>
-    ///   <c>gckValue</c> 칸에서 <b>단위가 차지할 폭</b>(96DPI 논리 px). 0(기본)이면
-    ///   그 열의 가장 긴 단위를 재서 자동으로 정합니다.
+    ///   Width of the unit area in <c>gckValue</c> cells (96 DPI logical px). With 0 (default), the longest unit
+    ///   of the column is measured and it is set automatically.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>자동이 늘 좋은 것은 아니다.</b> 열마다 잰 폭이 다르면 <b>열끼리</b> 숫자 끝이
-    ///   어긋나 보이고, 값이 바뀌어 긴 단위가 사라지면 그 열만 폭이 줄어 화면이 움찔한다.
-    ///   여러 열을 나란히 놓거나 값이 자주 바뀌는 화면에서는 <b>고정 폭</b>을 주십시오.
-    ///   <para>지정한 폭보다 단위가 길면 그 단위는 잘립니다 — 가장 긴 단위에 맞춰 잡으십시오.</para>
+    ///   Warning: automatic is not always best. If widths measured per column differ, number ends look
+    ///   misaligned between columns, and when a value changes and a long unit disappears only that column
+    ///   narrows and the screen twitches. On screens with several columns side by side or frequently changing values,
+    ///   give a fixed width.
+    ///   <para>A unit longer than the given width is cut off — size it for the longest unit.</para>
     /// </remarks>
     property UnitWidth: Integer read FUnitWidth write SetUnitWidth default 0;
-    /// <summary>칸의 편집기를 만들어 값을 넣은 뒤 — 범위·서식 등 편집기를 더 꾸밀 자리.</summary>
+    /// <summary>After the cell editor is created and the value put in: the place to further set up the editor, such as range or format.</summary>
     property OnCreateEditor: TGridCellEditorEvent read FOnCreateEditor write FOnCreateEditor;
-    /// <summary>칸을 고친 값이 <c>Caption</c> 으로 들어가기 직전.</summary>
+    /// <summary>Just before the edited cell value goes into <c>Caption</c>.</summary>
     property OnCellEdited: TGridCellEditedEvent read FOnCellEdited write FOnCellEdited;
   end;
 
@@ -762,7 +765,7 @@ type
   TGridPanel = class(TCustomGridPanel)
   end;
 
-/// <summary>등록하지 않고도 <see cref="TGridPlacementItem.EditClass"/> 에 쓸 수 있는 클래스 이름들.</summary>
+/// <summary>Class names usable in <see cref="TGridPlacementItem.EditClass"/> without registering.</summary>
 function GridCellEditClasses: TArray<string>;
 
 implementation

@@ -1,4 +1,4 @@
-﻿/// <summary>Chart 공통 타입 — 예외 베이스, 색, 축 종류, 틱 레코드, NoRefCount 베이스.</summary>
+﻿/// <summary>Common Chart types: exception base, color, axis type, tick record, NoRefCount base.</summary>
 unit Charting.Types;
 
 interface
@@ -11,16 +11,16 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>Chart 전 모듈의 예외 베이스.</summary>
+  /// <summary>Exception base of all Chart modules.</summary>
   EChartError = class(Exception);
 
-  /// <summary>색 — AARRGGBB. 알파를 내장하므로 별도 알파 파라미터를 쓰지 않는다.
-  ///   <para><c>TColorArgb</c> 의 <b>별칭</b>이다 — 캔버스 추상 계층이 controls 로 승격되면서
-  ///   두 트리가 같은 색 표현을 쓰게 됐고, 이름만 Chart 도메인 어휘로 남겼다.
-  ///   원시 값에서 만들 때는 <c>Argb($AARRGGBB)</c>, VCL 색에서는 <c>ToArgb</c> 를 쓴다.</para></summary>
+  /// <summary>Color: AARRGGBB. Alpha is built in, so no separate alpha parameter is used.
+  ///   <para>It is an alias of <c>TColorArgb</c>: when the canvas abstraction layer was promoted to controls, the two
+  ///   trees came to use the same color representation, and only the name was kept as Chart domain vocabulary.
+  ///   Build it from a raw value with <c>Argb($AARRGGBB)</c>, and from a VCL color with <c>ToArgb</c>.</para></summary>
   TChartColor = Vcl.Canvas.TColorArgb;
 
-  /// <summary>축 스케일 종류.</summary>
+  /// <summary>Axis scale type.</summary>
   TChartAxisType = (
     cpatLinear,
     cpatLog,
@@ -28,7 +28,7 @@ type
     cpatCategory
   );
 
-  /// <summary>축 틱 값 단위 축약(K/M/B). cptuAuto 는 크기에 따라 자동 선택.</summary>
+  /// <summary>Unit abbreviation of axis tick values (K/M/B). cptuAuto chooses by size.</summary>
   TChartTickUnit = (
     cptuNone,
     cptuAuto,
@@ -37,7 +37,7 @@ type
     cptuBillion
   );
 
-  /// <summary>범례 위치(plot 영역 모서리 기준).</summary>
+  /// <summary>Legend position (relative to a plot area corner).</summary>
   TChartLegendPosition = (
     cplpTopLeft,
     cplpTopRight,
@@ -45,48 +45,49 @@ type
     cplpBottomRight
   );
 
-  /// <summary>범례 항목 배치 방향.</summary>
+  /// <summary>Direction of legend items.</summary>
   TChartLegendOrientation = (
     cploHorizontal,
     cploVertical
   );
 
-  /// <summary>텍스트 가로 정렬 — 기준점(AX) 대비. 캔버스 <c>DrawText</c> 와 모델(annotation/제목
-  ///   정렬)이 공용한다.
-  ///   <para><c>TAlignment</c> 의 <b>별칭</b>이다(<c>TChartColor</c> 와 같은 이유). 멤버 이름
-  ///   <c>ctaLeft</c> 등은 아래 상수 별칭으로 계속 쓸 수 있다.</para></summary>
+  /// <summary>Horizontal text alignment relative to the anchor (AX). Shared by the canvas <c>DrawText</c> and the model
+  ///   (annotation/title alignment).
+  ///   <para>It is an alias of <c>TAlignment</c> (for the same reason as <c>TChartColor</c>). Member names such as
+  ///   <c>ctaLeft</c> can still be used through the constant aliases below.</para></summary>
   TChartTextAlign = System.Classes.TAlignment;
 
 const
-  { 열거 멤버 별칭 — Chart 호출부(100여 곳)가 이 이름을 쓴다. 값은 staXxx 와 같다. }
+  { enumeration member aliases: Chart call sites (100 or so) use these names. The values are the same as staXxx. }
   ctaLeft = System.Classes.taLeftJustify;
   ctaCenter = System.Classes.taCenter;
   ctaRight = System.Classes.taRightJustify;
 
 type
 
-  /// <summary>축 틱 1개 — 도메인 값, 표시 라벨, 주/보조 구분.</summary>
+  /// <summary>One axis tick: domain value, display label, major/minor flag.</summary>
   TChartTick = record
     Value: Double;
     Text: string;
     IsMinor: Boolean;
   end;
 
-  /// <summary>경고 훅 시그니처 — 앱/데모가 자기 로거(System.Log 등)에 연결한다.</summary>
+  /// <summary>Warning hook signature: the app or demo connects it to its own logger (System.Log and so on).</summary>
   TChartWarnProc = reference to procedure(const AMessage: string);
 
 var
-  /// <summary>Chart 내부 경고 훅(nil 가능). 렌더러 미등록·미인식 타입 폴백 등
-  /// "조용한 실패" 지점이 ChartWarn 으로 알린다. 미설정 시 공통 로거(System.Log)에 'Chart' 범주로 남긴다.</summary>
+  /// <summary>Internal Chart warning hook (may be nil). "Silent failure" points such as an unregistered renderer or a
+  /// fallback for an unrecognized type report through ChartWarn. If not set, logged to the common logger (System.Log)
+  /// in the 'Chart' category.</summary>
   GWarnProc: TChartWarnProc = nil;
 
-/// <summary>내부 경고 발신 — GWarnProc 호출, 미설정 시 공통 로거(System.Log)에 경고로 남긴다.
-/// 렌더 핫패스에서 반복 호출될 수 있으므로 호출부가 중복 억제를 책임진다
-/// (반복 경로에서는 ChartWarnOnce 사용).</summary>
+/// <summary>Sends an internal warning: calls GWarnProc, and if not set logs a warning to the common logger
+/// (System.Log). It may be called repeatedly on the render hot path, so the call site is responsible for suppressing
+/// duplicates (use ChartWarnOnce on repeating paths).</summary>
 procedure ChartWarn(const AMessage: string);
 
-/// <summary>키당 1회만 발화하는 경고 — 반복 경로(WM_PAINT·렌더 프레임 루프)의 로그 폭주 방지.
-/// 같은 AKey 로는 프로세스 수명 동안 다시 발화하지 않는다. 메인 스레드 전용.</summary>
+/// <summary>Warning that fires only once per key: prevents log floods on repeating paths (WM_PAINT, render frame
+/// loop). It does not fire again for the same AKey for the lifetime of the process. Main thread only.</summary>
 procedure ChartWarnOnce(const AKey, AMessage: string);
 
 implementation

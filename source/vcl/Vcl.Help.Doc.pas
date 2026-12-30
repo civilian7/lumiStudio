@@ -1,9 +1,9 @@
 ﻿unit Vcl.Help.Doc;
 
-// 컨텍스트 도움말(THelpMode)의 본문을 외부 JSON 문서에서 읽어 오는 저장소.
-// 파일은 JSON 이고 그 안의 본문만 마크다운이다.
-// 배포본(hoBase) 위에 현장 파일(hoUser)을 얹는 2단 오버레이 구조다 — 같은 키는
-// 현장 파일이 이긴다. 네트워크·UI 를 쓰지 않는 순수 로직 + 파일 IO 만 담는다.
+// Store that reads the body of context help (THelpMode) from an external JSON document.
+// The file is JSON and only the body inside it is Markdown.
+// It is a two-level overlay: a site file (hoUser) on top of the shipped one (hoBase). For the same key
+// the site file wins. It contains only pure logic with no network or UI, plus file IO.
 
 interface
 
@@ -14,7 +14,7 @@ uses
 {$ENDREGION}
 
 resourcestring
-  /// <summary>「자세히 →」 링크의 글자. 번역을 받으려면 <c>SRes(@HELP_SEE_CAPTION)</c> 로 읽는다.</summary>
+  /// <summary>Text of the "more details" link. To get the translation, read it with <c>SRes(@HELP_SEE_CAPTION)</c>.</summary>
   HELP_SEE_CAPTION = '자세히 →';
   SHelpDocReadFailedFormat = '도움말 문서를 읽지 못했습니다: %s';
   SHelpDocNoEntriesFormat = '도움말 문서에 entries 가 없습니다: %s';
@@ -26,98 +26,98 @@ resourcestring
   SHelpDocEntryUnknownSourceFormat = '도움말 항목 "%s" 의 source 값 "%s" 을(를) 알 수 없습니다 — 무시합니다';
 
 const
-  /// <summary>「자세히 →」 링크가 쓰는 스킴. 표시기가 이것을 보고 설명서를 연다.</summary>
+  /// <summary>Scheme used by the "more details" link. The viewer sees it and opens the manual.</summary>
   HELP_MANUAL_SCHEME = 'scmanual:';
 
 type
-  /// <summary>도움말 본문이 어느 계층에서 왔는지.</summary>
+  /// <summary>Which layer the help body came from.</summary>
   THelpOrigin = (
     hoNone,
     hoBase,
     hoUser
   );
 
-  /// <summary>검수 상태. AI 초안과 사람이 확인한 것을 가른다.</summary>
+  /// <summary>Review state. Tells an AI draft from one checked by a person.</summary>
   THelpState = (
     hsDraft,
     hsReviewed
   );
 
-  /// <summary>본문을 누가 썼는지.</summary>
+  /// <summary>Who wrote the body.</summary>
   THelpSource = (
     hspHuman,
     hspAI
   );
 
-  /// <summary>도움말 항목 하나.</summary>
+  /// <summary>One help entry.</summary>
   THelpEntry = record
-    /// <summary>도움말 키. <see cref="THelpDoc"/> 사전은 이 키를 대소문자
-    ///   구분 없이 비교한다 — ASCII 식별자(델파이 컴포넌트 <c>Name</c> 계열)를 전제한다.</summary>
+    /// <summary>Help key. The <see cref="THelpDoc"/> dictionary compares this key
+    ///   case-insensitively — it assumes ASCII identifiers (like Delphi component <c>Name</c>s).</summary>
     Key: string;
-    /// <summary>본문(마크다운).</summary>
+    /// <summary>Body (Markdown).</summary>
     Text: string;
-    /// <summary>검수 상태. 문서 파일에는 <see cref="THelpStateHelper.ToString"/> 이
-    ///   내는 문자열로 적힌다.</summary>
+    /// <summary>Review state. In the document file it is written as the string
+    ///   <see cref="THelpStateHelper.ToString"/> produces.</summary>
     State: THelpState;
-    /// <summary>작성 주체. 문서 파일에는 <see cref="THelpSourceHelper.ToString"/> 이
-    ///   내는 문자열로 적힌다.</summary>
+    /// <summary>Who authored it. In the document file it is written as the string
+    ///   <see cref="THelpSourceHelper.ToString"/> produces.</summary>
     Source: THelpSource;
-    /// <summary>마지막 수정 시각(ISO8601). 주의: 파일에 적힌 문자열 그대로 두며 해석하지 않는다 —
-    ///   시간대·형식이 제각각인 손편집 파일을 파싱하다 실패하면 잃을 것만 있다.</summary>
+    /// <summary>Last modified time (ISO8601). Warning: the string written in the file is kept as is and not interpreted —
+    ///   parsing hand-edited files with various time zones and formats only has something to lose if it fails.</summary>
     Updated: string;
-    /// <summary>이 항목의 값이 마지막으로 채워진 계층. base/user 중 어느 파일이
-    ///   이 값을 결정했는지를 나타내며, 문서 파일에는 쓰지 않는다(로더가 채운다).</summary>
+    /// <summary>The layer this item's value was last filled from. Shows which of the base/user files decided the
+    ///   value; not written to the document file (the loader fills it).</summary>
     Origin: THelpOrigin;
-    /// <summary>이 항목을 더 자세히 다루는 <b>사용자 설명서</b>의 절.
-    ///   <c>'03-내보내기#pdf'</c> 처럼 «파일이름#절제목». 없으면 빈 문자열.</summary>
+    /// <summary>Section of the user manual that covers this item in more detail.
+    ///   "file name#section title", such as <c>'03-내보내기#pdf'</c>. Empty string if none.</summary>
     /// <remarks>
-    ///   조각 도움말 끝에 「자세히 →」 링크로 나가고, 누르면 <c>TManual.Show</c> 가
-    ///   그 절을 연다. 주의: <b>가리키는 절이 실제로 있는지는 빌드 게이트가 검사한다</b> —
-    ///   런타임은 없는 절을 만나도 첫 장을 열 뿐 오류를 내지 않는다(도움말 자리에서
-    ///   오류 창이 뜨는 것보다 낫다).
+    ///   Shown as a "more details" link at the end of the snippet help; pressing it has <c>TManual.Show</c> open that
+    ///   section. Warning: whether the referenced section actually exists is checked by the build gate —
+    ///   at run time a missing section only opens the first page without an error (better than an error window
+    ///   popping up where help should be).
     /// </remarks>
     See: string;
   end;
 
-  /// <summary><see cref="THelpState"/> 를 문서 파일의 문자열 표현으로 잇는 helper.</summary>
+  /// <summary>Helper linking <see cref="THelpState"/> to its string form in the document file.</summary>
   THelpStateHelper = record helper for THelpState
-    /// <summary>문서 파일에 적을 문자열로 변환합니다.</summary>
+    /// <summary>Converts to the string written in the document file.</summary>
     /// <returns><c>hsDraft</c> → <c>'draft'</c>, <c>hsReviewed</c> → <c>'reviewed'</c>.
-    ///   이 문자열은 <see cref="THelpDoc"/> 이 파일을 읽을 때 인식하는 값과 왕복해야
-    ///   하는 계약이다 — 편집기가 파일에 적는 값도 이것이다.</returns>
+    ///   This string is a contract that must round-trip with the value <see cref="THelpDoc"/> recognizes when
+    ///   reading the file — the editor writes this value to the file too.</returns>
     function ToString: string;
   end;
 
-  /// <summary><see cref="THelpSource"/> 를 문서 파일의 문자열 표현으로 잇는 helper.</summary>
+  /// <summary>Helper linking <see cref="THelpSource"/> to its string form in the document file.</summary>
   THelpSourceHelper = record helper for THelpSource
-    /// <summary>문서 파일에 적을 문자열로 변환합니다.</summary>
+    /// <summary>Converts to the string written in the document file.</summary>
     /// <returns><c>hspHuman</c> → <c>'human'</c>, <c>hspAI</c> → <c>'ai'</c>.
-    ///   이 문자열은 <see cref="THelpDoc"/> 이 파일을 읽을 때 인식하는 값과 왕복해야
-    ///   하는 계약이다 — 편집기가 파일에 적는 값도 이것이다.</returns>
+    ///   This string is a contract that must round-trip with the value <see cref="THelpDoc"/> recognizes when
+    ///   reading the file — the editor writes this value to the file too.</returns>
     function ToString: string;
   end;
 
   /// <summary>
-  ///   도움말 문서 저장소. 기본문(<c>hoBase</c>) 위에 현장 파일(<c>hoUser</c>)을 얹는다.
+  ///   Help document store. Lays the site file (<c>hoUser</c>) over the base text (<c>hoBase</c>).
   /// </summary>
   /// <remarks>
-  ///   주의: 같은 키는 <b>현장 파일이 이긴다</b> — 현장에서 고친 것이 배포본에 덮이면 고칠 이유가 없다.
-  ///   주의: 병합은 <b>항목 통째가 아니라 필드 단위</b>다. 현장 파일의 항목에 <c>text</c> 키가 없으면
-  ///   기존 본문을 그대로 두고, <c>state</c>·<c>source</c>·<c>updated</c> 도 각각 같은 규칙으로
-  ///   얹는다 — 「본문은 그대로 두고 검수 표시만 손으로 고치고 싶다」는 현장 편집이 자연스럽게
-  ///   되도록 하기 위해서다. 본문을 일부러 비우려면 <c>"text": ""</c> 를 명시해야 한다.
-  ///   현장 파일에만 있는 새 키는 지금처럼 새 항목으로 만들고, 나머지 필드는 기본값
-  ///   (<c>hsDraft</c>/<c>hspHuman</c>/빈 문자열)으로 채운다.
-  ///   주의: 키는 <b>대소문자를 구분하지 않는다</b>(<c>TIStringComparer.Ordinal</c>). 자동 키는 델파이
-  ///   컴포넌트 <c>Name</c> 에서 나오는데 델파이 식별자 자체가 대소문자 무관이기 때문이다 — 단,
-  ///   이 비교는 <b>ASCII 식별자</b>를 전제한 것이다. 비ASCII 문자열은 <c>TIStringComparer.Ordinal</c>
-  ///   의 대소문자 접기 규칙이 <c>SameText</c> 와 갈릴 수 있으므로(이 저장소의 실측 기록 참조)
-  ///   키에 한글 등을 쓰지 않는다.
-  ///   주의: <c>State</c> 로 <b>거르지 않는다</b>. 검수 전이라고 감추면 현장에서 아무것도 안 나온다.
-  ///   검수 관리는 편집기의 몫이다.
-  ///   주의: 이 클래스는 <b>메인 스레드에서만</b> 호출한다고 가정한다 — 그래서 락이 없다. <c>Load</c> 가
-  ///   맨 앞에서 <c>Clear</c> 를 하므로, 파일 IO 가 느리다고 백그라운드 스레드로 옮기면 다른
-  ///   스레드의 리더가 빈 사전을 보거나 해시 재구성 도중에 접근해 AV 가 날 수 있다.
+  ///   Warning: for the same key the site file wins — if what was fixed on site were overwritten by the shipped
+  ///   one, there would be no reason to fix it.
+  ///   Warning: merging is per field, not per whole entry. If a site file entry has no <c>text</c> key, the
+  ///   existing body is kept, and <c>state</c>, <c>source</c> and <c>updated</c> are laid on by the same rule — so that
+  ///   a site edit like "keep the body and only fix the review mark by hand" works naturally. To empty the body on
+  ///   purpose, write <c>"text": ""</c> explicitly.
+  ///   A new key only in the site file is made a new entry, with the other fields filled with defaults
+  ///   (<c>hsDraft</c>/<c>hspHuman</c>/empty string).
+  ///   Warning: keys are case-insensitive (<c>TIStringComparer.Ordinal</c>). Automatic keys come from Delphi
+  ///   component <c>Name</c>s, and Delphi identifiers are case-insensitive themselves — but this comparison assumes
+  ///   ASCII identifiers. For non-ASCII strings the case folding of <c>TIStringComparer.Ordinal</c> may differ
+  ///   from <c>SameText</c>, so do not use Korean or the like in keys.
+  ///   Warning: entries are not filtered by <c>State</c>. Hiding unreviewed ones would leave nothing showing on
+  ///   site. Managing review is the editor's job.
+  ///   Warning: this class assumes it is called only from the main thread — so it has no lock. <c>Load</c>
+  ///   calls <c>Clear</c> first, so if it were moved to a background thread because file IO is slow, a reader on
+  ///   another thread could see an empty dictionary or access it during rehashing and get an AV.
   /// </remarks>
   THelpDoc = class
   strict private
@@ -126,57 +126,57 @@ type
     class destructor Destroy;
     class procedure MergeFile(const AFileName: string; AOrigin: THelpOrigin);
   public
-    /// <summary>두 계층을 읽어 합칩니다. 여러 번 불러도 되며, 부를 때마다 처음부터 다시 읽습니다.</summary>
-    /// <param name="ABaseDir">배포본 도움말 폴더. 비면 건너뜁니다.</param>
-    /// <param name="AUserDir">현장 도움말 폴더. 비면 건너뜁니다.</param>
-    /// <param name="ALang">언어 코드(예: <c>'ko'</c>). 파일명은 <c>help.&lt;lang&gt;.json</c>.</param>
+    /// <summary>Reads and merges both layers. May be called repeatedly; each call reads from scratch.</summary>
+    /// <param name="ABaseDir">Shipped help folder. Skipped if empty.</param>
+    /// <param name="AUserDir">Site help folder. Skipped if empty.</param>
+    /// <param name="ALang">Language code (e.g. <c>'ko'</c>). The file name is <c>help.&lt;lang&gt;.json</c>.</param>
     class procedure Load(const ABaseDir, AUserDir, ALang: string);
-    /// <summary>키에 해당하는 본문(마크다운). 없으면 빈 문자열.</summary>
+    /// <summary>Body (Markdown) for the key. Empty string if none.</summary>
     class function  Text(const AKey: string): string;
     /// <summary>
-    ///   본문에 <b>「자세히 →」 링크</b>를 붙여 돌려줍니다(<see cref="THelpEntry.See"/> 가 있을 때).
+    ///   Returns the body with a "more details" link appended (when there is <see cref="THelpEntry.See"/>).
     /// </summary>
-    /// <param name="AKey">도움말 키.</param>
-    /// <returns>본문 + 링크. 키가 없거나 본문이 비면 빈 문자열, <c>See</c> 가 비면 본문 그대로.</returns>
+    /// <param name="AKey">Help key.</param>
+    /// <returns>Body + link. Empty string if the key is missing or the body is empty; the body as is if <c>See</c> is empty.</returns>
     /// <remarks>
-    ///   링크는 <c>scmanual:</c> 스킴이라 <b>표시기가 가로채야</b> 동작한다
-    ///   (<c>Vcl.Help.WebViewer</c> 가 그렇게 한다). 가로채는 표시기가 없으면 안 눌리는
-    ///   글자로 남을 뿐 깨지지 않는다.
-    ///   <para><see cref="HelpUseDocs"/> 가 조회기로 이것을 꽂으므로 앱이 따로 부를 일은 없다.</para>
+    ///   The link uses the <c>scmanual:</c> scheme, so it works only if the viewer intercepts it
+    ///   (<c>Vcl.Help.WebViewer</c> does). Without an intercepting viewer it stays as unclickable text and nothing
+    ///   breaks.
+    ///   <para><see cref="HelpUseDocs"/> plugs this in as the resolver, so the app need not call it separately.</para>
     /// </remarks>
     class function  TextWithSee(const AKey: string): string;
-    /// <summary>항목 전체를 돌려줍니다.</summary>
-    /// <returns>키가 있으면 True.</returns>
+    /// <summary>Returns the whole entry.</summary>
+    /// <returns>True if the key exists.</returns>
     class function  TryGet(const AKey: string; out AEntry: THelpEntry): Boolean;
-    /// <summary>이 항목을 <b>마지막으로 손댄</b> 계층. 키가 없으면 <c>hoNone</c>.</summary>
+    /// <summary>The layer that last touched this entry. <c>hoNone</c> if there is no key.</summary>
     /// <remarks>
-    ///   주의: <b>본문이 온 곳과 다를 수 있다.</b> 병합은 필드별이므로, 현장 파일이 같은 키의
-    ///   <c>state</c> 만 고쳤으면 <c>Text</c> 는 배포본 것인데 이 값은 <c>hoUser</c> 가 된다.
-    ///   「현장에서 고친 항목」을 표시하는 용도이지 「본문의 출처」가 아니다.
+    ///   Warning: it may differ from where the body came from. Merging is per field, so if the site file fixed
+    ///   only <c>state</c> of the same key, <c>Text</c> is the shipped one but this value is <c>hoUser</c>.
+    ///   It is for marking "entries changed on site", not "the source of the body".
     /// </remarks>
     class function  Origin(const AKey: string): THelpOrigin;
-    /// <summary>담고 있는 키 전부(정렬 없음).</summary>
+    /// <summary>All keys held (unsorted).</summary>
     class function  Keys: TArray<string>;
-    /// <summary>담고 있는 항목 수.</summary>
+    /// <summary>Number of entries held.</summary>
     class function  Count: Integer;
-    /// <summary>전부 비웁니다.</summary>
+    /// <summary>Empties everything.</summary>
     class procedure Clear;
   end;
 
-/// <summary>표준 현장 폴더 <c>%APPDATA%\&lt;앱이름&gt;\help</c> 를 돌려줍니다.</summary>
-/// <returns><c>APPDATA</c> 환경변수가 비어 있으면(서비스 계정 등) 빈 문자열 —
-///   상대경로를 CWD 기준으로 잘못 조합하지 않기 위해서다.</returns>
+/// <summary>Returns the standard site folder <c>%APPDATA%\&lt;app name&gt;\help</c>.</summary>
+/// <returns>Empty string if the <c>APPDATA</c> environment variable is empty (service accounts etc.) —
+///   so that a relative path is not wrongly composed against the CWD.</returns>
 function HelpDefaultUserDir(const AAppName: string): string;
 
 /// <summary>
-///   <c>THelpMode.OnResolve</c> 를 <see cref="THelpDoc"/> 에 잇습니다.
+///   Connects <c>THelpMode.OnResolve</c> to <see cref="THelpDoc"/>.
 /// </summary>
 /// <remarks>
-///   주의: 앱은 <c>THelpDoc.Load</c> 와 이 함수 두 줄이면 끝난다.
-///   <para>키는 이 순서로 정해진다 — 컨트롤에 <c>HelpKeyword</c> 가 있으면 <b>그것이 키</b>이고,
-///   없으면 <c>HelpAutoKey</c> 가 만드는 <c>&lt;폼클래스&gt;.&lt;컨트롤이름&gt;</c> 로 떨어진다
-///   (프레임 안이면 프레임 이름이 가운데 낀다). <c>Name</c> 이 없는 런타임 생성 컨트롤은
-///   키가 없어 도움말이 붙지 않는다 — 붙이려면 <c>Name</c> 이나 <c>HelpKeyword</c> 를 준다.</para>
+///   Warning: the app only needs two lines, <c>THelpDoc.Load</c> and this function.
+///   <para>The key is decided in this order — if the control has a <c>HelpKeyword</c>, that is the key;
+///   otherwise it falls back to <c>&lt;form class&gt;.&lt;control name&gt;</c> made by <c>HelpAutoKey</c>
+///   (inside a frame, the frame name goes in the middle). A runtime-created control without <c>Name</c> has no key
+///   and gets no help — give it a <c>Name</c> or <c>HelpKeyword</c> to attach some.</para>
 /// </remarks>
 procedure HelpUseDocs;
 

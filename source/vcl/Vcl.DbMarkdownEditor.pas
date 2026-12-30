@@ -1,8 +1,9 @@
 ﻿/// <summary>
-///   DB 연동 마크다운 편집기 — 편집 중인 마크다운을 문자열·메모 필드와 양방향으로 잇는다.
+///   DB-bound markdown editor — links the markdown being edited with a string or memo field both ways.
 /// </summary>
 /// <remarks>
-///   <c>Vcl.DataControls</c> 와 같은 계약이다: <c>DataSource</c>·<c>DataField</c> 로 데이터셋에 잇거나 <c>BindTo</c> 로 다른 소스에 잇는다.
+///   Same contract as <c>Vcl.DataControls</c>: link to a dataset with <c>DataSource</c> and <c>DataField</c>, or to
+///   another source with <c>BindTo</c>.
 /// </remarks>
 unit Vcl.DbMarkdownEditor;
 
@@ -21,13 +22,15 @@ uses
 
 type
   /// <summary>
-  ///   마크다운 편집기. <c>Markdown</c> 을 문자열·메모 필드와 양방향으로 잇는다. NULL 은 빈 문서.
+  ///   Markdown editor. Links <c>Markdown</c> with a string or memo field both ways. NULL is an empty document.
   /// </summary>
   /// <remarks>
-  ///   <para>주의: 편집기는 웹 페이지라 사용자가 친 글이 조금 늦게(디바운스) 넘어온다. 레코드를 확정하기 전에
-  ///   <c>FlushPendingChanges</c> 로 남은 글을 거둔다 — 포커스를 떠날 때와 필드에 쓸 때 스스로 한다.</para>
-  ///   <para>주의: 필드의 글이 지금 편집 중인 글과 같으면(줄바꿈 표기만 다른 경우 포함) 다시 싣지 않는다.
-  ///   다시 실으면 커서 위치·실행 취소 이력·아직 넘어오지 않은 타이핑이 사라진다.</para>
+  ///   <para>Warning: the editor is a web page, so what the user types arrives a bit late (debounced). Before
+  ///   committing the record, collect the remaining text with <c>FlushPendingChanges</c> — it does so itself when
+  ///   losing focus and when writing to the field.</para>
+  ///   <para>Warning: if the field's text equals the text being edited (including differing only in line break
+  ///   notation), it is not reloaded. Reloading would lose the cursor position, undo history and typing not yet
+  ///   received.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBMarkdownEditor = class(TMarkdownEditor)
@@ -46,22 +49,23 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Commits what was being typed as a value (without OnExit). See
+/// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>이을 문자열·메모 필드 이름.</summary>
+    /// <summary>Name of the string or memo field to link.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
   end;
 

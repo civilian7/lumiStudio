@@ -5,20 +5,20 @@ interface
 uses
   Winapi.Messages, Winapi.Windows, System.Classes, System.Types, Vcl.WinControls, Vcl.WinForms, Vcl.Graphics, Vcl.TextEditor.CompletionProposal,
   Vcl.TextEditor.Lines, Vcl.TextEditor.PopupWindow, Vcl.TextEditor.Types, Vcl.TextEditor.Utils,
-  Vcl.Direct2D,   { TD2DCanvas — 이 팝업도 D2D 로 그린다(아래 FD2D 주석 참조) }
-  Vcl.ScrollBarRenderer;   { TScrollBarState — ScrollBarState 의 결과 형이라 인터페이스부에 있어야 한다 }
+  Vcl.Direct2D,   { TD2DCanvas: this popup is also drawn with D2D (see the FD2D comment below) }
+  Vcl.ScrollBarRenderer;   { TScrollBarState: the result type of ScrollBarState, so it must be in the interface section }
 
 type
   TTextEditorValidateEvent = procedure(ASender: TObject; const AEndToken: Char) of object;
 
   TTextEditorCompletionProposalPopupWindow = class(TTextEditorPopupWindow)
   strict private
-    { 주의: <b>GDI 버퍼를 걷어낸 자리.</b> 예전에는 TBitmap 캔버스에 <c>Canvas.TextOut</c> 으로
-      그린 뒤 통째로 복사했는데, GDI 는 <b>컬러 이모지를 그리지 못하고</b> 코드 글꼴에 없는
-      글자는 두부(□)로 나온다 — <c>:</c> 로 부른 이모지 후보가 전부 깨져 보였다
-      (사용자 신고 2026-09-10). 재는 것도 같은 캔버스로 해야 그린 폭과 어긋나지 않는다. }
+    { Warning: where the GDI buffer was removed. It used to draw on a TBitmap canvas with <c>Canvas.TextOut</c>
+      and copy the whole thing, but GDI cannot draw color emoji, and characters missing from the code font
+      come out as tofu (□): every emoji candidate invoked with <c>:</c> looked broken. Measuring must use the same
+      canvas so that it matches the drawn width. }
     FD2D: TD2DCanvas;
-    { SyncFont 가 넣어 둔 글자 크기(pt) — 이모지 글꼴로 잠깐 바꿀 때 같은 크기를 써야 한다. }
+    { Font size (pt) put in by SyncFont: the same size must be used when switching briefly to the emoji font. }
     FFontSizePt: Single;
     FCaseSensitive: Boolean;
     FCodeInsight: Boolean;
@@ -27,12 +27,12 @@ type
     FFiltered: Boolean;
     FFormWidth: Integer;
     FItemDescriptionWidth: Integer;
-    { 셋째 칸(Detail)의 폭 — 설명 칸과 같은 방식으로 <b>가장 긴 것</b>에 맞춘다. }
+    { Width of the third column (Detail): fitted to the longest one, the same way as the description column. }
     FItemDetailWidth: Integer;
     FItemHeight: Integer;
     FItemIndexArray: array of Integer;
     FItemWidth: Integer;
-    FKindWidth: Integer;  // 우측 종류 태그(keyword/table/column/snippet) 컬럼 폭
+    FKindWidth: Integer;  // width of the right-hand kind tag column (keyword/table/column/snippet)
     FItems: TTextEditorCompletionProposalItems;
     FLines: TTextEditorLines;
     FMargin: Integer;
@@ -41,14 +41,14 @@ type
     FShowDescription: Boolean;
     FTopLine: Integer;
     FValueSet: Boolean;
-    { 두 줄 배치 — TCompletionProposalOptions.TwoLine 주석 참조. }
+    { Two-line layout: see the comment of TCompletionProposalOptions.TwoLine. }
     FTwoLine: Boolean;
     FSpaceInWord: Boolean;
     FMatchAnywhere: Boolean;
     FMatchWordParts: Boolean;
-    { 두 줄 배치에서 <b>글자가 시작하는 x</b>. 그리기와 폭 계산이 같은 값을 봐야 어긋나지 않는다. }
+    { The x where text starts in the two-line layout. Drawing and width calculation must see the same value. }
     FTwoLineTextX: Integer;
-    { 두 줄 배치의 여백 단위 — 글자 한 칸 폭. 픽셀을 박지 않으려고 글꼴에서 뽑는다. }
+    { Margin unit of the two-line layout: the width of one character. Taken from the font to avoid hard-coded pixels. }
     FTwoLinePad: Integer;
     function GetItemHeight: Integer;
     procedure ActivateDropShadow(const AHandle: THandle);
@@ -60,17 +60,19 @@ type
     procedure HandleOnValidate(ASender: TObject; const AEndToken: Char);
     procedure MoveSelectedLine(const ALineCount: Integer);
     procedure RemoveKeyHandlers;
-    { 편집기가 지정한 완성 팝업 글꼴을 D2D 캔버스에 옮긴다 — 재기와 그리기가 같은 값을 쓴다. }
+    { Moves the completion popup font set by the editor to the D2D canvas: measuring and drawing use the same values. }
     procedure SyncFont;
     procedure SetCurrentString(const AValue: string);
     procedure SetTopLine(const AValue: Integer);
     procedure UpdateScrollBar;
-    /// <summary>스크롤바 트랙 폭(px, DPI 스케일). 모양 값은 SC 와 공유하는 TScrollBarMetrics 에서 온다.</summary>
+    /// <summary>Scroll bar track width (px, DPI scaled). Shape values come from TScrollBarMetrics shared with
+    ///   SC.</summary>
     function  ScrollBarWidth: Integer;
-    /// <summary>스크롤바 썸 사각형. <b>페인트와 히트테스트가 반드시 같은 기하를 써야</b> 클릭이
-    ///   빗나가지 않으므로 한 곳에서만 계산한다. 스크롤이 불필요하면 빈 사각형.</summary>
+    /// <summary>Scroll bar thumb rectangle. Paint and hit test must use the same geometry or clicks miss, so it
+    ///   is computed in one place only. An empty rectangle if no scrolling is needed.</summary>
     function  ScrollThumbRect: TRect;
-    /// <summary>공용 스크롤바 렌더러에 넘길 상태 스냅샷. <b>그리기와 히트테스트가 같은 값을 본다.</b></summary>
+    /// <summary>State snapshot passed to the common scroll bar renderer. Drawing and hit testing see the same
+    ///   values.</summary>
     function  ScrollBarState: TScrollBarState;
     procedure WMVScroll(var AMessage: TWMScroll); message WM_VSCROLL;
   protected
@@ -85,16 +87,17 @@ type
     procedure MouseWheel(AShift: TShiftState; AWheelDelta: Integer);
     property CodeInsight: Boolean read FCodeInsight write FCodeInsight;
     property CurrentString: string read FCurrentString write SetCurrentString;
-    // [SC] 이번 호출의 거르기 — 기본은 cpoFiltered 이고, 호스트가 이벤트에서 뒤집을 수 있다.
-    //   주의: 반드시 Execute 보다 <b>먼저</b> 세운다: 거르기는 CurrentString 을 넣는 순간 한 번 돈다.
+    // [SC] Filtering of this invocation: cpoFiltered by default, and the host can flip it in an event.
+    //   Warning: it must be set before Execute: filtering runs once the moment CurrentString is put in.
     property Filtered: Boolean read FFiltered write FFiltered;
-    // [SC] 두 줄 배치. Execute <b>전에</b> 세운다 — 행 높이와 창 크기가 이 값으로 정해진다.
+    // [SC] Two-line layout. Set before Execute: the row height and window size are decided by this value.
     property TwoLine: Boolean read FTwoLine write FTwoLine;
-    /// <summary>빈칸을 거르기 글자로 받는다(Space 로 확정하지 않는다) — TCompletionProposalOptions.SpaceInWord.</summary>
+    /// <summary>Takes a space as a filtering character (Space does not confirm):
+/// TCompletionProposalOptions.SpaceInWord.</summary>
     property SpaceInWord: Boolean read FSpaceInWord write FSpaceInWord;
-    /// <summary>들어 있음으로 거른다 — TCompletionProposalOptions.MatchAnywhere.</summary>
+    /// <summary>Filters by containment: TCompletionProposalOptions.MatchAnywhere.</summary>
     property MatchAnywhere: Boolean read FMatchAnywhere write FMatchAnywhere;
-    /// <summary>낱말 조각의 앞으로도 거른다 — TCompletionProposalOptions.MatchWordParts.</summary>
+    /// <summary>Also filters by the start of word parts: TCompletionProposalOptions.MatchWordParts.</summary>
     property MatchWordParts: Boolean read FMatchWordParts write FMatchWordParts;
     property Items: TTextEditorCompletionProposalItems read FItems write FItems;
     property Lines: TTextEditorLines read FLines write FLines;

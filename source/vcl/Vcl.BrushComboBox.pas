@@ -1,15 +1,17 @@
 ﻿/// <summary>
-///   칠 무늬(브러시 스타일)를 <b>그림으로</b> 고르는 콤보.
+///   Combo for picking a fill pattern (brush style) by picture.
 /// </summary>
 /// <remarks>
-///   칠을 고르는 칸에 '가로줄 무늬'라고 써 두면 고르는 사람이 글자를 읽고 머릿속에서
-///   무늬를 그려야 한다. 이 콤보는 항목 자리에 <b>그 무늬를 실제로 칠한 견본</b>을 그린다.
-///   <para>바탕은 <see cref="Vcl.ComboBox.TComboBox"/> 의 <c>OwnerDraw</c> +
-///   <c>DrawComboItem</c> 훅이다. 닫힌 칸과 드롭다운 목록에 같은 그리기 코드가 쓰이므로,
-///   펼쳤을 때와 닫았을 때가 달라 보이지 않는다 — <see cref="Vcl.LineCombos"/> 의 두 콤보와
-///   같은 짜임이다.</para>
-///   <para>주의: 값과 <c>ItemIndex</c> 를 <b>따로 들지 않는다</b>. 값은 언제나 현재 인덱스에서
-///   읽는다 — 두 벌을 들면 코드로 값을 바꿀 때 한쪽만 움직여 어긋난다.</para>
+///   If a field for choosing a fill says 'horizontal line pattern', the person choosing has to read the words and
+///   picture the pattern in their head. This combo draws, in the item's place, a sample actually filled with that
+///   pattern.
+///   <para>It is based on the <c>OwnerDraw</c> + <c>DrawComboItem</c> hook of
+///   <see cref="Vcl.ComboBox.TComboBox"/>. The same drawing code is used for the closed field and the drop-down
+///   list, so it does not look different open and closed; it is built like the two combos of
+///   <see cref="Vcl.LineCombos"/>.</para>
+///   <para>Warning: the value is not held apart from <c>ItemIndex</c>. The value is always read from the current
+///   index: holding two copies would move only one when the value is changed by code, putting them out of
+///   step.</para>
 /// </remarks>
 unit Vcl.BrushComboBox;
 
@@ -28,12 +30,13 @@ uses
 
 type
   /// <summary>
-  ///   칠 무늬 콤보 — 없음(투명) / 단색 / 가로 / 세로 / 대각 / 역대각 / 격자 / 사선격자.
+  ///   Fill pattern combo: none (transparent) / solid / horizontal / vertical / diagonal / back diagonal / grid /
+  ///   diagonal grid.
   /// </summary>
   /// <remarks>
-  ///   목록은 VCL <see cref="Vcl.Graphics.TBrushStyle"/> 의 여덟 값을 그대로 따른다 —
-  ///   리포트·차트가 저장해 둔 값이 그 서수라, 목록을 줄이거나 순서를 바꾸면 기존 문서가
-  ///   다른 무늬로 열린다.
+  ///   The list follows the eight values of VCL <see cref="Vcl.Graphics.TBrushStyle"/> as they are: values saved by
+  ///   reports and charts are those ordinals, so shrinking the list or changing its order would open existing
+  ///   documents with a different pattern.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TBrushComboBox = class(TComboBox)
@@ -43,41 +46,42 @@ type
   protected
     procedure DrawComboItem(AD2D: TD2DCanvas; AIndex: Integer; const ARect: TRect;
       ASelected, AHover: Boolean; var AHandled: Boolean); override;
-    /// <summary>언제나 False — 목록은 생성자가 채우는 고정 목록이다(화면 문구라 <c>.dfm</c> 에 두지 않는다).</summary>
+    /// <summary>Always False: the list is a fixed list filled by the constructor (it is screen text, so it is not kept
+/// in the <c>.dfm</c>).</summary>
     /// <returns>False.</returns>
     function  IsItemsStored: Boolean; override;
-    /// <summary>언제나 False — 고른 값은 <c>BrushStyle</c> 로 저장된다.</summary>
+    /// <summary>Always False: the chosen value is stored as <c>BrushStyle</c>.</summary>
     /// <returns>False.</returns>
     function  IsItemIndexStored: Boolean; override;
-    /// <summary>언제나 False — 글자는 고른 항목의 이름이다.</summary>
+    /// <summary>Always False: the text is the name of the chosen item.</summary>
     /// <returns>False.</returns>
     function  IsTextStored: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
   published
     /// <summary>
-    ///   고른 칠 무늬. 목록에 없는 값을 넣으면 단색(<c>bsSolid</c>)으로 떨어집니다.
+    ///   The chosen fill pattern. A value not in the list falls back to solid (<c>bsSolid</c>).
     /// </summary>
     property BrushStyle: TBrushStyle read GetBrushStyle write SetBrushStyle default bsSolid;
-    /// <summary>항목을 무늬 견본으로 그린다. 기본 True.</summary>
+    /// <summary>Draws items as pattern samples. The default is True.</summary>
     property OwnerDraw default True;
   end;
 
 /// <summary>
-///   칠 무늬를 <b>주어진 사각형 안에</b> 채운다 — 바탕도 테두리도 그리지 않는다.
+///   Fills a fill pattern inside the given rectangle, drawing neither background nor border.
 /// </summary>
-/// <param name="AD2D">그릴 캔버스.</param>
-/// <param name="ARect">채울 영역.</param>
-/// <param name="APPI">현재 DPI. 무늬 간격을 이 값으로 올린다.</param>
-/// <param name="AStyle">칠 무늬. <c>bsClear</c> 면 아무것도 그리지 않는다.</param>
-/// <param name="AInk">무늬 색.</param>
+/// <param name="AD2D">Canvas to draw on.</param>
+/// <param name="ARect">Area to fill.</param>
+/// <param name="APPI">Current DPI. The pattern spacing is scaled up by this value.</param>
+/// <param name="AStyle">Fill pattern. With <c>bsClear</c> nothing is drawn.</param>
+/// <param name="AInk">Pattern color.</param>
 /// <remarks>
-///   주의: <b>고른 무늬를 콤보 밖에서도 그릴 수 있어야 한다.</b> 이 코드가 콤보 항목
-///   렌더러 안에만 있으면, 고른 무늬를 도형·차트·미리보기에 반영하려는 호출부가 대각선
-///   간격 규칙을 <b>다시 적어야</b> 한다 — 그러면 한쪽만 고쳐져
-///   목록과 실제 그림이 달라진다(<see cref="Vcl.LineCombos.DrawLineStylePreview"/> 와 같은 이유).
-///   <para>안티에일리어싱을 쓰지 않는다. 무늬는 1px 선이 촘촘히 놓인 그림이라 부드럽게
-///   그리면 회색 덩어리로 뭉개져 무늬끼리 구분이 안 된다.</para>
+///   Warning: the chosen pattern must be drawable outside the combo too. If this code existed only inside the combo
+///   item renderer, a caller applying the chosen pattern to shapes, charts or previews would have to write the
+///   diagonal spacing rule again; then only one side gets fixed and the list and the actual picture differ (the
+///   same reason as <see cref="Vcl.LineCombos.DrawLineStylePreview"/>).
+///   <para>Antialiasing is not used. A pattern is a picture of densely placed 1px lines, so drawing it smoothly
+///   would blur it into gray lumps and the patterns could not be told apart.</para>
 /// </remarks>
 procedure FillBrushPattern(AD2D: TD2DCanvas; const ARect: TRect; APPI: Integer;
   AStyle: TBrushStyle; AInk: TColor);

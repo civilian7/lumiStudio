@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   공통 아이템 컬렉션. 리스트박스, 콤보박스, 라디오그룹 등에서 공유합니다.
+///   Common item collection. Shared by list boxes, combo boxes, radio groups and so on.
 /// </summary>
 unit Vcl.Items;
 
@@ -11,12 +11,12 @@ uses
   System.SysUtils,
   System.Classes,
   Vcl.Controls,
-  Vcl.Color;   { TControlOwnedCollection — 항목이 드나들면 소유 컨트롤에 구조 변경을 알린다 }
+  Vcl.Color;   { TControlOwnedCollection: notifies the owning control of structure changes when items come and go }
 {$ENDREGION}
 
 type
   /// <summary>
-  ///   범용 아이템
+  ///   General-purpose item
   /// </summary>
   TItem = class(TCollectionItem)
   private
@@ -43,40 +43,40 @@ type
     constructor Create(ACollection: TCollection); override;
     procedure Assign(ASource: TPersistent); override;
 
-    /// <summary>필드에 쓰고 견주는 값: 준 <c>Value</c>, 주지 않았으면 <c>Caption</c>.</summary>
+    /// <summary>The value written to and compared with the field: the given <c>Value</c>, or <c>Caption</c> if none was given.</summary>
     function  StoredValue: string;
 
-    /// <summary>쓰는 쪽이 자유롭게 쓰는 값. 객체를 담기도 한다.</summary>
+    /// <summary>A value the user side uses freely. May also hold an object.</summary>
     /// <remarks>
-    ///   주의: <b>일부러 published 가 아니다</b> — 여기에 객체 포인터를 담는 쓰임이 있는데,
-    ///   스트리밍되면 다음 실행에서 <b>죽은 포인터가 복원된다</b>. 디자이너에서 정할
-    ///   값이 아니다.
+    ///   Warning: deliberately not published — some uses put an object pointer here, and if streamed, a
+    ///   dead pointer is restored on the next run. It is not a value to set in the designer.
     /// </remarks>
     property Tag: NativeInt read FTag write FTag;
   published
-    { 주의: 여기 프로퍼티는 <b>published</b> 여야 한다. TCollectionItem 은 published 만
-      스트리밍하므로 public 이면 <b>.dfm 에 아무것도 저장되지 않는다</b> — 디자이너에서
-      항목을 채워도 폼을 다시 열면 사라진다. 컴파일러도 게이트도 잡지 못한다. }
-    /// <summary>컨트롤에 표시할 항목의 텍스트.</summary>
+    { Warning: the properties here must be published. TCollectionItem streams only published ones, so with public
+      nothing is stored in the .dfm — items filled in the designer vanish when the form is reopened. Neither the
+      compiler nor the gate catches it. }
+    /// <summary>Text of the item shown in the control.</summary>
     property Caption: string read FCaption write SetCaption;
     /// <summary>
-    ///   아이템 색상. clNone이면 미사용.
+    ///   Item color. Unused if clNone.
     /// </summary>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>컨트롤에서 항목을 선택하거나 조작할 수 있는지 나타낸다. 기본값은 True.</summary>
+    /// <summary>Whether the item can be selected or operated in the control. Default True.</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
-    /// <summary>유효한 이미지 리스트 인덱스가 없을 때 SVG 아이콘 레지스트리에서 찾을 이름.</summary>
+    /// <summary>Name to look up in the SVG icon registry when there is no valid image list index.</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>연결된 이미지 리스트의 아이콘 인덱스. -1(기본)이면 IconName 을 쓴다.</summary>
+    /// <summary>Icon index in the connected image list. -1 (default) uses IconName.</summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
-    /// <summary>DB 바인딩 등에서 사용할 저장값. 주지 않으면 <c>Caption</c> 이 저장값이다(<see cref="StoredValue"/>).</summary>
+    /// <summary>Stored value used by DB binding and so on. If not given, <c>Caption</c> is the stored value (<see cref="StoredValue"/>).</summary>
     property Value: string read FValue write SetValue;
     /// <summary>
-    ///   <see cref="Value"/> 를 준 항목인가. <c>Value</c> 에 무엇이든 넣으면 켜진다 — 빈 글도 준 것이다.
+    ///   Whether <see cref="Value"/> was given. Assigning anything to <c>Value</c> turns it on — an empty string counts.
     /// </summary>
     /// <remarks>
-    ///   저장값이 <b>빈 글</b>인 항목("전체", "없음")과 저장값을 주지 않은 항목을 가른다. 끄면 <c>Value</c> 도 비운다.
-    ///   폼에는 <c>Value</c> 가 비었을 때만 저장한다 — 비지 않은 값은 그것으로 안다.
+    ///   Separates items whose stored value is an empty string ("전체", "없음") from items given no stored value.
+    ///   Turning it off also empties <c>Value</c>.
+    ///   Saved in the form only when <c>Value</c> is empty — a non-empty value tells it by itself.
     /// </remarks>
     property HasValue: Boolean read FHasValue write SetHasValue stored IsEmptyValueGiven default False;
   end;
@@ -84,7 +84,7 @@ type
   TItemsChangeEvent = procedure(Sender: TObject; AItem: TCollectionItem) of object;
 
   /// <summary>
-  ///   범용 아이템 컬렉션
+  ///   General-purpose item collection
   /// </summary>
   TItems = class(TControlOwnedCollection)
   private
@@ -101,39 +101,40 @@ type
     procedure Update(AItem: TCollectionItem); override;
   public
     constructor Create(AOwner: TPersistent; AItemClass: TCollectionItemClass);
-    /// <summary>다른 컬렉션을 복사한다. <c>TStrings</c> 를 주면 한 줄이 항목 하나가 된다(객체는 <c>Tag</c> 로).</summary>
+    /// <summary>Copies another collection. Given a <c>TStrings</c>, each line becomes one item (objects into <c>Tag</c>).</summary>
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>표시 텍스트와 선택적 아이콘 이름을 지정해 컬렉션 끝에 항목을 추가하고 반환한다.</summary>
+    /// <summary>Adds an item with the given display text and optional icon name at the end of the collection and returns it.</summary>
     function Add(const ACaption: string; const AIconName: string = ''): TItem;
-    /// <summary>표시 텍스트가 대소문자 구분 없이 일치하는 첫 항목의 인덱스를 반환한다. 없으면 -1.</summary>
+    /// <summary>Returns the index of the first item whose display text matches case-insensitively. -1 if none.</summary>
     function IndexOf(const ACaption: string): Integer;
-    /// <summary>저장값(<c>TItem.StoredValue</c>)으로 아이템을 찾습니다. 똑같은 것이 먼저이고, 없으면 끝의 빈칸, 그다음 대소문자만 다른 것입니다. 없으면 -1.</summary>
+    /// <summary>Finds an item by stored value (<c>TItem.StoredValue</c>). An identical one comes first, then one differing in trailing blanks, then one differing only in case. -1 if none.</summary>
     function IndexOfValue(const AValue: string): Integer;
-    /// <summary>필드가 NULL 일 때 고른 것으로 보일 항목 — 저장값을 <b>빈 글로 준</b> 항목("없음")이다. 없으면 -1.</summary>
-    /// <remarks>저장값을 주지 않은 항목(<c>HasValue = False</c>)은 캡션이 비어 있어도 해당하지 않는다.</remarks>
+    /// <summary>The item to show as selected when the field is NULL: the item given an empty string as stored value ("없음"). -1 if none.</summary>
+    /// <remarks>Items not given a stored value (<c>HasValue = False</c>) do not qualify even if the caption is empty.</remarks>
     function IndexOfNullValue: Integer;
 
-    /// <summary>항목을 <c>Caption</c> 가나다순(대소문자 무시)으로 다시 늘어놓는다.</summary>
+    /// <summary>Re-orders items alphabetically by <c>Caption</c> (case-insensitive).</summary>
     /// <remarks>
-    ///   주의: <c>TStringList.Sorted</c> 와 달리 <b>항목에 딸린 것이 함께 움직인다</b> —
-    ///   체크 상태·활성 여부가 인덱스가 아니라 항목에 붙어 있기 때문이다. 평행 배열로
-    ///   상태를 들고 있던 시절에는 정렬이 그 배열과 어긋나 <b>엉뚱한 항목이 켜져 있었다</b>.
+    ///   Warning: unlike <c>TStringList.Sorted</c>, what belongs to the items moves with them —
+    ///   check state and enabled state are attached to the item, not the index. In the days of keeping state in
+    ///   parallel arrays, sorting fell out of step with the arrays and the wrong items were checked.
     /// </remarks>
     procedure SortByCaption;
 
-    /// <summary>0부터 시작하는 인덱스로 컬렉션의 항목을 가져온다.</summary>
+    /// <summary>Gets an item of the collection by 0-based index.</summary>
     property Items[AIndex: Integer]: TItem read GetItem; default;
 
     /// <summary>
-    ///   컨트롤이 고른 항목의 번호. 항목을 넣고 지우고 옮기고 정렬해도 <b>그 항목</b>을 가리키고, 그 항목을 지우면 -1 이다.
+    ///   Number of the item the control selected. It keeps pointing to that item through inserting, deleting,
+    ///   moving and sorting, and is -1 if that item is deleted.
     /// </summary>
     /// <remarks>
-    ///   라디오 그룹·체크 그룹이 <c>ItemIndex</c> 를 여기에 둔다. 항목이 아직 없을 때 준 번호는 항목이 오면 그 자리의
-    ///   항목을 가리킨다.
+    ///   Radio groups and check groups keep <c>ItemIndex</c> here. A number given while there is no item yet points to
+    ///   the item at that place once items arrive.
     /// </remarks>
     property FollowedIndex: Integer read GetFollowedIndex write SetFollowedIndex;
 
-    /// <summary>컬렉션이 갱신될 때 호출된다. 전체 갱신이면 <c>AItem</c> 은 nil.</summary>
+    /// <summary>Called when the collection is updated. <c>AItem</c> is nil for a whole update.</summary>
     property OnChange: TItemsChangeEvent read FOnChange write FOnChange;
   end;
 

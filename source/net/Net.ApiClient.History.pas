@@ -1,10 +1,13 @@
 ﻿/// <summary>
-///   lumi-api 보낸 기록 — 요청 스냅샷과 응답 요약을 JSON Lines 로 로컬에만 남긴다(git 에 넣지 않는다).
+///   lumi-api send history — keeps request snapshots and response summaries only locally as JSON Lines (not put
+///   into git).
 /// </summary>
 /// <remarks>
-///   <para>위치는 기본 <c>%LOCALAPPDATA%\Lumi\ApiClient\history.jsonl</c>. 줄 하나가 보낸 요청 하나다.</para>
-///   <para>주의: 인증 헤더는 남기지 않고, 주소·오류·본문 속의 비밀 값은 가린다 — 기록 파일이 곧 토큰 사본이 되지 않게.
-///   본문 미리 보기는 앞 4,096자만.</para>
+///   <para>The default location is <c>%LOCALAPPDATA%\Lumi\ApiClient\history.jsonl</c>. One line is one sent
+///   request.</para>
+///   <para>Warning: authentication headers are not kept, and secret values in addresses, errors and bodies are
+///   hidden — so that the history file does not become a copy of tokens.
+///   The body preview is only the first 4,096 characters.</para>
 /// </remarks>
 unit Net.ApiClient.History;
 
@@ -18,7 +21,7 @@ uses
   Net.ApiClient.Runner;
 
 type
-  /// <summary>기록 한 줄.</summary>
+  /// <summary>One history line.</summary>
   TApiHistoryEntry = record
     At: TDateTime;
     Method: string;
@@ -27,13 +30,13 @@ type
     ElapsedMs: Int64;
     Error: string;
     TraceId: string;
-    /// <summary>다시 보내기용 요청(변수가 풀리기 전 원본) JSON.</summary>
+    /// <summary>Request JSON for resending (the original before variables are resolved).</summary>
     RequestJson: string;
-    /// <summary>응답 본문 앞부분.</summary>
+    /// <summary>First part of the response body.</summary>
     BodyPreview: string;
   end;
 
-  /// <summary>기록 파일.</summary>
+  /// <summary>History file.</summary>
   TApiHistory = class
   strict private
     FFileName: string;
@@ -41,25 +44,27 @@ type
     { several requests under way end in their own threads }
     FLock: TCriticalSection;
   public
-    /// <param name="AFileName">비면 기본 위치.</param>
+    /// <param name="AFileName">If empty, the default location.</param>
     constructor Create(const AFileName: string = '');
     destructor Destroy; override;
-    /// <summary>한 줄 덧붙인다. 원본 요청은 인증 정보를 지우고 남긴다.</summary>
+    /// <summary>Appends one line. The original request is kept with authentication information erased.</summary>
     procedure Append(const AItem: TApiItem; const AResponse: TApiResponse);
-    /// <summary>최근 것부터 <c>ACount</c> 개.</summary>
+    /// <summary><c>ACount</c> items from the most recent.</summary>
     function Recent(ACount: Integer = 200): TArray<TApiHistoryEntry>;
-    /// <summary>기록을 비운다.</summary>
+    /// <summary>Empties the history.</summary>
     procedure Clear;
-    /// <summary>기록 파일 위치.</summary>
+    /// <summary>History file location.</summary>
     property FileName: string read FFileName write FFileName;
-    /// <summary>이 수를 넘으면 오래된 것부터 버린다(덧붙일 때 가끔 정리). 기본 2000.</summary>
+    /// <summary>Beyond this number, the oldest are discarded first (tidied occasionally when appending). Default
+/// 2000.</summary>
     property MaxEntries: Integer read FMaxEntries write FMaxEntries;
   end;
 
-/// <summary>요청 하나를 JSON 으로(컬렉션 항목과 같은 꼴). <c>AStripSecrets</c> 면 인증·Authorization 을 지운다.</summary>
+/// <summary>One request as JSON (the same form as a collection item). With <c>AStripSecrets</c>, erases
+/// authentication and Authorization.</summary>
 function ApiItemToJson(const AItem: TApiItem; AStripSecrets: Boolean): string;
 
-/// <summary><c>ApiItemToJson</c> 의 반대. 부르는 쪽이 해제한다.</summary>
+/// <summary>The reverse of <c>ApiItemToJson</c>. The caller frees it.</summary>
 function ApiItemFromJson(const AJson: string): TApiItem;
 
 implementation

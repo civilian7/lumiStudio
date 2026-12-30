@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   MySQL IDatabaseConnection 구현. TMySQLDatabase를 래핑합니다.
+///   MySQL IDatabaseConnection implementation. Wraps TMySQLDatabase.
 /// </summary>
 unit Data.Sql.MySQL.Connection;
 
@@ -22,81 +22,94 @@ uses
 
 type
   /// <summary>
-  ///   MySQL IQueryResult 구현 (간이 쿼리용)
+  ///   MySQL IQueryResult implementation (for simple queries)
   /// </summary>
   TMySQLQueryResult = class(TBaseQueryResult)
   end;
 
   /// <summary>
-  ///   MySQL IDatabaseConnection 구현
+  ///   MySQL IDatabaseConnection implementation
   /// </summary>
   TMySQLConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbInsertReturning, IDbSessionRenewal)
   private
     FDatabase: TMySQLDatabase;
     FOwnsDatabase: Boolean;
-    { 페이징 커서 }
+    { paging cursor }
     FCursorStmt: HMySQLStmt;
     FCursorCols: TArray<TResultColumn>;
     FCursorColCount: Integer;
-    { BLOB Lazy 인프라 — MySQL 는 pseudo-rowid 없어 PK 컬럼 자동 발견. }
-    { 표마다 나중에 다시 읽을 수 있는 BLOB 열의 이름. 쓸 기본 키가 없으면 비어 있다. 이 열을 고르지 않는 조회는 기본 키를 묻지
-      않는다. 그새 바뀌었어도 키 없이 바이트를 바로 담을 뿐이라 틀리지 않는다. 기본 키의 열은 기억하지 않는다: 다른 연결이
-      표를 다시 만들었을 수 있다.
-      주의: 한 연결을 여러 스레드가 함께 쓰지 않는다는 전제다(FInternalQuery 와 같다). }
+    { BLOB lazy infrastructure — MySQL has no pseudo-rowid, so the PK column is discovered automatically. }
+    { Names, per table, of the BLOB columns that can be read again later. Empty if there is no usable primary key. A
+      query that does not select these columns does not ask for the primary key. If it changed meanwhile, the bytes
+      are just held directly without a key, so it is not wrong. The primary key column is not remembered: another
+      connection may have recreated the table.
+      Warning: the premise is that one connection is not used by several threads together (same as
+      FInternalQuery). }
     FBlobColumns: TDictionary<string, TArray<string>>;
-    { 표마다 마지막으로 준 키가 어느 열의 값인지. 다시 읽을 때 기본 키가 다른 열이면 그 값은 다른 행의 것이다. }
+    { Per table, which column the key given last is the value of. If on rereading the primary key is a different
+  column, that value belongs to a different row. }
     FKeyColumns: TDictionary<string, string>;
     /// <summary>
-    ///   information_schema 재귀 호출 차단 플래그.
-    ///   **Thread-safety 전제 — C2 리뷰 명시**: TMySQLConnection 인스턴스는
-    ///   dual-connection 패턴 (Primary=UI / Meta=메타데이터 조회) 으로 스레드별 분리
-    ///   운영. 단일 인스턴스 동시 공유 시 이 Boolean 의 race 로 워커의 정상
-    ///   information_schema 쿼리가 Lazy 분기에 빠질 수 있음. 호출 측 정책으로
-    ///   회피하며 lock 추가는 의도적으로 보류 (단일 connection-per-thread 보장 시
-    ///   오버헤드 0). 위반 시 침묵 실패 — 진단은 BlobList 의 SourceTable 빈 값.
+    ///   Flag that blocks recursive information_schema calls.
+    ///   **Thread safety premise — noted in review C2**: a TMySQLConnection instance is run separated per thread
+    ///   with the dual-connection pattern (Primary=UI / Meta=metadata queries). If a single instance is shared
+    ///   concurrently, the race on this Boolean can make a worker's legitimate information_schema query fall into
+    ///   the lazy branch. Avoided by caller policy; adding a lock is deliberately deferred (0 overhead when
+    ///   connection-per-thread is guaranteed). A violation fails silently — the diagnosis is an empty SourceTable
+    ///   in BlobList.
     /// </summary>
     FInternalQuery: Boolean;
-    { 첫 열을 서버가 말하는 타입과 상관없이 바이트로 담는다. BLOB 의 작은 조각은 VARBINARY 로 오고, 그것은 보통 글로 읽는다. }
+    { Holds the first column as bytes regardless of the type the server says. A small chunk of a BLOB comes as
+  VARBINARY, which is usually read as text. }
     FFirstAsBytes: Boolean;
 
     class function EscapeLiteral(const AValue: string): string; static;
     function FetchRows(AStmt: HMySQLStmt; AResult: TQueryResult; AColCount, AMaxRows: Integer): Boolean;
-    { 행을 다시 찾는 데 쓸 기본 키의 열 이름. 열이 하나이고, 글로 옮겨 견주어도 같은 행만 맞는 타입(정수·글·enum)일 때만.
-      바이너리, 소수, 시각은 '' — 그때는 BLOB 의 바이트를 바로 담는다. }
+    { Column name of the primary key to use to find the row again. Only when it is a single column of a type (integer,
+      text, enum) that matches only the same row when turned into text and compared.
+      Binary, decimal and time give '' — then the bytes of the BLOB are held directly. }
     function ResolveSinglePK(const ATable: string; out AIsNumber: Boolean): string;
-    { ARowKey 의 행에서 AExpression 하나를 읽는다. 그런 행이 없으면 예외. 호출자가 Free. }
+    { Reads one AExpression from the row of ARowKey. Raises if there is no such row. The caller frees. }
     function ReadOfRow(const ATable, AExpressions, ARowKey: string; AFirstAsBytes: Boolean): TQueryResult;
-    /// <summary>표의 다시 읽을 수 있는 BLOB 열을 고르는 조회일 수 있는지. 아직 묻지 않은 표면 True.</summary>
+    /// <summary>Whether it could be a query selecting a re-readable BLOB column of the table. True for a table not
+/// asked yet.</summary>
     function MaySelectBlob(const ATable, ASQL: string): Boolean;
   protected
-    { TBaseConnection 훅 — 타입이 있는 FDatabase 위임. }
+    { TBaseConnection hooks — delegation to the typed FDatabase. }
     function  DoDatabaseConnected: Boolean; override;
     procedure DoDatabaseExecute(const ASQL: string); override;
     procedure DoDatabaseClose; override;
     procedure DoDatabaseInterrupt; override;
     procedure DoSetCommandTimeout(ATimeoutMs: Integer); override;
     function DoDatabaseBroken: Boolean; override;
-    { 문장 실행 — 공개 메서드(추적 포함)는 TBaseConnection 의 것. }
-    /// <summary>SQL을 실행하고 열 정보, 문자열로 읽은 행 데이터, 실행 상태를 IQueryResult로 반환합니다.</summary>
+    { Statement execution — the public methods (with tracing) are those of TBaseConnection. }
+    /// <summary>Executes SQL and returns column information, row data read as strings and the execution status as an
+/// IQueryResult.</summary>
     function  DoQuery(const ASQL: string): IQueryResult; override;
-    /// <summary>SQL 결과의 첫 행 첫 열을 64비트 정수로 반환합니다.</summary>
-    /// <remarks>행이 없거나 NULL 이면 0입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
+    /// <summary>Returns the first column of the first row of the SQL result as a 64-bit integer.</summary>
+    /// <remarks>0 if there are no rows or it is NULL. Raises if not connected or the statement fails.</remarks>
     function  DoQueryInt(const ASQL: string): Int64; override;
-    /// <summary>SQL을 실행하고 열 정보, 행 데이터, BLOB 정보를 TQueryResult로 반환합니다.</summary>
+    /// <summary>Executes SQL and returns column information, row data and BLOB information as a
+/// TQueryResult.</summary>
     function  DoQueryResult(const ASQL: string): TQueryResult; overload; override;
-    /// <summary>이름으로 지정한 매개변수를 바인딩해 SQL을 실행하고 열 정보와 문자열로 읽은 행 데이터를 반환합니다.</summary>
+    /// <summary>Binds the named parameters, executes SQL and returns column information and row data read as
+/// strings.</summary>
     function  DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
-    /// <summary>기존 커서를 닫고 SQL을 실행한 뒤 첫 페이지를 읽으며, 행 수 제한에 도달하면 커서를 유지합니다.</summary>
-    /// <param name="AMaxRows">가져올 최대 행 수입니다. 0 이하면 모든 행을 가져옵니다.</param>
-    /// <remarks>행 수 제한에 도달하면 다음 행의 존재를 확인하기 전에 HasMore가 True로 설정됩니다.</remarks>
+    /// <summary>Closes the existing cursor, executes SQL and reads the first page, keeping the cursor when the row
+/// limit is reached.</summary>
+    /// <param name="AMaxRows">Maximum number of rows to fetch. 0 or less fetches all rows.</param>
+    /// <remarks>When the row limit is reached, HasMore is set to True before checking that there is a next
+    /// row.</remarks>
     function  DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; override;
-    /// <summary>SQL 결과의 첫 행 첫 열을 문자열로 반환합니다.</summary>
-    /// <remarks>행이 없거나 NULL 이면 빈 문자열입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
+    /// <summary>Returns the first column of the first row of the SQL result as a string.</summary>
+    /// <remarks>An empty string if there are no rows or it is NULL. Raises if not connected or the statement
+    /// fails.</remarks>
     function  DoQueryStr(const ASQL: string): string; override;
-    { MySQL 은 START TRANSACTION 으로 트랜잭션 시작. }
+    { MySQL starts a transaction with START TRANSACTION. }
     function  BeginTransactionSQL: string; override;
-    { InTransaction 은 베이스(FTxDepth>0)에 서버의 상태(SERVER_STATUS_IN_TRANS)를 더한다. LumiMysql_IsAutoCommit 으로는
-      알 수 없다 — START TRANSACTION 이 세션의 @@autocommit 을 바꾸지 않아 트랜잭션 중에도 1 이다. }
+    { InTransaction adds the server's state (SERVER_STATUS_IN_TRANS) to the base (FTxDepth>0). It cannot be known from
+      LumiMysql_IsAutoCommit — START TRANSACTION does not change the session's @@autocommit, so it is 1 even during
+      a transaction. }
     { A deadlock rolls the whole transaction back, and what follows commits statement by statement }
     function  InTransaction: Boolean; override;
     procedure StatementFailed(const ASQL, AMessage: string); override;
@@ -108,41 +121,47 @@ type
     function  ReturnsInserted: Boolean;
     constructor Create(ADatabase: TMySQLDatabase; AOwnsDatabase: Boolean = False);
     destructor Destroy; override;
-    /// <summary>프로바이더가 데이터베이스를 해제하기 직전 — 커서를 닫고 데이터베이스 참조를 끊는다.</summary>
+    /// <summary>Right before the provider releases the database — closes the cursor and drops the database
+/// reference.</summary>
     procedure DetachDatabase;
 
-    /// <summary>열린 스트리밍 커서를 닫고 문장 핸들을 해제합니다.</summary>
+    /// <summary>Closes the open streaming cursor and releases the statement handle.</summary>
     procedure CloseCursor; override;
-    /// <summary>앞사람이 세션에 남긴 것이 있으면 지우고 문자 집합을 다시 정한다(왕복 2번, USE 를 썼으면 3번).</summary>
-    /// <remarks>서버가 COM_RESET_CONNECTION 을 모르면(MySQL 5.7.3, MariaDB 10.2.4 전) 예외 — 풀이 새로 접속한다.</remarks>
+    /// <summary>If the previous user left something in the session, erases it and sets the character set again (2 round
+/// trips, 3 if USE was used).</summary>
+    /// <remarks>Raises if the server does not know COM_RESET_CONNECTION (before MySQL 5.7.3, MariaDB 10.2.4) — the
+    /// pool connects anew.</remarks>
     function  RenewSession(out ARestore: TArray<string>; out AAnswered: Boolean): Boolean;
-    /// <summary>직전 SQL 문의 진단 메시지를 SHOW WARNINGS로 조회합니다.</summary>
-    /// <returns>수준, 코드, 메시지는 탭으로, 진단 항목은 줄바꿈으로 구분합니다.</returns>
-    /// <remarks>주의: 조회 전에 열린 스트리밍 커서를 닫으므로 남은 행을 이어서 읽을 수 없습니다.</remarks>
+    /// <summary>Queries the diagnostic messages of the previous SQL statement with SHOW WARNINGS.</summary>
+    /// <returns>Level, code and message are separated by tabs, diagnostic entries by line breaks.</returns>
+    /// <remarks>Warning: the open streaming cursor is closed before querying, so the remaining rows cannot be read
+    /// further.</remarks>
     function  DrainServerMessages: string;
-    /// <summary>열린 스트리밍 커서에서 다음 행을 가져옵니다.</summary>
-    /// <param name="AMaxRows">가져올 최대 행 수입니다. 0 이하면 남은 행을 모두 가져옵니다.</param>
-    /// <returns>열린 커서가 없으면 빈 성공 결과를 반환합니다.</returns>
+    /// <summary>Fetches the next rows from the open streaming cursor.</summary>
+    /// <param name="AMaxRows">Maximum number of rows to fetch. 0 or less fetches all the remaining rows.</param>
+    /// <returns>An empty successful result if there is no open cursor.</returns>
     function  FetchMore(AMaxRows: Integer): TQueryResult;
-    /// <summary>단일 컬럼 기본 키 값으로 지정한 행의 BLOB 길이를 바이트로 조회합니다.</summary>
-    /// <returns>길이를 구할 수 없으면 -1을 반환합니다.</returns>
+    /// <summary>Queries the length in bytes of the BLOB of the row specified by a single-column primary key
+/// value.</summary>
+    /// <returns>-1 if the length cannot be obtained.</returns>
     function  GetBlobSize(const ATable, AColumn, ARowKey: string): Int64;
-    /// <summary>내부 MySQL 데이터베이스 객체의 연결 URI를 반환합니다.</summary>
+    /// <summary>Returns the connection URI of the internal MySQL database object.</summary>
     function  GetFilePath: string;
-    /// <summary>SQL을 문장별로 나누어 순서대로 실행하고, 첫 실패 결과까지 배열에 담아 반환합니다.</summary>
+    /// <summary>Splits SQL into statements, executes them in order and returns the results in an array, up to the
+/// first failed result.</summary>
     function  QueryMultiResult(const ASQL: string): TArray<TQueryResult>;
-    /// <summary>단일 컬럼 기본 키 값으로 지정한 행의 BLOB에서 일부 바이트를 읽습니다.</summary>
-    /// <param name="AOffset">0부터 시작하는 바이트 오프셋입니다.</param>
-    /// <param name="ASize">읽을 최대 바이트 수입니다. 음수이면 MaxInt 바이트를 요청합니다.</param>
+    /// <summary>Reads some bytes of the BLOB of the row specified by a single-column primary key value.</summary>
+    /// <param name="AOffset">0-based byte offset.</param>
+    /// <param name="ASize">Maximum number of bytes to read. If negative, MaxInt bytes are requested.</param>
     function  ReadBlobChunk(const ATable, AColumn, ARowKey: string; AOffset, ASize: Int64): TBytes;
 
-    /// <summary>연결의 TLS 암호 이름. 암호화되지 않은 연결이면 빈 문자열입니다.</summary>
+    /// <summary>TLS cipher name of the connection. An empty string for an unencrypted connection.</summary>
     function  CipherName: string;
-    /// <summary>연결이 TLS 로 암호화되어 있으면 True를 반환합니다.</summary>
+    /// <summary>Returns True if the connection is encrypted with TLS.</summary>
     function  Encrypted: Boolean;
 
     /// <summary>
-    ///   내부 MySQL database 객체 (엔진 고유 기능용)
+    ///   Internal MySQL database object (for engine-specific features)
     /// </summary>
     property Database: TMySQLDatabase read FDatabase;
   end;

@@ -11,7 +11,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>로그의 심각도를 추적부터 치명적 오류까지 낮은 순서로 정의합니다.</summary>
+  /// <summary>Defines log severities in ascending order from trace to fatal error.</summary>
   TLogLevel = (
     llTrace,
     llDebug,
@@ -20,75 +20,78 @@ type
     llError,
     llFatal
   );
-  /// <summary>여러 로그 레벨을 하나의 집합으로 묶습니다.</summary>
+  /// <summary>Groups several log levels as one set.</summary>
   TLogLevels = set of TLogLevel;
 
-  /// <summary>로그 레벨을 출력용 문자열로 변환하는 기능을 제공합니다.</summary>
+  /// <summary>Provides conversion of a log level to output string.</summary>
   TLogLevelHelper = record helper for TLogLevel
   public
-    /// <summary>로그 레벨의 대문자 표기를 반환합니다. llWarning은 WARN으로 표기합니다.</summary>
+    /// <summary>Returns the uppercase form of a log level. llWarning is written as WARN.</summary>
     function ToString: string;
   end;
 
-  /// <summary>로그 한 건의 시각, 레벨, 분류 태그, 메시지를 담습니다.</summary>
+  /// <summary>Holds the time, level, category tag and message of one log.</summary>
   TLogEntry = record
     Timestamp: TDateTime;
     Level: TLogLevel;
     Tag: string;
     Text: string;
     /// <summary>
-    ///   메시지 외 상세 정보(주로 JSON). 비어 있으면 없음. 파일에는 메시지 뒤에 <c> | </c> 로 한 줄에 붙이고,
-    ///   로그 뷰어는 상세 창에 들여쓰기해 표시한다.
+    ///   Detail beyond the message (mainly JSON). None if empty. In a file it is appended on the same line after the
+    ///   message with <c> | </c>, and the log viewer shows it indented in the detail pane.
     /// </summary>
     Detail: string;
     /// <summary>
-    ///   상세의 형식 — <c>json</c>·<c>xml</c>·<c>html</c>·<c>sql</c>·<c>yaml</c>·<c>text</c>·<c>binary</c>(base64). 비면 받는 쪽이
-    ///   내용으로 판단한다. 로그 뷰어는 이 값으로 상세 창의 뷰어(문법 강조·헥스)를 고른다.
+    ///   Format of the detail: <c>json</c>, <c>xml</c>, <c>html</c>, <c>sql</c>, <c>yaml</c>, <c>text</c>, <c>binary</c>
+    ///   (base64). If empty the receiver decides from the content. The log viewer picks the detail pane viewer (syntax
+    ///   highlighting, hex) by this value.
     /// </summary>
     DetailType: string;
     /// <summary>
-    ///   어디서 온 로그인지(프로그램, 파일 이름). 로그를 남길 때는 비어 있고, 여러 곳의 로그를 모으는 쪽(로그 뷰어
-    ///   앱)이 채웁니다. 로그 뷰어의 출처 열이 보여 줍니다. 파일에는 쓰지 않습니다.
+    ///   Where the log came from (program, file name). Empty when logging; filled by whatever collects logs from several
+    ///   places (the log viewer app). Shown in the source column of the log viewer. Not written to files.
     /// </summary>
     Source: string;
   end;
 
   TLogEntryEvent = procedure(const AEntry: TLogEntry) of object;
 
-  /// <summary>로그 줄을 받아 어딘가(파일·IPC·UDP 등)로 내보내는 출력 핸들러.</summary>
+  /// <summary>Output handler that receives log lines and sends them somewhere (file, IPC, UDP etc.).</summary>
   /// <remarks>
-  ///   <para>주의: <b>세 메서드 모두 여러 스레드에서 동시에 불린다.</b> <c>TLog</c> 은 잠금을 쥐지 않은 채
-  ///   로그를 남긴 스레드에서 바로 부른다 — 직렬화가 필요하면 핸들러가 제 잠금을 가진다. 그래야 느린 출력
-  ///   하나가 다른 출력과 로그를 남기는 스레드 전체를 붙잡지 않는다.</para>
-  ///   <para>주의: <b><c>Write</c> 안에서 <c>TLog</c> 로 기록하지 않는다</b> — 같은 핸들러로 다시 들어온다.</para>
+  ///   <para>Warning: all three methods are called concurrently from several threads. <c>TLog</c> calls them
+  ///   directly on the logging thread without holding a lock; a handler that needs serialization has its own lock. That
+  ///   way one slow output does not hold other outputs and all logging threads.</para>
+  ///   <para>Warning: do not log with <c>TLog</c> inside <c>Write</c>: it re-enters the same handler.</para>
   /// </remarks>
   ILogHandler = interface
     ['{553A82F5-1F9D-4898-BFE8-6EACA82CD34A}']
-    /// <summary>쥐고 있는 자원(파일 핸들·소켓)을 닫습니다. 닫은 뒤 <c>Write</c> 가 오면 다시 열어도 됩니다.</summary>
+    /// <summary>Closes held resources (file handles, sockets). If <c>Write</c> comes after, it may reopen.</summary>
     procedure Close;
-    /// <summary>아직 내보내지 않은 것을 끝까지 내보냅니다.</summary>
+    /// <summary>Sends out completely what has not yet been sent.</summary>
     procedure Flush;
-    /// <summary>로그 한 건을 내보냅니다.</summary>
-    /// <param name="AEntry">로그 항목.</param>
+    /// <summary>Sends out one log.</summary>
+    /// <param name="AEntry">Log entry.</param>
     procedure Write(const AEntry: TLogEntry);
   end;
 
-  /// <summary>로그를 <c>yyyymmdd.log</c> 파일에 한 줄씩 붙여 쓰는 핸들러.</summary>
+  /// <summary>Handler that appends logs line by line to <c>yyyymmdd.log</c> files.</summary>
   /// <remarks>
-  ///   <para>주의: <b>줄마다 곧바로 OS 에 넘긴다.</b> 모아 쓰면 프로세스가 죽을 때 마지막 줄들이 사라지는데,
-  ///   그 줄들이 가장 필요한 줄이다. 디스크까지 강제로 내리는 것은 <c>Flush</c> 를 부를 때뿐이다.</para>
-  ///   <para>줄을 만들고 UTF-8 로 바꾸는 일은 잠금 밖에서 하고, 잠금 안에서는 쓰기 한 번만 한다.</para>
-  ///   <para>파일은 붙여 쓰기 전용으로 연다 — 여러 프로세스가 같은 파일에 써도 줄이 서로를 덮지 않는다.</para>
+  ///   <para>Warning: each line is handed to the OS at once. Buffering loses the last lines when the process
+  ///   dies, and those are the lines most needed. Forcing them down to disk happens only when <c>Flush</c> is
+  ///   called.</para>
+  ///   <para>Building the line and converting to UTF-8 is done outside the lock; inside it there is one write.</para>
+  ///   <para>The file is opened append only, so lines do not overwrite each other when several processes write the
+  ///   same file.</para>
   /// </remarks>
   TLogFileHandler = class(TInterfacedObject, ILogHandler)
   private
     FCurrentDate: TDate;
-    FFailedDate: TDate;     { 이 날짜의 파일은 열지 못했다 — 줄마다 다시 열어 보지 않는다 }
+    FFailedDate: TDate;     { The file of this date could not be opened: do not retry for every line }
     FHandle: THandle;
-    FHasDir: Boolean;       { FLogDir <> '' 의 사본. 잠금 없이 읽어 폴더가 없을 때 줄을 만들지 않는다 }
+    FHasDir: Boolean;       { Copy of FLogDir <> ''. Read without lock so that no line is built when there is no folder }
     FLock: TCriticalSection;
     FLogDir: string;
-    FPurgeRunning: Integer; { 보관파일 정리 스레드 중복 방지 (interlocked 0/1) }
+    FPurgeRunning: Integer; { Prevents duplicate archive cleanup threads (interlocked 0/1) }
     FRetentionDays: Integer;
 
     class function BuildLine(const AEntry: TLogEntry): string; static;
@@ -101,40 +104,41 @@ type
     procedure SetLogDir(const AValue: string);
     procedure StartPurgeLocked;
   public
-    /// <summary>파일 핸들러를 만듭니다.</summary>
-    /// <param name="ALogDir">로그 폴더. 비어 있으면 쓰지 않습니다.</param>
-    /// <param name="ARetentionDays">보관 일수. 0이면 지우지 않습니다.</param>
+    /// <summary>Creates a file handler.</summary>
+    /// <param name="ALogDir">Log folder. Nothing is written if empty.</param>
+    /// <param name="ARetentionDays">Retention days. Nothing is deleted if 0.</param>
     constructor Create(const ALogDir: string = ''; ARetentionDays: Integer = 0);
     destructor Destroy; override;
 
-    /// <summary>파일을 닫습니다. 다음 줄이 오면 다시 엽니다.</summary>
+    /// <summary>Closes the file. Reopens when the next line comes.</summary>
     procedure Close;
-    /// <summary>OS 가 쥐고 있는 내용을 디스크까지 내립니다.</summary>
+    /// <summary>Flushes what the OS holds down to disk.</summary>
     procedure Flush;
-    /// <summary>RetentionDays보다 오래된 로그 파일을 삭제합니다.</summary>
-    /// <returns>삭제된 파일 수</returns>
+    /// <summary>Deletes log files older than RetentionDays.</summary>
+    /// <returns>Number of files deleted</returns>
     function PurgeOldLogs: Integer;
-    /// <summary>로그 한 건을 파일에 한 줄로 씁니다.</summary>
-    /// <param name="AEntry">로그 항목.</param>
+    /// <summary>Writes one log as one line to the file.</summary>
+    /// <param name="AEntry">Log entry.</param>
     procedure Write(const AEntry: TLogEntry);
 
-    /// <summary>현재 로그 파일의 전체 경로. 아직 연 적이 없으면 빈 문자열.</summary>
+    /// <summary>Full path of the current log file. Empty string if never opened.</summary>
     property CurrentFileName: string read GetCurrentFileName;
-    /// <summary>로그 폴더. 바꾸면 열려 있던 파일을 닫습니다.</summary>
+    /// <summary>Log folder. Changing it closes the open file.</summary>
     property LogDir: string read GetLogDir write SetLogDir;
-    /// <summary>보관 일수. 날짜가 바뀌어 새 파일을 열 때 이보다 오래된 파일을 지웁니다. 0이면 지우지 않습니다.</summary>
+    /// <summary>Retention days. When the date changes and a new file opens, older files are deleted. 0 deletes none.</summary>
     property RetentionDays: Integer read FRetentionDays write FRetentionDays;
   end;
 
   /// <summary>
-  ///   중앙 집중식 로그 매니저 (싱글톤).
-  ///   어느 스레드에서든 안전하게 호출 가능합니다.
-  ///   로그를 발생시키는 곳에서는 이 유닛만 참조하면 됩니다.
+  ///   Central log manager (singleton).
+  ///   Safe to call from any thread.
+  ///   Places that produce logs need reference only this unit.
   /// </summary>
   /// <remarks>
-  ///   <para>매니저는 스스로 아무 데도 쓰지 않는다 — 레벨로 거르고, 붙어 있는 핸들러(<c>AddHandler</c>)와
-  ///   구독자(<c>Subscribe</c>)에게 넘기는 것이 전부다. 파일 저장도 내장 핸들러(<c>TLogFileHandler</c>) 하나이고,
-  ///   <c>LogDir</c>·<c>FileEnabled</c>·<c>RetentionDays</c> 는 그 핸들러로 가는 통로다.</para>
+  ///   <para>The manager itself writes nowhere: it only filters by level and passes to the attached handlers
+  ///   (<c>AddHandler</c>) and subscribers (<c>Subscribe</c>). File saving is one built-in handler
+  ///   (<c>TLogFileHandler</c>), and <c>LogDir</c>, <c>FileEnabled</c> and <c>RetentionDays</c> are the paths to that
+  ///   handler.</para>
   /// </remarks>
   TLog = class
   strict private
@@ -143,27 +147,27 @@ type
     class constructor Create;
     class destructor Destroy;
   private type
-    { 진행 중 디스패치 1건의 식별 정보 — Seq 는 배리어 비교용 단조 순번, ThreadId 는 대기 시
-      '자기 스레드' 항목을 제외해 재진입(콜백 내 Unsubscribe) 자기-대기 데드락을 막기 위한 식별자. }
+    { Identification of one dispatch in progress: Seq is a monotonic number for barrier comparison, ThreadId excludes the
+      'own thread' entries when waiting, to prevent re-entrant (Unsubscribe inside a callback) self-wait deadlock. }
     TLogDispatch = record
       Seq: Int64;
       ThreadId: TThreadID;
     end;
-    { 뗀 핸들러 — Barrier 이하 순번의 디스패치가 모두 끝날 때까지 참조를 쥐고 있는다. }
+    { Detached handlers: the references are held until all dispatches numbered up to Barrier end. }
     TLogRetired = record
       Barrier: Int64;
       Handler: ILogHandler;
     end;
   private
-    FActiveDispatch: TList<TLogDispatch>;   { 진행 중 디스패치 목록(FLock 보호) — Unsubscribe/Destroy 배리어용 }
-    FDispatchSeq: Int64;     { 디스패치마다 부여하는 단조 증가 순번(FLock 보호) }
+    FActiveDispatch: TList<TLogDispatch>;   { List of dispatches in progress (protected by FLock): for the Unsubscribe/Destroy barrier }
+    FDispatchSeq: Int64;     { Monotonically increasing number given to each dispatch (protected by FLock) }
     FFileEnabled: Boolean;
     FFileHandler: TLogFileHandler;
-    FFileHandlerRef: ILogHandler;         { FFileHandler 를 살려 두는 참조 }
+    FFileHandlerRef: ILogHandler;         { Reference keeping FFileHandler alive }
     FHandlers: TArray<ILogHandler>;
-    FRetired: TArray<TLogRetired>;          { 뗐지만 아직 불리는 중일 수 있는 핸들러(FLock 보호) }
+    FRetired: TArray<TLogRetired>;          { Handlers detached that may still be being called (protected by FLock) }
     FSubscribers: TArray<TLogEntryEvent>;
-    FHasTargets: Boolean;    { 핸들러나 구독자가 하나라도 있는가. 잠금 없이 읽어 빈 호출을 일찍 끝낸다 }
+    FHasTargets: Boolean;    { Whether there is at least one handler or subscriber. Read without lock to end empty calls early }
     FLevel: TLogLevel;
     FLock: TCriticalSection;
 
@@ -183,128 +187,129 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>출력 핸들러를 붙입니다. 이미 붙어 있으면 아무 일도 하지 않습니다.</summary>
-    /// <param name="AHandler">붙일 핸들러. 매니저가 참조를 쥐고 있는 동안 살아 있습니다.</param>
+    /// <summary>Attaches an output handler. Does nothing if already attached.</summary>
+    /// <param name="AHandler">Handler to attach. It lives while the manager holds the reference.</param>
     procedure AddHandler(const AHandler: ILogHandler);
 
     /// <summary>
-    ///   구독자에게 클리어 알림을 보냅니다.
+    ///   Sends a clear notification to subscribers.
     /// </summary>
     procedure Clear;
 
-    // 레벨별 단축 메서드
-    /// <summary>메시지와 선택 태그를 llDebug 레벨로 기록합니다.</summary>
+    // Per-level shortcut methods
+    /// <summary>Logs a message and optional tag at llDebug level.</summary>
     procedure Debug(const AText: string; const ATag: string = '');
-    /// <summary>메시지와 선택 태그를 llError 레벨로 기록합니다.</summary>
+    /// <summary>Logs a message and optional tag at llError level.</summary>
     procedure Error(const AText: string; const ATag: string = '');
-    /// <summary>메시지와 선택 태그를 llFatal 레벨로 기록합니다.</summary>
+    /// <summary>Logs a message and optional tag at llFatal level.</summary>
     procedure Fatal(const AText: string; const ATag: string = '');
 
-    /// <summary>붙어 있는 모든 핸들러의 <c>Flush</c> 를 부릅니다 — 파일 핸들러는 디스크까지 내립니다.</summary>
+    /// <summary>Calls <c>Flush</c> of all attached handlers; the file handler flushes down to disk.</summary>
     procedure Flush;
 
-    /// <summary>메시지와 선택 태그를 llInfo 레벨로 기록합니다.</summary>
+    /// <summary>Logs a message and optional tag at llInfo level.</summary>
     procedure Info(const AText: string; const ATag: string = '');
 
     /// <summary>
-    ///   로그를 기록합니다. 어느 스레드에서든 안전합니다.
+    ///   Records a log. Safe from any thread.
     /// </summary>
     /// <param name="AText">
-    ///   로그 메시지
+    ///   Log message
     /// </param>
     /// <param name="ALevel">
-    ///   로그 레벨
+    ///   Log level
     /// </param>
     /// <param name="ATag">
-    ///   분류 태그 (선택)
+    ///   Category tag (optional)
     /// </param>
     procedure Log(const AText: string; ALevel: TLogLevel = llInfo; const ATag: string = ''); overload;
-    /// <summary>메시지와 상세 정보(주로 JSON)를 함께 남긴다.</summary>
-    /// <param name="AText">한 줄 메시지.</param>
-    /// <param name="ADetail">상세 정보 — JSON 이면 로그 뷰어가 들여쓰기해 보인다. 여러 줄이어도 된다.</param>
-    /// <param name="ADetailType">상세 형식(<see cref="TLogEntry.DetailType"/>). 비면 받는 쪽이 판단한다.</param>
-    /// <param name="ALevel">레벨.</param>
-    /// <param name="ATag">분류 태그.</param>
-    /// <remarks>주의: 상세는 받는 쪽이 있을 때만 만들어 넘긴다 — 큰 JSON 을 만들기 전에 <c>Enabled(레벨)</c> 로 먼저 본다.</remarks>
+    /// <summary>Records a message together with detail (mainly JSON).</summary>
+    /// <param name="AText">One-line message.</param>
+    /// <param name="ADetail">Detail: if JSON, the log viewer shows it indented. May be multiline.</param>
+    /// <param name="ADetailType">Detail format (<see cref="TLogEntry.DetailType"/>). The receiver decides if empty.</param>
+    /// <param name="ALevel">Level.</param>
+    /// <param name="ATag">Category tag.</param>
+    /// <remarks>Warning: build and pass detail only when there is a receiver: check <c>Enabled(level)</c> before
+    /// building large JSON.</remarks>
     procedure LogDetail(const AText, ADetail: string; ALevel: TLogLevel = llInfo; const ATag: string = '';
       const ADetailType: string = '');
-    /// <summary>메시지와 바이너리 상세를 함께 남긴다 — base64 로 실어(<c>DetailType = 'binary'</c>) 로그 뷰어가 헥스로 보인다.</summary>
-    /// <param name="AText">한 줄 메시지.</param>
-    /// <param name="ABytes">상세 바이트.</param>
-    /// <param name="ALevel">레벨.</param>
-    /// <param name="ATag">분류 태그.</param>
+    /// <summary>Records a message with binary detail, carried as base64 (<c>DetailType = 'binary'</c>), shown as hex.</summary>
+    /// <param name="AText">One-line message.</param>
+    /// <param name="ABytes">Detail bytes.</param>
+    /// <param name="ALevel">Level.</param>
+    /// <param name="ATag">Category tag.</param>
     procedure LogBytes(const AText: string; const ABytes: TBytes; ALevel: TLogLevel = llInfo; const ATag: string = '');
-    /// <summary>그 레벨의 로그를 받는 쪽이 있는가 — 큰 상세(JSON)를 만들기 전에 본다.</summary>
+    /// <summary>Whether anything receives logs of that level: check before building a large detail (JSON).</summary>
     function  Enabled(ALevel: TLogLevel): Boolean;
 
     /// <summary>
-    ///   서식 문자열로 로그를 기록합니다.
+    ///   Records a log with a format string.
     /// </summary>
     procedure Log(const AFmt: string; const AArgs: array of const; ALevel: TLogLevel = llInfo; const ATag: string = ''); overload;
 
     /// <summary>
-    ///   RetentionDays보다 오래된 로그 파일을 삭제합니다.
+    ///   Deletes log files older than RetentionDays.
     /// </summary>
     /// <returns>
-    ///   삭제된 파일 수
+    ///   Number of files deleted
     /// </returns>
     function PurgeOldLogs: Integer;
 
-    /// <summary>출력 핸들러를 뗍니다. 돌아온 뒤에는 그 핸들러가 더 불리지 않습니다.</summary>
-    /// <remarks>핸들러를 닫지는 않습니다 — 닫을지는 뗀 쪽이 정합니다.</remarks>
-    /// <param name="AHandler">뗄 핸들러.</param>
+    /// <summary>Detaches an output handler. After return that handler is no longer called.</summary>
+    /// <remarks>The handler is not closed; whether to close it is up to the one detaching.</remarks>
+    /// <param name="AHandler">Handler to detach.</param>
     procedure RemoveHandler(const AHandler: ILogHandler);
 
     /// <summary>
-    ///   로그 이벤트를 구독합니다.
+    ///   Subscribes to log events.
     /// </summary>
     /// <param name="AHandler">
-    ///   로그 항목 수신 핸들러
+    ///   Handler receiving log entries
     /// </param>
     procedure Subscribe(AHandler: TLogEntryEvent);
 
-    /// <summary>메시지와 선택 태그를 llTrace 레벨로 기록합니다.</summary>
+    /// <summary>Logs a message and optional tag at llTrace level.</summary>
     procedure Trace(const AText: string; const ATag: string = '');
 
     /// <summary>
-    ///   로그 이벤트 구독을 해제합니다.
+    ///   Unsubscribes from log events.
     /// </summary>
     /// <param name="AHandler">
-    ///   해제할 핸들러
+    ///   Handler to remove
     /// </param>
     procedure Unsubscribe(AHandler: TLogEntryEvent);
 
-    /// <summary>메시지와 선택 태그를 llWarning 레벨로 기록합니다.</summary>
+    /// <summary>Logs a message and optional tag at llWarning level.</summary>
     procedure Warn(const AText: string; const ATag: string = '');
 
-    /// <summary>클래스 생성자가 만든 공유 로그 매니저를 반환합니다.</summary>
+    /// <summary>Returns the shared log manager made by the class constructor.</summary>
     class property Instance: TLog read FInstance;
 
     /// <summary>
-    ///   현재 로그 파일의 전체 경로를 반환합니다.
+    ///   Returns the full path of the current log file.
     /// </summary>
     property CurrentFileName: string read GetCurrentFileName;
 
     /// <summary>
-    ///   파일 저장 활성화 여부 — 내장 파일 핸들러를 붙이거나 뗍니다.
+    ///   Whether file saving is enabled: attaches or detaches the built-in file handler.
     /// </summary>
     property FileEnabled: Boolean read FFileEnabled write SetFileEnabled;
 
     /// <summary>
-    ///   이 레벨 이상만 기록합니다. 기본값: llTrace (전부 기록)
+    ///   Records only this level and above. Default: llTrace (records everything)
     /// </summary>
     property Level: TLogLevel read FLevel write FLevel;
 
     /// <summary>
-    ///   로그 파일이 저장되는 디렉토리 경로.
-    ///   설정 시 파일 저장이 자동 활성화됩니다.
-    ///   파일명은 yyyymmdd.log 형태로 일 단위 자동 생성됩니다.
+    ///   Directory where log files are saved.
+    ///   Setting it enables file saving automatically.
+    ///   File names are generated daily in yyyymmdd.log form.
     /// </summary>
     property LogDir: string read GetLogDir write SetLogDir;
 
     /// <summary>
-    ///   로그 보관 일수. 이 기간보다 오래된 로그 파일은 PurgeOldLogs 호출 시 삭제됩니다.
-    ///   0이면 자동 삭제하지 않습니다. 기본값: 0.
+    ///   Log retention days. Log files older than this are deleted when PurgeOldLogs is called.
+    ///   0 means no automatic deletion. Default: 0.
     /// </summary>
     property RetentionDays: Integer read GetRetentionDays write SetRetentionDays;
   end;
@@ -313,13 +318,13 @@ const
   AllLogLevels: TLogLevels = [llTrace, llDebug, llInfo, llWarning, llError, llFatal];
 
 /// <summary>
-///   최소 출력 레벨. 이 레벨 이상만 OutputDebugString으로 출력됩니다.
+///   Minimum output level. Only this level and above are output with OutputDebugString.
 /// </summary>
 var
   ODSLevel: TLogLevel = llDebug;
 
 /// <summary>
-///   로그 레벨 지정 OutputDebugString. ODSLevel 미만이면 무시됩니다.
+///   OutputDebugString with a log level. Ignored if below ODSLevel.
 /// </summary>
 procedure ODS(ALevel: TLogLevel; const AFmt: string; const AArgs: array of const); overload;
 

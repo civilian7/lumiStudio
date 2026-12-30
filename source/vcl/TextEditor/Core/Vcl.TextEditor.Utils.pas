@@ -25,30 +25,30 @@ function GetViewPosition(const AColumn: Integer; const ARow: Integer): TTextEdit
 function IsAnsiUnicodeChar(const AChar: Char): Boolean; inline;
 function IsCombiningCharacter(const AChar: PChar): Boolean; inline;
 function IsRightToLeftCharacter(const AChar: Char; const AAllowEmptySpace: Boolean = True): Boolean; inline;
-{ 모노스페이스 격자에서 두 칸을 차지하는 글자인가(전각·이모지). 구현부 주석 참조.
-  주의: <b>inline 이 아니다</b> — 본문이 구현부의 조회표를 읽으므로 인라인이 될 수 없다(E2441).
-    대신 하는 일이 배열 색인 하나뿐이라, 조건문 서른 개를 펴 넣던 예전보다 오히려 싸다. }
+{ Whether this character takes two cells in the monospace grid (full-width, emoji). See the implementation comment.
+  Warning: not inline: the body reads a lookup table of the implementation section, so it cannot be inlined
+    (E2441). Instead, all it does is one array index, which is cheaper than the old inlined thirty conditionals. }
 function IsWideChar(const AChar: Char): Boolean;
 /// <summary>
-///   <paramref name="AIndex"/>(1-base) 에서 시작하는 <b>한 글자 덩이</b>의 코드유닛 수.
+///   Number of code units of the one character cluster starting at <paramref name="AIndex"/> (1-based).
 /// </summary>
 /// <remarks>
-///   주의: <b>셀 격자로 그릴 때 이 단위로 잘라야 한다.</b> 코드유닛 하나씩 그리면 대리쌍이
-///   반으로 쪼개져 <b>보충면 이모지가 아무것도 그려지지 않고</b>(😀🚀), 변형 선택자가 떨어져
-///   나가 <c>⚠️</c> 가 흑백 세모로 나온다(실측 2026-09-10).
-///   <para>덩이에 묶는 것: 대리쌍, 변형 선택자(FE0E/FE0F), 키캡(20E3), 결합 기호(0300~036F),
-///   ZWJ(200D)로 이은 다음 글자, 살색 조절자(1F3FB~1F3FF).</para>
-///   <para>주의: <b>완전한 자소 클러스터 규칙은 아니다</b> — 편집기의 캐럿·선택이 코드유닛 기준으로
-///   움직이므로 그것까지 바꾸면 훨씬 큰 공사가 된다. 여기서는 <b>그리기만</b> 맞춘다.</para>
+///   Warning: when drawing on a cell grid, cut in this unit. Drawing code unit by code unit splits surrogate
+///   pairs in half, so supplementary-plane emoji draw nothing (😀🚀), and variation selectors come off so
+///   <c>⚠️</c> appears as a black-and-white triangle.
+///   <para>What is kept in a cluster: surrogate pairs, variation selectors (FE0E/FE0F), keycap (20E3), combining
+///   marks (0300~036F), the next character joined by ZWJ (200D), skin tone modifiers (1F3FB~1F3FF).</para>
+///   <para>Warning: these are not the full grapheme cluster rules: the editor's caret and selection move by
+///   code unit, and changing that too would be a much bigger job. Here only drawing is matched.</para>
 /// </remarks>
 function GlyphClusterLength(const AText: string; const AIndex: Integer): Integer;
 function IsSamePosition(const APosition1, APosition2: TTextEditorTextPosition): Boolean; inline;
-/// <summary>지정 화면 좌표가 속한 <b>모니터의 작업 영역</b>(작업 표시줄 제외)을 돌려준다.
-///   팝업·힌트창을 화면 안에 가둘 때 쓴다. <c>Screen.DesktopWidth/DesktopHeight</c> 는 모든
-///   모니터를 합친 전체 데스크톱 크기라 다중 모니터에서 엉뚱한 위치로 클램프되고, 작업 표시줄
-///   영역도 피하지 못한다.</summary>
-/// <param name="APoint">기준 화면 좌표.</param>
-/// <returns>해당 모니터의 작업 영역 사각형. 모니터를 못 찾으면 주 모니터 작업 영역.</returns>
+/// <summary>Returns the work area of the monitor (excluding the taskbar) that contains the given screen
+///   coordinate. Used to keep popups and hint windows on screen. <c>Screen.DesktopWidth/DesktopHeight</c> is the size
+///   of the whole desktop of all monitors, so on multiple monitors it clamps to odd places and does not avoid the
+///   taskbar area either.</summary>
+/// <param name="APoint">Reference screen coordinate.</param>
+/// <returns>Work area rectangle of that monitor. The primary monitor's work area if no monitor is found.</returns>
 function WorkAreaForPoint(const APoint: TPoint): TRect;
 function MessageDialog(const AMessage: string; const ADlgType: TMsgDlgType; const AButtons: TMsgDlgButtons; const ADefaultButton: TMsgDlgBtn): Integer;
 function MiddleColor(const AColor1, AColor2: TColor): TColor; inline;

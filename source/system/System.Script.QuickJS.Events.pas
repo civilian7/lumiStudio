@@ -1,11 +1,10 @@
 ﻿unit System.Script.QuickJS.Events;
 
 /// <summary>
-///   JS 함수를 Delphi 이벤트(tkMethod)에 동적으로 바인딩하는 매니저
+///   Manager that dynamically binds JS functions to Delphi events (tkMethod)
 /// </summary>
 /// <remarks>
-///   TRttiInvokableType.CreateImplementation을 사용하여
-///   임의의 이벤트 시그니처를 런타임에 지원한다.
+///   Uses TRttiInvokableType.CreateImplementation to support arbitrary event signatures at run time.
 /// </remarks>
 
 interface
@@ -23,7 +22,7 @@ uses
 
 type
   /// <summary>
-  ///   하나의 이벤트 바인딩 정보
+  ///   Information of one event binding
   /// </summary>
   TEventBinding = class
   private
@@ -46,7 +45,7 @@ type
   TEventCallRunner = reference to procedure(const ACall: TProc);
 
   /// <summary>
-  ///   JS 함수 → Delphi 이벤트 바인딩 매니저
+  ///   JS function → Delphi event binding manager
   /// </summary>
   TQuickJSEventManager = class
   private
@@ -62,52 +61,52 @@ type
     class procedure EventCallback(AUserData: Pointer;  const AArgs: TArray<TValue>; out AResult: TValue);
   public
     /// <summary>
-    ///   JS 함수를 Delphi 이벤트 프로퍼티에 바인딩한다
+    ///   Binds a JS function to a Delphi event property
     /// </summary>
     /// <param name="ACtx">
-    ///   QuickJS 컨텍스트
+    ///   QuickJS context
     /// </param>
     /// <param name="AInstance">
-    ///   이벤트를 소유한 Delphi 객체
+    ///   Delphi object owning the event
     /// </param>
     /// <param name="ARttiProperty">
-    ///   이벤트 프로퍼티의 RTTI 정보
+    ///   RTTI information of the event property
     /// </param>
     /// <param name="AJSFunc">
-    ///   바인딩할 JS 함수
+    ///   JS function to bind
     /// </param>
     /// <param name="AJSThis">
-    ///   JS this 객체
+    ///   JS this object
     /// </param>
     class procedure BindEvent(ACtx: PJSContext; AInstance: TObject; ARttiProperty: TRttiProperty; AJSFunc, AJSThis: JSValue);
 
-    /// <summary>유닛 종료 때 남은 바인딩의 컨텍스트를 무효화한다.</summary>
+    /// <summary>Invalidates the contexts of bindings left at unit finalization.</summary>
     /// <remarks>
-    ///   주의: 유닛 종료 전용이다. 다른 때 부르면 이후 바인딩의 JS 값이 해제되지 않고 새는데, 아무 오류도 나지 않는다.
+    ///   Warning: for unit finalization only. Called at other times, JS values of later bindings are never released and
+    ///   leak, with no error.
     /// </remarks>
     class procedure Finalize;
 
     /// <summary>
-    ///   바인딩된 JS 함수를 반환한다 (DupValue)
+    ///   Returns the bound JS function (DupValue)
     /// </summary>
     /// <param name="AInstance">
-    ///   이벤트를 소유한 Delphi 객체
+    ///   Delphi object owning the event
     /// </param>
     /// <param name="ARttiProperty">
-    ///   이벤트 프로퍼티의 RTTI 정보
+    ///   RTTI information of the event property
     /// </param>
     /// <returns>
-    ///   바인딩된 JS 함수 (DupValue됨), 없으면 JS_NULL
+    ///   The bound JS function (DupValue'd), JS_NULL if none
     /// </returns>
     class function GetBoundFunction(AInstance: TObject; ARttiProperty: TRttiProperty): JSValue;
 
     /// <summary>
-    ///   지정한 컨텍스트에서 만든 모든 이벤트 바인딩을 해제한다. 컨텍스트를 해제하기
-    ///   직전에 호출해, 죽은 컨텍스트에 매달린 바인딩이 남지 않게 한다(JS 함수/this
-    ///   참조는 컨텍스트가 살아있는 지금 해제된다). <c>TQuickJSBridge.ForgetContext</c>
-    ///   가 위임 호출한다.
+    ///   Removes all event bindings made in the given context. Call right before freeing the context so that no bindings
+    ///   hang on a dead context (the JS function/this references are released now, while the context is alive).
+    ///   <c>TQuickJSBridge.ForgetContext</c> delegates to it.
     /// </summary>
-    /// <param name="ACtx">해제 예정인 QuickJS 컨텍스트 핸들.</param>
+    /// <param name="ACtx">Handle of the QuickJS context about to be freed.</param>
     class procedure ForgetContext(ACtx: PJSContext);
 
     /// <summary>
@@ -120,51 +119,51 @@ type
     /// </remarks>
     class procedure SetCallRunner(ACtx: PJSContext; const ARunner: TEventCallRunner);
 
-    /// <summary>바인딩 사전을 만든다. 키 비교는 객체 포인터 값으로 한다.</summary>
+    /// <summary>Creates the binding dictionary. Keys compare by object pointer value.</summary>
     class procedure Initialize;
 
     /// <summary>
-    ///   GC mark 단계에서 호출. 지정 인스턴스의 모든 바인딩이 보유한 JS 함수/this
-    ///   값을 마킹하여, QuickJS GC 가 JS래퍼 ↔ 이벤트바인딩 순환을 추적·수집할 수
-    ///   있게 한다(순환 참조 누수 방지). Bridge 의 gc_mark 콜백에서 호출한다.
+    ///   Called in the GC mark phase. Marks the JS function/this values held by all bindings of the instance so that
+    ///   QuickJS GC can trace and collect JS wrapper ↔ event binding cycles (preventing cycle leaks). Called from the
+    ///   gc_mark callback of the Bridge.
     /// </summary>
     /// <param name="rt">
-    ///   런타임 핸들
+    ///   Runtime handle
     /// </param>
     /// <param name="AInstance">
-    ///   대상 Delphi 객체
+    ///   Target Delphi object
     /// </param>
     /// <param name="AMarkFunc">
-    ///   gc_mark 콜백이 전달받은 mark 함수 포인터
+    ///   Mark function pointer the gc_mark callback received
     /// </param>
     class procedure MarkBindings(rt: PJSRuntime; AInstance: TObject; AMarkFunc: Pointer);
 
     /// <summary>
-    ///   특정 인스턴스의 모든 이벤트 바인딩을 해제한다
+    ///   Removes all event bindings of a given instance
     /// </summary>
     /// <param name="AInstance">
-    ///   대상 Delphi 객체
+    ///   Target Delphi object
     /// </param>
     class procedure ReleaseBindings(AInstance: TObject);
 
     /// <summary>
-    ///   이벤트 바인딩을 해제한다
+    ///   Removes an event binding
     /// </summary>
     /// <param name="ACtx">
-    ///   QuickJS 컨텍스트
+    ///   QuickJS context
     /// </param>
     /// <param name="AInstance">
-    ///   이벤트를 소유한 Delphi 객체
+    ///   Delphi object owning the event
     /// </param>
     /// <param name="ARttiProperty">
-    ///   이벤트 프로퍼티의 RTTI 정보
+    ///   RTTI information of the event property
     /// </param>
     class procedure UnbindEvent(ACtx: PJSContext; AInstance: TObject; ARttiProperty: TRttiProperty);
 
     /// <summary>
-    ///   이벤트 핸들러(JS) 실행 중 발생한 예외를 통지받는 호스트 훅.
-    ///   VCL 이벤트 경로에서는 예외를 전파할 수 없어 조용히 삼켜지므로,
-    ///   호스트(IDE 등)가 이 훅으로 받아 사용자에게 표시해야 한다.
+    ///   Host hook notified of exceptions raised while running event handlers (JS). On the VCL event path exceptions
+    ///   cannot propagate and are silently swallowed, so the host (IDE etc.) should receive them through this hook and
+    ///   show them to the user.
     /// </summary>
     class var OnEventError: TProc<string>;
   end;

@@ -1,10 +1,10 @@
 ﻿/// <summary>
-///   버튼이 포함된 에디트 컨트롤 모음.
-///   TButtonEdit: 여러 개의 SVG 아이콘 버튼을 에디트 내부에 직접 렌더링.
-///   TDropdownEdit: 드롭다운 버튼 + 팝업 컨트롤.
-///   TFileEdit: 파일 선택 다이얼로그 연동.
-///   TDirectoryEdit: 폴더 선택 다이얼로그 연동.
-///   TPasswordEdit: 눈 모양 버튼으로 마스킹 토글.
+///   Set of edit controls that contain buttons.
+///   TButtonEdit: renders several SVG icon buttons directly inside the edit.
+///   TDropdownEdit: drop-down button + popup control.
+///   TFileEdit: linked to the file selection dialog.
+///   TDirectoryEdit: linked to the folder selection dialog.
+///   TPasswordEdit: toggles masking with an eye-shaped button.
 /// </summary>
 unit Vcl.ButtonEdit;
 
@@ -19,7 +19,7 @@ uses
   System.Generics.Collections,
   System.Types,
   System.UITypes,
-  System.IOUtils,   { TPath/TDirectory — 파일 다이얼로그 시작 폴더 분리 }
+  System.IOUtils,   { TPath/TDirectory: separates the start folder of file dialogs }
   Winapi.Windows,
   Winapi.Messages,
   Winapi.ShlObj,
@@ -39,31 +39,32 @@ uses
 {$ENDREGION}
 
 const
-  // UIA ExpandCollapse 패턴의 비동기 오픈/클로즈 트리거 메시지(Vcl.ComboBox 의 CM_SCUIA_EXPAND 와 동일 목적,
-  // 다른 클래스 소속이라 번호를 달리 둔다).
-  // UIAExpandSelf 가 블로킹 드롭다운(ShowDropdown → ShowAt 의 자체 메시지 루프)을 직접 호출하면
-  // RunMain(TThread.Synchronize) 안에서 UIA 스레드가 팝업이 닫힐 때까지 hang 된다. PostMessage 로
-  // 메인 스레드에 위임하고 즉시 반환한다. WParam <> 0 = Expand, 0 = Collapse.
-  // (PostMessage 는 컨트롤이 파괴되면 핸들과 함께 사라지므로 TThread.Queue 와 달리 UAF 가 없다.)
+  // Message that triggers the asynchronous open/close of the UIA ExpandCollapse pattern (same purpose as
+  // CM_SCUIA_EXPAND of Vcl.ComboBox, but numbered differently because it belongs to another class).
+  // If UIAExpandSelf called the blocking drop-down (ShowDropdown → ShowAt's own message loop) directly,
+  // the UIA thread inside RunMain (TThread.Synchronize) would hang until the popup closed. It delegates to the
+  // main thread with PostMessage and returns at once. WParam <> 0 = Expand, 0 = Collapse.
+  // (A PostMessage disappears with the handle when the control is destroyed, so unlike TThread.Queue there is no
+  // UAF.)
   CM_SCUIA_EXPAND = WM_APP + 221;
 
 type
   TButtonEdit = class;
-  /// <summary>내장 버튼을 에디트의 어느 쪽에 붙일지.</summary>
+  /// <summary>Which side of the edit a built-in button is attached to.</summary>
   TButtonPosition = (
-    /// <summary>오른쪽 끝(기본).</summary>
+    /// <summary>Right end (default).</summary>
     bpRight,
-    /// <summary>왼쪽 끝.</summary>
+    /// <summary>Left end.</summary>
     bpLeft
   );
 
   PAliveNode = ^TAliveNode;
   /// <summary>
-  ///   ShowDropdown/파생 클래스의 블로킹 모달 프레임 생존 감시 노드.
-  ///   재진입(AutoFilter type-ahead)으로 여러 모달 프레임이 스택에 중첩될 수 있으므로,
-  ///   각 프레임이 자신의 노드를 만들어 Prev 로 이전 프레임 노드에 연결한다.
-  ///   본체 파괴 시 소멸자가 체인 전체를 순회하며 모든 노드의 Alive 를 False 로 만들어,
-  ///   각 프레임의 finally 가 이미 해제된 Self 필드에 접근하지 않도록 한다.
+  ///   Node that watches whether a blocking modal frame of ShowDropdown or of a derived class is still alive.
+  ///   Re-entry (AutoFilter type-ahead) can nest several modal frames on the stack, so each frame makes its own node
+  ///   and links it to the node of the previous frame through Prev.
+  ///   When the object is destroyed, the destructor walks the whole chain and sets Alive to False on every node, so
+  ///   that each frame's finally does not access fields of an already freed Self.
   /// </summary>
   TAliveNode = record
     Alive: Boolean;
@@ -71,7 +72,7 @@ type
   end;
 
   /// <summary>
-  ///   TButtonEdit의 개별 버튼. SVG 아이콘으로 표시됩니다.
+  ///   One button of a TButtonEdit. Shown as an SVG icon.
   /// </summary>
   TButtonEditItem = class(TCollectionItem)
   private
@@ -99,78 +100,81 @@ type
     procedure ActionChanged;
     function ActionShownOn: TControl;
   protected
-    /// <summary>컬렉션 편집기에 보일 이름 — 아이콘 이름, 없으면 기본 이름.</summary>
+    /// <summary>Name shown in the collection editor: the icon name, or the default name if none.</summary>
     function  GetDisplayName: string; override;
   public
     destructor Destroy; override;
-    /// <summary>클릭을 보낸다 — 처리기가 따로 있으면 그것, 아니면 연결된 액션을 실행한다.</summary>
+    /// <summary>Sends the click: the handler if there is a separate one, otherwise executes the linked action.</summary>
     procedure InvokeClick;
     constructor Create(ACollection: TCollection); override;
 
-    /// <summary>다른 버튼 항목의 값을 모두 복사한다(<c>BuiltIn</c> 은 복사하지 않는다).</summary>
-    /// <param name="ASource">복사할 항목.</param>
+    /// <summary>Copies all values of another button item (<c>BuiltIn</c> is not copied).</summary>
+    /// <param name="ASource">Item to copy.</param>
     procedure Assign(ASource: TPersistent); override;
 
     /// <summary>
-    ///   소유자 TButtonEdit를 반환합니다.
+    ///   Returns the owning TButtonEdit.
     /// </summary>
     function GetButtonEdit: TButtonEdit;
 
     /// <summary>
-    ///   생성자가 만든 버튼(드롭다운·찾아보기·눈 …)이면 True — <c>.dfm</c> 에 쓰지 않는다.
+    ///   True for a button made by the constructor (drop-down, browse, eye …): not written to the <c>.dfm</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 내장 버튼은 생성자가 다시 만들므로 저장하지 않는다. 그래서 디자이너에서 내장 버튼의 값을 바꾸거나
-    ///   지워도 폼을 다시 열면 생성자의 모습으로 돌아온다 — 저장되는 것은 디자이너·코드가 더한 버튼뿐이다.
+    ///   Warning: built-in buttons are made again by the constructor, so they are not saved. So changing or deleting
+    ///   a built-in button's value in the designer returns to the constructor's version when the form is reopened:
+    ///   only buttons added by the designer or code are saved.
     /// </remarks>
     property BuiltIn: Boolean read FBuiltIn;
   published
-    /// <summary>연결할 액션. 캡션·활성·표시·힌트·아이콘·체크가 액션을 따라가고, 누르면 실행된다.</summary>
+    /// <summary>Action to link. Caption, enabled, visible, hint, icon and check follow the action, and pressing executes
+///   it.</summary>
     property Action: TBasicAction read GetAction write SetAction;
     /// <summary>
-    ///   UI 자동화(UIA)에서 이 버튼을 지목할 안정적 식별자. 버튼은 자체 컨트롤이 아니라
-    ///   에디트 내부의 논리 요소라 컴포넌트 <c>Name</c> 이 없으므로, 비워 두면
-    ///   <see cref="IconName"/>(예: <c>'chevron-down'</c>)이 대신 쓰인다. 아이콘을 바꿔도
-    ///   자동화가 깨지지 않게 하려면 명시 지정한다.
+    ///   Stable identifier by which UI Automation (UIA) points at this button. A button is not a control of its own
+    ///   but a logical element inside the edit and has no component <c>Name</c>, so when left empty
+    ///   <see cref="IconName"/> (for example <c>'chevron-down'</c>) is used instead. Set it explicitly so that
+    ///   changing the icon does not break automation.
     /// </summary>
     property AutomationId: string read FAutomationId write FAutomationId;
     /// <summary>
-    ///   화면에 그리지 않는 <b>접근성 이름</b>(UIA Name). <b>평문이어야 한다.</b>
+    ///   Accessibility name (UIA Name) that is not drawn on screen. It must be plain text.
     /// </summary>
     /// <remarks>
-    ///   UIA 는 이름을 둘로 나눈다 — 사람이 읽는 이름과, 자동화가 지목하는
-    ///   <see cref="AutomationId"/>. 이 클래스는 후자를 이미 갖고 있었고 여기서 전자를 채운다.
-    ///   비어 있으면 <c>Hint</c>(태그 제거) → <c>IconName</c> 순으로 대신 쓴다.
+    ///   UIA splits the name in two: the name a person reads and the <see cref="AutomationId"/> that automation
+    ///   points at. This class already had the latter, and the former is filled here.
+    ///   When empty, <c>Hint</c> (tags removed) and then <c>IconName</c> are used instead.
     /// </remarks>
     property AccessibleName: string read FAccessibleName write FAccessibleName;
-    /// <summary>False 면 회색으로 그려지고 눌리지 않습니다.</summary>
+    /// <summary>When False it is drawn gray and cannot be pressed.</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
     /// <summary>
-    ///   툴팁. <b>HTML 태그를 쓸 수 있다</b>(<c>THintWindow</c> 가 렌더한다).
-    ///   접근성 이름과는 다른 값이다 — <see cref="Name"/> 참조.
+    ///   Tooltip. HTML tags can be used (<c>THintWindow</c> renders them).
+    ///   It is a different value from the accessibility name; see <see cref="Name"/>.
     /// </summary>
     property Hint: string read FHint write FHint;
-    /// <summary>버튼 아이콘의 SVG 레지스트리 이름(예: <c>'chevron-down'</c>).</summary>
+    /// <summary>SVG registry name of the button icon (for example <c>'chevron-down'</c>).</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>에디트의 어느 쪽에 붙일지(기본 오른쪽).</summary>
+    /// <summary>Which side of the edit to attach to (default right).</summary>
     property Position: TButtonPosition read FPosition write SetPosition default bpRight;
-    /// <summary>False 면 버튼이 그려지지 않고 그만큼 텍스트 영역이 넓어집니다.</summary>
+    /// <summary>When False the button is not drawn and the text area widens by that much.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
     /// <summary>
-    ///   이 칸에 포커스가 있을 때 버튼을 누르는 키. 0(기본)이면 없다 — 첫 버튼은 정하지 않아도 F4 와 Alt+↓ 로 눌린다.
+    ///   Key that presses the button while this field has focus. When 0 (default) there is none; the first button is
+    ///   pressed with F4 and Alt+↓ even if not set.
     /// </summary>
     property ShortCut: TShortCut read FShortCut write FShortCut default 0;
-    /// <summary>버튼 너비(96DPI 논리 px). 0(기본)이면 컨트롤 높이에 비례한 정사각으로
-    ///   자동 산정되어 높이와 균형을 맞춥니다. 0 보다 크면 그 값을 현재 DPI 로 스케일해
-    ///   고정 너비로 사용합니다.</summary>
+    /// <summary>Button width (96 DPI logical px). When 0 (default), it is calculated automatically as a square
+    ///   proportional to the control height, to keep it in balance with the height. When greater than 0, the value
+    ///   is scaled to the current DPI and used as a fixed width.</summary>
     property Width: Integer read FWidth write SetWidth default 0;
 
-    /// <summary>이 버튼을 눌렀을 때 발생합니다.</summary>
+    /// <summary>Occurs when this button is pressed.</summary>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
   end;
 
   /// <summary>
-  ///   TButtonEditItem 컬렉션.
+  ///   Collection of TButtonEditItem.
   /// </summary>
   TButtonEditItems = class(TControlOwnedCollection)
   private
@@ -179,25 +183,25 @@ type
     procedure Update(AItem: TCollectionItem); override;
   public
     /// <summary>
-    ///   버튼을 추가합니다.
+    ///   Adds a button.
     /// </summary>
     /// <param name="AIconName">
-    ///   SvgIcons 등록 아이콘 이름
+    ///   Icon name registered in SvgIcons
     /// </param>
     /// <param name="APosition">
-    ///   좌/우 배치 (기본 bpRight)
+    ///   Left/right placement (default bpRight)
     /// </param>
-    /// <returns>추가된 버튼.</returns>
+    /// <returns>The added button.</returns>
     function Add(const AIconName: string; APosition: TButtonPosition = bpRight): TButtonEditItem;
 
-    /// <summary>인덱스로 버튼에 접근합니다.</summary>
+    /// <summary>Accesses a button by index.</summary>
     property Items[AIndex: Integer]: TButtonEditItem read GetItem; default;
   end;
 
   /// <summary>
-  ///   SVG 아이콘 버튼이 포함된 에디트 컨트롤.
-  ///   TCustomEdit 를 상속하며 버튼은 GetEditContentRect override 로 영역을 축소하고
-  ///   PaintOverlay 에서 직접 렌더링합니다(베이스 D2D 세션 단일 사용).
+  ///   Edit control that contains SVG icon buttons.
+  ///   It inherits from TCustomEdit; the buttons shrink the area through the GetEditContentRect override and are
+  ///   rendered directly in PaintOverlay (a single use of the base D2D session).
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TButtonEdit = class(TCustomEdit)
@@ -206,163 +210,174 @@ type
     FHotIndex: Integer;
     FPressedIndex: Integer;
 
-    /// <summary><c>.dfm</c> 에서 읽은 사용자 버튼 — <c>ReadState</c> 끝에서 붙인다.</summary>
+    /// <summary>User buttons read from the <c>.dfm</c>: attached at the end of <c>ReadState</c>.</summary>
     FPendingUser: TButtonEditItems;
 
     function  HitButton(AX, AY: Integer): Integer;
     function  HasUserButtons: Boolean;
     procedure ReadUserButtons(AReader: TReader);
     procedure SetButtons(AValue: TButtonEditItems);
-    /// <summary>사용자 버튼의 값을 한 줄로 — 상속 폼에서 조상과 같은지 견줄 때 쓴다.</summary>
+    /// <summary>The values of the user buttons in one line: used to compare whether an inherited form is the same as
+/// its ancestor.</summary>
     function  UserButtonsSignature: string;
     procedure WMSize(var AMsg: TWMSize); message WM_SIZE;
     procedure WriteUserButtons(AWriter: TWriter);
   protected
     procedure ButtonsChanged; virtual;
     /// <summary>
-    ///   디자이너·코드가 더한 버튼을 <c>UserButtons</c> 로 쓰고 읽는다 — 생성자가 만든 버튼은 쓰지 않는다.
+    ///   Writes and reads the buttons added by the designer or code as <c>UserButtons</c>; buttons made by the
+    ///   constructor are not written.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>Buttons</c> 를 통째로 쓰지 않는 까닭 — 내장 버튼의 클릭 처리기는 이 컨트롤의 메서드라 <c>.dfm</c> 에
-    ///   실을 수 없다. 통째로 쓰고 읽으면 VCL 이 컬렉션을 비우고 다시 만들어 드롭다운·찾아보기 단추가 처리기를 잃는다.
-    ///   그래서 내장 버튼은 생성자에 맡기고, 사용자 버튼만 따로 실어 읽은 뒤 내장 버튼 뒤에 붙인다.
+    ///   Warning: why <c>Buttons</c> is not written whole: the click handlers of built-in buttons are methods of this
+    ///   control and cannot be put in the <c>.dfm</c>. Writing and reading it whole makes the VCL clear and rebuild
+    ///   the collection, so the drop-down and browse buttons lose their handlers. So built-in buttons are left to the
+    ///   constructor, and only user buttons are stored separately, read, and appended after the built-in ones.
     /// </remarks>
     procedure DefineProperties(AFiler: TFiler); override;
     /// <summary>
-    ///   <c>.dfm</c> 을 읽는다. 읽기가 생성자가 만든 버튼을 갈아 끼웠으면 그 버튼들을 되살리고, <c>UserButtons</c> 로
-    ///   읽은 버튼을 그 뒤에 붙인다.
+    ///   Reads the <c>.dfm</c>. If reading replaced the buttons made by the constructor, those buttons are restored,
+    ///   and the buttons read as <c>UserButtons</c> are appended after them.
     /// </summary>
     /// <remarks>
-    ///   주의: 옛 <c>.dfm</c> 에는 <c>Buttons</c> 가 빈 <c>item end</c> 로 남아 있다. 그것을 읽으면 VCL 이 컬렉션을
-    ///   비우고 빈 항목을 새로 만들어 <b>드롭다운·찾아보기 단추가 아이콘도 클릭 처리기도 없이</b> 남는다 —
-    ///   그래서 생성자가 만든 버튼을 되살린다.
-    ///   <para>주의: 사용자 버튼은 읽는 즉시 붙이지 않고 여기 끝에서 붙인다 — 붙인 뒤에 위 되살리기가 돌면 지워진다.
-    ///   상속 폼에서는 자손의 목록이 조상의 것을 갈아 끼운다(조상 것에 덧붙이지 않는다).</para>
+    ///   Warning: old <c>.dfm</c> files still hold <c>Buttons</c> as an empty <c>item end</c>. Reading it makes the
+    ///   VCL clear the collection and create a new empty item, leaving the drop-down and browse buttons with neither
+    ///   icon nor click handler, so the buttons made by the constructor are restored.
+    ///   <para>Warning: user buttons are not appended as soon as they are read but at the end here: if the restoring
+    ///   above ran after appending, they would be erased. In an inherited form the descendant's list replaces the
+    ///   ancestor's (it is not appended to the ancestor's).</para>
     /// </remarks>
     procedure ReadState(AReader: TReader); override;
     /// <summary>
-    ///   지정 버튼의 클라이언트 좌표 사각형을 반환합니다. 숨김 버튼이거나 인덱스가 범위를
-    ///   벗어나면 빈 사각형(<c>TRect.Empty</c>)을 반환합니다.
+    ///   Returns the client-coordinate rectangle of the given button. Returns an empty rectangle
+    ///   (<c>TRect.Empty</c>) if the button is hidden or the index is out of range.
     /// </summary>
     /// <remarks>
-    ///   히트테스트·렌더·UIA 노출이 <b>모두 이 함수 하나</b>를 쓴다. 좌/우 배치 버튼의 누적
-    ///   오프셋 계산은 미묘해서(숨김 버튼 건너뛰기 + 방향별 누적) 복사본이 늘어나면 곧바로
-    ///   어긋난다 — 실제로 히트 영역과 그려진 위치가 따로 노는 버그가 된다.
+    ///   Hit testing, rendering and UIA exposure all use this one function. The running offset calculation for
+    ///   left/right buttons is subtle (skipping hidden buttons + accumulating per direction), so copies drift apart
+    ///   at once; in practice that becomes a bug where the hit area and the drawn position go their own ways.
     /// </remarks>
-    /// <param name="AIndex">버튼 인덱스.</param>
-    /// <returns>버튼 사각형(클라이언트 좌표). 숨김/범위밖이면 빈 사각형.</returns>
+    /// <param name="AIndex">Button index.</param>
+    /// <returns>Button rectangle (client coordinates). An empty rectangle if hidden or out of range.</returns>
     function  ButtonRect(AIndex: Integer): TRect;
     /// <summary>
-    ///   지정 버튼을 클릭 디스패치합니다(마우스 클릭과 UIA Invoke 의 공통 경로).
-    ///   숨김·비활성 버튼은 무시합니다.
+    ///   Dispatches a click to the given button (the common path of mouse click and UIA Invoke).
+    ///   Hidden and disabled buttons are ignored.
     /// </summary>
-    /// <param name="AIndex">버튼 인덱스.</param>
+    /// <param name="AIndex">Button index.</param>
     procedure ClickButton(AIndex: Integer);
-    /// <summary>버튼의 실제 렌더/레이아웃 너비(device px)를 반환합니다. 항목 Width 가
-    ///   0 이면 컨트롤 높이에 비례한 정사각, 0 보다 크면 그 값을 현재 DPI 로 스케일합니다.</summary>
+    /// <summary>Returns the actual render/layout width (device px) of a button. When the item Width is 0 it is a
+    ///   square proportional to the control height; when greater than 0, the value is scaled to the current
+    ///   DPI.</summary>
     function  EffectiveButtonWidth(AItem: TButtonEditItem): Integer;
-    /// <summary>버튼 배경을 칠한다.</summary>
-    /// <param name="AAlpha">불투명도(0~1). hover 전환 진행률을 넘기면 배경이 서서히 차오르고 빠진다.</param>
+    /// <summary>Paints the button background.</summary>
+    /// <param name="AAlpha">Opacity (0 to 1). Passing the hover transition progress makes the background fill in
+    ///   and fade out gradually.</param>
     procedure FillButtonBg(const ARect: TRect; AIsRight: Boolean; AColor: TColor; AD2D: TD2DCanvas; AAlpha: Single = 1.0);
     function  GetEditContentRect: TRect; override;
     function  GetLeftButtonsWidth: Integer;
     function  GetRightButtonsWidth: Integer;
-    /// <summary>우측 버튼 영역 예약 너비(device px). 베이스 GetEditContentRect 가 이 값을
-    ///   텍스트 영역에서 제외하고, Clear(X) 버튼을 그 왼쪽에 배치합니다.
-    ///   우측 버튼이 있으면 버튼 너비 합계 + 96DPI 논리 4px 텍스트-버튼 간격을 반환합니다.</summary>
+    /// <summary>Reserved width of the right button area (device px). The base GetEditContentRect excludes this
+    ///   value from the text area and places the Clear (X) button to its left.
+    ///   With right buttons it returns the total button width + a 4px text-button gap (96 DPI logical).</summary>
     function  RightReservedWidth: Integer; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     /// <summary>
-    ///   F4 와 Alt+↓ 가 누르는 버튼. 기본은 보이고 눌리는 버튼 가운데 칸 바로 오른쪽 것, 없으면 왼쪽 것.
+    ///   The button that F4 and Alt+↓ press. By default, among visible and pressable buttons, the one right after
+    ///   the field, or the one on the left if there is none.
     /// </summary>
-    /// <returns>버튼 인덱스. 없으면 -1.</returns>
+    /// <returns>Button index. -1 if none.</returns>
     function  KeyButton: Integer; virtual;
     function  SelectionRightEdge: Integer; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     /// <summary>
-    ///   베이스 Paint 의 EndDraw 직전에 호출됩니다.
-    ///   단일 D2D 세션 안에서 모든 버튼을 렌더링합니다.
+    ///   Called just before EndDraw of the base Paint.
+    ///   Renders all buttons within a single D2D session.
     /// </summary>
     procedure PaintOverlay(AD2D: TD2DCanvas); override;
     /// <summary>
-    ///   개별 버튼을 렌더링합니다. AD2D는 컨트롤의 D2D 캔버스입니다.
+    ///   Renders one button. AD2D is the control's D2D canvas.
     /// </summary>
     procedure PaintButton(AIndex: Integer; const ARect: TRect; AD2D: TD2DCanvas); virtual;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
-    /// <summary>툴팁 — 마우스 아래 버튼의 <see cref="TButtonEditItem.Hint"/> 를 그 버튼 사각형에 건다. 없으면 에디트 자신의 것.</summary>
+    /// <summary>Tooltip: attaches the <see cref="TButtonEditItem.Hint"/> of the button under the mouse to that button
+/// rectangle. If there is none, the edit's own.</summary>
     procedure CMHintShow(var AMsg: TCMHintShow); message CM_HINTSHOW;
     procedure ThemeChanged; override;
   public
-    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.KeyHints"/>.</summary>
     procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
     constructor Create(AOwner: TComponent); override;
-    /// <summary>생성자 사슬이 만든 버튼을 내장 버튼(<see cref="TButtonEditItem.BuiltIn"/>)으로 표시한다.</summary>
+    /// <summary>Marks the buttons made by the constructor chain as built-in buttons
+/// (<see cref="TButtonEditItem.BuiltIn"/>).</summary>
     procedure AfterConstruction; override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   IAccessibleControl — 내장 버튼들을 UIA 논리 요소(urButton + Invoke)로 노출합니다.
-    ///   버튼은 자체 HWND 가 없어 UIA 가 스스로 발견하지 못하므로, 이 컨트롤의 프래그먼트로
-    ///   내보내야 드롭다운·찾아보기·클리어 버튼을 자동화로 클릭할 수 있습니다.
+    ///   IAccessibleControl: exposes the built-in buttons as UIA logical elements (urButton + Invoke).
+    ///   The buttons have no HWND of their own, so UIA cannot discover them by itself; they must be sent out as
+    ///   fragments of this control so that the drop-down, browse and clear buttons can be clicked by automation.
     /// </summary>
     function  UIAElements: TUIAElements; override;
-    /// <summary>IAccessibleControl — 지정 버튼을 클릭합니다(마우스와 동일한 <see cref="ClickButton"/> 경로).</summary>
+    /// <summary>IAccessibleControl: clicks the given button (the same <see cref="ClickButton"/> path as the
+/// mouse).</summary>
     procedure UIAElementInvoke(const AId: Integer); override;
 
   published
     /// <summary>
-    ///   에디트에 붙은 버튼 목록. 생성자가 내장 버튼을 만들고, 디자이너의 컬렉션 편집기나 코드(<c>Buttons.Add</c>)로
-    ///   더할 수 있다.
+    ///   List of buttons attached to the edit. The constructor makes the built-in buttons, and more can be added with
+    ///   the designer's collection editor or by code (<c>Buttons.Add</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: 이 이름으로는 <c>.dfm</c> 에 쓰지 않는다(<c>stored False</c>) — 더한 버튼만 <c>UserButtons</c> 로
-    ///   따로 쓴다(<see cref="DefineProperties"/>). published 인 것은 컬렉션 편집기에 보이게 하고, 옛 <c>.dfm</c> 의
-    ///   빈 <c>Buttons = &lt;item end&gt;</c> 를 읽기 위해서다(<see cref="ReadState"/>).
+    ///   Warning: it is not written to the <c>.dfm</c> under this name (<c>stored False</c>): only added buttons are
+    ///   written separately as <c>UserButtons</c> (<see cref="DefineProperties"/>). It is published so that it shows
+    ///   in the collection editor, and to read the empty <c>Buttons = &lt;item end&gt;</c> of old <c>.dfm</c> files
+    ///   (<see cref="ReadState"/>).
     /// </remarks>
     property Buttons: TButtonEditItems read FButtons write SetButtons stored False;
   end;
 
-  /// <summary>드롭다운을 <b>여는 쪽</b>이 내용에게 건네는 통로.</summary>
+  /// <summary>Channel that the side opening a drop-down hands to the content.</summary>
   /// <remarks>
-  ///   주의: 내용이 스스로 닫고 값을 돌려줄 수 없으면, 드롭다운에 무엇을 넣든 호스트마다
-  ///   이벤트를 손으로 이어야 한다(콤보가 리스트박스에 그렇게 하고 있다).
-  ///   구현자는 <c>TComponent</c> 계열이라 참조 카운팅이 없다 — 이 참조를 들고 있어도
-  ///   수명에 관여하지 않으므로, 닫을 때 <c>nil</c> 로 놓아 주기만 하면 된다.
+  ///   Warning: if the content cannot close itself and return a value, events have to be wired by hand in every host
+  ///   for whatever is put in the drop-down (the combo does this with its list box).
+  ///   Implementers are of the <c>TComponent</c> family, so there is no reference counting: holding this reference
+  ///   does not affect lifetime, so just set it to <c>nil</c> on close.
   /// </remarks>
   IDropdownHost = interface
     ['{3E1B0A54-6C7D-4B2E-9A38-5C1F7D2A9E41}']
-    /// <summary>드롭다운을 닫는다(값은 바꾸지 않는다).</summary>
+    /// <summary>Closes the drop-down (the value is not changed).</summary>
     procedure CloseDropdown;
-    /// <summary>값을 확정하고 드롭다운을 닫는다.</summary>
+    /// <summary>Commits the value and closes the drop-down.</summary>
     procedure AcceptDropdownValue(const AValue: string);
   end;
 
-  /// <summary>드롭다운 <b>안에 놓이는 내용</b>이 호스트와 주고받는 계약.</summary>
+  /// <summary>Contract between the content placed inside a drop-down and its host.</summary>
   /// <remarks>
-  ///   드롭다운 내용은 아무 <c>TWinControl</c> 이나 될 수 있고, 이 계약을 구현하지 않아도
-  ///   그대로 동작한다 — 구현하면 <b>열 때 현재 값을 받고, 스스로 닫고, 높이를 스스로
-  ///   정할 수 있게</b> 될 뿐이다. 옵트인이다.
+  ///   The drop-down content can be any <c>TWinControl</c>, and it works as it is without implementing this
+  ///   contract. Implementing it only lets it receive the current value on opening, close itself and decide its own
+  ///   height. It is opt-in.
   /// </remarks>
   IDropdownContent = interface
     ['{9D4C2F71-08A6-4E53-B7C0-2A6E5B348D19}']
-    /// <summary>호스트를 건네받는다. 닫힐 때 <c>nil</c> 로 다시 불린다.</summary>
+    /// <summary>Receives the host. Called again with <c>nil</c> on close.</summary>
     procedure SetDropdownHost(const AHost: IDropdownHost);
-    /// <summary>열리기 직전, 에디트의 현재 값을 받는다.</summary>
+    /// <summary>Receives the current value of the edit just before opening.</summary>
     procedure PrepareDropdown(const AValue: string);
-    /// <summary>내용이 바라는 높이(device px). 0 이면 호스트가 정한다.</summary>
+    /// <summary>Height the content wants (device px). If 0, the host decides.</summary>
     function  DropdownPreferredHeight: Integer;
   end;
 
   /// <summary>
-  ///   드롭다운 버튼이 포함된 에디트.
+  ///   Edit with a drop-down button.
   /// </summary>
   TDropdownEdit = class(TButtonEdit, IDropdownHost)
   private
     { the message window an opening was posted to (DroppedDown := True) and has not come through yet; 0: none }
     FOpeningWindow: HWND;
-    FAliveChain: PAliveNode;   // ShowDropdown/파생 생존 감시 프레임 체인(head=최심 프레임). nil=감시 프레임 없음
+    FAliveChain: PAliveNode;   // Chain of alive-guard frames of ShowDropdown/derived classes (head = innermost frame). nil = no guard frame
     FDropdownControl: TWinControl;
     FDropdownHeight: Integer;
     FDropdownWidth: Integer;
@@ -375,129 +390,133 @@ type
     procedure SetDropdownControl(AValue: TWinControl);
   protected
     /// <summary>
-    ///   재진입 안전한 생존 감시 프레임을 시작합니다. 블로킹 모달(예: ShowDropdown 의
-    ///   ShowAt) 전후로 ANode 를 생존 체인에 연결하여, 모달 실행 도중 Self 가 파괴되면
-    ///   소멸자가 ANode.Alive 를 False 로 만듭니다.
-    ///   반드시 finally 에서 EndAliveGuard(ANode) 로 짝을 맞춰 해제해야 합니다.
+    ///   Starts a re-entry-safe alive-guard frame. Link ANode into the alive chain around a blocking modal (for
+    ///   example ShowAt of ShowDropdown), so that if Self is destroyed while the modal runs, the destructor sets
+    ///   ANode.Alive to False. It must be released with a matching EndAliveGuard(ANode) in finally.
     /// </summary>
-    /// <param name="ANode">호출자 스택에 선언한 생존 노드(프레임 수명 동안 유효해야 함)</param>
+    /// <param name="ANode">Alive node declared on the caller's stack (must stay valid for the frame's lifetime)
+    ///   </param>
     procedure BeginAliveGuard(var ANode: TAliveNode);
     /// <summary>
-    ///   생존 감시 프레임을 종료합니다. Self 가 아직 살아 있으면(정상 복귀) 체인에서
-    ///   노드를 제거하고 True 를 반환합니다. 프레임 실행 도중 Self 가 파괴됐으면 False —
-    ///   이 경우 호출자는 finally 에서 Self 필드를 만지면 안 됩니다.
+    ///   Ends the alive-guard frame. If Self is still alive (normal return), removes the node from the chain and
+    ///   returns True. If Self was destroyed while the frame ran, returns False; in that case the caller must not
+    ///   touch fields of Self in finally.
     /// </summary>
-    /// <param name="ANode">BeginAliveGuard 로 시작한 동일 노드</param>
-    /// <returns>정상 복귀(Self 생존) 시 True, 파괴 시 False</returns>
+    /// <param name="ANode">The same node started with BeginAliveGuard</param>
+    /// <returns>True on normal return (Self alive), False if destroyed</returns>
     function  EndAliveGuard(var ANode: TAliveNode): Boolean;
     /// <summary>
-    ///   드롭다운 팝업이 현재 열려 포커스가 그쪽으로 이전돼 있는지 여부.
-    ///   FDropdownControl 이 팝업(TPopupControl)에 호스팅 중이면 True — CloseDropdown 이
-    ///   쓰던 것과 동일한 판별 기준을 재사용한다(중복 로직 방지).
+    ///   Whether the drop-down popup is currently open and focus has moved there.
+    ///   True if FDropdownControl is hosted in a popup (TPopupControl): reuses the same criterion CloseDropdown used
+    ///   (avoids duplicate logic).
     /// </summary>
-    { OnDropDown 을 낸다. 목록을 먼저 채우는 파생(콤보)은 채우기 전에 내야 해서 때를 스스로 정한다 }
+    { Raises OnDropDown. A descendant that fills its list first (combo) must raise it before filling, so it chooses the
+  moment itself }
     procedure DoDropDown; virtual;
     function  IsDropdownOpen: Boolean;
-    /// <summary><c>DroppedDown := True</c> 로 열기로 했고 아직 열리지 않았다.</summary>
+    /// <summary>It was decided to open with <c>DroppedDown := True</c> and it is not open yet.</summary>
     function  IsDropdownOpening: Boolean;
-    /// <summary>열린 드롭다운을 닫고 곧바로 숨긴다. 포커스는 건드리지 않는다.</summary>
+    /// <summary>Closes the open drop-down and hides it at once. Focus is not touched.</summary>
     procedure HideDropdown;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     procedure PaintButton(AIndex: Integer; const ARect: TRect;
       AD2D: TD2DCanvas); override;
   public
-    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.KeyHints"/>.</summary>
     procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>열린 드롭다운은 Tab 이나 Alt+글자로 떠날 때 닫힌다.</summary>
+    /// <summary>An open drop-down closes when leaving with Tab or Alt+letter.</summary>
     function LeaveByKey: Boolean; override;
-    /// <summary>위·아래 화살표는 고를 것이 있는 칸의 것이다 — 칸을 옮기지 않는다.</summary>
+    /// <summary>Up and down arrows belong to a field that has something to choose: they do not move between
+/// fields.</summary>
     function ArrowsLeave: Boolean; override;
     /// <summary>
-    ///   열린 동안의 키를 펼친 컨트롤이 받는가(폴더 나무, 계산기). 기본은 False — 콤보처럼 칸에 남는다.
+    ///   Whether the dropped-down control receives keys while open (folder tree, calculator). The default is False:
+    ///   they stay in the field, as with a combo.
     /// </summary>
     function KeysGoToDropdown: Boolean; virtual;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
 
-    /// <summary>열려 있는 드롭다운을 닫습니다. 닫혀 있으면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Closes an open drop-down. Does nothing if closed.</summary>
     procedure CloseDropdown; virtual;
     /// <summary>
-    ///   <see cref="DropdownControl"/> 을 팝업에 얹어 엽니다.
+    ///   Puts <see cref="DropdownControl"/> on a popup and opens it.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>자체 모달 루프를 돌기 때문에 닫힐 때까지 돌아오지 않습니다.</b> 다른 스레드나
-    ///   UIA 경로에서 직접 부르면 그쪽이 멈춥니다 — 그런 자리에서는 메시지로 위임하십시오.
+    ///   Warning: it runs its own modal loop, so it does not return until closed. Calling it directly from another
+    ///   thread or a UIA path hangs that side; delegate by message in such places.
     /// </remarks>
     procedure ShowDropdown; virtual;
     /// <summary>
-    ///   드롭다운 내용이 다 보이려면 필요한 폭(픽셀). 0 이면 따로 바라는 폭이 없다(기본).
+    ///   Width (pixels) needed to show all of the drop-down content. If 0, there is no preferred width (default).
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="DropdownWidth"/> 가 0(자동)일 때만 쓰인다 — 팝업 폭은 에디트 폭과 이 값 중 큰 쪽이다.
-    ///   에디트가 좁아도 항목이 잘리지 않게. 목록을 가진 파생(<c>TComboBox</c>)이 잰다.
+    ///   Warning: used only when <see cref="DropdownWidth"/> is 0 (automatic): the popup width is the larger of the
+    ///   edit width and this value, so items are not cut off even when the edit is narrow. A descendant that has a
+    ///   list (<c>TComboBox</c>) measures it.
     /// </remarks>
     function DropdownContentWidth: Integer; virtual;
-    /// <summary>IDropdownHost — 내용이 고른 값을 받아 확정하고 닫는다.</summary>
+    /// <summary>IDropdownHost: receives the value the content chose, commits it and closes.</summary>
     /// <remarks>
-    ///   주의: 닫기를 <b>먼저</b> 한다. 값 대입은 OnChange 를 부르고, 그 핸들러가 다시 무엇을
-    ///   띄우면 아직 열려 있는 모달 루프 위에 프레임이 겹친다.
+    ///   Warning: close first. Assigning the value calls OnChange, and if that handler shows something again, frames
+    ///   pile up on the modal loop that is still open.
     /// </remarks>
     procedure AcceptDropdownValue(const AValue: string); virtual;
     /// <summary>
-    ///   드롭다운 높이를 설정합니다. <b>팝업이 열려 있으면 그 자리에서 바로 반영</b>합니다.
+    ///   Sets the drop-down height. If the popup is open, it takes effect there and then.
     /// </summary>
     /// <remarks>
-    ///   <c>DropdownHeight</c> 프로퍼티에 직접 대입하면 다음에 열 때부터 적용된다. 열린 채로
-    ///   목록을 다시 채우는 경로(타이핑 필터)는 팝업을 닫았다 열 수 없으므로 — 그 경로는
-    ///   모달 루프를 중첩시킨다 — 이 메서드로 살아 있는 팝업 창을 직접 키운다.
+    ///   Assigning the <c>DropdownHeight</c> property directly applies from the next opening. A path that refills the
+    ///   list while open (typing filter) cannot close and reopen the popup (that would nest modal loops), so this
+    ///   method resizes the live popup window directly.
     /// </remarks>
-    /// <param name="AHeight">새 높이(device px).</param>
+    /// <param name="AHeight">New height (device px).</param>
     procedure SetDropdownHeight(AHeight: Integer);
-    /// <summary>드롭다운이 열려 있는가. False 를 넣으면 닫고, True 를 넣으면 연다(CB_SHOWDROPDOWN).</summary>
+    /// <summary>Whether the drop-down is open. Setting False closes it, setting True opens it
+/// (CB_SHOWDROPDOWN).</summary>
     /// <remarks>
-    ///   주의: 여는 것은 <b>지금 하던 일이 끝난 뒤</b>다 — <see cref="ShowDropdown"/> 과 달리 곧바로 돌아오므로,
-    ///   넣은 직후에 읽으면 아직 False 다.
+    ///   Warning: it opens after the current work finishes: unlike <see cref="ShowDropdown"/> it returns at once, so
+    ///   reading it right after setting it still gives False.
     /// </remarks>
     property DroppedDown: Boolean read IsDropdownOpen write SetDroppedDown;
 
-    /// <summary>IAccessibleControl — 베이스(에디트 + 버튼)에 ExpandCollapse 패턴을 더한다.</summary>
+    /// <summary>IAccessibleControl: adds the ExpandCollapse pattern to the base (edit + buttons).</summary>
     function  UIAPatterns: TUIAPatterns; override;
-    /// <summary>IAccessibleControl — 드롭다운 팝업이 열려 있는지.</summary>
+    /// <summary>IAccessibleControl: whether the drop-down popup is open.</summary>
     function  UIAExpanded: Boolean; override;
     /// <summary>
-    ///   IAccessibleControl — 드롭다운을 연다/닫는다. <b>Expand 는 비동기</b>다 —
-    ///   ShowDropdown 이 자체 모달 루프를 돌기 때문에 여기서 직접 부르면 UIA 스레드가 hang 된다
-    ///   (<see cref="CM_SCUIA_EXPAND"/> 참조).
+    ///   IAccessibleControl: opens or closes the drop-down. Expand is asynchronous: ShowDropdown runs its own modal
+    ///   loop, so calling it directly here would hang the UIA thread (see <see cref="CM_SCUIA_EXPAND"/>).
     /// </summary>
     procedure UIAExpandSelf(const AExpand: Boolean); override;
 
   published
     /// <summary>
-    ///   드롭다운에 얹을 컨트롤. 아무 <c>TWinControl</c> 이나 쓸 수 있습니다.
+    ///   Control to put in the drop-down. Any <c>TWinControl</c> can be used.
     /// </summary>
     /// <remarks>
-    ///   수명은 이 컨트롤이 갖지 않습니다 — 원래 <c>Owner</c> 가 계속 가집니다.
-    ///   <c>IDropdownHost</c> 계약을 구현하면 열 때 현재 값을 받고 스스로 닫을 수 있습니다.
+    ///   This control does not own its lifetime: the original <c>Owner</c> keeps it.
+    ///   If it implements the <c>IDropdownHost</c> contract, it can receive the current value on opening and close
+    ///   itself.
     /// </remarks>
     property DropdownControl: TWinControl read FDropdownControl write SetDropdownControl;
     /// <summary>
-    ///   드롭다운 팝업 높이(기본 200). 열려 있는 동안 바꾸려면
-    ///   <see cref="SetDropdownHeight"/> 를 쓰십시오.
+    ///   Height of the drop-down popup (default 200). To change it while open, use <see cref="SetDropdownHeight"/>.
     /// </summary>
     property DropdownHeight: Integer read FDropdownHeight write FDropdownHeight default 200;
-    /// <summary>드롭다운 팝업 너비. 0 이면 에디트 너비에 맞춥니다.</summary>
+    /// <summary>Width of the drop-down popup. If 0, it matches the edit width.</summary>
     property DropdownWidth: Integer read FDropdownWidth write FDropdownWidth default 0;
 
-    /// <summary>드롭다운이 열리기 <b>직전</b>에 발생합니다. 목록을 채울 자리입니다.</summary>
+    /// <summary>Occurs just before the drop-down opens. The place to fill the list.</summary>
     property OnDropDown: TNotifyEvent read FOnDropdown write FOnDropdown;
-    /// <summary>드롭다운이 닫힌 뒤에 발생합니다 — 골랐든 그냥 닫았든.</summary>
+    /// <summary>Occurs after the drop-down closes, whether something was chosen or it was just closed.</summary>
     property OnCloseUp: TNotifyEvent read FOnCloseUp write FOnCloseUp;
   end;
 
   /// <summary>
-  ///   파일 선택 버튼이 포함된 에디트.
+  ///   Edit with a file selection button.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TFileEdit = class(TButtonEdit)
@@ -514,27 +533,29 @@ type
     constructor Create(AOwner: TComponent); override;
 
   published
-    /// <summary>사용자가 확장자를 적지 않았을 때 붙일 기본 확장자(점 없이, 예: <c>'txt'</c>).</summary>
+    /// <summary>Default extension added when the user does not type one (without the dot, for example
+/// <c>'txt'</c>).</summary>
     property DefaultExt: string read FDefaultExt write FDefaultExt;
-    /// <summary>파일 대화상자의 제목. 비우면 시스템 기본 제목을 씁니다.</summary>
+    /// <summary>Title of the file dialog. If empty, the system default title is used.</summary>
     property DialogTitle: string read FDialogTitle write FDialogTitle;
     /// <summary>
-    ///   파일 형식 필터. VCL <c>TOpenDialog.Filter</c> 와 같은 서식입니다
-    ///   (<c>'텍스트 파일|*.txt|모든 파일|*.*'</c>). 기본은 모든 파일 — 그대로면 <c>.dfm</c> 에 쓰지 않는다.
+    ///   File type filter, in the same format as VCL <c>TOpenDialog.Filter</c>
+    ///   (<c>'Text files|*.txt|All files|*.*'</c>). The default is all files; left so, it is not written to the
+    ///   <c>.dfm</c>.
     /// </summary>
     property Filter: string read FFilter write FFilter stored IsFilterStored;
-    /// <summary>True 면 저장 대화상자를, False(기본)면 열기 대화상자를 띄웁니다.</summary>
+    /// <summary>When True a save dialog is shown; when False (default) an open dialog.</summary>
     property SaveMode: Boolean read FSaveMode write FSaveMode default False;
 
     /// <summary>
-    ///   파일을 고르고 확인했을 때 발생합니다. <c>Text</c> 는 이미 새 경로입니다.
-    ///   취소하면 발생하지 않습니다.
+    ///   Occurs when a file is chosen and confirmed. <c>Text</c> is already the new path.
+    ///   It does not occur on cancel.
     /// </summary>
     property OnFileSelected: TNotifyEvent read FOnFileSelected write FOnFileSelected;
   end;
 
   /// <summary>
-  ///   폴더 선택 버튼이 포함된 에디트.
+  ///   Edit with a folder selection button.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDirectoryEdit = class(TButtonEdit)
@@ -547,18 +568,18 @@ type
     constructor Create(AOwner: TComponent); override;
 
   published
-    /// <summary>폴더 선택 대화상자의 안내 문구. 비우면 시스템 기본 문구를 씁니다.</summary>
+    /// <summary>Guidance text of the folder selection dialog. If empty, the system default text is used.</summary>
     property DialogTitle: string read FDialogTitle write FDialogTitle;
 
     /// <summary>
-    ///   폴더를 고르고 확인했을 때 발생합니다. <c>Text</c> 는 이미 새 경로입니다.
-    ///   취소하면 발생하지 않습니다.
+    ///   Occurs when a folder is chosen and confirmed. <c>Text</c> is already the new path.
+    ///   It does not occur on cancel.
     /// </summary>
     property OnDirectorySelected: TNotifyEvent read FOnDirectorySelected write FOnDirectorySelected;
   end;
 
   /// <summary>
-  ///   비밀번호 에디트. 눈 모양 버튼으로 마스킹 토글.
+  ///   Password edit. Toggles masking with an eye-shaped button.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TPasswordEdit = class(TButtonEdit)
@@ -578,47 +599,49 @@ type
   protected
     procedure DoChange; override;
     procedure TextAssigned; override;
-    /// <summary>-1 — 비밀번호를 드러내는 버튼은 잘못 누른 키로 눌리지 않는다.</summary>
+    /// <summary>-1: the button that reveals the password is not pressed by a mistyped key.</summary>
     function  KeyButton: Integer; override;
-    /// <summary>언제나 False — 화면 버퍼는 가림 글자(●)라 <c>.dfm</c> 에 쓸 값이 아니다.</summary>
+    /// <summary>Always False: the screen buffer holds masking characters (●), so it is not a value to write to the
+/// <c>.dfm</c>.</summary>
     /// <returns>False.</returns>
     function  IsTextStored: Boolean; override;
     procedure PaintButton(AIndex: Integer; const ARect: TRect; AD2D: TD2DCanvas); override;
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary><c>AddControl&lt;T&gt;</c> 가 넘긴 글자를 <b>이 칸의 <c>Text</c></b>(평문 비밀번호)에 넣습니다.</summary>
-    /// <param name="AValue">넣을 비밀번호.</param>
-    /// <returns>항상 True.</returns>
+    /// <summary>Puts the text passed by <c>AddControl&lt;T&gt;</c> into the <c>Text</c> of this field (the plain-text
+/// password).</summary>
+    /// <param name="AValue">Password to set.</param>
+    /// <returns>Always True.</returns>
     /// <remarks>
-    ///   주의: 재정의하지 않으면 <b>비밀번호가 가려지지 않은 채 그대로 보인다</b>.
-    ///   조상 <c>TCustomEdit.SetDisplayText</c> 의 <c>Text := AValue</c> 는 그 스코프에서 보이는
-    ///   <c>TCustomEdit.Text</c>(=화면 버퍼)에 쓰는데, 이 칸은 그 프로퍼티를
-    ///   <see cref="Text"/>(<c>FPlainText</c>)로 <b>가리고</b> 화면에는 ● 를 채운다. 그래서 조상
-    ///   경로로 들어온 글자는 ● 로 바뀌지 않고 <c>FPlainText</c> 도 비어 있어, <b>화면에는 평문이
-    ///   보이는데 <c>Text</c> 는 빈</b> 어긋난 상태가 된다. 조상이 True 를 돌려주므로
-    ///   <c>ApplyDisplayText</c> 는 성공으로 보고 넘어간다.
+    ///   Warning: without the override the password shows unmasked.
+    ///   The <c>Text := AValue</c> of the ancestor <c>TCustomEdit.SetDisplayText</c> writes to the
+    ///   <c>TCustomEdit.Text</c> (the screen buffer) visible in that scope, while this field hides that property with
+    ///   <see cref="Text"/> (<c>FPlainText</c>) and fills the screen with ●. So text arriving through the ancestor
+    ///   path is not turned into ● and <c>FPlainText</c> stays empty: a mismatched state where the screen shows plain
+    ///   text while <c>Text</c> is empty. The ancestor returns True, so <c>ApplyDisplayText</c> treats it as success
+    ///   and moves on.
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
-    // IAccessibleControl — 평문 비밀번호(FPlainText) 노출 금지. 마스크 토글 상태와 무관하게
-    // 항상 마스킹된 값만 UIA 에 노출한다(UIA_IsPasswordPropertyId 는 아직 노출하지 않는다).
+    // IAccessibleControl: the plain-text password (FPlainText) must not be exposed. Regardless of the mask toggle
+    // state, only the masked value is ever exposed to UIA (UIA_IsPasswordPropertyId is not exposed yet).
     function  UIAValue: string; override;
     procedure UIASetValue(const AValue: string); override;
 
   published
-    { 주의: Text(비밀번호)는 published 하지 않는다 — .dfm 은 평문 파일이라 디자이너에서
-      입력한 값이 소스 관리에 그대로 남는다. Masked 만 노출한다. }
+    { Warning: Text (the password) is not published: a .dfm is a plain-text file, so a value typed in the designer would
+      stay in source control. Only Masked is exposed. }
     /// <summary>
-    ///   True 면 입력한 글자를 가려 보여 줍니다. 눈 모양 버튼이 이 값을 토글합니다.
+    ///   When True, typed characters are masked. The eye-shaped button toggles this value.
     /// </summary>
     property Masked: Boolean read FMasked write SetMasked default True;
   public
     /// <summary>
-    ///   비밀번호 <b>평문</b>. 가림 여부와 무관하게 원문을 읽고 씁니다.
+    ///   The plain-text password. Reads and writes the original regardless of masking.
     /// </summary>
     /// <remarks>
-    ///   주의: 일부러 published 하지 않았습니다 — <c>.dfm</c> 은 평문 파일이라 디자이너에서
-    ///   넣은 값이 소스 관리에 그대로 남습니다. 코드로만 다루십시오.
+    ///   Warning: deliberately not published: a <c>.dfm</c> is a plain-text file, so a value entered in the designer
+    ///   would stay in source control. Handle it in code only.
     /// </remarks>
     property Text: string read GetPassword write SetPassword;
   end;

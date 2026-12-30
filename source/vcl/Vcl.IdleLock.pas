@@ -1,28 +1,28 @@
 ﻿unit Vcl.IdleLock;
 
-{ 자리를 비운 사이 앱을 잠그고, 미리 정해 둔 비밀번호나 Windows Hello 로 푼다.
+{ Locks the app while you are away, and unlocks it with a preset password or Windows Hello.
 
-  주의: <b>이것은 OS 잠금이 아니다.</b> 막는 것은 <b>이 앱에 대한 입력</b>이다 —
-    키·마우스·단축키·메뉴·창 전환 전부. 시스템 전체 입력은 막지 않는다:
-    ①<c>Ctrl+Alt+Del</c> 은 원리상 못 막고 ②저수준 후크로 삼키면 보안 제품이
-    차단 대상으로 보며 ③우리 프로세스가 멎으면 <b>컴퓨터가 먹통이 된다</b>.
-    자리를 완전히 잠그려면 <c>Win+L</c> 이다 — 그것을 대신하지 않는다.
-    <b>그 한계를 문서와 화면에 적어 둔다.</b> 안 적으면 누군가 이것을 보안 통제로
-    보고하고, 그 순간 이 컴포넌트가 지키지 못할 약속을 하게 된다.
+  Warning: this is not an OS lock. What it blocks is input to this app:
+    keys, mouse, shortcuts, menus, window switching, all of it. It does not block system-wide input:
+    (1) <c>Ctrl+Alt+Del</c> cannot be blocked in principle, (2) swallowing with a low-level hook makes security
+    products treat it as a block target, and (3) if our process hangs, the computer becomes unresponsive.
+    To lock the seat completely use <c>Win+L</c>: this does not replace it.
+    Write that limit in the documentation and on screen. Otherwise someone will report this as a security
+    control, and at that moment this component makes a promise it cannot keep.
 
-  주의: <b>해제 수단은 <u>쓸 수 있는 것을 자동으로</u> 고른다</b>(OS 로그인 화면처럼).
-    Hello(지문·얼굴·PIN)가 설정돼 있으면 그 단추가 나오고, 없으면 안 나온다.
-    비밀번호는 앱이 미리 정해 두고 그 해시만 갖는다.
+  Warning: the unlock means are <u>picked automatically from what is usable</u> (like the OS login screen).
+    If Hello (fingerprint, face, PIN) is set up, its button appears; otherwise it does not.
+    The password is set by the app in advance and only its hash is held.
 
-  주의: <b>비밀번호는 평문으로 갖지 않는다</b> — Argon2id 해시다(<c>TCrypt</c>).
-    해시조차 파일에 그대로 두지 말고 앱이 DPAPI 로 한 번 더 감싸 두는 편이 낫다
-    (<c>TCrypt.ProtectData</c>) — 파일을 빼가도 그 컴퓨터 밖에서는 못 쓴다.
+  Warning: the password is not held in plain text: it is an Argon2id hash (<c>TCrypt</c>).
+    Do not even leave the hash as is in a file; the app had better wrap it once more with DPAPI
+    (<c>TCrypt.ProtectData</c>), so that even if the file is taken it cannot be used outside that computer.
 
-  주의: <b>쓰는 것은 앱이 고른다.</b> <c>IdleSeconds</c> 가 0 이면 유휴를 보지 않는다 —
-    그래도 <c>Lock</c> 은 된다(이석 단추만 쓰는 앱).
+  Warning: the app chooses what to use. With <c>IdleSeconds</c> 0, idle time is not watched:
+    <c>Lock</c> still works (an app that uses only a "step away" button).
 
-  주의: 이 유닛의 폼(<c>TIdleLockCover</c>)은 <c>CreateNew</c> 로 만드는 코드 폼이라
-    <c>.dfm</c> 이 없다. 인코딩 훅이 경고해도 맞는 상태다. }
+  Warning: the form of this unit (<c>TIdleLockCover</c>) is a code form made with <c>CreateNew</c>,
+    so there is no <c>.dfm</c>. It is correct even if the encoding hook warns. }
 
 interface
 
@@ -44,62 +44,62 @@ uses
 {$ENDREGION}
 
 const
-  { 덮개가 보인 뒤 OS 확인 창을 띄우라는 자기 메시지(TIdleLockCover.DoShow). }
+  { Self message telling to show the OS confirmation window after the cover is visible (TIdleLockCover.DoShow). }
   CM_SCLOCK_DEFERRED = WM_APP + $5C1;
 
 type
-  /// <summary>잠금 설정이 잘못됐을 때.</summary>
+  /// <summary>When the lock settings are wrong.</summary>
   EIdleLock = class(Exception);
 
-  /// <summary>잠금을 풀 때 쓸 수 있는 수단.</summary>
+  /// <summary>Means usable to unlock.</summary>
   TUnlockMethod = (
-    /// <summary>미리 정해 둔 비밀번호.</summary>
+    /// <summary>A preset password.</summary>
     umPassword,
-    /// <summary>미리 정해 둔 숫자 PIN. 자릿수는 <c>PinDigits</c>.</summary>
+    /// <summary>A preset numeric PIN. The number of digits is <c>PinDigits</c>.</summary>
     /// <remarks>
-    ///   주의: <b>Windows Hello 의 PIN 과 다르다.</b> 이쪽은 <b>이 앱이 정해 둔</b> 숫자다 —
-    ///   Hello 가 없는 컴퓨터에서도 쓰고, 비밀번호보다 빨리 친다(자리를 오래 비우지
-    ///   않는 현장에서 이것만 쓰는 일이 흔하다).
+    ///   Warning: different from the Windows Hello PIN. This is a number set by this app —
+    ///   it is used even on computers without Hello and is typed faster than a password (on sites where people are not
+    ///   away long, using only this is common).
     /// </remarks>
     umPin,
-    /// <summary>Windows <b>계정</b> 비밀번호 — OS 가 창을 띄우고 우리는 검증만 한다.</summary>
+    /// <summary>Windows account password: the OS shows the window and we only verify.</summary>
     /// <remarks>
-    ///   주의: <b>앱 비밀번호와 고르는 것이다.</b> 앱이 제 비밀번호를 두면 <b>또 하나
-    ///   외울 것</b>이 늘고 보관 책임이 생긴다 — 계정으로 확인하면 그 둘이 없다.
-    ///   대신 <b>매번 OS 창</b>이 뜨고, 도메인 계정이면 컨트롤러에 물어보느라
-    ///   잠깐 멎을 수 있다.
-    ///   <para>주의: <b>Hello 나 PIN 을 쓰려면 이쪽이 낫다</b> —
-    ///   OS 창 하나가 <b>그 컴퓨터에 설정된 것을 다</b> 보여 준다(지문·얼굴·PIN·비밀번호).
-    ///   그래서 <c>UseAccount</c> 는 <b>기본으로 켜져</b> 있다.</para>
+    ///   Warning: chosen instead of an app password. An app keeping its own password adds one more thing to
+    ///   remember and a responsibility to store it — verifying with the account has neither.
+    ///   Instead, an OS window appears every time, and with a domain account it may pause briefly while asking
+    ///   the controller.
+    ///   <para>Warning: to use Hello or PIN this is better —
+    ///   one OS window shows everything set up on that computer (fingerprint, face, PIN, password).
+    ///   So <c>UseAccount</c> is on by default.</para>
     /// </remarks>
     umAccount,
-    /// <summary>Windows Hello — 지문·얼굴·PIN.</summary>
+    /// <summary>Windows Hello: fingerprint, face, PIN.</summary>
     umHello
   );
-  /// <summary>잠금 화면에 제공할 해제 수단을 담는 집합.</summary>
+  /// <summary>Set of unlock means to offer on the lock screen.</summary>
   TUnlockMethods = set of TUnlockMethod;
 
-  /// <summary>잠그기 직전. <c>AAllow</c> 를 <c>False</c> 로 두면 잠그지 않는다.</summary>
+  /// <summary>Just before locking. Setting <c>AAllow</c> to <c>False</c> prevents the lock.</summary>
   /// <remarks>
-  ///   주의: <b>막을 기회를 준다</b> — 저장 중이거나 대화상자가 떠 있으면 그 위에 덮개를
-  ///   씌우는 것이 사용자를 가둔다.
+  ///   Warning: gives a chance to prevent it — while saving or with a dialog open, putting a cover over it
+  ///   traps the user.
   /// </remarks>
   TIdleLockQueryEvent = procedure(ASender: TObject; var AAllow: Boolean) of object;
 
-  /// <summary>덮개를 앱이 직접 그릴 때.</summary>
+  /// <summary>When the app draws the cover itself.</summary>
   TIdleLockPaintEvent = procedure(ASender: TObject; ACanvas: TCanvas;
     const ARect: TRect) of object;
 
-  /// <summary>잠금이 풀린 뒤 — 무엇으로 풀었는지 알린다.</summary>
+  /// <summary>After the lock is released: tells what unlocked it.</summary>
   TIdleLockUnlockEvent = procedure(ASender: TObject;
     AMethod: TUnlockMethod) of object;
 
   TIdleLock = class;
 
-  /// <summary>앱 창을 덮는 창. <c>TIdleLock</c> 이 만든다 — 직접 만들지 않는다.</summary>
+  /// <summary>Window that covers the app windows. Made by <c>TIdleLock</c>: do not create it yourself.</summary>
   TIdleLockCover = class(TWinForm)
   private
-    { 덮개가 보이기 전에 고른 OS 확인 수단 — DoShow 가 띄운다. umPin 이면 없음. }
+    { The OS confirmation means picked before the cover is shown: DoShow brings it up. None if umPin. }
     FDeferredMethod: TUnlockMethod;
     FAvailable: TUnlockMethods;
     FCurrent: TUnlockMethod;
@@ -114,62 +114,62 @@ type
     FUserName: string;
 
     procedure AccountClick(ASender: TObject);
-    /// <summary>지금 보여 줄 수단을 바꾼다 — 「로그인 옵션」 아이콘을 누르면.</summary>
+    /// <summary>Switches the means shown now: on pressing the "sign-in options" icon.</summary>
     procedure ChooseMethod(AMethod: TUnlockMethod);
-    /// <summary>지금 수단의 입력칸에 포커스. 창이 보일 때만 둔다.</summary>
+    /// <summary>Focus on the input box of the current means. Only when the window is visible.</summary>
     procedure FocusInput;
     procedure HelloClick(ASender: TObject);
     procedure Layout;
     procedure OptionClick(ASender: TObject);
-    /// <summary>「로그인 옵션」을 눌렀을 때 — 아이콘 줄을 폈다 접는다.</summary>
+    /// <summary>When "sign-in options" is pressed: unfolds or folds the icon row.</summary>
     procedure OptionsLinkClick(ASender: TObject);
     procedure PasswordKeyPress(ASender: TObject; var AKey: Char);
-    /// <summary>96DPI 논리값을 이 덮개의 현재 배율로 올린다.</summary>
+    /// <summary>Scales a 96 DPI logical value to this cover's current scale.</summary>
     function  Px(AValue: Integer): Integer;
-    /// <summary>틀렸다고 알리고 입력칸을 비운다.</summary>
+    /// <summary>Says it is wrong and empties the input box.</summary>
     procedure Reject(const AText: string);
-    /// <summary>지금 수단으로 풀어 본다.</summary>
+    /// <summary>Tries to unlock with the current means.</summary>
     procedure Submit;
-    /// <summary>PIN 칸이 다 채워지면 그 자리에서 제출한다.</summary>
+    /// <summary>Submits right away when the PIN cells are all filled.</summary>
     procedure PinComplete(ASender: TObject);
     procedure UnlockClick(ASender: TObject);
   protected
     procedure CMDeferredMethod(var AMsg: TMessage); message CM_SCLOCK_DEFERRED;
-    { 인증이 끝나야만 닫힌다 — 아래 구현 참조. }
+    { Closes only once authentication is done: see the implementation below. }
     function  CloseQuery: Boolean; override;
     procedure CreateParams(var AParams: TCreateParams); override;
     procedure DoShow; override;
     procedure Paint; override;
     procedure Resize; override;
   public
-    /// <summary>보이는 앱 창을 모두 가릴 덮개를 만들고, 쓸 수 있는 해제 수단을 준비한다.</summary>
+    /// <summary>Creates covers to hide all visible app windows and prepares the usable unlock means.</summary>
     constructor CreateCover(AOwnerLock: TIdleLock); reintroduce;
     destructor Destroy; override;
 
-    /// <summary>포커스를 줄 수 있을 때만 준다 — 받을 수 없는 상태면 조용히 넘어갑니다.</summary>
+    /// <summary>Gives focus only when it can: silently passes if it cannot receive it.</summary>
     /// <remarks>
-    ///   주의: VCL <c>SetFocus</c> 는 숨김·비활성 상태에서 <c>EInvalidOperation</c> 을 던진다.
-    ///   포커스는 편의 동작이라 실패가 예외일 이유가 없다.
+    ///   Warning: VCL <c>SetFocus</c> throws <c>EInvalidOperation</c> when hidden or disabled.
+    ///   Focus is a convenience, so failure has no reason to be an exception.
     /// </remarks>
     procedure SetFocus; override;
   end;
 
   /// <summary>
-  ///   자리를 비운 사이 앱을 잠근다. 미리 정해 둔 비밀번호나 Windows Hello 로 풀린다.
+  ///   Locks the app while you are away. Unlocked with a preset password or Windows Hello.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>폼에 얹는 컴포넌트다</b> — 폼 클래스에 넣지 않았다. <c>TMainForm</c> 을
-  ///   안 쓰는 앱(대화상자 도구·트레이 앱)도 써야 하고, 상속 계층에 박히면
-  ///   끄고 켜는 것이 프로퍼티 하나로 안 끝난다.
+  ///   Warning: it is a component placed on a form — not built into the form class. Apps not using
+  ///   <c>TMainForm</c> (dialog tools, tray apps) must be able to use it too, and if it were fixed in the class
+  ///   hierarchy, turning it off and on would not be a matter of one property.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TIdleLock = class(TComponent)
   private
     FCover: TIdleLockCover;
     FIdleSeconds: Integer;
-    { 마지막으로 풀린 시각(GetTickCount) — 유휴는 이것과 시스템의 마지막 입력 중 나중 것부터 잰다. }
+    { Time it was last unlocked (GetTickCount): idle is measured from the later of this and the system's last input. }
     FUnlockedTick: Cardinal;
-    { 주의: 덮개가 무엇으로 풀었는지 넣어 둔다 — <c>OnUnlocked</c> 가 그것을 알린다. }
+    { Warning: the cover puts in what unlocked it: <c>OnUnlocked</c> reports it. }
     FLastMethod: TUnlockMethod;
     FLocked: Boolean;
     FMessage: string;
@@ -186,7 +186,7 @@ type
     FOnPaintCover: TIdleLockPaintEvent;
     FOnUnlocked: TIdleLockUnlockEvent;
 
-    /// <summary>마지막 입력 이후 흐른 초. 못 재면 <c>0</c>.</summary>
+    /// <summary>Seconds since the last input. <c>0</c> if it cannot be measured.</summary>
     function  IdleElapsed: Integer;
     procedure SetIdleSeconds(const AValue: Integer);
     procedure TimerTick(ASender: TObject);
@@ -195,98 +195,97 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>이 컴퓨터·이 설정에서 <b>지금 쓸 수 있는</b> 해제 수단.</summary>
+    /// <summary>Unlock means usable now on this computer with these settings.</summary>
     /// <remarks>
-    ///   주의: <b>OS 로그인 화면과 같은 규칙이다</b> — 설정된 것만 보여 준다.
-    ///   Hello 가 없는 컴퓨터에서 그 단추를 띄우면 눌러도 아무 일이 없다.
-    ///   주의: 비어 있으면 <see cref="Lock"/> 이 <b>잠그지 않는다</b> — 못 여는 자물쇠는
-    ///     채우지 않는다.
+    ///   Warning: the same rule as the OS login screen — only what is set up is shown.
+    ///   Showing the button on a computer without Hello does nothing when pressed.
+    ///   Warning: if empty, <see cref="Lock"/> does not lock — a lock that cannot be opened is not fastened.
     /// </remarks>
     function  AvailableMethods: TUnlockMethods;
 
-    /// <summary>비밀번호가 맞는지.</summary>
-    /// <remarks>주의: 해시 비교다 — 평문을 갖고 있지 않다.</remarks>
+    /// <summary>Whether the password is correct.</summary>
+    /// <remarks>Warning: a hash comparison — plain text is not held.</remarks>
     function  CheckPassword(const APlain: string): Boolean;
 
-    /// <summary>PIN 이 맞는지.</summary>
+    /// <summary>Whether the PIN is correct.</summary>
     function  CheckPin(const APlain: string): Boolean;
 
-    /// <summary>지금 잠근다.</summary>
-    /// <returns>잠갔으면 <c>True</c>. 이미 잠겼거나 막혔거나 풀 수단이 없으면 <c>False</c>.</returns>
+    /// <summary>Locks now.</summary>
+    /// <returns><c>True</c> if locked. <c>False</c> if already locked, prevented, or there is no unlock means.</returns>
     /// <remarks>
-    ///   주의: <b>해제될 때까지 돌아오지 않는다</b> — 덮개가 모달이기 때문이다.
-    ///   이석 단추에서 부르면 그 핸들러가 그 안에 머문다. <b>백그라운드 작업은
-    ///   스레드라 계속 돈다</b>(합성·전송이 멎지 않는다).
-    ///   <para>주의: <b>모달인 이유</b>: 메시지를 걸러 내는 방식은 빠뜨린 경로가 반드시
-    ///   생긴다. <c>ShowModal</c> 은 앱의 다른 창을 통째로 비활성화한다.</para>
+    ///   Warning: does not return until unlocked — because the cover is modal.
+    ///   Called from a "step away" button, its handler stays inside it. Background work runs on threads, so it
+    ///   continues (synthesis and transfer do not stop).
+    ///   <para>Warning: why modal: filtering messages always leaves some path missed.
+    ///   <c>ShowModal</c> disables all other windows of the app.</para>
     /// </remarks>
     function  &Lock: Boolean;
 
-    /// <summary>비밀번호를 정한다. 빈 문자열이면 비밀번호 해제를 끈다.</summary>
+    /// <summary>Sets the password. An empty string turns password unlock off.</summary>
     /// <remarks>
-    ///   주의: <b>평문을 보관하지 않는다</b> — Argon2id 해시만 <see cref="PasswordHash"/> 에
-    ///   남는다. 그 값을 앱이 설정에 저장했다가 다음 실행에서 되돌려 놓는다.
-    ///   주의: <b>해시도 그냥 두지 말 것</b> — <c>TCrypt.ProtectData</c>(DPAPI)로 한 번 더
-    ///     감싸면 파일을 빼가도 그 컴퓨터 밖에서는 못 쓴다.
+    ///   Warning: plain text is not stored — only the Argon2id hash remains in <see cref="PasswordHash"/>.
+    ///   The app saves that value in settings and puts it back on the next run.
+    ///   Warning: do not leave the hash bare either — wrapping it once more with <c>TCrypt.ProtectData</c>
+    ///     (DPAPI) makes it unusable outside that computer even if the file is taken.
     /// </remarks>
     procedure SetPassword(const APlain: string);
 
-    /// <summary>PIN 을 정한다. 빈 문자열이면 PIN 해제를 끈다.</summary>
+    /// <summary>Sets the PIN. An empty string turns PIN unlock off.</summary>
     /// <remarks>
-    ///   주의: <b>자릿수가 <see cref="PinDigits"/> 와 맞아야</b> 덮개의 칸 수와 어긋나지 않는다 —
-    ///   안 맞으면 사용자가 다 채워도 영영 안 풀린다. 여기서 자릿수를 함께 맞춘다.
-    ///   주의: 비밀번호와 같은 Argon2id 해시다 — 숫자 넷이라 해시가 약해 보이지만,
-    ///     <b>느린 해시</b>라 오프라인 대입에도 시간이 든다.
+    ///   Warning: the digit count must match <see cref="PinDigits"/> so it agrees with the cover's cell count —
+    ///   if not, the user can fill them all and it never unlocks. The digit count is matched here too.
+    ///   Warning: the same Argon2id hash as the password — four digits make the hash look weak, but it is a
+    ///     slow hash, so offline guessing takes time too.
     /// </remarks>
     procedure SetPin(const APlain: string);
 
-    /// <summary>지금 잠겨 있는지. 트레이 메뉴 같은 <b>창 밖의 길</b>을 앱이 막을 때 본다.</summary>
+    /// <summary>Whether it is locked now. Looked at when the app blocks paths outside the window, such as a tray menu.</summary>
     property Locked: Boolean read FLocked;
 
-    /// <summary>비밀번호의 Argon2id 해시. 앱이 설정에 저장했다가 되돌려 놓는다.</summary>
-    /// <remarks>주의: <c>published</c> 가 아니다 — <c>.dfm</c> 에 남으면 안 되는 값이다.</remarks>
+    /// <summary>Argon2id hash of the password. The app saves it in settings and puts it back.</summary>
+    /// <remarks>Warning: not <c>published</c> — a value that must not remain in the <c>.dfm</c>.</remarks>
     property PasswordHash: string read FPasswordHash write FPasswordHash;
 
-    /// <summary>PIN 의 Argon2id 해시. 앱이 설정에 저장했다가 되돌려 놓는다.</summary>
+    /// <summary>Argon2id hash of the PIN. The app saves it in settings and puts it back.</summary>
     property PinHash: string read FPinHash write SetPinHash;
   published
-    /// <summary>이만큼 입력이 없으면 잠근다(초). <c>0</c> 이면 유휴를 보지 않는다.</summary>
+    /// <summary>Locks after this long without input (seconds). <c>0</c> does not watch idle time.</summary>
     /// <remarks>
-    ///   주의: <b><c>0</c> 이어도 <see cref="Lock"/> 은 된다</b> — 이석 단추만 쓰는 앱이 있다.
-    ///   그래서 <c>Enabled</c> 를 따로 두지 않았다(둘이 서로를 부정하는 상태를 만들지 않는다).
-    ///   주의: <b>시스템 전역 유휴</b>를 본다(<c>GetLastInputInfo</c>) — 사용자가 <b>딴 앱을
-    ///     쓰고 있으면 잠기지 않는다</b>. 우리 창에만 후크를 걸면 그때 잠긴다.
+    ///   Warning: <see cref="Lock"/> works even at <c>0</c> — some apps use only a "step away" button.
+    ///   So there is no separate <c>Enabled</c> (no state where the two contradict each other).
+    ///   Warning: it watches system-wide idle (<c>GetLastInputInfo</c>) — while the user is using another
+    ///     app it does not lock. Hooking only our window would lock then.
     /// </remarks>
     property IdleSeconds: Integer read FIdleSeconds write SetIdleSeconds default 0;
 
-    /// <summary>덮개에 크게 나올 글. 비우면 앱 제목.</summary>
+    /// <summary>Text shown large on the cover. The app title if empty.</summary>
     property Title: string read FTitle write FTitle;
 
-    /// <summary>덮개에 나올 안내문.</summary>
+    /// <summary>Notice shown on the cover.</summary>
     property Message: string read FMessage write FMessage;
 
-    /// <summary>PIN 칸 수. <see cref="SetPin"/> 이 이 값을 맞춰 준다.</summary>
+    /// <summary>Number of PIN cells. <see cref="SetPin"/> sets this value to match.</summary>
     property PinDigits: Integer read FPinDigits write FPinDigits default 4;
 
-    /// <summary>Windows <b>계정 비밀번호</b>를 해제 수단으로 내놓을지.</summary>
+    /// <summary>Whether to offer the Windows account password as an unlock means.</summary>
     /// <remarks>
-    ///   주의: <b>앱 비밀번호와 함께 켤 수도 있다</b> — 둘 다 켜면 단추가 둘 나온다.
-    ///   보통은 <b>하나만</b> 고른다: 앱이 제 비밀번호를 보관할지, OS 에 맡길지.
-    ///   주의: 없는 컴퓨터에서는 이 값이 <c>True</c> 여도 단추가 안 나온다.
+    ///   Warning: can be on together with the app password — with both on, two buttons appear.
+    ///   Usually pick only one: whether the app keeps its own password or leaves it to the OS.
+    ///   Warning: on a computer without it, no button appears even if this is <c>True</c>.
     /// </remarks>
     property UseAccount: Boolean read FUseAccount write FUseAccount default True;
 
-    /// <summary>Windows Hello 를 <b>쓸 수 있으면</b> 해제 수단으로 내놓을지.</summary>
-    /// <remarks>주의: 없는 컴퓨터에서는 이 값이 <c>True</c> 여도 단추가 안 나온다.</remarks>
+    /// <summary>Whether to offer Windows Hello as an unlock means if usable.</summary>
+    /// <remarks>Warning: on a computer without it, no button appears even if this is <c>True</c>.</remarks>
     property UseHello: Boolean read FUseHello write FUseHello default True;
 
-    /// <summary>잠그기 직전 — 막을 기회.</summary>
+    /// <summary>Just before locking: a chance to prevent it.</summary>
     property OnBeforeLock: TIdleLockQueryEvent read FOnBeforeLock write FOnBeforeLock;
-    /// <summary>잠긴 뒤.</summary>
+    /// <summary>After locking.</summary>
     property OnLocked: TNotifyEvent read FOnLocked write FOnLocked;
-    /// <summary>덮개를 직접 그릴 때. 걸지 않으면 기본 모양.</summary>
+    /// <summary>When drawing the cover yourself. The default look if not hooked.</summary>
     property OnPaintCover: TIdleLockPaintEvent read FOnPaintCover write FOnPaintCover;
-    /// <summary>풀린 뒤 — 무엇으로 풀었는지 함께 온다.</summary>
+    /// <summary>After unlocking: comes with what unlocked it.</summary>
     property OnUnlocked: TIdleLockUnlockEvent read FOnUnlocked write FOnUnlocked;
   end;
 

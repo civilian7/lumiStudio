@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   범용 배열 기반 내보내기 소스. 컬럼명 + 행(TArray&lt;TArray&lt;string&gt;&gt;)을 그대로 받는다.
-///   그리드/쿼리결과가 배열로 넘기기만 하면 되며, 외부 의존이 없다.
-///   다른 소스의 행 구간만 잘라 내보내는 래퍼(TRangeExportSource)도 여기 있다.
+///   General array-based export source. Receives column names + rows (TArray&lt;TArray&lt;string&gt;&gt;) as they
+///   are. Grids and query results only need to pass arrays, and there is no external dependency.
+///   The wrapper that exports only a row range of another source (TRangeExportSource) is also here.
 /// </summary>
 unit Data.Export.Source;
 
@@ -13,7 +13,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>배열 기반 IExportSource 구현.</summary>
+  /// <summary>Array-based IExportSource implementation.</summary>
   TArrayExportSource = class(TInterfacedObject, IExportSource)
   strict private
     FColumns: TArray<string>;
@@ -23,29 +23,31 @@ type
     FTypes: TArray<TExportColType>;
   public
     /// <summary>
-    ///   생성. ATypes 가 nil 이면 전 컬럼을 ectText 로 간주한다.
-    ///   ANullMarker 와 일치하는 값은 NULL 로 처리한다(기본 EXPORT_NULL).
+    ///   Creates. If ATypes is nil, all columns are regarded as ectText.
+    ///   A value equal to ANullMarker is treated as NULL (default EXPORT_NULL).
     /// </summary>
     constructor Create(const AColumns: TArray<string>; const ARows: TArray<TArray<string>>;
       const ATypes: TArray<TExportColType> = nil; const ANullMarker: string = EXPORT_NULL);
 
-    /// <summary>컬럼 수를 돌려준다.</summary>
+    /// <summary>Returns the number of columns.</summary>
     function  ColumnCount: Integer;
-    /// <summary>인덱스의 컬럼 이름. 범위 밖이면 빈 문자열이다.</summary>
+    /// <summary>Column name at the index. An empty string if out of range.</summary>
     function  ColumnName(AIndex: Integer): string;
-    /// <summary>인덱스의 컬럼 종류. 종류 배열이 없거나 범위 밖이면 ectText 다.</summary>
+    /// <summary>Column kind at the index. ectText if there is no kind array or it is out of range.</summary>
     function  ColumnType(AIndex: Integer): TExportColType;
     function  MoveNext: Boolean;
-    /// <summary>현재 행의 인덱스 값. 커서가 행 밖이거나 범위 밖이면 빈 문자열이다.</summary>
+    /// <summary>Value at the index of the current row. An empty string if the cursor is outside the rows or out of
+/// range.</summary>
     function  Value(AIndex: Integer): string;
-    /// <summary>현재 행의 값이 NULL 마커와 같거나 범위 밖이면 True 다.</summary>
+    /// <summary>True if the current row's value equals the NULL marker or is out of range.</summary>
     function  IsNull(AIndex: Integer): Boolean;
-    /// <summary>커서를 첫 행 앞으로 되돌린다.</summary>
+    /// <summary>Moves the cursor back before the first row.</summary>
     procedure Reset;
   end;
 
   /// <summary>
-  ///   다른 소스의 행 구간만 내보내고 진행률을 알리는 소스 래퍼. 컬럼·값은 안쪽 소스를 그대로 쓴다.
+  ///   Source wrapper that exports only a row range of another source and reports progress. Columns and values
+  ///   are those of the inner source.
   /// </summary>
   TRangeExportSource = class(TInterfacedObject, IExportSource)
   strict private
@@ -58,32 +60,33 @@ type
 
     FOnProgress: TExportProgressProc;
   public
-    /// <summary>행 구간 래퍼를 만듭니다.</summary>
-    /// <param name="AInner">감쌀 소스.</param>
-    /// <param name="AFrom">건너뛸 앞쪽 행 수(0-based 시작 행). 음수는 0.</param>
-    /// <param name="ACount">내보낼 최대 행 수. 음수면 끝까지.</param>
+    /// <summary>Creates a row range wrapper.</summary>
+    /// <param name="AInner">Source to wrap.</param>
+    /// <param name="AFrom">Number of leading rows to skip (0-based start row). Negative is 0.</param>
+    /// <param name="ACount">Maximum number of rows to export. Negative means to the end.</param>
     /// <param name="AOnProgress">
-    ///   진행률 콜백(nil 가능). <c>ACount</c> 가 음수면 전체 행 수를 모르므로 부르지 않는다.
+    ///   Progress callback (may be nil). If <c>ACount</c> is negative the total row count is unknown, so it is not
+    ///   called.
     /// </param>
     /// <remarks>
-    ///   주의: 퍼센트가 바뀔 때만 부른다 — 받는 쪽이 매번 메시지 펌프를 돌리는 창이면 행마다 부르는 것만으로
-    ///   내보내기가 몇 배 느려진다.
+    ///   Warning: called only when the percentage changes — if the receiver is a window that runs the message
+    ///   pump each time, merely calling it for every row makes the export several times slower.
     /// </remarks>
     constructor Create(const AInner: IExportSource; AFrom, ACount: Integer;
       const AOnProgress: TExportProgressProc = nil);
 
-    /// <summary>안쪽 소스의 컬럼 수를 돌려준다.</summary>
+    /// <summary>Returns the number of columns of the inner source.</summary>
     function  ColumnCount: Integer;
-    /// <summary>안쪽 소스의 컬럼 이름을 돌려준다.</summary>
+    /// <summary>Returns the column name of the inner source.</summary>
     function  ColumnName(AIndex: Integer): string;
-    /// <summary>안쪽 소스의 컬럼 종류를 돌려준다.</summary>
+    /// <summary>Returns the column kind of the inner source.</summary>
     function  ColumnType(AIndex: Integer): TExportColType;
-    /// <summary>안쪽 소스의 NULL 판정을 그대로 쓴다.</summary>
+    /// <summary>Uses the inner source's NULL determination as is.</summary>
     function  IsNull(AIndex: Integer): Boolean;
     function  MoveNext: Boolean;
-    /// <summary>안쪽 소스를 되감고 행 수·진행률 상태를 초기화한다.</summary>
+    /// <summary>Rewinds the inner source and resets the row count and progress state.</summary>
     procedure Reset;
-    /// <summary>안쪽 소스의 현재 행 값을 돌려준다.</summary>
+    /// <summary>Returns the current row value of the inner source.</summary>
     function  Value(AIndex: Integer): string;
   end;
 
