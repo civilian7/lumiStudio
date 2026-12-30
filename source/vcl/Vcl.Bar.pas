@@ -322,6 +322,8 @@ type
     FTextColor: TColor;
     { 툴바가 자식 컨트롤을 맡아 만든 호스트 항목 — 폼 파일에 쓰지 않고(컨트롤이 파일에 있다), 컨트롤은 폼이 소유한다 }
     FAuto: Boolean;
+    { 툴바가 스스로 채운 항목(TControlToolBar) — 폼 파일에 쓰지 않는다 }
+    FBuiltIn: Boolean;
 
     FOnChanged: TProc<Boolean>;
     FOnClick: TNotifyEvent;
@@ -538,6 +540,8 @@ type
     ///   그 컨트롤은 폼 파일에 컨트롤로 들어 있으므로 항목까지 쓰면 읽을 때 둘로 불어난다.
     /// </summary>
     function IsTransientItem: Boolean;
+    /// <summary>툴바가 스스로 채운 항목으로 표시한다 — 폼 파일에 저장되지 않는다.</summary>
+    procedure MarkBuiltIn;
 
     /// <summary>다른 항목의 값을 그대로 받습니다 — 하위 항목까지 재귀 복사합니다.</summary>
     /// <remarks>
@@ -693,6 +697,7 @@ type
   public
     { a click on it leaves the focus where it was (Windows' tool bars): Tab still brings it here }
     function FocusOnClick: Boolean; override;
+    function GivesCommands: Boolean; override;
     /// <summary>
     ///   자식 컨트롤(<c>TToolButton</c>·입력 칸·콤보 …)을 호스트 항목으로 맡아 한 줄로 늘어놓고 넘치면 접는가
     ///   (Delphi 의 <c>TToolBar</c>). 디자인 중과 폼 파일에서 자식이 읽힌 툴바는 자동으로 켜진다.
@@ -1671,6 +1676,22 @@ type
   ///   팝업 메뉴 (루트 컨테이너 + 팝업 표시)
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
+  /// <summary>
+  ///   컨트롤이 스스로 가진 컨텍스트 메뉴 항목을 앱의 메뉴에 함께 보일지. <c>dmNone</c> 앱의 항목만(델파이), <c>dmBefore</c> 컨트롤의
+  ///   항목이 앞, <c>dmAfter</c> 컨트롤의 항목이 뒤.
+  /// </summary>
+  TDefaultMenuItems = (dmNone, dmBefore, dmAfter);
+
+  /// <summary>누른 자리에 맞춰 컨텍스트 메뉴를 스스로 짜는 컨트롤(그리드·피벗·스프레드시트)의 계약.</summary>
+  IDefaultMenu = interface
+    ['{E7A15C3D-8B42-4D96-A0F7-2C9B6E4D1F58}']
+    /// <summary>메뉴에 항목을 더한다.</summary>
+    /// <param name="AMenu">더할 메뉴.</param>
+    /// <param name="ASpot">누른 자리(클라이언트 좌표). 키보드로 열었으면 (-1,-1).</param>
+    /// <returns>항목이 살아 있는 동안 함께 살아야 하는 것(명령 목록). 부른 쪽이 해제한다. 없으면 nil.</returns>
+    function FillDefaultMenu(AMenu: TPopupMenu; const ASpot: TPoint): TObject;
+  end;
+
   TPopupMenu = class(TComponent, IControlContextMenu)
   private
     FItems: TMenuItems;
@@ -1678,6 +1699,7 @@ type
     FImages: TImageList;
     FAutoHotkeys: TMenuAutoFlag;
     FAutoPopup: Boolean;
+    FDefaultItems: TDefaultMenuItems;
     FAlignment: TPopupAlignment;
     FOwnerDraw: Boolean;
     FHelpContext: THelpContext;
@@ -1803,6 +1825,12 @@ type
     property AutoPopup: Boolean read FAutoPopup write FAutoPopup default True;
 
     /// <summary>
+    ///   컨트롤의 <c>PopupMenu</c> 로 뜰 때 그 컨트롤의 기본 메뉴 항목(그리드의 복사·정렬, 로그 뷰의 지우기 …)도 함께 보일지.
+    ///   <c>dmNone</c>(기본)이면 이 메뉴의 항목만 뜬다. 기본 항목은 뜰 때마다 더했다가 닫히면 뺀다 — <c>Items</c> 에 남지 않는다.
+    /// </summary>
+    property DefaultItems: TDefaultMenuItems read FDefaultItems write FDefaultItems default dmNone;
+
+    /// <summary>
     ///   <see cref="Popup"/> 이 받은 점이 메뉴의 어디인지 — <c>paLeft</c>(기본) 왼쪽 끝, <c>paRight</c> 오른쪽 끝,
     ///   <c>paCenter</c> 가운데. 화면을 벗어나면 안으로 민다.
     /// </summary>
@@ -1904,6 +1932,7 @@ type
   public
     { a click on it leaves the focus where it was (Windows' menus): F10 and Alt still bring the keys here }
     function FocusOnClick: Boolean; override;
+    function GivesCommands: Boolean; override;
   protected
     /// <summary>포커스가 들어오면(F10·Alt 이후, 코드로 준 포커스) 첫 항목을 키보드 커서로 잡는다.</summary>
     /// <remarks>
@@ -2182,6 +2211,10 @@ var
 
 resourcestring
   SBarCommandNotFoundMenuItemSkippedFormat = '명령 "%s" 를 찾지 못해 메뉴 항목을 만들지 않았습니다';
+
+var
+  /// <summary>컨트롤의 기본 메뉴 항목을 메뉴에 더하는 갈고리(<c>Vcl.ControlCommands</c>). 돌려준 것은 항목이 사라진 뒤 해제한다.</summary>
+  DefaultMenuFiller: function(AControl: TControl; AMenu: TPopupMenu; const ASpot: TPoint): TObject;
 
 implementation
 
@@ -5482,12 +5515,76 @@ begin
   Result := FToolbarItems.Count > 0;
 end;
 
+type
+  { whether a menu is still there after its clicks }
+  TMenuWatch = class(TComponent)
+  public
+    Menu: TPopupMenu;
+    procedure Watch(AMenu: TPopupMenu);
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
+  end;
+
+procedure TMenuWatch.Watch(AMenu: TPopupMenu);
+begin
+  Menu := AMenu;
+  AMenu.FreeNotification(Self);
+end;
+
+procedure TMenuWatch.Notification(AComponent: TComponent; AOperation: TOperation);
+begin
+  inherited;
+  if (AOperation = opRemove) and (AComponent = Menu) then
+    Menu := nil;
+end;
+
 function TPopupMenu.PopupContext(AControl: TControl; const AScreenPt: TPoint): Boolean;
 begin
   if not FAutoPopup then
     Exit(False);
   SetPopupComponent(AControl);
-  Popup(AScreenPt.X, AScreenPt.Y);
+  if (FDefaultItems = dmNone) or not Assigned(DefaultMenuFiller) then
+  begin
+    Popup(AScreenPt.X, AScreenPt.Y);
+    Exit(True);
+  end;
+
+  { the control's own items for as long as the menu is open }
+  var Own := FItems.Count;
+  var Alive := TMenuWatch.Create(nil);
+  var Kept: TObject := nil;
+  try
+    Alive.Watch(Self);
+    Kept := DefaultMenuFiller(AControl, Self, AControl.ScreenToClient(AScreenPt));
+    var Added: TArray<TMenuItem> := nil;
+    for var I := Own to FItems.Count - 1 do
+      Added := Added + [FItems[I]];
+    var Line: TMenuItem := nil;
+    if (Own > 0) and (Length(Added) > 0) then
+      Line := AddSeparator;
+    if FDefaultItems = dmBefore then
+    begin
+      for var I := 0 to High(Added) do
+        Added[I].Index := I;
+      if Assigned(Line) then
+        Line.Index := Length(Added);
+    end
+    else if Assigned(Line) then
+      Line.Index := Own;
+    try
+      Popup(AScreenPt.X, AScreenPt.Y);
+    finally
+      { the program may have freed this menu in a click }
+      if Assigned(Alive.Menu) then
+      begin
+        for var I := 0 to High(Added) do
+          Added[I].Free;
+        Line.Free;
+      end;
+    end;
+  finally
+    Alive.Free;
+    Kept.Free;
+  end;
   Result := True;
 end;
 
@@ -5608,7 +5705,12 @@ end;
 function TToolItem.IsTransientItem: Boolean;
 begin
   { 호스트 항목과, 바가 스스로 만들어 관리하는 ⋯ 넘침 항목은 파일에 쓰지 않는다 — 읽을 때 바가 다시 만든다 }
-  Result := FAuto or ((GetBar <> nil) and (GetBar.FOverflowItem = Self));
+  Result := FAuto or FBuiltIn or ((GetBar <> nil) and (GetBar.FOverflowItem = Self));
+end;
+
+procedure TToolItem.MarkBuiltIn;
+begin
+  FBuiltIn := True;
 end;
 
 function TToolBar.GetHostSlots: string;
@@ -7408,6 +7510,11 @@ begin
   AMsg.Result := AMsg.Result or DLGC_WANTARROWS or DLGC_WANTCHARS;
 end;
 
+function TToolBar.GivesCommands: Boolean;
+begin
+  Result := True;
+end;
+
 function TToolBar.FocusOnClick: Boolean;
 begin
   Result := False;
@@ -8179,6 +8286,11 @@ begin
   FHotIndex := AValue;
   ChangeHotPart(AValue);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
   NotifyLongHint;
+end;
+
+function TMenuBar.GivesCommands: Boolean;
+begin
+  Result := True;
 end;
 
 function TMenuBar.FocusOnClick: Boolean;

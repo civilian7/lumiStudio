@@ -267,6 +267,8 @@ Const
 
 implementation
 
+uses TypInfo;
+
 Resourcestring
   SErrCouldNotCreatePath = 'Could not create directory "%s"';
 
@@ -275,6 +277,9 @@ const
    Separator : Char = '=';
    Comment   : Char = ';';
    LF_Escape : Char = '\';
+   IniFileOptionAliases: array[0..0] of TEnumAlias = (
+     (Name: 'ifoWriteStringBoolean'; Value: Ord(ifoWriteStringBoolean))
+   );
 
 function BoolToChar(ABool: boolean): char;
 begin
@@ -1497,5 +1502,11 @@ procedure TMemIniFile.SetStrings(List: TStrings);
 begin
   FillSectionList(List);
 end;
+
+initialization
+  RegisterEnumAliases(TypeInfo(TIniFileOption), IniFileOptionAliases);
+
+finalization
+  UnregisterEnumAliases(TypeInfo(TIniFileOption), IniFileOptionAliases);
 
 end.

@@ -23,6 +23,7 @@ contains
   Vcl.Dock.Float,
   Vcl.Dock.AutoHide,
   Vcl.Dock.DragGhost,
+  Vcl.BarActns,
   Vcl.BarContainer,
   Vcl.BarCustomize,
   Vcl.FormContainer;

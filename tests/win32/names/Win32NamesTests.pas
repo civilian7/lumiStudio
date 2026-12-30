@@ -7,8 +7,10 @@ uses
   Winapi.CommonTypes,
   Winapi.Security.Credentials,
   Winapi.UI.Notifications,
+  Winapi.UrlMon,
   Winapi.WinRT,
   System.SysUtils,
+  System.Types,
   System.Variants,
   Winapi.Windows,
   Winapi.ActiveX,
@@ -76,6 +78,7 @@ type
     procedure PlainNamesAreWide;
     procedure Result_PartsAreDelphis;
     procedure Enumerations_HaveWindowsSize;
+    procedure UrlMon_IsDelphis;
     { _OVERLAPPED, tagVARIANT and SIZE were not there: their sizes are dcc64's (2026-12-28) }
     procedure Tags_OfTheOtherUnits;
     procedure SmallNames;
@@ -627,6 +630,20 @@ begin
   Chk.IsTrue(not Assigned(Pick), 'FONTENUMPROC');
 end;
 
+procedure TWin32NamesTests.UrlMon_IsDelphis;
+begin
+  var Download: function(Caller: IUnknown; URL, FileName: PChar; Reserved: DWORD; StatusCB: IBindStatusCallback): HResult; stdcall
+    := URLDownloadToFile;
+  Chk.IsTrue(Assigned(Download));
+  { this program as a file: address }
+  var Copied := ChangeFileExt(ParamStr(0), '.copy');
+  Chk.AreEqual(S_OK, URLDownloadToFile(nil, PChar('file:///' + StringReplace(ParamStr(0), '\', '/', [rfReplaceAll])), PChar(Copied), 0, nil));
+  Chk.IsTrue(FileExists(Copied));
+  SysUtils.DeleteFile(Copied);
+  Chk.AreEqual(5, BINDSTATUS_DOWNLOADINGDATA);
+  Chk.AreEqual(Integer($800C0008), INET_E_DOWNLOAD_FAILURE);
+end;
+
 procedure TWin32NamesTests.Enumerations_HaveWindowsSize;
 begin
   { Windows writes four bytes into an "out" one }
@@ -692,11 +709,9 @@ end;
 
 procedure TWin32NamesTests.Size_StaysAName;
 begin
-  var Extent: SIZE;
-  Extent.cx := 3;
-  Extent.cy := 4;
-  var Same: TSize := Extent;
-  Chk.AreEqual(4, Same.cy, 'SIZE is TSize');
+  { Winapi.Windows had SIZE = TSize for a day: it hid the function }
+  var Extent: TSize := Size(3, 4);
+  Chk.AreEqual(4, Extent.cy, 'the function of System.Types');
   var Size := 5;
   Chk.AreEqual(5, Size, 'a variable');
 end;

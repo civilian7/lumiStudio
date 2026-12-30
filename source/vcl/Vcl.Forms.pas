@@ -115,6 +115,12 @@ type
     FFormFileDone: Boolean;
     procedure UpdateScrolling;
   protected
+    { a window with Windows' own caption and frame (TForm, TLayoutForm) }
+    function UsesNativeFrame: Boolean; virtual;
+    procedure ResetGlassMargins;
+    procedure WMNCActivate(var AMessage: TWMNCActivate); message WM_NCACTIVATE;
+    procedure WMNCCalcSize(var AMessage: TWMNCCalcSize); message WM_NCCALCSIZE;
+    procedure WMDpiChanged(var AMessage: TWMDpi); message WM_DPICHANGED;
     procedure SetAutoScroll(AValue: Boolean); override;
     procedure FormFileApplied(ASizeFromFile: Boolean); override;
     procedure DoCreate; override;
@@ -1076,15 +1082,11 @@ type
     function  CaptionHeightPx: Integer;
     /// <summary>리사이즈 테두리 높이(상단). SM_CYSIZEFRAME + SM_CXPADDEDBORDER.</summary>
     function  ResizeBorderTop: Integer;
-    procedure WMNCActivate(var AMessage: TWMNCActivate); message WM_NCACTIVATE;
-    procedure WMDpiChanged(var AMessage: TWMDpi); message WM_DPICHANGED;
   protected
-    procedure CreateParams(var Params: TCreateParams); override;
-    procedure CreateWnd; override;
     procedure InitializeNewForm; override;
+    function UsesNativeFrame: Boolean; override;
     /// <summary>CaptionButtons 가 채워지면 미지원 경고를 낸다(표시 경로가 없다 — remarks 참조).</summary>
     procedure CaptionButtonsChanged; override;
-    procedure WMNCCalcSize(var AMessage: TWMNCCalcSize); message WM_NCCALCSIZE;
   public
     /// <summary>
     ///   임베드 모드. True 로 설정하면 OS 표준 캡션/두꺼운 테두리(WS_CAPTION/WS_THICKFRAME 등)와
@@ -3811,6 +3813,64 @@ begin
   Result := ShowModal;
 end;
 
+function TCustomForm.UsesNativeFrame: Boolean;
+begin
+  Result := False;
+end;
+
+{ DWM glass 를 클라이언트로 확장하지 않는다 — 확장하면 클라이언트 상단에 캡션 높이의 glass 띠가 비친다. 그림자는
+  WS_THICKFRAME 의 DWM 표준 그림자가 준다 }
+procedure TCustomForm.ResetGlassMargins;
+var
+  LMargins: TDwmMargins;
+begin
+  LMargins.LeftWidth := 0;
+  LMargins.RightWidth := 0;
+  LMargins.TopHeight := 0;
+  LMargins.BottomHeight := 0;
+  DwmExtendFrameIntoClientArea(Handle, LMargins);
+end;
+
+procedure TCustomForm.WMNCActivate(var AMessage: TWMNCActivate);
+begin
+  { 소유 팝업/메뉴가 포그라운드를 가져가면 Windows 가 캡션을 흐리게 그려 메뉴 여닫이마다 깜빡인다 — 팝업이 사는 동안
+    active 를 유지한다(형제 TFramelessForm 과 같은 가드) }
+  if UsesNativeFrame and not AMessage.Active and (HasActivePopup or HasActivePopupControl or HasActiveModalDialog) then
+  begin
+    AMessage.Active := True;
+    AMessage.Result := DefWindowProc(Handle, WM_NCACTIVATE, 1, 0);
+    Exit;
+  end;
+
+  inherited;
+end;
+
+procedure TCustomForm.WMNCCalcSize(var AMessage: TWMNCCalcSize);
+begin
+  { 제 제목 줄이 있는 창(bsDialog — EnsureDialogTitleBar)은 위쪽이 클라이언트다. OS 캡션까지 예약하면 두 겹이 된다 }
+  if UsesNativeFrame and not Assigned(TitleBar) and AMessage.CalcValidRects then
+  begin
+    { OS 표준 NC 계산. 일반·최대화 모두 더 예약하지 않는다 — DefWindowProc 가 이미 프레임 + 캡션을 잡는다 }
+    DefWindowProc(Handle, WM_NCCALCSIZE, WPARAM(AMessage.CalcValidRects), LPARAM(AMessage.CalcSize_Params));
+    AMessage.Result := 0;
+  end
+  else
+    inherited;
+end;
+
+procedure TCustomForm.WMDpiChanged(var AMessage: TWMDpi);
+begin
+  { VCL 가 FCurrentPPI 갱신 + 자식 스케일링 처리 }
+  inherited;
+
+  if not UsesNativeFrame or not HandleAllocated then
+    Exit;
+
+  { 프레임을 다시 짓는 동안 리셋된다; 캡션 높이도 새 DPI 로 다시 잡는다 }
+  ResetGlassMargins;
+  SetWindowPos(Handle, 0, 0, 0, 0, 0, SWP_FRAMECHANGED or SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
+end;
+
 procedure TCustomForm.CreateParams(var Params: TCreateParams);
 begin
   inherited;
@@ -3824,6 +3884,12 @@ begin
     다중 자식 영역의 마이크로 플리킹 제거. 입력 지연 가능성 있어 옵트인. }
   Params.ExStyle := Params.ExStyle or WS_EX_COMPOSITED;
   {$ENDIF}
+
+  { a window with Windows' own caption }
+  if not UsesNativeFrame or (BorderStyle = bsNone) then
+    Exit;
+  { 크기 조절과 최소·최대는 폼이 정한 대로(BorderStyle, BorderIcons) 바탕이 준다 }
+  Params.Style := Params.Style or WS_CAPTION or WS_SYSMENU;
 end;
 
 procedure TCustomForm.WMUpdateUIState(var AMessage: TMessage);
@@ -3952,6 +4018,12 @@ begin
   end;
 
   ApplyDwmTheme;
+
+  if UsesNativeFrame and HandleAllocated then
+  begin
+    ResetGlassMargins;
+    SetWindowPos(Handle, 0, 0, 0, 0, 0, SWP_FRAMECHANGED or SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
+  end;
 end;
 
 procedure TCustomForm.ThemeChanged;
@@ -5491,57 +5563,10 @@ begin
   end;
 end;
 
-procedure TForm.CreateParams(var Params: TCreateParams);
+function TForm.UsesNativeFrame: Boolean;
 begin
-  inherited;
-
-  { 임베드 모드: OS 캡션/테두리 스타일을 추가하지 않는다 — Parent 가 지정되면
-    베이스(TWinControl)가 WS_CHILD 로 만들어 순수 자식 콘텐츠가 된다. }
-  if FEmbedded then
-  begin
-    Exit;
-  end;
-
-  { bsNone: 캡션도 테두리도 없는 창 — 바탕(Vcl.Base.Forms)이 만든 스타일 그대로 둔다. }
-  if BorderStyle = bsNone then
-  begin
-    Exit;
-  end;
-
-  { OS 표준 캡션/시스템메뉴 부여 — 베이스(TCustomForm)가 WS_CLIPCHILDREN + 스크롤 제거. }
-  Params.Style := Params.Style or WS_CAPTION or WS_SYSMENU;
-
-  { 주의: <b>크기 조절과 최소·최대는 <u>폼이 정한 대로</u> 준다</b>.
-    <c>WS_THICKFRAME or WS_MINIMIZEBOX or WS_MAXIMIZEBOX</c> 를 <b>무조건</b>
-    붙이면 <c>BorderStyle</c> 도 <c>BorderIcons</c> 도 아무 뜻이 없어진다 — 설정 창을
-    <c>bsSingle</c> 로 두고 <c>BorderIcons := [biSystemMenu]</c> 까지 적어 두어도
-    <b>테두리를 끌면 크기가 바뀐다</b>.
-    주의: <b>단추는 코드로 지울 수 있어 잘 드러나지 않는다</b> — 최소·최대가 안 보이니 고정된
-      창처럼 보이는데, 정작 <b>모서리를 끌면</b> 늘어난다.
-    주의: <c>inherited</c>(VCL <c>TCustomWinForm</c>)가 이미 두 프로퍼티를 반영해 스타일을
-      만들어 준다 — 여기서 <b>덧붙이지 않는 것</b>이 곧 존중이다. }
-end;
-
-procedure TForm.CreateWnd;
-var
-  LMargins: TDwmMargins;
-begin
-  inherited;  { TCustomForm.CreateWnd → ApplyDwmTheme }
-  if HandleAllocated then
-  begin
-    { DWM glass 를 클라이언트로 확장하지 않는다 — 확장하면 클라이언트 상단에
-      CaptionHeightPx 높이의 glass 띠가 생겨 콘텐츠 위로 투명하게 비친다.
-      margins 전부 0. 그림자는 WS_THICKFRAME 로 DWM 표준 그림자가 제공되므로 손실 없음. }
-    LMargins.LeftWidth := 0;
-    LMargins.RightWidth := 0;
-    LMargins.TopHeight := 0;
-    LMargins.BottomHeight := 0;
-    DwmExtendFrameIntoClientArea(Handle, LMargins);
-
-    SetWindowPos(Handle, 0, 0, 0, 0, 0,
-      SWP_FRAMECHANGED or SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
-  end;
-
+  { 임베드 모드: OS 캡션·테두리 없는 순수 자식 콘텐츠 }
+  Result := not FEmbedded;
 end;
 
 procedure TForm.InitializeNewForm;
@@ -5561,84 +5586,6 @@ begin
     FCaptionButtonsWarned := True;
     TLog.Instance.Warn(SRes(@SFormCaptionButtonsUnsupportedFormat, [Name]), 'Form');
   end;
-end;
-
-procedure TForm.WMNCActivate(var AMessage: TWMNCActivate);
-begin
-  { 소유 팝업/메뉴(TMenuBar 드롭다운·TPopupControl·모달)가 열려 포그라운드를 가져가면
-    Windows 가 메인 폼에 WM_NCACTIVATE(FALSE) 를 보내고, 기본 처리는 DWM 프레임·캡션을
-    inactive(dim) 로 렌더한다. 그 결과 메뉴 여닫이마다 캡션이 밝게/흐리게 깜빡인다.
-    팝업이 살아 있는 동안에는 강제로 active 상태를 유지한다(형제 TFramelessForm 과 동일 가드). }
-  if (not AMessage.Active) and (HasActivePopup or HasActivePopupControl or HasActiveModalDialog) then
-  begin
-    AMessage.Active := True;
-    AMessage.Result := DefWindowProc(Handle, WM_NCACTIVATE, 1, 0);
-    Exit;
-  end;
-
-  inherited;
-end;
-
-procedure TForm.WMNCCalcSize(var AMessage: TWMNCCalcSize);
-begin
-  { 임베드 모드: 캡션 높이 예약 없이 표준 NC 계산(자식 윈도우 = 테두리/캡션 없음) }
-  if FEmbedded then
-  begin
-    inherited;
-    Exit;
-  end;
-
-  { 제 제목 줄이 있는 창(bsDialog — EnsureDialogTitleBar 가 만든다)은 위쪽이 클라이언트다. 여기서 OS 캡션까지
-    예약하면 제목 줄이 두 겹이 되고 내용이 그 높이만큼 잘린다 — 바탕(Vcl.Base.Forms)의 계산에 맡긴다. }
-  if Assigned(TitleBar) then
-  begin
-    inherited;
-    Exit;
-  end;
-
-  if AMessage.CalcValidRects then
-  begin
-    { OS 표준 NC(테두리/캡션) 계산 — L/R/B 프레임은 그대로 사용 }
-    DefWindowProc(Handle, WM_NCCALCSIZE,
-      WPARAM(AMessage.CalcValidRects), LPARAM(AMessage.CalcSize_Params));
-
-    { 주의: <b>일반·최대화 모두</b> 더 예약하지 않는다 — DefWindowProc 가 이미 상단에 프레임 + OS 캡션을
-      예약한다(일반 defResv == CaptionHeightPx). 여기서 또 더하면 이중 예약이 되어 캡션 아래
-      그만큼 아무도 그리지 않는 띠가 남는다.
-      주의: 최대화에도 <c>CaptionHeightPx - ResizeBorderTop</c>(= SM_CYCAPTION)을 더하지 않는다 —
-      더하면 최대화한 TForm 의 캡션 아래에 캡션 높이만한 <b>검은 띠</b>가 생긴다. }
-
-    AMessage.Result := 0;
-  end
-  else
-  begin
-    inherited;
-  end;
-end;
-
-procedure TForm.WMDpiChanged(var AMessage: TWMDpi);
-var
-  LMargins: TDwmMargins;
-begin
-  { VCL 가 FCurrentPPI 갱신 + 자식 스케일링 처리 }
-  inherited;
-
-  { FCurrentPPI 가 새 DPI 로 갱신됨 → DWM 여백·프레임 재적용 }
-  if not HandleAllocated then
-  begin
-    Exit;
-  end;
-
-  { client glass 확장 비활성(margins 0) 재적용 — 프레임 재구성 때 리셋된다. CreateWnd 참조 }
-  LMargins.LeftWidth := 0;
-  LMargins.RightWidth := 0;
-  LMargins.TopHeight := 0;
-  LMargins.BottomHeight := 0;
-  DwmExtendFrameIntoClientArea(Handle, LMargins);
-
-  { NC 재계산 — 캡션 높이가 새 DPI 로 다시 잡히게 }
-  SetWindowPos(Handle, 0, 0, 0, 0, 0,
-    SWP_FRAMECHANGED or SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
 end;
 
 {$ENDREGION}

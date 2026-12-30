@@ -38,7 +38,7 @@ Chip.PlaceOn(TitleBar);                 // 셸 창(TShellForm)은 Chip.PlaceOn(C
 Chip.Watch(Settings.CheckUpdates);      // 창이 뜬 뒤 WatchForUpdate 를 부른다
 ```
 
-- `PlaceOn`에 `TTitleBar`를 주면 창 아이콘 뒤에, 셸 창의 `CaptionBar`를 주면 오른쪽 단추들 앞에 놓인다. 셸 창에서는 제목과 메뉴바가 칩 앞에서 끝나고, 창이 좁아지면 제목이 먼저 가려진다.
+- `PlaceOn`에 `TTitleBar`를 주면 창 아이콘 뒤에, 셸 창의 `CaptionBar`를 주면 오른쪽 버튼들 앞에 놓인다. 셸 창에서는 제목과 메뉴바가 칩 앞에서 끝나고, 창이 좁아지면 제목이 먼저 가려진다.
 - 글자는 `ShowText`로 바꾼다. 주지 않으면 `Application.Title`과 프로그램의 버전이다.
 - `Menu`는 누를 때 칩 아래에 열린다. 열기 전에 메뉴를 채우려면 `OnClick`에서 한다. `ShowCommands`는 액션 목록으로 메뉴를 만들고 `nil`은 구분선이다.
 - `UpdateAction`에 앱의 "업데이트 확인" 액션을 주면 런처가 없을 때 그 액션을 끄고, `OnExecute`가 비어 있으면 `AskForUpdate`를 잇는다.
@@ -66,9 +66,9 @@ Chip.Watch(Settings.CheckUpdates);      // 창이 뜬 뒤 WatchForUpdate 를 부
 
 앱 코드를 고칠 수 없으면 런처의 `Settings.Silent`를 켠다. 묻지 않고 받아 두었다가 다음 시작 때 바꾼다. 이때는 앱을 런처로 시작해야 한다.
 
-### 언어·테마 단추
+### 언어·테마 버튼
 
-메인 창의 제목 표시줄에서 최소화 단추 왼쪽에 서는 단추들은 `Launcher.TitleTools`의 `TTitleTools`이다. 언어 단추, 테마 단추, 후원 링크가 있고 앱이 준 것만 보인다.
+메인 창의 제목 표시줄에서 최소화 버튼 왼쪽에 서는 버튼들은 `Launcher.TitleTools`의 `TTitleTools`이다. 언어 버튼, 테마 버튼, 후원 링크가 있고 앱이 준 것만 보인다.
 
 ```pascal
 Tools := TTitleTools.Create(Self);
@@ -81,13 +81,13 @@ Tools.SponsorUrl := SponsorPage;            // 주지 않으면 후원 링크가
 Tools.PlaceOn(TitleBar);                    // 셸 창은 Tools.PlaceOn(CaptionBar);
 ```
 
-- 순서는 왼쪽부터 후원 링크, 언어, 테마이다. 셸 창의 `CaptionBar`에서는 `PlaceOn`을 부른 순서와 상관없이 프로그램 칩 다음에 선다. `TTitleBar`에서는 칩이 왼쪽(창 아이콘 뒤)에, 단추들이 오른쪽에 선다.
-- 자리는 제목 표시줄이 잡는다. 창 제목은 단추들 앞에서 끝나고, 창이 아주 좁아지면 단추들이 빠졌다가 넓어지면 돌아온다. 앱이 `OnResize`나 `WM_NCHITTEST`를 처리할 필요는 없다.
-- 단추는 포커스를 받지 않는다. 단추 사이와 바깥은 창을 끄는 자리로 남는다.
+- 순서는 왼쪽부터 후원 링크, 언어, 테마이다. 셸 창의 `CaptionBar`에서는 `PlaceOn`을 부른 순서와 상관없이 프로그램 칩 다음에 선다. `TTitleBar`에서는 칩이 왼쪽(창 아이콘 뒤)에, 버튼들이 오른쪽에 선다.
+- 자리는 제목 표시줄이 잡는다. 창 제목은 버튼들 앞에서 끝나고, 창이 아주 좁아지면 버튼들이 빠졌다가 넓어지면 돌아온다. 앱이 `OnResize`나 `WM_NCHITTEST`를 처리할 필요는 없다.
+- 버튼은 포커스를 받지 않는다. 버튼 사이와 바깥은 창을 끄는 자리로 남는다.
 - 언어 메뉴는 "Windows 설정에 따름", 구분선, `AddLanguage`로 준 언어 순서이다. 고르면 `Language`가 바뀌고 `OnLanguageChange`가 코드(`'ko'`, `'en'`, Windows 설정이면 `''`)를 넘긴다. 문구를 실제로 바꾸는 일과 저장은 앱이 한다. `Language`에 값을 넣는 것만으로는 이벤트가 나지 않는다.
-- 테마 메뉴는 "Windows 설정에 따름", "밝게", "어둡게"이다. 고르면 `Application.ColorScheme`을 바꾼 뒤 `OnThemeChange`를 부른다. 앱의 옵션 창처럼 다른 곳에서 테마를 바꿔도 단추의 그림은 따라간다.
-- 테마 단추가 필요 없으면 `ShowTheme := False`로 끈다.
-- 단추의 힌트와 메뉴 문구는 앱의 언어(`ChangeLanguage`)를 따른다. 언어 이름은 번역하지 않고 준 그대로 보인다.
+- 테마 메뉴는 "Windows 설정에 따름", "밝게", "어둡게"이다. 고르면 `Application.ColorScheme`을 바꾼 뒤 `OnThemeChange`를 부른다. 앱의 옵션 창처럼 다른 곳에서 테마를 바꿔도 버튼의 그림은 따라간다.
+- 테마 버튼이 필요 없으면 `ShowTheme := False`로 끈다.
+- 버튼의 힌트와 메뉴 문구는 앱의 언어(`ChangeLanguage`)를 따른다. 언어 이름은 번역하지 않고 준 그대로 보인다.
 
 ### 후원 링크
 
@@ -95,7 +95,7 @@ Tools.PlaceOn(TitleBar);                    // 셸 창은 Tools.PlaceOn(CaptionB
 
 ```pascal
 AddSponsorPanel(StatusBar, SponsorPage);    // 상태 표시줄 오른쪽 끝의 패널
-Tools.SponsorUrl := SponsorPage;            // 또는 제목 표시줄의 단추(TTitleTools)
+Tools.SponsorUrl := SponsorPage;            // 또는 제목 표시줄의 버튼(TTitleTools)
 ```
 
 - `AddSponsorPanel`은 이름이 `sponsor`인 패널을 오른쪽 끝에 더하고 그 패널을 돌려준다. 폼에 같은 이름의 패널이 이미 있으면 새로 만들지 않고 그 자리의 패널을 쓴다. 다른 패널(홈페이지 링크 등)의 왼쪽에 두려면 폼에 그 순서로 넣어 두거나 돌려받은 패널의 `Index`를 바꾼다.
@@ -249,7 +249,7 @@ python -I tests\run.py
 
 로컬 서버가 GitHub과 자체 서버(`server_`로 시작하는 시험)를 대신한다. 서버 주소를 바꾸고 http를 받는 기능은 `LAUNCHER_TEST`로 빌드한 시험용 런처에만 있다. 그래서 이 두 프로젝트는 라이브러리의 유닛이 아니라 소스(`source\vcl\Launcher`)로 빌드한다.
 
-제목 표시줄 단추와 후원 링크의 시험은 따로 있다. 브라우저는 열리지 않는다.
+제목 표시줄 버튼과 후원 링크의 시험은 따로 있다. 브라우저는 열리지 않는다.
 
 ```
 lumi tests tests\titletools

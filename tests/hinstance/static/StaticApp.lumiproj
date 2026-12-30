@@ -1,0 +1,5 @@
+{
+	"main": "StaticApp.fpr",
+	"paths": [".", "../own"],
+	"resources": [{ "file": "../own/own.txt", "name": "OWNTEXT", "type": "RCDATA" }]
+}

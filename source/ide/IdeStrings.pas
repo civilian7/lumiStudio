@@ -40,7 +40,7 @@ resourcestring
   SSplashPackage = '패키지 불러오는 중: %s';
   SSplashRegister = '컴포넌트 등록하는 중: %s';
   SSplashPalette = '도구 팔레트 채우는 중...';
-  SSplashDesktop = '데스크톱 불러오는 중...';
+  SSplashDesktop = '레이아웃 불러오는 중...';
   SSplashFile = '파일 여는 중: %s';
   SSplashPlugin = '플러그인 불러오는 중: %s';
   SSplashServices = '외부 연결 준비하는 중...';
@@ -161,7 +161,7 @@ resourcestring
   SFilterSourceFiles = '소스 파일';
   SFilterProjectFiles = '프로젝트 파일';
   SFilterAllFiles = '모든 파일';
-  SFileSetReplaceAsk = '파일 묶음 %s 이(가) 이미 있습니다. 바꿀까요?';
+  SFileSetReplaceAsk = '워크스페이스 %s 이(가) 이미 있습니다. 바꿀까요?';
   SToolFolder = '작업 폴더';
   SToolMacros = '매크로(&M)';
   SToolProgramFilter = '프로그램 (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|모든 파일 (*.*)|*.*';
@@ -192,6 +192,13 @@ resourcestring
   SRemoveFromGroupAsk = '%s 프로젝트를 그룹에서 제거할까요?';
   SAlreadyInGroup = '%s 프로젝트는 이미 그룹에 있습니다.';
   SLanguageNotAdded = '''%s'' 언어를 추가할 수 없습니다. 이미 있거나 코드가 올바르지 않습니다.';
+  SNotALibrary = '라이브러리 프로젝트가 아닙니다';
+  SNoLibraryExports = '내보내는 함수가 없습니다';
+  SApiPascalUnit = 'Pascal 유닛';
+  SApiCHeader = 'C 헤더(.h, .def)';
+  SApiCSharpClass = 'C# 클래스';
+  SNoUnusedUnits = '사용하지 않는 유닛이 없습니다';
+  SNoMissingUnits = '누락된 유닛이 없습니다';
   SProjectFileExists = '같은 이름의 파일이 프로젝트에 있어 추가하지 않았습니다: %s';
   SProjectFileAdded = '프로젝트에 추가했습니다: %s';
   SRenameConflict = '%s 은(는) 이미 쓰이고 있습니다: %s. 그래도 바꾸시겠습니까?';
@@ -270,7 +277,10 @@ resourcestring
   SOptionsExceptionType = '예외 타입';
   SOptionsSectionAutosave = '자동 저장';
   SOptionsReopenLastProject = '시작할 때 마지막 프로젝트 다시 열기(&R)';
-  SOptionsSectionDesktop = '데스크톱';
+  SOptionsOpenMainForm = '프로젝트를 열 때 메인 폼도 열기(&M)';
+  SOptionsMinimapShade = '미니맵의 현재 위치를 회색으로 강조';
+  SOptionsMinimapMarks = '미니맵에 선택, 검색 결과, 오류 표시';
+  SOptionsSectionDesktop = '레이아웃';
   SOptionsStartupDesktop = '시작(&S)';
   SOptionsDebugDesktop = '디버그(&D)';
   SOptionsWelcomeCloseOnNew = '새 프로젝트를 열면 시작 페이지 닫기(&C)';
@@ -295,7 +305,7 @@ resourcestring
   SOptionsInspectorBold = '기본값이 아닌 값 굵게(&O)';
   SOptionsDefaultFolders = '기본 폴더';
   SOptionsFileAssociationPage = '파일 연결';
-  SOptionsDesktopLayout = '데스크톱과 레이아웃';
+  SOptionsDesktopLayout = '창 레이아웃';
   SOptionsWelcomePage = '시작 페이지';
   SOptionsReopenMenu = '다시 열기 메뉴';
   SOptionsSelectLeft = '왼쪽에서 옵션을 선택하십시오.';
@@ -332,6 +342,8 @@ resourcestring
   SNewProjectUserTemplates = '템플릿';
   SProjectKindVclApp = '폼 하나로 시작하는 Windows 데스크톱 프로그램. app.css 스타일과 아이콘이 함께 들어갑니다.';
   SProjectKindConsoleApp = '창 없이 명령줄에서 도는 프로그램.';
+  SProjectKindLibrary = '다른 프로그램이 불러 쓰는 함수를 담는 DLL.';
+  SProjectKindActiveX = '다른 프로그램의 창에 넣어 쓰는 폼(.ocx). 64비트 프로그램에서만 쓸 수 있습니다.';
   SProjectKindPackage = '프로그램과 IDE 가 함께 쓰는 런타임·디자인타임 패키지(.fpl).';
   SProjectKindTestProject = 'LumiTests 로 단위 시험을 돌리는 콘솔 프로그램. 그룹에 넣으면 활성 프로젝트의 유닛을 경로에 넣습니다.';
   SNewProjectName = '이름(&N)';
@@ -345,6 +357,20 @@ resourcestring
   SNewProjectBadName = '프로젝트 이름은 식별자여야 합니다: %s';
   SNewProjectExists = '이미 있는 폴더입니다: %s';
   SProjectDocumentsNode = '문서';
+  SProjectCodeNode = '코드';
+  { File > New > Other: the plugins' category, then what each item makes }
+  SNewItemsPlugins = '플러그인';
+  SNewAboutVclApp = '폼이 있는 Windows 프로그램';
+  SNewAboutConsoleApp = '창 없이 콘솔에서 실행하는 프로그램';
+  SNewAboutLibrary = '다른 프로그램이 불러 쓰는 DLL';
+  SNewAboutActiveX = 'Excel 같은 프로그램에 넣는 ActiveX 컨트롤(OCX)';
+  SNewAboutPackage = '컴포넌트와 유닛을 묶어 IDE에 설치하는 패키지';
+  SNewAboutTestProject = '단위 테스트를 실행하는 프로젝트';
+  SNewAboutForm = '새 창 하나: 유닛과 폼 파일';
+  SNewAboutUnit = '빈 Pascal 유닛';
+  SNewAboutFrame = '여러 폼에 넣어 쓰는 컨트롤 묶음';
+  SNewAboutDataModule = '데이터베이스 연결처럼 화면에 없는 컴포넌트를 모아 두는 곳';
+  SNewAboutTestCase = '테스트 프로젝트에 넣는 테스트 클래스';
   SNewDocumentName = '파일 이름';
   SNewDocumentExists = '이미 있는 파일입니다: %s';
   SDocTemplateBlank = '빈 문서';
@@ -541,7 +567,7 @@ resourcestring
   SChangeParamsNoDefault = '새 매개변수 %s 에 기본값이 없어 호출을 고칠 수 없습니다';
   SPromptTargetUnit = '옮길 유닛';
   SMoveRoutineElsewhere = '%s 을(를) 쓰는 유닛(%s)의 uses 에 %s 을(를) 더하세요';
-  SPromptDesktopName = '데스크톱 이름';
+  SPromptDesktopName = '레이아웃 이름';
   SPaletteSortPalette = '팔레트 순서';
   SPaletteSortName = '이름순';
   SPaletteSortRecent = '최근 쓴 순';
@@ -598,6 +624,12 @@ resourcestring
   SMenuBarNewItem = '새 메뉴 항목';
   SVerbMenuDesigner = '메뉴 디자이너...';
   SVerbActionListEditor = '액션 목록 편집기...';
+  SColumnName = '이름';
+  SColumnCaption = '캡션';
+  SColumnShortCut = '단축키';
+  SColumnType = '타입';
+  SColumnKind = '종류';
+  SColumnFile = '파일';
   SAlignBarLefts = '왼쪽 가장자리 맞춤';
   SAlignBarCenters = '가로 가운데 맞춤';
   SAlignBarCenterAcross = '창에서 가로 가운데';
@@ -793,7 +825,7 @@ resourcestring
   SProjectPageHints = '힌트와 경고';
   SProjectPageLinker = '링커';
   SProjectPageRun = '실행';
-  SOptionsProjectDesktop = '프로젝트 데스크톱 저장(창 배치 포함)(&P)';
+  SOptionsProjectDesktop = '프로젝트마다 창 레이아웃 기억(&P)';
   SOptionsDesignTabFirst = 'Design 탭을 Code 앞에(&F)';
   SHeapBusy = '멈춘 스레드가 메모리 관리자를 쥐고 있어 스냅샷을 찍지 못했습니다.';
   SHeapByLine = '할당한 줄별';
@@ -915,7 +947,11 @@ resourcestring
   SProjectLevelHighest = '가능한 최고 권한(highestAvailable)';
   SProjectLevelAdmin = '관리자 권한 필요(requireAdministrator)';
   SProjectIncludeVersion = '버전 정보 포함';
-  SProjectVersion = '버전';
+  SProjectVersion = '주 버전';
+  SProjectVersionMinor = '부 버전';
+  SProjectVersionRelease = '릴리스';
+  SProjectVersionBuild = '빌드 번호';
+  SProjectVersionAuto = '빌드할 때마다 빌드 번호 올리기';
   SProjectVersionLanguage = '언어';
   SProjectCompany = '회사';
   SProjectFileDescription = '파일 설명';
@@ -958,6 +994,10 @@ resourcestring
   SProjectStripSymbols = '기호 제거';
   SProjectRuntimePackages = '런타임 패키지로 링크';
   SPackageAbiMismatch = '%s 패키지는 지금과 다른 %s 패키지에 맞춰 빌드되었습니다. 다시 빌드하세요.';
+  SPackageNotLoaded = '%s 패키지를 불러오지 못했습니다: %s';
+  SPackageFileMissing = '파일이 없습니다';
+  SPackagesNotLoaded = '불러오지 못한 디자인 패키지가 있습니다. 컴포넌트 > 패키지 설치에서 확인하세요.';
+  SPackagesRebuildAsk = '지금 lumiStudio와 맞지 않아 불러오지 못한 디자인 패키지입니다.'#10#10'%s'#10'다시 빌드해서 설치하시겠습니까?';
   SPackageStaticIde = '이 IDE 는 패키지 없이 빌드되어 패키지를 설치할 수 없습니다(build-studio.ps1 -Packages).';
   SPackageCoreConflict = '%s 패키지에 IDE 핵심 패키지의 유닛이 들어 있습니다: %s. 그 패키지를 requires 에 넣어 다시 빌드하세요.';
   SProjectStackSize = '스택 크기(KB)';
@@ -1037,12 +1077,84 @@ resourcestring
   SPromptWatchGroup = '그룹 이름';
   SOptionsDebugChildren = '자식 프로세스 디버그(&S)';
   SAboutLoadedPackages = '불러온 패키지';
+  SFileNotJson = '%s 파일이 JSON 형식에 맞지 않아 고치지 않았습니다. 파일을 먼저 바로잡으십시오.';
+  SActionVirtualList = '목록 채우기 (이벤트에서 항목 제공)';
+  SActionStaticList = '목록 채우기 (항목 직접 입력)';
+  SActionsSheet = '스프레드시트';
+  SActionsPivot = '피벗 그리드';
+  SActionsVerticalGrid = '세로 그리드';
+  SActionsBandGrid = '밴드 그리드';
+  SActionsTreeList = '트리 리스트';
+  SActionsMedia = '미디어';
+  SActionsHelp = '도움말';
+  SActionsInternet = '인터넷';
+  SActionsWindow = '창';
+  SActionsTab = '탭';
+  SActionsList = '목록';
+  SActionsFormat = '서식';
+  SActionsDialog = '대화상자';
+  SActionsFile = '파일';
+  SActionsDataSet = '데이터셋';
+  SActionsGrid = '그리드';
+  SActionsExport = '내보내기';
+  SActionsPrint = '인쇄';
+  SActionsContent = '내용';
+  SActionsScroll = '스크롤';
+  SActionsNavigate = '이동';
+  SActionsView = '보기';
+  SActionsFind = '찾기';
+  SActionsEdit = '편집';
+  SActionsCategory = '분류';
+  SActionsAdd = '표준 액션 추가...';
+  SBugReportSend = 'GitHub에 신고하기';
+  SBugReportCopied = '내용이 길어 앞부분만 넘어갔습니다. 전체 내용은 클립보드에 있으니 GitHub 입력란에 붙여 넣으십시오.';
+  SBugReportPublic = '아래 내용이 GitHub 이슈로 공개됩니다. 읽어 보고 빼거나 덧붙일 것을 고친 다음 버튼을 누르십시오. GitHub에서 한 번 더 확인하고 등록합니다.';
+  SBugReportSteps = '무엇을 하고 있었습니까';
+  SBugReportButton = '버그 신고';
+  SHelpNotMade = '도움말 페이지가 없습니다. 소스에서 빌드했다면 build-help.ps1을 실행하십시오.';
+  SHelpPrint = '인쇄';
+  SHelpHome = '첫 페이지';
+  SHelpForward = '앞으로 (Alt+Right)';
+  SMarkdownColumn = '제목';
+  SSafeDeleteOverload = '%s 은(는) 오버로드되어 있어 지우지 않았습니다';
+  SChangeParamsNoCall = '%s(%d): %s 을(를) 호출하지 않고 참조하거나 인수를 알 수 없어 매개변수를 바꾸지 않았습니다';
+  SChangeParamsOverload = '%s 은(는) 오버로드되어 있거나 조상 클래스에도 있어 매개변수를 바꾸지 않았습니다';
+  SIntroduceNoPlace = '선택한 식의 줄 바로 위에 문장을 넣으면 뜻이 달라집니다. 조건, 반복 또는 이어진 줄 안의 식은 옮기지 않습니다';
+  SRenameUnitFailed = '%s 파일의 이름을 바꿀 수 없어 아무것도 고치지 않았습니다: %s';
+  SRemoveWithUnsure = 'with 를 없애지 않았습니다. with 와 do 사이에 이름 하나만 있고, 그 타입과 조상 클래스를 모두 알 수 있고, 안에 다른 with 가 없어야 합니다';
+  SFindBadRegex = '정규식을 읽을 수 없습니다: %s';
+  SPasteReferencesDropped = '붙여넣은 컴포넌트가 가리키던 것이 이 폼에 없어 연결하지 않았습니다: %s';
+  SDebugLost = '디버거가 예기치 않게 종료되었습니다';
+  SAskReplaceForm = '%s 폼 파일이 이미 있습니다. 덮어쓸까요?';
+  SLogSavedAsUtf8 = '%s 의 인코딩을 UTF-8로 바꾸었습니다.';
+  SAskSaveAsUtf8 = '%s 에 %s 인코딩으로 저장할 수 없는 글자가 있습니다. UTF-8로 저장할까요?';
+  SLogRecoverKept = '되살리지 못한 내용이 있습니다. %s 파일에 남겨 두었습니다.';
+  SBuildRunning = '빌드하는 중입니다. 빌드가 끝난 뒤 다시 하십시오.';
+  SNewProjectBadLocation = '프로젝트를 만들 수 없는 위치입니다: %s';
+  SInspectTestData = '매개변수와 맞지 않는 테스트 데이터';
+  SInspectTestNotRun = '실행되지 않는 테스트';
+  SOptionsDamaged = '옵션 파일이 손상되어 %s 파일로 따로 보관했습니다. 옵션을 확인하십시오.';
+  SHelpBack = '뒤로 (Alt+Left)';
+  SBugReportTitle = '버그 보고서';
+  SBugReportEnvironment = '환경';
+  SBugReportItem = '항목';
+  SBugReportValue = '값';
+  SBugReportVersion = '버전';
+  SBugReportBuild = '빌드';
+  SBugReportProgram = '프로그램';
+  SBugReportPlugin = '플러그인';
+  SBugReportName = '이름';
+  SBugReportDescription = '설명';
+  SBugReportErrors = '오류 기록';
+  SBugReportLast = '마지막 시각';
+  SBugReportCount = '횟수';
+  SBugReportError = '오류';
+  SBugReportPlace = '위치';
   SAboutCopy = '복사(&C)';
-  SAboutAcknowledgements = '감사의 말(&A)...';
   SAboutVersionInfo = '버전 정보(&V)...';
   SAboutContributors = '후원·기여';
   SAboutOwner = '프로젝트 오너';
-  SAboutLicenses = '오픈소스 라이선스(&O)...';
+  SAboutLicenses = '오픈소스 라이선스(&O)';
   { the edition (10, 11), its version (26H2), the build and its update number }
   SAboutWindows = 'Windows %s (버전 %s, OS 빌드 %d.%d, 64비트)';
   SAboutMemory = 'Windows 가 쓸 수 있는 메모리: %s KB';
@@ -1057,6 +1169,8 @@ resourcestring
   SMessagesPrevious = '이전 메시지';
   SEditorAlignLines = '줄 맞추기';
   SFormCheck = '폼 검사';
+  SFormCheckFound = '폼 검사: %s - %d건을 찾았습니다. 오류 목록에서 두 번 누르면 그 자리로 갑니다';
+  SFormCheckNone = '폼 검사: %s - 고칠 것이 없습니다';
   SFormFix = '폼 검사 결과 고치기';
   SFormNamingRules = '컴포넌트 이름 규칙';
   SFormRenameComponent = '컴포넌트 이름 바꾸기';
@@ -1164,6 +1278,8 @@ resourcestring
   SLogXmlDocNoDeclaration = '설명을 달 선언 위에서 실행하세요';
   SApiClientTab = 'API 클라이언트';
   SApiClientFilter = 'API 컬렉션 (*.lumiapi)|*.lumiapi';
+  SApiClientImportFilter = 'Postman, OpenAPI (*.json;*.yaml;*.yml)|*.json;*.yaml;*.yml';
+  SApiClientNotImported = 'Postman 이나 OpenAPI 3 파일로 읽지 못했습니다: %s';
   SApiClientNoCurl = '클립보드에 curl 명령이 없습니다';
   SServiceRoutesTab = '서비스 경로';
   SServiceRoutesSource = '소스로 이동';
@@ -1180,11 +1296,11 @@ resourcestring
   SProjectCleanFailed = '%s 을(를) 지우지 못했습니다: %s';
   SLogRunNoOutput = '빌드는 됐지만 실행할 파일이 없습니다';
   SLogNoExecutionSource = '실행 지점의 소스를 찾을 수 없습니다: %s';
-  SFileSetNoName = '파일 묶음에는 이름이 필요합니다';
+  SFileSetNoName = '워크스페이스에는 이름이 필요합니다';
   SFileSetNoProject = '열린 프로젝트가 없습니다';
-  SFileSetUnknown = '그런 파일 묶음이 없습니다: %s';
-  SLogFileSetNone = '저장된 파일 묶음이 없습니다';
-  SLogFileSetSaved = '파일 묶음 %s: 파일 %d개를 저장했습니다 (저장하지 않은 새 파일은 빼고)';
+  SFileSetUnknown = '그런 워크스페이스가 없습니다: %s';
+  SLogFileSetNone = '저장한 워크스페이스가 없습니다';
+  SLogFileSetSaved = '워크스페이스 %s: 파일 %d개를 저장했습니다 (저장하지 않은 새 파일은 빼고)';
   SStatusModified = '수정됨';
   SStatusInsert = '삽입';
   SStatusOverwrite = '덮어쓰기';
@@ -1235,9 +1351,9 @@ resourcestring
   SOptionsImport = '설정 가져오기...';
   SOptionsExported = '설정을 내보냈습니다: %s';
   SOptionsImported = '설정을 가져왔습니다: %s';
-  SFileSetSave = '열린 파일 묶음 저장...';
-  SFileSetOpen = '열린 파일 묶음 열기...';
-  SPromptFileSetName = '묶음 이름:';
+  SFileSetSave = '워크스페이스 저장...';
+  SFileSetOpen = '워크스페이스 열기...';
+  SPromptFileSetName = '워크스페이스 이름:';
   SProjectConfigurationsNode = '빌드 구성';
   SProjectPlatformsNode = '대상 플랫폼';
   SProjectPlatformWin64 = 'Windows 64비트';
@@ -1294,7 +1410,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1258] of TResStringItem = (
+  IdeStringItems: array[0..1373] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1377,6 +1493,13 @@ const
     (Res: @SRemoveFromGroupAsk; Name: 'SRemoveFromGroupAsk'),
     (Res: @SAlreadyInGroup; Name: 'SAlreadyInGroup'),
     (Res: @SLanguageNotAdded; Name: 'SLanguageNotAdded'),
+    (Res: @SNotALibrary; Name: 'SNotALibrary'),
+    (Res: @SNoLibraryExports; Name: 'SNoLibraryExports'),
+    (Res: @SApiPascalUnit; Name: 'SApiPascalUnit'),
+    (Res: @SApiCHeader; Name: 'SApiCHeader'),
+    (Res: @SApiCSharpClass; Name: 'SApiCSharpClass'),
+    (Res: @SNoUnusedUnits; Name: 'SNoUnusedUnits'),
+    (Res: @SNoMissingUnits; Name: 'SNoMissingUnits'),
     (Res: @SProjectFileExists; Name: 'SProjectFileExists'),
     (Res: @SProjectFileAdded; Name: 'SProjectFileAdded'),
     (Res: @SRenameConflict; Name: 'SRenameConflict'),
@@ -1455,6 +1578,9 @@ const
     (Res: @SOptionsExceptionType; Name: 'SOptionsExceptionType'),
     (Res: @SOptionsSectionAutosave; Name: 'SOptionsSectionAutosave'),
     (Res: @SOptionsReopenLastProject; Name: 'SOptionsReopenLastProject'),
+    (Res: @SOptionsOpenMainForm; Name: 'SOptionsOpenMainForm'),
+    (Res: @SOptionsMinimapShade; Name: 'SOptionsMinimapShade'),
+    (Res: @SOptionsMinimapMarks; Name: 'SOptionsMinimapMarks'),
     (Res: @SOptionsSectionDesktop; Name: 'SOptionsSectionDesktop'),
     (Res: @SOptionsStartupDesktop; Name: 'SOptionsStartupDesktop'),
     (Res: @SOptionsDebugDesktop; Name: 'SOptionsDebugDesktop'),
@@ -1639,6 +1765,8 @@ const
     (Res: @SNewProjectUserTemplates; Name: 'SNewProjectUserTemplates'),
     (Res: @SProjectKindVclApp; Name: 'SProjectKindVclApp'),
     (Res: @SProjectKindConsoleApp; Name: 'SProjectKindConsoleApp'),
+    (Res: @SProjectKindLibrary; Name: 'SProjectKindLibrary'),
+    (Res: @SProjectKindActiveX; Name: 'SProjectKindActiveX'),
     (Res: @SProjectKindPackage; Name: 'SProjectKindPackage'),
     (Res: @SProjectKindTestProject; Name: 'SProjectKindTestProject'),
     (Res: @SNewProjectName; Name: 'SNewProjectName'),
@@ -1652,6 +1780,19 @@ const
     (Res: @SNewProjectBadName; Name: 'SNewProjectBadName'),
     (Res: @SNewProjectExists; Name: 'SNewProjectExists'),
     (Res: @SProjectDocumentsNode; Name: 'SProjectDocumentsNode'),
+    (Res: @SProjectCodeNode; Name: 'SProjectCodeNode'),
+    (Res: @SNewItemsPlugins; Name: 'SNewItemsPlugins'),
+    (Res: @SNewAboutVclApp; Name: 'SNewAboutVclApp'),
+    (Res: @SNewAboutConsoleApp; Name: 'SNewAboutConsoleApp'),
+    (Res: @SNewAboutLibrary; Name: 'SNewAboutLibrary'),
+    (Res: @SNewAboutActiveX; Name: 'SNewAboutActiveX'),
+    (Res: @SNewAboutPackage; Name: 'SNewAboutPackage'),
+    (Res: @SNewAboutTestProject; Name: 'SNewAboutTestProject'),
+    (Res: @SNewAboutForm; Name: 'SNewAboutForm'),
+    (Res: @SNewAboutUnit; Name: 'SNewAboutUnit'),
+    (Res: @SNewAboutFrame; Name: 'SNewAboutFrame'),
+    (Res: @SNewAboutDataModule; Name: 'SNewAboutDataModule'),
+    (Res: @SNewAboutTestCase; Name: 'SNewAboutTestCase'),
     (Res: @SNewDocumentName; Name: 'SNewDocumentName'),
     (Res: @SNewDocumentExists; Name: 'SNewDocumentExists'),
     (Res: @SDocTemplateBlank; Name: 'SDocTemplateBlank'),
@@ -1905,6 +2046,12 @@ const
     (Res: @SMenuBarNewItem; Name: 'SMenuBarNewItem'),
     (Res: @SVerbMenuDesigner; Name: 'SVerbMenuDesigner'),
     (Res: @SVerbActionListEditor; Name: 'SVerbActionListEditor'),
+    (Res: @SColumnName; Name: 'SColumnName'),
+    (Res: @SColumnCaption; Name: 'SColumnCaption'),
+    (Res: @SColumnShortCut; Name: 'SColumnShortCut'),
+    (Res: @SColumnType; Name: 'SColumnType'),
+    (Res: @SColumnKind; Name: 'SColumnKind'),
+    (Res: @SColumnFile; Name: 'SColumnFile'),
     (Res: @SAlignBarLefts; Name: 'SAlignBarLefts'),
     (Res: @SAlignBarCenters; Name: 'SAlignBarCenters'),
     (Res: @SAlignBarCenterAcross; Name: 'SAlignBarCenterAcross'),
@@ -2280,6 +2427,10 @@ const
     (Res: @SProjectStripSymbols; Name: 'SProjectStripSymbols'),
     (Res: @SProjectRuntimePackages; Name: 'SProjectRuntimePackages'),
     (Res: @SPackageAbiMismatch; Name: 'SPackageAbiMismatch'),
+    (Res: @SPackageNotLoaded; Name: 'SPackageNotLoaded'),
+    (Res: @SPackageFileMissing; Name: 'SPackageFileMissing'),
+    (Res: @SPackagesNotLoaded; Name: 'SPackagesNotLoaded'),
+    (Res: @SPackagesRebuildAsk; Name: 'SPackagesRebuildAsk'),
     (Res: @SPackageCoreConflict; Name: 'SPackageCoreConflict'),
     (Res: @SPackageStaticIde; Name: 'SPackageStaticIde'),
     (Res: @SProjectStackSize; Name: 'SProjectStackSize'),
@@ -2344,8 +2495,80 @@ const
     (Res: @SPromptWatchGroup; Name: 'SPromptWatchGroup'),
     (Res: @SOptionsDebugChildren; Name: 'SOptionsDebugChildren'),
     (Res: @SAboutLoadedPackages; Name: 'SAboutLoadedPackages'),
+    (Res: @SFileNotJson; Name: 'SFileNotJson'),
+    (Res: @SActionVirtualList; Name: 'SActionVirtualList'),
+    (Res: @SActionStaticList; Name: 'SActionStaticList'),
+    (Res: @SActionsSheet; Name: 'SActionsSheet'),
+    (Res: @SActionsPivot; Name: 'SActionsPivot'),
+    (Res: @SActionsVerticalGrid; Name: 'SActionsVerticalGrid'),
+    (Res: @SActionsBandGrid; Name: 'SActionsBandGrid'),
+    (Res: @SActionsTreeList; Name: 'SActionsTreeList'),
+    (Res: @SActionsMedia; Name: 'SActionsMedia'),
+    (Res: @SActionsHelp; Name: 'SActionsHelp'),
+    (Res: @SActionsInternet; Name: 'SActionsInternet'),
+    (Res: @SActionsWindow; Name: 'SActionsWindow'),
+    (Res: @SActionsTab; Name: 'SActionsTab'),
+    (Res: @SActionsList; Name: 'SActionsList'),
+    (Res: @SActionsFormat; Name: 'SActionsFormat'),
+    (Res: @SActionsDialog; Name: 'SActionsDialog'),
+    (Res: @SActionsFile; Name: 'SActionsFile'),
+    (Res: @SActionsDataSet; Name: 'SActionsDataSet'),
+    (Res: @SActionsGrid; Name: 'SActionsGrid'),
+    (Res: @SActionsExport; Name: 'SActionsExport'),
+    (Res: @SActionsPrint; Name: 'SActionsPrint'),
+    (Res: @SActionsContent; Name: 'SActionsContent'),
+    (Res: @SActionsScroll; Name: 'SActionsScroll'),
+    (Res: @SActionsNavigate; Name: 'SActionsNavigate'),
+    (Res: @SActionsView; Name: 'SActionsView'),
+    (Res: @SActionsFind; Name: 'SActionsFind'),
+    (Res: @SActionsEdit; Name: 'SActionsEdit'),
+    (Res: @SActionsCategory; Name: 'SActionsCategory'),
+    (Res: @SActionsAdd; Name: 'SActionsAdd'),
+    (Res: @SBugReportSend; Name: 'SBugReportSend'),
+    (Res: @SBugReportCopied; Name: 'SBugReportCopied'),
+    (Res: @SBugReportPublic; Name: 'SBugReportPublic'),
+    (Res: @SBugReportSteps; Name: 'SBugReportSteps'),
+    (Res: @SBugReportButton; Name: 'SBugReportButton'),
+    (Res: @SHelpNotMade; Name: 'SHelpNotMade'),
+    (Res: @SHelpPrint; Name: 'SHelpPrint'),
+    (Res: @SHelpHome; Name: 'SHelpHome'),
+    (Res: @SHelpForward; Name: 'SHelpForward'),
+    (Res: @SMarkdownColumn; Name: 'SMarkdownColumn'),
+    (Res: @SSafeDeleteOverload; Name: 'SSafeDeleteOverload'),
+    (Res: @SChangeParamsNoCall; Name: 'SChangeParamsNoCall'),
+    (Res: @SChangeParamsOverload; Name: 'SChangeParamsOverload'),
+    (Res: @SIntroduceNoPlace; Name: 'SIntroduceNoPlace'),
+    (Res: @SRenameUnitFailed; Name: 'SRenameUnitFailed'),
+    (Res: @SRemoveWithUnsure; Name: 'SRemoveWithUnsure'),
+    (Res: @SFindBadRegex; Name: 'SFindBadRegex'),
+    (Res: @SPasteReferencesDropped; Name: 'SPasteReferencesDropped'),
+    (Res: @SDebugLost; Name: 'SDebugLost'),
+    (Res: @SAskReplaceForm; Name: 'SAskReplaceForm'),
+    (Res: @SLogSavedAsUtf8; Name: 'SLogSavedAsUtf8'),
+    (Res: @SAskSaveAsUtf8; Name: 'SAskSaveAsUtf8'),
+    (Res: @SLogRecoverKept; Name: 'SLogRecoverKept'),
+    (Res: @SBuildRunning; Name: 'SBuildRunning'),
+    (Res: @SNewProjectBadLocation; Name: 'SNewProjectBadLocation'),
+    (Res: @SInspectTestData; Name: 'SInspectTestData'),
+    (Res: @SInspectTestNotRun; Name: 'SInspectTestNotRun'),
+    (Res: @SOptionsDamaged; Name: 'SOptionsDamaged'),
+    (Res: @SHelpBack; Name: 'SHelpBack'),
+    (Res: @SBugReportTitle; Name: 'SBugReportTitle'),
+    (Res: @SBugReportEnvironment; Name: 'SBugReportEnvironment'),
+    (Res: @SBugReportItem; Name: 'SBugReportItem'),
+    (Res: @SBugReportValue; Name: 'SBugReportValue'),
+    (Res: @SBugReportVersion; Name: 'SBugReportVersion'),
+    (Res: @SBugReportBuild; Name: 'SBugReportBuild'),
+    (Res: @SBugReportProgram; Name: 'SBugReportProgram'),
+    (Res: @SBugReportPlugin; Name: 'SBugReportPlugin'),
+    (Res: @SBugReportName; Name: 'SBugReportName'),
+    (Res: @SBugReportDescription; Name: 'SBugReportDescription'),
+    (Res: @SBugReportErrors; Name: 'SBugReportErrors'),
+    (Res: @SBugReportLast; Name: 'SBugReportLast'),
+    (Res: @SBugReportCount; Name: 'SBugReportCount'),
+    (Res: @SBugReportError; Name: 'SBugReportError'),
+    (Res: @SBugReportPlace; Name: 'SBugReportPlace'),
     (Res: @SAboutCopy; Name: 'SAboutCopy'),
-    (Res: @SAboutAcknowledgements; Name: 'SAboutAcknowledgements'),
     (Res: @SAboutVersionInfo; Name: 'SAboutVersionInfo'),
     (Res: @SAboutContributors; Name: 'SAboutContributors'),
     (Res: @SAboutOwner; Name: 'SAboutOwner'),
@@ -2482,6 +2705,8 @@ const
     (Res: @SLogXmlDocNoDeclaration; Name: 'SLogXmlDocNoDeclaration'),
     (Res: @SApiClientTab; Name: 'SApiClientTab'),
     (Res: @SApiClientFilter; Name: 'SApiClientFilter'),
+    (Res: @SApiClientImportFilter; Name: 'SApiClientImportFilter'),
+    (Res: @SApiClientNotImported; Name: 'SApiClientNotImported'),
     (Res: @SApiClientNoCurl; Name: 'SApiClientNoCurl'),
     (Res: @SServiceRoutesTab; Name: 'SServiceRoutesTab'),
     (Res: @SServiceRoutesSource; Name: 'SServiceRoutesSource'),
@@ -2553,7 +2778,13 @@ const
     (Res: @SFileTypePackage; Name: 'SFileTypePackage'),
     (Res: @SFileTypeUnit; Name: 'SFileTypeUnit'),
     (Res: @SFileTypeForm; Name: 'SFileTypeForm'),
-    (Res: @SLogFileAssociationFailed; Name: 'SLogFileAssociationFailed'));
+    (Res: @SLogFileAssociationFailed; Name: 'SLogFileAssociationFailed'),
+    (Res: @SFormCheckFound; Name: 'SFormCheckFound'),
+    (Res: @SFormCheckNone; Name: 'SFormCheckNone'),
+    (Res: @SProjectVersionMinor; Name: 'SProjectVersionMinor'),
+    (Res: @SProjectVersionRelease; Name: 'SProjectVersionRelease'),
+    (Res: @SProjectVersionBuild; Name: 'SProjectVersionBuild'),
+    (Res: @SProjectVersionAuto; Name: 'SProjectVersionAuto'));
 
 function IdeText(const AName: string): string;
 begin

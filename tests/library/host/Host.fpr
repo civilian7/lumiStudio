@@ -1,0 +1,256 @@
+program Host;
+
+{ Host <report> <Shapes.dll's folder> <Orders.ocx>: the import unit of the one called, the other put on a form and used, in
+  this process and without a line in the registry but in a key of the test's own. One line per check, "ok" or "FAIL". }
+
+{$APPTYPE GUI}
+
+uses
+  SysUtils, Classes, Variants, Types, Winapi.Windows, Winapi.ActiveX, System.Win.Registry,
+  Vcl.Styles, Vcl.Graphics, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.OleControl, ShapesImport;
+
+const
+  OrderFormClass = '{7B0B8C52-5C0E-4F0B-9E55-2C6A3D1F4A10}';
+  TestKey = 'Software\Lumi\LibraryTest';
+
+type
+  TGetClassObject = function(constref AClassId, AInterfaceId: TGUID; out AObject): HRESULT; stdcall;
+  TPlain = function: HRESULT; stdcall;
+  TInstall = function(AInstall: BOOL; ACommandLine: PWideChar): HRESULT; stdcall;
+
+  TListener = class
+    procedure Heard(ASender: TObject; ADispId: Integer; const AName: string; const AArguments: TArray<OleVariant>;
+      var AResult: OleVariant);
+  end;
+
+var
+  Report: TStringList;
+  Failed: Integer;
+  Events: string;
+
+procedure Check(AOk: Boolean; const AName, ADetail: string);
+begin
+  Report.Add((if AOk then 'ok   ' else 'FAIL ') + AName + ': ' + ADetail);
+  if not AOk then
+    Inc(Failed);
+end;
+
+procedure TListener.Heard(ASender: TObject; ADispId: Integer; const AName: string; const AArguments: TArray<OleVariant>;
+  var AResult: OleVariant);
+begin
+  Events := Events + AName + '(';
+  for var Argument in AArguments do
+    Events := Events + VarToStr(Argument) + ' ';
+  Events := Events.Trim + ')';
+end;
+
+function CountWidths(const AShape: TShape; AData: Pointer): Boolean; stdcall;
+begin
+  PDouble(AData)^ := PDouble(AData)^ + AShape.Width;
+  Result := True;
+end;
+
+procedure CheckImport;
+begin
+  Check((Version = 7) and (AddNumbers(MaxInt, 1) = 2147483648) and (Sum([1, 2, 3, 4]) = 10), 'import', 'numbers');
+  var Shape := Default(TShape);
+  Shape.Width := 2;
+  Shape.Height := 3;
+  Scale(Shape, 2);
+  var Widths: Double := 0;
+  Check((Shape.Width = 4) and IsLarge(Shape, 23) and not IsLarge(Shape, 24) and (Visit(Shape, @CountWidths, @Widths) = 1) and
+    (Widths = 4), 'import', 'a record and a callback');
+  var Mark: TMark;
+  Check((NextColor(coRed, Mark) = coGreen) and (Mark.Value = -5) and (HalfOf(Mark) = -2.5) and (string(Greet('Pascal')) = 'hello Pascal') and
+    (Moved(Point(3, 4), -2).X = 1), 'import', 'an enumeration, a packed record, a text, a point');
+end;
+
+{ registered for this user in a key that is the test's own, looked at, taken out }
+procedure CheckRegistration(AModule: HMODULE);
+
+  function KeysBelow(AKey: HKEY; const APath: string): Integer;
+  begin
+    Result := 0;
+    var Registry := autofree TRegistry.Create(KEY_READ);
+    Registry.RootKey := AKey;
+    if not Registry.OpenKeyReadOnly(APath) then
+      Exit;
+    var Names := autofree TStringList.Create;
+    Registry.GetKeyNames(Names);
+    Result := Names.Count;
+    Registry.CloseKey;
+    for var Name in Names do
+      Result := Result + KeysBelow(AKey, APath + '\' + Name);
+  end;
+
+begin
+  var Own: HKEY;
+  RegCreateKeyExW(HKEY_CURRENT_USER, TestKey, 0, nil, 0, KEY_ALL_ACCESS, nil, Own, nil);
+  { what the library and Windows' own type library code take for the user's and the computer's keys }
+  RegOverridePredefKey(HKEY_CURRENT_USER, Own);
+  RegOverridePredefKey(HKEY_LOCAL_MACHINE, Own);
+  var Registered := TInstall(GetProcAddress(AModule, 'DllInstall'))(True, 'user');
+  RegOverridePredefKey(HKEY_CURRENT_USER, 0);
+  RegOverridePredefKey(HKEY_LOCAL_MACHINE, 0);
+  try
+    var Registry := autofree TRegistry.Create(KEY_READ);
+    Registry.RootKey := HKEY_CURRENT_USER;
+    var Server := '';
+    if Registry.OpenKeyReadOnly(TestKey + '\Software\Classes\CLSID\' + OrderFormClass + '\InprocServer32') then
+      Server := Registry.ReadString('');
+    var Written := KeysBelow(HKEY_CURRENT_USER, TestKey);
+    Registry.CloseKey;
+    var TypeLibraries := KeysBelow(HKEY_CURRENT_USER, TestKey + '\Software\Classes\TypeLib');
+    RegOverridePredefKey(HKEY_CURRENT_USER, Own);
+    RegOverridePredefKey(HKEY_LOCAL_MACHINE, Own);
+    var Unregistered := TInstall(GetProcAddress(AModule, 'DllInstall'))(False, 'user');
+    RegOverridePredefKey(HKEY_CURRENT_USER, 0);
+    RegOverridePredefKey(HKEY_LOCAL_MACHINE, 0);
+    var ClassesLeft := KeysBelow(HKEY_CURRENT_USER, TestKey + '\Software\Classes\CLSID');
+    Check((Registered = S_OK) and SameText(ExtractFileName(Server), 'Orders.ocx') and (Unregistered = S_OK) and (Written > 5) and
+      (TypeLibraries > 3) and (ClassesLeft = 0), 'registration', Format('%x %s %d keys (%d of type libraries), %x %d left', [Registered, Server, Written, TypeLibraries, Unregistered, ClassesLeft]));
+  finally
+    RegCloseKey(Own);
+    RegDeleteTreeW(HKEY_CURRENT_USER, TestKey);
+  end;
+end;
+
+{ all that is of the control is let go when this returns }
+procedure UseControl(Module: HMODULE);
+begin
+  var Factory: IUnknown;
+  var ClassId := StringToGUID(OrderFormClass);
+  var Got := TGetClassObject(GetProcAddress(Module, 'DllGetClassObject'))(ClassId, IUnknown, Factory);
+  var Other: IUnknown;
+  var NotOurs := TGetClassObject(GetProcAddress(Module, 'DllGetClassObject'))(IUnknown, IUnknown, Other);
+  Check((Got = S_OK) and (NotOurs = CLASS_E_CLASSNOTAVAILABLE), 'class object', Format('%x %x', [Got, NotOurs]));
+  var Cookie: Cardinal := 0;
+  CoRegisterClassObject(ClassId, Factory, CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, Cookie);
+
+  var Form := TForm.Create(nil);
+  Form.SetBounds(100, 100, 500, 400);
+  var Listener := TListener.Create;
+  var Control := TOleControl.Create(Form);
+  Control.Parent := Form;
+  Control.SetBounds(20, 20, 320, 180);
+  Control.ClassId := OrderFormClass;
+  Control.OnEvent := Listener.Heard;
+  Form.Show;
+  Application.ProcessMessages;
+  var Data := '';
+  try
+    Check(Control.CreateControl and Control.Active, 'create', 'made and in place');
+    Application.ProcessMessages;
+    var InPlace: IOleWindow;
+    var Window: HWND := 0;
+    if Succeeded(Control.Unknown.QueryInterface(IOleWindow, InPlace)) then
+      InPlace.GetWindow(Window);
+    var Place: TRect;
+    GetWindowRect(Window, Place);
+    var Dpi := GetDpiForWindow(Window);
+    Check((Window <> 0) and IsWindowVisible(Window) and IsChild(Form.Handle, Window) and
+      (Abs(Place.Right - Place.Left - MulDiv(320, Dpi, 96)) <= 1) and (Abs(Place.Bottom - Place.Top - MulDiv(180, Dpi, 96)) <= 1),
+      'window', Format('%d x %d at %d dpi', [Place.Right - Place.Left, Place.Bottom - Place.Top, Dpi]));
+
+    Control.SetOleProperty('Customer', '한글 상사');
+    Control.SetOleProperty('Total', 100);
+    Control.SetOleProperty('DueDate', EncodeDate(2026, 12, 29));
+    Control.SetOleProperty('IsUrgent', True);
+    Check((Control.GetOleProperty('Customer') = '한글 상사') and (Control.GetOleProperty('Total') = 100) and
+      (VarType(Control.GetOleProperty('DueDate')) = varDate) and (Control.GetOleProperty('IsUrgent') = True) and
+      (Control.GetOleProperty('SizeText') = '320 x 180'), 'properties', VarToStr(Control.GetOleProperty('SizeText')));
+    var Answer := Control.CallMethod('Add', [3, 1.5, 'nails']);
+    Check((Answer = 4.5) and (Control.GetOleProperty('Total') = 104.5) and (Events = 'Added(3 nails)'), 'method and event',
+      VarToStr(Answer) + ' ' + Events);
+    Check((Control.CallMethod('Echo', ['x']) = 'x') and (Control.CallMethod('Echo', [12]) = 12), 'variant', 'given back');
+
+    var Said := '';
+    try
+      Control.CallMethod('Refuse', ['late']);
+    except
+      on E: Exception do
+        Said := E.Message;
+    end;
+    Check(Said.Contains('refused: late'), 'exception', Said);
+    Said := '';
+    try
+      Control.CallMethod('CustomerEdit', []);
+    except
+      on E: Exception do
+        Said := string(E.ClassName);
+    end;
+    Check(Said <> '', 'not marked', 'a member without OleMember is not there');
+
+    { a key, as the window's message loop gives it }
+    Control.SetFocus;
+    Application.ProcessMessages;
+    Form.SetBounds(100, 100, 700, 500);
+    Control.SetBounds(20, 20, 400, 240);
+    Application.ProcessMessages;
+    Check(Control.GetOleProperty('SizeText') = '400 x 240', 'resized', VarToStr(Control.GetOleProperty('SizeText')));
+    { its picture, as a container prints it }
+    var Picture := Vcl.Graphics.TBitmap.Create;
+    Picture.SetSize(400, 240);
+    var Whole := Rect(0, 0, 400, 240);
+    var Drawn := OleDraw(Control.Unknown, Integer(DVASPECT_CONTENT), Picture.Canvas.Handle, Whole);
+    var Colors := autofree TStringList.Create;
+    Colors.Sorted := True;
+    Colors.Duplicates := dupIgnore;
+    for var X := 0 to 39 do
+      for var Y := 0 to 23 do
+        Colors.Add(IntToStr(Picture.Canvas.Pixels[X * 10, Y * 10]));
+    if ParamCount > 3 then
+      Picture.SaveToFile(ParamStr(4));
+    Picture.Free;
+    Check((Drawn = S_OK) and (Colors.Count > 1), 'picture', Format('%x, %d colours', [Drawn, Colors.Count]));
+    Data := Control.OleData;
+    Control.DestroyControl;
+    Check(not Control.Active and not IsWindow(Window), 'destroyed', 'its window with it');
+
+    { made again from what it kept }
+    var Second := TOleControl.Create(Form);
+    Second.Parent := Form;
+    Second.SetBounds(20, 20, 320, 180);
+    Second.ClassId := OrderFormClass;
+    Second.OleData := Data;
+    Check(Second.CreateControl and (Second.GetOleProperty('Customer') = '한글 상사') and (Second.GetOleProperty('Total') = 104.5) and
+      (Second.GetOleProperty('DueDate') = EncodeDate(2026, 12, 29)) and (Second.GetOleProperty('IsUrgent') = True), 'kept',
+      IntToStr(Length(Data)) + ' characters');
+    Second.DestroyControl;
+  except
+    on E: Exception do
+      Check(False, 'control', E.ClassName + ': ' + E.Message);
+  end;
+  Form.Free;
+  Listener.Free;
+  CoRevokeClassObject(Cookie);
+  Factory := nil;
+end;
+
+procedure CheckControl(const AOcx: string);
+begin
+  var Module := LoadLibrary(PChar(AOcx));
+  Check(Module <> 0, 'load', AOcx + (if Module = 0 then ' ' + SysErrorMessage(GetLastError) else ''));
+  if Module = 0 then
+    Exit;
+  UseControl(Module);
+  CheckRegistration(Module);
+  Check(TPlain(GetProcAddress(Module, 'DllCanUnloadNow'))() = S_OK, 'unload', 'nothing of it lives');
+  Check(FreeLibrary(Module), 'freed', 'unloaded');
+end;
+
+begin
+  Report := TStringList.Create;
+  Application.Initialize;
+  Application.Unattended := True;
+  try
+    CheckImport;
+    CheckControl(ParamStr(3));
+  except
+    on E: Exception do
+      Check(False, 'run', E.ClassName + ': ' + E.Message);
+  end;
+  Report.SaveToFile(ParamStr(1), TEncoding.UTF8);
+  if Failed > 0 then
+    Halt(1);
+end.

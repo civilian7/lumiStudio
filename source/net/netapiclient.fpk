@@ -1,7 +1,8 @@
 package netapiclient;
 
 { The API client tool's engine (Tools > API Client; SmartWorks' apiclient): requests and their
-  collections, environments, the runner, curl import and export, history. Run-only. }
+  collections, environments, the runner, checks and values taken out of a response, a folder run at once, import from
+  Postman and OpenAPI, export as curl and Pascal, history. Run-only. }
 {$RUNONLY}
 {$I package.inc}
 
@@ -18,6 +19,10 @@ contains
   Net.ApiClient.Model,
   Net.ApiClient.Env,
   Net.ApiClient.Runner,
+  Net.ApiClient.Checks,
+  Net.ApiClient.Suite,
+  Net.ApiClient.Import,
+  Net.ApiClient.Code,
   Net.ApiClient.Curl,
   Net.ApiClient.History;
 

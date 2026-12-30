@@ -8,6 +8,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.ControlCommands,
   Vcl.ActionTargets,
   System.SysUtils,
   System.Classes,
@@ -517,6 +518,10 @@ type
     ///   이 메서드가 자손까지 함께 처리합니다(<see cref="TTreeListNode.Reparent"/>).</para>
     /// </remarks>
     function  MoveNode(ANode, ANewParent: TTreeListNode; AIndex: Integer = -1): Boolean;
+    /// <summary>노드를 더하고 지우고 옮기는 것이 이 컨트롤의 일이면 True. 노드가 레코드면 False.</summary>
+    function  OwnsStructure: Boolean; virtual;
+    /// <summary>그리드의 명령 앞에 펼치기·접기와 노드 명령을 더한다.</summary>
+    procedure ListCommands(AList: TControlCommands); override;
     /// <summary>현재 선택된 노드(없으면 nil).</summary>
     function  Selected: TTreeListNode;
     /// <summary>
@@ -677,6 +682,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Vcl.TreeListActions,
   System.IOUtils,
   System.StrUtils,
   System.Generics.Defaults,
@@ -2441,6 +2447,11 @@ begin
   Invalidate;
 end;
 
+function TTreeList.OwnsStructure: Boolean;
+begin
+  Result := True;
+end;
+
 function TTreeList.MoveNode(ANode, ANewParent: TTreeListNode; AIndex: Integer): Boolean;
 
   { ANode 가 ACandidate 의 조상인가 — 자기 후손으로 옮기는 것을 막는 판정. }
@@ -3102,6 +3113,35 @@ end;
 
 var
   TreeListResStrings: array[0..4] of TResStringItem;
+
+procedure TTreeList.ListCommands(AList: TControlCommands);
+
+  procedure Add(const AId: string; ACommand: TTreeListCommand; APlaces: TCommandPlaces);
+  begin
+    var Action := TTreeListAction.Create(nil);
+    Action.Command := ACommand;
+    var Item := AList.Add(AId, Action, APlaces);
+    Item.HidesWhenOff := True;
+    Item.NeedsUser := ACommand = tlDeleteNode;
+  end;
+
+begin
+  Add('Expand', tlExpand, [cpMenu]);
+  Add('Collapse', tlCollapse, [cpMenu]);
+  Add('ExpandAll', tlExpandAll, [cpToolBar, cpMenu]);
+  Add('CollapseAll', tlCollapseAll, [cpToolBar, cpMenu]);
+  Add('CheckAll', tlCheckAll, [cpMenu]);
+  Add('UncheckAll', tlUncheckAll, [cpMenu]);
+  Add('AddNode', tlAddNode, []);
+  Add('AddChild', tlAddChild, []);
+  Add('DeleteNode', tlDeleteNode, []);
+  Add('MoveUp', tlMoveUp, []);
+  Add('MoveDown', tlMoveDown, []);
+  Add('Indent', tlIndent, []);
+  Add('Outdent', tlOutdent, []);
+  AList.Line;
+  inherited;
+end;
 
 initialization
   TreeListResStrings[0].Res := @STreeListJsonNodeEmpty; TreeListResStrings[0].Name := 'STreeListJsonNodeEmpty';

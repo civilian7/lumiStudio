@@ -7,6 +7,9 @@ uses
 
 type
   TTextEditorMinimap = class(TPersistent)
+  public const
+    /// <summary><c>Options</c> 의 기본값 — 책갈피와 특수 문자를 뺀 모든 표시.</summary>
+    DEFAULT_OPTIONS = [moMinimapDragsScrollBar, moShowSearchResults, moShowSelection, moShowDiagnostics, moShowModifiedLines];
   strict private
     FAlign: TTextEditorMinimapAlign;
     FCharHeight: Integer;
@@ -22,6 +25,7 @@ type
     FWidth: Integer;
     procedure DoChange;
     procedure SetAlign(const AValue: TTextEditorMinimapAlign);
+    procedure SetOptions(const AValue: TTextEditorMinimapOptions);
     procedure SetOnChange(const AValue: TNotifyEvent);
     procedure SetVisible(const AValue: Boolean);
     procedure SetWidth(const AValue: Integer);
@@ -41,7 +45,7 @@ type
     property Align: TTextEditorMinimapAlign read FAlign write SetAlign default maRight;
     property Cursor: TCursor read FCursor write FCursor default crArrow;
     property Indicator: TTextEditorMinimapIndicator read FIndicator write FIndicator;
-    property Options: TTextEditorMinimapOptions read FOptions write FOptions default [moMinimapDragsScrollBar];
+    property Options: TTextEditorMinimapOptions read FOptions write SetOptions default DEFAULT_OPTIONS;
     property Shadow: TTextEditorMinimapShadow read FShadow write FShadow;
     property Visible: Boolean read FVisible write SetVisible default False;
     property Width: Integer read FWidth write SetWidth default 140;
@@ -59,7 +63,7 @@ begin
   FAlign := maRight;
   FClicked := False;
   FCursor := crArrow;
-  FOptions := [moMinimapDragsScrollBar];
+  FOptions := DEFAULT_OPTIONS;
   FTopLine := 1;
   FVisible := False;
   FWidth := 140;
@@ -82,6 +86,7 @@ begin
   with ASource as TTextEditorMinimap do
   begin
     Self.FAlign := FAlign;
+    Self.FIndicator.Assign(FIndicator);
     Self.FShadow.Assign(FShadow);
     Self.FOptions := FOptions;
     Self.FVisible := FVisible;
@@ -92,6 +97,15 @@ begin
   end
   else
     inherited Assign(ASource);
+end;
+
+procedure TTextEditorMinimap.SetOptions(const AValue: TTextEditorMinimapOptions);
+begin
+  if FOptions <> AValue then
+  begin
+    FOptions := AValue;
+    DoChange;
+  end;
 end;
 
 procedure TTextEditorMinimap.ChangeScale(const AMultiplier, ADivider: Integer);

@@ -55,6 +55,8 @@ type
   ///   <c>TEnumHelper.Names&lt;TAlignment&gt;(True)</c>,
   ///   <c>TEnumHelper.StringToSet&lt;TFontStyles&gt;('fsBold,fsItalic')</c>.
   ///   주의: 값을 정해 준 열거형(<c>(eA = -1, eB = 5)</c>)은 RTTI 가 없어 지원하지 않는다 — <c>ENotSupportedException</c>.
+  ///   이름을 받는 곳은 모두 등록된 별칭도 받는다(<c>csDropDownList</c> = <c>cbsDropDownList</c>,
+  ///   <see cref="RegisterAlias"/>). 값 → 이름은 언제나 선언된 이름이다.
   ///   주의: 한 열거형의 문자열 변환만 필요하면 이 클래스 대신 그 타입의 <c>record helper</c> 로 <c>ToString</c> 을 둔다(전역 규칙).
   /// </remarks>
   TEnumHelper = class sealed
@@ -87,6 +89,8 @@ type
     class function  HighAsInteger<T>: Integer; overload; static;
     /// <summary>열거형의 마지막 서수 — 값으로 타입을 추론하는 판.</summary>
     class function  HighAsInteger<T>(const AEnumValue: T): Integer; overload; static;
+    /// <summary>서수 → 선언된 이름 — 타입을 실행 중에 아는 판. 범위 밖이면 빈 글.</summary>
+    class function  OrdinalToString(AType: PTypeInfo; const AOrdinal: Integer): string; static;
     /// <summary>정수가 그 열거형의 서수 범위 안인가.</summary>
     class function  IntegerInRange<T>(const AIntegerValue: Integer): Boolean; overload; static;
     /// <summary>정수가 그 열거형의 서수 범위 안인가 — 값으로 타입을 추론하는 판.</summary>
@@ -121,7 +125,7 @@ type
     /// <exception cref="ENotSupportedException">열거형의 집합이 아니거나 원소 타입에 RTTI 가 없으면.</exception>
     class function  SetToString<TSet>(const ASet: TSet; const ABrackets: Boolean = False): string; static;
     /// <summary>이름 → 값. 알 수 없으면 기본값.</summary>
-    /// <param name="AEnumString">이름(대소문자 무시, <c>TType.Name</c> 꼴도 받는다).</param>
+    /// <param name="AEnumString">이름이나 별칭(대소문자 무시).</param>
     /// <param name="ADefault">실패 시 돌려줄 값.</param>
     /// <param name="AAllowStrippedName">True 면 접두어를 뗀 이름도 받는다(맞는 값이 정확히 하나일 때만).</param>
     class function  StringToEnumDef<T>(const AEnumString: string; const ADefault: T;
@@ -138,12 +142,24 @@ type
       const AAllowStrippedName: Boolean = False): Boolean; static;
     /// <summary>문자열 → 집합. 실패하면 False 이고 <paramref name="ASet"/> 는 빈 집합.</summary>
     class function  TryStringToSet<TSet>(const ASetString: string; out ASet: TSet): Boolean; static;
+    /// <summary>이름이나 별칭 → 서수 — 타입을 실행 중에 아는 판. 대소문자를 가리지 않고, 모르면 False 이고 -1.</summary>
+    /// <param name="AType">열거형의 타입 정보. 열거형이 아니면 False.</param>
+    class function  TryStringToOrdinal(AType: PTypeInfo; const AEnumString: string; out AOrdinal: Integer): Boolean; static;
     /// <summary>모든 값(차례대로) — <c>for LAlign in TEnumHelper.Values&lt;TAlign&gt; do</c>.</summary>
     class function  Values<T>: TArray<T>; static;
+    /// <summary>값의 다른 이름을 등록한다 — <c>TEnumHelper.RegisterAlias&lt;TComboStyle&gt;('csDropDownList', csDropDownList)</c>.</summary>
+    /// <remarks>
+    ///   별칭 상수를 선언한 유닛의 initialization 에서 부르고 finalization 에서 <see cref="UnregisterAlias"/> 로 뺀다.
+    ///   여럿을 한 번에 넣을 때는 <c>System.TypInfo.RegisterEnumAliases</c>.
+    /// </remarks>
+    /// <exception cref="EArgumentException">같은 별칭이 그 타입의 다른 값에 이미 있으면.</exception>
+    class procedure RegisterAlias<T>(const AAlias: string; const AEnumValue: T); static;
     /// <summary>이름 → 값.</summary>
     /// <exception cref="EArgumentException">그 타입의 값 이름이 아니면 — 이때 <paramref name="AEnumValue"/> 는 그대로다.</exception>
     class procedure StringToEnum<T>(const AEnumString: string; var AEnumValue: T;
       const AAllowStrippedName: Boolean = False); static;
+    /// <summary><see cref="RegisterAlias"/> 로 넣은 별칭을 뺀다.</summary>
+    class procedure UnregisterAlias<T>(const AAlias: string; const AEnumValue: T); static;
   end;
 
 implementation
@@ -362,6 +378,20 @@ begin
   Move(AEnumValue, Result, SizeOf(AEnumValue));
 end;
 
+class function TEnumHelper.OrdinalToString(AType: PTypeInfo; const AOrdinal: Integer): string;
+begin
+  Result := '';
+  if not Assigned(AType) or not (AType^.Kind in [tkEnumeration, tkBool]) then
+  begin
+    Exit;
+  end;
+
+  if InRange(AOrdinal, GetTypeData(AType)^.MinValue, GetTypeData(AType)^.MaxValue) then
+  begin
+    Result := GetEnumName(AType, AOrdinal);
+  end;
+end;
+
 class function TEnumHelper.PreviousValue<T>(const AEnumValue: T): T;
 begin
   CheckEnumType<T>;
@@ -386,6 +416,17 @@ begin
   begin
     Result := FromOrdinal<T>(LOrdinal - 1);
   end;
+end;
+
+class procedure TEnumHelper.RegisterAlias<T>(const AAlias: string; const AEnumValue: T);
+var
+  LAlias: TEnumAlias;
+begin
+  CheckEnumType<T>;
+
+  LAlias.Name := AAlias;
+  LAlias.Value := OrdinalOf<T>(AEnumValue);
+  RegisterEnumAliases(TypeInfo(T), [LAlias]);
 end;
 
 class function TEnumHelper.SetToString<TSet>(const ASet: TSet; const ABrackets: Boolean): string;
@@ -461,7 +502,7 @@ begin
   end;
 end;
 
-// 전체 이름을 먼저 본다(GetEnumValue — 대소문자 무시, "TTypeName.Name" 도 받음). 접두어를 뗀 이름은 요청할 때만,
+// 전체 이름을 먼저 본다(GetEnumValue — 별칭도, 대소문자 무시). 접두어를 뗀 이름은 요청할 때만,
 //   그리고 맞는 값이 정확히 하나일 때만 — (abFoo, cdFoo) 에서 "Foo" 는 모호하므로 받지 않는다.
 class function TEnumHelper.TryNameToOrdinal<T>(const AEnumString: string; const AAllowStrippedName: Boolean;
   out AOrdinal: Integer): Boolean;
@@ -548,6 +589,34 @@ begin
   begin
     System.TypInfo.StringToSet(PTypeInfo(TypeInfo(TSet)), ASetString, @ASet);
   end;
+end;
+
+class function TEnumHelper.TryStringToOrdinal(AType: PTypeInfo; const AEnumString: string; out AOrdinal: Integer): Boolean;
+begin
+  AOrdinal := -1;
+  if not Assigned(AType) or not (AType^.Kind in [tkEnumeration, tkBool]) then
+  begin
+    Exit(False);
+  end;
+
+  AOrdinal := GetEnumValue(AType, AEnumString);
+  Result := InRange(AOrdinal, GetTypeData(AType)^.MinValue, GetTypeData(AType)^.MaxValue);
+
+  if not Result then
+  begin
+    AOrdinal := -1;
+  end;
+end;
+
+class procedure TEnumHelper.UnregisterAlias<T>(const AAlias: string; const AEnumValue: T);
+var
+  LAlias: TEnumAlias;
+begin
+  CheckEnumType<T>;
+
+  LAlias.Name := AAlias;
+  LAlias.Value := OrdinalOf<T>(AEnumValue);
+  UnregisterEnumAliases(TypeInfo(T), [LAlias]);
 end;
 
 class function TEnumHelper.Values<T>: TArray<T>;

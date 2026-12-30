@@ -1,6 +1,6 @@
 # Known issues
 
-Problems in lumiStudio 0.5.0 that are not fixed yet, and how to avoid them. Those that can lose a value or store a wrong one come first.
+Problems in lumiStudio 0.6.0 that are not fixed yet, and how to avoid them. Those that can lose a value or store a wrong one come first.
 
 What was deliberately made different from Delphi is not listed. If you run into a problem that is not here, please report it on [GitHub](https://github.com/civilian7/lumiStudio/issues).
 
@@ -60,22 +60,14 @@ What was deliberately made different from Delphi is not listed. If you run into 
 
 | Symptom | When | What to do |
 |---|---|---|
-| The array is read as it was before it grew | A function called inside the index changes the array's length: `Items[AddItem]` | Put the index into a variable first |
-| Text is garbled | `SetString(S, @Source[I], N)` where `S` is a `string` | Pass `PChar(@Source[I])` |
-| The result is inexact or infinite | A number is written directly in a call to a function that takes both `Single` and `Double`: `LdExp(1, 1015)`. It is calculated as `Single` | Write the type: `Double(1)` |
-| Values are read in the wrong order | Several arguments of one call read the same stream: `Apply(ReadByte, ReadBool)`. The rightmost is evaluated first | Read into variables in order, then pass them |
-| A resource is not found | Code in a package reads its resource with `HInstance`, which is the program's handle | Use `FindClassHInstance(TMyClass)` |
+| The result is inexact or infinite | An integer is passed to a function that takes both `Single` and `Double`: `LdExp(1, 1015)`. It is calculated as `Single`, as in Delphi, and warning 4144 says so | Write the type: `Double(1)` |
 
 ### Does not compile
 
 | Symptom | When | What to do |
 |---|---|---|
-| The compiler crashes | A nested generic type is a parameter or result of a generic method. Using a nested generic type of another unit can do it too | Move the nested type out |
-| Internal error 200409241 | A nested procedure uses a `var ShortString` parameter of the outer routine (`-O2` and above) | Use `string`, or copy it into a local variable |
-| The implementation does not match the declaration | Overloads that take a generic array and an open array | Give them different names |
-| The outer type parameter is not found | A type declared inside a generic method uses the class's type parameter | Move the type to the `private` section of the class |
-| `Class type expected` | A type such as `Integer` for a parameter constrained only by `T: constructor` | Remove the constraint |
-| A generic callback is refused | A generic `reference to function` returns another generic `reference to function` | Declare the inner type first, under a name of its own |
+| An internal error, rarely | Generic types nested several levels deep that take each other as parameters | Move the inner types out |
+| An error that `]` is expected | The result of a generic method is indexed right away inside an array expression: `[Obj.Get<Integer>(3)[0]]` | Put the result into a variable first |
 | Korean names are refused | Korean letters in the names of variables, types or methods | Use English names. Strings and comments can be in Korean |
 
 ## Not tested
@@ -88,4 +80,4 @@ lumiStudio has not been tested in these environments yet. That does not mean the
 - Moving with `KeyEntry` while a Korean input method is composing
 - Wi-Fi and Bluetooth information on a notebook, and Wi-Fi and shared folder functions that need administrator rights
 - Printing a form (`Form.Print`) on a real printer
-- The workflow of `lumi ci init` on GitHub's runners
+- The step of the `lumi ci init` workflow that makes a draft release on GitHub. The build, the tests and the installer were checked there.

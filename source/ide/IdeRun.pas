@@ -83,7 +83,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, Win32.System.Threading, System.Json, System.Lang, System.Process, System.UITypes, Vcl.Base.Dialogs, IdeShell, IdeStrings, IdeToolPaths, LumiProjectFile;
+  System.IOUtils, Win32.System.Threading, System.Json, System.Lang, System.Process, System.UITypes, Vcl.Base.Dialogs, IdeShell, IdeStrings, IdeFiles, IdeToolPaths, LumiProjectFile;
 {$ENDREGION}
 
 type
@@ -370,7 +370,7 @@ begin
       if Equals > 1 then
         Doc.O['runEnvironment'].S[Trim(Copy(Pair, 1, Equals - 1))] := Copy(Pair, Equals + 1, MaxInt);
     end;
-    TFile.WriteAllText(ProjectFile, Doc.ToJSON(False), TEncoding.UTF8);
+    WriteJsonFile(ProjectFile, Doc);
   finally
     Doc.Free;
   end;
@@ -454,6 +454,7 @@ procedure TIdeRun.ProfileRun;
 begin
   if Shell.Debugging.DebugRunning then
     Exit;
+  Shell.ProjectArea.CheckNotBuilding;
   Shell.SaveAll;
   Shell.BuildForDebugging := True;
   try

@@ -3,7 +3,9 @@ package compress;
 { Compression (System.Compress: zstd, brotli, lz4, lzma/xz, zlib/gzip/deflate) and multi-file archives (tar, zip, 7z
   ...) over lumicompress.dll (third_party\src\compress, loaded at the start of System.Compress). A package of its
   own, as every native library's is: an application that requires it ships that library, one that does not ships
-  none. zlib/gzip/deflate fall back on the rtl's System.ZLib without the library. }
+  none. Codecs in steps (System.Compress.Codec) and packing on every core, blocks of many files or one stream of any
+  size (System.Compress.Blocks, .StreamPacker). zlib/gzip/deflate fall back on the rtl's System.ZLib without the
+  library. }
 {$RUNONLY}
 {$I package.inc}
 
@@ -14,6 +16,14 @@ requires
   rtlwinx;
 
 contains
-  System.Compress;
+  System.Compress,
+  System.Compress.Codec,
+  System.Compress.Workers,
+  System.Compress.ReadAhead,
+  System.Compress.Lzma2,
+  System.Compress.Blocks,
+  System.Compress.StreamPacker,
+  System.Compress.ZipCrypto,
+  System.VirtualFiles.Archive;
 
 end.

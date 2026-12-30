@@ -24,9 +24,6 @@ unit Vcl.WinControls;
 
   Geometry is in DIPs; the render target scales to the monitor. }
 
-{$MACRO ON}
-{$DEFINE CONTROL_SURFACE_CLASS := TCustomWinControl}
-
 interface
 
 uses
@@ -35,7 +32,7 @@ uses
   Vcl.Base.Graphics,
   { after Vcl.Base.Graphics: TColor is Delphi's (BGR, system colors), not the platform's $RRGGBB }
   System.UITypes, Vcl.Graphics, Vcl.CanvasWalk, Vcl.CanvasFrame, Vcl.ActnList,
-  export Vcl.Base.Controls;
+  export Vcl.Base.Controls, export Vcl.ControlDrag;
 
 const
   dmManual = System.UITypes.dmManual;
@@ -45,200 +42,13 @@ const
   dsDragEnter = System.UITypes.dsDragEnter;
   dsDragLeave = System.UITypes.dsDragLeave;
   dsDragMove = System.UITypes.dsDragMove;
-  { Delphi's control messages (Vcl.WinControls) }
-  CM_BASE = $B000;
-  CM_ACTIVATE = CM_BASE + 0;
-  CM_DEACTIVATE = CM_BASE + 1;
-  CM_GOTFOCUS = CM_BASE + 2;
-  CM_LOSTFOCUS = CM_BASE + 3;
-  CM_CANCELMODE = CM_BASE + 4;
-  CM_DIALOGKEY = CM_BASE + 5;
-  CM_DIALOGCHAR = CM_BASE + 6;
-  CM_FOCUSCHANGED = CM_BASE + 7;
-  CM_PARENTFONTCHANGED = CM_BASE + 8;
-  CM_PARENTCOLORCHANGED = CM_BASE + 9;
-  CM_HITTEST = CM_BASE + 10;
-  CM_VISIBLECHANGED = CM_BASE + 11;
-  CM_ENABLEDCHANGED = CM_BASE + 12;
-  CM_COLORCHANGED = CM_BASE + 13;
-  CM_FONTCHANGED = CM_BASE + 14;
-  CM_CURSORCHANGED = CM_BASE + 15;
-  CM_CTL3DCHANGED = CM_BASE + 16;
-  CM_PARENTCTL3DCHANGED = CM_BASE + 17;
-  CM_TEXTCHANGED = CM_BASE + 18;
-  CM_MOUSEENTER = CM_BASE + 19;
-  CM_MOUSELEAVE = CM_BASE + 20;
-  CM_MENUCHANGED = CM_BASE + 21;
-  CM_APPKEYDOWN = CM_BASE + 22;
-  CM_APPSYSCOMMAND = CM_BASE + 23;
-  CM_BUTTONPRESSED = CM_BASE + 24;
-  CM_SHOWINGCHANGED = CM_BASE + 25;
-  CM_ENTER = CM_BASE + 26;
-  CM_EXIT = CM_BASE + 27;
-  CM_DESIGNHITTEST = CM_BASE + 28;
-  CM_ICONCHANGED = CM_BASE + 29;
-  CM_WANTSPECIALKEY = CM_BASE + 30;
-  CM_INVOKEHELP = CM_BASE + 31;
-  CM_WINDOWHOOK = CM_BASE + 32;
-  CM_RELEASE = CM_BASE + 33;
-  CM_SHOWHINTCHANGED = CM_BASE + 34;
-  CM_PARENTSHOWHINTCHANGED = CM_BASE + 35;
-  CM_SYSCOLORCHANGE = CM_BASE + 36;
-  CM_WININICHANGE = CM_BASE + 37;
-  CM_FONTCHANGE = CM_BASE + 38;
-  CM_TIMECHANGE = CM_BASE + 39;
-  CM_TABSTOPCHANGED = CM_BASE + 40;
-  CM_UIACTIVATE = CM_BASE + 41;
-  CM_UIDEACTIVATE = CM_BASE + 42;
-  CM_DOCWINDOWACTIVATE = CM_BASE + 43;
-  CM_CONTROLLISTCHANGE = CM_BASE + 44;
-  CM_GETDATALINK = CM_BASE + 45;
-  CM_CHILDKEY = CM_BASE + 46;
-  CM_DRAG = CM_BASE + 47;
-  CM_HINTSHOW = CM_BASE + 48;
-  CM_DIALOGHANDLE = CM_BASE + 49;
-  CM_ISTOOLCONTROL = CM_BASE + 50;
-  CM_RECREATEWND = CM_BASE + 51;
-  CM_INVALIDATE = CM_BASE + 52;
-  CM_SYSFONTCHANGED = CM_BASE + 53;
-  CM_CONTROLCHANGE = CM_BASE + 54;
-  CM_CHANGED = CM_BASE + 55;
-  CM_DOCKCLIENT = CM_BASE + 56;
-  CM_UNDOCKCLIENT = CM_BASE + 57;
-  CM_FLOAT = CM_BASE + 58;
-  CM_BORDERCHANGED = CM_BASE + 59;
-  CM_BIDIMODECHANGED = CM_BASE + 60;
-  CM_PARENTBIDIMODECHANGED = CM_BASE + 61;
-  CM_ALLCHILDRENFLIPPED = CM_BASE + 62;
-  CM_ACTIONUPDATE = CM_BASE + 63;
-  CM_ACTIONEXECUTE = CM_BASE + 64;
-  CM_HINTSHOWPAUSE = CM_BASE + 65;
-  CM_DOCKNOTIFICATION = CM_BASE + 66;
-  CM_MOUSEWHEEL = CM_BASE + 67;
-  CM_ISSHORTCUT = CM_BASE + 68;
-  CM_INVALIDATEDOCKHOST = CM_BASE + 70;
-  CM_SETACTIVECONTROL = CM_BASE + 71;
-  CM_POPUPHWNDDESTROY = CM_BASE + 72;
-  CM_CREATEPOPUP = CM_BASE + 73;
-  CM_DESTROYHANDLE = CM_BASE + 74;
-  CM_MOUSEACTIVATE = CM_BASE + 75;
-  CM_CONTROLLISTCHANGING = CM_BASE + 76;
-  CM_BUFFEREDPRINTCLIENT = CM_BASE + 77;
-  CM_UNTHEMECONTROL = CM_BASE + 78;
-  CM_DOUBLEBUFFEREDCHANGED = CM_BASE + 79;
-  CM_PARENTDOUBLEBUFFEREDCHANGED = CM_BASE + 80;
-  CM_STYLECHANGED = CM_BASE + 81;
-  CM_THEMECHANGED = CM_BASE + 82;
-  CM_GESTURE = CM_BASE + 83;
-  CM_CUSTOMGESTURESCHANGED = CM_BASE + 84;
-  CM_GESTUREMANAGERCHANGED = CM_BASE + 85;
-  CM_STANDARDGESTURESCHANGED = CM_BASE + 86;
-  CM_INPUTLANGCHANGE = CM_BASE + 87;
-  CM_TABLETOPTIONSCHANGED = CM_BASE + 88;
-  CM_PARENTTABLETOPTIONSCHANGED = CM_BASE + 89;
-  CM_CUSTOMSTYLECHANGED = CM_BASE + 90;
-  CM_SYSFONTSALLCHANGED = CM_BASE + 91;
-  CM_PARENTVISIBLECHANGED = CM_BASE + 92;
-  CM_SYSCOMMAND = CM_BASE + 93;
-  CM_REMOTESESSIONSTATUSCHANGED = CM_BASE + 94;
-
-  { control notifications (Delphi's reflected messages) }
-  CN_BASE = $BC00;
-  CN_CHARTOITEM = CN_BASE + WM_CHARTOITEM;
-  CN_COMMAND = CN_BASE + WM_COMMAND;
-  { Delphi's names: a windowless control has no child edit window to reflect these from, so they are never sent }
-  CN_CTLCOLOREDIT = CN_BASE + WM_CTLCOLOREDIT;
-  CN_CTLCOLORSTATIC = CN_BASE + WM_CTLCOLORSTATIC;
-  CN_KEYDOWN = CN_BASE + WM_KEYDOWN;
-  CN_KEYUP = CN_BASE + WM_KEYUP;
-  CN_CHAR = CN_BASE + WM_CHAR;
-  CN_SYSKEYDOWN = CN_BASE + WM_SYSKEYDOWN;
-  CN_SYSCHAR = CN_BASE + WM_SYSCHAR;
-  CN_NOTIFY = CN_BASE + WM_NOTIFY;
-  CN_DRAWITEM = CN_BASE + WM_DRAWITEM;
-
   { Delphi's mouse wheel step }
   WHEEL_DELTA = 120;
 
 type
   TCaption = type string;
 
-  TControlStyleFlag = (csAcceptsControls, csCaptureMouse, csDesignInteractive, csClickEvents,
-    csFramed, csSetCaption, csOpaque, csDoubleClicks, csFixedWidth, csFixedHeight, csNoDesignVisible,
-    csReplicatable, csNoStdEvents, csDisplayDragImage, csReflector, csActionClient, csMenuEvents,
-    csNeedsBorderPaint, csParentBackground, csPannable, csAlignWithMargins, csGestures,
-    csNeedsDesignDisabledState, csOverrideStylePaint);
-  TControlStyle = set of TControlStyleFlag;
-
-  TControlStateFlag = (csLButtonDown, csClicked, csPalette, csReadingState, csAlignmentNeeded,
-    csFocusing, csCreating, csPaintCopy, csCustomPaint, csDestroyingHandle, csDocking,
-    csDesignerHide, csPanning, csRecreating, csAligning, csGlassPaint, csPrintClient);
-  TControlState = set of TControlStateFlag;
-
-  TMouseEvent = procedure(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer) of object;
-  TMouseMoveEvent = procedure(Sender: TObject; Shift: TShiftState; X, Y: Integer) of object;
-  TKeyEvent = procedure(Sender: TObject; var Key: Word; Shift: TShiftState) of object;
-  TKeyPressEvent = procedure(Sender: TObject; var Key: Char) of object;
-  TMouseWheelEvent = procedure(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
-    MousePos: TPoint; var Handled: Boolean) of object;
-  TContextPopupEvent = procedure(Sender: TObject; MousePos: TPoint; var Handled: Boolean) of object;
-
-  { one type under both names: a unit that uses System.UITypes too had two }
-  TDragMode = System.UITypes.TDragMode;
-  TDragKind = System.UITypes.TDragKind;
-  TDragState = System.UITypes.TDragState;
-  { what is being dragged (Delphi's): a class of its own may stand for the control, given in OnStartDrag }
-  TDragObject = class
-  end;
-  TDragDropEvent = procedure(Sender, Source: TObject; X, Y: Integer) of object;
-  TDragOverEvent = procedure(Sender, Source: TObject; X, Y: Integer; State: TDragState; var Accept: Boolean) of object;
-  TEndDragEvent = procedure(Sender, Target: TObject; X, Y: Integer) of object;
-  TStartDragEvent = procedure(Sender: TObject; var DragObject: TDragObject) of object;
-
-  TSizeConstraints = Vcl.Base.Controls.TSizeConstraints;
-  { Delphi's spacing around (Margins, used when AlignWithMargins) and inside
-    (Padding) a control }
-  TMargins = class(TPersistent)
-  private
-    FLeft, FTop, FRight, FBottom: Integer;
-    FOnChange: TNotifyEvent;
-    procedure SetValue(AIndex, AValue: Integer);
-  protected
-    class function DefaultValue: Integer; virtual;
-    { Delphi's: the starting values of a new instance (3, Padding 0) }
-    class procedure InitDefaults(Margins: TMargins); virtual;
-  public
-    { Delphi's: the control the margins belong to (kept, not used here) }
-    constructor Create(Control: Vcl.Base.Controls.TControl = nil); virtual;
-    procedure Assign(Source: TPersistent); override;
-    procedure SetBounds(ALeft, ATop, ARight, ABottom: Integer);
-    property OnChange: TNotifyEvent read FOnChange write FOnChange;
-  published
-    property Left: Integer index 0 read FLeft write SetValue default 3;
-    property Top: Integer index 1 read FTop write SetValue default 3;
-    property Right: Integer index 2 read FRight write SetValue default 3;
-    property Bottom: Integer index 3 read FBottom write SetValue default 3;
-  end;
-
-  TPadding = class(TMargins)
-  protected
-    class function DefaultValue: Integer; override;
-  published
-    property Left default 0;
-    property Top default 0;
-    property Right default 0;
-    property Bottom default 0;
-  end;
   TScrollBarKind = (sbHorizontal, sbVertical);
-  TBiDiMode = (bdLeftToRight, bdRightToLeft, bdRightToLeftNoAlign, bdRightToLeftReadingOnly);
-  TImeMode = (imDisable, imClose, imOpen, imDontCare, imSAlpha, imAlpha, imHira, imSKata, imKata,
-    imChinese, imSHanguel, imHanguel);
-  TImeName = type string;
-  TInteractiveGesture = (igZoom, igPan, igRotate, igTwoFingerTap, igPressAndTap);
-  TInteractiveGestures = set of TInteractiveGesture;
-  TInteractiveGestureOption = (igoPanSingleFingerHorizontal, igoPanSingleFingerVertical, igoPanInertia,
-    igoPanGutter, igoParentPassthrough);
-  TInteractiveGestureOptions = set of TInteractiveGestureOption;
 
   { a parent in the VCL's sense: on the platform any control can hold children }
   TWinControl = Vcl.Base.Controls.TControl;
@@ -293,33 +103,8 @@ type
       1: (Pos: TSmallPoint; Result: LRESULT);
   end;
 
+
   { the integer view SC's units have of every control: whole DIPs }
-  { a control's message entry (Delphi's Classes.TWndMethod) }
-  TWndMethod = procedure(var Message: TMessage) of object;
-
-  { VCL styles' parts (the platform has no VCL styles: data only) }
-  TStyleElement = (seFont, seClient, seBorder);
-  TStyleElements = set of TStyleElement;
-
-  { VCL: a control's touch settings (data: the platform delivers no gestures yet) }
-  TTouchManager = class(TPersistent)
-  private
-    FGestureManager: TComponent;
-    FInteractiveGestures: TInteractiveGestures;
-    FInteractiveGestureOptions: TInteractiveGestureOptions;
-  public
-    procedure Assign(Source: TPersistent); override;
-  published
-    property GestureManager: TComponent read FGestureManager write FGestureManager;
-    property InteractiveGestures: TInteractiveGestures read FInteractiveGestures write FInteractiveGestures;
-    property InteractiveGestureOptions: TInteractiveGestureOptions read FInteractiveGestureOptions
-      write FInteractiveGestureOptions;
-  end;
-
-  { VCL: a component that shows hints its own way (data here: Application shows hints) }
-  TCustomHint = class(TComponent)
-  end;
-
   TControlHelper = class helper for Vcl.Base.Controls.TControl
   private
     function GetLeftI: Integer;
@@ -449,7 +234,7 @@ type
     function GetTopParentHandle: HWND;
     { VCL: the character message to the control's OnKeyPress (a form's too) }
     function DoKeyPress(var Message: TWMKey): Boolean;
-    { an SC control's message entry (nil on the platform's controls) }
+    { a control's or a form's message entry (nil on the platform's own controls) }
     function GetWindowProc: TWndMethod;
     procedure SetWindowProc(AValue: TWndMethod);
     property WindowProc: TWndMethod read GetWindowProc write SetWindowProc;
@@ -500,15 +285,6 @@ type
 
   TCustomWinControl = class;
 
-  TDragDockObject = class(TObject);
-  TDockDropEvent = procedure(Sender: TObject; Source: TDragDockObject; X, Y: Integer) of object;
-  TDockOverEvent = procedure(Sender: TObject; Source: TDragDockObject; X, Y: Integer; State: TDragState;
-    var Accept: Boolean) of object;
-  TGetSiteInfoEvent = procedure(Sender: TObject; DockClient: Vcl.Base.Controls.TControl; var InfluenceRect: TRect;
-    MousePos: TPoint; var CanDock: Boolean) of object;
-  TStartDockEvent = procedure(Sender: TObject; var DragObject: TDragDockObject) of object;
-  TUnDockEvent = procedure(Sender: TObject; Client: Vcl.Base.Controls.TControl; NewTarget: Vcl.Base.Controls.TControl;
-    var Allow: Boolean) of object;
   { Delphi's docking messages. Nothing docks here, so nothing sends them: the records are for a ported control's
     handlers to compile (they never run). }
   TCMDockClient = record
@@ -546,10 +322,6 @@ type
     NotifyRec: PDockNotifyRec;
     Result: LRESULT;
   end;
-  TCanResizeEvent = procedure(Sender: TObject; var NewWidth, NewHeight: Integer; var Resize: Boolean) of object;
-  TConstrainedResizeEvent = procedure(Sender: TObject; var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer) of object;
-  TMouseWheelUpDownEvent = procedure(Sender: TObject; Shift: TShiftState; MousePos: TPoint;
-    var Handled: Boolean) of object;
 
   { Delphi's names a ported form or library refers to. The platform lays controls out and draws list items itself:
     where a property of this type is "kept", nothing is fired from it. }
@@ -654,11 +426,19 @@ type
   { the common controls of Win32's whose messages ported code sends to the controls here (TCustomWinControl.StandsFor) }
   TCommonControlKind = (cckNone, cckListView, cckTreeView, cckTab);
 
-  TCustomWinControl = class(Vcl.Base.Controls.TControl)
-    {$DEFINE CONTROL_SURFACE_DECL}
-    {$I Vcl.VclSurface.inc}
-    {$UNDEF CONTROL_SURFACE_DECL}
+  TCustomWinControl = class(Vcl.Base.Controls.TSurfaceControl)
   private
+    { a message Perform sent reached DefaultHandler: no handler of the control's took it (ImeMessage) }
+    FDefaultReached: Boolean;
+    { Font is the one the form, or a frame, was given; what it was before }
+    FTookFormFont: Boolean;
+    { its constructors are done, and Font was set after them }
+    FIsBuilt: Boolean;
+    FFontSetLater: Boolean;
+    FBornFont: TFont;
+    { the memory DC a GDI painter is asked to paint on (WM_PAINT), until it did }
+    FPaintDC: HDC;
+    FConstraints: TSizeConstraints;
     FActionLink: TControlActionLink;
     { among the controls the idle update asks }
     FActionClient: Boolean;
@@ -676,18 +456,84 @@ type
     FFollowingAction: Boolean;
     FWindowCreated: Boolean;
     FWindowProc: TWndMethod;
+    procedure TakeFont(AFont: TFont);
+    procedure ForgetBornFont;
+    function SeenColor: TColor;
+    procedure SetConstraints(AValue: TSizeConstraints);
     procedure SetCaption(const AValue: TCaption);
     function GetHandle: HWND;
     procedure DoActionChange(Sender: TObject);
     procedure TrackActionClient;
     procedure HoldToLimits(var AWidth, AHeight: Integer);
   protected
+    procedure Deliver(var Message: TMessage); override;
+    function KeyHandle(ANeeded: Boolean): HWND; override;
+    function LaysOut: Boolean; override;
+    procedure PlaceAt(ALeft, ATop, AWidth, AHeight: Integer); override;
+    procedure FontOwnerChanged; override;
+    procedure FontColorKept(Sender: TObject); override;
+    procedure ControlStyleChanged; override;
+    procedure DropColor; override;
+    procedure PaintOnMemory(DC: HDC); override;
+    function GetColor: TColor; override;
+    procedure SetColor(AValue: TColor); override;
+    procedure KeyChar(AChar: WideChar); override;
+    procedure Paint(ACanvas: Vcl.Base.Graphics.TCanvas); overload; override;
+    procedure Resize; override;
+    procedure Click; override;
+    function GetWindowProc: TWndMethod; override;
+    procedure SetWindowProc(AValue: TWndMethod); override;
+    { VCL: a typed character arrives as WM_CHAR - a control's own handler
+      (TextEditor's) comes first; this default one calls KeyPress. Not on a
+      form: its window's WM_CHAR goes on to the focused control }
+    procedure WMChar(var Message: TWMChar); message WM_CHAR;
+    { VCL: keys arrive as WM_KEYDOWN / WM_SYSKEYDOWN / WM_KEYUP - a control's own
+      handler (the terminal's) comes first; these defaults call KeyDown / KeyUp }
+    function KeyMessage(AMsg: Cardinal; AWParam: NativeUInt; ALParam: NativeInt): Boolean; override;
+    { an input method message to the control's own handler (an edit's in-place composition); not taken when
+      it has none - the window's default composition goes on }
+    function ImeMessage(AMsg: Cardinal; AWParam: NativeUInt; ALParam: NativeInt; out AResult: NativeInt): Boolean; override;
+    procedure WMKeyDown(var Message: TWMKeyDown); message WM_KEYDOWN;
+    procedure WMSysKeyDown(var Message: TWMKeyDown); message WM_SYSKEYDOWN;
+    procedure WMKeyUp(var Message: TWMKeyUp); message WM_KEYUP;
+    procedure WMSysKeyUp(var Message: TWMKeyUp); message WM_SYSKEYUP;
+    { Delphi's: what the two messages above do with the key - KeyDown, and so OnKeyDown. True: it took the key (made it
+      0). A form's KeyPreview, Tab and a dialog's Enter and Esc were asked before the message came here; KeyEntry
+      takes what the control left }
+    function DoKeyDown(var Message: TWMKey): Boolean; virtual;
+    { Delphi's: a control that handles WM_PAINT itself calls it (or inherited) for the painting: Paint, on
+      Message.DC. A control has no window that Windows sends WM_PAINT to; one that paints with GDI (PaintsWithGdi) gets
+      it from the frame, with the DC of the picture that is shown - what the handler adds to that DC or to Canvas shows
+      too. BeginPaint on Handle has nothing to paint on. }
+    procedure PaintHandler(var Message: TWMPaint);
+    procedure WMPaint(var Message: TWMPaint); message WM_PAINT;
+    { Color is set to AValue, which may be what it was: before anything else happens }
+    procedure ColorAssigned(AValue: TColor); virtual;
+    { Font.Color was set to what it was: nothing changed, but of it and a color in Style it is the later one now }
+    procedure FontColorSetAgain; virtual;
+    { AValue in Color is a color, not the way back to none }
+    function CountsAsColor(AValue: TColor): Boolean; virtual;
+    { the control is painted with its Color, so one set after a Style takes the place of the background there. False: that
+      background stays, as nothing would be seen instead }
+    function ColorGoesOverStyle: Boolean; virtual;
+    { Color was set, by the program or as the library's own color of the control }
+    function HasColor: Boolean; virtual;
+    { a control that has clWindow while Color is not set (an edit, a list); the others have their parent's color }
+    function BornWindowColored: Boolean; virtual;
+    { ParentColor was set to True, not only born so, and there is a parent }
+    function FollowsParentColor: Boolean;
+    { the value in Color as it is, for painting: before Color is set it is the one the control was made with }
+    property PlainColor: TColor read FColor;
+    { the least and the greatest width and height it can be given }
+    property Constraints: TSizeConstraints read FConstraints write SetConstraints;
     { CreateWnd and the first Resize, once: at the first paint, or sooner by a control that opens an editor in itself -
       that Resize would end the editing just begun, typed text and all }
     procedure EnsureWindowCreated;
     { ---- actions (VCL) ---- }
     function GetAction: TBasicAction; virtual;
     procedure SetAction(AValue: TBasicAction); virtual;
+    { one with an action does }
+    function GivesCommands: Boolean; override;
     { the action's state copied onto the control; with CheckDefaults only where
       the control still has its default }
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); virtual;
@@ -741,9 +587,34 @@ type
     property OnMouseActivate: TMouseActivateEvent read FOnMouseActivate write FOnMouseActivate;
     property Caption: TCaption read FCaption write SetCaption;
     property Text: TCaption read FCaption write SetCaption;
+  published
+    { whole units, as in Delphi, and published: the inspector and the form file see them, a descendant can republish them
+      (property Width;) }
+    property Left: Integer read GetLeftI write SetLeftI;
+    property Top: Integer read GetTopI write SetTopI;
+    property Width: Integer read GetWidthI write SetWidthI;
+    property Height: Integer read GetHeightI write SetHeightI;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    { its font starts what the children take, when it was set (a frame's) }
+    function StartsFormFont: Boolean; virtual;
+    { False: a part that has Windows' font, as Delphi's has (caption and menu bars, the status bar) }
+    function FollowsFormFont: Boolean; virtual;
+    { Font came from the parent: nobody set it here }
+    function FontIsTaken: Boolean;
+    { Font.Color is one that was set, here or on the form. ParentFont alone, no form font set: it is the theme's }
+    function FontColorCounts: Boolean;
+    { the font was set here, and a form's font would be taken else: it is saved whole }
+    function KeepsOwnFont: Boolean; override;
+    procedure AfterConstruction; override;
+    { VCL: Visible := True / False }
+    procedure Show;
+    procedure Hide;
+    function ColorForChildren: System.UITypes.TColor; override;
+    { its form's or its frame's font where it has none of its own (FollowsFormFont) }
+    function FormFontForChildren: TPersistent; override;
+    procedure ParentFontChanged; override;
     { the control's message window (SetTimer, PostMessage), made on first use;
       a top-level one when CreateParams asks for WS_POPUP }
     property Handle: HWND read GetHandle;
@@ -898,21 +769,8 @@ function PlatformMainForm: TObject;
 
 { Delphi's: the control a drag at a screen point is over - the deepest one, a disabled one only when allowed }
 function FindDragTarget(const Pos: TPoint; AllowDisabled: Boolean): Vcl.Base.Controls.TControl;
-{ the SC control under a screen point (Delphi's FindVCLWindow), or nil }
-function FindVCLWindow(const APos: TPoint): Vcl.Base.Controls.TControl;
 { the SC control or platform form a window belongs to (Delphi's FindControl), or nil }
 function FindControl(AWindow: HWND): Vcl.Base.Controls.TControl;
-
-{ ---- dragging a control onto another ---- }
-
-{ the control being dragged, or nil (a press that has not moved far enough is none yet) }
-function DragSource: Vcl.Base.Controls.TControl;
-{ BeginDrag's work }
-procedure StartDrag(AControl: Vcl.Base.Controls.TControl; ACursor: TCursor; AImmediate: Boolean; AThreshold: Integer);
-{ the end of the drag: dropped on what is under the pointer when that accepts it, else cancelled }
-procedure FinishDrag(ADrop: Boolean);
-{ Delphi's: cancel the drag, if there is one }
-procedure CancelDrag;
 
 { the cursor names (crDefault ...) and their values, as Delphi's }
 procedure GetCursorValues(AProc: TGetStrProc);
@@ -945,31 +803,13 @@ var
   Mouse: TMouse;
   { VCL: Windows draws its themed (new-style) controls - always so on Windows 10+ }
   NewStyleControls: Boolean = True;
-  { DoKeyPress for the controls that are not a TCustomWinControl (Vcl.WinForms' forms) }
-  SurfaceKeyPressHook: function(AControl: Vcl.Base.Controls.TControl; var Message: TWMKey): Boolean = nil;
-  { a form's HelpContext (AKind 0), DoubleBuffered (1), BiDiMode (2), ControlState (3) and Color (4) for the helper, which cannot
-    see Vcl.WinForms: False when AControl is not such a form }
-  FormSurfaceValueHook: function(AControl: Vcl.Base.Controls.TControl; AKind: Integer; AStore: Boolean;
-    var AValue: Integer): Boolean = nil;
-  { the same for a form's Padding and HelpKeyword }
-  FormPaddingHook: function(AControl: Vcl.Base.Controls.TControl; out APadding: TPadding): Boolean = nil;
-  FormHelpKeywordHook: function(AControl: Vcl.Base.Controls.TControl; AStore: Boolean; var AValue: string): Boolean = nil;
   { the class Application shows hints with }
   HintWindowClass: THintWindowClass = TCustomHintWindow;
-
-{ a control's state as the number FormSurfaceValueHook carries, a bit for each flag }
-function BitsOfState(const AState: TControlState): Integer;
-function StateOfBits(ABits: Integer): TControlState;
 
 { the controls with csActionClient, whatever form they are on. AIndex from ActionClientCount - 1 down: nil when they became
   fewer meanwhile (an action's update may free controls) }
 function ActionClientCount: Integer;
 function ActionClientAt(AIndex: Integer): TCustomWinControl;
-
-{ the window a control without one of its own takes its keys and input method through (the window drawing it),
-  APoint (the control's, logical) made that window's pixels; AHandle itself, APoint as it is, for a real window -
-  Vcl.Ime's: a windowless control's Handle is a message-only window the input method never talks to }
-function KeyWindowOf(AHandle: HWND; var APoint: TPoint): HWND;
 
 { Delphi's: the input method of a window or a control on or off; what it was before. Off for a control without a window
   of its own is off while it has the focus - the other controls of its window keep theirs }
@@ -984,36 +824,16 @@ const
   bkSoft = TBevelKind.bkSoft;
   bkFlat = TBevelKind.bkFlat;
 
-var
-  { the ground of a form's Canvas (Vcl.WinForms) }
-  FormCanvasGround: function(AForm: Vcl.Base.Controls.TControl): TControlGround = nil;
-
 implementation
 
 uses
   Winapi.Imm, System.Lang, System.Log,
   Vcl.Base.Forms, Vcl.Ime;
 
-const
-  UtilityWindowClass = 'SC.ControlMessageWindow';
-
 var
   UtilityClassRegistered: Boolean;
   { the class and message pairs TellUnanswered has told }
   UnansweredTold: TStringList;
-
-{ the control a message-only window stands for; nil for a real window }
-function WindowlessControlOf(AHandle: HWND): Vcl.Base.Controls.TControl;
-begin
-  Result := nil;
-  if AHandle = 0 then
-    Exit;
-  var Name: array[0..63] of WideChar;
-  if (GetClassNameW(AHandle, @Name[0], Length(Name)) = 0) or (string(PWideChar(@Name[0])) <> UtilityWindowClass) or
-    (GetWindowLongPtrW(AHandle, GWL_STYLE) and WS_POPUP <> 0) then
-    Exit;
-  Result := Vcl.Base.Controls.TControl(GetWindowLongPtrW(AHandle, GWLP_USERDATA));
-end;
 
 function Win32NLSEnableIME(AWindow: HWND; AEnable: Boolean): Boolean;
 begin
@@ -1038,48 +858,6 @@ begin
     ImmAssociateContext(AWindow, 0);
 end;
 
-function KeyWindowOf(AHandle: HWND; var APoint: TPoint): HWND;
-begin
-  Result := AHandle;
-  var Control := WindowlessControlOf(AHandle);
-  if Control = nil then
-    Exit;
-  var Window := Control.WindowControl;
-  if (Window = nil) or (Window.Handle = 0) then
-    Exit;
-  var Scale := Window.Scale;
-  var OnScreen := Control.PixelsToScreen(Point(Round(APoint.X * Scale), Round(APoint.Y * Scale)));
-  ScreenToClient(Window.Handle, OnScreen);
-  APoint := OnScreen;
-  Result := Window.Handle;
-end;
-
-{ ---- TMargins / TPadding ---- }
-
-constructor TMargins.Create(Control: Vcl.Base.Controls.TControl);
-begin
-  inherited Create;
-  InitDefaults(Self);
-end;
-
-class procedure TMargins.InitDefaults(Margins: TMargins);
-begin
-  Margins.FLeft := DefaultValue;
-  Margins.FTop := DefaultValue;
-  Margins.FRight := DefaultValue;
-  Margins.FBottom := DefaultValue;
-end;
-
-class function TMargins.DefaultValue: Integer;
-begin
-  Result := 3;
-end;
-
-class function TPadding.DefaultValue: Integer;
-begin
-  Result := 0;
-end;
-
 procedure MoveWindowOrg(DC: HDC; DX, DY: Integer);
 begin
   var Origin: TPoint;
@@ -1087,35 +865,10 @@ begin
     SetWindowOrgEx(DC, Origin.X - DX, Origin.Y - DY, nil);
 end;
 
-procedure TMargins.SetValue(AIndex, AValue: Integer);
-begin
-  case AIndex of
-    0: FLeft := AValue;
-    1: FTop := AValue;
-    2: FRight := AValue;
-    3: FBottom := AValue;
-  end;
-  if Assigned(FOnChange) then
-    FOnChange(Self);
-end;
+type
+  { its protected members }
+  TSurface = class(Vcl.Base.Controls.TSurfaceControl);
 
-procedure TMargins.SetBounds(ALeft, ATop, ARight, ABottom: Integer);
-begin
-  FLeft := ALeft;
-  FTop := ATop;
-  FRight := ARight;
-  FBottom := ABottom;
-  if Assigned(FOnChange) then
-    FOnChange(Self);
-end;
-
-procedure TMargins.Assign(Source: TPersistent);
-begin
-  if Source is TMargins then
-    SetBounds(TMargins(Source).FLeft, TMargins(Source).FTop, TMargins(Source).FRight, TMargins(Source).FBottom)
-  else
-    inherited Assign(Source);
-end;
 { ---- TControlHelper ---- }
 
 function TControlHelper.GetLeftI: Integer;
@@ -1247,19 +1000,8 @@ begin
 end;
 
 function TControlHelper.ScreenToClient(const APoint: TPoint): TPoint;
-var
-  X, Y: Single;
 begin
-  WindowOrigin(X, Y);
-  var Window := WindowControl;
-  if not Assigned(Window) then
-    Exit(APoint);
-  var Pixel := APoint;
-  if Window.Handle <> 0 then
-    Winapi.Windows.ScreenToClient(Window.Handle, Pixel);
-  var Scale := Window.Scale;
-  Result.X := Round(Pixel.X / Scale - X);
-  Result.Y := Round(Pixel.Y / Scale - Y);
+  Result := PointFromScreen(APoint);
 end;
 
 function TControlHelper.Showing: Boolean;
@@ -1284,8 +1026,8 @@ begin
   Message.WParam := AWParam;
   Message.LParam := ALParam;
   Message.Result := 0;
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).WindowProc(Message)
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).Deliver(Message)
   else
     Dispatch(Message);
   Result := Message.Result;
@@ -1310,8 +1052,6 @@ var
   ScratchPadding: TPadding;
   ScratchConstraints: TSizeConstraints;
   ScratchFont: TFont;
-  { Mouse.DragThreshold (Delphi's default) }
-  DragDistance: Integer = 5;
 
 { ---- TMouse ---- }
 
@@ -1377,8 +1117,8 @@ end;
 
 function TControlHelper.UseRightToLeftAlignment: Boolean;
 begin
-  if Self is TCustomWinControl then
-    Exit(TCustomWinControl(Self).UseRightToLeftAlignment);
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    Exit(TSurface(Self).UseRightToLeftAlignment);
   Result := BiDiMode = bdRightToLeft;
 end;
 
@@ -1403,28 +1143,15 @@ begin
   if AKeyData and $20000000 <> 0 then Include(Result, ssAlt);
 end;
 
-procedure TTouchManager.Assign(Source: TPersistent);
-begin
-  if Source is TTouchManager then
-  begin
-    var Other := TTouchManager(Source);
-    FGestureManager := Other.FGestureManager;
-    FInteractiveGestures := Other.FInteractiveGestures;
-    FInteractiveGestureOptions := Other.FInteractiveGestureOptions;
-  end
-  else
-    inherited Assign(Source);
-end;
-
 function TControlHelper.GetStyleElements: TStyleElements;
 begin
-  Result := if Self is TCustomWinControl then TCustomWinControl(Self).StyleElements else [seFont, seClient, seBorder];
+  Result := if Self is Vcl.Base.Controls.TSurfaceControl then TSurface(Self).StyleElements else [seFont, seClient, seBorder];
 end;
 
 procedure TControlHelper.SetStyleElements(AValue: TStyleElements);
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).StyleElements := AValue;
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).StyleElements := AValue;
 end;
 
 { in tab order, as Tab goes }
@@ -1513,84 +1240,40 @@ end;
 
 function TControlHelper.GetHelpKeyword: string;
 begin
-  Result := '';
-  if Self is TCustomWinControl then
-    Result := TCustomWinControl(Self).HelpKeyword
-  else if Assigned(FormHelpKeywordHook) then
-    FormHelpKeywordHook(Self, False, Result);
+  Result := if Self is Vcl.Base.Controls.TSurfaceControl then TSurface(Self).HelpKeyword else '';
 end;
 
 procedure TControlHelper.SetHelpKeyword(const AValue: string);
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).HelpKeyword := AValue
-  else if Assigned(FormHelpKeywordHook) then
-  begin
-    var Value := AValue;
-    FormHelpKeywordHook(Self, True, Value);
-  end;
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).HelpKeyword := AValue;
 end;
 
 function TControlHelper.GetHelpContext: THelpContext;
 begin
-  if Self is TCustomWinControl then
-    Exit(TCustomWinControl(Self).HelpContext);
-  var Value: Integer := 0;
-  if Assigned(FormSurfaceValueHook) then
-    FormSurfaceValueHook(Self, 0, False, Value);
-  Result := Value;
-end;
-
-function BitsOfState(const AState: TControlState): Integer;
-begin
-  Result := 0;
-  for var Flag in AState do
-    Result := Result or (1 shl Ord(Flag));
-end;
-
-function StateOfBits(ABits: Integer): TControlState;
-begin
-  Result := [];
-  for var Flag := Low(TControlStateFlag) to High(TControlStateFlag) do
-    if ABits and (1 shl Ord(Flag)) <> 0 then
-      Include(Result, Flag);
+  Result := if Self is Vcl.Base.Controls.TSurfaceControl then TSurface(Self).HelpContext else 0;
 end;
 
 function TControlHelper.GetDoubleBuffered: Boolean;
 begin
-  if Self is TCustomWinControl then
-    Exit(TCustomWinControl(Self).DoubleBuffered);
-  var Value: Integer := 1;
-  if Assigned(FormSurfaceValueHook) then
-    FormSurfaceValueHook(Self, 1, False, Value);
-  Result := Value <> 0;
+  Result := if Self is Vcl.Base.Controls.TSurfaceControl then TSurface(Self).DoubleBuffered else True;
 end;
 
 procedure TControlHelper.SetDoubleBuffered(AValue: Boolean);
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).DoubleBuffered := AValue
-  else if Assigned(FormSurfaceValueHook) then
-  begin
-    var Value: Integer := Ord(AValue);
-    FormSurfaceValueHook(Self, 1, True, Value);
-  end;
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).DoubleBuffered := AValue;
 end;
 
 function TControlHelper.GetBiDiMode: TBiDiMode;
 begin
-  if Self is TCustomWinControl then
-    Exit(TCustomWinControl(Self).BiDiMode);
-  var Value: Integer := Ord(bdLeftToRight);
-  if Assigned(FormSurfaceValueHook) then
-    FormSurfaceValueHook(Self, 2, False, Value);
-  Result := TBiDiMode(Value);
+  Result := if Self is Vcl.Base.Controls.TSurfaceControl then TSurface(Self).BiDiMode else bdLeftToRight;
 end;
 
 function TControlHelper.DrawTextBiDiModeFlags(AFlags: Longint): Longint;
 begin
-  if Self is TCustomWinControl then
-    Exit(TCustomWinControl(Self).DrawTextBiDiModeFlags(AFlags));
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    Exit(TSurface(Self).DrawTextBiDiModeFlags(AFlags));
   Result := AFlags;
   if (BiDiMode = bdRightToLeft) and (Result and DT_CENTER = 0) then
     Result := Result xor DT_RIGHT;
@@ -1604,34 +1287,19 @@ end;
 
 procedure TControlHelper.SetBiDiMode(AValue: TBiDiMode);
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).BiDiMode := AValue
-  else if Assigned(FormSurfaceValueHook) then
-  begin
-    var Value: Integer := Ord(AValue);
-    FormSurfaceValueHook(Self, 2, True, Value);
-  end;
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).BiDiMode := AValue;
 end;
 
 function TControlHelper.GetControlState: TControlState;
 begin
-  if Self is TCustomWinControl then
-    Exit(TCustomWinControl(Self).ControlState);
-  var Value: Integer := 0;
-  if Assigned(FormSurfaceValueHook) then
-    FormSurfaceValueHook(Self, 3, False, Value);
-  Result := StateOfBits(Value);
+  Result := if Self is Vcl.Base.Controls.TSurfaceControl then TSurface(Self).ControlState else [];
 end;
 
 procedure TControlHelper.SetControlState(AValue: TControlState);
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).ControlState := AValue
-  else if Assigned(FormSurfaceValueHook) then
-  begin
-    var Value := BitsOfState(AValue);
-    FormSurfaceValueHook(Self, 3, True, Value);
-  end;
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).ControlState := AValue;
 end;
 
 procedure TControlHelper.Broadcast(var Message);
@@ -1691,21 +1359,13 @@ end;
 
 function TControlHelper.DoKeyPress(var Message: TWMKey): Boolean;
 begin
-  if Self is TCustomWinControl then
-    Result := TCustomWinControl(Self).DoKeyPress(Message)
-  else
-    Result := Assigned(SurfaceKeyPressHook) and SurfaceKeyPressHook(Self, Message);
+  Result := if Self is Vcl.Base.Controls.TSurfaceControl then TSurface(Self).DoKeyPress(Message) else False;
 end;
 
 procedure TControlHelper.SetHelpContext(AValue: THelpContext);
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).HelpContext := AValue
-  else if Assigned(FormSurfaceValueHook) then
-  begin
-    var Value: Integer := AValue;
-    FormSurfaceValueHook(Self, 0, True, Value);
-  end;
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).HelpContext := AValue;
 end;
 
 procedure TControlHelper.UpdateExplicitBounds;
@@ -1714,14 +1374,14 @@ end;
 
 procedure TControlHelper.DisableAlign;
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).DisableAlign;
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).DisableAlign;
 end;
 
 procedure TControlHelper.EnableAlign;
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).EnableAlign;
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).EnableAlign;
 end;
 
 procedure TControlHelper.GetTabOrderList(AList: TList);
@@ -1731,19 +1391,19 @@ end;
 
 function TControlHelper.GetWindowProc: TWndMethod;
 begin
-  Result := if Self is TCustomWinControl then TCustomWinControl(Self).WindowProc else nil;
+  Result := if Self is Vcl.Base.Controls.TSurfaceControl then TSurface(Self).GetWindowProc else nil;
 end;
 
 procedure TControlHelper.SetWindowProc(AValue: TWndMethod);
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).WindowProc := AValue;
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).SetWindowProc(AValue);
 end;
 
 function TControlHelper.GetOnClick: TNotifyEvent;
 begin
-  if Self is TCustomWinControl then
-    Exit(TCustomWinControl(Self).OnClick);
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    Exit(TSurface(Self).OnClick);
   Result := nil;
   if IsPublishedProp(Self, 'OnClick') then
     Result := TNotifyEvent(GetMethodProp(Self, 'OnClick'));
@@ -1751,16 +1411,16 @@ end;
 
 procedure TControlHelper.SetOnClick(AValue: TNotifyEvent);
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).OnClick := AValue
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).OnClick := AValue
   else if IsPublishedProp(Self, 'OnClick') then
     SetMethodProp(Self, 'OnClick', TMethod(AValue));
 end;
 
 function TControlHelper.GetOnResize: TNotifyEvent;
 begin
-  if Self is TCustomWinControl then
-    Exit(TCustomWinControl(Self).OnResize);
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    Exit(TSurface(Self).OnResize);
   Result := nil;
   if IsPublishedProp(Self, 'OnResize') then
     Result := TNotifyEvent(GetMethodProp(Self, 'OnResize'));
@@ -1768,16 +1428,16 @@ end;
 
 procedure TControlHelper.SetOnResize(AValue: TNotifyEvent);
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).OnResize := AValue
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).OnResize := AValue
   else if IsPublishedProp(Self, 'OnResize') then
     SetMethodProp(Self, 'OnResize', TMethod(AValue));
 end;
 
 function TControlHelper.GetOnDblClick: TNotifyEvent;
 begin
-  if Self is TCustomWinControl then
-    Exit(TCustomWinControl(Self).OnDblClick);
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    Exit(TSurface(Self).OnDblClick);
   Result := nil;
   if IsPublishedProp(Self, 'OnDblClick') then
     Result := TNotifyEvent(GetMethodProp(Self, 'OnDblClick'));
@@ -1785,27 +1445,27 @@ end;
 
 procedure TControlHelper.SetOnDblClick(AValue: TNotifyEvent);
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).OnDblClick := AValue
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).OnDblClick := AValue
   else if IsPublishedProp(Self, 'OnDblClick') then
     SetMethodProp(Self, 'OnDblClick', TMethod(AValue));
 end;
 
 function TControlHelper.GetAlignWithMargins: Boolean;
 begin
-  Result := (Self is TCustomWinControl) and TCustomWinControl(Self).AlignWithMargins;
+  Result := (Self is Vcl.Base.Controls.TSurfaceControl) and TSurface(Self).AlignWithMargins;
 end;
 
 procedure TControlHelper.SetAlignWithMargins(AValue: Boolean);
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).AlignWithMargins := AValue;
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).AlignWithMargins := AValue;
 end;
 
 function TControlHelper.Margins: TMargins;
 begin
-  if Self is TCustomWinControl then
-    Exit(TCustomWinControl(Self).Margins);
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    Exit(TSurface(Self).Margins);
   if not Assigned(ScratchMargins) then
     ScratchMargins := TMargins.Create;
   Result := ScratchMargins;
@@ -1813,10 +1473,8 @@ end;
 
 function TControlHelper.Padding: TPadding;
 begin
-  if Self is TCustomWinControl then
-    Exit(TCustomWinControl(Self).Padding);
-  if Assigned(FormPaddingHook) and FormPaddingHook(Self, Result) then
-    Exit;
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    Exit(TSurface(Self).Padding);
   if not Assigned(ScratchPadding) then
     ScratchPadding := TPadding.Create;
   Result := ScratchPadding;
@@ -1836,15 +1494,8 @@ end;
 
 function TControlHelper.GetFont: TFont;
 begin
-  if Self is TCustomWinControl then
-    Exit(TCustomWinControl(Self).Font);
-  { a form's own, as above: until 2026-12-27 every form's Font was the one scratch object }
-  if Self is Vcl.Base.Forms.TForm then
-  begin
-    var Own := FontForChildren;
-    if Own is TFont then
-      Exit(TFont(Own));
-  end;
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    Exit(TSurface(Self).Font);
   if not Assigned(ScratchFont) then
     ScratchFont := TFont.Create;
   Result := ScratchFont;
@@ -1917,285 +1568,6 @@ begin
   var Deepest := Result.ControlAtPos(Result.ScreenToClient(Pos), AllowDisabled, True, True);
   if Assigned(Deepest) then
     Result := Deepest;
-end;
-
-function FindVCLWindow(const APos: TPoint): Vcl.Base.Controls.TControl;
-var
-  ClassName: array[0..63] of WideChar;
-begin
-  Result := nil;
-  var Window := WindowFromPoint(APos);
-  if (Window = 0) or not IsOwnWindow(Window) or (GetClassNameW(Window, @ClassName[0], Length(ClassName)) = 0) then
-    Exit;
-  { only our own windows keep an object in GWLP_USERDATA }
-  var Name := string(PWideChar(@ClassName[0]));
-  var Owner := TObject(GetWindowLongPtrW(Window, GWLP_USERDATA));
-  if (Name = UtilityWindowClass) and (Owner is TCustomWinControl) then
-    Exit(TCustomWinControl(Owner));
-  if (Name <> 'UIForm') or not (Owner is Vcl.Base.Controls.TControl) then
-    Exit;
-  { a platform form: the deepest control under the point }
-  var Current := Vcl.Base.Controls.TControl(Owner);
-  var Local := Current.ScreenToClient(APos);
-  repeat
-    var Found: Vcl.Base.Controls.TControl := nil;
-    for var Index := Current.ControlCount - 1 downto 0 do
-    begin
-      var Child := Current.Controls[Index];
-      if Child.Visible and Child.BoundsRect.Contains(Local) then
-      begin
-        Found := Child;
-        Local := Point(Local.X - Child.Left, Local.Y - Child.Top);
-        Break;
-      end;
-    end;
-    if Assigned(Found) then
-      Current := Found;
-  until not Assigned(Found);
-  Result := Current;
-end;
-
-{ ---- dragging ---- }
-
-var
-  { the control pressed, its window, where (screen pixels) and how far the mouse has to go }
-  DragControl: Vcl.Base.Controls.TControl;
-  DragWindow: Vcl.Base.Controls.TWinControl;
-  DragFrom, DragAt: TPoint;
-  DragNeeds: Integer;
-  DragShape: TCursor;
-  { it has gone that far }
-  DragRuns: Boolean;
-  { what the targets are given: DragControl, or OnStartDrag's object }
-  DragWhat: TObject;
-  DragTarget: Vcl.Base.Controls.TControl;
-  DragAccepted: Boolean;
-  { the control an ending drag began on, while its target handles the drop (which may free it) }
-  DragEnding: Vcl.Base.Controls.TControl;
-
-function DragSource: Vcl.Base.Controls.TControl;
-begin
-  Result := if DragRuns then DragControl else nil;
-end;
-
-{ nothing is dragged any more }
-procedure ForgetDrag;
-begin
-  DragControl := nil;
-  DragWindow := nil;
-  DragWhat := nil;
-  DragTarget := nil;
-  DragAccepted := False;
-  DragRuns := False;
-  DragMessage := nil;
-end;
-
-procedure DragGone(AControl: Vcl.Base.Controls.TControl);
-begin
-  if AControl = DragEnding then
-    DragEnding := nil;
-  if AControl = DragTarget then
-  begin
-    DragTarget := nil;
-    DragAccepted := False;
-  end;
-  if (AControl = DragControl) or (AControl = DragWindow) then
-    ForgetDrag;
-end;
-
-{ ATarget's answer to a step at the pointer. Its handler may free controls and end the drag }
-function TellTarget(ATarget: Vcl.Base.Controls.TControl; AStep: TDragStep): Boolean;
-begin
-  var Place := ATarget.ScreenToClient(DragAt);
-  var What := DragWhat;
-  Result := ATarget.DragStep(AStep, What, Place.X, Place.Y);
-end;
-
-procedure ShowDragCursor;
-begin
-  var Shape := CursorHandle(if DragAccepted then DragShape else crNoDrop);
-  { a cursor of the application's own is not in this table }
-  if Shape = 0 then
-    Shape := CursorHandle(crDrag);
-  Winapi.Windows.SetCursor(Shape);
-end;
-
-procedure DragTo(const APoint: TPoint);
-begin
-  DragAt := APoint;
-  var Under := FindVCLWindow(APoint);
-  var Step := dsMove;
-  if Under <> DragTarget then
-  begin
-    var Left := DragTarget;
-    DragTarget := nil;
-    DragAccepted := False;
-    if Assigned(Left) then
-    begin
-      TellTarget(Left, dsLeave);
-      if not DragRuns then
-        Exit;
-      { its handler may have changed what is there }
-      Under := FindVCLWindow(APoint);
-    end;
-    DragTarget := Under;
-    Step := dsEnter;
-  end;
-  if Assigned(DragTarget) then
-  begin
-    var Accepted := TellTarget(DragTarget, Step);
-    if not DragRuns then
-      Exit;
-    DragAccepted := Accepted and Assigned(DragTarget);
-  end;
-  ShowDragCursor;
-end;
-
-procedure RunDrag;
-begin
-  DragRuns := True;
-  DragWhat := DragControl;
-  var Place := DragControl.ScreenToClient(DragFrom);
-  var What := DragWhat;
-  DragControl.DragStep(dsStart, What, Place.X, Place.Y);
-  if not DragRuns then
-    Exit;
-  DragWhat := What;
-  { the control may have let the mouse go when it was told }
-  DragControl.MouseCapture := True;
-end;
-
-procedure FinishDrag(ADrop: Boolean);
-begin
-  if not Assigned(DragControl) then
-    Exit;
-  var Source := DragControl;
-  var Target := DragTarget;
-  var What := DragWhat;
-  var Ran := DragRuns;
-  var Dropped := ADrop and Ran and DragAccepted and Assigned(Target);
-  { a drop that is none: the target hears that it is over }
-  if Assigned(Target) and not Dropped then
-  begin
-    DragTarget := nil;
-    TellTarget(Target, dsLeave);
-    if DragControl <> Source then
-      Exit;
-    Target := nil;
-  end;
-  { nothing is dragged while the handlers run: they may show a dialog, or begin another drag }
-  ForgetDrag;
-  DragEnding := Source;
-  if Ran then
-    Source.MouseCapture := False;
-  var Place := Point(0, 0);
-  if Dropped then
-  begin
-    Place := Target.ScreenToClient(DragAt);
-    Target.DragStep(dsDrop, What, Place.X, Place.Y);
-  end
-  else if Assigned(DragEnding) then
-  begin
-    var Nowhere: TObject := nil;
-    Source.DragStep(dsCancel, Nowhere, 0, 0);
-  end;
-  if Ran and Assigned(DragEnding) then
-  begin
-    var Where: TObject := if Dropped then Target else nil;
-    Source.DragStep(dsEnd, Where, Place.X, Place.Y);
-  end;
-  DragEnding := nil;
-end;
-
-procedure CancelDrag;
-begin
-  FinishDrag(False);
-end;
-
-function MessageOfDrag(AWindow: Vcl.Base.Controls.TWinControl; AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM;
-  out AResult: LRESULT): Boolean;
-
-  function PointerPlace: TPoint;
-  begin
-    Result := Point(SmallInt(LoWord(ALParam)), SmallInt(HiWord(ALParam)));
-    Winapi.Windows.ClientToScreen(AWindow.Handle, Result);
-  end;
-
-begin
-  AResult := 0;
-  Result := False;
-  case AMsg of
-    WM_MOUSEMOVE:
-      if AWindow = DragWindow then
-      begin
-        { the button was released where the window did not hear of it }
-        if AWParam and MK_LBUTTON = 0 then
-        begin
-          FinishDrag(False);
-          Exit;
-        end;
-        var Place := PointerPlace;
-        if not DragRuns then
-        begin
-          if (Abs(Place.X - DragFrom.X) < DragNeeds) and (Abs(Place.Y - DragFrom.Y) < DragNeeds) then
-            Exit;
-          RunDrag;
-        end;
-        if DragRuns then
-          DragTo(Place);
-        Result := True;
-      end;
-    WM_LBUTTONUP:
-      if AWindow = DragWindow then
-      begin
-        Result := DragRuns;
-        if DragRuns then
-          DragTo(PointerPlace);
-        FinishDrag(True);
-      end;
-    { another button while dragging is not for the control }
-    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP:
-      Result := DragRuns and (AWindow = DragWindow);
-    WM_CAPTURECHANGED:
-      if (AWindow = DragWindow) and (HWND(ALParam) <> AWindow.Handle) then
-        FinishDrag(False);
-    WM_KEYDOWN, WM_KEYUP, WM_CHAR:
-      if DragRuns then
-      begin
-        if (AMsg = WM_KEYDOWN) and (AWParam = VK_ESCAPE) then
-          FinishDrag(False)
-        else if AMsg <> WM_CHAR then
-          { Ctrl may mean copy: the target answers again }
-          DragTo(DragAt);
-        Result := True;
-      end;
-    WM_SETCURSOR:
-      if DragRuns then
-      begin
-        ShowDragCursor;
-        AResult := 1;
-        Result := True;
-      end;
-  end;
-end;
-
-procedure StartDrag(AControl: Vcl.Base.Controls.TControl; ACursor: TCursor; AImmediate: Boolean; AThreshold: Integer);
-begin
-  if Assigned(DragControl) then
-    Exit;
-  var Window := AControl.WindowControl;
-  if not Assigned(Window) or (Window.Handle = 0) then
-    Exit;
-  DragControl := AControl;
-  DragWindow := Window;
-  DragShape := ACursor;
-  DragNeeds := if AThreshold < 0 then DragDistance else AThreshold;
-  DragFrom := MouseMessagePoint;
-  DragAt := DragFrom;
-  DragControlGone := DragGone;
-  DragMessage := MessageOfDrag;
-  if AImmediate then
-    RunDrag;
 end;
 
 procedure GetCursorValues(AProc: TGetStrProc);
@@ -2296,15 +1668,9 @@ end;
 
 function TControlHelper.GetColor: TColor;
 begin
-  if Self is TCustomWinControl then
-    Exit(TCustomWinControl(Self).Color);
-  var FormColor := 0;
-  if Assigned(FormSurfaceValueHook) and FormSurfaceValueHook(Self, 4, False, FormColor) then
-    Exit(TColor(FormColor));
-  { a platform control: the background its style sheet gives it (CSS), else
-    what shows through it - its parent's }
+  { a platform control: the background its style sheet gives it (CSS), else what shows through it - its parent's }
   var Control: Vcl.Base.Controls.TControl := Self;
-  while Assigned(Control) and not (Control is TCustomWinControl) do
+  while Assigned(Control) and not (Control is Vcl.Base.Controls.TSurfaceControl) do
   begin
     var Background := Control.ComputedStyle.Background;
     if Background.A > 0 then
@@ -2312,43 +1678,38 @@ begin
       Exit(TColor(((Background.Rgb and $FF) shl 16) or (Background.Rgb and $FF00) or ((Background.Rgb shr 16) and $FF)));
     Control := Control.Parent;
   end;
-  Result := if Assigned(Control) then TCustomWinControl(Control).Color else clBtnFace;
+  Result := if Assigned(Control) then TSurface(Control).Color else clBtnFace;
 end;
 
 procedure TControlHelper.SetColor(AValue: TColor);
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).Color := AValue
-  else if Assigned(FormSurfaceValueHook) then
-  begin
-    var FormColor := Integer(AValue);
-    FormSurfaceValueHook(Self, 4, True, FormColor);
-  end;
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).Color := AValue;
 end;
 
 function TControlHelper.GetShowHint: Boolean;
 begin
-  if Self is TCustomWinControl then
-    Result := TCustomWinControl(Self).ShowHint
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    Result := TSurface(Self).ShowHint
   else
     Result := HintShown;
 end;
 
 procedure TControlHelper.SetShowHint(AValue: Boolean);
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).ShowHint := AValue;
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).ShowHint := AValue;
 end;
 
 function TControlHelper.GetControlStyle: TControlStyle;
 begin
-  Result := if Self is TCustomWinControl then TCustomWinControl(Self).ControlStyle else [];
+  Result := if Self is Vcl.Base.Controls.TSurfaceControl then TSurface(Self).ControlStyle else [];
 end;
 
 procedure TControlHelper.SetControlStyle(AValue: TControlStyle);
 begin
-  if Self is TCustomWinControl then
-    TCustomWinControl(Self).ControlStyle := AValue;
+  if Self is Vcl.Base.Controls.TSurfaceControl then
+    TSurface(Self).ControlStyle := AValue;
 end;
 
 function TControlHelper.GetAction: TBasicAction;
@@ -2398,6 +1759,11 @@ begin
 end;
 
 { ---- actions ---- }
+
+function TCustomWinControl.GivesCommands: Boolean;
+begin
+  Result := Assigned(FActionLink) and Assigned(FActionLink.Action);
+end;
 
 function TCustomWinControl.GetAction: TBasicAction;
 begin
@@ -2797,19 +2163,386 @@ begin
 end;
 { ---- TCustomWinControl ---- }
 
-type
-  { Changed is protected }
-  TDrawnCanvas = class(Vcl.Graphics.TCanvas);
+{ ---- what a control does its own way ---- }
 
-{$DEFINE CONTROL_SURFACE_IMPL}
-{$I Vcl.VclSurface.inc}
-{$UNDEF CONTROL_SURFACE_IMPL}
+procedure TCustomWinControl.Deliver(var Message: TMessage);
+begin
+  WindowProc(Message);
+end;
 
+function TCustomWinControl.GetWindowProc: TWndMethod;
+begin
+  Result := FWindowProc;
+end;
+
+procedure TCustomWinControl.SetWindowProc(AValue: TWndMethod);
+begin
+  FWindowProc := AValue;
+end;
+
+function TCustomWinControl.KeyHandle(ANeeded: Boolean): HWND;
+begin
+  Result := if ANeeded or HandleAllocated then GetHandle else 0;
+end;
+
+{ VCL: no aligning before the control has its window (a constructor that changes the font realigns before its fields
+  exist); the window's creation aligns once }
+function TCustomWinControl.LaysOut: Boolean;
+begin
+  Result := HandleAllocated;
+end;
+
+procedure TCustomWinControl.PlaceAt(ALeft, ATop, AWidth, AHeight: Integer);
+begin
+  { the one a ported control overrides }
+  SetBounds(ALeft, ATop, AWidth, AHeight);
+end;
+
+procedure TCustomWinControl.FontOwnerChanged;
+begin
+  FFontSetLater := FFontOwn and FIsBuilt;
+  ForgetBornFont;
+end;
+
+procedure TCustomWinControl.FontColorKept(Sender: TObject);
+begin
+  FontColorSetAgain;
+end;
+
+procedure TCustomWinControl.ControlStyleChanged;
+begin
+  TrackActionClient;
+end;
+
+procedure TCustomWinControl.DropColor;
+begin
+  FColorSet := False;
+  ColorSetByProgram(Vcl.Styles.spBackground, False);
+  Invalidate;
+end;
+
+{ what is seen where a child is: a control without a color lets its parent's through }
+function TCustomWinControl.ColorForChildren: System.UITypes.TColor;
+begin
+  Result := SeenColor;
+end;
+
+procedure TCustomWinControl.ParentFontChanged;
+begin
+  if not Assigned(Parent) then
+    Exit;
+  var FormFont := Parent.FormFontForChildren;
+  if FFollowsFont then
+  begin
+    FTookFormFont := FormFont is TFont;
+    var Source := Parent.FontForChildren;
+    if Source is TFont then
+      TakeFont(TFont(Source));
+    Exit;
+  end;
+  if FFontOwn or not FollowsFormFont then
+  begin
+    { those on it may have to begin, or to end }
+    TellChildrenFont;
+    Exit;
+  end;
+  if FormFont is TFont then
+  begin
+    if not Assigned(FBornFont) then
+    begin
+      FBornFont := TFont.Create;
+      FBornFont.Assign(FFont);
+    end;
+    FTookFormFont := True;
+    TakeFont(TFont(FormFont));
+  end
+  else if Assigned(FBornFont) then
+  begin
+    FTookFormFont := False;
+    TakeFont(FBornFont);
+    FreeAndNil(FBornFont);
+  end;
+end;
+
+procedure TCustomWinControl.KeyChar(AChar: WideChar);
+begin
+  Perform(WM_CHAR, WPARAM(Ord(AChar)), 0);
+end;
+
+procedure TCustomWinControl.Resize;
+begin
+  { VCL: a window that changed size gets WM_SIZE first - controls recompute
+    their layout there (TextEditor's visible line count). A form's window
+    gets the real one from Windows. Not before the control has a parent: a
+    VCL control has no window then (a constructor that sets its size would
+    get it before its fields exist) }
+  if Assigned(Parent) and not (csDestroying in ComponentState) then
+    Perform(WM_SIZE, SIZE_RESTORED, LPARAM(MakeLong(Word(ClientWidth), Word(ClientHeight))));
+  inherited Resize;
+end;
+
+procedure TCustomWinControl.Click;
+begin
+  { the control's own OnClick, unless it is only the action's OnExecute
+    copied there: then the action runs (its list, then OnExecute) }
+  if Assigned(FActionLink) and FActionLink.IsOnExecuteLinked then
+    FActionLink.Execute(Self)
+  else
+    inherited Click;
+end;
+
+procedure TCustomWinControl.Paint(ACanvas: Vcl.Base.Graphics.TCanvas);
+begin
+  EnsureWindowCreated;
+  inherited Paint(ACanvas);
+end;
+
+procedure TCustomWinControl.PaintOnMemory(DC: HDC);
+begin
+  FPaintDC := DC;
+  try
+    Perform(WM_PAINT, WPARAM(DC), 0);
+    { a handler that paints on a window of its own (BeginPaint) reached nothing: the picture is Paint's }
+    if FPaintDC <> 0 then
+      Paint;
+  finally
+    FPaintDC := 0;
+  end;
+end;
+
+procedure TCustomWinControl.Show;
+begin
+  Visible := True;
+end;
+
+procedure TCustomWinControl.Hide;
+begin
+  Visible := False;
+end;
+
+function TCustomWinControl.FormFontForChildren: TPersistent;
+begin
+  if StartsFormFont then
+    Exit(FFont);
+  Result := if Assigned(Parent) then Parent.FormFontForChildren else nil;
+  if not Assigned(Result) then
+    Exit;
+  if FFontOwn or FTookFormFont then
+    Result := FFont
+  else if not FollowsFormFont then
+    Result := nil;
+end;
+
+function TCustomWinControl.StartsFormFont: Boolean;
+begin
+  Result := False;
+end;
+
+function TCustomWinControl.FollowsFormFont: Boolean;
+begin
+  Result := True;
+end;
+
+function TCustomWinControl.FontIsTaken: Boolean;
+begin
+  Result := FParentFont or FTookFormFont;
+end;
+
+function TCustomWinControl.FontColorCounts: Boolean;
+begin
+  Result := not FParentFont or FTookFormFont;
+end;
+
+function TCustomWinControl.KeepsOwnFont: Boolean;
+begin
+  Result := FFontOwn and FFontSetLater and Assigned(Parent) and Assigned(Parent.FormFontForChildren);
+end;
+
+procedure TCustomWinControl.AfterConstruction;
+begin
+  inherited;
+  FIsBuilt := True;
+end;
+
+procedure TCustomWinControl.ForgetBornFont;
+begin
+  FTookFormFont := False;
+  FreeAndNil(FBornFont);
+end;
+
+procedure TCustomWinControl.TakeFont(AFont: TFont);
+begin
+  FTakingFont := True;
+  try
+    FFont.Assign(AFont);
+  finally
+    FTakingFont := False;
+  end;
+end;
+
+procedure TCustomWinControl.ColorAssigned(AValue: TColor);
+begin
+  FColorSet := CountsAsColor(AValue);
+  FColorIsNone := AValue = clNone;
+  ColorSetByProgram(Vcl.Styles.spBackground, FColorSet and ColorGoesOverStyle);
+end;
+
+procedure TCustomWinControl.FontColorSetAgain;
+begin
+end;
+
+function TCustomWinControl.CountsAsColor(AValue: TColor): Boolean;
+begin
+  Result := (AValue <> clNone) and (AValue <> clDefault);
+end;
+
+function TCustomWinControl.ColorGoesOverStyle: Boolean;
+begin
+  Result := False;
+end;
+
+function TCustomWinControl.HasColor: Boolean;
+begin
+  Result := FColorSet;
+end;
+
+function TCustomWinControl.BornWindowColored: Boolean;
+begin
+  Result := False;
+end;
+
+function TCustomWinControl.FollowsParentColor: Boolean;
+begin
+  Result := FFollowsColor and Assigned(Parent);
+end;
+
+function TCustomWinControl.GetColor: TColor;
+begin
+  Result := if FColorIsNone then clNone else SeenColor;
+end;
+
+function TCustomWinControl.SeenColor: TColor;
+begin
+  if FColorSet then
+    Exit(FColor);
+  var Styled: Vcl.Styles.TStyleColor;
+  if OwnStyleHasBackground(Styled) then
+    Exit(TColor(((Styled.Rgb and $FF) shl 16) or (Styled.Rgb and $FF00) or ((Styled.Rgb shr 16) and $FF)));
+  if HasColor then
+    Exit(FColor);
+  if BornWindowColored and not FFollowsColor then
+    Exit(clWindow);
+  Result := if Assigned(Parent) then Parent.ColorForChildren else clNone;
+  if Result = clNone then
+    Result := if (FColor = clNone) or (FColor = clDefault) then clBtnFace else FColor;
+end;
+
+procedure TCustomWinControl.SetColor(AValue: TColor);
+begin
+  ColorAssigned(AValue);
+  if FColor <> AValue then
+  begin
+    FColor := AValue;
+    FParentColor := False;
+    FFollowsColor := False;
+    ColorApplied;
+    Perform(CM_COLORCHANGED, 0, 0);
+    Invalidate;
+    TellChildrenColor;
+  end;
+end;
+
+procedure TCustomWinControl.WMChar(var Message: TWMChar);
+begin
+  var Key: Char := Char(Message.CharCode);
+  KeyPress(Key);
+  Message.CharCode := Ord(Key);
+end;
+
+function TCustomWinControl.KeyMessage(AMsg: Cardinal; AWParam: NativeUInt; ALParam: NativeInt): Boolean;
+begin
+  var Handled := Perform(AMsg, AWParam, ALParam);
+  { Alt and a key a control did not take goes on to the window (Alt+F4, menus) }
+  Result := ((AMsg <> WM_SYSKEYDOWN) and (AMsg <> WM_SYSKEYUP)) or (Handled <> 0);
+end;
+
+function TCustomWinControl.ImeMessage(AMsg: Cardinal; AWParam: NativeUInt; ALParam: NativeInt; out AResult: NativeInt): Boolean;
+begin
+  FDefaultReached := False;
+  AResult := Perform(AMsg, AWParam, ALParam);
+  Result := not FDefaultReached;
+end;
+
+procedure TCustomWinControl.WMKeyDown(var Message: TWMKeyDown);
+begin
+  DoKeyDown(Message);
+  { for the window that sent it here; nothing of this control is touched any more, it may be gone }
+  KeyNotUsed := Message.CharCode;
+end;
+
+procedure TCustomWinControl.WMSysKeyDown(var Message: TWMKeyDown);
+begin
+  { sent by code its data may not say so: Alt is down }
+  var Pressed := TWMKey(Message);
+  Pressed.KeyData := Pressed.KeyData or Longint(KF_ALTDOWN shl 16);
+  Message.Result := Ord(DoKeyDown(Pressed));
+  Message.CharCode := Pressed.CharCode;
+end;
+
+function TCustomWinControl.DoKeyDown(var Message: TWMKey): Boolean;
+begin
+  var Key: Word := Message.CharCode;
+  KeyDown(Key, KeyDataToShiftState(Message.KeyData));
+  Message.CharCode := Key;
+  Result := Key = 0;
+end;
+
+procedure TCustomWinControl.WMKeyUp(var Message: TWMKeyUp);
+begin
+  var Key: Word := Message.CharCode;
+  KeyUp(Key, KeyDataToShiftState(Message.KeyData));
+  Message.CharCode := Key;
+end;
+
+procedure TCustomWinControl.WMSysKeyUp(var Message: TWMKeyUp);
+begin
+  WMKeyUp(Message);
+  Message.Result := Ord(Message.CharCode = 0);
+end;
+
+procedure TCustomWinControl.SetConstraints(AValue: TSizeConstraints);
+begin
+  FConstraints.Assign(AValue);
+end;
+
+procedure TCustomWinControl.PaintHandler(var Message: TWMPaint);
+begin
+  if Message.DC <> 0 then
+  begin
+    { asked for the painting: PaintGdiOnTarget need not do it. Its DC is Canvas's already; another one is the
+      handler's own buffer }
+    var IsCanvas := Message.DC = FPaintDC;
+    FPaintDC := 0;
+    if IsCanvas then
+      Paint
+    else
+      PaintWindow(Message.DC);
+  end
+  else
+    { sent by code: the frame paints it }
+    Invalidate;
+  Message.Result := 0;
+end;
+
+procedure TCustomWinControl.WMPaint(var Message: TWMPaint);
+begin
+  PaintHandler(Message);
+end;
 
 constructor TCustomWinControl.Create(AOwner: TComponent);
 begin
   { first: the platform's constructor already lays out (SetBounds) }
-  SurfaceCreate;
+  FConstraints := TSizeConstraints.Create;
   inherited Create(AOwner);
   FWindowProc := WndProc;
 end;
@@ -2830,7 +2563,8 @@ begin
   { what is owned is freed after this and may ask for Handle: a window made then stayed behind with the address of a
     control that is gone, and the next message to it was an access violation }
   FWindowGone := True;
-  SurfaceDestroy;
+  FreeAndNil(FBornFont);
+  FreeAndNil(FConstraints);
   inherited Destroy;
 end;
 
@@ -2843,7 +2577,7 @@ begin
       var WindowClass := Default(TWndClassExW);
       WindowClass.cbSize := SizeOf(WindowClass);
       WindowClass.lpfnWndProc := @UtilityWindowProc;
-      WindowClass.hInstance := MainInstance;
+      WindowClass.hInstance := ProgramInstance;
       WindowClass.lpszClassName := UtilityWindowClass;
       RegisterClassExW(WindowClass);
       UtilityClassRegistered := True;
@@ -2855,9 +2589,9 @@ begin
     CreateParams(Params);
     if Params.Style and WS_POPUP <> 0 then
       FUtilityWindow := CreateWindowExW(Params.ExStyle, UtilityWindowClass, nil, Params.Style and not WS_VISIBLE,
-        Params.X, Params.Y, Params.Width, Params.Height, Params.WndParent, 0, MainInstance, nil)
+        Params.X, Params.Y, Params.Width, Params.Height, Params.WndParent, 0, ProgramInstance, nil)
     else
-      FUtilityWindow := CreateWindowExW(0, UtilityWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, MainInstance, nil);
+      FUtilityWindow := CreateWindowExW(0, UtilityWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, ProgramInstance, nil);
     SetWindowLongPtrW(FUtilityWindow, GWLP_USERDATA, LONG_PTR(Self));
   end;
   Result := FUtilityWindow;
@@ -3003,7 +2737,6 @@ begin
   end;
 end;
 
-{ through the helper (Vcl.Base.Controls.TControl typed): its integer geometry }
 procedure TCustomWinControl.CreateParams(var Params: TCreateParams);
 begin
   Params := Default(TCreateParams);
@@ -3122,10 +2855,8 @@ end;
 procedure TControlCanvas.CreateHandle;
 begin
   var Shared: TControlGround := nil;
-  if FControl is TCustomWinControl then
-    Shared := TCustomWinControl(FControl).CanvasGround
-  else if Assigned(FControl) and Assigned(FormCanvasGround) then
-    Shared := FormCanvasGround(FControl);
+  if FControl is Vcl.Base.Controls.TSurfaceControl then
+    Shared := Vcl.Base.Controls.TSurfaceControl(FControl).CanvasGround;
   if Assigned(Shared) then
   begin
     Shared.Join(Self);
@@ -3162,16 +2893,9 @@ begin
 end;
 
 
-{ nil: no Canvas yet }
-function GroundOfControl(AControl: Vcl.Base.Controls.TControl): TControlGround;
-begin
-  Result := if AControl is TCustomWinControl then TCustomWinControl(AControl).FCanvasGround else nil;
-end;
-
 initialization
   { a form may have crHourGlass; it is written with the number, so there is no function for the name of a value }
   RegisterIntegerConsts(TypeInfo(TCursor), IdentToCursor, nil);
-  ControlCanvasGround := GroundOfControl;
   Mouse := TMouse.Create;
   UnansweredTold := TStringList.Create;
   UnansweredTold.Sorted := True;

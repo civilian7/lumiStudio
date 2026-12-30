@@ -556,10 +556,12 @@ begin
   ConvertSource(smNames, Self);
   ReadMembers;
   ConvertSource(smEnd, Self);
-  { the names it says that nothing in it declares }
+  { the names it says that nothing in it declares; SysInit.HInstance: SysInit is every module's own, not a name to ask
+    the compiler about. Windows.SIZE is changed to TSize already (Migrate.Source.SizeType): the old name is not asked about }
   for var I := 0 to High(FTokens) do
     if (FTokens[I].Kind = tkIdentifier) and ((I = 0) or not FTokens[I - 1].IsWord('.')) and not Among(FTokens[I].Text, Keywords) and
-      (FLocal.IndexOf(FTokens[I].Lower) < 0) and not IsProjects(FTokens[I].Text) then
+      (FLocal.IndexOf(FTokens[I].Lower) < 0) and not IsProjects(FTokens[I].Text) and
+      not (FTokens[I].IsWord('SysInit') and (I < High(FTokens)) and FTokens[I + 1].IsWord('.')) and not (FTokens[I].IsWord('SIZE') and IsEdited(I)) then
       if IsPlain(FTokens[I].Text) then
         Names.Add(FTokens[I].Lower);
   { Delphi takes any letter in a name }
@@ -1139,12 +1141,6 @@ begin
     end;
     if FTokens[I].IsWord('asm') and ((I = 0) or not FTokens[I - 1].IsWord('.')) then
       Tell(mgTodo, I, 'asm', 'machine code: 64 bits, or Pascal in its place');
-    { SysInit.HInstance: no such unit here, the name alone is the same one }
-    if FTokens[I].IsWord('SysInit') and (I < High(FTokens) - 1) and FTokens[I + 1].IsWord('.') and ((I = 0) or not FTokens[I - 1].IsWord('.')) then
-    begin
-      Edit(I, I + 1, '');
-      Continue;
-    end;
     { a class or a routine that has another name here }
     var Known := FContext.Rules.O['names'];
     if (FTokens[I].Kind = tkIdentifier) and ((I = 0) or not FTokens[I - 1].IsWord('.')) and (FLocal.IndexOf(FTokens[I].Lower) < 0) and not IsProjects(FTokens[I].Text) then
@@ -2012,9 +2008,6 @@ begin
   var Nowhere: TArray<Integer> := [];
   for var Name in Missing do
   begin
-    { taken out in ReadTypes }
-    if Name = 'sysinit' then
-      Continue;
     var Found := FContext.UnitOf(Name);
     { it is in uses, and yet the name is not seen: a word of that unit's text, not a name it gives }
     if Among(Found, FUsesInterface + FUsesImplementation) then

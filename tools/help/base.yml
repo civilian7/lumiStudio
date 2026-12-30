@@ -1,0 +1,46 @@
+# the help documents' site (build-help.ps1): help\*.md and help\en\*.md made into bin\help\ko and bin\help\en, which the IDE's
+# Help Documents window shows. One of ko.yml / en.yml is built on this one.
+# Pages are files (svg.html, not svg/), and nothing is fetched from the web: the help is read without a connection.
+use_directory_urls: false
+theme:
+  name: material
+  font: false
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+extra_css:
+  - assets/help.css
+extra_javascript:
+  - assets/help.js
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - admonition
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.tasklist
+  - pymdownx.tilde
+  # a list right under its sentence, as GitHub and the IDE's own viewer read it
+  - sane_lists
+# a document that no nav names, and a link that leads nowhere, stop the build (--strict)
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn

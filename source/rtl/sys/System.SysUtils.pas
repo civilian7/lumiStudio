@@ -4223,6 +4223,9 @@ procedure UnloadPackage(Module: HMODULE);
 function FindClassHInstance(AClass: TClass): HMODULE;
 { Delphi's: the module whose resources AInstance's are (a language's resource module there; here AInstance) }
 function FindResourceHInstance(AInstance: HMODULE): HMODULE;
+{ The module the program's own resources and window classes belong to: the program, also in the code of a package - or
+  the library that brings its own RTL, where MainInstance is 0 (as in Delphi) and the program is somebody else's }
+function ProgramInstance: HMODULE;
 
 procedure GetFormatSettings;
 procedure GetLocaleFormatSettings(LCID: Integer; var FormatSettings: TFormatSettings); platform;
@@ -4608,6 +4611,7 @@ function MissingImport(const FileName: string; var Seen: string): string;
   var
     mapped : HMODULE;
     names : TStringArray;
+    place : string;
     found : HMODULE;
     i : SizeInt;
   begin
@@ -4628,7 +4632,14 @@ function MissingImport(const FileName: string; var Seen: string): string;
           SameText(Copy(names[i],1,7),'api-ms-') or SameText(Copy(names[i],1,7),'ext-ms-') then
           Continue;
         Seen:=Seen+LowerCase(names[i])+'|';
-        found:=LoadLibraryExW(PWideChar(UnicodeString(names[i])),0,MapAsImage);
+        place:=names[i];
+        found:=LoadLibraryExW(PWideChar(UnicodeString(place)),0,MapAsImage);
+        { beside the package that needs it, as LoadPackage looks }
+        if (found=0) and (ExtractFilePath(FileName)<>'') and FileExists(ExtractFilePath(FileName)+names[i]) then
+          begin
+            place:=ExtractFilePath(FileName)+names[i];
+            found:=LoadLibraryExW(PWideChar(UnicodeString(place)),0,MapAsImage);
+          end;
         if found=0 then
           begin
             if (GetLastError=ERROR_MOD_NOT_FOUND) or (GetLastError=ERROR_FILE_NOT_FOUND) then
@@ -4636,7 +4647,7 @@ function MissingImport(const FileName: string; var Seen: string): string;
             Continue;
           end;
         FreeLibrary(found);
-        Result:=MissingImport(names[i],Seen);
+        Result:=MissingImport(place,Seen);
         if Result<>'' then
           Exit;
       end;
@@ -4936,6 +4947,10 @@ function LoadPackage(const Name: string): HMODULE;
     reason,seen : string;
   begin
     Result:=LoadLibraryW(PWideChar(UnicodeString(Name)));
+    { the packages it needs may be beside it (a design package and its run-time one, built into one folder): Windows
+      looks there when told to, instead of in the program's folder }
+    if (Result=0) and (GetLastError=ERROR_MOD_NOT_FOUND) and (ExtractFileDrive(Name)<>'') then
+      Result:=LoadLibraryExW(PWideChar(UnicodeString(Name)),0,LOAD_WITH_ALTERED_SEARCH_PATH);
     if Result=0 then
       begin
         error:=GetLastError;
@@ -5012,6 +5027,15 @@ function FindClassHInstance(AClass: TClass): HMODULE;
 function FindResourceHInstance(AInstance: HMODULE): HMODULE;
   begin
     Result:=AInstance;
+  end;
+
+
+function ProgramInstance: HMODULE;
+  var
+    Manager: TResourceManager;
+  begin
+    GetResourceManager(Manager);
+    Result:=Manager.HINSTANCEFunc();
   end;
 
 
@@ -9872,10 +9896,10 @@ begin
   if Ident<0 then
     exit;
   { System's, by name: the Win32 headers' FindResourceW (PWSTR) is in scope too; type 6 is RT_STRING }
-  Info:=System.FindResource({$IFDEF MSWINDOWS}System.MainInstance{$ELSE}System.HInstance{$ENDIF},PAnsiChar(PtrUInt(Ident shr 4+1)),PAnsiChar(PtrUInt(6)));
+  Info:=System.FindResource(ProgramInstance,PAnsiChar(PtrUInt(Ident shr 4+1)),PAnsiChar(PtrUInt(6)));
   if Info=0 then
     exit;
-  Data:=System.LoadResource({$IFDEF MSWINDOWS}System.MainInstance{$ELSE}System.HInstance{$ENDIF},Info);
+  Data:=System.LoadResource(ProgramInstance,Info);
   if Data=0 then
     exit;
   try

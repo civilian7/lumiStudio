@@ -1,130 +1,99 @@
-# lumiStudio 0.5.0
+# lumiStudio 0.6.0
 
-In 0.5.0, database connections are encrypted by default. If you have programs that connect to MySQL or SQL Server, check the points below first.
+0.6.0 has 280 standard actions that work as soon as they are put on a button or a menu, and a way to build screens in code without the designer. Some behaviour changes when you upgrade from 0.5.0, so check the points below first.
 
-For what changed in 0.4.0, see the [0.4.0 release notes](https://github.com/civilian7/lumiStudio/releases/tag/v0.4.0).
+For what changed in 0.5.0, see the [0.5.0 release notes](https://github.com/civilian7/lumiStudio/releases/tag/v0.5.0).
 
 ## Before you upgrade
 
-Write the options in `TDatabase.Params`, one a line, or add them to the end of the address as `?name=value`.
+### Standard actions do run
 
-### MySQL and MariaDB: TLS is required
+Up to 0.5.0, a standard action such as `TEditAction` or `TGridAction` on a button or a menu did nothing. It now runs on the control you name or the one with the focus, and is grey when there is none. If you have such actions in place, check what they do when clicked. Cut, paste and delete, and a grid's delete row and import, run only on the control named or with the focus.
 
-Without `sslmode`, a connection is made only over TLS, and the certificate and host name are checked. Before, a server without TLS was connected in plain text. If your server supports TLS, nothing changes.
+### List views, log views and vertical grids have a context menu
 
-Connecting to a server without TLS fails with "TLS is required but the server does not offer it". The account name and password are not sent. Choose one of these:
+A right click on a `TListView`, `TLogViewer` or `TVerticalGrid` without a `PopupMenu` shows a default menu with items such as copy and find. Set `DefaultPopupMenu` to `False` if you do not want it.
 
-- Turn on TLS on the server. If its certificate is self-signed, give the certificate authority's file in `sslca`, or write `sslmode=require` to encrypt without checking.
-- To go on without encryption, write `sslmode=disable`. `sslmode=prefer` encrypts only if the server supports TLS.
+### If you write controls, check the event types
 
-### SQL Server: encrypted, with the certificate checked
+Mouse events with `Single` coordinates have the types `TPointEvent`, `TPointMoveEvent` and `TWheelEvent`. Names Delphi has, such as `TMouseEvent`, take integer coordinates as in Delphi, and `TDragObject` and `TMargins` are in `Vcl.Base.Controls`. For `CancelDrag` and `FindVCLWindow`, add `Vcl.ControlDrag` to `uses`.
 
-Without `encrypt`, the connection is encrypted and the server's certificate is checked. Before, encryption was not asked for. **A SQL Server on which no certificate was installed uses a self-signed one, so the connection fails.** Choose one of these:
+A form's `Left` and `Top` return the values of the design surface. Packages built with 0.5.0 have to be built again with 0.6.0.
 
-- Install a certificate on the server from an authority this PC trusts.
-- To encrypt without checking the certificate, write `trustservercertificate=yes`.
-- To connect without encryption, write `encrypt=no`.
+### API client collections may not open in 0.5.0
 
-On a PC that has only the old driver that comes with Windows (`SQL Server`), `trustservercertificate` has no effect. Install Microsoft ODBC Driver 18.
+A collection that uses a new feature, such as checks or environments, is saved in a new format (`lumi-api/2`). If others on your team use 0.5.0, upgrade together.
 
-Connections through a DSN or another database's ODBC driver do not change.
+## New
 
-## New features
+### 280 standard actions to choose from
 
-### The platform's sources in an installed lumiStudio
+**Add Standard Action** in the action list editor lists them by category, finds them by name and adds several at once. Besides Delphi's actions (edit, file, dialogs, text format, lists, tabs, windows, internet) there are actions for data sets, grids, tree lists, band grids, vertical grids, pivot grids and spreadsheets.
 
-The installer carries the platform's sources and line information. Ctrl+click opens platform units, code completion lists the members it used to miss, and error reports show files and line numbers. The sources are there to read: changing them does not affect your builds.
+### A tool bar that needs only a control
 
-### Encryption options in the database connection window
+Put a `TControlToolBar` on a form and set `Control` to a grid, list view or log view: what the control can do appears as buttons, with no actions to create. To show the default items in your own `TPopupMenu`, set `DefaultItems`. A control of your own that implements `ICommandProvider` appears in the tool bar and menus the same way.
 
-The window's driver options now include `sslmode` and `sslca` for MySQL, and `encrypt`, `trustservercertificate` and `driver` for SQL Server. When a connection test fails, the whole error is shown and the option to change is selected.
+### Run what a control can do by name and JSON
 
-Value lists (`TValueListEditor`) are fixed too. Esc while editing a value cancels that value instead of closing the window. Enter opens the chosen row instead of pressing the window's default button, and confirming a value no longer turns over a check on the next row. Moving through combo, spin and check rows with the arrows leaves their values alone.
+`ExecuteControlCommand(Grid1, 'Sort', '{"column": "Amount", "descending": true}')` runs a command by name and returns the result as JSON. Overloads take lambdas for the parameters and the result. A control opened with `PublishControl` can be used by an AI (MCP) or another program. Commands that ask the user, print or delete do not run this way.
 
-### lumiZip and lumiLog build with an installed lumiStudio alone
+### Build screens in code
 
-The 0.4.0 installer did not include the update launcher's units (`Launcher.*`), so both samples needed a checkout of the lumi repository beside them. The units are now part of the library, in the `vcllauncher` package. You can remove `../lumi/tools/launcher/src` from a project's `paths` or leave it there. In the lumi repository the sources are now in `source/vcl/Launcher`.
+With `Vcl.Fluent` in `uses`, controls are made in chained calls.
 
-### Other open windows are found before an update is downloaded
+```pascal
+TUI.MainForm('Address book', 420, 260)
+  .Add<TPanel>('Top',
+    procedure(P: TPanel)
+    begin
+      TUI.Wrap<TPanel>(P).Align(alTop).Size(0, 44)
+        .Add<TEdit>('NameEdit').Bounds(8, 8, 240, 28).Prop('TextHint', 'Name');
+    end);
+```
 
-In an application with the update launcher, **Update** first looks for other running windows of the same program. If there are any, it asks the user to close them and offers **Check again** and **Cancel**. Before, the user was told only after the whole download that the update could not be applied. For an update window of your own there is `OthersRunning` in `Launcher.Client`.
+- Every component has `SetProperty` and `GetProperty`. Inner properties such as `'Font.Size'` are read and written by name too, and a wrong name or value raises an exception.
+- `SetProperties` takes JSON and sets many properties at once. `GetProperties` returns the current state as JSON; pass it to another control to make it look the same.
+- `SetEvent` and `OnClick(...)` take lambdas that use local variables.
 
-### A grid edit opened as the window appears no longer ends by itself
+For a screen in rows and columns, use `TLayoutForm`: its style sheet does the layout.
 
-When `EditorMode` was turned on before the grid was first painted, in `OnShow` for instance, the first painting ended the edit, and the cell could be left with only the beginning of what was typed. Renaming an item of a `TListView` had the same fault. Both are fixed.
+### DLL and ActiveX projects
 
-### HRESULT functions in `Winapi.Windows`
+New Items has DLL and ActiveX (OCX) projects. `lumi header` writes the declarations for calling your DLL in Pascal, C and C#. Library projects are built without packages even when `runtimePackages` is on.
 
-`MakeResult`, `IsError`, `HResultCode`, `HResultFacility`, `HResultSeverity`, `HResultFromWin32` and `HResultFromNT` are there, with Delphi's results. The one difference: `HResultFromWin32` returns a negative value, which is an HRESULT already, as it is, like the Windows SDK.
+### API client: checks, environments and folder runs
 
-### More of Delphi's Windows API names and parameters
+The API client on the Tools menu has tabs, environment variables, checks on the response and runs of a whole folder. It also imports collections made with other tools.
 
-More than 700 names from C structure tags are there, such as `_OVERLAPPED`, `_SECURITY_ATTRIBUTES` and `tagVARIANT`. So are `ACCESS_MASK`, `SIZE`, `FOURCC`, `TBStr`, `PBStr`, `TCAGUID`, `CLSCTX_INPROC` and `varObject`. `TCanvas.LockCount` is new, and `TCanvas.Lock` now really makes other threads wait until `Unlock`.
+### Add missing units, take out unused ones
 
-Some COM interfaces now have Delphi's parameters. Code that implements or calls them may need a change:
+**Project > Find Missing Units** puts units made outside the IDE into the project. **Remove Unused Units** lists the ones nothing uses, for you to pick. Files that appear in or leave the project's folder show in the project manager at once.
 
-- `Next` of `IEnumMoniker`, `IEnumString`, `IEnumUnknown`, `IEnumSTATDATA`, `IEnumSTATSTG`, `IEnumOLEVERB`, `IEnumConnections`, `IEnumConnectionPoints`, `IEnumSTATPROPSTG`, `IEnumSTATPROPSETSTG` and `IEnumShellItems` takes the element as a variable, not its address. Write `Next(1, Item, @Fetched)` for `Next(1, @Item, @Fetched)`. Code that passed a pointer variable `P` must pass `P^`: unchanged it still compiles, but overwrites `P` itself.
-- The types of the counts changed too. `IEnumSTATPROPSTG` and `IEnumSTATPROPSETSTG` keep `Cardinal`. `IEnumShellItems` has a `Longint` for the fetched count only, and the others for the requested count as well.
-- `Next` of `IEnumIDList`, `IEnumFullIDList`, `IEnumGUID`, `IEnumAssocHandlers`, `IEnumExplorerCommand`, `IEnumObjects` and `IEnumResources` takes both the element and the fetched count as variables (`Next(1, Item, Fetched)`), so the count cannot be `nil`. The counts of `IEnumOleDocumentViews` are `Longint`.
-- The values of `IEnumVARIANT.Next`, `IPropertyBag.Read` and `IPropertyBag.Write` are `OleVariant`.
-- The interface parameters of `IPersistPropertyBag.Load` and `Save` are `const`, and `IErrorLog.AddError` takes a `PExcepInfo`.
+## Changes in the IDE
 
-`OleCreatePropertyFrame` has Delphi's form, which takes addresses, beside the one it had.
-
-### Unloading a DLL that had a window no longer hangs
-
-A program hung in `FreeLibrary` when it unloaded a DLL made with lumi that had created a window. The DLL now unloads.
-
-### ZIP work tells how far it is
-
-`TZipFile.OnProgress` tells how many bytes are done while a file is added, read or extracted. `ExtractZipFile` and `ZipDirectoryContents` take it as their last argument. An exception raised in the event stops the work, and an archive being written keeps what was added before.
-
-The columns of a `TDBGrid` also have Delphi's name `Columns[I].FieldName`.
-
-### Windows enumerations have their right size
-
-`AsyncStatus`, `TrustLevel`, `NotificationSetting`, `UI_UserConsentVerificationResult`, `JOBOBJECTINFOCLASS` and others were one byte, so Windows could write over the variables beside them in the barcode scanner and in Windows Hello. They now have four bytes, as in Windows. A record that holds one of them and was saved to a file has another size.
-
-### The installer adds a desktop shortcut
-
-"Create a desktop shortcut" is now selected from the start. Clear it if you do not want one. An update from 0.4.0 keeps the choice you made then.
-
-### The installer asks about file associations
-
-The installer has two choices: open lumiStudio files (`.lumiproj`, `.lumigroup`, `.fpr`, `.fpk`, `.form`) with lumiStudio, and open Pascal units (`.pas`) with it. The second is off at first when another app already has `.pas`. An update from inside the IDE does not change file associations. Turning an association off, or removing lumiStudio, gives the type back to the app that had it.
-
-File Association in Tools > Options now looks at the app Windows really uses. If a type is on but does not open with lumiStudio, a line under the list says so and how to change it. In code, `TFileAssoc.State` tells the same, and `TFileAssoc.IsRegistered` is `True` only when the type really opens with this program.
-
-### Pasting several rows into a data grid
-
-Several rows copied from Excel can be pasted over the existing rows of a `TDBGrid` or `TDBBandGrid`. You first see how many rows will be saved and which cells cannot take their value. If you answer Yes, the rows are saved in one transaction, and if one fails, all are taken back. Data that cannot be taken back, such as a REST dataset, does not take several rows, and the message says why.
-
-`PasteFromClipboard` called from code shows no question. It saves several rows only when `OnConfirmSaveRows` allows it. Without a handler nothing is changed and `EGridRowsNotSaved` is raised.
-
-### Delphi's grid and scroll bar events
-
-`TDBGrid` has Delphi's `OnCellClick`, `OnTitleClick` and `OnDrawColumnCell`, with `DefaultDrawColumnCell` and `DefaultDrawing`. `TScrollBar` has `OnScroll`. Handlers written for Delphi work unchanged.
-
-**The parameters of `TDBGrid.OnCellClick` have changed.** It now takes `(Column: TColumn)`, so a handler written with `(Sender, ACol, ARow)` has to be changed. The events of `TGrid` are as before.
-
-### A grid that shows one record vertically
-
-`TDBVerticalGrid` is on the palette under Data Controls. It shows and edits the current record, one row for each field. Without rows of your own, it follows the dataset's fields.
-
-### Stored floating-point numbers read back exactly
-
-A `Double` saved in settings, INI, YAML, the registry, form files, or a memory data set's XML or CSV reads back as the same value. Only 15 significant digits were kept before. Existing files are read as before.
-
-### Values pasted into a grid are checked
-
-Pasted values are held to the same limits as typed ones. Cells that cannot take a value stay as they were, the rest are pasted, and one message lists the refused cells with the reasons. `PasteFromClipboard` can now raise `EGridPasteRefused` in code.
+- Opening a project opens its main form. Turn it off in Tools > Options, "Save and recovery".
+- The editor's tool bar follows the kind of document. Markdown documents have buttons for headings, lists, tables and links.
+- The New Items window has the kinds at the left and their items at the right.
+- The windows that edit a list, such as collections, menus and action lists, all look alike.
+- A set of open files is a "workspace", an arrangement of windows a "layout".
+- Version information in the project options can raise the build number at every build.
+- Locked controls show a padlock on their handles, and labels and empty images have a dotted border in the designer.
+- Help opens as pages you can search. F1 is help on the word at the cursor.
+- **Report Bug** in an error window lets you read and edit the report in the browser before you post it on GitHub. Nothing is sent before you click it.
+- The installer is new. An update that fails or is cut off puts the version you had back, and files the new version no longer has are removed. Files in the samples folder are not removed.
 
 ## Main fixes
 
-- Saving NaN or an infinity in settings no longer makes the settings file unreadable.
-- Values written after a float, date or time with `TRegIniFile` are no longer lost.
-- Numbers such as `1.5E-7` in a form file can be read.
-- When several rows are pasted into a data grid and only the first goes in, the other cells are listed. They were dropped silently before.
+- The tool bar buttons on source, Markdown and model tabs did nothing when clicked.
+- Forms with standard actions, `TThumbView`, `TBreadcrumb` or `TMarkdownViewer` opened only as text in the designer, among them the notepad example of 0.5.0.
+- Bring to front and send to back are saved in the form file.
+- A minimap you had closed came back at the next start.
+- Closing a form over another window moved the focus to another program.
+- "Merge cells" was offered on a grid with nothing selected.
+- `ShowHint`, `ControlStyle`, `Margins` and `DisableAlign` had no effect on a form.
+- RTTI's `Invoke` passed a `Variant` and small `const` records wrongly.
+- A review of the whole IDE fixed bugs in saving options, recovering files, building, the debugger, the form designer and refactoring.
 
 ## Known issues
 

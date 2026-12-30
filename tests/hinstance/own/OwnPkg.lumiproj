@@ -1,0 +1,4 @@
+{
+	"main": "OwnPkg.fpk",
+	"resources": [{ "file": "own.txt", "name": "OWNTEXT", "type": "RCDATA" }]
+}

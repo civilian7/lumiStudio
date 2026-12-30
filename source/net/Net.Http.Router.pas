@@ -43,7 +43,8 @@ type
     property Methods: TArray<string> read FMethods;
     property ParameterNames: TArray<string> read FNames;
     property Handler: THttpHandler read FHandler;
-    /// <summary>이 라우트의 본문 한도. -1 이면 서버의 것, 0 이면 없음. 본문을 받기 전에 견준다.</summary>
+    /// <summary>이 라우트의 본문 한도. -1 이면 서버의 것, 0 이면 없음. 본문을 받기 전에 견준다. 서버의 OnRequest 를
+    ///   정했어도 지켜진다. 단, 그 서버의 Router 에 건 라우트라야 한다.</summary>
     property MaxBodyBytes: Int64 read FMaxBodyBytes write SetMaxBodyBytes;
     /// <summary>끄면 없는 것과 같다. 아무 때나 바꾼다.</summary>
     property Enabled: Boolean read FEnabled write FEnabled;
@@ -97,6 +98,7 @@ type
     function Visit(ANode: TNode; APosition: Integer; var AWalk: TWalk): Boolean;
     function RouteHere(ANode: TNode; var AWalk: TWalk): Boolean;
     function Find(const APath, AMethod: string; var AWalk: TWalk): Boolean;
+    function FindRoute(const ARequest: THttpRequest; var AWalk: TWalk): Boolean;
     procedure RunRoutes(AContext: THttpContext; const AWalk: TWalk);
     procedure AnswerMissing(AContext: THttpContext);
   private
@@ -118,7 +120,7 @@ type
     /// <summary>요청 하나를 처리한다. 돌아왔을 때는 답했거나 나중에 답하기로 했다. 맞는 것이 없으면 404, 메서드만 다르면 405 와 Allow,
     ///   OPTIONS 면 204 와 Allow 다. HEAD 는 GET 의 라우트가 받는다.</summary>
     procedure Handle(AContext: THttpContext);
-    /// <summary>이 요청이 갈 라우트의 본문 한도. 정하지 않았으면 -1.</summary>
+    /// <summary>이 요청이 갈 라우트의 본문 한도. 정하지 않았으면 -1. HEAD 는 GET 의 라우트까지 본다.</summary>
     function BodyLimitOf(const ARequest: THttpRequest): Int64;
     property HasLimits: Boolean read FHasLimits;
     property RouteCount: Integer read FRouteCount;
@@ -442,6 +444,12 @@ begin
   Result := Visit(FRoot, 2, AWalk);
 end;
 
+{ the one that answers this request: for HEAD that of GET if it has none of its own }
+function THttpRouter.FindRoute(const ARequest: THttpRequest; var AWalk: TWalk): Boolean;
+begin
+  Result := Find(ARequest.Path, ARequest.Method, AWalk) or ((ARequest.Method = 'HEAD') and Find(ARequest.Path, 'GET', AWalk));
+end;
+
 procedure THttpRouter.RunRoutes(AContext: THttpContext; const AWalk: TWalk);
 begin
   var Route := AWalk.Found;
@@ -523,8 +531,7 @@ begin
     Middleware := Middleware.Following;
   end;
 
-  var Method := AContext.Request.Method;
-  if Find(Path, Method, Walk) or ((Method = 'HEAD') and Find(Path, 'GET', Walk)) then
+  if FindRoute(AContext.Request, Walk) then
   begin
     RunRoutes(AContext, Walk);
     { the handlers looked at it and left it }
@@ -540,7 +547,7 @@ var
   Walk: TWalk;
 begin
   Result := -1;
-  if Find(ARequest.Path, ARequest.Method, Walk) then
+  if FindRoute(ARequest, Walk) then
     Result := Walk.Found.MaxBodyBytes;
 end;
 

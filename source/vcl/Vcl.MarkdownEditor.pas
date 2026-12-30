@@ -219,7 +219,7 @@ type
   ///   내려간다. 평문 편집기로 떨어지는 대체 경로는 없다.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
-  TMarkdownEditor = class(TCustomControl, IEditTarget, IUndoTarget, IFindTarget)
+  TMarkdownEditor = class(TCustomControl, IEditTarget, IUndoTarget, IFindTarget, IFormatTarget)
   private
     FAliveToken: IAliveToken;
     FBundleDir: string;
@@ -840,6 +840,12 @@ type
     function  CanFind(ACommand: TFindCommand): Boolean;
     /// <summary>찾기 명령을 수행한다(IFindTarget).</summary>
     procedure ExecuteFind(ACommand: TFindCommand);
+    /// <summary>서식 명령을 할 수 있는가(IFormatTarget). 마크다운에 없는 밑줄과 정렬은 False.</summary>
+    function  CanFormat(ACommand: TFormatCommand): Boolean;
+    /// <summary>False — 페이지가 커서 자리의 서식을 알려 주지 않는다(IFormatTarget).</summary>
+    function  HasFormat(ACommand: TFormatCommand): Boolean;
+    /// <summary>서식을 걸거나 푼다(IFormatTarget).</summary>
+    procedure ExecuteFormat(ACommand: TFormatCommand);
     /// <summary>커서 자리에 <b>크기를 정해</b> 표를 넣습니다.</summary>
     /// <param name="ARows">머리글 줄을 <b>포함한</b> 줄 수(1~100. 벗어나면 잘립니다).</param>
     /// <param name="ACols">열 수(1~100. 벗어나면 잘립니다).</param>
@@ -3496,6 +3502,30 @@ begin
       FindNext;
     fdFindPrev:
       FindPrev;
+  end;
+end;
+
+function TMarkdownEditor.CanFormat(ACommand: TFormatCommand): Boolean;
+begin
+  Result := (ACommand in [fmBold, fmItalic, fmStrikeOut, fmBullets]) and FReady and not FReadOnly;
+end;
+
+function TMarkdownEditor.HasFormat(ACommand: TFormatCommand): Boolean;
+begin
+  Result := False;
+end;
+
+procedure TMarkdownEditor.ExecuteFormat(ACommand: TFormatCommand);
+begin
+  case ACommand of
+    fmBold:
+      ApplyFormat(mdfBold);
+    fmItalic:
+      ApplyFormat(mdfItalic);
+    fmStrikeOut:
+      ApplyFormat(mdfStrike);
+    fmBullets:
+      ApplyFormat(mdfBulletList);
   end;
 end;
 {$ENDREGION}

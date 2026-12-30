@@ -526,7 +526,8 @@ end;
 function TDesignBackdrop.GripAt(X, Y: Single): Integer;
 begin
   Result := 0;
-  if Surface = nil then
+  { Lock Controls holds the form's own size too }
+  if (Surface = nil) or (Assigned(Designer) and Designer.Locked) then
     Exit;
   { the form's right edge, bottom edge and corner, as Delphi's handles on a designed form }
   var Right := FrameLeft + 1 + ShownWidth;

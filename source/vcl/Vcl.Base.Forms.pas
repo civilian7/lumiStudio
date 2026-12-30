@@ -110,15 +110,13 @@ type
     function VisibleIsValue: Boolean;
     function HasStyleVisible: Boolean;
     procedure ShowInParent;
-    function GetFormLeft: Single;
-    function GetFormTop: Single;
-    procedure SetFormLeft(AValue: Single);
-    procedure SetFormTop(AValue: Single);
     procedure SetOnDropFiles(AValue: TDropFilesEvent);
     procedure AcceptDroppedFiles;
     function ShowModalInside(AHost: TWinControl): Integer;
     procedure BelongToActiveWindow;
     procedure StandOverOwner;
+    { off the screen; the active one gives its owner the activation first }
+    procedure HideWindow;
     { ShowModal between OnModalBegin and OnModalEnd; AActiveBefore: the window that is active again afterwards }
     function RunModal(AActiveBefore: HWND): Integer;
     procedure GiveOwnerBack;
@@ -158,7 +156,12 @@ type
     procedure AskPlacing(var APlace: WINDOWPOS);
   protected
     function WndProc(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AHandled: Boolean): LRESULT; override;
-    procedure Paint(ACanvas: TCanvas); override;
+    { its place; in a designer's area the typed one, not where it is drawn }
+    function GetFormLeft: Single;
+    function GetFormTop: Single;
+    procedure SetFormLeft(AValue: Single);
+    procedure SetFormTop(AValue: Single);
+    procedure Paint(ACanvas: TCanvas); overload; override;
     { shown or not: False until it is shown, and True shows it as Show does (Delphi) }
     function GetVisible: Boolean; override;
     procedure SetVisible(AValue: Boolean); override;
@@ -236,6 +239,8 @@ type
     { AMargins of a title bar that is one of the aligned children: it stays at the window's edges, and the free space
       begins below it }
     function BarMargins(const AMargins: TRectF): TRectF;
+    { controls are put on every form, whatever its ControlStyle says }
+    function AcceptsControls: Boolean; override;
     function AutomationKind: TAutomationKind; override;
     function AutomationName: string; override;
     constructor Create(AOwner: TComponent); override;
@@ -785,6 +790,15 @@ function ErrorSymbol(AAddress: CodePointer): string;
 function ShowErrorReport(E: TObject; AAddress: CodePointer; AFrameCount: Integer; AFrames: PCodePointer;
   AFatal: Boolean): Boolean;
 
+type
+  TErrorReportProc = reference to procedure(const AReport: string);
+
+var
+  { one more button on the error window, for a program that takes reports of its errors: what it says, and what it does with
+    the window's text. The window stays open. Without them there is no such button }
+  ErrorReportCaption: TFunc<string>;
+  ErrorReportAction: TErrorReportProc;
+
 { E keeps a command from running: the field being typed into refuses its value. AHint says how to take that back. The
   error window adds it; E.Message stays as it is. An OnException that shows a window of its own can ask for it with
   RefusalHint: '' for any other error }
@@ -1055,7 +1069,7 @@ begin
     Exit;
   var Form := FormOfWindow(AWindow);
   var Client: TRect;
-  if not Assigned(Form) or not GetClientRect(AWindow, Client) then
+  if not Assigned(Form) or not Win32.UI.WindowsAndMessaging.GetClientRect(AWindow, Client) then
     Exit;
   var Origin := Default(TPoint);
   ClientToScreen(AWindow, Origin);
@@ -1575,11 +1589,11 @@ begin
     WC.style := CS_DBLCLKS;
     { qualified: inside TForm, WNDPROC would be the method WndProc }
     WC.lpfnWndProc := Win32.UI.WindowsAndMessaging.WNDPROC(@FormWndProc);
-    WC.hInstance := MainInstance;
+    WC.hInstance := ProgramInstance;
     WC.hCursor := LoadCursorW(0, IDC_ARROW);
     { the program's icon (Delphi's MAINICON): the title bar's and the taskbar's; none - Windows' own }
-    WC.hIcon := LoadIconW(MainInstance, 'MAINICON');
-    WC.hIconSm := HICON(LoadImageW(MainInstance, 'MAINICON', IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+    WC.hIcon := LoadIconW(ProgramInstance, 'MAINICON');
+    WC.hIconSm := HICON(LoadImageW(ProgramInstance, 'MAINICON', IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
       GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
     WC.lpszClassName := FormWindowClass;
     if RegisterClassExW(WC) = 0 then
@@ -1602,7 +1616,7 @@ begin
   var WantedHeight := Height;
   FHandle := CreateWindowExW(ExStyle, FormWindowClass, PWideChar(UnicodeString(FCaption)),
     WINDOW_STYLE(Params.Style), Integer(CW_USEDEFAULT), Integer(CW_USEDEFAULT), 100, 100, Params.Owner, 0,
-    MainInstance, Pointer(Self));
+    ProgramInstance, Pointer(Self));
   if FHandle = 0 then
     RaiseLastOSError;
   if (FParentWindow = 0) and (GFirstFormWindow = 0) then
@@ -1763,7 +1777,7 @@ begin
   begin
     var Window, Client: TRect;
     GetWindowRect(FHandle, Window);
-    GetClientRect(FHandle, Client);
+    Win32.UI.WindowsAndMessaging.GetClientRect(FHandle, Client);
     FFrameWidth := Window.Width - Client.Width;
     FFrameHeight := Window.Height - Client.Height;
   end;
@@ -1909,7 +1923,7 @@ begin
   begin
     { the client area in DIPs, the window around it }
     var Client: TRect;
-    GetClientRect(FHandle, Client);
+    Win32.UI.WindowsAndMessaging.GetClientRect(FHandle, Client);
     var S := Scale;
     var WantedWidth := Round(Width * S);
     var WantedHeight := Round(Height * S);
@@ -2289,7 +2303,7 @@ begin
   begin
     FStaysHidden := FHiddenWithOwner;
     FHiddenWithOwner := False;
-    ShowWindow(FHandle, SW_HIDE);
+    HideWindow;
     { off the screen already: no window message tells it }
     UpdateShown;
     DoHide;
@@ -2446,7 +2460,7 @@ begin
     Exit;
   { room for it, its caption and a margin }
   var Client: TRect;
-  if not GetClientRect(Host.Handle, Client) then
+  if not Win32.UI.WindowsAndMessaging.GetClientRect(Host.Handle, Client) then
     Exit;
   var Scale := Host.Scale;
   if (Client.Width / Scale < Width + 40) or (Client.Height / Scale < Height + ModalCaptionHeight + 40) then
@@ -2478,7 +2492,7 @@ end;
 function TForm.ShowModalInside(AHost: TWinControl): Integer;
 begin
   var Client: TRect;
-  GetClientRect(AHost.Handle, Client);
+  Win32.UI.WindowsAndMessaging.GetClientRect(AHost.Handle, Client);
   var HostWidth := Client.Width / AHost.Scale;
   var HostHeight := Client.Height / AHost.Scale;
   var Scrim := TModalScrim.Create(nil);
@@ -2563,6 +2577,19 @@ end;
 
 { Windows keeps a window over its owner only when it makes it for that owner: one that is given its owner later stays
   where it is, and one of an owner that stays on top is under it - seen by nobody, with all else disabled }
+{ Windows activates whatever window comes next when the active one hides, and that may be another program's: the owner
+  is made active while this window is still there (as Delphi does). A disabled owner is a dialog's in front of it. }
+procedure TForm.HideWindow;
+begin
+  if GetActiveWindow = FHandle then
+  begin
+    var Above := GetWindow(FHandle, GW_OWNER);
+    if (Above <> 0) and IsWindowVisible(Above) and IsWindowEnabled(Above) then
+      SetActiveWindow(Above);
+  end;
+  ShowWindow(FHandle, SW_HIDE);
+end;
+
 procedure TForm.StandOverOwner;
 const
   Quietly = SWP_NOACTIVATE or SWP_NOMOVE or SWP_NOSIZE;
@@ -2695,9 +2722,15 @@ begin
     PostMessageW(FHandle, WM_CLOSE, 0, 0);
 end;
 
+function TForm.AcceptsControls: Boolean;
+begin
+  Result := True;
+end;
+
 procedure TForm.Paint(ACanvas: TCanvas);
 begin
   ACanvas.PaintBox(0, 0, Width, Height, ComputedStyle);
+  inherited Paint(ACanvas);
 end;
 
 function TForm.WndProc(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AHandled: Boolean): LRESULT;
@@ -2933,7 +2966,7 @@ begin
         FClosed := True;
         if Assigned(FOnClose) then FOnClose(Self);
         DropTypedWhenCancelled;
-        ShowWindow(FHandle, SW_HIDE);
+        HideWindow;
         if Assigned(Application) and (Application.MainForm = Self) then
           PostQuitMessage(0);
       end;
@@ -3296,7 +3329,7 @@ begin
       FIcon := TPicture.Create;
     FIconDpi := Dpi;
     var Pixels := Integer(TitleIconSize * Dpi div 96);
-    var Icon := HICON(LoadImageW(MainInstance, 'MAINICON', IMAGE_ICON, Pixels, Pixels, 0));
+    var Icon := HICON(LoadImageW(ProgramInstance, 'MAINICON', IMAGE_ICON, Pixels, Pixels, 0));
     FIcon.LoadFromIcon(Icon);
     if Icon <> 0 then
       DestroyIcon(Icon);
@@ -3392,7 +3425,7 @@ begin
   try
   Render;
   Stage := 'dib';
-  GetClientRect(FHandle, R);
+  Win32.UI.WindowsAndMessaging.GetClientRect(FHandle, R);
   W := R.Right;
   H := R.Bottom;
   FillChar(BI, SizeOf(BI), 0);
@@ -3684,10 +3717,10 @@ begin
   FillChar(WindowClass, SizeOf(WindowClass), 0);
   WindowClass.cbSize := SizeOf(WindowClass);
   WindowClass.lpfnWndProc := Win32.UI.WindowsAndMessaging.WNDPROC(@SyncWndProc);
-  WindowClass.hInstance := MainInstance;
+  WindowClass.hInstance := ProgramInstance;
   WindowClass.lpszClassName := SyncWindowClass;
   RegisterClassExW(WindowClass);
-  GSyncWindow := CreateWindowExW(0, SyncWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, MainInstance, nil);
+  GSyncWindow := CreateWindowExW(0, SyncWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, ProgramInstance, nil);
   { ends with the window }
   RegisterPowerSettingNotification(GSyncWindow, GUID_SESSION_DISPLAY_STATUS, 0);
 end;
@@ -3856,6 +3889,7 @@ type
 
 const
   ErrorCopyButton = 100;
+  ErrorReportButton = 101;
   ErrorContinueButton = 101;
   ErrorQuitButton = 102;
 
@@ -3975,7 +4009,7 @@ begin
   if Host = 0 then
     Host := ADialog;
   var Client: TRect;
-  GetClientRect(Host, Client);
+  Win32.UI.WindowsAndMessaging.GetClientRect(Host, Client);
   var Bottom := Client.Bottom - Margin;
   var StripTop := ErrorButtonStripTop(Host, Client);
   if StripTop > 0 then
@@ -3989,7 +4023,7 @@ begin
     GErrorFramesBox := CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, nil,
       WINDOW_STYLE(Cardinal(WS_CHILD) or Cardinal(WS_VISIBLE) or Cardinal(WS_TABSTOP) or LVS_REPORT or
       LVS_SHOWSELALWAYS or LVS_NOSORTHEADER), Margin, Client.Bottom, Client.Right - 2 * Margin, BoxHeight,
-      Host, 0, MainInstance, nil);
+      Host, 0, ProgramInstance, nil);
     SendMessageW(GErrorFramesBox, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, LVS_EX_FULLROWSELECT or LVS_EX_DOUBLEBUFFER);
     var Metrics := Default(NONCLIENTMETRICSW);
     Metrics.cbSize := SizeOf(Metrics);
@@ -4104,6 +4138,15 @@ begin
     end;
     { the window stays }
     Result := S_FALSE;
+  end
+  else if (AMsg = Cardinal(TDN_BUTTON_CLICKED)) and (AWParam = ErrorReportButton) then
+  begin
+    try
+      ErrorReportAction(GErrorReportText);
+    except
+      { an error in the report of an error: the window with the first one is still there }
+    end;
+    Result := S_FALSE;
   end;
 end;
 
@@ -4209,7 +4252,7 @@ begin
       MessageBoxW(OwnerForDialog, PWideChar(UnicodeString(GErrorReportText)), PWideChar(UnicodeString(Title)), MB_ICONERROR or MB_OK);
       Exit;
     end;
-    var Buttons: array[0..2] of TASKDIALOG_BUTTON;
+    var Buttons: array[0..3] of TASKDIALOG_BUTTON;
     var Count := 0;
     var TextCopy := UnicodeString(SErrorCopy);
     var TextContinue := UnicodeString(SErrorContinue);
@@ -4226,6 +4269,14 @@ begin
     Buttons[Count].nButtonID := ErrorCopyButton;
     Buttons[Count].pszButtonText := PWideChar(TextCopy);
     Inc(Count);
+    var TextReport := UnicodeString('');
+    if Assigned(ErrorReportAction) and Assigned(ErrorReportCaption) then
+    begin
+      TextReport := UnicodeString(ErrorReportCaption());
+      Buttons[Count].nButtonID := ErrorReportButton;
+      Buttons[Count].pszButtonText := PWideChar(TextReport);
+      Inc(Count);
+    end;
     var WideTitle := UnicodeString(Title);
     var WideCause := UnicodeString(Cause);
     { where, then the exception; its call stack in the box below, always there - no Details toggle (user: toggled
@@ -4798,11 +4849,11 @@ begin
     FillChar(WindowClass, SizeOf(WindowClass), 0);
     WindowClass.cbSize := SizeOf(WindowClass);
     WindowClass.lpfnWndProc := Win32.UI.WindowsAndMessaging.WNDPROC(@InstanceWndProc);
-    WindowClass.hInstance := MainInstance;
+    WindowClass.hInstance := ProgramInstance;
     WindowClass.lpszClassName := InstanceWindowClass;
     RegisterClassExW(WindowClass);
     FInstanceWindow := CreateWindowExW(0, InstanceWindowClass, PWideChar(UnicodeString(AppUserModelID)), 0,
-      0, 0, 0, 0, HWND_MESSAGE, 0, MainInstance, nil);
+      0, 0, 0, 0, HWND_MESSAGE, 0, ProgramInstance, nil);
     Exit(True);
   end;
   Result := False;

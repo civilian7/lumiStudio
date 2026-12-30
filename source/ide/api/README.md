@@ -276,32 +276,13 @@ Arguments: `name: type`, `?` when optional.
 | `file.compare` | Compare: two files (left old, right new; an open file's text is its editor's), or with right none the file on disk against its editor (none: the one in front) | left: string?, right: string?, show: boolean? | left: string?, right: string?, changes: integer?, added: integer?, removed: integer?, diff: string?, cancelled: boolean? |
 | `file.compareWith` | Compare With: a file (chosen in a dialog, or right) as the old side against the one in front | right: string?, show: boolean? | left: string?, right: string?, changes: integer?, added: integer?, removed: integer?, diff: string?, cancelled: boolean? |
 | `file.exit` | Exit |  |  |
+| `file.new.activeX` | ActiveX Control: a form as an .ocx (the New Project dialog, its template chosen) |  |  |
 | `file.new.consoleApp` | Console Application (the New Project dialog, its template chosen) |  |  |
-| `file.new.customize` | Customize |  |  |
 | `file.new.dataModule` | Data Module |  |  |
 | `file.new.document` | New Document: a Markdown document of the project's, its kind and name asked |  |  |
 | `file.new.form` | Form |  |  |
 | `file.new.frame` | Frame |  |  |
-| `file.new.item.1` |  |  |  |
-| `file.new.item.10` |  |  |  |
-| `file.new.item.11` |  |  |  |
-| `file.new.item.12` |  |  |  |
-| `file.new.item.13` |  |  |  |
-| `file.new.item.14` |  |  |  |
-| `file.new.item.15` |  |  |  |
-| `file.new.item.16` |  |  |  |
-| `file.new.item.17` |  |  |  |
-| `file.new.item.18` |  |  |  |
-| `file.new.item.19` |  |  |  |
-| `file.new.item.2` |  |  |  |
-| `file.new.item.20` |  |  |  |
-| `file.new.item.3` |  |  |  |
-| `file.new.item.4` |  |  |  |
-| `file.new.item.5` |  |  |  |
-| `file.new.item.6` |  |  |  |
-| `file.new.item.7` |  |  |  |
-| `file.new.item.8` |  |  |  |
-| `file.new.item.9` |  |  |  |
+| `file.new.library` | DLL (the New Project dialog, its template chosen) |  |  |
 | `file.new.other` | Other |  |  |
 | `file.new.package` | Package (the New Project dialog, its template chosen) |  |  |
 | `file.new.project` | New Project: the templates, the project's name and details, its folder |  |  |
@@ -375,9 +356,8 @@ Arguments: `name: type`, `?` when optional.
 | `help.addTopic` | Add a help topic: F1 on its keyword shows its text (Markdown) or opens its address | keyword: string, text: string?, url: string? |  |
 | `help.bugReport` | Create Bug Report |  |  |
 | `help.checkUpdates` | Check for Updates |  |  |
-| `help.contents` | RAD Studio Help |  |  |
-| `help.documents` | Help Documents |  |  |
-| `help.gettingStarted` | Getting Started |  |  |
+| `help.contents` | Help on the name at the caret; without one, the help documents |  |  |
+| `help.documents` | The help documents |  |  |
 | `help.lookup` | A word's help topic | keyword: string | found: boolean?, keyword: string?, text: string?, url: string? |
 | `help.removeAboutLine` | Remove a line from Help > About | text: string |  |
 | `help.removeTopic` | Remove a help topic | keyword: string |  |
@@ -446,6 +426,27 @@ Arguments: `name: type`, `?` when optional.
 | `manual.renameKey` | A target's new name in the texts of every language and in the lock (the designer's rename does this itself) | oldKey: string, newKey: string | count: integer? |
 | `manual.setTexts` | Write texts into docs\manual (an open file: in its editor). Each is answered: written, conflict (the text is no longer the one of base: read it again), unknown (no such target) or invalid (a heading in the text, ..) | language: string, texts: array | results: array? |
 | `manual.texts` | The manual's texts in a language | language: string, form: string? | texts: array? |
+
+## markdown
+
+| Method | Description | Arguments | Result |
+|---|---|---|---|
+| `markdown.bold` | Bold: the selection of the Markdown file in front, or the word at the caret, between ** marks; again takes them away |  |  |
+| `markdown.code` | Code: the same with ` marks |  |  |
+| `markdown.codeBlock` | Code Block: the lines selected, or the caret's, between fences; in a block, its fences taken away |  |  |
+| `markdown.heading1` | Heading 1: the lines selected, or the caret's; again takes it away |  |  |
+| `markdown.heading2` | Heading 2, as markdown.heading1 |  |  |
+| `markdown.heading3` | Heading 3, as markdown.heading1 |  |  |
+| `markdown.image` | Image: as markdown.link, a picture |  |  |
+| `markdown.italic` | Italic: the same with * marks |  |  |
+| `markdown.link` | Link: the selection, or the word at the caret, as a link's text (an address: as its address); in a link, its text alone |  |  |
+| `markdown.list` | Bulleted List: the lines selected, or the caret's, as list items; again takes the marks away |  |  |
+| `markdown.numberedList` | Numbered List: as markdown.list, the lines numbered from 1 |  |  |
+| `markdown.quote` | Quote: the lines selected, or the caret's, as a quotation; again takes it away |  |  |
+| `markdown.rule` | Horizontal Rule after the caret's line |  |  |
+| `markdown.strikethrough` | Strikethrough: the same as markdown.bold with ~~ marks |  |  |
+| `markdown.table` | Table: one of three columns after the caret's line |  |  |
+| `markdown.taskList` | Task List: as markdown.list, each with a check box |  |  |
 
 ## menu
 
@@ -567,6 +568,7 @@ Arguments: `name: type`, `?` when optional.
 | `package.remove` | Remove a unit or a required package | path: string?, section: any?, name: string |  |
 | `project.add` | Add to Project |  |  |
 | `project.addFile` | Add a file to the project (copied into its folder, a unit with its form) | path: string |  |
+| `project.addMissing` | Add Missing Units: the units below the project's folder that are not in the project (their folders not on its paths), chosen in a list |  |  |
 | `project.addNewProject` | Add New Project |  |  |
 | `project.addToRepository` | Add to Repository |  |  |
 | `project.archive` | Archive Project: the files git tracks in the project's folder, as they are now, in a zip (default out/archive/<project>-<time>.zip). Result {file, count} | file: string? |  |
@@ -594,6 +596,7 @@ Arguments: `name: type`, `?` when optional.
 | `project.languages.add` | Add |  |  |
 | `project.languages.remove` | Remove |  |  |
 | `project.languages.update` | Update Language Files |  |  |
+| `project.libraryInterface` | Library Interface: files for the callers of the library's exports, in the languages chosen in a list: a Pascal import unit, a C header with a .def, a C# class. Written to out\sdk (lumi header does the same) |  |  |
 | `project.manual.check` | Manual > Check: the manual's texts checked (manual.check), the messages in Messages |  |  |
 | `project.manual.edit` | Manual > Edit Text of Current Form: its text file opened (manual.editPage) |  |  |
 | `project.manual.generate` | Manual > Generate: the application's manual made (manual.generate) and opened in the browser |  |  |
@@ -602,6 +605,7 @@ Arguments: `name: type`, `?` when optional.
 | `project.optionsPage` | Options | page: integer |  |
 | `project.peInfo` | PE Information: the DLLs a program or package imports (each found where Windows looks, or not) and the names it exports; written to the messages unless log is false. Result {file, imports:[{module, found, path, names}], missing, exports} | file: string?, log: boolean? |  |
 | `project.remove` | Remove from Project |  |  |
+| `project.removeUnused` | Remove Unused Units: the project's units nothing of it uses, chosen in a list. Their files stay |  |  |
 | `project.resources` | Resources and Images |  |  |
 | `project.runtimeDependencies` | Runtime Dependencies: the dialog (project.runtimeModules is its data) |  |  |
 | `project.runtimeModules` | The packages (.fpl) and libraries a program needs to run, theirs after them: each found beside the program, in lumi's bin or in Windows, or not. Result {file, modules:[{module, kind (package, native, windows), found, path, onDemand (loaded when used), missingNames (names its importers want that the package does not export), neededBy}], problems} | file: string? |  |
@@ -793,9 +797,12 @@ Arguments: `name: type`, `?` when optional.
 
 | Method | Description | Arguments | Result |
 |---|---|---|---|
+| `tools.apiClient.environments` | Edit the environments of the API collection |  |  |
 | `tools.apiClient.importCurl` | Import curl from Clipboard |  |  |
+| `tools.apiClient.importFile` | Import a Postman collection or environment, or an OpenAPI 3 file, into the API client |  |  |
 | `tools.apiClient.new` | New API Collection |  |  |
 | `tools.apiClient.open` | Open API Collection |  |  |
+| `tools.apiClient.run` | Send the requests of the selected API collection folder in order and check them |  |  |
 | `tools.apiClient.show` | Show API Client |  |  |
 | `tools.configureTools` | Configure Tools |  |  |
 | `tools.debuggerOptions` | Debugger Options |  |  |
@@ -822,6 +829,7 @@ Arguments: `name: type`, `?` when optional.
 | `tools.external.8` |  |  |  |
 | `tools.external.9` |  |  |  |
 | `tools.formatterOptions` | Formatter Options |  |  |
+| `tools.iconExplorer` | Icon Explorer |  |  |
 | `tools.importDelphiSettings` | Import Delphi Settings |  |  |
 | `tools.keymap.default` | Default (Delphi) |  |  |
 | `tools.keymap.visualStudio` | Visual Studio |  |  |
@@ -878,7 +886,7 @@ Arguments: `name: type`, `?` when optional.
 | `view.debug.watches` | Watches |  |  |
 | `view.desktops.debug` | Debug Layout |  |  |
 | `view.desktops.default` | Default Layout |  |  |
-| `view.desktops.delete` | Delete Desktop |  |  |
+| `view.desktops.delete` | Delete Layouts |  |  |
 | `view.desktops.inspector` | Inspector Layout: the tool palette a tab beside the object inspector, the right side's views hidden at the right edge (d7studio's default layout) |  |  |
 | `view.desktops.item.1` |  |  |  |
 | `view.desktops.item.10` |  |  |  |
@@ -900,9 +908,9 @@ Arguments: `name: type`, `?` when optional.
 | `view.desktops.item.7` |  |  |  |
 | `view.desktops.item.8` |  |  |  |
 | `view.desktops.item.9` |  |  |  |
-| `view.desktops.save` | Save Desktop |  |  |
-| `view.desktops.setDebug` | Set Debug Desktop |  |  |
-| `view.desktops.startup` | Set Startup Desktop |  |  |
+| `view.desktops.save` | Save Layout |  |  |
+| `view.desktops.setDebug` | Layout while Debugging |  |  |
+| `view.desktops.startup` | Layout at Startup |  |  |
 | `view.fileExplorer` | File Explorer |  |  |
 | `view.findResults` | Find Results |  |  |
 | `view.flowchart` | Flowchart |  |  |
@@ -910,6 +918,7 @@ Arguments: `name: type`, `?` when optional.
 | `view.forms` | Forms |  |  |
 | `view.gitHistory` | Git History |  |  |
 | `view.macroLibrary` | Macro Library |  |  |
+| `view.markdownPreview` | Markdown Preview: the preview of the Markdown file in front, or its text again |  |  |
 | `view.messages` | Messages |  |  |
 | `view.minimap` | Minimap |  |  |
 | `view.minimapLarge` | Large Minimap |  |  |
@@ -938,7 +947,7 @@ Arguments: `name: type`, `?` when optional.
 | `view.toolbars.captions` | Show Captions |  |  |
 | `view.toolbars.customize` | Customize |  |  |
 | `view.toolbars.debug` | Debug |  |  |
-| `view.toolbars.desktop` | Desktop |  |  |
+| `view.toolbars.desktop` | Layout |  |  |
 | `view.toolbars.standard` | Standard |  |  |
 | `view.toolbars.view` | View |  |  |
 | `view.unitDependencies` | Unit Dependencies |  |  |

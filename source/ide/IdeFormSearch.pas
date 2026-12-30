@@ -18,8 +18,8 @@ type
 
   TFormProperty = record
     Name, Value: string;
-    { its line, from 0; a value over several lines ("( ... )"): the first }
-    Line0: Integer;
+    { its line, from 0; a value over several lines (a list, a text between triple quotes): the first and the last }
+    Line0, EndLine0: Integer;
   end;
 
   TFormObject = record
@@ -29,6 +29,8 @@ type
     Indent: string;
     { its own properties, a group's as "Font.Size" }
     Properties: TArray<TFormProperty>;
+    { its groups (Font opening a block): their first and last lines }
+    Groups: TArray<TFormProperty>;
   end;
 
   TFormQuery = record
@@ -95,6 +97,8 @@ type
     function Lines(const AFileName: string): TArray<string>;
     function Line(const AFileName: string; ALine0: Integer): string;
     procedure SetLine(const AFileName: string; ALine0: Integer; const AText: string);
+    { a property's lines, all of them, as AText (DeletedLine: taken out) }
+    procedure SetProperty(const AFileName: string; const AProperty: TFormProperty; const AText: string);
     { the changed lines, a file after another, for the preview }
     function Edits: TArray<TPendingEdit>;
   end;
@@ -140,6 +144,52 @@ begin
   Result := Trim(AValue);
   if (Length(Result) >= 2) and (Result[1] = '"') and (Result[Length(Result)] = '"') then
     Result := Copy(Result, 2, Length(Result) - 2).Replace('\"', '"');
+end;
+
+{ the line a value ends on, that begins after the '=' of line ALine0: a list, a block or a text between triple quotes
+  may go over several }
+function ValueEnd(const ALines: TArray<string>; ALine0: Integer): Integer;
+begin
+  Result := ALine0;
+  var Depth := 0;
+  var InBlockText := False;
+  var From := Pos('=', ALines[ALine0]) + 1;
+  while True do
+  begin
+    var Text := ALines[Result];
+    var InText := False;
+    var At := From;
+    while At <= Length(Text) do
+    begin
+      if not InText and (Copy(Text, At, 3) = '"""') then
+      begin
+        InBlockText := not InBlockText;
+        Inc(At, 3);
+        Continue;
+      end;
+      if not InBlockText then
+        if InText then
+        begin
+          if Text[At] = '\' then
+            Inc(At)
+          else if Text[At] = '"' then
+            InText := False;
+        end
+        else if Copy(Text, At, 2) = '//' then
+          Break
+        else if Text[At] = '"' then
+          InText := True
+        else if CharInSet(Text[At], ['(', '[', '{']) then
+          Inc(Depth)
+        else if CharInSet(Text[At], [')', ']', '}']) then
+          Dec(Depth);
+      Inc(At);
+    end;
+    if (not InBlockText and (Depth <= 0)) or (Result >= High(ALines)) then
+      Exit;
+    Inc(Result);
+    From := 1;
+  end;
 end;
 
 function ParseFormObjects(const ALines: TArray<string>): TArray<TFormObject>;
@@ -202,6 +252,14 @@ begin
         begin
           Blocks := Blocks + [-1];
           Groups := Groups + [Found.Groups[1].Value];
+          if Owner >= 0 then
+          begin
+            var Group := Default(TFormProperty);
+            Group.Name := Name;
+            Group.Line0 := Line0;
+            Group.EndLine0 := ValueEnd(ALines, Line0);
+            Result[Owner].Groups := Result[Owner].Groups + [Group];
+          end;
         end
         else if Owner >= 0 then
         begin
@@ -209,17 +267,16 @@ begin
           Prop.Name := Name;
           Prop.Value := Value;
           Prop.Line0 := Line0;
-          { a list over several lines: up to its closing bracket }
-          if (Value <> '') and CharInSet(Value[1], ['(', '[']) then
+          Prop.EndLine0 := ValueEnd(ALines, Line0);
+          while Line0 < Prop.EndLine0 do
           begin
-            var Close := if Value[1] = '(' then ')' else ']';
-            while not Value.TrimRight.EndsWith(Close) and (Line0 < High(ALines)) do
-            begin
-              Inc(Line0);
-              Value := Value + ' ' + Trim(ALines[Line0]);
-            end;
-            Prop.Value := Value;
+            Inc(Line0);
+            Value := Value + ' ' + Trim(ALines[Line0]);
           end;
+          { a text over several lines reads as one }
+          if (Length(Value) >= 6) and Value.StartsWith('"""') and Value.EndsWith('"""') then
+            Value := '"' + Trim(Copy(Value, 4, Length(Value) - 6)) + '"';
+          Prop.Value := Value;
           Result[Owner].Properties := Result[Owner].Properties + [Prop];
         end;
       end;
@@ -350,6 +407,13 @@ begin
     FChanged[Index][ALine0] := AText;
 end;
 
+procedure TFormEditBuffer.SetProperty(const AFileName: string; const AProperty: TFormProperty; const AText: string);
+begin
+  SetLine(AFileName, AProperty.Line0, AText);
+  for var I := AProperty.Line0 + 1 to AProperty.EndLine0 do
+    SetLine(AFileName, I, DeletedLine);
+end;
+
 function TFormEditBuffer.Edits: TArray<TPendingEdit>;
 begin
   Result := nil;
@@ -441,9 +505,9 @@ begin
                 Existing := Index;
             if Existing >= 0 then
             begin
-              var Line0 := Item.Properties[Existing].Line0;
-              var Text := ABuffer.Line(Hit.FileName, Line0);
-              ABuffer.SetLine(Hit.FileName, Line0, Copy(Text, 1, Pos('=', Text)) + ' ' + AReplace.Value);
+              var Text := ABuffer.Line(Hit.FileName, Item.Properties[Existing].Line0);
+              ABuffer.SetProperty(Hit.FileName, Item.Properties[Existing], Copy(Text, 1, Pos('=', Text)) + ' ' +
+                AReplace.Value);
             end
             else if Pos('.', AReplace.PropertyName) = 0 then
               { a new one under the object line (a group's own is not made) }
@@ -453,7 +517,7 @@ begin
         frRemoveProperty:
           for var Prop in Item.Properties do
             if SameText(Prop.Name, AReplace.PropertyName) then
-              ABuffer.SetLine(Hit.FileName, Prop.Line0, DeletedLine);
+              ABuffer.SetProperty(Hit.FileName, Prop, DeletedLine);
         frReplaceClass:
           begin
             var Text := ABuffer.Line(Hit.FileName, Item.Line0);
@@ -461,9 +525,9 @@ begin
               ': ' + AReplace.NewClass));
             { what the new class has not got is left out of the form }
             if Assigned(AClassHas) then
-              for var Prop in Item.Properties do
+              for var Prop in Item.Properties + Item.Groups do
                 if not AClassHas(AReplace.NewClass, Prop.Name.Split(['.'])[0]) then
-                  ABuffer.SetLine(Hit.FileName, Prop.Line0, DeletedLine);
+                  ABuffer.SetProperty(Hit.FileName, Prop, DeletedLine);
             { the unit's field and uses clause follow }
             var UnitFile := UnitOfForm(Hit.FileName);
             if UnitFile <> '' then

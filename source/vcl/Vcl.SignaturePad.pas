@@ -579,7 +579,7 @@ begin
     var LGuide := FGuideText;
     if FAutoReadOnlyWhenSmall and IsTooSmallToSign then
     begin
-      LGuide := SLangDef('signaturepad.expandtosign', '확대 단추를 눌러 서명하세요');
+      LGuide := SLangDef('signaturepad.expandtosign', '확대 버튼을 눌러 서명하세요');
     end;
 
     if LGuide <> '' then

@@ -58,6 +58,7 @@ PACKAGES = [
                       ('Vcl.RangeControls', 'TScrollBar', 'ScrollBar'), ('Vcl.CheckControls', 'TGroupBox', 'GroupBox'),
                       ('Vcl.RadioGroup', 'TRadioGroup', 'RadioGroup'), ('Vcl.CheckGroup', 'TCheckGroup', 'CheckGroup')]),
         ('Additional', [('Vcl.Buttons', 'TSpeedButton', 'SpeedButton'), ('Vcl.Mask', 'TMaskEdit', 'MaskEdit'),
+                        ('Vcl.IPEdit', 'TIPEdit', 'IPEdit'),
                         ('Vcl.Shape', 'TShape', 'Shape'), ('Vcl.Bevel', 'TBevel', 'Bevel'),
                         ('Vcl.ScrollBox', 'TScrollBox', 'ScrollBox'), ('Vcl.Splitter', 'TSplitter', 'Splitter'),
                         ('Vcl.FlowPanel', 'TFlowPanel', 'FlowPanel'), ('Vcl.GridPanel', 'TGridPanel', 'GridPanel'),
@@ -71,7 +72,7 @@ PACKAGES = [
                    ('Vcl.UpDown', 'TUpDown', 'UpDown'), ('Vcl.DateTimePicker', 'TDateTimePicker', 'DateTimePicker'),
                    ('Vcl.MonthCalendar', 'TMonthCalendar', 'MonthCalendar'), ('Vcl.TreeView', 'TTreeView', 'TreeView'),
                    ('Vcl.ListView', 'TListView', 'ListView'), ('Vcl.StatusBar', 'TStatusBar', 'StatusBar'),
-                   ('Vcl.Bar', 'TToolBar', 'ToolBar'), ('Vcl.ToolButton', 'TToolButton', 'ToolButton'),
+                   ('Vcl.Bar', 'TToolBar', 'ToolBar'), ('Vcl.ControlToolBar', 'TControlToolBar', 'ToolBar'), ('Vcl.ToolButton', 'TToolButton', 'ToolButton'),
                    ('Vcl.ImgList', 'TImageList', 'Image')]),
         ('System', [('Vcl.GlobalHotKeys', 'TGlobalHotKeys', 'GlobalHotKeys')]),
         ('Windows 10', [('Vcl.WinXCtrls', 'TSwitch', 'Switch'), ('Vcl.WinXCtrls', 'TSearchBox', 'SearchBox')]),
@@ -198,11 +199,11 @@ PACKAGES = [
 # in the table's order
 DELPHI_ORDER = '''TMenuBar TPopupMenu TLabel TEdit TMemo TButton TCheckBox TRadioButton TListBox TComboBox TScrollBar TGroupBox
 TRadioGroup TCheckGroup TPanel TActionList
-TSpeedButton TMaskEdit TImage TShape TBevel TScrollBox TSplitter TFlowPanel TGridPanel TFieldPanel TFieldBox TFieldHeading
+TSpeedButton TMaskEdit TIPEdit TImage TShape TBevel TScrollBox TSplitter TFlowPanel TGridPanel TFieldPanel TFieldBox TFieldHeading
 TValueListEditor TLinkLabel
 TSpinEdit TPaintBox TGrid
 TTabControl TPageControl TSlider TProgressBar TUpDown TDateTimePicker TMonthCalendar TTreeView TListView TStatusBar
-TToolBar TToolButton TImageList TTitleBar
+TToolBar TControlToolBar TToolButton TImageList TTitleBar
 TTimer
 TSwitch TSearchBox
 TPrintDialog TTaskDialog
@@ -228,7 +229,7 @@ DESCRIPTIONS = {
     # vcl
     'TLabel': ('글자를 보여 줍니다. 입력은 받지 않습니다.', 'Shows text; takes no input.'),
     'TPanel': ('다른 컨트롤을 담는 패널입니다.', 'A container for other controls.'),
-    'TActionList': ('메뉴와 단추가 함께 쓰는 액션을 모아 둡니다.', 'Holds the actions menus and buttons share.'),
+    'TActionList': ('메뉴와 버튼이 함께 쓰는 액션을 모아 둡니다.', 'Holds the actions menus and buttons share.'),
     'TImage': ('그림을 보여 줍니다.', 'Shows a picture.'),
     'TLinkLabel': ('누를 수 있는 링크가 든 글자입니다.', 'Text with links to click.'),
     'TTitleBar': ('폼이 직접 그리는 제목 표시줄입니다. 그 안에 컨트롤을 놓을 수 있습니다.',
@@ -249,23 +250,23 @@ DESCRIPTIONS = {
                      'Opens a path of a REST backend as a dataset; inserts, updates and deletes go to their paths a row at a time.'),
     # vclctrls
     'TMenuBar': ('폼의 주 메뉴 막대입니다.', "The form's main menu bar."),
-    'TImageList': ('메뉴와 단추 같은 컨트롤이 번호로 고르는 SVG 아이콘 모음입니다.',
+    'TImageList': ('메뉴와 버튼 같은 컨트롤이 번호로 고르는 SVG 아이콘 모음입니다.',
                    'SVG icons that menus, buttons and other controls pick by index.'),
     'TGlobalHotKeys': ('앱이 뒤에 있어도 받는 전역 핫키를 등록하고, 누르면 할 일을 실행합니다.',
                        'Registers global hotkeys, received even when the application is in the background, and runs what each is for.'),
-    'TPopupMenu': ('오른쪽 단추로 여는 문맥 메뉴입니다.', 'A context menu, opened with the right mouse button.'),
+    'TPopupMenu': ('오른쪽 버튼으로 여는 문맥 메뉴입니다.', 'A context menu, opened with the right mouse button.'),
     'TEdit': ('한 줄 글자 입력 칸입니다.', 'A single-line text box.'),
     'TMemo': ('여러 줄 글자 입력 칸입니다.', 'A multi-line text box.'),
-    'TButton': ('누르면 OnClick 을 실행하는 단추입니다.', 'A push button; a click runs OnClick.'),
+    'TButton': ('누르면 OnClick 을 실행하는 버튼입니다.', 'A push button; a click runs OnClick.'),
     'TCheckBox': ('켬과 끔을 고르는 확인란입니다.', 'A check box: on or off.'),
-    'TRadioButton': ('같은 묶음에서 하나만 고르는 단추입니다.', 'An option button: one of its group is chosen.'),
+    'TRadioButton': ('같은 묶음에서 하나만 고르는 버튼입니다.', 'An option button: one of its group is chosen.'),
     'TListBox': ('목록에서 항목을 고릅니다.', 'A list of items to choose from.'),
     'TComboBox': ('입력 칸과 드롭다운 목록을 합친 상자입니다.', 'A text box with a drop-down list.'),
     'TScrollBar': ('값이나 보이는 범위를 옮기는 막대입니다.', 'A bar that moves a value or the visible range.'),
     'TGroupBox': ('제목 붙은 테두리로 컨트롤을 묶습니다.', 'A captioned frame around a group of controls.'),
-    'TRadioGroup': ('라디오 단추 묶음입니다. 고른 것은 ItemIndex 입니다.', 'A group of option buttons; ItemIndex is the chosen one.'),
+    'TRadioGroup': ('라디오 버튼 묶음입니다. 고른 것은 ItemIndex 입니다.', 'A group of option buttons; ItemIndex is the chosen one.'),
     'TCheckGroup': ('확인란 묶음입니다. 여러 개를 켤 수 있고, 켜진 것은 Checked[Index] 로 압니다.', 'A group of check boxes; any number can be on, Checked[Index] tells which.'),
-    'TSpeedButton': ('도구 모음에 쓰는 납작한 단추입니다. 포커스를 받지 않습니다.', 'A flat tool button; takes no focus.'),
+    'TSpeedButton': ('툴바에 쓰는 납작한 버튼입니다. 포커스를 받지 않습니다.', 'A flat tool button; takes no focus.'),
     'TMaskEdit': ('정해진 입력 형식(마스크)을 따르는 입력 칸입니다.', 'A text box that keeps to an input mask.'),
     'TShape': ('사각형, 원 같은 도형을 그립니다.', 'Draws a shape: a rectangle, an ellipse ...'),
     'TBevel': ('구분선이나 들어가고 나온 테두리를 그립니다.', 'Draws a line or a sunken or raised frame.'),
@@ -284,25 +285,28 @@ DESCRIPTIONS = {
                          'An on-screen keyboard. It composes Hangul itself; Execute shows it in a window and returns the text.'),
     'TWizard': ('정해진 순서대로 단계를 넘기며 입력을 받습니다. 단계마다 페이지가 하나입니다.',
                 'Takes input step by step in a set order, a page for each step.'),
-    'TSpinEdit': ('위아래 단추로 숫자를 바꾸는 입력 칸입니다.', 'A number box with up and down buttons.'),
+    'TSpinEdit': ('위아래 버튼으로 숫자를 바꾸는 입력 칸입니다.', 'A number box with up and down buttons.'),
+    'TIPEdit': ('IPv4 주소를 네 칸으로 나누어 받는 입력 칸입니다. 한 칸에 0부터 255까지 들어갑니다.',
+                'A box for an IPv4 address in four parts, each from 0 to 255.'),
     'TNumberEdit': ('정수, 실수, 통화를 받는 숫자 입력 칸입니다. 천 단위 구분 기호, 계산기, 범위 검사를 갖추고 있습니다.', 'A number box for whole numbers, reals and currency, with thousands separators, a calculator and range checks.'),
     'TPaintBox': ('OnPaint 에서 직접 그리는 영역입니다.', 'An area its OnPaint draws.'),
     'TTabControl': ('탭 줄과 내용 영역 하나입니다.', 'A row of tabs over one content area.'),
     'TPageControl': ('탭마다 따로 페이지를 가집니다.', 'Tabs, each with a page of its own.'),
     'TSlider': ('끌어서 값을 고르는 슬라이더입니다.', 'A slider: drag to choose a value.'),
     'TProgressBar': ('진행 정도를 막대로 보여 줍니다.', 'Shows progress as a bar.'),
-    'TUpDown': ('짝 컨트롤의 값을 올리고 내리는 단추입니다.', "Up and down buttons for a companion control's value."),
+    'TUpDown': ('짝 컨트롤의 값을 올리고 내리는 버튼입니다.', "Up and down buttons for a companion control's value."),
     'TDateTimePicker': ('날짜나 시간을 고릅니다.', 'Picks a date or a time.'),
     'TMonthCalendar': ('한 달 달력에서 날짜를 고릅니다.', 'Picks a date from a month calendar.'),
     'TTreeView': ('항목을 계층(트리)으로 보여 줍니다.', 'Shows items as a tree.'),
     'TListView': ('항목을 아이콘, 목록, 자세히 보기로 보여 줍니다.', 'Shows items as icons, a list or report columns.'),
     'TStatusBar': ('창 아래쪽 상태 표시줄입니다.', 'A status bar at the bottom of a window.'),
-    'TToolBar': ('단추를 늘어놓는 도구 모음입니다.', 'A tool bar of buttons.'),
-    'TToolButton': ('도구 모음에 올리는 단추입니다. 단추, 체크, 드롭다운, 구분선을 고릅니다.', 'A button for a tool bar: a button, a check, a drop-down, a separator.'),
+    'TControlToolBar': ('Control 에 지정한 그리드·목록·로그 뷰의 명령을 버튼으로 채우는 툴바입니다.', 'A tool bar that fills itself with the commands of its Control: a grid, a list, a log view.'),
+    'TToolBar': ('버튼을 늘어놓는 툴바입니다.', 'A tool bar of buttons.'),
+    'TToolButton': ('툴바에 올리는 버튼입니다. 버튼, 체크, 드롭다운, 구분선을 고릅니다.', 'A button for a tool bar: a button, a check, a drop-down, a separator.'),
     'TSwitch': ('켬과 끔을 바꾸는 스위치입니다.', 'A toggle switch: on or off.'),
     'TSearchBox': ('검색어 입력 칸입니다.', 'A search box.'),
     'TPrintDialog': ('인쇄 대화상자입니다.', 'The print dialog.'),
-    'TTaskDialog': ('제목, 설명, 단추, 확인란을 갖춘 작업 대화상자입니다.', 'A task dialog: heading, text, buttons, a check box.'),
+    'TTaskDialog': ('제목, 설명, 버튼, 확인란을 갖춘 작업 대화상자입니다.', 'A task dialog: heading, text, buttons, a check box.'),
     'TMemTable': ('메모리 안의 표입니다. 필드 정의와 행을 폼 파일에 글자로 담습니다.',
                   'An in-memory table; its field definitions and rows are kept in the form file as text.'),
     # vclgrid
@@ -314,7 +318,7 @@ DESCRIPTIONS = {
     'TDBGrid': ('데이터셋의 행을 표로 보여 주고 편집합니다.', "Shows and edits a dataset's rows in a grid."),
     'TDBVerticalGrid': ('현재 레코드를 필드마다 한 행으로 보여 주고 편집합니다.',
                         'Shows and edits the current record, one row for each field.'),
-    'TDBNavigator': ('데이터셋을 옮겨 다니고 편집하는 단추 줄입니다.', 'Buttons to move through and edit a dataset.'),
+    'TDBNavigator': ('데이터셋을 옮겨 다니고 편집하는 버튼 줄입니다.', 'Buttons to move through and edit a dataset.'),
     'TDBText': ('필드 값을 글자로 보여 줍니다.', "Shows a field's value as text."),
     'TDBEdit': ('필드에 연결한 한 줄 입력 칸입니다.', 'A single-line text box bound to a field.'),
     'TDBMemo': ('필드에 연결한 여러 줄 입력 칸입니다.', 'A multi-line text box bound to a field.'),
@@ -322,11 +326,11 @@ DESCRIPTIONS = {
     'TDBListBox': ('목록에서 필드 값을 고릅니다.', "Chooses a field's value from a list."),
     'TDBComboBox': ('드롭다운 목록에서 필드 값을 고릅니다.', "Chooses a field's value from a drop-down list."),
     'TDBCheckBox': ('필드 값을 켬과 끔으로 보여 주고 바꿉니다.', "Shows and sets a field's value as on or off."),
-    'TDBRadioGroup': ('라디오 단추로 필드 값을 고릅니다.', "Chooses a field's value with option buttons."),
+    'TDBRadioGroup': ('라디오 버튼으로 필드 값을 고릅니다.', "Chooses a field's value with option buttons."),
     'TDBLookupCombo': ('다른 데이터셋에서 찾아 필드 값을 고르는 드롭다운 상자입니다.',
                        "A drop-down that chooses a field's value from another dataset (a lookup)."),
     'TDBMaskEdit': ('필드에 연결한, 입력 형식(마스크)을 따르는 입력 칸입니다.', 'A masked text box bound to a field.'),
-    'TDBButtonEdit': ('필드에 연결한, 단추 달린 입력 칸입니다.', 'A text box with a button, bound to a field.'),
+    'TDBButtonEdit': ('필드에 연결한, 버튼 달린 입력 칸입니다.', 'A text box with a button, bound to a field.'),
     'TDBComboEdit': ('필드에 연결한, 드롭다운 목록이 달린 입력 칸입니다.', 'A text box with a drop-down list, bound to a field.'),
     'TDBSpinEdit': ('필드에 연결한 숫자 입력 칸입니다.', 'A number box bound to a field.'),
     'TDBNumberEdit': ('필드에 연결한 숫자 입력 칸입니다.', 'A number box bound to a field.'),
@@ -335,7 +339,7 @@ DESCRIPTIONS = {
     'TDBSwitch': ('필드 값을 스위치로 켜고 끕니다.', "Switches a field's value on or off."),
     'TDBSlider': ('필드 값을 슬라이더로 고릅니다.', "Chooses a field's value with a slider."),
     'TDBRating': ('필드 값을 별점으로 보여 주고 고릅니다.', "Shows and chooses a field's value as a star rating."),
-    'TDBColorButton': ('필드에 연결한 색 고르기 단추입니다.', 'A color picker button bound to a field.'),
+    'TDBColorButton': ('필드에 연결한 색 고르기 버튼입니다.', 'A color picker button bound to a field.'),
     # vcleditor*
     'TTextEditor': ('구문 강조, 접기, 미니맵을 갖춘 텍스트 편집기입니다.', 'A text editor: syntax highlighting, folding, a minimap.'),
     'TTextEditorMacroRecorder': ('텍스트 편집기의 키 입력을 기록하고 재생합니다.', "Records and plays back a text editor's keystrokes."),
@@ -347,7 +351,7 @@ DESCRIPTIONS = {
     'TDBTextEditor': ('필드에 연결한 텍스트 편집기입니다.', 'A text editor bound to a field.'),
     # vcllottie
     'TLottieViewer': ('로티 애니메이션을 재생합니다.', 'Plays a Lottie animation.'),
-    'TLottieButton': ('로티 애니메이션이 든 단추입니다.', 'A button with a Lottie animation.'),
+    'TLottieButton': ('로티 애니메이션이 든 버튼입니다.', 'A button with a Lottie animation.'),
     # vclwebview
     'TWebView': ('웹 페이지를 보여 줍니다(Edge WebView2).', 'Shows web pages (Edge WebView2).'),
     # vclai
@@ -367,7 +371,7 @@ DESCRIPTIONS = {
     # vclterminal
     'TTerminal': ('명령줄 터미널입니다.', 'A command-line terminal.'),
     # vclx
-    'TTabSet': ('탭 줄입니다. 도구 모음이나 상태 표시줄에도 넣을 수 있습니다.', 'A row of tabs; fits in a tool bar or a status bar too.'),
+    'TTabSet': ('탭 줄입니다. 툴바나 상태 표시줄에도 넣을 수 있습니다.', 'A row of tabs; fits in a tool bar or a status bar too.'),
     'TTableSizePicker': ('격자 위를 지나가며 표의 행과 열 수를 고릅니다.', 'Picks a table size by moving over a grid.'),
     'TObjectInspector': ('객체의 속성을 보여 주고 고칩니다.', "Shows and edits an object's properties."),
     'TSlideShow': ('그림을 차례로 보여 줍니다. 그림이 바뀔 때 전환 효과를 씁니다.', 'Shows pictures one after another, with a transition effect from each to the next.'),
@@ -375,15 +379,15 @@ DESCRIPTIONS = {
     'TNavView': ('섹션 접기, 배지, 검색을 갖춘 옆 탐색 메뉴입니다.', 'A side navigation menu: folding sections, badges, search.'),
     'TDockHost': ('도킹 패널이 붙는 자리입니다.', 'Where docking panels dock.'),
     'TDockPanel': ('붙였다 뗐다 할 수 있는 도킹 패널입니다.', 'A panel that docks and floats.'),
-    'TBarContainer': ('여러 도구 모음을 행으로 배치하고 넘치면 다음 행으로 넘깁니다.',
+    'TBarContainer': ('여러 툴바를 행으로 배치하고 넘치면 다음 행으로 넘깁니다.',
                       'Lays tool bars out in rows, wrapping to the next row when one is full.'),
     'TWorkbench': ('왼쪽, 오른쪽, 아래 도킹 자리와 가운데 문서 영역을 갖춘 앱 셸입니다.',
                    'An application shell: left, right and bottom docking sites around a document area.'),
-    'TCommandList': ('메뉴, 도구 모음, 단축키가 함께 쓰는 명령 목록입니다. 누르면 할 일을 명령마다 한 번만 정합니다.',
+    'TCommandList': ('메뉴, 툴바, 단축키가 함께 쓰는 명령 목록입니다. 누르면 할 일을 명령마다 한 번만 정합니다.',
                      'The commands menus, tool bars and shortcuts share: what each does is set once.'),
     'TRibbon': ('오피스식 리본입니다. 탭, 그룹, 아이템으로 명령을 늘어놓고, 폭이 줄면 그룹이 차례로 줄어듭니다.',
                 'An Office-style ribbon: commands in tabs, groups and items; the groups shrink in turn as it narrows.'),
-    'TBackstage': ('리본의 파일 단추가 여는, 창 전체를 덮는 화면입니다.',
+    'TBackstage': ('리본의 파일 버튼이 여는, 창 전체를 덮는 화면입니다.',
                    "The view that covers the whole window, opened by the ribbon's File button."),
     'TShellWorkspace': ('화면을 탭으로 열고, 나누고, 떼어 별도 창으로 띄우는 작업 영역입니다.',
                         'Opens screens in tabs that split and tear off into windows of their own.'),
@@ -505,7 +509,10 @@ HIDDEN = {
     'vclctrls': [('Vcl.ToolButton', 'TToolButton',
                   ['OnDblClick', 'OnMouseDown', 'OnMouseUp', 'OnMouseMove', 'OnMouseEnter', 'OnMouseLeave',
                    'OnMouseWheel', 'OnKeyDown', 'OnKeyUp', 'OnKeyPress', 'OnEnter', 'OnExit', 'OnResize',
-                   'OnContextPopup', 'OnDragDrop', 'OnDragOver', 'OnEndDrag', 'OnStartDrag'])],
+                   'OnContextPopup', 'OnDragDrop', 'OnDragOver', 'OnEndDrag', 'OnStartDrag']),
+                 # an address has a form of its own: these have nothing to do in it
+                 ('Vcl.IPEdit', 'TIPEdit',
+                  ['CharCase', 'MaxLength', 'MinLength', 'NumbersOnly', 'PasswordChar', 'TrimMode'])],
 }
 
 # a package's property editors (Delphi's RegisterPropertyEditor), for string properties by class and name:
@@ -530,9 +537,36 @@ EDITOR_ELSEWHERE = {'vclboards': ['Vcl.Std.Design']}
 DESIGN_UNITS = {'vcldb': ['Vcl.FieldDefs.Design']}
 
 # classes a form file names that are not on the palette (Delphi's RegisterClasses): made by another component's editor
-CLASSES = {'vclctrls': [('Vcl.PageControl', 'TPageTabSheet')],
-           'vclx': [('Vcl.Wizard', 'TWizardPage')],
-           'vclapp': [('Vcl.Workbench', 'TWorkbenchPanel')]}
+CLASSES = {'vclctrls': [('Vcl.PageControl', 'TPageTabSheet'), ('Vcl.ThumbView', 'TThumbView'),
+                        ('Vcl.StdActns', 'TScrollHomeAction'), ('Vcl.StdActns', 'TScrollEndAction'),
+                        ('Vcl.StdActns', 'TScrollPageUpAction'), ('Vcl.StdActns', 'TScrollPageDownAction'),
+                        ('Vcl.StdActns', 'TEditAction'), ('Vcl.StdActns', 'TViewAction'),
+                        ('Vcl.StdActns', 'TNavigateAction'), ('Vcl.StdActns', 'TFindAction'),
+                        ('Vcl.StdActns', 'TMediaAction'), ('Vcl.StdActns', 'TExportAction'),
+                        ('Vcl.StdActns', 'TContentAction'), ('Vcl.StdActns', 'TPrintAction'),
+                        ('Vcl.ExtActns', 'TWindowAction'), ('Vcl.ExtActns', 'TTabAction'),
+                        ('Vcl.ExtActns', 'TFormatAction'), ('Vcl.ExtActns', 'TFileAction'),
+                        ('Vcl.ExtActns', 'TInternetAction'), ('Vcl.ListActns', 'TListAction'),
+                        ('Vcl.ListActns', 'TStaticListAction'), ('Vcl.ListActns', 'TVirtualListAction')],
+           'vclgrid': [('Vcl.GridActions', 'TGridSelectAllAction'), ('Vcl.GridActions', 'TGridClearFiltersAction'),
+                       ('Vcl.GridActions', 'TGridPrintAction'), ('Vcl.GridActions', 'TGridAction'),
+                       ('Vcl.TreeListActions', 'TTreeListAction'), ('Vcl.BandGridActions', 'TBandGridAction'),
+                       ('Vcl.VerticalGridActions', 'TVerticalGridAction')],
+           'vclpivot': [('Vcl.PivotActions', 'TPivotAction')],
+           'vclsheet': [('Vcl.SheetActions', 'TSheetAction')],
+           'vcldock': [('Vcl.BarActns', 'TBarCustomizeAction')],
+           'vcldb': [('Vcl.DBActns', 'TDataSetAction')],
+           'vcleditorcode': [('Vcl.TextEditor.Actions', 'TCodeEditorCutAction'),
+                             ('Vcl.TextEditor.Actions', 'TCodeEditorCopyAction'),
+                             ('Vcl.TextEditor.Actions', 'TCodeEditorPasteAction'),
+                             ('Vcl.TextEditor.Actions', 'TCodeEditorUndoAction'),
+                             ('Vcl.TextEditor.Actions', 'TCodeEditorRedoAction'),
+                             ('Vcl.TextEditor.Actions', 'TCodeEditorSelectAllAction')],
+           'vclwebview': [('Vcl.MarkdownViewer', 'TMarkdownViewer')],
+           'vclx': [('Vcl.Wizard', 'TWizardPage'), ('Vcl.Breadcrumb', 'TBreadcrumb'),
+                    ('Vcl.DialogActns', 'TDialogAction')],
+           'vclapp': [('Vcl.Workbench', 'TWorkbenchPanel'), ('Vcl.AppActns', 'THelpAction'),
+                      ('Vcl.AppActns', 'TDownloadAction')]}
 
 order = []
 lang = {'ko': [], 'en': []}
@@ -563,6 +597,7 @@ for package, dpk, unit, pages in PACKAGES:
              '  package and calls Register through its REGPROCS table. }', '',
              'interface', '', 'procedure Register;', '', 'implementation', '',
              "{$REGION 'uses'}", 'uses', '  System.Classes,', '  System.Lang,', '  Vcl.FormFile,', '  Vcl.FormFile.Design,']
+    units = list(dict.fromkeys(units + [u for u, cls in CLASSES.get(package, [])]))
     editors = EDITORS.get(package, [])
     hidden = HIDDEN.get(package, [])
     property_editors = PROPERTY_EDITORS.get(package, [])
@@ -592,7 +627,7 @@ for package, dpk, unit, pages in PACKAGES:
                 if icon:
                     lines.append(f'  RegisterFormClassIcon({u}.{cls}, DecodeEmbedded({icon}Icon));')
     if CLASSES.get(package):
-        names = ', '.join(f'{u}.{cls}' for u, cls in CLASSES[package])
+        names = ',\n    '.join(f'{u}.{cls}' for u, cls in CLASSES[package])
         lines += ['', f'  RegisterClasses([{names}]);']
     if editors:
         lines.append('')

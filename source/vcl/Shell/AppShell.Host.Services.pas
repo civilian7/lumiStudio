@@ -453,7 +453,7 @@ type
 resourcestring
   SShellServicesText1 = '셸 메뉴: 슬롯 「%s」가 없어 항목을 넣지 않았습니다';
   SShellServicesText2 = '셸 명령: 「%s」는 앱이 이미 가진 명령이라 덮지 않았습니다';
-  SShellServicesText3 = '셸 툴바: 밴드 「%s」가 없어 단추를 넣지 않았습니다';
+  SShellServicesText3 = '셸 툴바: 밴드 「%s」가 없어 버튼을 넣지 않았습니다';
   SShellServicesText4 = '셸 사이드바: 패널 「%s」가 이미 있어 넣지 않았습니다';
   SShellServicesText5 = '셸 상태바: 패널 「%s」가 이미 있어 넣지 않았습니다';
   SShellServicesText6 = '셸 명령 처리기가 예외를 냈습니다 (%s: %s)';

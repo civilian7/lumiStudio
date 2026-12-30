@@ -167,15 +167,23 @@ type
       deleted when the font changes or goes }
     property Handle: HFONT read GetHandle write SetHandle;
   published
+    { the character set asked for; DEFAULT_CHARSET, but a symbol font may need its own }
     property Charset: TFontCharset read FCharset write SetCharset default DEFAULT_CHARSET;
+    { the color of the text }
     property Color: TColor read FColor write SetColor default clWindowText;
     { pixels at PixelsPerInch; negative: the character height (as LOGFONT) }
     property Height: Integer read GetHeight write SetHeight stored False;
+    { the font's name ('Segoe UI') }
     property Name: TFontName read FName write SetName;
+    { the angle of the text in tenths of a degree, counterclockwise }
     property Orientation: Integer read FOrientation write SetOrientation default 0;
+    { fpFixed asks for a font whose letters are all as wide }
     property Pitch: TFontPitch read FPitch write SetPitch default fpDefault;
+    { how the edges of the letters are smoothed }
     property Quality: TFontQuality read FQuality write SetQuality default fqDefault;
+    { in points; the other way to say Height }
     property Size: Integer read FSize write SetSize;
+    { fsBold, fsItalic, fsUnderline, fsStrikeOut }
     property Style: TFontStyles read FStyle write SetStyle default [];
   end;
 
@@ -528,8 +536,8 @@ type
     procedure LoadFromStream(AStream: TStream); override;
     procedure SaveToStream(AStream: TStream); override;
     { Delphi's: a BITMAP resource of a module, by name (24 and 32 bit, as LoadFromStream) }
-    { a bitmap of the program's or a package's resources. AInstance is the module that has it: HInstance is the
-      program's in a package too, FindClassHInstance(ClassType) the one a class is in }
+    { AInstance is the module that has the resource: HInstance the one the calling unit is in, MainInstance the
+      program, FindClassHInstance(ClassType) the one a class is in }
     procedure LoadFromResourceName(AInstance: THandle; const AResName: string);
     procedure LoadFromResourceID(AInstance: THandle; AResID: Integer);
     property Canvas: TCanvas read GetCanvas;

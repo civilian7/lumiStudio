@@ -92,6 +92,15 @@
     "project.add": {
       "description": "Add to Project"
     },
+    "project.addMissing": {
+      "description": "Add Missing Units: the units below the project's folder that are not in the project (their folders not on its paths), chosen in a list"
+    },
+    "project.libraryInterface": {
+      "description": "Library Interface: files for the callers of the library's exports, in the languages chosen in a list: a Pascal import unit, a C header with a .def, a C# class. Written to out\\sdk (lumi header does the same)"
+    },
+    "project.removeUnused": {
+      "description": "Remove Unused Units: the project's units nothing of it uses, chosen in a list. Their files stay"
+    },
     "project.addNewProject": {
       "description": "Add New Project"
     },
@@ -374,7 +383,7 @@
         "properties": {
           "template": {
             "type": "string",
-            "description": "the template's id (data\\projects\\<id>): vclApp (default), consoleApp, package, testProject, or a user's"
+            "description": "the template's id (data\\projects\\<id>): vclApp (default), consoleApp, library (a DLL), activeX (a form as an .ocx), package, testProject, or a user's"
           },
           "name": {
             "type": "string",

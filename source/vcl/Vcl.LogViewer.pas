@@ -4,6 +4,7 @@ interface
 
 {$REGION 'USES'}
 uses
+  Vcl.ControlCommands,
   Vcl.ActionTargets,
   Vcl.EditTarget,
   System.UITypes,
@@ -171,7 +172,7 @@ type
   ///   Log 메서드는 어느 스레드에서든 안전하게 호출할 수 있습니다.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
-  TLogViewer = class(TCustomControl, IAccessibleControl, IEditTarget, IContentTarget)
+  TLogViewer = class(TCustomControl, IAccessibleControl, IEditTarget, IContentTarget, ICommandProvider)
   private
     FAlive: IAliveToken;
     FAutoScroll: Boolean;
@@ -217,7 +218,7 @@ type
     FPendingFlushPosted: Boolean;
     /// <summary>다음 FlushPending 에서 다시 그려야 하는지. FLock 으로 보호.</summary>
     FPendingUIUpdate: Boolean;
-    FPopup: TPopupMenu;
+    FDefaultPopupMenu: Boolean;
     FScrollDragging: Boolean;
     FScrollDragOffset: Integer;
     FScrollHintWnd: THintWindow;
@@ -283,9 +284,9 @@ type
     procedure SetVirtualCount(AValue: Integer);
     procedure SetTagColumnChars(AValue: Integer);
     procedure SetSourceColumnChars(AValue: Integer);
+    procedure AskAndSave;
     procedure CalcMetrics;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
-    procedure CreateContextMenu;
     procedure DoScrollTimer(Sender: TObject);
     procedure DoUIUpdate;
     function EntryMatchesFilter(const AEntry: TLogEntry): Boolean;
@@ -325,7 +326,6 @@ type
     function FindFrom(const AMatches: TFunc<TLogEntry, Boolean>; AForward: Boolean): Boolean;
     procedure SetSearchTerms(const AValue: TArray<string>);
     procedure SetSearchText(const AValue: string);
-    procedure OnPopupMenuPopup(Sender: TObject);
     procedure PaintBookmarkBadgeD2D(AD2D: TD2DCanvas; AX, AY, ANumber: Integer);
     procedure PaintD2D;
     procedure PaintLineD2D(AD2D: TD2DCanvas; AFilteredIdx, AY: Integer);
@@ -373,7 +373,6 @@ type
     procedure SetHotIndex(AValue: Integer);
     procedure SetScrollTrackLevels(AValue: TLogLevels);
     procedure SetTopIndex(AValue: Integer);
-    procedure WMContextMenu(var AMsg: TWMContextMenu); message WM_CONTEXTMENU;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
   protected
     /// <summary>
@@ -385,6 +384,7 @@ type
     ///   않으면 다시 열 때 기본 규칙이 되살아난다.
     /// </remarks>
     procedure DefineProperties(AFiler: TFiler); override;
+    procedure DoContextPopup(AMousePos: TPoint; var AHandled: Boolean); override;
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -456,6 +456,10 @@ type
     procedure ClearAllBookmarks;
     /// <summary>필터를 통과한 <b>모든</b> 항목을 클립보드에 복사합니다.</summary>
     procedure CopyAll;
+    /// <summary>툴바와 기본 메뉴에 내놓는 명령 목록을 채운다(<c>ICommandProvider</c>).</summary>
+    procedure ListCommands(AList: TControlCommands);
+    /// <summary><c>DefaultPopupMenu</c>.</summary>
+    function  ShowsDefaultMenu: Boolean;
     /// <summary>선택된 행만 클립보드에 복사합니다. 선택이 없으면 아무 일도 하지 않습니다.</summary>
     procedure CopySelected;
     // IEditTarget — 복사만 한다(읽기 전용 표시). 나머지는 False 라 그 액션이 흐려진다.
@@ -677,6 +681,10 @@ type
     property MaxEntries: Integer read FMaxEntries write SetMaxEntries default 1000;
     /// <summary>True(기본)면 최신 항목을 맨 위에 표시합니다. False 면 시간 순.</summary>
     property NewestFirst: Boolean read FNewestFirst write SetNewestFirst default True;
+
+    /// <summary>오른쪽 클릭에 기본 메뉴(복사·지우기·저장)를 띄운다. <c>PopupMenu</c> 를 걸면 그 메뉴가 뜨고, 그 메뉴의 <c>DefaultItems</c> 를
+    ///   바꾸면 기본 항목도 함께 뜬다. (기본: True)</summary>
+    property DefaultPopupMenu: Boolean read FDefaultPopupMenu write FDefaultPopupMenu default True;
     /// <summary>
     ///   스크롤바 마커로 표시할 로그 레벨. 기본값: [llWarning, llError, llFatal]
     /// </summary>
@@ -752,6 +760,8 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Json,
+  Vcl.Dialogs,
   Vcl.StdCtrls,
   Vcl.Style,
   System.Utils;
@@ -1202,6 +1212,7 @@ var
 begin
   inherited Create(AOwner);
 
+  FDefaultPopupMenu := True;
   TabStop := True;
   Width := 600;
   Height := 300;
@@ -1252,7 +1263,6 @@ begin
   FHighlighter.AddDefaultRules(IsDarkTheme);
   FHighlighter.OnChange := HighlighterChanged;
 
-  CreateContextMenu;
 
   FScrollTimer := TTimer.Create(nil);
   TTimer(FScrollTimer).Interval := 50;
@@ -1295,7 +1305,6 @@ begin
   FreeAndNil(FFilter);
   FreeAndNil(FScrollTimer);
   FreeAndNil(FScrollHintWnd);
-  FPopup.Free;
   FFilteredIndices.Free;
   FEntries.Free;
   FExcludedTags.Free;
@@ -2193,8 +2202,6 @@ end;
 procedure TLogViewer.ApplyLanguage;
 begin
   { 팝업 메뉴 재생성 (언어 변경 반영) }
-  FreeAndNil(FPopup);
-  CreateContextMenu;
   Invalidate;
 end;
 
@@ -2309,56 +2316,6 @@ begin
   FSyntaxHighlight := AValue;
   ClearSegCache;
   Invalidate;
-end;
-
-procedure TLogViewer.CreateContextMenu;
-const
-  TagCopy  = 1;
-  TagClear = 2;
-begin
-  { 메시지 뷰 컨텍스트 메뉴 = 복사 + 지우기 만. 북마크/자동스크롤/컬럼 토글 등은 제거. }
-  FPopup := TPopupMenu.Create(nil);
-  FPopup.AddItem(SLangDef('log.copy_selected', '선택 복사'),
-    procedure(Sender: TObject) begin CopySelected; end, 'Ctrl+C').Tag := TagCopy;
-  FPopup.AddItem(SLangDef('log.clear', '지우기'),
-    procedure(Sender: TObject) begin Clear; end).Tag := TagClear;
-  FPopup.OnPopup := OnPopupMenuPopup;
-end;
-
-procedure TLogViewer.OnPopupMenuPopup(Sender: TObject);
-var
-  LHasSelection, LHasEntries: Boolean;
-  LMousePt: TPoint;
-  LIdx: Integer;
-begin
-  FLock.Enter;
-  try
-    { 선택이 없으면 마우스 위치의 행을 자동 선택 }
-    if (FSelStart < 0) or (FSelEnd < 0) then
-    begin
-      LMousePt := ScreenToClient(Mouse.CursorPos);
-      LIdx := IndexAtY(LMousePt.Y);
-      if LIdx >= 0 then
-      begin
-        FSelStart := LIdx;
-        FSelEnd := LIdx;
-        Invalidate;
-      end;
-    end;
-    LHasSelection := (FSelStart >= 0) and (FSelEnd >= 0);
-    LHasEntries := RowCount > 0;
-  finally
-    FLock.Leave;
-  end;
-
-  for var I := 0 to FPopup.Items.Count - 1 do
-  begin
-    var LItem := FPopup.Items[I];
-    case LItem.Tag of
-      1: LItem.Enabled := LHasSelection;  { Copy }
-      2: LItem.Enabled := LHasEntries;    { Clear }
-    end;
-  end;
 end;
 
 function TLogViewer.DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean;
@@ -4974,11 +4931,6 @@ begin
   Result := Rect(ScrollBarLeft, LThumbY, ClientWidth, LThumbY + LThumbH);
 end;
 
-procedure TLogViewer.WMContextMenu(var AMsg: TWMContextMenu);
-begin
-  FPopup.Popup(AMsg.XPos, AMsg.YPos);
-end;
-
 procedure TLogViewer.WMGetDlgCode(var AMsg: TWMGetDlgCode);
 begin
   AMsg.Result := DLGC_WANTARROWS or DLGC_WANTCHARS;
@@ -5188,5 +5140,134 @@ begin
   end;
 end;
 {$ENDREGION}
+
+procedure TLogViewer.ListCommands(AList: TControlCommands);
+
+  procedure Level(ALevel: TLogLevel; const AId, ACaption: string);
+  begin
+    AList.Add(AId, ACaption, '',
+      procedure
+      begin
+        if ALevel in FFilterLevels then
+          SetFilterLevels(FFilterLevels - [ALevel])
+        else
+          SetFilterLevels(FFilterLevels + [ALevel]);
+      end, nil,
+      function: Boolean
+      begin
+        Result := ALevel in FFilterLevels;
+      end);
+  end;
+
+begin
+  AList.Add('AutoScroll', SLangDef('action.log.autoscroll', '자동 스크롤'), 'arrow-double-down',
+    procedure
+    begin
+      AutoScroll := not AutoScroll;
+    end, nil,
+    function: Boolean
+    begin
+      Result := AutoScroll;
+    end, [cpToolBar]);
+  AList.Add('NewestFirst', SLangDef('action.log.newestfirst', '최신 항목을 위에'), 'sort',
+    procedure
+    begin
+      NewestFirst := not NewestFirst;
+    end, nil,
+    function: Boolean
+    begin
+      Result := NewestFirst;
+    end, [cpToolBar]);
+  AList.Line;
+  AList.Add('Copy', SLangDef('log.copy_selected', '선택 복사'), 'copy',
+    procedure
+    begin
+      CopySelected;
+    end,
+    function: Boolean
+    begin
+      Result := (FSelStart >= 0) and (FSelEnd >= 0);
+    end, nil, [cpToolBar, cpMenu], 'Ctrl+C');
+  AList.Add('CopyAll', SLangDef('action.log.copyall', '모두 복사'), 'copy',
+    procedure
+    begin
+      CopyAll;
+    end,
+    function: Boolean
+    begin
+      Result := RowCount > 0;
+    end, nil, [cpMenu]);
+  AList.Line;
+  AList.OpenFolder('Levels', SLangDef('action.log.levels', '로그 레벨'), 'filter');
+  Level(llTrace, 'LevelTrace', 'Trace');
+  Level(llDebug, 'LevelDebug', 'Debug');
+  Level(llInfo, 'LevelInfo', 'Info');
+  Level(llWarning, 'LevelWarning', 'Warning');
+  Level(llError, 'LevelError', 'Error');
+  Level(llFatal, 'LevelFatal', 'Fatal');
+  AList.CloseFolder;
+  AList.Line;
+  AList.Add('Save', SLangDef('action.log.save', '파일로 저장...'), 'file-save',
+    procedure
+    begin
+      AskAndSave;
+    end,
+    function: Boolean
+    begin
+      Result := RowCount > 0;
+    end).NeedsUser := True;
+  AList.Add('Clear', SLangDef('log.clear', '지우기'), 'eraser',
+    procedure
+    begin
+      Clear;
+    end,
+    function: Boolean
+    begin
+      Result := RowCount > 0;
+    end).NeedsUser := True;
+  AList.AddCall('FilterText', SLangDef('action.log.call.filter', '글자로 거르기'),
+    procedure(AParams, AResult: TJsonObject)
+    begin
+      SetFilterText(AParams.S['text']);
+      AResult.I['rowCount'] := RowCount;
+    end).
+    Param('text', pkText, 'Show only the lines with this text; empty shows all');
+end;
+
+{ the row under the mouse is selected when none is, so that there is something to copy }
+procedure TLogViewer.DoContextPopup(AMousePos: TPoint; var AHandled: Boolean);
+begin
+  if (FSelStart < 0) and (AMousePos.Y >= 0) then
+  begin
+    FLock.Enter;
+    try
+      var LIndex := IndexAtY(AMousePos.Y);
+      if LIndex >= 0 then
+      begin
+        FSelStart := LIndex;
+        FSelEnd := LIndex;
+        Invalidate;
+      end;
+    finally
+      FLock.Leave;
+    end;
+  end;
+  inherited;
+end;
+
+procedure TLogViewer.AskAndSave;
+begin
+  var LDialog := autofree TSaveDialog.Create(nil);
+  LDialog.DefaultExt := 'log';
+  LDialog.Filter := SLangDef('action.log.filter', '로그 파일') + ' (*.log;*.txt)|*.log;*.txt';
+  LDialog.Options := LDialog.Options + [ofOverwritePrompt, ofPathMustExist];
+  if LDialog.Execute then
+    SaveToFile(LDialog.FileName);
+end;
+
+function TLogViewer.ShowsDefaultMenu: Boolean;
+begin
+  Result := FDefaultPopupMenu;
+end;
 
 end.

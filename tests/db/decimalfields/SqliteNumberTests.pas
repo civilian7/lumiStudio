@@ -26,6 +26,7 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
+    procedure Database_OpenAndClose;
     procedure WholeNumber_IsKept;
     procedure WholeNumber_InATextColumn;
     procedure OtherNumbers_AreStoredAsBefore;
@@ -49,6 +50,18 @@ begin
   FDatabase.Pooling.Enabled := False;
   FDatabase.Connected := True;
   FDatabase.Connection.Execute('CREATE TABLE pay (id INTEGER PRIMARY KEY, amount NUMERIC(20,2), note TEXT, big BIGINT)');
+end;
+
+procedure TSqliteNumberTests.Database_OpenAndClose;
+begin
+  with FDatabase do
+    Close;
+  Chk.IsFalse(FDatabase.Connected, 'closed');
+  FDatabase.Close;
+  FDatabase.Open;
+  Chk.IsTrue(FDatabase.Connected, 'open');
+  FDatabase.Open;
+  Chk.IsTrue(FDatabase.Connected, 'still open');
 end;
 
 procedure TSqliteNumberTests.TearDown;

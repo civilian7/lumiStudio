@@ -20,6 +20,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.PrinterSetupDialog,
   System.Classes,
   Vcl.WinControls,
   Vcl.Printers,
@@ -166,6 +167,9 @@ type
 function PrintConfirmPrinter(AMaxPage: Integer; out AResult: TPrintResult; AInkLevel: Integer = 100;
   ACurrentPage: Integer = 0; APageSet: TPrintPageSet = psAll): Boolean;
 
+/// <summary>프린터 설정에서 고른 방향과 용지를 지금 고른 프린터(<c>Printer</c>)에 넣는다.</summary>
+procedure ApplyPrinterSetup(const ASetup: TPrinterSetupResult);
+
 implementation
 
 {$REGION 'uses'}
@@ -175,8 +179,7 @@ uses
   Winapi.WinSpool,
   Vcl.WinForms,
   Vcl.Direct2D,
-  System.Lang,
-  Vcl.PrinterSetupDialog;
+  System.Lang;
 {$ENDREGION}
 
 const

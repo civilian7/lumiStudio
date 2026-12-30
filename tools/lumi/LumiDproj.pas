@@ -212,6 +212,8 @@ begin
         Info.S['version'] := Format('%d.%d.%d.%d', [StrToIntDef(Base.Values['VerInfo_MajorVer'], 1),
           StrToIntDef(Base.Values['VerInfo_MinorVer'], 0), StrToIntDef(Base.Values['VerInfo_Release'], 0),
           StrToIntDef(Base.Values['VerInfo_Build'], 0)]);
+        if IsTrue(Base.Values['VerInfo_AutoIncVersion']) then
+          Info.B['autoIncrement'] := True;
         Info.I['language'] := StrToIntDef(Base.Values['VerInfo_Locale'], 1033);
         { the strings with a value; the version numbers come from "version" }
         for var Pair in Base.Values['VerInfo_Keys'].Split([';']) do

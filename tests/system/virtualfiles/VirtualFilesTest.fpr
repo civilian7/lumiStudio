@@ -1,0 +1,30 @@
+﻿program VirtualFilesTest;
+
+{ System.VirtualFiles: the same tests for every kind of file system, then what is each one's own. Started with
+  "--crash" it is the program that dies in the middle of a Commit; with
+  "--host" the one that dies while it shows a folder. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  FileSystemTests,
+  ZipFileSystemTests,
+  ArchiveFileSystemTests,
+  FolderHostTests;
+{$ENDREGION}
+
+begin
+  if CrashAsked then
+  begin
+    CrashInCommit;
+  end;
+
+  if HostAsked then
+  begin
+    HostAndDie;
+  end;
+
+  RunTests;
+end.

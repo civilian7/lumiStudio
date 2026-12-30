@@ -8,6 +8,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.ControlCommands,
   Vcl.ActionTargets,
   System.UITypes,
   System.SysUtils,
@@ -289,8 +290,9 @@ type
   ///   전환합니다. 아이콘은 ItemIconBitmap 오버라이드로 제공합니다.
   /// </summary>
   TCustomListView = class(TScrollControl, IAccessibleControl, IAccessibleSelectionState,
-    IPrintable, IEditTarget, IExportTarget)
+    IPrintable, IEditTarget, IExportTarget, ICommandProvider)
   private
+    FDefaultPopupMenu: Boolean;
     { 96DPI 기준 논리 크기 상수 }
     { 헤더 높이는 공용 표준을 쓴다(Vcl.Controls.HEADER_HEIGHT) — 따로 두면 TGrid 와 나란히
       놓았을 때 어긋난다. }
@@ -360,6 +362,7 @@ type
 
     FOnItemDblClick: TListItemEvent;
     FOnItemMoved: TListItemEvent;
+    FOnItemChecked: TListItemEvent;
     FAllowItemEdit: Boolean;
     FEditItem: TListItem;          { 이름을 고치는 중인 항목(nil=없음) }
     FItemEditor: TEdit;            { 처음 고칠 때 만든다 }
@@ -612,6 +615,10 @@ type
     /// </summary>
     /// <remarks>고른 항목은 항목을 따라간다. 머리글의 정렬 표시는 바꾸지 않는다.</remarks>
     function  AlphaSort: Boolean;
+    /// <summary>툴바와 기본 메뉴에 내놓는 명령 목록을 채운다(<c>ICommandProvider</c>).</summary>
+    procedure ListCommands(AList: TControlCommands);
+    /// <summary><c>DefaultPopupMenu</c>.</summary>
+    function  ShowsDefaultMenu: Boolean;
 
     { IPrintable — 보이는 컬럼을 표로 인쇄한다(머리글은 페이지마다 반복). }
     /// <summary>지면에 맞춰 배치를 계산하고 총 페이지 수를 돌려줍니다.</summary>
@@ -830,6 +837,10 @@ type
     /// <summary>표시 스타일. 기본값 lvsReport.</summary>
     property ViewStyle: TListViewStyle read FViewStyle write SetViewStyle default lvsReport;
 
+    /// <summary>오른쪽 클릭에 기본 메뉴(복사·모두 선택·내보내기·인쇄)를 띄운다. <c>PopupMenu</c> 를 걸면 그 메뉴가 뜨고, 그 메뉴의 <c>DefaultItems</c> 를
+    ///   바꾸면 기본 항목도 함께 뜬다. (기본: True)</summary>
+    property DefaultPopupMenu: Boolean read FDefaultPopupMenu write FDefaultPopupMenu default True;
+
     /// <summary>
     ///   True(기본)면 가리키거나 포커스가 있을 때만 스크롤바를 그리고, False 면 내용이 넘치는
     ///   동안 늘 그립니다. 바는 어느 쪽이든 항목 위에 겹쳐 그려집니다.
@@ -918,6 +929,8 @@ type
     ///   사용자가 끌어서 항목을 옮긴 <b>뒤</b> 발생합니다. 인자는 <b>놓인 자리</b>입니다.
     /// </summary>
     property OnItemMoved: TListItemEvent read FOnItemMoved write FOnItemMoved;
+    /// <summary>사용자가 항목의 체크 상자를 누르거나 Space 로 상태를 바꾸었을 때(코드로 바꾼 것은 알리지 않는다).</summary>
+    property OnItemChecked: TListItemEvent read FOnItemChecked write FOnItemChecked;
     /// <summary>F2 로 항목 이름(첫 칸)을 그 자리에서 고칠 수 있는지(기본 <c>False</c>).</summary>
     /// <remarks>Enter 나 다른 곳을 누르면 넣고 Esc 면 버린다. 코드에서는 <see cref="BeginItemEdit"/>.</remarks>
     property AllowItemEdit: Boolean read FAllowItemEdit write FAllowItemEdit default False;
@@ -935,6 +948,8 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Lang,
+  Vcl.StdActns,
   System.Json,
   System.JsonHelpers,
   Vcl.Style;
@@ -1255,6 +1270,7 @@ end;
 constructor TCustomListView.Create(AOwner: TComponent);
 begin
   inherited;
+  FDefaultPopupMenu := True;
 
   FItems := TListItems.Create(Self);
   FColumns := TListColumns.Create(Self);
@@ -2160,6 +2176,20 @@ begin
     Exit;
   end;
 
+  { Space: 고른 항목의 체크를 뒤집는다(상자를 보여 줄 때만) — 형제 TListBox 와 같다. 마우스로만 되면 키보드로 켜고 끌 수 없다. }
+  if FShowCheckBoxes and (AKey = VK_SPACE) and (FSelectedIndex >= 0) and (FSelectedIndex < FItems.Count) then
+  begin
+    AKey := 0;
+    FItems[FSelectedIndex].Checked := not FItems[FSelectedIndex].Checked;
+    Invalidate;
+    if Assigned(FOnItemChecked) then
+    begin
+      FOnItemChecked(Self, FSelectedIndex);
+    end;
+
+    Exit;
+  end;
+
   { Ctrl+A 전체 선택 — 다중 선택일 때만. }
   if FMultiSelect and (AKey = Ord('A')) and (ssCtrl in AShift) then
   begin
@@ -2375,6 +2405,14 @@ begin
       if FShowCheckBoxes and PtInRect(HeaderCheckRect, Point(AX, AY)) then
       begin
         CheckAll(not AllChecked);
+        if Assigned(FOnItemChecked) then
+        begin
+          for var I := 0 to FItems.Count - 1 do
+          begin
+            FOnItemChecked(Self, I);
+          end;
+        end;
+
         Exit;
       end;
 
@@ -2433,6 +2471,11 @@ begin
   begin
     FItems[LIdx].Checked := not FItems[LIdx].Checked;
     Invalidate;
+    if Assigned(FOnItemChecked) then
+    begin
+      FOnItemChecked(Self, LIdx);
+    end;
+
     Exit;
   end;
 
@@ -5129,6 +5172,67 @@ begin
   end;
 end;
 {$ENDREGION}
+
+procedure TCustomListView.ListCommands(AList: TControlCommands);
+
+  procedure Style(const AId, ACaption, AIcon: string; AStyle: TListViewStyle);
+  begin
+    AList.Add(AId, ACaption, AIcon,
+      procedure
+      begin
+        ViewStyle := AStyle;
+      end, nil,
+      function: Boolean
+      begin
+        Result := ViewStyle = AStyle;
+      end, [cpToolBar]);
+  end;
+
+  procedure Edit(const AId: string; ACommand: TEditCommand; APlaces: TCommandPlaces; const AKeys: string);
+  begin
+    var Action := TEditAction.Create(nil);
+    Action.Command := ACommand;
+    AList.Add(AId, Action, APlaces, AKeys).NeedsUser := ACommand = ecDelete;
+  end;
+
+  procedure Check(const AId, ACaption, AIcon: string; AValue: Boolean);
+  begin
+    AList.Add(AId, ACaption, AIcon,
+      procedure
+      begin
+        for var I := 0 to Items.Count - 1 do
+          Items[I].Checked := AValue;
+      end,
+      function: Boolean
+      begin
+        Result := ShowCheckBoxes and (Items.Count > 0);
+      end, nil, [cpMenu]).HidesWhenOff := True;
+  end;
+
+begin
+  Edit('Copy', ecCopy, [cpToolBar, cpMenu], 'Ctrl+C');
+  Edit('SelectAll', ecSelectAll, [cpToolBar, cpMenu], 'Ctrl+A');
+  Edit('Delete', ecDelete, [], 'Del');
+  Check('CheckAll', SLangDef('action.list.checkall', '모두 체크'), 'field-checkbox', True);
+  Check('UncheckAll', SLangDef('action.list.uncheckall', '모두 체크 해제'), 'eraser', False);
+  AList.Line;
+  AList.OpenFolder('ViewStyle', SLangDef('action.list.viewstyle', '보기'), 'list-bullet-outline');
+  Style('LargeIcons', SLangDef('action.list.largeicons', '큰 아이콘'), 'grid', lvsLargeIcon);
+  Style('SmallIcons', SLangDef('action.list.smallicons', '작은 아이콘'), 'tree', lvsSmallIcon);
+  Style('List', SLangDef('action.list.list', '목록'), 'list-bullet', lvsList);
+  Style('Details', SLangDef('action.list.details', '자세히'), 'table-outline', lvsReport);
+  AList.CloseFolder;
+  AList.Line;
+  AList.AddExport([exCsv, exHtml]);
+  var Print := TPrintAction.Create(nil);
+  Print.Command := prPrint;
+  AList.Add('Print', Print).NeedsUser := True;
+end;
+
+function TCustomListView.ShowsDefaultMenu: Boolean;
+begin
+  Result := FDefaultPopupMenu;
+end;
 
 initialization
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }

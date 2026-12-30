@@ -99,7 +99,7 @@ type
   end;
 
   [ComponentPlatforms(pfidWindows)]
-  TRestDataSet = class(TJsonDataSet)
+  TRestDataSet = class(TJsonDataSet, IPendingUpdates)
   strict private
     FConnection: TRestConnection;
     FDeleteEndpoint: TRestEndpoint;
@@ -173,6 +173,11 @@ type
     ///   OnRestError did not handle it. The changes are kept.
     /// </exception>
     procedure ApplyUpdates;
+    { IPendingUpdates: the changes for an action, whatever the data set's class }
+    function CanSaveUpdates: Boolean;
+    function HasUpdates: Boolean;
+    procedure SaveUpdates;
+    procedure DropUpdates;
 
     /// <summary>
     ///   Open without waiting: the call runs on a thread of its own (async/await, System.Async) and the data set opens
@@ -1213,6 +1218,26 @@ begin
     SaveService(Link)
   else
     SaveResource(Link);
+end;
+
+function TRestDataSet.CanSaveUpdates: Boolean;
+begin
+  Result := True;
+end;
+
+function TRestDataSet.HasUpdates: Boolean;
+begin
+  Result := ChangeCount > 0;
+end;
+
+procedure TRestDataSet.SaveUpdates;
+begin
+  ApplyUpdates;
+end;
+
+procedure TRestDataSet.DropUpdates;
+begin
+  CancelUpdates;
 end;
 
 function TRestDataSet.LeavesToServer(AField: TField): Boolean;

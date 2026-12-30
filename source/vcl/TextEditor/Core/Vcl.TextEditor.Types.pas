@@ -393,7 +393,9 @@ type
   TTextEditorSpecialCharsStyle = (scsDot, scsSolid);
 
   { Minimap }
-  TTextEditorMinimapOption = (moMinimapDragsScrollBar, moShowBookmarks, moShowSearchResults, moShowSelection, moShowSpecialChars);
+  TTextEditorMinimapOption = (moMinimapDragsScrollBar, moShowBookmarks, moShowSearchResults, moShowSelection, moShowSpecialChars,
+    { AddDiagnostic 이 더한 오류·경고, 저장하지 않은 줄 }
+    moShowDiagnostics, moShowModifiedLines);
   TTextEditorMinimapOptions = set of TTextEditorMinimapOption;
   TTextEditorMinimapAlign = (maLeft, maRight);
   TTextEditorMinimapIndicatorOption = (ioInvertBlending, ioShowBorder, ioUseBlending);

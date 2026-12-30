@@ -34,6 +34,13 @@ type
     { the same for what a unit or a type declares only: nothing when the name is a routine's own }
     function DeclaredSpots(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; out AOldName: string;
       out AFormHandler: Boolean): TArray<TRenameSpot>;
+    { the classes that declare the method AMethod at one of ASpots }
+    function DeclaringClasses(const ASpots: TArray<TRenameSpot>; const AMethod: string): TArray<string>;
+    { the project's form files, open in a designer or not, that name AMethod as an event handler and whose class has it
+      from one of AClasses }
+    function HandlerForms(const AClasses: TArray<string>; const AMethod: string): TArray<string>;
+    { the parameters in the first routine heading among ASpots, on one line without its comments }
+    function HeadingParams(const ASpots: TArray<TRenameSpot>): string;
     { the places of the parameter or local at APosition (a parameter's in both headings of its routine too) }
     function LocalSpots(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; out AOldName: string): TArray<TRenameSpot>;
     { ANewName where the local at APosition holds: '' when free, else what has it }
@@ -91,7 +98,8 @@ type
       overrides) go up into it }
     function ExtractSuperclass(AEditor: TCodeEditor; const AName: string): Boolean;
     { Change Parameters: the routine at the caret gets ANewParams ("A: Integer; B: string = ''"; empty: none) in
-      its declaration and body; each call's arguments follow the parameters by name, a new one takes its default }
+      its declaration and body; each call's arguments follow the parameters by name, a new one takes its default.
+      The changes of every file are shown before one is written; not done (and told) for an overloaded one }
     function ChangeParams(AEditor: TCodeEditor; const ANewParams: string): Boolean;
     procedure ChangeParamsCommand;
     { Move: the global routine at the caret into ATargetFile (declared in its interface, its body before the
@@ -110,6 +118,9 @@ type
     procedure Settle(ADone: Boolean; const AId: string);
     { a name asked for: False (and told) when it cannot be one }
     function GoodName(const AName: string): Boolean;
+  public
+    { a preview through the open API: only the editor's text is changed (the API puts it back), no other file }
+    EditorOnly: Boolean;
   private
     FTitle: string;
     FTold: Boolean;
@@ -117,6 +128,8 @@ type
     function DoIntroduceField(AEditor: TCodeEditor; const AName: string): Boolean;
     function DoExtractSuperclass(AEditor: TCodeEditor; const AName: string): Boolean;
     function MoveMemberAt(AEditor: TCodeEditor; AUp, AChecked: Boolean): Boolean;
+    { the changes of some files shown, False: Cancel }
+    function ConfirmFiles(AEditor: TCodeEditor; const AFiles, ATexts: TArray<string>): Boolean;
   end;
 
 
@@ -126,12 +139,14 @@ function ResourceNameOf(const ALiteral: string): string;
   (a line, from 0), else in a new one after the implementation's uses clause; False: no implementation before it }
 function AddImplementationDeclarations(var ALines: TArray<string>; const ASection: string;
   const ADeclarations: TArray<string>; ALimit: Integer): Boolean;
+{ a form file's text with the event handler AOld named ANew }
+function HandlerRenamedInForm(const AText, AOld, ANew: string): string;
 
 implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Math, System.UITypes, System.RegularExpressions, Vcl.ListBox, Vcl.Edit, Vcl.Labels, Insight.Lexer, Insight.Scopes, Insight.Outline, Insight.Interfaces, System.Lang,
+  System.Math, System.UITypes, System.RegularExpressions, Vcl.ListBox, Vcl.Edit, Vcl.Labels, Insight.Lexer, Insight.Scopes, Insight.Outline, Insight.Interfaces, System.Lang,
   Vcl.InputDialog, Vcl.Base.Dialogs, IdeCodeInsight, IdeShell, IdeStrings, IdeMenus;
 {$ENDREGION}
 
@@ -144,6 +159,102 @@ type
 function TIdeRefactorShell.Shell: TIdeShell;
 begin
   Result := TIdeShell(ShellForm);
+end;
+
+{ "Name = AMethod" on a line of a form file }
+function HandlerPattern(const AMethod: string): string;
+begin
+  Result := '(?im)^([ \t]*[\w.]+[ \t]*=[ \t]*)' + TRegEx.Escape(AMethod) + '(?=[ \t]*\r?$)';
+end;
+
+function HandlerRenamedInForm(const AText, AOld, ANew: string): string;
+begin
+  Result := TRegEx.Replace(AText, HandlerPattern(AOld), '$1' + ANew);
+end;
+
+{ the token of the bracket that closes the one at AOpen, -1 }
+function ClosingBracket(const ATokens: TArray<TToken>; AOpen: Integer): Integer;
+begin
+  var Depth := 0;
+  for var Index := AOpen to High(ATokens) do
+    if ATokens[Index].IsWord('(') or ATokens[Index].IsWord('[') then
+      Inc(Depth)
+    else if ATokens[Index].IsWord(')') or ATokens[Index].IsWord(']') then
+    begin
+      Dec(Depth);
+      if Depth = 0 then
+        Exit(Index);
+    end;
+  Result := -1;
+end;
+
+{ the name at token AIndex is a routine heading's: after procedure, function ... and the names of its class }
+function IsHeadingName(const ATokens: TArray<TToken>; AIndex: Integer): Boolean;
+begin
+  var At := AIndex - 1;
+  while (At > 1) and ATokens[At].IsWord('.') do
+  begin
+    Dec(At);
+    { TList<T>.Add }
+    if ATokens[At].IsWord('>') then
+    begin
+      var Depth := 0;
+      repeat
+        if ATokens[At].IsWord('>') then
+          Inc(Depth)
+        else if ATokens[At].IsWord('<') then
+          Dec(Depth);
+        Dec(At);
+      until (At <= 0) or (Depth = 0);
+    end;
+    Dec(At);
+  end;
+  Result := (At >= 0) and (ATokens[At].IsWord('procedure') or ATokens[At].IsWord('function') or ATokens[At].IsWord('constructor') or
+    ATokens[At].IsWord('destructor') or ATokens[At].IsWord('operator'));
+end;
+
+{ a line that is a comment - not a directive: an $IFDEF belongs to more than what is under it }
+function IsCommentLine(const ALine: string): Boolean;
+begin
+  var Code := Trim(ALine);
+  Result := Code.StartsWith('//') or (Code.StartsWith('{') and not Code.StartsWith('{$'));
+end;
+
+{ may a line go above ALine0 to take what is at AColumn: the line starts a statement of its own (not the one of a "then"
+  or a "do", nor the rest of one from above), and the place is not reached under a condition or again and again }
+function CanGoAbove(const ALines: TArray<string>; ALine0, AColumn: Integer): Boolean;
+begin
+  Result := False;
+  var Tokens := Tokenize(string.Join(#10, ALines));
+  { the line's first token }
+  var First := 0;
+  while (First < High(Tokens)) and (Tokens[First].Line < ALine0 + 1) do
+    Inc(First);
+  if (First = 0) or (Tokens[First].Line <> ALine0 + 1) or Tokens[First].IsWord('while') or Tokens[First].IsWord('until') then
+    Exit;
+
+  var Before := First - 1;
+  while (Before > 0) and (Tokens[Before].Kind = tkDirective) do
+    Dec(Before);
+  var Starts := False;
+  for var Word in [';', 'begin', 'try', 'repeat', 'except', 'finally', 'initialization', 'finalization'] do
+    Starts := Starts or Tokens[Before].IsWord(Word);
+  if not Starts then
+    Exit;
+
+  var IsDeclared := Tokens[First].IsWord('var') or Tokens[First].IsWord('const');
+  var At := First;
+  while (At < High(Tokens)) and (Tokens[At].Line = ALine0 + 1) and (Tokens[At].Column < AColumn) do
+  begin
+    for var Word in [';', 'then', 'else', 'do', 'of', 'begin', 'procedure', 'function'] do
+      if Tokens[At].IsWord(Word) then
+        Exit;
+    { a case's label }
+    if Tokens[At].IsWord(':') and not IsDeclared then
+      Exit;
+    Inc(At);
+  end;
+  Result := True;
 end;
 
 constructor TIdeRefactor.Create(AShell: Vcl.WinForms.TWinForm);
@@ -225,6 +336,33 @@ begin
     Tell(SRes(Missing, [ATitle]));
 end;
 
+function TIdeRefactor.ConfirmFiles(AEditor: TCodeEditor; const AFiles, ATexts: TArray<string>): Boolean;
+begin
+  Result := True;
+  if Assigned(Vcl.Base.Forms.Application) and Vcl.Base.Forms.Application.Unattended then
+    Exit;
+  var Dialog := Shell.ModalDialog(SRes(@SRefactorPreview), dsLarge);
+  try
+    var Changes := TListBox.Create(Dialog);
+    Changes.Parent := Dialog;
+    TCodeRows.Create(Dialog, Shell, AEditor, crChange).Attach(Changes);
+    for var Index := 0 to High(AFiles) do
+    begin
+      var Changed := Shell.ChangedLines(Shell.UnitText(AFiles[Index]), ATexts[Index]);
+      if Changed = nil then
+        Continue;
+      Changes.Items.Add(ExtractFileName(AFiles[Index]));
+      for var Line in Changed do
+        Changes.Items.Add(Line);
+    end;
+    Shell.DialogButtons(Dialog);
+    Shell.ArrangeDialog(Dialog, []);
+    Result := Dialog.ShowModal = mrOk;
+  finally
+    Dialog.Free;
+  end;
+end;
+
 function TIdeRefactor.ConfirmRefactoring(AEditor: TCodeEditor; const ABefore: string): Boolean;
 begin
   Result := True;
@@ -248,142 +386,169 @@ begin
     ReplaceEditorText(AEditor, ABefore);
 end;
 
+{ the token that ends the statement starting at AStart: its ";", or what closes the block or the "if" it is in }
+function StatementEnd(const ATokens: TArray<TToken>; AStart: Integer): Integer;
+begin
+  Result := AStart;
+  var Blocks := 0;
+  var Conditions := 0;
+  while Result < High(ATokens) do
+  begin
+    var Token := ATokens[Result];
+    if Token.IsWord('begin') or Token.IsWord('try') or Token.IsWord('repeat') or Token.IsWord('asm') or Token.IsWord('(') or
+      Token.IsWord('[') or (Token.IsWord('case') and not IsCaseExpression(ATokens, Result)) then
+      Inc(Blocks)
+    else if Token.IsWord('end') or Token.IsWord('until') or Token.IsWord(')') or Token.IsWord(']') then
+    begin
+      Dec(Blocks);
+      if Blocks < 0 then
+        Exit;
+    end
+    else if Blocks = 0 then
+    begin
+      if Token.IsWord(';') then
+        Exit;
+      if Token.IsWord('if') then
+        Inc(Conditions)
+      else if Token.IsWord('else') then
+      begin
+        { the "if" the with is in goes on }
+        if Conditions = 0 then
+          Exit;
+        Dec(Conditions);
+      end;
+    end;
+    Inc(Result);
+  end;
+end;
+
+{ the names ATypeName has, its ancestors' too, into AMembers; False: one of them is not known }
+function MembersOfType(AShell: TIdeShell; const AOwn: TOutline; const ATypeName: string; AMembers: TStrings): Boolean;
+const
+  ObjectMembers = 'Create,Free,Destroy,DisposeOf,ClassName,ClassNameIs,ClassType,ClassParent,ClassInfo,InstanceSize,InheritsFrom,' +
+    'NewInstance,FreeInstance,InitInstance,CleanupInstance,AfterConstruction,BeforeDestruction,Dispatch,DefaultHandler,' +
+    'MethodAddress,MethodName,FieldAddress,GetInterface,UnitName,UnitScope,Equals,GetHashCode,ToString,SafeCallException';
+begin
+  if ATypeName = '' then
+    Exit(False);
+  var TypeName := ATypeName;
+  var From := AOwn;
+  for var Step := 1 to 30 do
+  begin
+    if SameText(TypeName, 'TObject') then
+    begin
+      for var Name in ObjectMembers.Split([',']) do
+        AMembers.Add(Name);
+      Exit(True);
+    end;
+    var FoundIn: TOutline;
+    var Found := AShell.CodeInsight.FindTypeDeep(TypeName, [From], FoundIn);
+    if (Found = nil) or not (Found.Kind in [okClass, okRecord]) then
+      Exit(False);
+    for var Index := 0 to Found.Count - 1 do
+      { another unit's private ones are not seen }
+      if (Found[Index].Kind in [okField, okMethod, okProperty, okConst]) and
+        ((FoundIn = AOwn) or not (Found[Index].Visibility in [vPrivate, vStrictPrivate])) then
+        AMembers.Add(Found[Index].Name);
+    if Found.Kind = okRecord then
+      Exit(True);
+    var Open := Pos('(', Found.Detail);
+    TypeName := if Open > 0 then Trim(Copy(Found.Detail, Open + 1, MaxInt).Split([',', ')'])[0]) else 'TObject';
+    From := FoundIn;
+  end;
+  Result := False;
+end;
+
 function TIdeRefactor.RemoveWith(AEditor: TCodeEditor): Boolean;
 begin
   Result := False;
   if AEditor = nil then
     Exit;
-  var Lines := AEditor.Text.Replace(#13#10, #10).Split([#10]);
-  { the with line (the caret's or the nearest above): with Subject do }
-  var WithLine := -1;
-  var Subject := '';
-  for var Index := Min(AEditor.TextPosition.Line, High(Lines)) downto 0 do
+  var Text := AEditor.Text;
+  var Tokens := Tokenize(Text);
+  { the innermost with around the caret }
+  var CaretLine := AEditor.TextPosition.Line + 1;
+  var WithAt := -1;
+  var First := 0;
+  var Last := 0;
+  for var Index := 0 to High(Tokens) do
   begin
-    var Code := Trim(Lines[Index]);
-    if LowerCase(Code).StartsWith('with ') and (Pos(' do', LowerCase(Code)) > 0) then
-    begin
-      WithLine := Index;
-      Subject := Trim(Copy(Code, 6, Pos(' do', LowerCase(Code)) - 6));
-      Break;
-    end;
+    if not Tokens[Index].IsWord('with') or (Tokens[Index].Line > CaretLine) then
+      Continue;
+    var Start := Index + 1;
+    while (Start < High(Tokens)) and not Tokens[Start].IsWord('do') and not Tokens[Start].IsWord(';') do
+      Inc(Start);
+    var Stop := StatementEnd(Tokens, Start + 1);
+    if Tokens[Stop].Line < CaretLine then
+      Continue;
+    WithAt := Index;
+    First := Start + 1;
+    Last := Stop;
   end;
-  if (WithLine < 0) or not IsValidIdent(Subject) then
+  if WithAt < 0 then
     Exit;
-  { its type, from its declaration above }
-  var TypeName := '';
-  for var Index := WithLine downto 0 do
-  begin
-    var Code := Lines[Index];
-    Code := Code.Replace(' :', ':');
-    var At := Pos(LowerCase(Subject) + ':', LowerCase(Code));
-    { "Subject:", not the end of a longer name nor the ":=" of an assignment }
-    if (At > 0) and (Copy(Code, At + Length(Subject), 2) <> ':=') and
-      ((At = 1) or not CharInSet(Code[At - 1], ['A'..'Z', 'a'..'z', '0'..'9', '_', '.'])) then
-    begin
-      var Rest := TrimLeft(Copy(Code, At + Length(Subject) + 1, MaxInt));
-      var Stop := 1;
-      while (Stop <= Length(Rest)) and CharInSet(Rest[Stop], ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
-        Inc(Stop);
-      TypeName := Copy(Rest, 1, Stop - 1);
-      Break;
-    end;
-  end;
-  if TypeName = '' then
-    Exit;
+
+  { one name before the "do", its type and all it has known; else what a name in the statement means is not }
   var Members := TStringList.Create;
   try
     Members.CaseSensitive := False;
-    for var Known in Shell.CodeInsight.KnownOutlines(AEditor) do
+    Members.Sorted := True;
+    Members.Duplicates := dupIgnore;
+    var Subject := Tokens[WithAt + 1].Text;
+    var Context := Shell.ContextOf(AEditor);
+    var Unsure := (First <> WithAt + 3) or not Tokens[First - 1].IsWord('do') or (Tokens[WithAt + 1].Kind <> tkIdentifier) or
+      (Length(Context.Known) = 0) or
+      not MembersOfType(Shell, Context.Known[0], Shell.TypeNameIn(Context, Subject, Tokens[WithAt].Line), Members);
+    for var Index := First to Last do
+      { a with in it, the name set to another in it, an expression in a string }
+      Unsure := Unsure or Tokens[Index].IsWord('with') or (Tokens[Index].IsWord(Subject) and Tokens[Index + 1].IsWord(':=')) or
+        ((Tokens[Index].Kind = tkString) and Tokens[Index].Text.StartsWith('$') and Tokens[Index].Text.Contains('{'));
+    if Unsure then
     begin
-      var Found := Known.FindType(TypeName);
-      if Assigned(Found) and (Found.Kind in [okClass, okRecord]) then
-      begin
-        for var Child := 0 to Found.Count - 1 do
-          if Found[Child].Kind in [okField, okMethod, okProperty] then
-            Members.Add(Found[Child].Name);
-        Break;
-      end;
-    end;
-    if Members.Count = 0 then
+      Tell(SRes(@SRemoveWithUnsure));
       Exit;
-    { the statement it covers: the rest of its line, or a begin..end block that follows }
-    var Indent := Copy(Lines[WithLine], 1, Length(Lines[WithLine]) - Length(TrimLeft(Lines[WithLine])));
-    var Tail := Trim(Copy(Trim(Lines[WithLine]), Pos(' do', LowerCase(Trim(Lines[WithLine]))) + 3, MaxInt));
-    var First := WithLine + 1;
-    var Last := WithLine + 1;
-    if Tail <> '' then
-    begin
-      Lines[WithLine] := Indent + Tail;
-      First := WithLine;
-      Last := WithLine;
-    end
-    else
-    begin
-      Delete(Lines, WithLine, 1);
-      First := WithLine;
-      Last := WithLine;
-      if (Last <= High(Lines)) and SameText(Trim(Lines[Last]), 'begin') then
-      begin
-        var Depth := 0;
-        for var Index := Last to High(Lines) do
-        begin
-          for var Word in LowerCase(Trim(Lines[Index])).Split([' ', ';', '(', ')']) do
-            if (Word = 'begin') or (Word = 'case') or (Word = 'try') then
-              Inc(Depth)
-            else if Word = 'end' then
-              Dec(Depth);
-          if Depth = 0 then
-          begin
-            Last := Index;
-            Break;
-          end;
-        end;
-      end;
     end;
-    { each member name (whole word, not after a dot, outside strings) gets the subject before it }
-    for var Index := First to Min(Last, High(Lines)) do
-    begin
-      var Code := Lines[Index];
-      var Rebuilt := '';
-      var At := 1;
-      while At <= Length(Code) do
+
+    { each member's name gets the subject before it - not one a declaration in the statement hides }
+    var Outline := ParseOutline(Text);
+    try
+      var Scopes := NameScopes(Tokens, Outline);
+      for var Index := Last - 1 downto First do
       begin
-        if Copy(Code, At, 2) = '//' then
-        begin
-          Rebuilt := Rebuilt + Copy(Code, At, MaxInt);
-          Break;
-        end
-        else if Code[At] = '''' then
-        begin
-          var Close := Pos('''', Code, At + 1);
-          if Close = 0 then Close := Length(Code);
-          Rebuilt := Rebuilt + Copy(Code, At, Close - At + 1);
-          At := Close + 1;
-        end
-        else if CharInSet(Code[At], ['A'..'Z', 'a'..'z', '_']) then
-        begin
-          var Start := At;
-          while (At <= Length(Code)) and CharInSet(Code[At], ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
-            Inc(At);
-          var Word := Copy(Code, Start, At - Start);
-          var AfterDot := (Start > 1) and (Code[Start - 1] = '.');
-          if not AfterDot and (Members.IndexOf(Word) >= 0) then
-            Rebuilt := Rebuilt + Subject + '.' + Word
-          else
-            Rebuilt := Rebuilt + Word;
-        end
-        else
-        begin
-          Rebuilt := Rebuilt + Code[At];
-          Inc(At);
-        end;
+        var Token := Tokens[Index];
+        if (Token.Kind <> tkIdentifier) or (Members.IndexOf(Token.Text) < 0) or Tokens[Index - 1].IsWord('.') or
+          Tokens[Index - 1].IsWord('inherited') then
+          Continue;
+        var Scope := ScopeAt(Scopes, Tokens, Index);
+        if (Scope >= 0) and (Scopes[Scope].NameAt > WithAt) then
+          Continue;
+        Insert(Subject + '.', Text, Token.Offset + 1);
       end;
-      Lines[Index] := Rebuilt;
+    finally
+      Outline.Free;
     end;
+
+    { "with X do" out, its line too when nothing else is on it }
+    var From := Tokens[WithAt].Offset + 1;
+    var Till := Tokens[First - 1].Offset + 1 + Length('do');
+    while (Till <= Length(Text)) and CharInSet(Text[Till], [' ', #9]) do
+      Inc(Till);
+    var LineStart := From;
+    while (LineStart > 1) and CharInSet(Text[LineStart - 1], [' ', #9]) do
+      Dec(LineStart);
+    if ((LineStart = 1) or CharInSet(Text[LineStart - 1], [#10, #13])) and (Till <= Length(Text)) and
+      CharInSet(Text[Till], [#10, #13]) then
+    begin
+      From := LineStart;
+      if Copy(Text, Till, 2) = #13#10 then
+        Inc(Till);
+      Inc(Till);
+    end;
+    Delete(Text, From, Till - From);
   finally
     Members.Free;
   end;
-  ReplaceEditorText(AEditor, string.Join(sLineBreak, Lines));
+  ReplaceEditorText(AEditor, Text);
   Result := True;
 end;
 
@@ -530,7 +695,6 @@ begin
   end;
 end;
 
-{ is the line in the declaration of one of AOwners (but AOwner, which is checked by its file) in this unit's outline }
 { the last line of the routine's or field's declaration that starts on AFirst (its parameters may go over lines) }
 function DeclarationEnd(const ALines: TArray<string>; AFirst: Integer): Integer;
 begin
@@ -599,14 +763,24 @@ begin
       Inc(Result);
 end;
 
-function InOwnerDeclaration(AOwn: TOutline; const AOwners: TArray<TOutlineNode>; AOwner: TOutlineNode; ALine: Integer): Boolean;
+{ ANode's name is declared more than once in its class or its unit: which of them a place means is not known }
+function IsOverloaded(AOutline: TOutline; ANode: TOutlineNode): Boolean;
 begin
-  Result := False;
-  for var TypeNode in AOwn.Types do
-    for var Each in AOwners do
-      if (Each <> AOwner) and SameText(Each.Name, TypeNode.Name) and (Each.Kind = TypeNode.Kind) and
-        (ALine >= TypeNode.Line) and (ALine <= TypeNode.EndLine) then
-        Exit(True);
+  if (ANode.Kind = okMethod) and Assigned(ANode.Parent) then
+    Exit(MethodsNamed(ANode.Parent, ANode.Name) > 1);
+  var Declared := 0;
+  var Bodies := 0;
+  for var Index := 0 to AOutline.Root.Count - 1 do
+  begin
+    var Node := AOutline.Root[Index];
+    if (Node.Kind <> okRoutine) or not SameText(Node.Name, ANode.Name) then
+      Continue;
+    if (AOutline.UnitKind = 'unit') and not Node.InImplementation then
+      Inc(Declared)
+    else if Node.EndLine > Node.Line then
+      Inc(Bodies);
+  end;
+  Result := (Declared > 1) or (Bodies > 1);
 end;
 
 type
@@ -918,17 +1092,20 @@ begin
         if IsTypeOrDescendant(AContext, ATypeName, Each.Name) then
           Exit(True);
     end;
-  if Assigned(Owner) then
-    for var Open in Shell.FormDesigner.Designs do
-      if SameText(Open.Designed.FormClassName, Owner.Name) then
-        for var Index := 0 to Open.Designed.Events.Count - 1 do
-          if SameText(Open.Designed.Events.ValueFromIndex[Index], AOldName) then
-            AFormHandler := True;
+  if Assigned(Owner) and (Node.Kind = okMethod) then
+    AFormHandler := HandlerForms([Owner.Name], AOldName) <> nil;
   for var FileName in Shell.SearchFiles('*.pas;*.fpr;*.dpr', Shell.FFolder) do
   begin
     var Context := Shell.ContextOfFile(FileName);
     var Own := Context.Known[0];
     var Tokens := Tokenize(string.Join(#10, Context.Lines));
+    var InOwnedDeclaration := function(AOutline: TOutline; ALine: Integer): Boolean
+      begin
+        Result := False;
+        for var TypeNode in AOutline.Types do
+          if (TypeNode.Line <= ALine) and (ALine <= TypeNode.EndLine) and OwnedBy(Context, TypeNode.Name) then
+            Exit(True);
+      end;
     { a global name in another unit: one that uses its unit and has none of its own by that name }
     var InSight := True;
     if (Owner = nil) and not SameText(ExpandFileName(FileName), ExpandFileName(DeclFile)) then
@@ -972,8 +1149,8 @@ begin
         (Token.Line <= Owner.EndLine) then
         { in the class's declaration }
         Take := True
-      else if not AfterDot and InOwnerDeclaration(Own, Owners, Owner, Token.Line) then
-        { in the declaration of an interface or class it goes with }
+      else if not AfterDot and InOwnedDeclaration(Own, Token.Line) then
+        { in the declaration of a descendant (its override), or of an interface or class it goes with }
         Take := True
       else if AfterDot and (Before.Kind = tkIdentifier) and OwnedBy(Context, Before.Text) and
         (Index > 2) and not Tokens[Index - 3].IsWord('.') then
@@ -1010,6 +1187,80 @@ begin
       Spot.Text := Trim(Context.Lines[Token.Line - 1]);
       Result := Result + [Spot];
     end;
+  end;
+end;
+
+function TIdeRefactor.DeclaringClasses(const ASpots: TArray<TRenameSpot>; const AMethod: string): TArray<string>;
+begin
+  Result := nil;
+  for var Spot in ASpots do
+    for var TypeNode in Shell.CodeInsight.Outlines.Outline(Spot.FileName, Shell.UnitText(Spot.FileName)).Types do
+      if (TypeNode.Kind = okClass) and (TypeNode.Line <= Spot.Line) and (Spot.Line <= TypeNode.EndLine) then
+        for var Index := 0 to TypeNode.Count - 1 do
+          if (TypeNode[Index].Kind = okMethod) and (TypeNode[Index].Line = Spot.Line) and SameText(TypeNode[Index].Name, AMethod) and
+            not IsListed(TypeNode.Name, Result) then
+            Result := Result + [TypeNode.Name];
+end;
+
+function TIdeRefactor.HandlerForms(const AClasses: TArray<string>; const AMethod: string): TArray<string>;
+begin
+  Result := nil;
+  if AClasses = nil then
+    Exit;
+  var Files := Shell.SearchFiles('*.form', Shell.FFolder);
+  for var Open in Shell.FormDesigner.Designs do
+    if not IsListed(ExpandFileName(Open.FileName), Files) then
+      Files := Files + [ExpandFileName(Open.FileName)];
+
+  for var FileName in Files do
+  begin
+    var FormClass := '';
+    var IsNamed := False;
+    var IsOpen := False;
+    for var Open in Shell.FormDesigner.Designs do
+      if SameText(ExpandFileName(Open.FileName), ExpandFileName(FileName)) then
+      begin
+        IsOpen := True;
+        FormClass := Open.Designed.FormClassName;
+        for var Index := 0 to Open.Designed.Events.Count - 1 do
+          IsNamed := IsNamed or SameText(Open.Designed.Events.ValueFromIndex[Index], AMethod);
+      end;
+    if not IsOpen then
+    begin
+      var Text := Shell.UnitText(FileName);
+      IsNamed := TRegEx.IsMatch(Text, HandlerPattern(AMethod));
+      var Heading := TRegEx.Match(Text, '(?im)^[ \t]*form[ \t]+\w+[ \t]*:[ \t]*(\w+)');
+      if Heading.Success then
+        FormClass := Heading.Groups[1].Value;
+    end;
+    if not IsNamed or (FormClass = '') then
+      Continue;
+    { the class has it from one of them, not a method of its own }
+    var Method := Shell.MemberOfIn(Shell.ContextOfFile(ChangeFileExt(FileName, '.pas')), FormClass, AMethod);
+    if Assigned(Method) and Assigned(Method.Parent) and IsListed(Method.Parent.Name, AClasses) then
+      Result := Result + [FileName];
+  end;
+end;
+
+function TIdeRefactor.HeadingParams(const ASpots: TArray<TRenameSpot>): string;
+begin
+  Result := '';
+  for var Spot in ASpots do
+  begin
+    var Text := Shell.UnitText(Spot.FileName);
+    var Tokens := Tokenize(Text);
+    var At := TokenIndexAt(Tokens, Spot.Line, Spot.Column);
+    if (At < 0) or not IsHeadingName(Tokens, At) then
+      Continue;
+    var Close := if Tokens[At + 1].IsWord('(') then ClosingBracket(Tokens, At + 1) else -1;
+    { what is between two of its words - spaces, a line's end, a comment - as one space }
+    for var Index := At + 2 to Close - 1 do
+    begin
+      if (Index > At + 2) and (Tokens[Index].Offset > Tokens[Index - 1].Offset + Length(Tokens[Index - 1].Text)) then
+        Result := Result + ' ';
+      Result := Result + Tokens[Index].Text;
+    end;
+    Exit;
   end;
 end;
 
@@ -1585,32 +1836,54 @@ begin
   if not IsValidIdent(ANewName, True) or SameText(OldName, ANewName) or FileExists(NewFile) or
     not FileExists(AUnitFile) then
     Exit;
-  { every project source with the name (an open one through its editor) }
-  var Sources := Shell.SearchFiles('*.pas;*.fpr;*.fpk;*.dpr;*.dpk', ExtractFilePath(AUnitFile));
-  for var Source in Sources do
-  begin
-    var Before := Shell.UnitText(Source);
-    var After := RenameUnitInText(Before, OldName, ANewName);
-    if After <> Before then
-      Shell.SetUnitText(Source, After, True);
-  end;
-  { the files themselves: the unit, its form }
-  RenameFile(AUnitFile, NewFile);
+  { the files first - the unit, its form: when one cannot be, nothing is changed }
   var OldForm := ChangeFileExt(AUnitFile, '.form');
   var NewForm := ChangeFileExt(NewFile, '.form');
-  if FileExists(OldForm) then
-    RenameFile(OldForm, NewForm);
+  if not RenameFile(AUnitFile, NewFile) then
+  begin
+    Tell(SRes(@SRenameUnitFailed, [ExtractFileName(AUnitFile), SysErrorMessage(GetLastError)]));
+    Exit;
+  end;
+  if FileExists(OldForm) and not RenameFile(OldForm, NewForm) then
+  begin
+    var Reason := SysErrorMessage(GetLastError);
+    RenameFile(NewFile, AUnitFile);
+    Tell(SRes(@SRenameUnitFailed, [ExtractFileName(OldForm), Reason]));
+    Exit;
+  end;
   for var Open in Shell.FormDesigner.Designs do
     if SameText(Open.FileName, OldForm) then
       Open.FileName := NewForm;
   { its page follows it }
   for var Index := 0 to Shell.Tabs.PageCount - 1 do
     if SameText(Shell.Tabs.Pages[Index].Hint, AUnitFile) then
-    begin
       Shell.SetPageFile(Shell.Tabs.Pages[Index], NewFile);
-      if (Shell.Tabs.Pages[Index].ControlCount > 0) and (Shell.Tabs.Pages[Index].Controls[0] is TCodeEditor) then
-        TCodeEditor(Shell.Tabs.Pages[Index].Controls[0]).Modified := False;
-    end;
+
+  { then every source with the name (an open one through its editor): the whole project's when the unit is in its folder
+    (the program and the other source folders are there), else those below the unit's own }
+  var Folder := ExtractFilePath(ExpandFileName(NewFile));
+  if Shell.FFolder <> '' then
+  begin
+    var Project := IncludeTrailingPathDelimiter(ExpandFileName(Shell.FFolder));
+    if LowerCase(Folder).StartsWith(LowerCase(Project)) then
+      Folder := Project;
+  end;
+  var Sources := Shell.SearchFiles('*.pas;*.fpr;*.fpk;*.dpr;*.dpk', ExcludeTrailingPathDelimiter(Folder));
+  { an out or lib folder is not searched: the unit itself may lie in one }
+  if not IsListed(ExpandFileName(NewFile), Sources) then
+    Sources := Sources + [ExpandFileName(NewFile)];
+  for var Source in Sources do
+  begin
+    var Before := Shell.UnitText(Source);
+    var After := RenameUnitInText(Before, OldName, ANewName);
+    if After = Before then
+      Continue;
+    Shell.SetUnitText(Source, After, True);
+    { its editor's text is the file's now }
+    var Editor := Shell.EditorForFile(Source);
+    if Assigned(Editor) and SameText(ExpandFileName(Source), ExpandFileName(NewFile)) then
+      Editor.Modified := False;
+  end;
   if Shell.FFolder <> '' then
     Shell.OpenFolder(Shell.FFolder);
   Result := NewFile;
@@ -1734,14 +2007,34 @@ begin
   if (Implementation_ < 0) or (Implementation_ >= ALimit) then
     Exit(False);
 
+  { after the implementation's uses clause (and the end of the region or condition it is in) when it has one }
+  var Tokens := Tokenize(string.Join(#10, ALines));
+  var After := Implementation_ + 1;
+  for var Index := 0 to High(Tokens) do
+    if (Tokens[Index].Line = Implementation_ + 1) and Tokens[Index].IsWord('implementation') then
+    begin
+      var At := Index + 1;
+      while Tokens[At].Kind = tkDirective do
+        Inc(At);
+      if Tokens[At].IsWord('uses') then
+      begin
+        while (At < High(Tokens)) and not Tokens[At].IsWord(';') do
+          Inc(At);
+        After := Tokens[At].Line;
+        while (After < Length(ALines)) and LowerCase(Trim(ALines[After])).StartsWith('{$end') do
+          Inc(After);
+      end;
+      Break;
+    end;
+
   var Section := -1;
-  for var Index := Implementation_ + 1 to ALimit - 1 do
+  for var Index := After to ALimit - 1 do
     if SameText(Trim(ALines[Index]), ASection) then
     begin
       Section := Index;
       Break;
     end
-    else if (Trim(ALines[Index]) <> '') and not SameText(Trim(ALines[Index]), 'uses') and not ALines[Index].StartsWith('  ') then
+    else if (Trim(ALines[Index]) <> '') and not ALines[Index].StartsWith('  ') then
       Break;
 
   if Section >= 0 then
@@ -1753,21 +2046,7 @@ begin
     Insert(ADeclarations, ALines, At);
   end
   else
-  begin
-    { after the implementation's uses clause when it has one }
-    var At := Implementation_ + 1;
-    while (At < Length(ALines)) and (Trim(ALines[At]) = '') do
-      Inc(At);
-    if (At < Length(ALines)) and SameText(Trim(ALines[At]), 'uses') then
-    begin
-      while (At < Length(ALines)) and not ALines[At].TrimRight.EndsWith(';') do
-        Inc(At);
-      Inc(At);
-    end
-    else
-      At := Implementation_ + 1;
-    Insert(['', ASection] + ADeclarations, ALines, At);
-  end;
+    Insert(['', ASection] + ADeclarations, ALines, After);
   Result := True;
 end;
 
@@ -1799,6 +2078,11 @@ begin
   var Expression := Trim(Copy(Line, Start.Char, Stop.Char - Start.Char));
   if Expression = '' then
     Exit;
+  if not CanGoAbove(Lines, Start.Line, Start.Char) then
+  begin
+    Tell(SRes(@SIntroduceNoPlace));
+    Exit;
+  end;
   var Indent := Copy(Line, 1, Length(Line) - Length(TrimLeft(Line)));
   Lines[Start.Line] := Copy(Line, 1, Start.Char - 1) + AName + Copy(Line, Stop.Char, MaxInt);
   Insert([Indent + 'var ' + AName + ' := ' + Expression + ';'], Lines, Start.Line);
@@ -1831,14 +2115,19 @@ begin
     var Expression := '';
     for var LineIndex := Routine.Line - 1 to Min(Routine.EndLine - 1, High(Lines)) do
     begin
-      var Code := Trim(Lines[LineIndex]);
-      if SameText(Copy(Code, 1, 4 + Length(Name)), 'var ' + Name) and Trim(Copy(Code, 5 + Length(Name), MaxInt)).StartsWith(':=') then
+      var Words := Tokenize(Lines[LineIndex]);
+      if (Length(Words) > 4) and Words[0].IsWord('var') and Words[1].IsWord(Name) and Words[2].IsWord(':=') then
       begin
-        { one that goes on to the next line is not taken }
-        if not TRegEx.Replace(Code, '//.*$', '').TrimRight.EndsWith(';') then
+        { one that goes on to the next line, or has another statement after it, is not taken }
+        var Stop := High(Words) - 1;
+        for var At := 3 to Stop - 1 do
+          if Words[At].IsWord(';') then
+            Exit;
+        if not Words[Stop].IsWord(';') then
           Exit;
         Declaration := LineIndex;
-        Expression := Trim(Copy(Code, Pos(':=', Code) + 2, MaxInt)).TrimRight([';', ' ']);
+        { its comment is not the expression's }
+        Expression := Trim(Copy(Lines[LineIndex], Words[3].Offset + 1, Words[Stop].Offset - Words[3].Offset));
       end;
     end;
     if (Declaration < 0) or (Expression = '') then
@@ -2262,65 +2551,112 @@ begin
       Exit;
     end;
   end;
-  { file by file, the spots from the last back (the earlier columns hold) }
-  var Files := TStringList.Create;
-  try
-    Files.CaseSensitive := False;
-    for var Spot in Spots do
-      if Files.IndexOf(Spot.FileName) < 0 then
-        Files.Add(Spot.FileName);
-    for var FileName in Files do
-    begin
-      var Lines := Shell.UnitText(FileName).Replace(#13#10, #10).Split([#10]);
-      for var Index := High(Spots) downto 0 do
-      begin
-        var Spot := Spots[Index];
-        if not SameText(Spot.FileName, FileName) then
-          Continue;
-        var Line := Lines[Spot.Line - 1];
-        var NameEnd := Spot.Column + Length(OldName);
-        var Trimmed := LowerCase(TrimLeft(Line));
-        var IsHeading := Trimmed.StartsWith('procedure ') or Trimmed.StartsWith('function ') or Trimmed.StartsWith('class procedure ') or
-          Trimmed.StartsWith('class function ') or Trimmed.StartsWith('constructor ');
-        var After: Integer;
-        var Inside := BracketedFrom(Line, NameEnd, After);
-        var HasBrackets := (NameEnd <= Length(Line)) and (Line[NameEnd] = '(');
-        if not HasBrackets then
-          After := NameEnd;
-        var Replacement: string;
-        if IsHeading then
-          Replacement := if Trim(ANewParams) = '' then '' else '(' + Trim(ANewParams) + ')'
-        else
-        begin
-          { a call: its arguments by the old names, then in the new order }
-          var Arguments := SplitTop(Inside, ',');
-          var NewArguments: TArray<string> := nil;
-          for var NewIndex := 0 to High(NewNames) do
-          begin
-            var Value := NewDefaults[NewIndex];
-            for var OldIndex := 0 to High(OldNames) do
-              if SameText(OldNames[OldIndex], NewNames[NewIndex]) then
-                Value := if OldIndex <= High(Arguments) then Arguments[OldIndex] else OldDefaults[OldIndex];
-            NewArguments := NewArguments + [Value];
-          end;
-          { trailing defaults are left off }
-          while (Length(NewArguments) > 0) and (NewDefaults[High(NewArguments)] <> '') and
-            (NewArguments[High(NewArguments)] = NewDefaults[High(NewArguments)]) do
-            SetLength(NewArguments, Length(NewArguments) - 1);
-          Replacement := if NewArguments = nil then '' else '(' + string.Join(', ', NewArguments) + ')';
-        end;
-        Lines[Spot.Line - 1] := Copy(Line, 1, NameEnd - 1) + Replacement + Copy(Line, After, MaxInt);
-      end;
-      var NewText := string.Join(sLineBreak, Lines);
-      var Open := Shell.EditorForFile(FileName);
-      if Assigned(Open) then
-        ReplaceEditorText(Open, NewText)
-      else
-        TFile.WriteAllText(FileName, NewText, TEncoding.UTF8);
-    end;
-  finally
-    Files.Free;
+  var Required := False;
+  for var Value in OldDefaults do
+    Required := Required or (Value = '');
+
+  { which of several routines a call means, or an ancestor's declaration it must match: not known here }
+  var DeclFile: string;
+  var DeclLine, DeclColumn: Integer;
+  var Node: TOutlineNode;
+  if not Shell.CodeInsight.DeclarationAt(AEditor, AEditor.TextPosition, DeclFile, DeclLine, DeclColumn, Node) or (Node = nil) or
+    not (Node.Kind in [okRoutine, okMethod]) then
+    Exit;
+  var Context := Shell.ContextOfFile(DeclFile);
+  var IsShared := IsOverloaded(Context.Known[0], Node);
+  if (Node.Kind = okMethod) and Assigned(Node.Parent) then
+  begin
+    var Open := Pos('(', Node.Parent.Detail);
+    if Open > 0 then
+      IsShared := IsShared or Assigned(Shell.MemberOfIn(Context,
+        Trim(Copy(Node.Parent.Detail, Open + 1, MaxInt).Split([',', ')'])[0]), OldName));
   end;
+  if IsShared then
+  begin
+    Tell(SRes(@SChangeParamsOverload, [OldName]));
+    Exit;
+  end;
+
+  { file by file, the spots from the last back (the earlier places hold); nothing is written before all is known }
+  var Files, Texts: TArray<string>;
+  for var Spot in Spots do
+    if not IsListed(Spot.FileName, Files) then
+      Files := Files + [Spot.FileName];
+  for var FileName in Files do
+  begin
+    var Text := Shell.UnitText(FileName);
+    for var Index := High(Spots) downto 0 do
+    begin
+      var Spot := Spots[Index];
+      if not SameText(Spot.FileName, FileName) then
+        Continue;
+      var Tokens := Tokenize(Text);
+      var At := TokenIndexAt(Tokens, Spot.Line, Spot.Column);
+      if At < 0 then
+        Exit;
+      var HasBrackets := Tokens[At + 1].IsWord('(');
+      var Close := if HasBrackets then ClosingBracket(Tokens, At + 1) else At;
+      var Arguments: TArray<string> := nil;
+      var Replacement: string;
+      if IsHeadingName(Tokens, At) then
+        Replacement := if Trim(ANewParams) = '' then '' else '(' + Trim(ANewParams) + ')'
+      else
+      begin
+        { a call: its arguments by the old names, then in the new order }
+        if HasBrackets and (Close > At + 2) then
+        begin
+          { each from its first token to its last }
+          var Depth := 0;
+          var First := At + 2;
+          for var Next := At + 2 to Close do
+            if Tokens[Next].IsWord('(') or Tokens[Next].IsWord('[') then
+              Inc(Depth)
+            else if (Next = Close) or (Tokens[Next].IsWord(',') and (Depth = 0)) then
+            begin
+              Arguments := Arguments + [Copy(Text, Tokens[First].Offset + 1,
+                Tokens[Next - 1].Offset + Length(Tokens[Next - 1].Text) - Tokens[First].Offset)];
+              First := Next + 1;
+            end
+            else if Tokens[Next].IsWord(')') or Tokens[Next].IsWord(']') then
+              Dec(Depth);
+        end;
+        { no call (a property's accessor, a handler set, its address), or one that is not understood }
+        var Before := if At > 0 then Tokens[At - 1] else Tokens[At];
+        if (Close < 0) or (not HasBrackets and Required) or Before.IsWord('@') or
+          (Before.IsWord('read') or Before.IsWord('write') or Before.IsWord('stored')) or (Length(Arguments) > Length(OldNames)) then
+        begin
+          Tell(SRes(@SChangeParamsNoCall, [ExtractFileName(FileName), Spot.Line, OldName]));
+          Exit;
+        end;
+        var NewArguments: TArray<string> := nil;
+        for var NewIndex := 0 to High(NewNames) do
+        begin
+          var Value := NewDefaults[NewIndex];
+          for var OldIndex := 0 to High(OldNames) do
+            if SameText(OldNames[OldIndex], NewNames[NewIndex]) then
+              Value := if OldIndex <= High(Arguments) then Arguments[OldIndex] else OldDefaults[OldIndex];
+          NewArguments := NewArguments + [Value];
+        end;
+        { trailing defaults are left off }
+        while (Length(NewArguments) > 0) and (NewDefaults[High(NewArguments)] <> '') and
+          (NewArguments[High(NewArguments)] = NewDefaults[High(NewArguments)]) do
+          SetLength(NewArguments, Length(NewArguments) - 1);
+        Replacement := if NewArguments = nil then '' else '(' + string.Join(', ', NewArguments) + ')';
+      end;
+      if Close < 0 then
+        Exit;
+      var NameEnd := Tokens[At].Offset + Length(Tokens[At].Text);
+      var Rest := Tokens[Close].Offset + Length(Tokens[Close].Text);
+      Text := Copy(Text, 1, NameEnd) + Replacement + Copy(Text, Rest + 1, MaxInt);
+    end;
+    Texts := Texts + [Text];
+  end;
+
+  if not ConfirmFiles(AEditor, Files, Texts) then
+    Exit(True);
+  for var Index := 0 to High(Files) do
+    if (Texts[Index] <> Shell.UnitText(Files[Index])) and (not EditorOnly or (Shell.EditorForFile(Files[Index]) = AEditor)) then
+      Shell.SetUnitText(Files[Index], Texts[Index], False);
   Result := True;
 end;
 
@@ -2363,6 +2699,11 @@ begin
   var Outline := ParseOutline(string.Join(#10, Lines));
   var Body: TOutlineNode := nil;
   try
+    if IsOverloaded(Outline, Node) then
+    begin
+      Tell(SRes(@SMoveMemberOverload, [OldName]));
+      Exit;
+    end;
     for var Index := 0 to Outline.Root.Count - 1 do
       if (Outline.Root[Index].Kind = okRoutine) and SameText(Outline.Root[Index].Name, OldName) and
         (Outline.Root[Index].EndLine > Outline.Root[Index].Line) then
@@ -2371,7 +2712,7 @@ begin
       Exit;
     { the body (a comment right above it too) and its heading, out of this unit }
     var From := Body.Line - 1;
-    while (From > 0) and (Trim(Lines[From - 1]).StartsWith('{') or Trim(Lines[From - 1]).StartsWith('//')) do
+    while (From > 0) and IsCommentLine(Lines[From - 1]) do
       Dec(From);
     var Till := Min(Body.EndLine - 1, High(Lines));
     var BodyLines := Copy(Lines, From, Till - From + 1);
@@ -2405,16 +2746,11 @@ begin
       if (At >= 0) and (At <= High(Lines)) then
         System.Delete(Lines, At, DeclarationEnd(Lines, At) - At + 1);
     end;
-    ReplaceEditorText(AEditor, string.Join(sLineBreak, Lines));
-    { into the target }
+    { into the target first: when it cannot be written the routine is still here }
     Insert(BodyLines + [''], TargetText, EndAt);
     Insert([Heading, ''], TargetText, ImplementationAt);
-    var TargetOutput := string.Join(sLineBreak, TargetText);
-    var TargetEditor := Shell.EditorForFile(ATargetFile);
-    if Assigned(TargetEditor) then
-      ReplaceEditorText(TargetEditor, TargetOutput)
-    else
-      TFile.WriteAllText(ATargetFile, TargetOutput, TEncoding.UTF8);
+    Shell.SetUnitText(ATargetFile, string.Join(sLineBreak, TargetText), False);
+    ReplaceEditorText(AEditor, string.Join(sLineBreak, Lines));
     if StillUsedHere then
       Shell.AddUsesUnit(AEditor, ChangeFileExt(ExtractFileName(ATargetFile), ''));
     if Elsewhere <> nil then
@@ -2483,6 +2819,11 @@ begin
   var Expression := Trim(Copy(Line, Start.Char, Stop.Char - Start.Char));
   if Expression = '' then
     Exit;
+  if not CanGoAbove(Lines, Start.Line, Start.Char) then
+  begin
+    Tell(SRes(@SIntroduceNoPlace));
+    Exit;
+  end;
   var Indent := Copy(Line, 1, Length(Line) - Length(TrimLeft(Line)));
   Lines[Start.Line] := Copy(Line, 1, Start.Char - 1) + AName + Copy(Line, Stop.Char, MaxInt);
   Insert([Indent + AName + ' := ' + Expression + ';'], Lines, Start.Line);
@@ -2519,6 +2860,11 @@ begin
   var Lines := Text.Replace(#13#10, #10).Split([#10]);
   var Outline := ParseOutline(string.Join(#10, Lines));
   try
+    if IsOverloaded(Outline, Node) then
+    begin
+      Tell(SRes(@SSafeDeleteOverload, [OldName]));
+      Exit;
+    end;
     { its body: the routine node of that name (Class.Name for a method) }
     var Qualified := if (Node.Kind = okMethod) and Assigned(Node.Parent) then Node.Parent.Name + '.' + OldName else OldName;
     var Body: TOutlineNode := nil;
@@ -2545,7 +2891,7 @@ begin
     end;
     { the body (a comment right above it and one blank line after it too), then the declaration's line }
     var From := Body.Line - 1;
-    while (From > 0) and (Trim(Lines[From - 1]).StartsWith('{') or Trim(Lines[From - 1]).StartsWith('//')) do
+    while (From > 0) and IsCommentLine(Lines[From - 1]) do
       Dec(From);
     var Till := Min(Body.EndLine - 1, High(Lines));
     if (Till + 1 <= High(Lines)) and (Trim(Lines[Till + 1]) = '') then
@@ -2559,12 +2905,8 @@ begin
       if (At >= 0) and (At <= High(Lines)) then
         Delete(Lines, At, DeclarationEnd(Lines, At) - At + 1);
     end;
-    var NewText := string.Join(sLineBreak, Lines);
-    var Open := Shell.EditorForFile(DeclFile);
-    if Assigned(Open) then
-      ReplaceEditorText(Open, NewText)
-    else
-      TFile.WriteAllText(DeclFile, NewText, TEncoding.UTF8);
+    if not EditorOnly or (Shell.EditorForFile(DeclFile) = AEditor) then
+      Shell.SetUnitText(DeclFile, string.Join(sLineBreak, Lines), False);
     Tell(SRes(@SSafeDeleted, [OldName]));
     Result := True;
   finally

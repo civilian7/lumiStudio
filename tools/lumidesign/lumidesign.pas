@@ -15,7 +15,7 @@ program lumidesign;
                                  event handler), unload and reload
   Form files (.form), for people and AI tools - no program built or run
   (lumi form ... calls these):
-    lumidesign schema [Class ...]   the form files' schema as JSON: every class
+    lumidesign schema [Class ...]   the form files' schema as JSON (the classes named: with descriptions): every class
                                  a form file can name (the design packages'
                                  components), its published properties - type,
                                  enumeration values - and events; with classes
@@ -52,7 +52,7 @@ uses
   Windows, SysUtils, Classes, TypInfo,
   Win32.Foundation, Win32.UI.WindowsAndMessaging, Win32.Macros,
   Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.FormFile.Surface, Vcl.FormFile.Check,
-  Vcl.Buttons, DesignShot, LumiFormBases;
+  Vcl.Buttons, DesignShot, DesignDocs, LumiFormBases;
 
 type
   { the REGPROCS export of a package (doc\DYNAMIC_PACKAGES.md) }
@@ -374,6 +374,24 @@ begin
       Exit(True);
 end;
 
+{ "description" for the class and its properties, where there is one }
+procedure Describe(ADefinition: TJsonObject; const AName: string; ADocs: TPropertyDocs);
+begin
+  var Described := FormSchemaClass(AName);
+  if Described = nil then
+    Exit;
+  var Words := ComponentDescription(Described);
+  if Words <> '' then
+    ADefinition.S['description'] := Words;
+  var Props := ADefinition.A['props'];
+  for var I := 0 to Props.Count - 1 do
+  begin
+    Words := ADocs.Description(Described, Props.O[I].S['name']);
+    if Words <> '' then
+      Props.O[I].S['description'] := Words;
+  end;
+end;
+
 function Schema: Boolean;
 begin
   var Loaded := InstallAll;
@@ -389,12 +407,16 @@ begin
     var Document := ParseJsonObject(Whole);
     try
       var All := Document.O['classes'];
+      var Docs := autofree TPropertyDocs.Create(ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\source'));
       var Picked := TJsonObject.Create;
       try
         Result := True;
         for var Name in Wanted do
           if All.Contains(Name) then
-            Picked.O[Name] := TJsonObject(All.O[Name].Clone)
+          begin
+            Picked.O[Name] := TJsonObject(All.O[Name].Clone);
+            Describe(Picked.O[Name], Name, Docs);
+          end
           else
           begin
             Picked.S[Name] := 'no such class in the form files'' schema';
@@ -416,7 +438,9 @@ function SurfaceClassFor(const AText: string; const ABaseTexts: array of string)
 begin
   Result := TFormSurface;
   if NeedsFrameSurface(AText, ABaseTexts) then
-    Result := TFrameSurface;
+    Result := TFrameSurface
+  else if NeedsFramelessSurface(AText, ABaseTexts) then
+    Result := TFramelessSurface;
 end;
 
 function FormCheck: Boolean;
@@ -637,17 +661,34 @@ end;
 
 { packagecheck: the package's forms checked in this process, on the same Vcl.FormFile (the vcl package's) }
 function PackageCheck: Boolean;
+type
+  TInstallProc = function(AInstall: BOOL; ACommandLine: PWideChar): HRESULT; stdcall;
 begin
   if ParamCount < 3 then
     raise Exception.Create('usage: lumidesign packagecheck Package.fpl Report.json');
   var PackageFile := ExpandFileName(ParamStr(2));
   { its form files' file("...") values: beside the package, as beside a program }
   FormFileBaseDir := ExtractFilePath(PackageFile);
-  var Package := LoadPackage(PackageFile);
+  { an ActiveX library has the platform's units in itself: it checks its own forms (Vcl.AxCtrls) }
+  var IsPackage := SameText(ExtractFileExt(PackageFile), '.fpl');
+  var Package := if IsPackage then LoadPackage(PackageFile) else LoadLibrary(PChar(PackageFile));
+  if Package = 0 then
+    RaiseLastOSError;
   try
-    Result := WriteFormCheck(ExpandFileName(ParamStr(3)));
+    if IsPackage then
+      Result := WriteFormCheck(ExpandFileName(ParamStr(3)))
+    else
+    begin
+      var Install := TInstallProc(GetProcAddress(Package, 'DllInstall'));
+      if not Assigned(Install) then
+        raise Exception.Create('no DllInstall in ' + PackageFile);
+      Result := Install(True, PChar('formcheck:' + ExpandFileName(ParamStr(3)))) = S_OK;
+    end;
   finally
-    UnloadPackage(Package);
+    if IsPackage then
+      UnloadPackage(Package)
+    else
+      FreeLibrary(Package);
   end;
 end;
 

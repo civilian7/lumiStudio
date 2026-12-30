@@ -1546,8 +1546,10 @@ type
     property UseTheme: Boolean read FUseTheme write SetUseTheme default True;
 
     // IDE 폼 디자이너 노출 — VCL 공통 프로퍼티/이벤트 (자손 SC 컨트롤 상속).
+
     property Align;
     { 델파이처럼 모든 컨트롤이 폼 파일에 적을 수 있다(여백은 기본 3, AlignWithMargins 가 켜져야 쓰인다) }
+
     property AlignWithMargins;
     property Margins;
     property Anchors;
@@ -1839,6 +1841,7 @@ type
     property UseTheme: Boolean read FUseTheme write SetUseTheme default True;
     property Align;
     { 델파이처럼 모든 컨트롤이 폼 파일에 적을 수 있다(여백은 기본 3, AlignWithMargins 가 켜져야 쓰인다) }
+
     property AlignWithMargins;
     property Margins;
     property Anchors;
@@ -2439,6 +2442,8 @@ type
 var
   /// <summary>디자이너 갈고리. 디자인 패키지가 없으면 비어 있다(아무 일도 하지 않는다).</summary>
   DesignHooks: TDesignHooks;
+  /// <summary>메뉴를 걸지 않은 컨트롤의 기본 컨텍스트 메뉴를 띄우는 갈고리(<c>Vcl.ControlCommands</c>). 띄웠으면 True.</summary>
+  DefaultMenuHook: function(AControl: TControl; const AMousePos: TPoint): Boolean;
 
 /// <summary>내부 요소를 Object Inspector 에 올린다(디자인 중, 갈고리가 있을 때만).</summary>
 /// <param name="AControl">요소를 가진 컨트롤.</param>
@@ -4940,7 +4945,10 @@ begin
   { 델파이처럼 PopupMenu 에 건 메뉴를 띄운다. }
   if not AHandled and not (csDesigning in ComponentState) then
   begin
-    AHandled := PopupContextMenu(Self, PopupMenu, AMousePos);
+    if (PopupMenu = nil) and Assigned(DefaultMenuHook) then
+      AHandled := DefaultMenuHook(Self, AMousePos)
+    else
+      AHandled := PopupContextMenu(Self, PopupMenu, AMousePos);
   end;
 end;
 

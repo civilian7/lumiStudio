@@ -2649,7 +2649,9 @@ type
     Property Observers : TObservers Read GetObservers;
     property OnGetDeltaStreams: TGetDeltaStreamsEvent read FOnGetDeltaStreams write FOnGetDeltaStreams;
   published
+    { the component's name: the form's field, and how the code speaks of it }
     property Name: TComponentName read FName write SetName stored False;
+    { a number of your own; nothing here uses it }
     property Tag: PtrInt read FTag write FTag default 0;
   end;
 
@@ -3306,6 +3308,11 @@ implementation
 uses
   SysConst,
   System.Internal.FloatText;
+
+const
+  ShiftStateAliases: array[0..0] of TEnumAlias = (
+    (Name: 'ssCommand'; Value: Ord(ssCommand))
+  );
 
 {$DEFINE HAS_TTHREAD_GETSYSTEMTIMES}
 function WinGetSystemTimes(IdleTime, KernelTime, UserTime: PQWord): LongBool; stdcall;
@@ -16284,6 +16291,16 @@ begin
 end;
 
 
+{ The module whose resources hold ResName, the form of AClass: the one the class is linked into (a package brings its
+  forms along), else the program }
+function ComponentResModule(AClass : TClass; const ResName : string) : THandle;
+  begin
+    Result:=FindResourceHInstance(FindClassHInstance(AClass));
+    if (Result=0) or (System.FindResource(Result,ResName,PAnsiChar(RT_RCDATA))=0) then
+      Result:=ProgramInstance;
+  end;
+
+
 { all targets should at least include the sysres.inc dummy in the system unit to compile this }
 function CreateComponentfromRes(const res : string;Inst : THandle;var Component : TComponent) : Boolean;
 
@@ -16294,7 +16311,7 @@ function CreateComponentfromRes(const res : string;Inst : THandle;var Component 
   begin
 
     if Inst=0 then
-      Inst:={$IFDEF MSWINDOWS}MainInstance{$ELSE}HInstance{$ENDIF};
+      Inst:=ProgramInstance;
     ResId:=System.FindResource(Inst, Res, PAnsiChar(RT_RCDATA));
     result:=ResID<>0;
     try
@@ -16322,7 +16339,7 @@ function DefaultInitHandler(Instance: TComponent; RootAncestor: TClass): Boolean
       if (_class.ClassType=TComponent) or (_class.ClassType=RootAncestor) then
         exit;
       result:=doinit(_class.ClassParent);
-      result:=CreateComponentfromRes(_class.ClassName,0,Instance) or result;
+      result:=CreateComponentfromRes(_class.ClassName,ComponentResModule(_class,_class.ClassName),Instance) or result;
     end;
 
   begin
@@ -16392,8 +16409,14 @@ end;
 
 function ReadComponentRes(const ResName: String; Instance: TComponent): TComponent;
 
+var
+  AClass : TClass;
+
 begin
-  Result:=SysReadComponentRes(Hinstance,Resname,Instance);
+  AClass:=nil;
+  if Assigned(Instance) then
+    AClass:=Instance.ClassType;
+  Result:=SysReadComponentRes(ComponentResModule(AClass,ResName),Resname,Instance);
 end;
 
 function ReadComponentResEx(HInstance: THandle; const ResName: String): TComponent;
@@ -16440,12 +16463,12 @@ begin
   S:=nil;
   if (Instance=Nil) or (Proc=Nil) then
     Raise EArgumentNilException.Create(SArgumentNil);
-  HInst:={$IFDEF MSWINDOWS}MainInstance{$ELSE}HInstance{$ENDIF};
   Result:=Instance;
   RootName:=Instance.ClassType.ClassName;
   for Delta in DeltaCandidates do
     begin
     ResName:=RootName+'_'+Delta;
+    HInst:=ComponentResModule(Instance.ClassType,ResName);
     H:=System.FindResource(HInst,ResName,PAnsiChar(RT_RCDATA));
     if PtrInt(H)<>0 then
       try
@@ -22480,14 +22503,14 @@ begin
   Instance:=MakeObjectInstance(Method);
   try
     WindowClass:=Default(WNDCLASSW);
-    WindowClass.hInstance:=MainInstance;
+    WindowClass.hInstance:=ProgramInstance;
     WindowClass.lpfnWndProc:=@DefWindowProcW;
     WindowClass.cbWndExtra:=SizeOf(Pointer);
     WindowClass.lpszClassName:=PWideChar(WindowClassName);
     if (RegisterClassW(WindowClass)=0) and (GetLastError<>ERROR_CLASS_ALREADY_EXISTS) then
       RaiseLastOSError;
     Result:=CreateWindowExW(WS_EX_TOOLWINDOW,WindowClass.lpszClassName,'',WS_POPUP,
-      0,0,0,0,0,0,MainInstance,nil);
+      0,0,0,0,0,0,ProgramInstance,nil);
     if Result=0 then
       RaiseLastOSError;
     SetWindowLongPtrW(Result,0,LONG_PTR(Instance));
@@ -22531,7 +22554,9 @@ end;
 
 initialization
   CommonInit;
+  RegisterEnumAliases(TypeInfo(TShiftStateEnum), ShiftStateAliases);
 
 finalization
+  UnregisterEnumAliases(TypeInfo(TShiftStateEnum), ShiftStateAliases);
   CommonCleanup;
 end.

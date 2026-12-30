@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..694] of TApiMethod = (
+  Methods: array[0..698] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -396,32 +396,13 @@ const
       'e: a dialog)"},"show":{"type":"boolean","description":"false: no window, only the result (default tr' +
       'ue: side by side in a window, the call returns when it closes)"}}}'),
     (Id: 'file.exit'; Schema: ''),
+    (Id: 'file.new.activeX'; Schema: ''),
     (Id: 'file.new.consoleApp'; Schema: ''),
-    (Id: 'file.new.customize'; Schema: ''),
     (Id: 'file.new.dataModule'; Schema: ''),
     (Id: 'file.new.document'; Schema: ''),
     (Id: 'file.new.form'; Schema: ''),
     (Id: 'file.new.frame'; Schema: ''),
-    (Id: 'file.new.item.1'; Schema: ''),
-    (Id: 'file.new.item.10'; Schema: ''),
-    (Id: 'file.new.item.11'; Schema: ''),
-    (Id: 'file.new.item.12'; Schema: ''),
-    (Id: 'file.new.item.13'; Schema: ''),
-    (Id: 'file.new.item.14'; Schema: ''),
-    (Id: 'file.new.item.15'; Schema: ''),
-    (Id: 'file.new.item.16'; Schema: ''),
-    (Id: 'file.new.item.17'; Schema: ''),
-    (Id: 'file.new.item.18'; Schema: ''),
-    (Id: 'file.new.item.19'; Schema: ''),
-    (Id: 'file.new.item.2'; Schema: ''),
-    (Id: 'file.new.item.20'; Schema: ''),
-    (Id: 'file.new.item.3'; Schema: ''),
-    (Id: 'file.new.item.4'; Schema: ''),
-    (Id: 'file.new.item.5'; Schema: ''),
-    (Id: 'file.new.item.6'; Schema: ''),
-    (Id: 'file.new.item.7'; Schema: ''),
-    (Id: 'file.new.item.8'; Schema: ''),
-    (Id: 'file.new.item.9'; Schema: ''),
+    (Id: 'file.new.library'; Schema: ''),
     (Id: 'file.new.other'; Schema: ''),
     (Id: 'file.new.package'; Schema: ''),
     (Id: 'file.new.project'; Schema: ''),
@@ -519,7 +500,6 @@ const
     (Id: 'help.checkUpdates'; Schema: ''),
     (Id: 'help.contents'; Schema: ''),
     (Id: 'help.documents'; Schema: ''),
-    (Id: 'help.gettingStarted'; Schema: ''),
     (Id: 'help.lookup'; Schema: '{"type":"object","properties":{"keyword":{"type":"string"}},"required":["keyword"]}'),
     (Id: 'help.removeAboutLine'; Schema: '{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}'),
     (Id: 'help.removeTopic'; Schema: '{"type":"object","properties":{"keyword":{"type":"string"}},"required":["keyword"]}'),
@@ -614,6 +594,22 @@ const
     (Id: 'manual.texts'; Schema: '{"type":"object","properties":{"language":{"type":"string","description":"a language''s folder under ' +
       'docs\\manual (ko, en)"},"form":{"type":"string","description":"a form''s class; none: all"}},"require' +
       'd":["language"]}'),
+    (Id: 'markdown.bold'; Schema: ''),
+    (Id: 'markdown.code'; Schema: ''),
+    (Id: 'markdown.codeBlock'; Schema: ''),
+    (Id: 'markdown.heading1'; Schema: ''),
+    (Id: 'markdown.heading2'; Schema: ''),
+    (Id: 'markdown.heading3'; Schema: ''),
+    (Id: 'markdown.image'; Schema: ''),
+    (Id: 'markdown.italic'; Schema: ''),
+    (Id: 'markdown.link'; Schema: ''),
+    (Id: 'markdown.list'; Schema: ''),
+    (Id: 'markdown.numberedList'; Schema: ''),
+    (Id: 'markdown.quote'; Schema: ''),
+    (Id: 'markdown.rule'; Schema: ''),
+    (Id: 'markdown.strikethrough'; Schema: ''),
+    (Id: 'markdown.table'; Schema: ''),
+    (Id: 'markdown.taskList'; Schema: ''),
     (Id: 'menu.addContextItem'; Schema: '{"type":"object","properties":{"context":{"type":"string","description":"editor, designer, or a pane' +
       'l''s id (menu.contexts)"},"command":{"type":"string"}},"required":["context","command"]}'),
     (Id: 'menu.addItem'; Schema: '{"type":"object","properties":{"menu":{"type":"string","description":"file, edit, search, view, refa' +
@@ -690,6 +686,7 @@ const
     (Id: 'plugin.unload'; Schema: '{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}'),
     (Id: 'project.add'; Schema: ''),
     (Id: 'project.addFile'; Schema: '{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}'),
+    (Id: 'project.addMissing'; Schema: ''),
     (Id: 'project.addNewProject'; Schema: ''),
     (Id: 'project.addToRepository'; Schema: ''),
     (Id: 'project.archive'; Schema: '{"type":"object","properties":{"file":{"type":"string","description":"the zip to write (none: under ' +
@@ -703,13 +700,14 @@ const
     (Id: 'project.compile'; Schema: ''),
     (Id: 'project.compileAll'; Schema: ''),
     (Id: 'project.create'; Schema: '{"type":"object","properties":{"template":{"type":"string","description":"the template''s id (data\\p' +
-      'rojects\\<id>): vclApp (default), consoleApp, package, testProject, or a user''s"},"name":{"type":"st' +
-      'ring","description":"the project''s name (an identifier); default Project<n>"},"folder":{"type":"stri' +
-      'ng","description":"where the project''s folder goes; default the default project folder"},"title":{"t' +
-      'ype":"string","description":"the application''s title"},"description":{"type":"string","description":' +
-      '"a sentence about it"},"company":{"type":"string","description":"the company (version information)"}' +
-      ',"version":{"type":"string","description":"the version; default 1.0.0"},"addToGroup":{"type":"boolea' +
-      'n","description":"true: added to the open project group"}}}'),
+      'rojects\\<id>): vclApp (default), consoleApp, library (a DLL), activeX (a form as an .ocx), package,' +
+      ' testProject, or a user''s"},"name":{"type":"string","description":"the project''s name (an identifier' +
+      '); default Project<n>"},"folder":{"type":"string","description":"where the project''s folder goes; de' +
+      'fault the default project folder"},"title":{"type":"string","description":"the application''s title"}' +
+      ',"description":{"type":"string","description":"a sentence about it"},"company":{"type":"string","des' +
+      'cription":"the company (version information)"},"version":{"type":"string","description":"the version' +
+      '; default 1.0.0"},"addToGroup":{"type":"boolean","description":"true: added to the open project grou' +
+      'p"}}}'),
     (Id: 'project.defaultOptions'; Schema: ''),
     (Id: 'project.dependencies'; Schema: ''),
     (Id: 'project.deployment'; Schema: ''),
@@ -725,6 +723,7 @@ const
     (Id: 'project.languages.add'; Schema: ''),
     (Id: 'project.languages.remove'; Schema: ''),
     (Id: 'project.languages.update'; Schema: ''),
+    (Id: 'project.libraryInterface'; Schema: ''),
     (Id: 'project.manual.check'; Schema: ''),
     (Id: 'project.manual.edit'; Schema: ''),
     (Id: 'project.manual.generate'; Schema: ''),
@@ -738,6 +737,7 @@ const
       'the last build''s output)"},"log":{"type":"boolean","description":"false: nothing written to the mess' +
       'ages"}}}'),
     (Id: 'project.remove'; Schema: ''),
+    (Id: 'project.removeUnused'; Schema: ''),
     (Id: 'project.resources'; Schema: ''),
     (Id: 'project.runtimeDependencies'; Schema: ''),
     (Id: 'project.runtimeModules'; Schema: '{"type":"object","properties":{"file":{"type":"string","description":"the .exe, .dll or .fpl (none: ' +
@@ -910,9 +910,12 @@ const
     (Id: 'toolbar.addButton'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"icon":{"type":"string","description":"an' +
       ' icon name; none: the command''s"}},"required":["command"]}'),
     (Id: 'toolbar.buttons'; Schema: ''),
+    (Id: 'tools.apiClient.environments'; Schema: ''),
     (Id: 'tools.apiClient.importCurl'; Schema: ''),
+    (Id: 'tools.apiClient.importFile'; Schema: ''),
     (Id: 'tools.apiClient.new'; Schema: ''),
     (Id: 'tools.apiClient.open'; Schema: ''),
+    (Id: 'tools.apiClient.run'; Schema: ''),
     (Id: 'tools.apiClient.show'; Schema: ''),
     (Id: 'tools.configureTools'; Schema: ''),
     (Id: 'tools.debuggerOptions'; Schema: ''),
@@ -939,6 +942,7 @@ const
     (Id: 'tools.external.8'; Schema: ''),
     (Id: 'tools.external.9'; Schema: ''),
     (Id: 'tools.formatterOptions'; Schema: ''),
+    (Id: 'tools.iconExplorer'; Schema: ''),
     (Id: 'tools.importDelphiSettings'; Schema: ''),
     (Id: 'tools.keymap.default'; Schema: ''),
     (Id: 'tools.keymap.visualStudio'; Schema: ''),
@@ -1027,6 +1031,7 @@ const
     (Id: 'view.forms'; Schema: ''),
     (Id: 'view.gitHistory'; Schema: ''),
     (Id: 'view.macroLibrary'; Schema: ''),
+    (Id: 'view.markdownPreview'; Schema: ''),
     (Id: 'view.messages'; Schema: ''),
     (Id: 'view.minimap'; Schema: ''),
     (Id: 'view.minimapLarge'; Schema: ''),

@@ -9,7 +9,7 @@ unit IdeNewProject;
     "title", "description"  text, or one per language (an object of "ko", "en")
     "icon"                  the list's icon (an IDE icon name)
     "order"                 its place in the list
-    "generator"             the IDE's code for the sources: vclApp, consoleApp, package, testProject; none: the files
+    "generator"             the IDE's code for the sources: vclApp, consoleApp, library, activeX, package, testProject; none: the files
                             only (a .lumiproj among them, or one made with the main file "main")
     "main"                  without a generator: the program's file (its name may use the placeholders)
     "folders"               the folders made in the project's
@@ -97,7 +97,7 @@ implementation
 uses
   System.Classes, System.IOUtils, System.Lang, System.UITypes, Winapi.Windows, Win32.UI.Shell,
   Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Labels, Vcl.Edit, Vcl.ButtonEdit, Vcl.ListBox, Vcl.CheckControls,
-  Vcl.InputDialog, System.Math, Insight.Format, IdeShell, IdeStrings, IdeMenus, LumiProjectFile;
+  Vcl.InputDialog, System.Math, Insight.Format, IdeShell, IdeStrings, IdeFiles, IdeMenus, LumiProjectFile;
 {$ENDREGION}
 
 type
@@ -213,12 +213,13 @@ end;
 function TIdeNewProject.Kinds: TArray<TProjectTemplate>;
 begin
   Result := nil;
-  var Ids: TArray<string> := ['vclApp', 'consoleApp', 'package', 'testProject'];
+  var Ids: TArray<string> := ['vclApp', 'consoleApp', 'library', 'activeX', 'package', 'testProject'];
   var Titles: TArray<string> := [PlainCaption(SRes(@SCmdFileNewVclApp)), PlainCaption(SRes(@SCmdFileNewConsoleApp)),
-    PlainCaption(SRes(@SCmdFileNewPackage)), SRes(@SNewTestProject)];
-  var Descriptions: TArray<string> := [SRes(@SProjectKindVclApp), SRes(@SProjectKindConsoleApp), SRes(@SProjectKindPackage),
-    SRes(@SProjectKindTestProject)];
-  var Icons: TArray<string> := ['layout', 'terminal', 'project-package', 'project-app'];
+    PlainCaption(SRes(@SCmdFileNewLibrary)), PlainCaption(SRes(@SCmdFileNewActiveX)), PlainCaption(SRes(@SCmdFileNewPackage)),
+    SRes(@SNewTestProject)];
+  var Descriptions: TArray<string> := [SRes(@SProjectKindVclApp), SRes(@SProjectKindConsoleApp),
+    SRes(@SProjectKindLibrary), SRes(@SProjectKindActiveX), SRes(@SProjectKindPackage), SRes(@SProjectKindTestProject)];
+  var Icons: TArray<string> := ['layout', 'terminal', 'function', 'rect', 'project-package', 'project-app'];
   for var I := 0 to High(Ids) do
   begin
     var Kind := Default(TProjectTemplate);
@@ -276,6 +277,12 @@ begin
   Result := '';
   if not IsValidIdent(ADetails.Name) or IsReservedWord(ADetails.Name) then
     Exit(Format(SRes(@SNewProjectBadName), [ADetails.Name]));
+  { a full path on a drive that is there: another would be made below the IDE's current folder, or nowhere }
+  var Location := Trim(ADetails.Location).Replace('/', '\');
+  var Drive := ExtractFileDrive(Location);
+  if (Drive = '') or (Drive.EndsWith(':') and (Copy(Location, Length(Drive) + 1, 1) <> '\')) or
+    not DirectoryExists(Drive + '\') then
+    Exit(Format(SRes(@SNewProjectBadLocation), [Location]));
   var Folder := TPath.Combine(Trim(ADetails.Location), ADetails.Name);
   if DirectoryExists(Folder) or FileExists(Folder) then
     Exit(Format(SRes(@SNewProjectExists), [Folder]));
@@ -339,8 +346,16 @@ function TIdeNewProject.CreateProject(const ATemplate: TProjectTemplate; const A
 begin
   var Location := Trim(ADetails.Location);
   Result := TPath.Combine(Location, ADetails.Name);
-  ForceDirectories(Result);
+  if not ForceDirectories(Result) then
+    raise Exception.Create(Format(SRes(@SNewProjectBadLocation), [Location]));
   var Tested := Shell.FFolder;
+  { in the place of what is open: that closed first - kept open (its changes not given up), nothing is made }
+  var InGroup := ADetails.AddToGroup and (Shell.FFolder <> '');
+  if not InGroup and not Shell.CloseProjectAndGroup then
+  begin
+    System.SysUtils.RemoveDir(Result);
+    Exit('');
+  end;
 
   { the sources }
   var Main := '';
@@ -349,6 +364,10 @@ begin
     Main := Shell.WriteVclApplication(Result, ADetails.Name)
   else if Generator = 'consoleapp' then
     Main := Shell.WriteConsoleApplication(Result, ADetails.Name)
+  else if Generator = 'library' then
+    Main := Shell.WriteLibrary(Result, ADetails.Name)
+  else if Generator = 'activex' then
+    Main := Shell.WriteActiveX(Result, ADetails.Name)
   else if Generator = 'package' then
     Main := Shell.WritePackage(Result, ADetails.Name)
   else if Generator = 'testproject' then
@@ -381,7 +400,7 @@ begin
     ForceDirectories(ExtractFileDir(Target));
     if IsTextFile(Source) then
     begin
-      var Text := TFile.ReadAllText(Source, TEncoding.UTF8);
+      var Text := ReadSourceText(Source);
       for var J := 0 to High(ATemplate.TextNames) do
         Text := Text.Replace('$(' + ATemplate.TextNames[J] + ')', ATemplate.TextValues[J]);
       TFile.WriteAllText(Target, Placeheld(Text, ADetails), TEncoding.UTF8);
@@ -395,7 +414,7 @@ begin
     TFile.WriteAllText(NewProjectFileOf(Result, ADetails.Name), Shell.ProjectArea.NewProjectSettings(ExtractFileName(Main)) +
       sLineBreak, TEncoding.UTF8);
   { every new program has an icon: a template that names none, or one that is not there, gets the default one }
-  if SameText(ExtractFileExt(Main), ProgramFileExtension) and (Generator <> 'testproject') then
+  if SameText(ExtractFileExt(Main), ProgramFileExtension) and not IsListed(Generator, ['testproject', 'library', 'activex']) then
   begin
     var Icon := Shell.ProjectArea.ReadProjectApplication(Result).Icon;
     if (Icon = '') or not FileExists(TPath.Combine(Result, Icon.Replace('/', '\'))) then
@@ -404,15 +423,15 @@ begin
   WriteDetails(Result, ADetails);
 
   { opened: in the group, or in the place of what was open }
-  if ADetails.AddToGroup and (Shell.FFolder <> '') then
-    Shell.ProjectArea.AddProjectToGroup(Result)
-  else if not Shell.CloseProjectAndGroup then
-    Exit;
+  if InGroup then
+    Shell.ProjectArea.AddProjectToGroup(Result);
   Shell.OpenFolder(Result);
   if Shell.Options.WelcomeCloseOnNew then
     Shell.StartPage.CloseWelcome;
   if Generator = 'vclapp' then
     Shell.AddMainForm(Main)
+  else if Generator = 'activex' then
+    Shell.FormDesigner.OpenDesign(TPath.Combine(Result, 'Unit1.form'))
   else if FileExists(Main) then
     Shell.OpenFile(Main);
 end;
@@ -552,7 +571,18 @@ begin
       Shell.Options.NewProjectCompany := Details.Company;
       Shell.Settings.SaveOptions;
       Dialog.Hide;
-      CreateProject(Found[Chosen], Details);
+      try
+        CreateProject(Found[Chosen], Details);
+      except
+        on E: Exception do
+        begin
+          { its folder could not be made: asked again, with what was typed }
+          if DirectoryExists(TPath.Combine(Details.Location, Details.Name)) then
+            raise;
+          Vcl.Base.Dialogs.ShowMessageBox(E.Message, mkError);
+          Continue;
+        end;
+      end;
       Exit;
     end;
   finally
@@ -682,7 +712,7 @@ begin
       if SameText(Stem, Name) then
         Placed := TPath.Combine(ExtractFilePath(Relative), '$(Name)' + ExtractFileExt(Relative));
       if IsTextFile(Source) then
-        TFile.WriteAllText(Stored, ReplaceWord(TFile.ReadAllText(Source, TEncoding.UTF8), Name, '$(Name)'), TEncoding.UTF8)
+        TFile.WriteAllText(Stored, ReplaceWord(ReadSourceText(Source), Name, '$(Name)'), TEncoding.UTF8)
       else
         TFile.Copy(Source, Stored, True);
       Files.S[ExcludeTrailingPathDelimiter(Placed).Replace('\', '/')] := 'files/' + Relative.Replace('\', '/');
@@ -709,7 +739,7 @@ begin
   var Names: TArray<string> := ['', 'README.md', 'CHANGELOG.md', ''];
   var Icons: TArray<string> := ['file', 'file', 'file', 'file'];
   var Details: TArray<string> := ['', '', '', ''];
-  var Kind: Integer := Shell.ChooseFrom(PlainCaption(SRes(@SCmdFileNewDocument)), Titles, Icons, Details);
+  var Kind: Integer := Shell.ChooseOfFew(PlainCaption(SRes(@SCmdFileNewDocument)), Titles, Icons, Details);
   if Kind < 0 then
     Exit;
   { README and the change log beside the project, the others in docs\ (a folder chosen in the tree: there) }

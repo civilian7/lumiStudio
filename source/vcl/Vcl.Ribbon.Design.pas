@@ -54,10 +54,10 @@ uses
 resourcestring
   SVerbNewTab = '새 탭';
   SVerbNewGroup = '새 그룹';
-  SVerbNewButton = '새 단추';
-  SVerbNewToggle = '새 토글 단추';
-  SVerbNewDropdown = '새 드롭다운 단추';
-  SVerbNewSplit = '새 분할 단추';
+  SVerbNewButton = '새 버튼';
+  SVerbNewToggle = '새 토글 버튼';
+  SVerbNewDropdown = '새 드롭다운 버튼';
+  SVerbNewSplit = '새 분할 버튼';
   SVerbNewGallery = '새 갤러리';
   SVerbNewSeparator = '새 구분선';
   SVerbTabsEditor = '탭 편집기...';

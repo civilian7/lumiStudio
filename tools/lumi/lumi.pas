@@ -12,6 +12,8 @@
     lumi lib places              where each package is loaded (its image base), and a free place for a new one
     lumi build [dir] [--json]    mode check, compile, form check
     lumi check [dir] [--json]    mode check and form check only
+    lumi header [dir] [--lang=pascal,c,csharp] [--out=dir] a library's exports for its callers: a Pascal import
+               unit, a C header and .def, a C# class (default all, in out\sdk)
     lumi lint  [dir|file] [--json] code that compiles but is likely wrong (LUMI4001.., nothing is built)
     lumi uses  [dir] [--why=Unit] [--check] [--dot] [--json] what the units use of each other, and in a circle
     lumi format [dir|file] [--check] [--json] the sources' white space (--check: only told, exit code 1)
@@ -59,7 +61,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
 
 type
   TDiag = record
@@ -267,7 +269,7 @@ end;
 
 const
   { this lumi's release (IdeVersion in source\ide\IdeShell.pas) }
-  LumiVersion = '0.5.0';
+  LumiVersion = '0.6.0';
 
 procedure AddDiag(const AFile: string; ALine, ACol: Integer; const ASeverity, ACode, AMessage: string);
 var
@@ -1274,7 +1276,7 @@ begin
     Stream.Free;
   end;
   var Crc := Crc32Of(Debug);
-  for var Extension in ['.exe', '.fpl', '.dll'] do
+  for var Extension in ['.exe', '.fpl', '.dll', '.ocx'] do
   begin
     var ImageFile := ChangeFileExt(AFile, Extension);
     if not FileExists(ImageFile) then
@@ -1431,7 +1433,8 @@ end;
 { A package's file name: its name, with source\package.inc's LIBSUFFIX if that has one (none since 2026-12-06:
   rtl.fpl); the symbol files (.fcp) never carry it. }
 { the native libraries the platform's packages load (tlsbase: OpenSSL's libssl-3-x64.dll, libcrypto-3-x64.dll)
-  (third_party\win64) into bin, where programs run from while they are developed }
+  (third_party\win64) into bin, where programs run from while they are developed; the icons dclvcltabler searches into
+  bin\data }
 procedure CopyNativeLibraries(const ADir: string);
 begin
   var Found: TSearchRec;
@@ -1443,6 +1446,12 @@ begin
     until FindNext(Found) <> 0;
   finally
     FindClose(Found);
+  end;
+  var Icons := PlatformDir + 'third_party\tabler-icons\tabler-icons.db';
+  if FileExists(Icons) then
+  begin
+    ForceDirectories(IncludeTrailingPathDelimiter(ADir) + 'data');
+    CopyFile(PChar(Icons), PChar(IncludeTrailingPathDelimiter(ADir) + 'data\tabler-icons.db'), False);
   end;
 end;
 
@@ -2020,7 +2029,7 @@ begin
     var Newest: Int64 := 0;
     TreeMark(PlatformDir + 'source\rtl', True, Count, Newest);
     TreeMark(PlatformDir + 'source\testing', True, Count, Newest);
-    for var Package in ['rtl', 'rtlwinx', 'dbrtl'] do
+    for var Package in ['rtl', 'rtlwinx', 'dbrtl', 'compress'] do
       for var UnitName in PackageUnits(PlatformDir + 'source\rtl\' + Package + '.fpk') do
         for var Folder in ['net', 'system'] do
           if FileExists(PlatformDir + 'source\' + Folder + '\' + UnitName + '.pas') then
@@ -2028,8 +2037,7 @@ begin
             Inc(Count);
             Newest := Max(Newest, FileTime(PlatformDir + 'source\' + Folder + '\' + UnitName + '.pas'));
           end;
-    for var Single in ['System.Compress.pas', 'System.RipGrep.pas'] do
-      Newest := Max(Newest, FileTime(PlatformDir + 'source\system\' + Single));
+    Newest := Max(Newest, FileTime(PlatformDir + 'source\system\System.RipGrep.pas'));
     Lines.Add(Format('rtl %d %d', [Count, Newest]));
     { what is not Pascal: forms, resources, include files, language files - the compiler does not see all of them }
     Count := 0;
@@ -2248,15 +2256,12 @@ begin
   if Result then
     Result := BuildPackage(PlatformDir + 'source\report\report.fpk', PackageBase('report'), ['@' + NetDir + '\net.cfg'],
       [LibDir, PlatformDir + 'source\report']);
-  { compression and archives (System.Compress over lumicompress.dll): its unit, then its package }
+  { compression and archives (System.Compress and what is under it, over lumicompress.dll) }
   if not LibIncremental then
   begin
   if Result then
-    Result := Compile(PlatformDir + 'source\system\System.Compress.pas', [], LibDir, LibDir,
-      [LibDir, PlatformDir + 'source\system', RtlDir], False);
-  if Result then
-    Result := Compile(RtlDir + '\compress.fpk', ['-WB' + PackageBase('compress'), '-Xg'], LibDir, LibDir,
-      [LibDir, PlatformDir + 'source\system', RtlDir], False);
+    Result := BuildPackage(RtlDir + '\compress.fpk', PackageBase('compress'), [],
+      [LibDir, PlatformDir + 'source\system', RtlDir]);
   { searching many files (System.RipGrep over lumiripgrep.dll): its unit, then its package }
   if Result then
     Result := Compile(PlatformDir + 'source\system\System.RipGrep.pas', [], LibDir, LibDir,
@@ -4007,7 +4012,7 @@ end;
 // of them, lumires makes it a .res, a unit of the build's own (LumiResources, in out\dcu) links it and the
 // compiler adds that unit to the program (--project-uses). TResourceStream reads them by name. A package's unit is
 // LumiResources_<package>, one of its contained units (-Fa): its resources are in the .fpl, found by the module's handle
-// (FindClassHInstance of a class of the package; HInstance is the program's).
+// (HInstance in the package's code).
 // A program also gets what Delphi's Application and Version Info pages make: its manifest ("manifest": auto, the
 // default; none; or a file), its icon ("icon": MAINICON), its title ("title": the LUMITITLE string
 // Application.Title reads) and its version information ("versionInfo": version, language, strings).
@@ -4361,6 +4366,74 @@ begin
   Result := AFile + '|' + IntToStr(Size) + '|' + IntToStr(Written);
 end;
 
+{ "versionInfo" as this build has it: its configuration's, else the project's; nil there is none }
+function VersionInfoIn(ARoot: TJsonObject): TJsonObject;
+begin
+  Result := nil;
+  if (BuiltConfig <> '') and (ARoot.Types['configurations'] = jdtObject) and
+    (ARoot.O['configurations'].Types[BuiltConfig] = jdtObject) and
+    (ARoot.O['configurations'].O[BuiltConfig].Types['versionInfo'] = jdtObject) then
+    Exit(ARoot.O['configurations'].O[BuiltConfig].O['versionInfo']);
+  if ARoot.Types['versionInfo'] = jdtObject then
+    Result := ARoot.O['versionInfo'];
+end;
+
+{ every build has a build number of its own ("versionInfo": "autoIncrement") }
+function CountsBuilds: Boolean;
+begin
+  Result := (Project.Types['versionInfo'] = jdtObject) and (Project.O['versionInfo'].Types['autoIncrement'] = jdtBool) and
+    Project.O['versionInfo'].B['autoIncrement'];
+end;
+
+{ the project file's version changed in its text, the rest of it as it is; False: that version is not in it (the
+  file was changed since it was read) }
+function WriteVersion(const AOld, ANew: string): Boolean;
+begin
+  Result := False;
+  var FileName := ProjectFileOf(ProjectDir);
+  var Text := TEncoding.UTF8.GetString(TFile.ReadAllBytes(FileName));
+  var Section := Pos('"versionInfo"', Text);
+  while Section > 0 do
+  begin
+    var Name := Pos('"version"', Text, Section);
+    if Name = 0 then
+      Exit;
+    var Start := Pos('"', Text, Name + Length('"version"'));
+    if (Start > 0) and (Copy(Text, Start + 1, Length(AOld) + 1) = AOld + '"') then
+    begin
+      var Changed := Copy(Text, 1, Start) + ANew + Copy(Text, Start + 1 + Length(AOld), MaxInt);
+      { the right one of several (a configuration may have its own): what a build reads is the new one }
+      var Root := autofree ParseJsonObject(Changed.TrimLeft([#$FEFF]));
+      if Assigned(Root) then
+      begin
+        var Info := VersionInfoIn(Root);
+        if Assigned(Info) and (JStr(Info, 'version') = ANew) then
+        begin
+          TAtomicFile.WriteAllBytes(FileName, TEncoding.UTF8.GetBytes(Changed));
+          Exit(True);
+        end;
+      end;
+    end;
+    Section := Pos('"versionInfo"', Text, Section + 1);
+  end;
+end;
+
+{ the version after AText: its fourth number one more; '' when that is the last a version resource holds }
+function NextBuildVersion(const AText: string): string;
+begin
+  var Numbers := VersionNumbers(AText);
+  if Numbers[3] >= 65535 then
+    Exit('');
+  Result := Format('%d.%d.%d.%d', [Numbers[0], Numbers[1], Numbers[2], Numbers[3] + 1]);
+end;
+
+{ a counted project's file in the inputs: without its version, which the build itself changes, and that in a line
+  of its own }
+function CountedVersionLine(const AVersion: string): string;
+begin
+  Result := 'countedVersion=' + AVersion + sLineBreak;
+end;
+
 { what a build reads, taken before it starts: a file saved while it runs makes the next one build }
 function InputsFingerprint(const AMain: string): string;
 begin
@@ -4381,6 +4454,24 @@ begin
     if Origin.Commit <> '' then
       Lines.Add('commit=' + Origin.Key);
 
+    var CountedFile := if CountsBuilds then ExpandFileName(ProjectFileOf(ProjectDir)) else '';
+    if CountedFile <> '' then
+    begin
+      var Root := autofree ParseJsonObject(TFile.ReadAllText(CountedFile, TEncoding.UTF8));
+      if Assigned(Root) then
+      begin
+        var Info := VersionInfoIn(Root);
+        var Version := '';
+        if Assigned(Info) then
+        begin
+          Version := JStr(Info, 'version');
+          Info.Remove('version');
+        end;
+        Lines.Add('project=' + Root.ToJSON);
+        Lines.Add(CountedVersionLine(Version).TrimRight);
+      end;
+    end;
+
     { packages.cfg is not one: lumi writes it, always the same }
     var Files := TStringList.Create;
     var Folders := TStringList.Create;
@@ -4397,7 +4488,8 @@ begin
         if FindFirst(IncludeTrailingPathDelimiter(Folder) + '*', faAnyFile, Found) = 0 then
         try
           repeat
-            if (Found.Attr and faDirectory) = 0 then
+            if ((Found.Attr and faDirectory) = 0) and ((CountedFile = '') or
+              not SameText(ExpandFileName(IncludeTrailingPathDelimiter(Folder) + Found.Name), CountedFile)) then
               Files.Add(FileStamp(IncludeTrailingPathDelimiter(Folder) + Found.Name));
           until FindNext(Found) <> 0;
         finally
@@ -4879,6 +4971,30 @@ end;
 
 {$ENDREGION}
 
+{ the extension a program or a library gives its file ($E ocx in braces, before its first begin); '' none }
+function ExtensionDirective(const ALines: TArray<string>): string;
+const
+  Directive = '{$e ';
+begin
+  Result := '';
+  for var Line in ALines do
+  begin
+    var Text := Trim(Line);
+    if SameText(Text, 'begin') then
+      Exit;
+    if not LowerCase(Text).StartsWith(Directive) then
+      Continue;
+    var Name := Trim(Copy(Text, Length(Directive) + 1, Pos('}', Text + '}') - Length(Directive) - 1));
+    if Name.StartsWith('.') then
+      Delete(Name, 1, 1);
+    for var Character in Name do
+      if not CharInSet(Character, ['a'..'z', 'A'..'Z', '0'..'9', '_']) then
+        Exit;
+    if Name <> '' then
+      Exit('.' + Name);
+  end;
+end;
+
 function Build: Boolean;
 var
   Main, P: string;
@@ -4887,6 +5003,11 @@ begin
   OutputExe := OutDir + ChangeFileExt(ExtractFileName(Main), '.exe');
   { a library (an IDE plugin, say) makes a .dll; a package (a .fpk: components for the IDE) a .fpl }
   var IsPackage := False;
+  var IsLibrary := False;
+  { it exports DllInstall: its forms are checked by itself (Vcl.AxCtrls) }
+  var IsActiveX := False;
+  { a $E directive: the file is made under the compiler's name and gets the extension the source asks for }
+  var OwnExtension := '';
   var MainText := TStringList.Create;
   try
     MainText.LoadFromFile(Main, TEncoding.UTF8);
@@ -4894,6 +5015,7 @@ begin
       if LowerCase(Trim(MainLine)).StartsWith('library ') then
       begin
         OutputExe := OutDir + ChangeFileExt(ExtractFileName(Main), '.dll');
+        IsLibrary := True;
         Break;
       end
       else if LowerCase(Trim(MainLine)).StartsWith('package ') then
@@ -4903,9 +5025,16 @@ begin
       end
       else if LowerCase(Trim(MainLine)).StartsWith('program ') then
         Break;
+    if not IsPackage then
+      OwnExtension := ExtensionDirective(MainText.ToStringArray);
+    IsActiveX := IsLibrary and (Pos('dllinstall', LowerCase(MainText.Text)) > 0);
   finally
     MainText.Free;
   end;
+  { a library has the platform's units in itself, whatever "runtimePackages" says: on the packages it would set up the
+    run-time library of a program that is on them a second time, and end it }
+  if IsLibrary and (Length(OwnPackages) = 0) then
+    ProjectRuntimePackages := False;
   Phase('read main source');
   CheckModes(SourcePaths);
   Phase('check modes');
@@ -4917,6 +5046,9 @@ begin
   { its file: name.fpl (with package.inc's LIBSUFFIX if it has one) }
   if IsPackage then
     OutputExe := OutDir + FplName(ChangeFileExt(ExtractFileName(Main), ''));
+  var CompiledFile := OutputExe;
+  if OwnExtension <> '' then
+    OutputExe := ChangeFileExt(OutputExe, OwnExtension);
   { the pre-build events (not for a syntax check) }
   if not SyntaxOnly and not RunBuildEvents('preBuild', Main) then
     Exit(False);
@@ -4941,7 +5073,7 @@ begin
   UnitPaths := UnitPaths + SourcePaths;
   Phase('prepare units');
   { a syntax check links nothing: no resources }
-  if not SyntaxOnly and not PrepareResources(ProjectPaths, not IsPackage and SameText(ExtractFileExt(OutputExe), '.exe')) then
+  if not SyntaxOnly and not PrepareResources(ProjectPaths, not IsPackage and not IsLibrary) then
     Exit(False);
   Phase('resources');
   { the forms' classes registered by name: a unit of the build's own (a package's: of its contained units) }
@@ -5044,9 +5176,21 @@ begin
       end;
     end
     else
+    begin
       { the resources' unit, when there is one, is in out\dcu }
-      Compiled := Compile(Main, (if FileExists(DcuDir + 'LumiResources.pas') then ['-Fu' + DcuDir] else []) + FormsArgs,
-        OutDir, DcuDir, SourcePaths, True) and CheckLoadedUnits(Main);
+      { "Illegal compiler directive $E" (2042) is not so here: this build does what it says }
+      if OwnExtension <> '' then
+        FormsArgs := FormsArgs + ['-vm2042'];
+      Compiled := Compile(Main, (if FileExists(DcuDir + 'LumiResources.pas') then ['-Fu' + DcuDir] else []) + FormsArgs, OutDir, DcuDir, SourcePaths, True) and CheckLoadedUnits(Main);
+    end;
+    if Compiled and not SyntaxOnly and not SameText(CompiledFile, OutputExe) then
+    begin
+      DeleteFile(OutputExe);
+      Compiled := RenameFile(CompiledFile, OutputExe);
+      if not Compiled then
+        AddDiag(Main, 0, 0, 'error', 'LUMI0002', if FileExists(OutputExe) then OutputExe +
+          ' is not replaced: a running program has it open' else 'no ' + CompiledFile);
+    end;
   finally
     StreamCompiler := False;
   end;
@@ -5076,8 +5220,17 @@ begin
   end;
   if ProjectHasForms and not IsTestProgram then
   begin
-    Say('  check forms');
-    Result := FormCheck(IsPackage);
+    { a library does not run, and keeps its classes to itself: only an ActiveX one is asked for its forms }
+    if IsLibrary and not IsActiveX then
+    begin
+      Say('  forms not checked: a library that is no ActiveX control');
+      Result := ErrorCount = 0;
+    end
+    else
+    begin
+      Say('  check forms');
+      Result := FormCheck(IsPackage or IsActiveX);
+    end;
     Phase('form check');
   end
   else
@@ -6167,7 +6320,7 @@ begin
   for var FileName in FilesUnder(PackageDist) do
   begin
     var Extension := LowerCase(ExtractFileExt(FileName));
-    if not ((Extension = '.exe') or (Extension = '.dll') or (Extension = '.fpl')) or IsSigned(ASignTool, FileName) then
+    if not ((Extension = '.exe') or (Extension = '.dll') or (Extension = '.ocx') or (Extension = '.fpl')) or IsSigned(ASignTool, FileName) then
       Continue;
     var Output: string;
     if RunTool(ASignTool, AArguments + [FileName], '', Output) <> 0 then
@@ -6839,6 +6992,72 @@ begin
       Files.Free;
     end;
   end;
+end;
+
+{ ---- lumi header: for the callers of a library (LumiLibraryApi) ---- }
+
+{ lumi header [project] [--lang=pascal,c,csharp] [--out=folder] }
+function HeaderCommand: Boolean;
+const
+  Languages: array[TApiLanguage] of string = ('pascal', 'c', 'csharp');
+begin
+  LoadProject;
+  var Main := ExpandFileName(ProjectDir + JStr(Project, 'main'));
+  var MainText := TFile.ReadAllText(Main, TEncoding.UTF8);
+  if not IsLibrarySource(MainText) then
+    raise Exception.Create('not a library: ' + Main);
+
+  var Wanted: TApiLanguages := [Low(TApiLanguage)..High(TApiLanguage)];
+  var Folder := ProjectDir + 'out\sdk';
+  for var I := 2 to ParamCount do
+    if ParamStr(I).StartsWith('--lang=') then
+    begin
+      Wanted := [];
+      for var Name in Copy(ParamStr(I), Length('--lang=') + 1, MaxInt).Split([',']) do
+      begin
+        var IsKnown := False;
+        for var Language := Low(TApiLanguage) to High(TApiLanguage) do
+          if SameText(Languages[Language], Trim(Name)) then
+          begin
+            Include(Wanted, Language);
+            IsKnown := True;
+          end;
+        if not IsKnown then
+          raise Exception.Create('--lang: pascal, c or csharp, not ' + Name);
+      end;
+    end
+    else if ParamStr(I).StartsWith('--out=') then
+      Folder := ExpandFileName(Copy(ParamStr(I), Length('--out=') + 1, MaxInt));
+
+  var Files := autofree TStringList.Create;
+  Files.CaseSensitive := False;
+  for var Path in SourcePaths + [ExtractFilePath(Main)] do
+    if DirectoryExists(Path) then
+      for var FileName in TDirectory.GetFiles(ExcludeTrailingPathDelimiter(ExpandFileName(Path)), '*.pas') do
+        if Files.IndexOf(FileName) < 0 then
+          Files.Add(FileName);
+  var Texts: TArray<string> := nil;
+  for var FileName in Files do
+    Texts := Texts + [TFile.ReadAllText(FileName, TEncoding.UTF8)];
+  var Extension := ExtensionDirective(MainText.Replace(#13, '').Split([#10]));
+  var Api := autofree TLibraryApi.Create(Main, MainText, Files.ToStringArray, Texts,
+    ChangeFileExt(ExtractFileName(Main), if Extension <> '' then Extension else '.dll'));
+  if Length(Api.Routines) = 0 then
+    raise Exception.Create('no routine is exported: ' + Main);
+  ForceDirectories(Folder);
+  for var Item in Api.Files(Wanted) do
+  begin
+    var Target := IncludeTrailingPathDelimiter(Folder) + Item.Name;
+    { dlltool does not read a .def with a byte order mark }
+    if Target.EndsWith('.def') then
+      TFile.WriteAllBytes(Target, TEncoding.UTF8.GetBytes(Item.Text))
+    else
+      TFile.WriteAllText(Target, Item.Text, TEncoding.UTF8);
+    Say('  ' + Target);
+  end;
+  for var Problem in Api.Problems do
+    AddDiag(Main, 0, 0, 'warning', 'LUMI0045', Problem);
+  Result := True;
 end;
 
 { ---- lumi terms: the words of the Korean screens (Insight.Terms, LumiTerms) ---- }
@@ -8712,7 +8931,7 @@ begin
                   Break;
                 { the design host's classes for a form and a frame }
                 for var Name in Kept[Base] do
-                  for var Owner in ['TForm', 'TFormSurface', 'TFrameSurface'] do
+                  for var Owner in ['TForm', 'TFormSurface', 'TFrameSurface', 'TFramelessSurface'] do
                     Ours := Ours or (Pos(Owner + ' has no published property "' + Name, Fault.S['message']) > 0) or
                       (Pos(Owner + '.' + Name + ' ', Fault.S['message']) > 0);
                 Base := Classes.IndexOf(Ancestors[Base]);
@@ -9655,6 +9874,8 @@ begin
     FormCommand;
   if Command = 'imports' then
     ImportsCommand;
+  if Command = 'setup' then
+    Halt(SetupCommand);
   ProjectDir := '';
   CiOptions.Keep := 20;
   CiOptions.TimeoutMinutes := 30;
@@ -9922,10 +10143,10 @@ begin
       Report(Command, Ok and (ErrorCount = 0));
     if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
   end;
-  if (Command = 'lint') or (Command = 'format') or (Command = 'ci') or (Command = 'terms') or (Command = 'phrases') then
+  if (Command = 'lint') or (Command = 'header') or (Command = 'format') or (Command = 'ci') or (Command = 'terms') or (Command = 'phrases') then
   begin
     try
-      Ok := if Command = 'lint' then LintCommand else if Command = 'terms' then TermsCommand else if Command = 'phrases' then PhrasesCommand else if Command = 'ci' then (if SameText(ParamStr(2), 'run') then CiRunCommand else CiCommand) else FormatCommand;
+      Ok := if Command = 'lint' then LintCommand else if Command = 'header' then HeaderCommand else if Command = 'terms' then TermsCommand else if Command = 'phrases' then PhrasesCommand else if Command = 'ci' then (if SameText(ParamStr(2), 'run') then CiRunCommand else CiCommand) else FormatCommand;
     except
       on E: Exception do
       begin
@@ -10032,6 +10253,19 @@ begin
       { the symbol index: read again when a diagnostic asks (DeclaringUnits) - the project's files may have changed }
       FreeAndNil(Symbols);
 
+      { "autoIncrement": this build's number, one more than the last's; kept when it succeeds }
+      var OldVersion := '';
+      var NewVersion := '';
+      if CountsBuilds and ((Command = 'build') or (Command = 'run') or (Command = 'package')) then
+      begin
+        OldVersion := JStr(Project.O['versionInfo'], 'version');
+        NewVersion := NextBuildVersion(OldVersion);
+        if NewVersion = '' then
+          Say('  the build number stays: 65535 is the last one')
+        else
+          Project.O['versionInfo'].S['version'] := NewVersion;
+      end;
+
       { --fix: apply the reported uses fixes and build again, a few rounds }
       Round := 0;
       repeat
@@ -10046,6 +10280,27 @@ begin
       until not FixMode or (Round >= 3) or (ApplyFixes = 0);
       if not Ok then
         ExplainMissingPackages;
+
+      if (NewVersion <> '') and Ok and (ErrorCount = 0) then
+        try
+          if WriteVersion(OldVersion, NewVersion) then
+          begin
+            Say('  version ' + NewVersion);
+            Inputs := Inputs.Replace(CountedVersionLine(OldVersion), CountedVersionLine(NewVersion));
+            { the number written is a change since the commit: not one to build again for }
+            var Built := Origin;
+            FindOrigin(Command);
+            if Built.Commit <> '' then
+              Inputs := Inputs.Replace('commit=' + Built.Key + sLineBreak, 'commit=' + Origin.Key + sLineBreak);
+            Origin := Built;
+          end
+          else
+            Say('  the build number was not kept: "versionInfo" in the project file has another version, or none');
+        except
+          { the program is built: a project file that is read-only or held by another program does not undo that }
+          on E: Exception do
+            Say('  the build number was not kept: ' + E.Message);
+        end;
 
       if MaySkip and Ok and (ErrorCount = 0) then
         SaveUpToDate(Inputs);

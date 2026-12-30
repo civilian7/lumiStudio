@@ -1,0 +1,17 @@
+﻿program lumiIcons;
+
+{ The Tabler icons on their own, beside the IDE: the search of TImageList's designer (Vcl.TablerIcons.Browser), and
+  what was chosen copied or saved - the name, the SVG, or a PNG in a size and a colour. The favorites are the
+  designer's. A double click or Enter copies the SVG. }
+
+{$APPTYPE GUI}
+
+uses
+  Vcl.Forms,
+  Icons.Main in 'Icons.Main.pas';
+
+begin
+  Application.Initialize;
+  Application.Title := 'lumiIcons';
+  RunIcons;
+end.

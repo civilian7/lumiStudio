@@ -1,0 +1,20 @@
+library OwnLibrary;
+
+{ a library with a platform of its own: MainInstance is 0 to it, as in Delphi }
+
+{$REGION 'uses'}
+uses
+  Module.Own;
+{$ENDREGION}
+
+procedure WriteReport; stdcall;
+begin
+  WriteLn(ModuleReport);
+  Flush(Output);
+end;
+
+exports
+  WriteReport;
+
+begin
+end.

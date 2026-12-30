@@ -508,6 +508,8 @@ type
   public
     /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
     function TakesEntry: Boolean; override;
+    /// <summary>True — 표준 액션은 리본을 누르기 전에 포커스가 있던 컨트롤에 한다.</summary>
+    function GivesCommands: Boolean; override;
   private
     FActiveTabIndex: Integer;
     FApplicationCaption: string;
@@ -2168,6 +2170,11 @@ end;
 function TRibbon.IsQuickAccessStored: Boolean;
 begin
   Result := QuickAccess.Count > 0;
+end;
+
+function TRibbon.GivesCommands: Boolean;
+begin
+  Result := True;
 end;
 
 function TRibbon.TakesEntry: Boolean;

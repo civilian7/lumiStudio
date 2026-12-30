@@ -13,6 +13,9 @@ uses
 
 type
   TIdeSettings = class
+  private
+    { the options as this IDE last read or wrote them (JSON): a save writes what differs, another IDE's changes stay }
+    KnownOptions: string;
   public
     { the IDE's main window (a TIdeShell: Shell, in this unit's implementation) }
     ShellForm: Vcl.WinForms.TWinForm;
@@ -43,6 +46,9 @@ type
     function OptionsFile: string;
     procedure LoadOptions;
     procedure SaveOptions;
+    { what the palette learned (used, recent, favorites, hidden), into the options and from them }
+    procedure PaletteToOptions;
+    procedure PaletteFromOptions;
     { the IDE's settings in one file for another machine (a team's): the options without this machine's (the
       window's place, the installed packages), the user's code templates and tools; the parts written }
     function ExportSettings(const AFileName: string): TArray<string>;
@@ -89,12 +95,12 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Math, System.TypInfo, Vcl.Base.Dialogs, Vcl.InputDialog, Vcl.Commands, Vcl.Styles, Vcl.IdeServices,
+  System.IOUtils, System.AtomicFile, System.Math, System.TypInfo, Vcl.Base.Dialogs, Vcl.InputDialog, Vcl.Commands, Vcl.Styles, Vcl.IdeServices,
   Vcl.Clipbrd, System.Json, Vcl.TabStyleRenderer, Vcl.RadioGroup, Vcl.Buttons, Vcl.Samples.Spin, Vcl.Labels, System.Lang, Vcl.Themes, Vcl.TreeView, Vcl.Memo, Vcl.FontComboBox,
   Vcl.ListBox, Vcl.PageControl, Vcl.Panel, Vcl.Bevel, Vcl.ComboBox, Vcl.Edit, Vcl.ButtonEdit, Vcl.CheckControls, Vcl.TextEditor.FindDialog, Vcl.Controls, Vcl.Dock.Types,
   Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Manual, Vcl.Inspector.Rtti, Vcl.TextEditor.KeyCommands, Vcl.Direct2D, Insight.Syntax, Insight.Inspections,
   System.Generics.Collections, System.Generics.Defaults, Vcl.Glyphs, Vcl.Divider, Vcl.ListView, Win32.System.Environment, IdeShell, IdeThemes, IdeStrings, IdeToolPalette, IdeMenus, IdeTypes, IdeRun,
-  IdeOptions, IdeOutsideGuard, IdeLanguageTexts, LumiProjectFile, LumiFormat, Vcl.Designer, System.Hangul;
+  IdeOptions, IdeFiles, IdeOutsideGuard, IdeLanguageTexts, LumiProjectFile, LumiFormat, Vcl.Designer, System.Hangul;
 {$ENDREGION}
 
 function TabSideOf(const AName: string): TTabPosition;
@@ -525,15 +531,19 @@ type
     at the start (Application.CreateForm in the main program), the main form first of them }
   TFormsPage = class(TComponent)
   public
-    List: TListBox;
+    List: TListView;
     MainForm: TComboBox;
+    Tools: TToolBar;
+    UpButton, DownButton: TToolItem;
     Forms: TArray<TProjectForm>;
     Created: TArray<Boolean>;
     procedure Show(ASelect: Integer);
     procedure FillMain;
     procedure CheckClick(ASender: TObject; AIndex: Integer);
-    procedure MoveUp(Sender: TObject);
-    procedure MoveDown(Sender: TObject);
+    procedure MoveUp;
+    procedure MoveDown;
+    { the buttons that would do something to the row selected }
+    procedure Selected(ASender: TObject);
     { the forms to create, the main one first }
     function Chosen: TArray<TProjectForm>;
   end;
@@ -553,6 +563,16 @@ begin
   end;
   if (ASelect >= 0) and (ASelect < List.Items.Count) then
     List.SelectedIndex := ASelect;
+  { set by code it raises no event }
+  Selected(List);
+end;
+
+procedure TFormsPage.Selected(ASender: TObject);
+begin
+  var At := List.SelectedIndex;
+  UpButton.Enabled := At > 0;
+  DownButton.Enabled := (At >= 0) and (At < High(Forms));
+  Tools.Invalidate;
 end;
 
 procedure TFormsPage.FillMain;
@@ -575,7 +595,7 @@ begin
   FillMain;
 end;
 
-procedure TFormsPage.MoveUp(Sender: TObject);
+procedure TFormsPage.MoveUp;
 begin
   var At := List.SelectedIndex;
   if At < 1 then
@@ -589,7 +609,7 @@ begin
   Show(At - 1);
 end;
 
-procedure TFormsPage.MoveDown(Sender: TObject);
+procedure TFormsPage.MoveDown;
 begin
   var At := List.SelectedIndex;
   if (At < 0) or (At >= High(Forms)) then
@@ -813,7 +833,7 @@ begin
     if (Name = '') or (Name = '.formatter') then
       Name := ExtractFileName(ExcludeTrailingPathDelimiter(ExtractFilePath(FileDialog.FileName)));
     ForceDirectories(FormatProfilesFolder);
-    TFile.WriteAllText(FormatProfilesFolder + Name + '.json', FormatOptionsToJson(Options), TEncoding.UTF8);
+    TAtomicFile.WriteAllText(FormatProfilesFolder + Name + '.json', FormatOptionsToJson(Options), True);
     FillProfiles(Name);
     Show(Options);
   finally
@@ -964,28 +984,69 @@ begin
   Result := ExtractFilePath(Shell.RecentFile) + 'options.json';
 end;
 
-procedure TIdeSettings.LoadOptions;
+{ options.json's object, empty when there is none; a damaged file is kept beside it (.bad) }
+function ReadOptionsFile(ASettings: TIdeSettings): TJsonObject;
 begin
-  Shell.Options := TIdeOptions.Defaults;
-  if not Vcl.Base.Forms.Application.Unattended and FileExists(OptionsFile) then
-    Shell.Options := TIdeOptions.FromJson(TFile.ReadAllText(OptionsFile, TEncoding.UTF8));
-  { the language chosen last time }
-  if (Shell.Options.Language <> '') and (Shell.Options.Language <> CurrentLangCode) then
-    ChangeLanguage(Shell.Options.Language);
-  { what the palette learned before }
+  try
+    Result := ReadJsonFile(ASettings.OptionsFile);
+  except
+    on EIdeFile do
+    begin
+      var Kept := ASettings.OptionsFile + '.bad';
+      TFile.Copy(ASettings.OptionsFile, Kept, True);
+      TFile.Delete(ASettings.OptionsFile);
+      ASettings.Shell.Log(SRes(@SOptionsDamaged, [Kept]), okError);
+      Result := TJsonObject.Create;
+    end;
+  end;
+end;
+
+procedure TIdeSettings.PaletteToOptions;
+begin
+  Shell.Options.PaletteUsage := Shell.Palette.UsageText;
+  Shell.Options.PaletteRecent := Shell.Palette.RecentText;
+  Shell.Options.PaletteFavorites := Shell.Palette.FavoritesText;
+  Shell.Options.PaletteHidden := Shell.Palette.HiddenText;
+end;
+
+procedure TIdeSettings.PaletteFromOptions;
+begin
   Shell.Palette.UsageText := Shell.Options.PaletteUsage;
   Shell.Palette.RecentText := Shell.Options.PaletteRecent;
   Shell.Palette.FavoritesText := Shell.Options.PaletteFavorites;
   Shell.Palette.HiddenText := Shell.Options.PaletteHidden;
+end;
+
+procedure TIdeSettings.LoadOptions;
+begin
+  Shell.Options := TIdeOptions.Defaults;
+  if not Vcl.Base.Forms.Application.Unattended then
+    try
+      var Doc := autofree ReadOptionsFile(Self);
+      Shell.Options := TIdeOptions.FromJson(Doc.ToJSON(True));
+    except
+      { the IDE starts with the defaults; the file stays, and a save writes only what is changed from here }
+      on E: Exception do
+        Shell.Log(E.Message, okError);
+    end;
+  KnownOptions := Shell.Options.ToJson;
+  { the language chosen last time }
+  if (Shell.Options.Language <> '') and (Shell.Options.Language <> CurrentLangCode) then
+    ChangeLanguage(Shell.Options.Language);
+  { what the palette learned before }
+  PaletteFromOptions;
   if Shell.Options.Keymap <> '' then
     ApplyKeymap(Shell.Options.Keymap);
   { the packages installed before (a test run has no options: none) }
   for var PackageFile in Shell.Options.Packages.Split([';']) do
-    if (PackageFile <> '') and FileExists(PackageFile) then
-      Shell.InstallDesignPackage(PackageFile);
-  Shell.Palette.Sort := TIdePaletteSort(Shell.Options.PaletteSort);
-  { the theme chosen before }
-  Shell.ApplyColorScheme;
+    if PackageFile <> '' then
+    begin
+      var Failure := if FileExists(PackageFile) then Shell.InstallDesignPackage(PackageFile) else SRes(@SPackageFileMissing);
+      if Failure <> '' then
+        Shell.KeepWaiting(PackageFile, Failure);
+    end;
+  { the theme, the editors' view, the docks, the inspector, the palette's order }
+  ApplyOptions;
   { where the window was }
   if Shell.Options.WindowPlace <> '' then
     Shell.RestoreWindowPlace(Shell.Options.WindowPlace);
@@ -1000,6 +1061,7 @@ const
 function TIdeSettings.ExportSettings(const AFileName: string): TArray<string>;
 begin
   Result := ['options'];
+  PaletteToOptions;
   var Doc := TJsonObject.Create;
   try
     Doc.I['lumiStudioSettings'] := 1;
@@ -1048,6 +1110,7 @@ begin
     if Doc.Types['options'] = jdtObject then
     begin
       { the file's options over these: what it does not name, and this machine's, stay }
+      PaletteToOptions;
       var Merged := TJsonObject.Parse(Shell.Options.ToJson) as TJsonObject;
       try
         var Taken := Doc.O['options'];
@@ -1063,6 +1126,7 @@ begin
         var Before := Shell.Options;
         Shell.Options := TIdeOptions.FromJson(Merged.ToJSON(True));
         SaveOptions;
+        PaletteFromOptions;
         ApplyOptions;
         if (Shell.Options.Language <> '') and (Shell.Options.Language <> CurrentLangCode) then
           ChangeLanguage(Shell.Options.Language);
@@ -1089,6 +1153,7 @@ begin
       end;
     Shell.LoadExternalTools;
     Shell.BuildMenu;
+    Shell.BuildToolBar;
   finally
     Doc.Free;
   end;
@@ -1098,8 +1163,20 @@ procedure TIdeSettings.SaveOptions;
 begin
   if Vcl.Base.Forms.Application.Unattended then
     Exit;
-  ForceDirectories(ExtractFilePath(OptionsFile));
-  TFile.WriteAllText(OptionsFile, Shell.Options.ToJson, TEncoding.UTF8);
+  var Json := Shell.Options.ToJson;
+  var Mine := autofree ParseJsonObject(Json);
+  var Known := autofree ParseJsonObject(KnownOptions);
+  var Doc := autofree ReadOptionsFile(Self);
+  { no file (or a damaged one put aside): all of them }
+  var Whole := (Known = nil) or (Doc.Count = 0);
+  for var I := 0 to Mine.Count - 1 do
+  begin
+    var Name := Mine.Names[I];
+    if Whole or (Mine.S[Name] <> Known.S[Name]) then
+      Doc.Values[Name] := Mine.Values[Name];
+  end;
+  WriteJsonFile(OptionsFile, Doc);
+  KnownOptions := Json;
 end;
 
 procedure TIdeSettings.ApplySearchOptions(AEditor: TCodeEditor);
@@ -1276,7 +1353,7 @@ procedure TIdeSettings.ApplyOptions;
 begin
   ApplyDockOptions;
   { View > Editor's toggles, as kept }
-  Shell.EditorsMinimap := Shell.Options.EditorMinimap or Shell.Options.EditorMinimapLarge;
+  Shell.EditorsMinimap := Shell.Options.EditorMinimap;
   Shell.EditorsMinimapLarge := Shell.Options.EditorMinimapLarge;
   Shell.EditorsWordWrap := Shell.Options.EditorWordWrap;
   Shell.EditorsStickyScroll := Shell.Options.EditorStickyScroll;
@@ -1338,7 +1415,12 @@ begin
   Shell.UpdateTitleBar;
   for var Index := 0 to Shell.Tabs.PageCount - 1 do
     if (Shell.Tabs.Pages[Index].ControlCount > 0) and (Shell.Tabs.Pages[Index].Controls[0] is TCodeEditor) then
-      ApplyEditorOptions(TCodeEditor(Shell.Tabs.Pages[Index].Controls[0]), Shell.Tabs.Pages[Index].Hint);
+    begin
+      var Editor := TCodeEditor(Shell.Tabs.Pages[Index].Controls[0]);
+      ApplyEditorOptions(Editor, Shell.Tabs.Pages[Index].Hint);
+      for var Window in Shell.EditWindowsOf(Editor) do
+        ApplyEditorOptions(Window.View, Shell.Tabs.Pages[Index].Hint);
+    end;
   for var Open in Shell.FormDesigner.Designs do
   begin
     Open.Designer.Grid := Shell.Options.GridSize;
@@ -1615,14 +1697,18 @@ begin
     { Language }
     { every language there is, by its own name }
     var Languages := IdeLanguages;
-    var LanguageNames: TArray<string> := nil;
-    for var Info in Languages do
-      LanguageNames := LanguageNames + [Info.Title];
-    var Language := RadioGroupOf(Dialog, SRes(@SOptionsLanguage), LanguageNames, 16, 220);
+    var LanguagesLabel := TLabel.Create(Dialog);
+    LanguagesLabel.Parent := Holder.Pages[1];
+    LanguagesLabel.Caption := SRes(@SOptionsLanguage);
+    { as many as there are language files: a list, which scrolls }
+    var Language := TListBox.Create(Dialog);
     Language.Parent := Holder.Pages[1];
+    LanguagesLabel.FocusControl := Language;
+    for var Info in Languages do
+      Language.Items.Add(if SameText(Info.Title, Info.Code) then Info.Title else Info.Title + '  (' + Info.Code + ')');
     for var I := 0 to High(Languages) do
       if SameText(Languages[I].Code, CurrentLangCode) then
-        Language.ItemIndex := I;
+        Language.SelectedIndex := I;
     { Editor (Delphi's Editor page): the editing's own in two columns; a file of no language's tabs; Error Insight }
     var EditColumns := TOptionColumns.Create(Dialog);
     EditColumns.Parent := Holder.Pages[2];
@@ -1665,10 +1751,12 @@ begin
     InspectBox.Checked := Shell.Options.Inspections;
     { the inspections each on or off }
     var InspectionKinds: TArray<string> := ['with', 'except', 'finallyExit', 'destroy', 'boolean', 'empty', 'raiseCast', 'self', 'format', 'result', 'inherited',
-      'loopCapture', 'sameCondition', 'sameBranches', 'notRaised', 'raiseAgain', 'unguarded', 'freedUse', 'unreachable', 'josa'];
+      'loopCapture', 'sameCondition', 'sameBranches', 'notRaised', 'raiseAgain', 'unguarded', 'freedUse', 'unreachable', 'josa',
+      'testNotRun', 'testData'];
     var InspectionTitles: TArray<string> := [SRes(@SInspectWith), SRes(@SInspectExcept), SRes(@SInspectFinallyExit), SRes(@SInspectDestroy), SRes(@SInspectBoolean), SRes(@SInspectEmpty), SRes(@SInspectRaiseCast), SRes(@SInspectSelf), SRes(@SInspectFormat), SRes(@SInspectResult), SRes(@SInspectInherited),
       SRes(@SInspectLoopCapture), SRes(@SInspectSameCondition), SRes(@SInspectSameBranches), SRes(@SInspectNotRaised),
-      SRes(@SInspectRaiseAgain), SRes(@SInspectUnguarded), SRes(@SInspectFreedUse), SRes(@SInspectUnreachable), SRes(@SInspectJosa)];
+      SRes(@SInspectRaiseAgain), SRes(@SInspectUnguarded), SRes(@SInspectFreedUse), SRes(@SInspectUnreachable), SRes(@SInspectJosa),
+      SRes(@SInspectTestNotRun), SRes(@SInspectTestData)];
     var KindList := TListBox.Create(Dialog);
     KindList.Parent := Holder.Pages[2];
     KindList.ShowCheckBoxes := True;
@@ -1820,18 +1908,12 @@ begin
     NotifyBox.Caption := SRes(@SOptionsNotifyExceptions);
     NotifyBox.Checked := Shell.Options.NotifyExceptions;
     NewOptionsSection(DebuggerPage, SRes(@SOptionsIgnoredExceptions));
-    var IgnoredList := TListBox.Create(Dialog);
-    IgnoredList.Parent := DebuggerPage;
+    var IgnoredTools := NewListTools(DebuggerPage);
+    var IgnoredList := NewNameList(Dialog, DebuggerPage, SRes(@SOptionsExceptionType), 480);
     IgnoredList.Height := 150;
     for var Ignored in Shell.Options.IgnoredExceptions.Split([';'], TStringSplitOptions.ExcludeEmpty) do
       IgnoredList.Items.Add(Ignored);
-    var AddIgnoredButton := TButton.Create(Dialog);
-    AddIgnoredButton.Parent := DebuggerPage;
-    AddIgnoredButton.Caption := SRes(@SOptionsAddException);
-    var RemoveIgnoredButton := TButton.Create(Dialog);
-    RemoveIgnoredButton.Parent := DebuggerPage;
-    RemoveIgnoredButton.Caption := SRes(@SOptionsRemoveException);
-    AddIgnoredButton.OnClick := ToolButtonHandler(procedure
+    AddListTool(IgnoredTools, 'add', SRes(@SOptionsAddException), procedure
       begin
         var Name := '';
         if not InputQuery(DialogCaption(SRes(@SOptionsAddException)).Replace('...', ''), SRes(@SOptionsExceptionType), Name) then
@@ -1847,7 +1929,7 @@ begin
           Found := IgnoredList.Items.Add(Name).Index;
         IgnoredList.SelectedIndex := Found;
       end);
-    RemoveIgnoredButton.OnClick := ToolButtonHandler(procedure
+    AddListTool(IgnoredTools, 'trash', SRes(@SOptionsRemoveException), procedure
       begin
         IgnoredList.DeleteAndSelectNext;
       end);
@@ -1892,18 +1974,10 @@ begin
       Row.SubItems.Add(Pair.Value);
     end;
     var OverridesSection := NewOptionsSection(EnvArea, SRes(@SOptionsUserOverrides));
-    var AddOverride := TButton.Create(Dialog);
-    AddOverride.Parent := EnvArea;
-    AddOverride.Caption := SRes(@SEnvAddOverride);
-    var NewOverride := TButton.Create(Dialog);
-    NewOverride.Parent := EnvArea;
-    NewOverride.Caption := SRes(@SEnvNew);
-    var EditOverride := TButton.Create(Dialog);
-    EditOverride.Parent := EnvArea;
-    EditOverride.Caption := SRes(@SEnvEdit);
-    var DeleteOverride := TButton.Create(Dialog);
-    DeleteOverride.Parent := EnvArea;
-    DeleteOverride.Caption := SRes(@SEnvDelete);
+    var OverrideTools := NewListTools(EnvArea);
+    var AddOverride: TToolItem := nil;
+    var EditOverride: TToolItem := nil;
+    var DeleteOverride: TToolItem := nil;
     var OverridesList := TListView.Create(Dialog);
     OverridesList.Parent := EnvArea;
     OverridesList.ViewStyle := lvsReport;
@@ -1920,6 +1994,7 @@ begin
         AddOverride.Enabled := SystemList.SelectedIndex >= 0;
         EditOverride.Enabled := OverridesList.SelectedIndex >= 0;
         DeleteOverride.Enabled := OverridesList.SelectedIndex >= 0;
+        OverrideTools.Invalidate;
       end;
     { a variable's name and value asked (Delphi's New User Variable): false when cancelled }
     var AskVariable := function(const ACaption: string; var AName, AValue: string): Boolean
@@ -1974,7 +2049,7 @@ begin
         OverridesList.SelectedIndex := At;
         EnvButtons();
       end;
-    AddOverride.OnClick := ToolButtonHandler(procedure
+    AddOverride := AddListTool(OverrideTools, 'copy', SRes(@SEnvAddOverride), procedure
       begin
         var At := SystemList.SelectedIndex;
         if At < 0 then
@@ -1984,7 +2059,7 @@ begin
         if AskVariable(SRes(@SEnvEditTitle), Name, Value) then
           PutOverride(Name, Value);
       end);
-    NewOverride.OnClick := ToolButtonHandler(procedure
+    AddListTool(OverrideTools, 'add', SRes(@SEnvNew), procedure
       begin
         var Name := '';
         var Value := '';
@@ -2004,9 +2079,9 @@ begin
           PutOverride(Name, Value);
         end;
       end;
-    EditOverride.OnClick := ToolButtonHandler(EditChosen);
+    EditOverride := AddListTool(OverrideTools, 'pen', SRes(@SEnvEdit), EditChosen);
     OverridesList.OnDblClick := ToolButtonHandler(EditChosen);
-    DeleteOverride.OnClick := ToolButtonHandler(procedure
+    DeleteOverride := AddListTool(OverrideTools, 'trash', SRes(@SEnvDelete), procedure
       begin
         OverridesList.DeleteAndSelectNext;
         EnvButtons();
@@ -2019,18 +2094,15 @@ begin
       begin
         var Width := EnvArea.ClientWidth - 32;
         var Height := EnvArea.ClientHeight;
-        var ListHeight := Max((Height - 4 - 34 - 16 - 34 - 36 - 36 - 12) div 2, 80);
+        var ListHeight := Max((Height - 4 - 34 - 16 - 34 - 34 - 12) div 2, 80);
         { Delphi's: the system's section, the overrides' section indented under it }
         PlaceOptionsSection(SystemSection, 16, 4, Width);
         SystemList.SetBounds(16, 38, Width, ListHeight);
         var Y := 38 + ListHeight + 16;
         var Indent := 48;
         PlaceOptionsSection(OverridesSection, Indent, Y, 16 + Width - Indent);
-        AddOverride.SetBounds(Indent, Y + 34, 200, 28);
-        NewOverride.SetBounds(Indent, Y + 70, 110, 28);
-        EditOverride.SetBounds(Indent + 118, Y + 70, 110, 28);
-        DeleteOverride.SetBounds(Indent + 236, Y + 70, 110, 28);
-        OverridesList.SetBounds(Indent, Y + 106, 16 + Width - Indent, Max(Height - (Y + 106) - 12, 60));
+        OverrideTools.SetBounds(Indent, Y + 34, 16 + Width - Indent, 30);
+        OverridesList.SetBounds(Indent, Y + 68, 16 + Width - Indent, Max(Height - (Y + 68) - 12, 60));
       end;
     EnvArea.OnResize := ToolButtonHandler(EnvLayout);
     { Code Insight: completion (on, its delay), the parameter hint }
@@ -2089,6 +2161,10 @@ begin
     ReopenLastBox.Parent := Holder.Pages[10];
     ReopenLastBox.Caption := SRes(@SOptionsReopenLastProject);
     ReopenLastBox.Checked := Shell.Options.ReopenLastProject;
+    var MainFormBox := TCheckBox.Create(Dialog);
+    MainFormBox.Parent := Holder.Pages[10];
+    MainFormBox.Caption := SRes(@SOptionsOpenMainForm);
+    MainFormBox.Checked := Shell.Options.OpenMainForm;
     NewOptionsSection(Holder.Pages[10], SRes(@SOptionsSectionOutside));
     var NotifyReloadsBox := TCheckBox.Create(Dialog);
     NotifyReloadsBox.Parent := Holder.Pages[10];
@@ -2121,6 +2197,8 @@ begin
       ViewBoxes := ViewBoxes + [DisplayColumns.Add(if Assigned(Command) then PlainCaption(Command.Caption) else
         ViewIds[ViewIndex], ViewValues[ViewIndex])];
     end;
+    var MinimapShadeBox := DisplayColumns.Add(SRes(@SOptionsMinimapShade), Shell.Options.EditorMinimapShade);
+    var MinimapMarksBox := DisplayColumns.Add(SRes(@SOptionsMinimapMarks), Shell.Options.EditorMinimapMarks);
     var MarginLabel := TLabel.Create(Dialog);
     MarginLabel.Parent := Holder.Pages[11];
     MarginLabel.Caption := SRes(@SOptionsRightMarginColumn);
@@ -2284,6 +2362,7 @@ begin
     RecentFilesBox.Value := Shell.Options.RecentFileCount;
     RecentFilesLabel.FocusControl := RecentFilesBox;
     NewOptionsSection(Holder.Pages[27], SRes(@SOptionsSectionReopenItems));
+    var ReopenTools := NewListTools(Holder.Pages[27]);
     var ReopenList := TListView.Create(Dialog);
     ReopenList.Parent := Holder.Pages[27];
     ReopenList.ViewStyle := lvsReport;
@@ -2305,10 +2384,12 @@ begin
     ReadList(Shell.RecentFile, 0);
     ReadList(Shell.RecentFilesFile, 1);
     var ReopenChanged := False;
-    var DeleteMissingButton := TButton.Create(Dialog);
-    DeleteMissingButton.Parent := Holder.Pages[27];
-    DeleteMissingButton.Caption := SRes(@SOptionsReopenDeleteMissing);
-    DeleteMissingButton.OnClick := ToolButtonHandler(procedure
+    AddListTool(ReopenTools, 'trash', SRes(@SEnvDelete), procedure
+      begin
+        if ReopenList.DeleteAndSelectNext > 0 then
+          ReopenChanged := True;
+      end);
+    AddListTool(ReopenTools, 'eraser', SRes(@SOptionsReopenDeleteMissing), procedure
       begin
         for var I := ReopenList.Items.Count - 1 downto 0 do
           if not DirectoryExists(ReopenList.Items[I].Caption) and not FileExists(ReopenList.Items[I].Caption) then
@@ -2317,18 +2398,7 @@ begin
             ReopenChanged := True;
           end;
       end);
-    var DeleteReopenButton := TButton.Create(Dialog);
-    DeleteReopenButton.Parent := Holder.Pages[27];
-    DeleteReopenButton.Caption := SRes(@SEnvDelete);
-    DeleteReopenButton.OnClick := ToolButtonHandler(procedure
-      begin
-        if ReopenList.DeleteAndSelectNext > 0 then
-          ReopenChanged := True;
-      end);
-    var ClearReopenButton := TButton.Create(Dialog);
-    ClearReopenButton.Parent := Holder.Pages[27];
-    ClearReopenButton.Caption := SRes(@SOptionsReopenClear);
-    ClearReopenButton.OnClick := ToolButtonHandler(procedure
+    AddListTool(ReopenTools, 'close', SRes(@SOptionsReopenClear), procedure
       begin
         ReopenList.ClearItems;
         ReopenChanged := True;
@@ -2566,6 +2636,11 @@ begin
         ProfileLabel.SetBounds(16, ProfileTop + 2, 60, 20);
         Formatter.Profile.SetBounds(16 + 64, ProfileTop, ImportButton.Left - 16 - 16 - 64, 24);
       end
+      else if Page = Holder.Pages[1] then
+      begin
+        LanguagesLabel.SetBounds(16, 4, Wide, 20);
+        Language.SetBounds(16, 28, Min(Wide, 320), PageHeight - 16 - 28);
+      end
       else
       begin
         { each page its own names' column (Delphi's: the box right after its name), a choice box not wider than
@@ -2647,8 +2722,11 @@ begin
     Shell.Options.EditorShowSpaces := ShowSpacesBox.Checked;
     Shell.Options.EditorRightMarginColumn := Round(MarginBox.Value);
     Shell.Options.EditorWordWrap := ViewBoxes[0].Checked;
-    Shell.Options.EditorMinimap := ViewBoxes[1].Checked;
+    { the large one just chosen is shown (View > Large Minimap does the same); closed later, it stays closed }
+    Shell.Options.EditorMinimap := ViewBoxes[1].Checked or (ViewBoxes[2].Checked and not Shell.Options.EditorMinimapLarge);
     Shell.Options.EditorMinimapLarge := ViewBoxes[2].Checked;
+    Shell.Options.EditorMinimapShade := MinimapShadeBox.Checked;
+    Shell.Options.EditorMinimapMarks := MinimapMarksBox.Checked;
     Shell.Options.EditorStickyScroll := ViewBoxes[3].Checked;
     Shell.Options.EditorParameterNames := ViewBoxes[4].Checked;
     Shell.Options.EditorCodeLens := ViewBoxes[5].Checked;
@@ -2656,6 +2734,7 @@ begin
     Shell.Options.AutoCheckUpdates := UpdatesBox.Checked;
     Shell.Options.ProjectDesktop := ProjectDesktopBox.Checked;
     Shell.Options.ReopenLastProject := ReopenLastBox.Checked;
+    Shell.Options.OpenMainForm := MainFormBox.Checked;
     Shell.Options.WelcomeCloseOnNew := WelcomeCloseBox.Checked;
     Shell.Options.StartupDesktop := if StartupBox.ItemIndex > 0 then StartupBox.Items[StartupBox.ItemIndex] else '';
     Shell.Options.DebugDesktop := if DebugBox.ItemIndex > 0 then DebugBox.Items[DebugBox.ItemIndex] else '';
@@ -2691,9 +2770,8 @@ begin
           Projects := Projects + [ReopenList.Items[I].Caption]
         else
           Files := Files + [ReopenList.Items[I].Caption];
-      ForceDirectories(ExtractFilePath(Shell.RecentFile));
-      TFile.WriteAllLines(Shell.RecentFile, Projects, TEncoding.UTF8);
-      TFile.WriteAllLines(Shell.RecentFilesFile, Files, TEncoding.UTF8);
+      TAtomicFile.WriteAllText(Shell.RecentFile, string.Join(sLineBreak, Projects) + sLineBreak, True);
+      TAtomicFile.WriteAllText(Shell.RecentFilesFile, string.Join(sLineBreak, Files) + sLineBreak, True);
     end;
     { the default one kept as none (it follows Documents) }
     Shell.Options.ProjectsFolder := Trim(ProjectsBox.Text);
@@ -2823,8 +2901,8 @@ begin
     end;
     SaveOptions;
     ApplyOptions;
-    if (Language.ItemIndex >= 0) and not SameText(Languages[Language.ItemIndex].Code, CurrentLangCode) then
-      Shell.SetLanguage(Languages[Language.ItemIndex].Code);
+    if (Language.SelectedIndex >= 0) and not SameText(Languages[Language.SelectedIndex].Code, CurrentLangCode) then
+      Shell.SetLanguage(Languages[Language.SelectedIndex].Code);
   finally
     Dialog.Free;
   end;
@@ -2853,7 +2931,7 @@ begin
     var Seeded := ParseJsonObject(Shell.ProjectArea.NewProjectSettings(''));
     try
       Seeded.Remove('main');
-      TFile.WriteAllText(DefaultsFile, Seeded.ToJSON(False), TEncoding.UTF8);
+      WriteJsonFile(DefaultsFile, Seeded);
     finally
       Seeded.Free;
     end;
@@ -3168,8 +3246,18 @@ begin
     Group := VersionRows.AddCategory('module', SRes(@SProjectGroupModule));
     var VersionIncludedRow := VersionRows.AddProperty(Group, PlainCaption(SRes(@SProjectIncludeVersion)), mpkBoolean);
     SetRowChecked(VersionIncludedRow, Application_.VersionIncluded);
-    var VersionRow := VersionRows.AddProperty(Group, PlainCaption(SRes(@SProjectVersion)), mpkString);
-    SetRowText(VersionRow, Application_.Version);
+    { its four numbers, as Delphi's page }
+    var NumberRows: TArray<TInspectorItem> := nil;
+    var Numbers := Application_.Version.Split(['.']);
+    for var NumberCaption in [SRes(@SProjectVersion), SRes(@SProjectVersionMinor), SRes(@SProjectVersionRelease), SRes(@SProjectVersionBuild)] do
+    begin
+      var Row := VersionRows.AddProperty(Group, NumberCaption, mpkInteger);
+      var Number := if Length(NumberRows) <= High(Numbers) then StrToIntDef(Trim(Numbers[Length(NumberRows)]), 0) else 0;
+      SetRowText(Row, IntToStr(Number));
+      NumberRows := NumberRows + [Row];
+    end;
+    var AutoBuildRow := VersionRows.AddProperty(Group, SRes(@SProjectVersionAuto), mpkBoolean);
+    SetRowChecked(AutoBuildRow, Application_.AutoIncrementBuild);
     var LanguageRow := VersionRows.AddProperty(Group, PlainCaption(SRes(@SProjectVersionLanguage)), mpkEnum);
     var Languages: TArray<Integer> := [1042, 1033, 1041, 2052, 1028, 1031, 1036, 3082];
     var LanguageListed := False;
@@ -3226,21 +3314,21 @@ begin
     var MainProgram := if Defaults then '' else TPath.Combine(AFolder, Shell.ProjectArea.ReadProjectSetting(AFolder, 'main'));
     var CreatedBefore := '';
     FormsPage.MainForm := ComboRow(Holder.Pages[9], SRes(@SProjectMainForm), 0, nil);
-    RowLabel(Holder.Pages[9], SRes(@SProjectAutoCreateForms), 1);
-    FormsPage.List := TListBox.Create(Dialog);
-    FormsPage.List.Parent := Holder.Pages[9];
+    { the list under its name, from the page's left to its foot; the buttons beside it, under the box above }
+    var FormsLabel := TLabel.Create(Dialog);
+    FormsLabel.Parent := Holder.Pages[9];
+    FormsLabel.Caption := SRes(@SProjectAutoCreateForms);
+    FormsLabel.SetBounds(16, RowTop(1) + 4, Wide, 20);
+    var ListTop := RowTop(1) + 28;
+    FormsPage.Tools := NewListTools(Holder.Pages[9]);
+    FormsPage.Tools.SetBounds(16, ListTop, Wide, 30);
+    FormsPage.UpButton := AddListTool(FormsPage.Tools, 'arrow-up', SRes(@SMacroLibraryMoveUp), FormsPage.MoveUp);
+    FormsPage.DownButton := AddListTool(FormsPage.Tools, 'arrow-down', SRes(@SMacroLibraryMoveDown), FormsPage.MoveDown);
+    FormsPage.List := NewNameList(Dialog, Holder.Pages[9], SRes(@SColumnName), 480);
     FormsPage.List.ShowCheckBoxes := True;
-    FormsPage.List.SetBounds(FieldLeft, RowTop(1), FieldWidth - ButtonWidth - 8, 7 * RowStep - (RowStep - RowHeight));
-    var UpButton := TButton.Create(Dialog);
-    UpButton.Parent := Holder.Pages[9];
-    UpButton.Caption := SRes(@SMacroLibraryMoveUp);
-    UpButton.SetBounds(FieldLeft + FieldWidth - ButtonWidth, RowTop(1), ButtonWidth, RowHeight);
-    UpButton.OnClick := FormsPage.MoveUp;
-    var DownButton := TButton.Create(Dialog);
-    DownButton.Parent := Holder.Pages[9];
-    DownButton.Caption := SRes(@SMacroLibraryMoveDown);
-    DownButton.SetBounds(FieldLeft + FieldWidth - ButtonWidth, RowTop(1) + RowHeight + 8, ButtonWidth, RowHeight);
-    DownButton.OnClick := FormsPage.MoveDown;
+    FormsPage.List.SetBounds(16, ListTop + 34, Wide, PageHeight - 12 - ListTop - 34);
+    FormsLabel.FocusControl := FormsPage.List;
+    FormsPage.List.OnSelect := FormsPage.Selected;
     if (MainProgram <> '') and FileExists(MainProgram) then
     begin
       var AllForms := Shell.ProjectArea.ProjectForms(AFolder);
@@ -3267,7 +3355,7 @@ begin
     end;
     FormsPage.Show(-1);
     FormsPage.FillMain;
-    FormsPage.List.OnCheckClick := FormsPage.CheckClick;
+    FormsPage.List.OnItemChecked := FormsPage.CheckClick;
 
     State.PreBuild := PreBuildBox;
     State.PostBuild := PostBuildBox;
@@ -3331,10 +3419,10 @@ begin
         var Manager := Shell.ModalDialog(PlainCaption(SRes(@SConfigManager)), dsMedium);
         try
           var Bar := Shell.DialogBar(Manager);
-          var ButtonLeft := Manager.ClientWidth - 16 - ButtonWidth;
-          var List := TListBox.Create(Manager);
-          List.Parent := Manager;
-          List.SetBounds(16, 16, ButtonLeft - 32, Manager.ClientHeight - Bar.Height - 32);
+          var Tools := NewListTools(Manager);
+          Tools.SetBounds(16, 12, Manager.ClientWidth - 32, 30);
+          var List := NewNameList(Manager, Manager, SRes(@SConfigName), Manager.ClientWidth - 60);
+          List.SetBounds(16, 46, Manager.ClientWidth - 32, Manager.ClientHeight - Bar.Height - 58);
           { the configurations (not the project's own), the active one marked; AIndex chosen (State.Names') }
           var RefillList := procedure(AIndex: Integer)
             begin
@@ -3349,17 +3437,7 @@ begin
             begin
               Result := List.SelectedIndex + 1;
             end;
-          var Row := 0;
-          var Command := procedure(const ACaption: string; const AAction: TProc)
-            begin
-              var Button := TButton.Create(Manager);
-              Button.Parent := Manager;
-              Button.Caption := ACaption;
-              Button.SetBounds(ButtonLeft, 16 + Row * (RowHeight + 8), ButtonWidth, RowHeight);
-              Button.OnClick := ToolButtonHandler(AAction);
-              Row := Row + 1;
-            end;
-          Command(SRes(@SConfigNew), procedure
+          AddListTool(Tools, 'add', SRes(@SConfigNew), procedure
             begin
               var Name := AskName(SRes(@SConfigNew), '');
               if Name = '' then
@@ -3379,7 +3457,7 @@ begin
               State.MarkOwn;
               RefillList(State.Shown);
             end);
-          Command(SRes(@SFilesRename), procedure
+          AddListTool(Tools, 'pen', SRes(@SFilesRename), procedure
             begin
               var Chosen := Picked();
               if Chosen < 1 then
@@ -3395,7 +3473,7 @@ begin
                 ActiveNow := Name;
               RefillList(Chosen);
             end);
-          Command(SRes(@SToolRemove), procedure
+          AddListTool(Tools, 'trash', SRes(@SToolRemove), procedure
             begin
               var Gone := Picked();
               if Gone < 1 then
@@ -3422,7 +3500,7 @@ begin
                 State.Shown := State.Shown - 1;
               RefillList(Gone);
             end);
-          Command(SRes(@SConfigMakeActive), procedure
+          AddListTool(Tools, 'check', SRes(@SConfigMakeActive), procedure
             begin
               var Chosen := Picked();
               if Chosen < 1 then
@@ -3464,11 +3542,7 @@ begin
       if Length(Changes) > 0 then
       begin
         var ProjectFile := ProjectFileFor(AFolder);
-        var Root: TJsonObject := nil;
-        if FileExists(ProjectFile) then
-          Root := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
-        if Root = nil then
-          Root := TJsonObject.Create;
+        var Root := ReadJsonFile(ProjectFile);
         try
           var Configs := Root.O['configurations'];
           for var Change in Changes do
@@ -3496,7 +3570,7 @@ begin
             Root.Remove('configuration');
           if Configs.Count = 0 then
             Root.Remove('configurations');
-          TFile.WriteAllText(ProjectFile, Root.ToJSON(False), TEncoding.UTF8);
+          WriteJsonFile(ProjectFile, Root);
         finally
           Root.Free;
         end;
@@ -3512,7 +3586,17 @@ begin
         else 'auto';
       Application_.ExecutionLevel := LevelNames[Max(0, LevelBox.ItemIndex)];
       Application_.VersionIncluded := RowChecked(VersionIncludedRow);
-      Application_.Version := Trim(RowText(VersionRow));
+      Application_.AutoIncrementBuild := RowChecked(AutoBuildRow);
+      { "1.0.1" stays so while it has no build number }
+      var WithBuild := (Length(Application_.Version.Split(['.'])) > 3) or Application_.AutoIncrementBuild or
+        (StrToIntDef(RowText(NumberRows[3]), 0) <> 0);
+      var VersionText := '';
+      var LastNumber := if WithBuild then 3 else 2;
+      for var Index := 0 to LastNumber do
+        { a version resource's numbers are 16 bits }
+        VersionText := VersionText + (if Index > 0 then '.' else '') +
+          IntToStr(EnsureRange(StrToIntDef(Trim(RowText(NumberRows[Index])), 0), 0, 65535));
+      Application_.Version := VersionText;
       Application_.Language := StrToIntDef(RowText(LanguageRow), Application_.Language);
       Application_.VersionStrings := OtherStrings;
       for var Index := 0 to High(StringKeys) do

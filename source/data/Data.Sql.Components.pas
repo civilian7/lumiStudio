@@ -346,6 +346,11 @@ type
     /// <returns>대여 인터페이스.</returns>
     function  Lease: IDbLease;
 
+    /// <summary>연결을 엽니다. <c>Connected := True</c> 와 같습니다(이미 열려 있으면 아무 일도 없습니다).</summary>
+    procedure Open;
+    /// <summary>연결을 닫습니다. <c>Connected := False</c> 와 같습니다.</summary>
+    procedure Close;
+
     /// <summary>
     ///   새 트랜잭션을 시작합니다. 연결이 아직 열려있지 않으면 먼저 엽니다(Active:=True).
     ///     시작 후 <c>Commit</c>/<c>Rollback</c> 으로 종료하기 전까지 <c>Connection</c>/<c>Lease</c>
@@ -1099,6 +1104,10 @@ type
     /// </exception>
     procedure RefreshRecord;
     procedure CancelUpdates; override;
+    /// <summary>CachedUpdates 이면 True.</summary>
+    function CanSaveUpdates: Boolean; override;
+    /// <summary>ApplyUpdates 와 같다.</summary>
+    procedure SaveUpdates; override;
     /// <summary>
     ///   비-SELECT SQL(INSERT/UPDATE/DELETE 등)을 즉시 실행하는 고전 실행 표면.
     ///     결과셋을 여는 SELECT 는 <c>Open</c>/<c>Active</c> 를 사용할 것 — <c>ExecSQL</c> 은 결과셋을
@@ -2342,6 +2351,16 @@ begin
   begin
     DoClose;
   end;
+end;
+
+procedure TDatabase.Open;
+begin
+  Connected := True;
+end;
+
+procedure TDatabase.Close;
+begin
+  Connected := False;
 end;
 
 procedure TDatabase.Loaded;
@@ -7350,6 +7369,16 @@ begin
   begin
     Refresh;
   end;
+end;
+
+function TCustomQuery.CanSaveUpdates: Boolean;
+begin
+  Result := FCachedUpdates;
+end;
+
+procedure TCustomQuery.SaveUpdates;
+begin
+  ApplyUpdates(-1);
 end;
 
 procedure TCustomQuery.CancelUpdates;

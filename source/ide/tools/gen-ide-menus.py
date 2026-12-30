@@ -23,6 +23,8 @@ file|파일(&F)|&File|
     -
     file.new.vclApp|VCL 폼 애플리케이션(&V)|Windows &VCL Application|
     file.new.consoleApp|콘솔 애플리케이션(&L)|Conso&le Application|
+    file.new.library|DLL(&B)|DLL (Li&brary)|
+    file.new.activeX|ActiveX 컨트롤(&X)|Active&X Control|
     file.new.package|패키지(&P)|&Package|
     file.new.unit|유닛(&U)|&Unit||folder
     file.new.form|폼(&F)|&Form||folder
@@ -31,7 +33,6 @@ file|파일(&F)|&File|
     file.new.document|문서(&M)...|Docu&ment...||project
     -
     file.new.other|기타(&O)...|&Other...|
-    file.new.customize|사용자 지정(&C)...|&Customize...||repository
   file.open|열기(&O)...|&Open...|Ctrl+O
   file.openProject|프로젝트 열기(&J)...|Open Pro&ject...|Ctrl+F11
   file.openFromVersionControl|버전 관리에서 열기(&V)...|Open From &Version Control...|
@@ -39,6 +40,10 @@ file|파일(&F)|&File|
     file.reopen.empty|(목록 없음)|(empty)|
   file.openFavorite|즐겨찾기 열기(&F)|Open &Favorite|
     file.openFavorite.properties|속성(&P)...|&Properties...|
+  file.tabLists|워크스페이스(&K)|Wor&kspace|
+    window.saveFileSet|워크스페이스 저장(&S)...|&Save Workspace...||projectPages
+    window.openFileSet|워크스페이스 열기(&O)...|&Open Workspace...||fileSets
+    window.deleteFileSet|워크스페이스 삭제(&D)...|&Delete Workspaces...||fileSets
   -
   file.save|저장(&S)|&Save|Ctrl+S|modified
   file.saveAs|다른 이름으로 저장(&A)...|Save &As...||saveable
@@ -188,19 +193,19 @@ view|보기(&V)|&View|
     view.toolbars.standard|표준(&S)|&Standard|
     view.toolbars.debug|디버그(&D)|&Debug|
     view.toolbars.view|보기(&V)|&View|
-    view.toolbars.desktop|데스크톱(&K)|Des&ktop|
+    view.toolbars.desktop|레이아웃(&L)|&Layout|
     -
     view.toolbars.captions|캡션 보이기(&A)|Show C&aptions|
     view.toolbars.customize|사용자 지정(&C)...|&Customize...|
   view.zenMode|Zen 모드(&Z)|&Zen Mode|Shift+Alt+Z
-  view.desktops|데스크톱(&K)|Des&ktops|
+  view.desktops|레이아웃(&K)|La&youts|
     view.desktops.default|기본 레이아웃(&D)|&Default Layout|
     view.desktops.debug|디버그 레이아웃(&B)|De&bug Layout|
     view.desktops.inspector|인스펙터 레이아웃(&I)|&Inspector Layout|
-    view.desktops.save|데스크톱 저장(&S)...|&Save Desktop...|
-    view.desktops.delete|데스크톱 삭제(&L)...|De&lete Desktop...|
-    view.desktops.startup|시작 데스크톱 설정(&T)...|Set S&tartup Desktop...|
-    view.desktops.setDebug|디버그 데스크톱 설정(&G)...|Set Debu&g Desktop...|
+    view.desktops.save|레이아웃 저장(&S)...|&Save Layout...|
+    view.desktops.delete|레이아웃 삭제(&L)...|De&lete Layouts...|
+    view.desktops.startup|시작할 때 쓸 레이아웃(&T)...|Layout at S&tartup...|
+    view.desktops.setDebug|디버깅할 때 쓸 레이아웃(&G)...|Layout while Debu&gging...|
   -
   view.welcomePage|시작 페이지(&W)|&Welcome Page|
 refactor|리팩터링(&O)|Refact&or|
@@ -246,7 +251,10 @@ refactor|리팩터링(&O)|Refact&or|
   refactor.useUnit|유닛 사용(&E)...|Us&e Unit...|Alt+F11|code
 project|프로젝트(&P)|&Project|
   project.add|프로젝트에 추가(&A)...|&Add to Project...|Shift+F11|project
+  project.addMissing|누락된 유닛 추가(&F)...|&Find Missing Units...||project
   project.remove|프로젝트에서 제거(&R)...|&Remove from Project...||removable
+  project.removeUnused|사용하지 않는 유닛 제거(&W)...|Remove Unused Units (&W)...||project
+  project.libraryInterface|라이브러리 인터페이스 만들기(&Y)...|Librar&y Interface...||project
   project.viewSource|소스 보기(&V)|&View Source||project
   -
   project.groupMenu|프로젝트 그룹(&J)|Pro&ject Group|
@@ -347,6 +355,7 @@ tools|도구(&T)|&Tools|
   tools.repository|저장소(&Y)...|Repositor&y...|
   tools.templateLibraries|템플릿 라이브러리(&T)...|&Template Libraries...|
   tools.themeEditor|테마 편집기(&H)...|T&heme Editor...|
+  tools.iconExplorer|아이콘 탐색기(&X)...|Icon E&xplorer...|
   tools.languageEditor|언어 편집기(&L)...|&Language Editor...|
   tools.dictionary|용어와 문구 사전(&G)...|&Glossary and Phrases...|
   tools.terms|용어 교정(&M)|Correct Ter&ms|
@@ -362,7 +371,11 @@ tools|도구(&T)|&Tools|
     -
     tools.apiClient.new|새 컬렉션(&N)|&New Collection|
     tools.apiClient.open|컬렉션 열기(&O)...|&Open Collection...|
+    tools.apiClient.importFile|Postman·OpenAPI 파일 가져오기(&P)...|Import &Postman or OpenAPI File...|
     tools.apiClient.importCurl|클립보드의 curl 가져오기(&C)|Import &curl from Clipboard|
+    -
+    tools.apiClient.environments|환경 편집(&E)|Edit &Environments|
+    tools.apiClient.run|선택한 폴더 실행(&R)|&Run Selected Folder|
   tools.serviceRoutes|서비스 경로(&V)|Ser&vice Routes||folder
   -
   tools.settings|설정 옮기기(&S)|&Settings Transfer|
@@ -379,18 +392,11 @@ window|창(&W)|&Window|
   -
   window.next|다음 창(&N)|&Next Window|Alt+End|windows
   window.list|창 목록(&L)...|Window &List...|Alt+0|pages
-  -
-  window.saveFileSet|열린 파일 묶음 저장(&S)...|&Save File Set...||projectPages
-  window.openFileSet|파일 묶음 열기(&O)...|&Open File Set...||fileSets
-  window.deleteFileSet|파일 묶음 삭제(&D)...|&Delete File Sets...||fileSets
 help|도움말(&H)|&Help|
-  help.contents|도움말(&H)|lumiStudio &Help|F1
-  help.documents|도움말 문서(&D)...|Help &Documents...|
+  help.documents|도움말(&H)|lumiStudio &Help|
   -
-  help.gettingStarted|시작하기(&G)|&Getting Started|
   help.whatsNew|새 기능(&W)|&What's New|
   -
-  help.bugReport|버그 보고서 만들기(&B)|Create &Bug Report|
   help.checkUpdates|업데이트 확인(&U)...|Check for &Updates...|
   help.about|정보(&A)...|&About...|
 """
@@ -412,6 +418,25 @@ view.minimapLarge|큰 미니맵|Large Minimap|
 view.stickyScroll|고정 스크롤|Sticky Scroll|
 view.codeLens|코드 렌즈|Code Lens|
 view.parameterNames|매개변수 이름 힌트|Parameter Name Hints|
+help.contents|커서 위치 도움말|Help at the Caret|F1
+help.bugReport|버그 보고서 만들기|Create Bug Report|
+view.markdownPreview|Markdown 미리 보기|Markdown Preview||markdown
+markdown.bold|굵게|Bold|Ctrl+B|markdownSource
+markdown.italic|기울임꼴|Italic|Ctrl+I|markdownSource
+markdown.strikethrough|취소선|Strikethrough||markdownSource
+markdown.code|코드|Code||markdownSource
+markdown.heading1|제목 1|Heading 1||markdownSource
+markdown.heading2|제목 2|Heading 2||markdownSource
+markdown.heading3|제목 3|Heading 3||markdownSource
+markdown.list|글머리 기호 목록|Bulleted List||markdownSource
+markdown.numberedList|번호 매기기 목록|Numbered List||markdownSource
+markdown.taskList|작업 목록|Task List||markdownSource
+markdown.quote|인용|Quote||markdownSource
+markdown.link|링크|Link||markdownSource
+markdown.image|이미지|Image||markdownSource
+markdown.codeBlock|코드 블록|Code Block||markdownSource
+markdown.table|표|Table||markdownSource
+markdown.rule|가로줄|Horizontal Rule||markdownSource
 run.parameters|매개변수...|Parameters...||project
 """
 # the contexts a command can need (the when column); the shell answers each (TIdeShell.ContextOf)
@@ -424,11 +449,12 @@ CONDITIONS = {
     'file': 'a unit or a form in front',
     'saveable': 'a unit, a form or the API client in front',
     'folder': 'a project (or a folder) open',
-    'repository': 'the object repository has items',
     'modified': 'the file in front changed',
     'code': 'a code editor in front (not its form)',
     'writable': 'a code editor in front that can be changed',
     'pascal': 'a Pascal source in front that can be changed',
+    'markdown': 'a Markdown file in front',
+    'markdownSource': 'a Markdown file in front, its text shown and not its preview',
     'nonVisual': 'a form designer in front, components on it that do not show',
     'design': 'a form designer in front',
     'formShown': 'a form or its unit in front',
@@ -472,9 +498,9 @@ align|designer.align.lefts:align-left|designer.align.centers:align-center-h|desi
 
 # the icons beside the menu items (a name of Vcl.Svg's registry; main() checks each): the tool bars' own buttons keep theirs
 MENU_ICONS = {
-    'file.new.project': 'folder-new', 'file.new.document': 'file-new', 'file.new.vclApp': 'layout', 'file.new.consoleApp': 'terminal', 'file.new.package': 'plugin', 'file.new.unit': 'file-new',
+    'file.new.project': 'folder-new', 'file.new.document': 'file-new', 'file.new.vclApp': 'layout', 'file.new.consoleApp': 'terminal', 'file.new.library': 'project-library', 'file.new.activeX': 'project-activex', 'file.new.package': 'plugin', 'file.new.unit': 'file-new',
     'file.new.form': 'file-template', 'file.new.frame': 'rect', 'file.new.dataModule': 'database', 'file.new.other': 'file-new',
-    'file.new.customize': 'settings', 'file.openFromVersionControl': 'commit', 'file.openFavorite.properties': 'settings',
+    'file.openFromVersionControl': 'commit', 'file.openFavorite.properties': 'settings',
     'file.save': 'file-save', 'file.saveAs': 'file-saveas', 'file.saveProjectAs': 'file-saveas', 'file.saveAll': 'save-all',
     'file.close': 'close', 'file.closeAll': 'close-all', 'file.compare': 'diff', 'file.compareWith': 'diff',
     'file.print': 'printer', 'file.exit': 'window-close',
@@ -532,12 +558,12 @@ MENU_ICONS = {
     'run.addBreakpoint.module': 'record', 'run.toggleBreakpoint': 'record',
     'component.new': 'add', 'component.install': 'plugin', 'component.import': 'file-open', 'component.createTemplate': 'file-template',
     'component.installPackages': 'plugin', 'component.packageEditor': 'plugin',
-    'tools.options': 'settings', 'tools.repository': 'database', 'tools.templateLibraries': 'file-template', 'tools.themeEditor': 'theme-dark',
+    'tools.options': 'settings', 'tools.repository': 'database', 'tools.templateLibraries': 'file-template', 'tools.themeEditor': 'theme-dark', 'tools.iconExplorer': 'grid',
     'tools.importDelphiSettings': 'file-open', 'options.export': 'export', 'options.import': 'file-open',
-    'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.serviceRoutes': 'list-bullet', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline', 'tools.dictionary': 'list-bullet', 'tools.terms.file': 'check', 'tools.terms.project': 'check', 'tools.terms.group': 'check',
+    'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.apiClient.importFile': 'file-open', 'tools.apiClient.environments': 'settings', 'tools.apiClient.run': 'play', 'tools.serviceRoutes': 'list-bullet', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline', 'tools.dictionary': 'list-bullet', 'tools.terms.file': 'check', 'tools.terms.project': 'check', 'tools.terms.group': 'check',
     'view.newEditWindow': 'file-new', 'window.next': 'tab-next', 'window.list': 'list-bullet', 'window.saveFileSet': 'file-save',
     'window.openFileSet': 'folder-open', 'window.deleteFileSet': 'trash',
-    'help.contents': 'help', 'help.gettingStarted': 'book', 'help.whatsNew': 'sparkles', 'help.bugReport': 'bug',
+    'help.contents': 'help', 'help.documents': 'book', 'help.whatsNew': 'sparkles', 'help.bugReport': 'bug',
     'help.checkUpdates': 'update', 'help.about': 'about',
 }
 
@@ -611,7 +637,11 @@ function RunShortcut(const AShortcut: string): Boolean;
 { The menu's items greyed as their commands are available now (its submenus' too): as a menu opens, and on the
   shell's tick (a menu whose items are all greyed is greyed on the bar too - it must not wait for its opening). }
 procedure RefreshIdeMenu(AMenu: TMenuItem);
-{ The tool bar's buttons greyed as their commands are available now (BuildIdeToolBar's, by their Tag). }
+{ A button that runs a command of the IDE. (TToolBar.AddCommandItem's name is looked up in the platform's TCommandManager,
+  which does not have the IDE's commands: such a button is drawn and does nothing.) }
+function AddCommandButton(ABar: TToolBar; const AId, AIcon: string): TToolItem;
+{ The tool bar's buttons greyed as their commands are available now (BuildIdeToolBar's by their Tag, AddCommandButton's by
+  their Name). }
 procedure RefreshIdeToolBar(ABar: TToolBar);
 { A menu caption without its access key: 'Open...' for '&Open...', '열기...' for '열기(&O)...' }
 function PlainCaption(const ACaption: string): string;
@@ -783,14 +813,23 @@ begin
   end;
 end;
 
+function AddCommandButton(ABar: TToolBar; const AId, AIcon: string): TToolItem;
+begin
+  Result := ABar.AddButton(AIcon, ButtonClickOf(AId));
+  Result.Name := AId;
+  var Command := FindCommand(AId);
+  Result.Enabled := not Assigned(Command) or Command.IsAvailable;
+end;
+
 procedure RefreshIdeToolBar(ABar: TToolBar);
 begin
   for var Index := 0 to ABar.Items.Count - 1 do
   begin
     var Item := ABar.Items[Index];
-    if (Item.Tag < 1) or (Item.Tag > Length(ToolEntries)) then
+    var Id := if (Item.Tag >= 1) and (Item.Tag <= Length(ToolEntries)) then ToolEntries[Item.Tag - 1].Id else Item.Name;
+    if Id = '' then
       Continue;
-    var Command := FindCommand(ToolEntries[Item.Tag - 1].Id);
+    var Command := FindCommand(Id);
     var Available := not Assigned(Command) or Command.IsAvailable;
     if Item.Enabled <> Available then
       Item.Enabled := Available;
@@ -923,6 +962,8 @@ def main():
     out.append(',\n'.join(f"    (Bar: {pascal_string(bar)}; Id: {pascal_string(command_id)}; Icon: {pascal_string(icon)})"
                           for bar, command_id, icon in tools) + ');')
     svg = (here.parent / 'vcl' / 'Vcl.Svg.pas').read_text(encoding='utf-8-sig')
+    # the IDE's own icons too (RegisterProjectIcons)
+    svg += (here / 'IdeShell.pas').read_text(encoding='utf-8-sig')
     known = set(re.findall(r"TSvgIconRegistry\.Add\('([a-z0-9-]+)'", svg))
     tooled = {c for _b, c, _i in tools}
     for command_id, icon in MENU_ICONS.items():

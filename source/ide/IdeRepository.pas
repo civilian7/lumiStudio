@@ -48,8 +48,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.Classes, System.IOUtils, System.Json, System.Lang, System.Math, System.UITypes, Winapi.Windows, Vcl.Base.Controls,
-  Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Labels, Vcl.Edit, Vcl.Buttons, Vcl.Panel, Vcl.ListView, IdeShell,
-  IdeStrings, IdeMenus, IdeNewProject, IdeComponentWizards;
+  Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Labels, Vcl.Edit, Vcl.Buttons, Vcl.Panel, Vcl.Bar, Vcl.ListView, IdeShell,
+  IdeStrings, IdeFiles, IdeMenus, IdeNewProject, IdeComponentWizards;
 {$ENDREGION}
 
 const
@@ -89,7 +89,7 @@ end;
 procedure WriteRepositoryItem(const AItem: TRepositoryItem);
 begin
   var Info := autofree JsonObjectOf(['description', AItem.Description]);
-  TFile.WriteAllText(TPath.Combine(AItem.Folder, InfoName), Info.ToJSON(False), TEncoding.UTF8);
+  WriteJsonFile(TPath.Combine(AItem.Folder, InfoName), Info);
 end;
 
 function RepositoryItemText(const AFolder, AText: string): string;
@@ -335,6 +335,7 @@ begin
   var Folders := Copy(Shell.TemplateLibraries);
   var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdToolsTemplateLibraries)), dsMedium);
   try
+    var Tools := NewListTools(Dialog);
     var List := TListView.Create(Dialog);
     List.Parent := Dialog;
     List.ViewStyle := lvsReport;
@@ -354,16 +355,12 @@ begin
         Row.SubItems.Add(AFolder);
         Row.Data := TObject(Pointer(NativeInt(ANumber)));
       end;
-    var Add := TButton.Create(Dialog);
-    Add.Parent := Dialog;
-    Add.Caption := SRes(@SLibraryAdd);
-    var Remove := TButton.Create(Dialog);
-    Remove.Parent := Dialog;
-    Remove.Caption := SRes(@SLibraryRemove);
+    var Remove: TToolItem := nil;
     { the first row is the user's repository, the last the IDE's items }
     var ShowRow := procedure
       begin
         Remove.Enabled := (ChosenNumber(List) > 0) and (ChosenNumber(List) <= Length(Folders));
+        Tools.Invalidate;
       end;
     var Fill := procedure(ARow: Integer)
       begin
@@ -376,7 +373,7 @@ begin
         ShowRow();
       end;
     List.OnSelect := ToolButtonHandler(ShowRow);
-    Add.OnClick := ToolButtonHandler(procedure
+    AddListTool(Tools, 'add', SRes(@SLibraryAdd), procedure
       begin
         var Folder := PickFolder(Dialog, '');
         if (Folder = '') or IsListed(Folder, Folders + [Shell.RepositoryFolder, Shell.ShippedRepository]) then
@@ -384,7 +381,7 @@ begin
         Folders := Folders + [Folder];
         Fill(Length(Folders));
       end);
-    Remove.OnClick := ToolButtonHandler(procedure
+    Remove := AddListTool(Tools, 'trash', SRes(@SLibraryRemove), procedure
       begin
         var Row := ChosenNumber(List);
         if (Row < 1) or (Row > Length(Folders)) then

@@ -642,10 +642,13 @@ begin
       var Name := ACall.ArgText('name');
       var TypeName := ACall.ArgText('type', 'Integer');
       var Before := Editor.Text;
+      var Previewed := ACall.ArgText('preview', 'false') = 'true';
       var Refactor := Shell.Refactoring;
       { no dialog for it: the API is the one asking }
       var WasUnattended := Vcl.Base.Forms.Application.Unattended;
       Vcl.Base.Forms.Application.Unattended := True;
+      { a preview puts the editor's text back: the other files are not written }
+      Refactor.EditorOnly := Previewed;
       var Done := False;
       try
         if Kind = 'declareVariable' then Done := Refactor.DeclareVariable(Editor, Name, TypeName)
@@ -671,13 +674,13 @@ begin
           Done := Editor.Text <> Before;
         end;
       finally
+        Refactor.EditorOnly := False;
         Vcl.Base.Forms.Application.Unattended := WasUnattended;
       end;
       var After := Editor.Text;
       var Changes := TJsonArray.Create;
       for var Line in Shell.ChangedLines(Before, After) do
         Changes.Add(Line);
-      var Previewed := ACall.ArgText('preview', 'false') = 'true';
       if Previewed and (After <> Before) then
         ReplaceEditorText(Editor, Before);
       ACall.ResultDoc := JsonObjectOf(['done', Done and (After <> Before), 'applied', Done and not Previewed and

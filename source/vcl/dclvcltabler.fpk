@@ -1,0 +1,27 @@
+package dclvcltabler;
+
+{ Design-time package: TImageList's editor that searches the Tabler icons (tabler-icons.db in bin\data, written by
+  tools\tablerdb) and adds the ones picked. Never linked into an application. }
+{$DESIGNONLY}
+{$I package.inc}
+{$R dclvcltabler.rc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  dbrtl,
+  dbsql,
+  vcl,
+  vclctrls,
+  designide;
+
+contains
+  Vcl.TablerIcons,
+  Vcl.TablerIcons.Paint,
+  Vcl.TablerIcons.Tree,
+  Vcl.TablerIcons.Browser,
+  Vcl.TablerIcons.Design,
+  Vcl.TablerReg;
+
+end.

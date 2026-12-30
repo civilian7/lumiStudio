@@ -24,13 +24,15 @@ uses
   Vcl.SlideShow,
   Vcl.Touch.Keyboard,
   Vcl.OleControl,
+  Vcl.Breadcrumb,
+  Vcl.DialogActns,
   Vcl.Wizard.Design,
   Vcl.Designer.Editors,
   Vcl.OleControl.Design;
 {$ENDREGION}
 
 resourcestring
-  STabSetDescription = '탭 줄입니다. 도구 모음이나 상태 표시줄에도 넣을 수 있습니다.';
+  STabSetDescription = '탭 줄입니다. 툴바나 상태 표시줄에도 넣을 수 있습니다.';
   STableSizePickerDescription = '격자 위를 지나가며 표의 행과 열 수를 고릅니다.';
   SWizardDescription = '정해진 순서대로 단계를 넘기며 입력을 받습니다. 단계마다 페이지가 하나입니다.';
   SSlideShowDescription = '그림을 차례로 보여 줍니다. 그림이 바뀔 때 전환 효과를 씁니다.';
@@ -59,7 +61,9 @@ begin
   RegisterFormClassIcon(Vcl.Touch.Keyboard.TVirtualKeyboard, DecodeEmbedded(KeyboardIcon));
   RegisterFormClassIcon(Vcl.OleControl.TOleControl, DecodeEmbedded(PanelIcon));
 
-  RegisterClasses([Vcl.Wizard.TWizardPage]);
+  RegisterClasses([Vcl.Wizard.TWizardPage,
+    Vcl.Breadcrumb.TBreadcrumb,
+    Vcl.DialogActns.TDialogAction]);
 
   RegisterComponentEditor(Vcl.Wizard.TWizard, Vcl.Wizard.Design.TWizardEditor);
   RegisterComponentEditor(Vcl.Wizard.TWizardPage, Vcl.Wizard.Design.TWizardEditor);

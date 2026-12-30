@@ -8,6 +8,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.ControlCommands,
   Winapi.Windows,
   Winapi.Messages,
   System.SysUtils,
@@ -25,6 +26,8 @@ uses
   Vcl.Bar,
   Vcl.Grid,
   Vcl.SheetFilters,
+  Vcl.EditTarget,
+  Vcl.ActionTargets,
   Data.Sheet.Types,
   Data.Sheet.Formulas,
   Data.Sheet.Filters,
@@ -70,7 +73,8 @@ type
   TSheetDirection = (sgUp, sgDown, sgLeft, sgRight);
   TSheetProblem = procedure(Sender: TObject; const AText: string) of object;
 
-  TSheetGrid = class(TGrid)
+  { the grid's own Copy, Delete, Undo and Export know nothing of the workbook: the contracts are answered anew }
+  TSheetGrid = class(TGrid, IEditTarget, IUndoTarget, IExportTarget, IViewTarget, IFormatTarget)
   strict private
     FBook: TSheetBook;
     FSheet: TSheet;
@@ -215,6 +219,32 @@ type
     destructor Destroy; override;
     function WantKeys: TWantKeys; override;
     function UIACellEditable(const ARow, ACol: Integer): Boolean; override;
+    function TakesGridCommands: Boolean; override;
+    procedure ListCommands(AList: TControlCommands); override;
+
+    { ---- what the standard actions ask ---- }
+    function CanCut: Boolean;
+    function CanCopy: Boolean;
+    function CanPaste: Boolean;
+    function CanDelete: Boolean;
+    function CanSelectAll: Boolean;
+    procedure EditCut;
+    procedure EditCopy;
+    procedure EditPaste;
+    procedure EditDelete;
+    procedure EditSelectAll;
+    function CanUndo: Boolean;
+    function CanRedo: Boolean;
+    procedure EditUndo;
+    procedure EditRedo;
+    function CanExport(AFormat: TExportFormat): Boolean;
+    { a copy: the workbook's own file name stays }
+    procedure ExportFile(AFormat: TExportFormat; const AFileName: string);
+    function CanView(ACommand: TViewCommand): Boolean;
+    procedure ExecuteView(ACommand: TViewCommand);
+    function CanFormat(ACommand: TFormatCommand): Boolean;
+    function HasFormat(ACommand: TFormatCommand): Boolean;
+    procedure ExecuteFormat(ACommand: TFormatCommand);
 
     { AWorkbook stays the caller's }
     procedure MeasureRows;
@@ -342,7 +372,8 @@ uses
   Vcl.Clipbrd,
   Vcl.GridFilter,
   Vcl.ScrollBarRenderer,
-  Data.Sheet.Formats;
+  Data.Sheet.Formats,
+  Data.Sheet.Xlsx;
 {$ENDREGION}
 
 resourcestring
@@ -2551,6 +2582,170 @@ begin
     end);
 end;
 
+{ ---- what the standard actions ask ---- }
+function TSheetGrid.TakesGridCommands: Boolean;
+begin
+  Result := False;
+end;
+
+function TSheetGrid.CanCut: Boolean;
+begin
+  Result := CanCopy and not FIsReadOnly;
+end;
+
+function TSheetGrid.CanCopy: Boolean;
+begin
+  Result := FSheet <> nil;
+end;
+
+function TSheetGrid.CanPaste: Boolean;
+begin
+  Result := (FSheet <> nil) and not FIsReadOnly and
+    (((FClip <> nil) and (FClipSequence = GetClipboardSequenceNumber)) or Clipboard.HasFormat(CF_UNICODETEXT));
+end;
+
+function TSheetGrid.CanDelete: Boolean;
+begin
+  Result := CanCut;
+end;
+
+function TSheetGrid.CanSelectAll: Boolean;
+begin
+  Result := FSheet <> nil;
+end;
+
+procedure TSheetGrid.EditCut;
+begin
+  if CanCut and EndEdit(True) then
+    CopySelection(True);
+end;
+
+procedure TSheetGrid.EditCopy;
+begin
+  if CanCopy and EndEdit(True) then
+    CopySelection;
+end;
+
+procedure TSheetGrid.EditPaste;
+begin
+  if EndEdit(True) then
+    PasteHere;
+end;
+
+procedure TSheetGrid.EditDelete;
+begin
+  if EndEdit(True) then
+    ClearSelected;
+end;
+
+procedure TSheetGrid.EditSelectAll;
+begin
+  if CanSelectAll and EndEdit(True) then
+    SelectAllCells;
+end;
+
+function TSheetGrid.CanUndo: Boolean;
+begin
+  Result := (FBook <> nil) and FBook.CanUndo and not FIsReadOnly;
+end;
+
+function TSheetGrid.CanRedo: Boolean;
+begin
+  Result := (FBook <> nil) and FBook.CanRedo and not FIsReadOnly;
+end;
+
+procedure TSheetGrid.EditUndo;
+begin
+  if EndEdit(True) then
+    UndoLast;
+end;
+
+procedure TSheetGrid.EditRedo;
+begin
+  if EndEdit(True) then
+    RedoLast;
+end;
+
+function TSheetGrid.CanExport(AFormat: TExportFormat): Boolean;
+begin
+  Result := (AFormat = exXlsx) and (FBook <> nil);
+end;
+
+procedure TSheetGrid.ExportFile(AFormat: TExportFormat; const AFileName: string);
+begin
+  if not CanExport(AFormat) or not EndEdit(True) then
+    Exit;
+  FBook.ActiveAt := FBook.IndexOf(FSheet);
+  MeasureRows;
+  SaveXlsx(FBook, AFileName);
+end;
+
+function TSheetGrid.CanView(ACommand: TViewCommand): Boolean;
+begin
+  case ACommand of
+    vwZoomIn: Result := FZoom < 400;
+    vwZoomOut: Result := FZoom > 10;
+    vwZoomReset: Result := FZoom <> 100;
+  else
+    Result := False;
+  end;
+end;
+
+procedure TSheetGrid.ExecuteView(ACommand: TViewCommand);
+begin
+  case ACommand of
+    vwZoomIn: Zoom := (FZoom div 10 + 1) * 10;
+    vwZoomOut: Zoom := ((FZoom + 9) div 10 - 1) * 10;
+    vwZoomReset: Zoom := 100;
+  end;
+end;
+
+function TSheetGrid.CanFormat(ACommand: TFormatCommand): Boolean;
+begin
+  Result := (FSheet <> nil) and not FIsReadOnly and
+    (ACommand in [fmBold, fmItalic, fmUnderline, fmStrikeOut, fmAlignLeft, fmAlignCenter, fmAlignRight]);
+end;
+
+function TSheetGrid.HasFormat(ACommand: TFormatCommand): Boolean;
+begin
+  if FSheet = nil then
+    Exit(False);
+  var Style := FSheet.Style[FActiveRow, FActiveCol];
+  case ACommand of
+    fmBold: Result := Style.Bold;
+    fmItalic: Result := Style.Italic;
+    fmUnderline: Result := Style.Underline;
+    fmStrikeOut: Result := Style.Strike;
+    fmAlignLeft: Result := Style.HAlign = haLeft;
+    fmAlignCenter: Result := Style.HAlign = haCenter;
+    fmAlignRight: Result := Style.HAlign = haRight;
+  else
+    Result := False;
+  end;
+end;
+
+procedure TSheetGrid.ExecuteFormat(ACommand: TFormatCommand);
+begin
+  if not CanFormat(ACommand) or not EndEdit(True) then
+    Exit;
+  var Command := ACommand;
+  { once more takes it back }
+  var IsOn := not HasFormat(ACommand);
+  StyleSelected(
+    procedure(var AStyle: TSheetStyle)
+    begin
+      case Command of
+        fmBold: AStyle.Bold := IsOn;
+        fmItalic: AStyle.Italic := IsOn;
+        fmUnderline: AStyle.Underline := IsOn;
+        fmStrikeOut: AStyle.Strike := IsOn;
+        fmAlignLeft: AStyle.HAlign := if IsOn then haLeft else haGeneral;
+        fmAlignCenter: AStyle.HAlign := if IsOn then haCenter else haGeneral;
+        fmAlignRight: AStyle.HAlign := if IsOn then haRight else haGeneral;
+      end;
+    end);
+end;
+
 procedure TSheetGrid.UndoLast;
 begin
   if (FBook = nil) or not FBook.CanUndo or FIsReadOnly then
@@ -3944,6 +4139,11 @@ end;
 
 var
   SheetGridStrings: array[0..9] of TResStringItem;
+
+procedure TSheetGrid.ListCommands(AList: TControlCommands);
+begin
+  AList.AddStandard;
+end;
 
 initialization
   SheetGridStrings[0].Res := @SSheetWrongFormula; SheetGridStrings[0].Name := 'SSheetWrongFormula';

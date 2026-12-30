@@ -45,6 +45,7 @@ type
   end;
 
   TTextAlign = (txStart, txCenter, txEnd);
+  TGridAlign = (gaUnset, gaStretch, gaStart, gaCenter, gaEnd);
 
   { computed values of one element or part }
   TStyle = record
@@ -59,7 +60,28 @@ type
     { transition: seconds over which a change of the color, background or
       border color is blended in (0: at once); not inherited }
     TransitionColor, TransitionBackground, TransitionBorder: Single;
+    { grid layout (Vcl.LayoutForm), not inherited. The tracks as written ('' : not said); Gap -1: not said;
+      a line number from 1 (0: not said) and a span; an alignment (gaUnset: not said) }
+    GridTemplateColumns, GridTemplateRows, GridTemplateAreas: string;
+    Gap: Single;
+    GridColumn, GridColumnSpan, GridRow, GridRowSpan: Integer;
+    JustifySelf, AlignSelf: TGridAlign;
   end;
+
+  TGridTrackKind = (gtFixed, gtAuto, gtFraction);
+  TGridTrack = record
+    Kind: TGridTrackKind;
+    { gtFixed: the length; gtFraction: the weight }
+    Value: Single;
+  end;
+  TGridTracks = array of TGridTrack;
+
+  { one name of grid-template-areas and the cells it covers (from 0) }
+  TGridArea = record
+    Name: string;
+    Column, Row, ColumnSpan, RowSpan: Integer;
+  end;
+  TGridAreas = array of TGridArea;
 
   { the properties of a TStyle, for which of them the application said something (ComputeAuthoredStyle) }
   TStyleProp = (spColor, spBackground, spBorderColor, spBorderWidth, spBorderRadius, spPadding, spFontFamily,
@@ -84,6 +106,13 @@ type
     Code, Message: string;
   end;
   TStyleDiagnostics = array of TStyleDiagnostic;
+
+{ grid-template-areas: '"NameLabel NameEdit" ". OkButton"' - a quoted string for a row, a name or . for a cell (none:
+  no areas). False: not that, rows of different length, or a name whose cells are no rectangle }
+function ParseGridAreas(const AValue: string; out AAreas: TGridAreas): Boolean;
+
+{ grid-template-columns / -rows: "auto 1fr 120px 2fr", repeat(3, 1fr) (none: no tracks). False: not such a list }
+function ParseGridTracks(const AValue: string; out ATracks: TGridTracks): Boolean;
 
 { Sheets. AEmbedded is the file's bytes as $embedstr gives them (UTF-8, one
   character per byte); AFileName names it in diagnostics. }
@@ -1453,9 +1482,10 @@ begin
 end;
 
 const
-  KnownProps: array[0..16] of string = ('color', 'background', 'background-color', 'border', 'border-color',
+  KnownProps: array[0..25] of string = ('color', 'background', 'background-color', 'border', 'border-color',
     'border-width', 'border-radius', 'font-family', 'font-size', 'font-weight', 'text-align', 'padding', 'height',
-    'caret-color', 'border-style', 'opacity', 'transition');
+    'caret-color', 'border-style', 'opacity', 'transition', 'grid-template-columns', 'grid-template-rows', 'gap',
+    'grid-column', 'grid-row', 'justify-self', 'align-self', 'grid-template-areas', 'display');
 
 function KnownProperty(const AName: string): Boolean;
 var
@@ -1467,6 +1497,179 @@ begin
     if S = AName then
       Exit(True);
   Result := False;
+end;
+
+function ParseGridTracks(const AValue: string; out ATracks: TGridTracks): Boolean;
+begin
+  ATracks := nil;
+  Result := True;
+  var Value := LowerCase(Trim(AValue));
+  if Value = 'none' then
+    Exit;
+
+  { repeat(n, list) is the list n times }
+  repeat
+    var Start := Pos('repeat(', Value);
+    if Start = 0 then
+      Break;
+    var Comma := Pos(',', Value, Start);
+    var Close := Pos(')', Value, Start);
+    var Times: Integer;
+    if (Comma = 0) or (Close < Comma) or not TryStrToInt(Trim(Copy(Value, Start + 7, Comma - Start - 7)), Times) or
+      (Times < 1) or (Times > 100) then
+      Exit(False);
+    var List := Trim(Copy(Value, Comma + 1, Close - Comma - 1));
+    var Expanded := '';
+    for var N := 1 to Times do
+      Expanded := Expanded + ' ' + List;
+    Value := Copy(Value, 1, Start - 1) + Expanded + ' ' + Copy(Value, Close + 1, MaxInt);
+  until False;
+
+  for var Token in Value.Split([' ', #9, #10, #13], TStringSplitOptions.ExcludeEmpty) do
+  begin
+    var Track := Default(TGridTrack);
+    var Weight: Double;
+    if Token = 'auto' then
+      Track.Kind := gtAuto
+    else if Token.EndsWith('fr') then
+    begin
+      Track.Kind := gtFraction;
+      if not TryStrToFloat(Token.Substring(0, Token.Length - 2), Weight, TFormatSettings.Invariant) or (Weight <= 0) then
+        Exit(False);
+      Track.Value := Weight;
+    end
+    else
+    begin
+      Track.Kind := gtFixed;
+      if not ParseLength(Token, Track.Value) then
+        Exit(False);
+    end;
+    ATracks := ATracks + [Track];
+  end;
+  Result := Length(ATracks) > 0;
+end;
+
+function ParseGridAreas(const AValue: string; out AAreas: TGridAreas): Boolean;
+begin
+  AAreas := nil;
+  var Value := Trim(AValue);
+  if SameText(Value, 'none') then
+    Exit(True);
+
+  { between the quotes: the rows; outside them: blanks only }
+  var Parts := Value.Replace('''', '"').Split(['"']);
+  if (Length(Parts) < 3) or not Odd(Length(Parts)) then
+    Exit(False);
+
+  var Width := 0;
+  var Cells: Integer := 0;
+  var Counts: TArray<Integer> := nil;
+  for var I := 0 to High(Parts) do
+  begin
+    if not Odd(I) then
+    begin
+      if Trim(Parts[I]) <> '' then
+        Exit(False);
+      Continue;
+    end;
+
+    var Row := I div 2;
+    var Names := Parts[I].Split([' ', #9, #10, #13], TStringSplitOptions.ExcludeEmpty);
+    if (Length(Names) = 0) or ((Row > 0) and (Length(Names) <> Width)) then
+      Exit(False);
+    Width := Length(Names);
+
+    for var Column := 0 to High(Names) do
+    begin
+      if Names[Column].Replace('.', '') = '' then
+        Continue;
+      var At := High(AAreas);
+      while (At >= 0) and not SameText(AAreas[At].Name, Names[Column]) do
+        Dec(At);
+      if At < 0 then
+      begin
+        var Area := Default(TGridArea);
+        Area.Name := Names[Column];
+        Area.Column := Column;
+        Area.Row := Row;
+        Area.ColumnSpan := 1;
+        Area.RowSpan := 1;
+        AAreas := AAreas + [Area];
+        Counts := Counts + [1];
+      end
+      else
+      begin
+        if (Column < AAreas[At].Column) or (Row > AAreas[At].Row + AAreas[At].RowSpan) then
+          Exit(False);
+        AAreas[At].ColumnSpan := Max(AAreas[At].ColumnSpan, Column - AAreas[At].Column + 1);
+        AAreas[At].RowSpan := Row - AAreas[At].Row + 1;
+        Inc(Counts[At]);
+      end;
+    end;
+  end;
+
+  { a rectangle has exactly its cells }
+  for var I := 0 to High(AAreas) do
+    if Counts[I] <> AAreas[I].ColumnSpan * AAreas[I].RowSpan then
+      Exit(False);
+  Result := True;
+end;
+
+{ what a grid property takes, for the diagnostic of a value it does not }
+function ValueHint(const AName: string): string;
+begin
+  if (AName = 'grid-template-columns') or (AName = 'grid-template-rows') then
+    Result := ' (tracks: auto, 1fr, 120px, repeat(3, 1fr); no %, minmax() or em)'
+  else if AName = 'grid-template-areas' then
+    Result := ' (a quoted string for each row, component names or . , the same count in each, a name''s cells a rectangle)'
+  else if AName = 'gap' then
+    Result := ' (one length for rows and columns, such as 8px)'
+  else if (AName = 'grid-column') or (AName = 'grid-row') then
+    Result := ' (lines from 1: 2, 2 / span 3, 1 / 4; no negative lines)'
+  else if (AName = 'justify-self') or (AName = 'align-self') then
+    Result := ' (stretch, start, center, end)'
+  else if AName = 'display' then
+    Result := ' (only grid: a TLayoutForm is one)'
+  else
+    Result := '';
+end;
+
+{ "2", "2 / span 3", "1 / 4" (lines from 1) }
+function ParseGridLine(const AValue: string; out AStart, ASpan: Integer): Boolean;
+begin
+  AStart := 0;
+  ASpan := 1;
+  var Parts := LowerCase(AValue).Split(['/']);
+  Result := (Length(Parts) in [1, 2]) and TryStrToInt(Trim(Parts[0]), AStart) and (AStart >= 1);
+  if not Result or (Length(Parts) = 1) then
+    Exit;
+
+  var Last := Trim(Parts[1]);
+  if Last.StartsWith('span ') then
+    Result := TryStrToInt(Trim(Last.Substring(5)), ASpan) and (ASpan >= 1)
+  else
+  begin
+    var Line: Integer;
+    Result := TryStrToInt(Last, Line) and (Line > AStart);
+    if Result then
+      ASpan := Line - AStart;
+  end;
+end;
+
+function ParseGridAlign(const AValue: string; out AAlign: TGridAlign): Boolean;
+begin
+  Result := True;
+  var Value := LowerCase(AValue);
+  if Value = 'stretch' then
+    AAlign := gaStretch
+  else if (Value = 'start') or (Value = 'left') then
+    AAlign := gaStart
+  else if Value = 'center' then
+    AAlign := gaCenter
+  else if (Value = 'end') or (Value = 'right') then
+    AAlign := gaEnd
+  else
+    Result := False;
 end;
 
 { Apply one declaration (variables resolved). False: the value is invalid. }
@@ -1502,6 +1705,51 @@ begin
     if Result and SameText(V, 'none') then S.BorderWidth := 0;
   end
   else if AName = 'opacity' then Result := True   { accepted, not drawn yet }
+  else if (AName = 'grid-template-columns') or (AName = 'grid-template-rows') then
+  begin
+    var Tracks: TGridTracks;
+    Result := ParseGridTracks(V, Tracks);
+    if Result then
+      if AName = 'grid-template-columns' then
+        S.GridTemplateColumns := V
+      else
+        S.GridTemplateRows := V;
+  end
+  else if AName = 'grid-template-areas' then
+  begin
+    var Areas: TGridAreas;
+    Result := ParseGridAreas(V, Areas);
+    if Result then
+      S.GridTemplateAreas := V;
+  end
+  else if AName = 'display' then Result := SameText(V, 'grid')
+  else if AName = 'gap' then begin Result := ParseLength(V, L); if Result then S.Gap := L; end
+  else if (AName = 'grid-column') or (AName = 'grid-row') then
+  begin
+    var Line, Span: Integer;
+    Result := ParseGridLine(V, Line, Span);
+    if Result then
+      if AName = 'grid-column' then
+      begin
+        S.GridColumn := Line;
+        S.GridColumnSpan := Span;
+      end
+      else
+      begin
+        S.GridRow := Line;
+        S.GridRowSpan := Span;
+      end;
+  end
+  else if (AName = 'justify-self') or (AName = 'align-self') then
+  begin
+    var Align: TGridAlign;
+    Result := ParseGridAlign(V, Align);
+    if Result then
+      if AName = 'justify-self' then
+        S.JustifySelf := Align
+      else
+        S.AlignSelf := Align;
+  end
   else if AName = 'transition' then
   begin
     { <property> <duration> [timing, delay: ignored], ... ; none }
@@ -1652,6 +1900,7 @@ begin
   Result.FontFamily := 'Malgun Gothic, Segoe UI';
   Result.FontSize := 13;
   Result.FontWeight := 400;
+  Result.Gap := -1;
 end;
 
 function Inherit(const AParent: TStyle): TStyle;
@@ -2187,7 +2436,8 @@ var
       for C in R.Compounds do
       begin
         if (C.TypeName <> '') and Assigned(AKnownType) and not AKnownType(C.TypeName) then
-          AddError(Result, ASheet.FileName, R.Line, R.Col, 'LUMI2004', 'no control type ' + C.TypeName);
+          AddError(Result, ASheet.FileName, R.Line, R.Col, 'LUMI2004', 'no control type ' + C.TypeName +
+            ' (a form made in code: register its sheet with RegisterFormStyle and select it with :root)');
         if (C.Part <> '') and not KnownPart(C.Part) then
           AddError(Result, ASheet.FileName, R.Line, R.Col, 'LUMI2006', 'no part ::' + C.Part);
         if (C.Id <> '') and Assigned(ASheet.FormClass) then
@@ -2195,7 +2445,8 @@ var
           Found := False;
           for N in Names do
             if SameText(N, C.Id) then Found := True;
-          if not Found then
+          { a form made in code has no file that names its components: nothing to check against }
+          if not Found and (Length(Names) > 0) then
             AddError(Result, ASheet.FileName, R.Line, R.Col, 'LUMI2005',
               Format('no component %s in %s', [C.Id, ASheet.FormClass.ClassName]));
         end;
@@ -2216,7 +2467,8 @@ var
         end;
         Scratch := InitialStyle;
         if not Apply(Scratch, D.Name, V) then
-          AddError(Result, ASheet.FileName, D.Line, D.Col, 'LUMI2003', Format('invalid value for %s: %s', [D.Name, D.Value]));
+          AddError(Result, ASheet.FileName, D.Line, D.Col, 'LUMI2003',
+            Format('invalid value for %s: %s', [D.Name, D.Value]) + ValueHint(D.Name));
       end;
     end;
   end;

@@ -65,6 +65,8 @@ type
     /// </summary>
     /// <param name="AD2D">렌더링에 사용할 D2D 캔버스</param>
     procedure DrawContainerFrame(AD2D: TD2DCanvas); virtual;
+    /// <summary>스타일이 바탕을 말하지 않을 때 칠하는 색. 시스템 색은 테마의 같은 뜻의 색으로 바꿉니다.</summary>
+    function  PaintedBgColor: TColor; override;
     /// <summary>True 면 앱이 <c>Color</c> 를 정했다 — 앱의 CSS 보다 먼저다. 기본은 False(<c>Color</c> 는 CSS 가 없을 때의 바탕).</summary>
     function  ColorIsOwn: Boolean; virtual;
     /// <summary>
@@ -277,6 +279,12 @@ begin
   Result := False;
 end;
 
+function TCustomContainer.PaintedBgColor: TColor;
+begin
+  { 정하지 않은 Color 는 clBtnFace 다 — 그대로 칠하면 어두운 테마에서도 밝은 회색이다 }
+  Result := ThemedColor(PlainColor);
+end;
+
 procedure TCustomContainer.DrawContainerFrame(AD2D: TD2DCanvas);
 begin
   { 스타일 시트 해석 — Vcl.Panel.Paint와 동일한 패턴 }
@@ -288,7 +296,7 @@ begin
 
   { 배경 — transparent 스타일이면 채우지 않음(미설정이면 Color 폴백 = 회귀 0) }
   var LBg: TColor;
-  if ResolveStyleColor(LStyle.Bg, PlainColor, LBg) then
+  if ResolveStyleColor(LStyle.Bg, ThemedColor(PlainColor), LBg) then
   begin
     { 라운드 테두리면 배경도 라운드로 채운다. 사각으로 채우면 반지름 바깥의
       모서리 삼각형까지 배경색이 덮어, 부모색이 다를 때 모서리가 각져 보이고

@@ -1,0 +1,1 @@
+{ "main": "LoaderApp.fpr", "runtimePackages": true, "loadedPackages": ["../own"] }

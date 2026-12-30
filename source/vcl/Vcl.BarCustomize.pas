@@ -39,8 +39,9 @@ type
     FContainer: TBarContainer;
     FBandList: TListBox;
     FItemList: TListBox;
-    FDownButton: TButton;
-    FUpButton: TButton;
+    FDownTool: TToolItem;
+    FTools: TToolBar;
+    FUpTool: TToolItem;
     /// <summary>목록을 채우는 중인가 — 그때 오는 신호는 사용자의 뜻이 아니다.</summary>
     FFilling: Boolean;
     function  CurrentBar: TToolBar;
@@ -49,7 +50,7 @@ type
     procedure FillBands;
     procedure FillItems;
     procedure ItemChecked(ASender: TObject; AIndex: Integer);
-    procedure MoveClick(ASender: TObject);
+    procedure MoveItem(ADelta: Integer);
     procedure ResetClick(ASender: TObject);
     procedure UpdateButtons;
   protected
@@ -71,12 +72,12 @@ type
   end;
 
 resourcestring
-  SBarCustomizeTitle = '도구 모음 사용자 지정';
+  SBarCustomizeTitle = '툴바 사용자 지정';
   SBarCustomizeResetToDefaultCaption = '기본값으로';
-  SBarCustomizeLeftCapCaption = '도구 모음';
-  SBarCustomizeUpButtonHint = '고른 단추를 한 칸 앞으로 옮깁니다.';
-  SBarCustomizeDownButtonHint = '고른 단추를 한 칸 뒤로 옮깁니다.';
-  SBarCustomizeRightCapCaption = '단추';
+  SBarCustomizeLeftCapCaption = '툴바';
+  SBarCustomizeUpButtonHint = '고른 버튼을 한 칸 앞으로 옮깁니다.';
+  SBarCustomizeDownButtonHint = '고른 버튼을 한 칸 뒤로 옮깁니다.';
+  SBarCustomizeRightCapCaption = '버튼';
 
 implementation
 
@@ -97,7 +98,6 @@ const
   DIALOG_WIDTH = 560;
   DIALOG_HEIGHT = 420;
   COLUMN_GAP = 12;
-  MOVE_BUTTON_WIDTH = 32;
 
 { 툴팁 문자열에서 <b>제목만</b> 뽑아 평문으로 돌려준다.
 
@@ -207,34 +207,6 @@ begin
   FBandList.OnCheckClick := BandChecked;
   FBandList.OnSelect := BandSelected;
 
-  { ── 가운데: 위/아래 단추 ── }
-  { 주의: <b>양쪽에 틈을 둔다</b> — 폭을 <c>단추 + 한 틈</c> 으로 잡으면 단추의 <b>오른쪽 변이
-    창 가장자리에 붙어</b> 잘린 것처럼 보인다. 왼쪽 틈은 목록과
-    떼는 몫, 오른쪽 틈은 창 가장자리와 떼는 몫이라 둘 다 필요하다. }
-  var LMid := TPanel.Create(Self);
-  LMid.Parent := ContentPanel;
-  LMid.Align := alRight;
-  LMid.Width := ScaleValue(MOVE_BUTTON_WIDTH) + LGap * 2;
-
-  { 주의: <b>글자 글리프(▲▼)가 아니라 아이콘이다.</b> 그 글자는 글꼴마다 크기·굵기가 달라
-    <b>단추 가운데에 작게 찍히거나 잘려</b> 무엇을 누르는 것인지 흐려진다 — 나머지 화면이
-    전부 SVG 아이콘인데 여기만 글자였다. }
-  FUpButton := TButton.Create(Self);
-  FUpButton.Parent := LMid;
-  FUpButton.SetBounds(LGap, ScaleValue(28), ScaleValue(MOVE_BUTTON_WIDTH), ScaleValue(26));
-  FUpButton.IconName := 'arrow-up';
-  FUpButton.Hint := SRes(@SBarCustomizeUpButtonHint);
-  FUpButton.Tag := -1;
-  FUpButton.OnClick := MoveClick;
-
-  FDownButton := TButton.Create(Self);
-  FDownButton.Parent := LMid;
-  FDownButton.SetBounds(LGap, ScaleValue(60), ScaleValue(MOVE_BUTTON_WIDTH), ScaleValue(26));
-  FDownButton.IconName := 'arrow-down';
-  FDownButton.Hint := SRes(@SBarCustomizeDownButtonHint);
-  FDownButton.Tag := 1;
-  FDownButton.OnClick := MoveClick;
-
   { ── 오른쪽: 고른 도구 모음의 단추 ── }
   var LRight := TPanel.Create(Self);
   LRight.Parent := ContentPanel;
@@ -252,6 +224,17 @@ begin
   LRightCap.AutoSize := False;
   LRightCap.Height := ScaleValue(20);
 
+  { 순서를 바꾸는 단추는 목록 위의 툴바 }
+  FTools := TToolBar.Create(Self);
+  FTools.Parent := LRight;
+  FTools.Align := alTop;
+  FTools.Height := ScaleValue(30);
+  FTools.ShowHint := True;
+  FUpTool := FTools.AddButton('arrow-up', procedure begin MoveItem(-1); end);
+  FUpTool.Hint := SRes(@SBarCustomizeUpButtonHint);
+  FDownTool := FTools.AddButton('arrow-down', procedure begin MoveItem(1); end);
+  FDownTool.Hint := SRes(@SBarCustomizeDownButtonHint);
+
   FItemList := TListBox.Create(Self);
   FItemList.Parent := LRight;
   FItemList.Align := alClient;
@@ -259,13 +242,6 @@ begin
   FItemList.CheckStyle := lcsSwitch;
   FItemList.OnCheckClick := ItemChecked;
   FItemList.OnSelect := BandSelected;
-
-  { 주의: <b>탭 차례를 눈으로 읽는 차례에 맞춘다</b> — 「도구 모음 ▸ 단추 ▸ ▲▼」다.
-    주의: 기본 차례는 <b>만든 차례</b>라, 위/아래 단추가 든 가운데 판을 먼저 만들므로
-    그대로 두면 왼쪽 목록에서 Tab 을 누를 때 <b>오른쪽 목록을 건너뛰고 ▲ 로 간다</b>.
-    주의: 만드는 차례를 바꾸지 않는 까닭: <c>alClient</c> 인 오른쪽 판은 <b>마지막에</b> 만들어야
-    남은 자리를 차지한다(위 푸터의 같은 이유). 배치 차례와 탭 차례는 다른 것이므로 따로 적는다. }
-  LRight.TabOrder := LMid.TabOrder;
 
   FillBands;
 end;
@@ -447,7 +423,7 @@ begin
   FContainer.Relayout;
 end;
 
-procedure TBarCustomizeDialog.MoveClick(ASender: TObject);
+procedure TBarCustomizeDialog.MoveItem(ADelta: Integer);
 begin
   var LAt := FItemList.SelectedIndex;
 
@@ -463,8 +439,7 @@ begin
     Exit;
   end;
 
-  var LStep := TButton(ASender).Tag;
-  var LNext := LAt + LStep;
+  var LNext := LAt + ADelta;
 
   if (LNext < 0) or (LNext >= FItemList.Items.Count) then
   begin
@@ -500,8 +475,9 @@ begin
   var LAt := FItemList.SelectedIndex;
   var LCount := FItemList.Items.Count;
 
-  FUpButton.Enabled := (LAt > 0) and (LCount > 1);
-  FDownButton.Enabled := (LAt >= 0) and (LAt < LCount - 1);
+  FUpTool.Enabled := (LAt > 0) and (LCount > 1);
+  FDownTool.Enabled := (LAt >= 0) and (LAt < LCount - 1);
+  FTools.Invalidate;
 end;
 
 {$ENDREGION}

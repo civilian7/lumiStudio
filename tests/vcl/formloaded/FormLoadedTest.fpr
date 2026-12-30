@@ -7,7 +7,8 @@ program FormLoadedTest;
 {$REGION 'uses'}
 uses
   LumiTests,
-  FormLoadedTests;
+  FormLoadedTests,
+  FormMembersTests;
 {$ENDREGION}
 
 begin

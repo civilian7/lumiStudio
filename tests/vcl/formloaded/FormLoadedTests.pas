@@ -17,6 +17,7 @@ uses
   Vcl.FormFile,
   Vcl.Panel,
   Vcl.Frame,
+  Vcl.LayoutForm,
   Vcl.Forms;
 {$ENDREGION}
 
@@ -106,6 +107,7 @@ type
     procedure DataModule_OfThePlatform;
     procedure CreateNew_ReadsNoFile;
     procedure CreateForm_SetsTheVariableFirst;
+    procedure LayoutForm_CanBeTheMainForm;
     procedure WrongFile_IsNotToldLoaded;
     procedure Components_AreTheApplicationsOnly;
     procedure Commands_KeepTheirShortcuts;
@@ -116,6 +118,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.UITypes,
+  Vcl.Base.Forms,
   Vcl.ShortCuts,
   Vcl.ActionList;
 {$ENDREGION}
@@ -317,6 +320,21 @@ begin
     Chk.IsTrue(WasSet, 'OnCreate may use the form''s variable');
   finally
     FreeAndNil(MadeForm);
+  end;
+end;
+
+procedure TFormLoadedTests.LayoutForm_CanBeTheMainForm;
+begin
+  var Application := Vcl.Base.Forms.Application;
+  var Kept := Application.MainForm;
+  var Window: TLayoutForm := nil;
+  Application.SetMainForm(nil);
+  try
+    Application.CreateForm(TLayoutForm, Window);
+    CheckTrue(Application.MainForm = Window, 'the first form made is the main form');
+  finally
+    Window.Free;
+    Application.SetMainForm(Kept);
   end;
 end;
 

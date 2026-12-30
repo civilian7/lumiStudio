@@ -93,12 +93,22 @@ foreach ($tool in 'lumires', 'lumi', 'lumilsp', 'lumidbg', 'lumidesign') {
 Build-Tool (Join-Path $Root 'tools\lumires\lumires.pas') @('-dLUMIRES_ICON')
 Write-Host '  [OK] bin\lumires.exe'
 
+# lumi's own Setup (source\setup): the program every installer starts with, and the uninstaller; without symbols, as it is
+# copied into each. A product's own Setup: tools\installer\build-installer.ps1
+$setupSource = Join-Path $Root 'source\setup'
+& $lumires (Join-Path $setupSource 'lumisetup.rc') -o (Join-Path $setupSource 'lumisetup.res')
+if ($LASTEXITCODE -ne 0) { throw 'lumisetup.res was not made' }
+$setupUnits = Join-Path $Out 'setup'
+New-Item -ItemType Directory -Force -Path $setupUnits | Out-Null
+Build-Tool (Join-Path $setupSource 'lumisetup.pas') @('-Xs', '-XX', '-CX', '-O2', "-FU$setupUnits", "-Fu$setupSource")
+Write-Host '  [OK] bin\lumisetup.exe'
+
 foreach ($tool in 'lumi', 'lumilsp', 'lumidbg') {
   $src = Join-Path $Root "tools\$tool\$tool.pas"
   $log = & (Join-Path $Bin 'ppcx64.exe') -n "@$toolsCfg" "@$(Join-Path $Root 'platform.cfg')" `
     -B "-FU$Out" "-FE$(Join-Path $Root 'bin')" "-Fu$(Join-Path $Root 'tools\common')" "-Fu$(Join-Path $Root 'tools\common\migrate')" `
     "-Fu$(Join-Path $Root 'source\net')" "-Fu$(Join-Path $Root 'source\system')" `
-    "-Fu$(Join-Path $Root 'source\ide\insight')" $src 2>&1 | ForEach-Object { "$_" }
+    "-Fu$(Join-Path $Root 'source\ide\insight')" "-Fu$setupSource" $src 2>&1 | ForEach-Object { "$_" }
   if ($LASTEXITCODE -ne 0) {
     $log | Select-String 'Error|Fatal' | ForEach-Object { "  $_" }
     throw "$tool did not compile"
@@ -121,7 +131,7 @@ New-Item -ItemType Directory -Force -Path $DesignOut | Out-Null
 $designArgs = @('-n', "@$(Join-Path $Lib 'base.cfg')", "@$(Join-Path $Root 'platform.cfg')",
   "@$(Join-Path $Lib 'packages.cfg')", "-Fi$(Join-Path $Root 'source')", "-Fu$Lib",
   '-FPrtlwin', '-FPrtl', '-FPrtlwinx', '-FPdbrtl', '-FPnetbase', '-FPtlsbase', '-FPhttpbase', '-FPhttptls', '-FPhttpserver', '-FPnet', '-FPnettls', '-FPnethttp', '-FPnetserver', '-FPnetapiclient', '-FPvcl', '-FPvclctrls', '-FPvclx', '-FPvclgrid', '-FPvcldb', '-FPdesignide', "-FU$DesignOut", "-FE$(Join-Path $Root 'bin')",
-  "-Fu$(Join-Path $Root 'tools\lumidesign')", "-Fu$(Join-Path $Root 'tools\common')", (Join-Path $Root 'tools\lumidesign\lumidesign.pas'))
+  "-Fu$(Join-Path $Root 'tools\lumidesign')", "-Fu$(Join-Path $Root 'tools\common')", "-Fu$(Join-Path $Root 'source\ide\insight')", (Join-Path $Root 'tools\lumidesign\lumidesign.pas'))
 $log = & (Join-Path $Bin 'ppcx64.exe') @designArgs 2>&1 | ForEach-Object { "$_" }
 if ($LASTEXITCODE -ne 0) {
   $log | Select-String 'Error|Fatal' | ForEach-Object { "  $_" }

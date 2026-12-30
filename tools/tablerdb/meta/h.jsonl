@@ -1,0 +1,220 @@
+{"name":"h-1","title":"제목 1","desc":"글자 H와 숫자 1이다. 1단계 제목 서식에 쓴다.","tags":["H1","제목","머리글","서식"]}
+{"name":"h-2","title":"제목 2","desc":"글자 H와 숫자 2이다. 2단계 제목 서식에 쓴다.","tags":["H2","제목","소제목","서식"]}
+{"name":"h-3","title":"제목 3","desc":"글자 H와 숫자 3이다. 3단계 제목 서식에 쓴다.","tags":["H3","제목","소제목","서식"]}
+{"name":"h-4","title":"제목 4","desc":"글자 H와 숫자 4이다. 4단계 제목 서식에 쓴다.","tags":["H4","제목","소제목","서식"]}
+{"name":"h-5","title":"제목 5","desc":"글자 H와 숫자 5이다. 5단계 제목 서식에 쓴다.","tags":["H5","제목","소제목","서식"]}
+{"name":"h-6","title":"제목 6","desc":"글자 H와 숫자 6이다. 6단계 제목 서식에 쓴다.","tags":["H6","제목","소제목","서식"]}
+{"name":"hammer","title":"망치","desc":"비스듬히 놓인 망치이다. 빌드나 수리에 쓴다.","tags":["망치","빌드","수리","공구","도구","공사"]}
+{"name":"hammer-drill","title":"해머 드릴","desc":"아래로 향한 전동 드릴이다. 공구나 공사 작업에 쓴다.","tags":["드릴","전동 공구","공사","수리","DIY"]}
+{"name":"hammer-off","title":"망치 끔","desc":"망치에 사선을 그었다.","tags":["망치","빌드 끔","수리 불가","비활성"]}
+{"name":"hand-click","title":"손가락 클릭","desc":"검지로 누르는 손과 그 위의 짧은 빛줄기이다. 클릭이나 터치 동작을 나타낼 때 쓴다.","tags":["클릭","터치","누르기","선택","손가락"]}
+{"name":"hand-click-off","title":"클릭 끔","desc":"검지로 누르는 손에 빗금을 그었다. 클릭이나 터치를 막은 상태에 쓴다.","tags":["클릭 금지","터치 끔","비활성","손가락"]}
+{"name":"hand-finger","title":"위를 가리키는 손","desc":"검지를 위로 편 손이다. 포인터 커서나 터치 표시에 쓴다.","tags":["손가락","가리키기","포인터","커서","터치"]}
+{"name":"hand-finger-down","title":"아래를 가리키는 손","desc":"검지로 아래를 가리키는 손이다.","tags":["손가락","아래","가리키기","방향","포인터"]}
+{"name":"hand-finger-left","title":"왼쪽을 가리키는 손","desc":"검지로 왼쪽을 가리키는 손이다.","tags":["손가락","왼쪽","가리키기","방향","포인터"]}
+{"name":"hand-finger-off","title":"손가락 터치 끔","desc":"검지를 편 손에 빗금을 그었다. 터치를 쓸 수 없는 상태에 쓴다.","tags":["터치 금지","터치 끔","비활성","손가락"]}
+{"name":"hand-finger-right","title":"오른쪽을 가리키는 손","desc":"검지로 오른쪽을 가리키는 손이다.","tags":["손가락","오른쪽","가리키기","방향","포인터"]}
+{"name":"hand-grab","title":"손으로 잡기","desc":"손가락을 구부려 움켜쥔 손이다. 끌기나 화면 이동 커서에 쓴다.","tags":["잡기","끌기","드래그","이동","손 커서"]}
+{"name":"hand-little-finger","title":"새끼손가락 손","desc":"새끼손가락을 편 손이다.","tags":["새끼손가락","손","손동작","약속"]}
+{"name":"hand-love-you","title":"사랑해 손동작","desc":"엄지, 검지, 새끼손가락을 편 손이다. 수어의 사랑해나 록 손동작에 쓴다.","tags":["사랑해","수어","록","손동작","콘서트"]}
+{"name":"hand-middle-finger","title":"가운뎃손가락 손","desc":"가운뎃손가락을 편 손이다. 모욕하는 손동작이다.","tags":["가운뎃손가락","욕","손동작","모욕"]}
+{"name":"hand-move","title":"손가락 밀기","desc":"검지를 편 손과 손끝 양옆의 움직임 선이다. 밀기나 끌기 동작에 쓴다.","tags":["밀기","스와이프","드래그","이동","터치"]}
+{"name":"hand-off","title":"손 끔","desc":"편 손바닥에 빗금을 그었다. 만지지 말라는 표시에 쓴다.","tags":["만지지 마시오","손대지 않기","금지","비활성"]}
+{"name":"hand-ring-finger","title":"약손가락 손","desc":"약손가락을 편 손이다.","tags":["약손가락","넷째 손가락","손","손동작"]}
+{"name":"hand-sanitizer","title":"손 소독제","desc":"십자 표시가 있는 펌프형 소독제 병이다.","tags":["손 소독제","소독","위생","방역","청결"]}
+{"name":"hand-stop","title":"손바닥 정지","desc":"손바닥을 편 손이다. 멈춤이나 차단을 나타낼 때 쓴다.","tags":["정지","멈춤","차단","손바닥","대기"]}
+{"name":"hand-three-fingers","title":"손가락 셋","desc":"손가락 세 개를 편 손이다.","tags":["셋","세 손가락","손동작","숫자","터치"]}
+{"name":"hand-two-fingers","title":"손가락 둘","desc":"손가락 두 개를 편 손이다. 두 손가락 터치나 브이 표시에 쓴다.","tags":["둘","두 손가락","브이","평화","손동작"]}
+{"name":"hanger","title":"옷걸이","desc":"고리가 달린 옷걸이이다. 의류나 물품 보관소에 쓴다.","tags":["행거","의류","옷장","보관소","패션"]}
+{"name":"hanger-2","title":"천 걸린 옷걸이","desc":"아래 막대에 천이 걸린 옷걸이이다. 세탁소나 옷 보관에 쓴다.","tags":["옷걸이","세탁","의류","옷장"]}
+{"name":"hanger-off","title":"옷걸이 끔","desc":"옷걸이에 빗금이 그어져 있다.","tags":["옷걸이 없음","보관 불가","비활성","빗금"]}
+{"name":"hash","title":"샵 기호","desc":"# 기호이다. 해시태그, 번호, 채널에 쓴다.","tags":["해시태그","샵","번호","채널","태그","우물 정"]}
+{"name":"haze","title":"연무","desc":"지평선 위의 해 아래에 가로줄이 있다.","tags":["연무","흐린 해","날씨","미세먼지"]}
+{"name":"haze-moon","title":"밤 연무","desc":"달 아래에 가로줄이 있다.","tags":["밤안개","연무","야간 날씨","달"]}
+{"name":"hdr","title":"HDR","desc":"HDR 세 글자를 그렸다. 고명암 촬영이나 영상 설정에 쓴다.","tags":["HDR","고명암","화질","사진","영상"]}
+{"name":"heading","title":"제목 서식","desc":"글자 H이다. 문단을 제목으로 바꿀 때 쓴다.","tags":["제목","머리글","헤딩","서식"]}
+{"name":"heading-off","title":"제목 서식 끔","desc":"글자 H에 빗금이 그어져 있다.","tags":["제목 해제","본문","서식 끔"]}
+{"name":"headphones","title":"헤드폰","desc":"머리에 쓰는 헤드폰이다.","tags":["헤드폰","음악 듣기","오디오","이어폰","팟캐스트"]}
+{"name":"headphones-off","title":"헤드폰 끔","desc":"헤드폰에 빗금을 그었다.","tags":["소리 끔","헤드폰","음소거","비활성"]}
+{"name":"headset","title":"헤드셋","desc":"마이크가 달린 헤드셋이다. 고객 지원 항목에 쓴다.","tags":["헤드셋","고객센터","상담","지원","통화"]}
+{"name":"headset-off","title":"헤드셋 끔","desc":"헤드셋에 빗금을 그었다.","tags":["상담 중지","헤드셋","음소거","비활성"]}
+{"name":"health-recognition","title":"건강 인식","desc":"네 모서리 틀 안에 하트가 있는 그림이다. 건강 측정 기능에 쓴다.","tags":["건강","하트","스캔","측정","검진"]}
+{"name":"heart","title":"하트","desc":"테두리만 그린 하트이다. 좋아요와 즐겨찾기에 쓴다.","tags":["하트","좋아요","즐겨찾기","찜","사랑"]}
+{"name":"heart-bitcoin","title":"비트코인 하트","desc":"하트 옆에 비트코인 기호가 있다.","tags":["비트코인","암호화폐","관심","좋아요","하트"]}
+{"name":"heart-bolt","title":"하트 번개","desc":"하트 옆에 번개가 있다.","tags":["하트","번개","에너지","빠름"]}
+{"name":"heart-broken","title":"깨진 하트","desc":"가운데가 갈라진 하트이다. 실연이나 싫어요를 나타낼 때 쓴다.","tags":["깨진 마음","실연","이별","싫어요","슬픔"]}
+{"name":"heart-cancel","title":"하트 차단","desc":"하트 옆에 금지 표시가 있다.","tags":["하트","차단","취소","금지","즐겨찾기"]}
+{"name":"heart-check","title":"하트 체크","desc":"하트 옆에 체크가 있다.","tags":["하트","체크","확인","승인","즐겨찾기"]}
+{"name":"heart-code","title":"하트 코드","desc":"하트 옆에 꺾쇠 괄호가 있다.","tags":["하트","코드","개발","프로그래밍"]}
+{"name":"heart-cog","title":"하트 설정","desc":"하트 옆에 톱니바퀴가 있다.","tags":["하트","톱니바퀴","즐겨찾기 설정","환경 설정"]}
+{"name":"heart-discount","title":"할인 하트","desc":"하트 옆에 퍼센트 기호가 있다. 관심 상품 할인 표시에 쓴다.","tags":["할인","관심 상품","찜","혜택","하트"]}
+{"name":"heart-dollar","title":"하트 달러","desc":"하트 옆에 달러 기호가 있다.","tags":["하트","달러","후원","기부","금액"]}
+{"name":"heart-down","title":"하트 내림","desc":"하트 옆에 아래 화살표가 있다.","tags":["하트","아래","감소","하락"]}
+{"name":"heart-exclamation","title":"하트 느낌표","desc":"하트 옆에 느낌표가 있다.","tags":["하트","느낌표","주의","경고","중요"]}
+{"name":"heart-flame","title":"하트 불꽃","desc":"하트 옆에 불꽃이 있다.","tags":["하트","불꽃","인기","급상승","열정"]}
+{"name":"heart-handshake","title":"하트 악수","desc":"하트 안에서 두 손이 맞잡았다. 기부, 후원, 협력에 쓴다.","tags":["후원","기부","협력","봉사","신뢰"]}
+{"name":"heart-key","title":"하트 열쇠","desc":"하트 옆에 열쇠가 있다.","tags":["하트","열쇠","비밀","인증"]}
+{"name":"heart-minus","title":"하트 빼기","desc":"하트 옆에 빼기가 있다. 찜을 해제할 때 쓴다.","tags":["하트","찜 해제","즐겨찾기 해제","좋아요 취소","빼기"]}
+{"name":"heart-off","title":"하트 끔","desc":"하트에 사선을 그었다.","tags":["하트","끄기","좋아요 해제","사용 안 함"]}
+{"name":"heart-pause","title":"하트 일시 중지","desc":"하트 옆에 일시 중지 표시가 있다.","tags":["하트","일시 중지","보류","대기"]}
+{"name":"heart-pin","title":"하트 위치","desc":"하트 옆에 지도 핀이 있다.","tags":["하트","위치","핀","찜한 장소","지도"]}
+{"name":"heart-plus","title":"하트 추가","desc":"하트 옆에 더하기가 있다. 즐겨찾기에 넣을 때 쓴다.","tags":["하트","즐겨찾기 추가","찜하기","위시리스트"]}
+{"name":"heart-question","title":"하트 물음표","desc":"하트 옆에 물음표가 있다.","tags":["하트","물음표","도움말","문의"]}
+{"name":"heart-rate-monitor","title":"심박 모니터","desc":"화면에 심전도 파형이 뜬 모니터이다.","tags":["심박","심전도","환자 감시","병원","의료 장비"]}
+{"name":"heart-search","title":"하트 검색","desc":"하트 옆에 돋보기가 있다.","tags":["하트","돋보기","즐겨찾기 찾기","탐색"]}
+{"name":"heart-share","title":"하트 공유","desc":"하트 옆에 비스듬한 화살표가 있다.","tags":["하트","화살표","찜 공유","보내기"]}
+{"name":"heart-spark","title":"하트 반짝임","desc":"하트 옆에 반짝임 표시가 있다.","tags":["하트","반짝임","AI","추천","새로움"]}
+{"name":"heart-star","title":"하트 별","desc":"하트 옆에 별이 있다.","tags":["하트","별","평점","북마크"]}
+{"name":"heart-up","title":"하트 올림","desc":"하트 옆에 위 화살표가 있다.","tags":["하트","위","증가","상승"]}
+{"name":"heart-x","title":"하트 X","desc":"하트 옆에 X 표시가 있다.","tags":["하트","X","즐겨찾기 제거","취소"]}
+{"name":"heartbeat","title":"하트 심박","desc":"하트 안에 맥박 파형이 지난다. 심박이나 건강 상태 표시에 쓴다.","tags":["심박","맥박","건강","의료","운동"]}
+{"name":"hearts","title":"하트 둘","desc":"큰 하트에 작은 하트가 겹쳐 있다.","tags":["하트","사랑","커플","연애"]}
+{"name":"hearts-off","title":"하트 둘 끔","desc":"겹친 하트에 사선을 그었다.","tags":["하트","끄기","사랑","사용 안 함"]}
+{"name":"helicopter","title":"헬리콥터","desc":"옆에서 본 헬리콥터이다.","tags":["헬리콥터","헬기","항공","비행"]}
+{"name":"helicopter-landing","title":"헬기 착륙장","desc":"사각형 안에 글자 H가 있다. 헬기 착륙장 표시에 쓴다.","tags":["헬기장","착륙장","헬리포트","H"]}
+{"name":"helmet","title":"헬멧","desc":"옆에서 본 안전 헬멧이다.","tags":["헬멧","안전모","보호","오토바이","안전"]}
+{"name":"helmet-off","title":"헬멧 끔","desc":"헬멧에 사선을 그었다.","tags":["헬멧","끄기","사용 안 함","안전모"]}
+{"name":"help","title":"도움말","desc":"원 안에 큰 물음표가 있는 그림이다. 도움말을 열 때 쓴다.","tags":["도움말","물음표","안내","문의","설명"]}
+{"name":"help-circle","title":"원 안 물음표","desc":"원 안에 물음표가 있는 그림이다. 설명 단추에 쓴다.","tags":["도움말","물음표","안내","설명"]}
+{"name":"help-hexagon","title":"육각형 물음표","desc":"육각형 안에 물음표가 있는 그림이다.","tags":["도움말","물음표","육각형","문의"]}
+{"name":"help-octagon","title":"팔각형 물음표","desc":"팔각형 안에 물음표가 있는 그림이다.","tags":["도움말","물음표","팔각형","문의"]}
+{"name":"help-off","title":"도움말 끔","desc":"빗금이 그어진 원 안 물음표이다. 도움말을 끌 때 쓴다.","tags":["도움말 끄기","안내 숨기기","비활성"]}
+{"name":"help-small","title":"작은 물음표","desc":"테두리 없는 작은 물음표이다.","tags":["물음표","도움말","작은","설명"]}
+{"name":"help-square","title":"사각형 물음표","desc":"사각형 안에 물음표가 있는 그림이다.","tags":["도움말","물음표","사각형","문의"]}
+{"name":"help-square-rounded","title":"둥근 사각형 물음표","desc":"모서리가 둥근 사각형 안에 물음표가 있는 그림이다.","tags":["도움말","물음표","둥근 사각형","문의"]}
+{"name":"help-triangle","title":"삼각형 물음표","desc":"삼각형 안에 물음표가 있는 그림이다.","tags":["물음표","확인 필요","삼각형","주의"]}
+{"name":"hemisphere","title":"반구","desc":"평평한 면이 위인 그릇 모양 반구이다.","tags":["반구","입체","3D","그릇","돔"]}
+{"name":"hemisphere-off","title":"반구 끔","desc":"반구에 사선을 그었다.","tags":["반구","끄기","사용 안 함","입체"]}
+{"name":"hemisphere-plus","title":"반구 추가","desc":"반구 옆에 더하기가 있다.","tags":["반구","반구 추가","입체"]}
+{"name":"hexagon","title":"육각형","desc":"테두리만 그린 육각형이다.","tags":["육각형","도형","벌집","다각형"]}
+{"name":"hexagon-3d","title":"입체 육각형","desc":"육각형 안에 정육면체 선이 겹쳐 있다.","tags":["육각형","3D","큐브","등각"]}
+{"name":"hexagon-asterisk","title":"육각형 별표","desc":"육각형 안에 별표가 있다.","tags":["별표","육각형","필수","중요"]}
+{"name":"hexagon-letter-a","title":"육각형 안 글자 A","desc":"육각형 안에 글자 A가 있다.","tags":["A","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-b","title":"육각형 안 글자 B","desc":"육각형 안에 글자 B가 있다.","tags":["B","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-c","title":"육각형 안 글자 C","desc":"육각형 안에 글자 C가 있다.","tags":["C","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-d","title":"육각형 안 글자 D","desc":"육각형 안에 글자 D가 있다.","tags":["D","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-e","title":"육각형 안 글자 E","desc":"육각형 안에 글자 E가 있다.","tags":["E","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-f","title":"육각형 안 글자 F","desc":"육각형 안에 글자 F가 있다.","tags":["F","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-g","title":"육각형 안 글자 G","desc":"육각형 안에 글자 G가 있다.","tags":["G","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-h","title":"육각형 안 글자 H","desc":"육각형 안에 글자 H가 있다.","tags":["H","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-i","title":"육각형 안 글자 I","desc":"육각형 안에 글자 I가 있다.","tags":["I","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-j","title":"육각형 안 글자 J","desc":"육각형 안에 글자 J가 있다.","tags":["J","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-k","title":"육각형 안 글자 K","desc":"육각형 안에 글자 K가 있다.","tags":["K","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-l","title":"육각형 안 글자 L","desc":"육각형 안에 글자 L이 있다.","tags":["L","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-m","title":"육각형 안 글자 M","desc":"육각형 안에 글자 M이 있다.","tags":["M","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-n","title":"육각형 안 글자 N","desc":"육각형 안에 글자 N이 있다.","tags":["N","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-o","title":"육각형 안 글자 O","desc":"육각형 안에 글자 O가 있다.","tags":["O","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-p","title":"육각형 안 글자 P","desc":"육각형 안에 글자 P가 있다.","tags":["P","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-q","title":"육각형 안 글자 Q","desc":"육각형 안에 글자 Q가 있다.","tags":["Q","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-r","title":"육각형 안 글자 R","desc":"육각형 안에 글자 R이 있다.","tags":["R","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-s","title":"육각형 안 글자 S","desc":"육각형 안에 글자 S가 있다.","tags":["S","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-t","title":"육각형 안 글자 T","desc":"육각형 안에 글자 T가 있다.","tags":["T","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-u","title":"육각형 안 글자 U","desc":"육각형 안에 글자 U가 있다.","tags":["U","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-v","title":"육각형 안 글자 V","desc":"육각형 안에 글자 V가 있다.","tags":["V","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-w","title":"육각형 안 글자 W","desc":"육각형 안에 글자 W가 있다.","tags":["W","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-x","title":"육각형 안 글자 X","desc":"육각형 안에 글자 X가 있다.","tags":["X","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-y","title":"육각형 안 글자 Y","desc":"육각형 안에 글자 Y가 있다.","tags":["Y","글자","알파벳","육각형"]}
+{"name":"hexagon-letter-z","title":"육각형 안 글자 Z","desc":"육각형 안에 글자 Z가 있다.","tags":["Z","글자","알파벳","육각형"]}
+{"name":"hexagon-minus","title":"육각형 안 빼기","desc":"육각형 안에 빼기가 있다.","tags":["빼기","육각형","제거"]}
+{"name":"hexagon-minus-2","title":"육각형 모서리 빼기","desc":"육각형 오른쪽 아래에 빼기가 붙어 있다.","tags":["빼기","육각형","감소"]}
+{"name":"hexagon-number-0","title":"육각형 안 숫자 0","desc":"육각형 안에 숫자 0이 있다.","tags":["0","육각형","번호","배지"]}
+{"name":"hexagon-number-1","title":"육각형 안 숫자 1","desc":"육각형 안에 숫자 1이 있다.","tags":["1","육각형","번호","배지"]}
+{"name":"hexagon-number-2","title":"육각형 안 숫자 2","desc":"육각형 안에 숫자 2가 있다.","tags":["2","육각형","번호","배지"]}
+{"name":"hexagon-number-3","title":"육각형 안 숫자 3","desc":"육각형 안에 숫자 3이 있다.","tags":["3","육각형","번호","배지"]}
+{"name":"hexagon-number-4","title":"육각형 안 숫자 4","desc":"육각형 안에 숫자 4가 있다.","tags":["4","육각형","번호","배지"]}
+{"name":"hexagon-number-5","title":"육각형 안 숫자 5","desc":"육각형 안에 숫자 5가 있다.","tags":["5","육각형","번호","배지"]}
+{"name":"hexagon-number-6","title":"육각형 안 숫자 6","desc":"육각형 안에 숫자 6이 있다.","tags":["6","육각형","번호","배지"]}
+{"name":"hexagon-number-7","title":"육각형 안 숫자 7","desc":"육각형 안에 숫자 7이 있다.","tags":["7","육각형","번호","배지"]}
+{"name":"hexagon-number-8","title":"육각형 안 숫자 8","desc":"육각형 안에 숫자 8이 있다.","tags":["8","육각형","번호","배지"]}
+{"name":"hexagon-number-9","title":"육각형 안 숫자 9","desc":"육각형 안에 숫자 9가 있다.","tags":["9","육각형","번호","배지"]}
+{"name":"hexagon-off","title":"육각형 끔","desc":"육각형에 사선을 그었다.","tags":["육각형","끄기","사용 안 함"]}
+{"name":"hexagon-plus","title":"육각형 안 더하기","desc":"육각형 안에 더하기가 있다.","tags":["더하기","육각형","추가"]}
+{"name":"hexagon-plus-2","title":"육각형 모서리 더하기","desc":"육각형 오른쪽 아래에 더하기가 붙어 있다.","tags":["더하기","육각형","추가","도형"]}
+{"name":"hexagonal-prism","title":"육각기둥","desc":"비스듬히 본 육각기둥이다.","tags":["육각기둥","각기둥","입체","3D"]}
+{"name":"hexagonal-prism-off","title":"육각기둥 끔","desc":"육각기둥에 사선을 그었다.","tags":["육각기둥","끄기","사용 안 함"]}
+{"name":"hexagonal-prism-plus","title":"육각기둥 추가","desc":"육각기둥 옆에 더하기가 있다.","tags":["육각기둥","입체 추가","3D"]}
+{"name":"hexagonal-pyramid","title":"육각뿔","desc":"비스듬히 본 육각뿔이다.","tags":["육각뿔","각뿔","피라미드","입체","3D"]}
+{"name":"hexagonal-pyramid-off","title":"육각뿔 끔","desc":"육각뿔에 사선을 그었다.","tags":["육각뿔","끄기","사용 안 함"]}
+{"name":"hexagonal-pyramid-plus","title":"육각뿔 추가","desc":"육각뿔 옆에 더하기가 있다.","tags":["육각뿔","입체 추가","피라미드"]}
+{"name":"hexagons","title":"육각형 셋","desc":"육각형 세 개가 벌집처럼 붙어 있다. 모듈이나 분자 구조에 쓴다.","tags":["벌집","육각형","모듈","분자","클러스터"]}
+{"name":"hexagons-off","title":"육각형 셋 끔","desc":"벌집 모양에 사선을 그었다.","tags":["벌집","육각형","끄기","사용 안 함"]}
+{"name":"hierarchy","title":"계층 구조","desc":"위의 원 하나에서 아래 원 둘로 선이 갈라진다. 조직도나 트리에 쓴다.","tags":["계층","조직도","트리","구조","상하 관계"]}
+{"name":"hierarchy-2","title":"네모 계층 구조","desc":"위의 네모에서 아래 네모 둘로 선이 갈라진다.","tags":["계층","조직도","트리","사이트맵","노드"]}
+{"name":"hierarchy-3","title":"3단 계층 구조","desc":"원을 선으로 이어 3단 피라미드를 만들었다.","tags":["계층","피라미드","트리","조직도","다단계"]}
+{"name":"hierarchy-off","title":"계층 구조 끔","desc":"계층 구조 그림에 사선을 그었다.","tags":["계층","조직도","트리","비활성"]}
+{"name":"highlight","title":"형광펜","desc":"형광펜과 칠한 자국이다. 글자에 강조 색을 넣을 때 쓴다.","tags":["형광펜","강조","하이라이트","표시"]}
+{"name":"highlight-off","title":"형광펜 끔","desc":"형광펜에 빗금이 그어져 있다.","tags":["강조 해제","형광펜 지우기","비활성"]}
+{"name":"history","title":"이력","desc":"반시계 방향 화살표가 있는 시계이다. 지난 기록 보기에 쓴다.","tags":["이력","기록","최근","방문 기록","변경 내역"]}
+{"name":"history-off","title":"이력 끔","desc":"빗금이 그어진 이력 시계이다. 기록을 남기지 않을 때 쓴다.","tags":["기록 끄기","이력 삭제","비활성"]}
+{"name":"history-toggle","title":"이력 전환","desc":"테두리 절반이 점선인 시계이다.","tags":["이력","기록 전환","시간","점선 시계"]}
+{"name":"home","title":"집","desc":"지붕과 문이 있는 집이다. 첫 화면으로 가는 단추에 쓴다.","tags":["홈","첫 화면","메인","시작","주택","대시보드"]}
+{"name":"home-2","title":"네모 창 집","desc":"가운데에 네모가 있는 집이다.","tags":["홈","집","주택","메인 화면"]}
+{"name":"home-bitcoin","title":"집 비트코인","desc":"집 옆에 비트코인 기호가 있다.","tags":["집","비트코인","암호화폐","부동산"]}
+{"name":"home-bolt","title":"집 번개","desc":"집 옆에 번개 표시가 있다.","tags":["가정 전력","전기 요금","스마트홈","에너지","집"]}
+{"name":"home-cancel","title":"집 취소","desc":"집 옆에 금지 표시가 있다.","tags":["집","취소","차단","금지","예약 취소"]}
+{"name":"home-check","title":"집 확인","desc":"집 옆에 체크 표시가 있다.","tags":["집","확인","완료","승인","입주 확인"]}
+{"name":"home-cog","title":"집 설정","desc":"집 옆에 톱니바퀴가 있다. 스마트홈이나 첫 화면 설정에 쓴다.","tags":["홈 설정","스마트홈","톱니바퀴","환경 설정","집"]}
+{"name":"home-dollar","title":"집값","desc":"집 옆에 달러 기호가 있다.","tags":["집값","임대료","월세","주택 대출","부동산 가격"]}
+{"name":"home-dot","title":"집 알림 점","desc":"집 옆에 작은 원 표시가 있다. 새 소식이 있음을 알릴 때 쓴다.","tags":["홈","알림","새 소식","배지","읽지 않음"]}
+{"name":"home-down","title":"집 내림","desc":"집 옆에 아래 화살표가 있다.","tags":["집","아래 화살표","하락","감소"]}
+{"name":"home-eco","title":"친환경 주택","desc":"집 옆에 나뭇잎이 있다.","tags":["친환경","에너지 절약","녹색","나뭇잎","주택"]}
+{"name":"home-edit","title":"집 편집","desc":"집 옆에 연필이 있다. 주택 정보를 고칠 때 쓴다.","tags":["주소 수정","집 정보 편집","연필","수리","리모델링"]}
+{"name":"home-exclamation","title":"집 경고","desc":"집 옆에 느낌표가 있다.","tags":["집","경고","주의","이상 감지","알림"]}
+{"name":"home-flame","title":"집 불꽃","desc":"집 옆에 불꽃이 있다.","tags":["화재","난방","가스","인기 매물","불"]}
+{"name":"home-hand","title":"집 손","desc":"집 옆에 손이 있다.","tags":["주택 보험","돌봄","관리","보호","손"]}
+{"name":"home-heart","title":"집 하트","desc":"집 옆에 하트가 있다. 관심 매물에 쓴다.","tags":["관심 매물","즐겨찾기","찜","좋아요","집"]}
+{"name":"home-infinity","title":"집 무한대","desc":"집 옆에 무한대 기호가 있다.","tags":["집","무한","평생","영구"]}
+{"name":"home-key","title":"집 열쇠","desc":"집 옆에 열쇠가 있다. 입주나 출입 권한에 쓴다.","tags":["입주","열쇠","임대","출입 권한","비밀번호"]}
+{"name":"home-link","title":"집 연결","desc":"집 옆에 점을 이은 연결 표시가 있다.","tags":["스마트홈","기기 연결","네트워크","사물 인터넷","링크"]}
+{"name":"home-lock","title":"집 잠금","desc":"집 옆에 자물쇠가 있다.","tags":["방범","집 잠금","보안","외출 모드","자물쇠"]}
+{"name":"home-minus","title":"집 빼기","desc":"집 옆에 빼기 표시가 있다.","tags":["집 삭제","주소 제거","빼기","주택"]}
+{"name":"home-move","title":"이사","desc":"집 옆에 오른쪽 화살표가 있다. 이사나 주소 이전에 쓴다.","tags":["이사","전출","주소 이전","이동","집"]}
+{"name":"home-off","title":"집 끔","desc":"집에 사선이 그어져 있다.","tags":["집 없음","비활성","홈 해제","사용 안 함"]}
+{"name":"home-pin","title":"집 위치","desc":"집 옆에 위치 핀이 있다.","tags":["집 주소","집 위치","지도","자택","위치 핀"]}
+{"name":"home-plus","title":"집 추가","desc":"집 옆에 더하기 표시가 있다.","tags":["집 추가","주소 추가","매물 등록","새 주택"]}
+{"name":"home-question","title":"집 물음표","desc":"집 옆에 물음표가 있다.","tags":["집","도움말","문의","알 수 없음","질문"]}
+{"name":"home-ribbon","title":"집 리본","desc":"집 옆에 리본 표식이 있다.","tags":["우수 주택","인증","수상","리본","표창"]}
+{"name":"home-search","title":"집 검색","desc":"집 옆에 돋보기가 있다. 매물을 찾을 때 쓴다.","tags":["매물 검색","집 찾기","돋보기","부동산 조회"]}
+{"name":"home-share","title":"집 공유","desc":"집 옆에 비스듬한 화살표가 있다.","tags":["집","매물 공유","전달","보내기"]}
+{"name":"home-shield","title":"집 방패","desc":"집 옆에 방패가 있다. 주택 보안이나 보험에 쓴다.","tags":["주택 보험","방범","보안","안전","방패"]}
+{"name":"home-signal","title":"집 신호","desc":"집 옆에 세로 막대 신호가 있다.","tags":["가정 인터넷","신호 세기","와이파이","스마트홈","통신"]}
+{"name":"home-spark","title":"집 반짝임","desc":"집 옆에 반짝임 표시가 있다.","tags":["ai 홈","새 매물","자동 추천","반짝임","청소"]}
+{"name":"home-star","title":"집 별","desc":"집 옆에 별이 있다.","tags":["즐겨찾기 집","추천 매물","별점","관심"]}
+{"name":"home-stats","title":"집 통계","desc":"집 옆에 오르는 추세 화살표가 있다.","tags":["부동산 통계","시세 추이","분석","집값 상승","차트"]}
+{"name":"home-up","title":"집 올림","desc":"집 옆에 위 화살표가 있다.","tags":["집","위 화살표","상승","증가"]}
+{"name":"home-x","title":"집 삭제","desc":"집 옆에 X 표시가 있다.","tags":["집 삭제","매물 내리기","제거","취소"]}
+{"name":"horse","title":"말","desc":"옆에서 본 말이다.","tags":["말","동물","승마","경마","목장"]}
+{"name":"horse-toy","title":"흔들 목마","desc":"아이가 타는 흔들 목마이다.","tags":["목마","장난감","아기","놀이방","말"]}
+{"name":"horseshoe","title":"말굽","desc":"U자 모양의 말 편자이다. 행운 표시에 쓴다.","tags":["말굽","편자","행운","부적"]}
+{"name":"hospital","title":"병원 표지","desc":"네모 안에 H 글자가 있는 병원 표지이다.","tags":["병원","의료 기관","응급","표지","H"]}
+{"name":"hospital-circle","title":"원 안 병원 표지","desc":"원 안에 H 글자가 있는 병원 표지이다.","tags":["병원","의료","표지","응급","H"]}
+{"name":"hotel-service","title":"호텔 문고리 걸이","desc":"문손잡이에 거는 고리 모양 팻말이다. 객실 서비스에 쓴다.","tags":["호텔","객실 서비스","문고리","팻말","숙박"]}
+{"name":"hourglass","title":"모래시계","desc":"모래시계이다. 처리 중이거나 기다리는 상태에 쓴다.","tags":["모래시계","대기","로딩","처리 중","시간"]}
+{"name":"hourglass-empty","title":"빈 모래시계","desc":"모래가 없는 모래시계이다.","tags":["모래시계","빈","대기","시간"]}
+{"name":"hourglass-high","title":"위가 찬 모래시계","desc":"위쪽에 모래가 남은 모래시계이다. 시작 단계를 나타낸다.","tags":["모래시계","시작","남은 시간","대기"]}
+{"name":"hourglass-low","title":"아래가 찬 모래시계","desc":"모래가 아래로 내려간 모래시계이다. 시간이 얼마 남지 않았음을 나타낸다.","tags":["모래시계","마감 임박","만료","남은 시간"]}
+{"name":"hourglass-off","title":"모래시계 끔","desc":"빗금이 그어진 모래시계이다.","tags":["타이머 끄기","대기 없음","비활성","모래시계"]}
+{"name":"hours-12","title":"12시간","desc":"순환 화살표 안에 12가 있는 그림이다. 12시간 주기에 쓴다.","tags":["12시간","시간 형식","주기"]}
+{"name":"hours-24","title":"24시간","desc":"순환 화살표 안에 24가 있는 그림이다. 24시간 운영에 쓴다.","tags":["24시간","연중무휴","종일","상시 지원"]}
+{"name":"html","title":"HTML 글자","desc":"HTML 글자이다. HTML 형식을 나타낸다.","tags":["html","마크업","웹 문서","확장자"]}
+{"name":"http-connect","title":"HTTP CONNECT","desc":"CON 글자이다. HTTP CONNECT 메서드 표시에 쓴다.","tags":["connect","http 메서드","터널","프록시","api"]}
+{"name":"http-connect-off","title":"HTTP CONNECT 끔","desc":"CON 글자에 사선이 그어져 있다.","tags":["connect","http","비활성","터널 차단"]}
+{"name":"http-delete","title":"HTTP DELETE","desc":"DEL 글자이다. HTTP DELETE 메서드 표시에 쓴다.","tags":["delete","http 메서드","rest","api"]}
+{"name":"http-delete-off","title":"HTTP DELETE 끔","desc":"DEL 글자에 사선이 그어져 있다.","tags":["delete","http","비활성","api"]}
+{"name":"http-get","title":"HTTP GET","desc":"GET 글자이다. HTTP GET 메서드 표시에 쓴다.","tags":["get","http 메서드","조회 요청","rest","api"]}
+{"name":"http-get-off","title":"HTTP GET 끔","desc":"GET 글자에 사선이 그어져 있다.","tags":["get","http","비활성","api"]}
+{"name":"http-head","title":"HTTP HEAD","desc":"HEA 글자이다. HTTP HEAD 메서드 표시에 쓴다.","tags":["head","http 메서드","헤더","api"]}
+{"name":"http-head-off","title":"HTTP HEAD 끔","desc":"HEA 글자에 사선이 그어져 있다.","tags":["head","http","비활성","api"]}
+{"name":"http-options","title":"HTTP OPTIONS","desc":"OPT 글자이다. HTTP OPTIONS 메서드 표시에 쓴다.","tags":["options","http 메서드","cors","api"]}
+{"name":"http-options-off","title":"HTTP OPTIONS 끔","desc":"OPT 글자에 사선이 그어져 있다.","tags":["options","http","비활성","cors"]}
+{"name":"http-patch","title":"HTTP PATCH","desc":"PAT 글자이다. HTTP PATCH 메서드 표시에 쓴다.","tags":["patch","http 메서드","부분 수정","api"]}
+{"name":"http-patch-off","title":"HTTP PATCH 끔","desc":"PAT 글자에 사선이 그어져 있다.","tags":["patch","http","비활성","api"]}
+{"name":"http-post","title":"HTTP POST","desc":"POS 글자이다. HTTP POST 메서드 표시에 쓴다.","tags":["post","http 메서드","전송 요청","rest","api"]}
+{"name":"http-post-off","title":"HTTP POST 끔","desc":"POS 글자에 사선이 그어져 있다.","tags":["post","http","비활성","api"]}
+{"name":"http-put","title":"HTTP PUT","desc":"PUT 글자이다. HTTP PUT 메서드 표시에 쓴다.","tags":["put","http 메서드","교체","rest","api"]}
+{"name":"http-put-off","title":"HTTP PUT 끔","desc":"PUT 글자에 사선이 그어져 있다.","tags":["put","http","비활성","api"]}
+{"name":"http-que","title":"HTTP QUERY","desc":"QUE 글자이다. HTTP QUERY 메서드 표시에 쓴다.","tags":["query","http 메서드","질의","api"]}
+{"name":"http-que-off","title":"HTTP QUERY 끔","desc":"QUE 글자에 사선이 그어져 있다.","tags":["query","http","비활성","api"]}
+{"name":"http-trace","title":"HTTP TRACE","desc":"TRA 글자이다. HTTP TRACE 메서드 표시에 쓴다.","tags":["trace","http 메서드","추적","디버그"]}
+{"name":"http-trace-off","title":"HTTP TRACE 끔","desc":"TRA 글자에 사선이 그어져 있다.","tags":["trace","http","비활성","추적 끄기"]}
+{"name":"hula-hoop","title":"훌라후프","desc":"허리에 고리를 돌리는 사람이다.","tags":["훌라후프","운동","다이어트","놀이"]}

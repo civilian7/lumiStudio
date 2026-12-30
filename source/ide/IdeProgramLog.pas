@@ -166,6 +166,8 @@ begin
     { not the relay's: left }
     Exit;
   end;
+  if Doc = nil then
+    Exit;
   try
     var Kind := Doc.S['type'];
     if Kind = 'hello' then

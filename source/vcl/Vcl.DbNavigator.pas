@@ -85,6 +85,7 @@ implementation
 {$REGION 'uses'}
 uses
   Vcl.WinControls,
+  Vcl.DBActns,
   Vcl.MessageDialog,
   System.Lang;
 {$ENDREGION}
@@ -258,19 +259,9 @@ begin
     Exit;
   end;
 
-  var Editing := DataSet.State in [dsEdit, dsInsert];
-  var CanModify := DataSet.CanModify;
-  var Empty := DataSet.IsEmpty;
-  FButtons[nbFirst].Enabled := not DataSet.Bof;
-  FButtons[nbPrior].Enabled := not DataSet.Bof;
-  FButtons[nbNext].Enabled := not DataSet.Eof;
-  FButtons[nbLast].Enabled := not DataSet.Eof;
-  FButtons[nbInsert].Enabled := CanModify;
-  FButtons[nbDelete].Enabled := CanModify and not Empty;
-  FButtons[nbEdit].Enabled := CanModify and not Editing and not Empty;
-  FButtons[nbPost].Enabled := Editing;
-  FButtons[nbCancel].Enabled := Editing;
-  FButtons[nbRefresh].Enabled := not Editing;
+  { the data set's actions are enabled by the same rule; daNone comes before daFirst }
+  for var Kind := Low(TNavigateBtn) to High(TNavigateBtn) do
+    FButtons[Kind].Enabled := TDataSetAction.CanDo(DataSet, TDataSetCommand(Ord(Kind) + 1));
 end;
 
 procedure TBaseNavigator.ButtonClick(ASender: TObject);

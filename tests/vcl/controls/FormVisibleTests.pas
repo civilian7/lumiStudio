@@ -9,6 +9,7 @@ uses
   System.Classes,
   System.TypInfo,
   Winapi.Windows,
+  Winapi.Messages,
   fpcunit,
   testregistry,
   TestChk,
@@ -43,6 +44,7 @@ type
   private
     FForm: TCountingForm;
     procedure EndModal;
+    procedure OwnedGoes(AIsActive: Boolean);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -63,6 +65,8 @@ type
     procedure FormFile_True_ShowsAtTheEnd;
     procedure MainForm_WaitsForRun;
     procedure Designed_IsAValue;
+    procedure ActiveClosed_ActivatesItsOwner;
+    procedure InactiveClosed_LeavesTheActiveOne;
   end;
 
 implementation
@@ -352,6 +356,43 @@ begin
   finally
     Surface.Free;
   end;
+end;
+
+{ a window over FForm closed, then one hidden, while another window of the program stands by }
+procedure TFormVisibleTests.OwnedGoes(AIsActive: Boolean);
+begin
+  FForm.Show;
+  var Other := autofree TForm.CreateNew(nil);
+  Other.SetBounds(0, 0, 200, 100);
+  Other.Show;
+  for var Hidden := False to True do
+  begin
+    var Owned := autofree TForm.CreateNew(nil);
+    Owned.PopupMode := pmExplicit;
+    Owned.PopupParent := FForm;
+    Owned.SetBounds(0, 0, 200, 100);
+    Owned.Show;
+    var Active := if AIsActive then Owned.Handle else Other.Handle;
+    SetActiveWindow(Active);
+    Chk.IsTrue(GetActiveWindow = Active, 'active before');
+    if Hidden then
+      Owned.Hide
+    else
+      SendMessage(Owned.Handle, WM_CLOSE, 0, 0);
+    Chk.IsFalse(IsWindowVisible(Owned.Handle), 'gone');
+    var Expected := if AIsActive then FForm.Handle else Other.Handle;
+    Chk.IsTrue(GetActiveWindow = Expected, if Hidden then 'active after Hide' else 'active after Close');
+  end;
+end;
+
+procedure TFormVisibleTests.ActiveClosed_ActivatesItsOwner;
+begin
+  OwnedGoes(True);
+end;
+
+procedure TFormVisibleTests.InactiveClosed_LeavesTheActiveOne;
+begin
+  OwnedGoes(False);
 end;
 
 initialization

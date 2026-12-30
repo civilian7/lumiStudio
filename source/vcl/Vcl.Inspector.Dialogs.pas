@@ -20,9 +20,10 @@ uses
   System.Rtti,
   Winapi.Messages,
   Vcl.Graphics,
+  Vcl.Bar,
   Vcl.Buttons,
   Vcl.Forms,
-  Vcl.ListBox,
+  Vcl.ListView,
   Vcl.Memo,
   Vcl.Panel,
   Vcl.TreeView,
@@ -42,6 +43,7 @@ resourcestring
   SInspectorCollectionDelete = '삭제';
   SInspectorCollectionUp = '위로';
   SInspectorCollectionDown = '아래로';
+  SInspectorCollectionItem = '항목';
   SInspectorTreeTitle = '트리 노드 편집';
   SInspectorTreeAddChild = '하위 추가';
 
@@ -173,19 +175,19 @@ type
 
     procedure CMRefreshItems(var AMessage: TMessage); message CM_INSPECTOR_COLLECTION_REFRESH;
     procedure DoBtnClick(ASender: TObject);
-    procedure DoListKeyUp(ASender: TObject; var AKey: Word; AShift: TShiftState);
+    procedure DoListResize(ASender: TObject);
     function  InspectorSetValue(ASender: TObject; AItem: TInspectorItem; var AValue: TValue): Boolean;
     function  SelectedIndex: Integer;
   protected
-    // 파생(트리 노드 편집기)이 목록 대신 다른 보기를 놓고 같은 단추·인스펙터를 쓴다.
-    FBtnAdd: TButton;
-    FBtnDelete: TButton;
-    FBtnDown: TButton;
-    FBtnUp: TButton;
+    // 파생(트리 노드 편집기)이 목록 대신 다른 보기를 놓고 같은 툴바·인스펙터를 쓴다.
     FInspector: TComponent;   // 실제 타입은 TObjectInspector — 순환 참조를 피해 TComponent 로 보관
-    FList: TListBox;
-    FPanelButtons: TPanel;
+    FList: TListView;
     FPanelLeft: TPanel;
+    FToolAdd: TToolItem;
+    FToolDelete: TToolItem;
+    FToolDown: TToolItem;
+    FToolUp: TToolItem;
+    FTools: TToolBar;
 
     procedure SetInspectorTarget(AIndex: Integer);
     procedure InspectItem(AItem: TObject);
@@ -200,6 +202,14 @@ type
     /// <summary>보기를 항목에 맞춰 다시 채운다.</summary>
     procedure RebuildList(ASelectIndex: Integer); virtual;
     procedure UpdateButtons; virtual;
+    /// <summary>툴바를 채운다 — 추가, (<see cref="AddMoreTools"/>), 삭제 | 위로, 아래로.</summary>
+    procedure CreateTools; virtual;
+    /// <summary>추가 단추 뒤에 놓을 파생의 단추.</summary>
+    procedure AddMoreTools; virtual;
+    /// <summary>목록의 열. 마지막 열이 남는 폭을 가진다.</summary>
+    procedure CreateColumns; virtual;
+    /// <summary>AIndex 번째 항목의 행을 채운다 — 기본은 번호와 <see cref="ItemText"/>.</summary>
+    procedure FillRow(AIndex: Integer; ARow: TListItem); virtual;
 
     // 항목 원천 — 기본은 컬렉션. 파생(IDE 의 액션 목록 편집기 등)이 다른 목록을 같은 화면으로 편집하려고 재정의한다.
     /// <summary>항목 수.</summary>
@@ -256,12 +266,11 @@ type
   /// </summary>
   TInspectorTreeNodesDialog = class(TInspectorCollectionDialog)
   private
-    FBtnAddChild: TButton;
+    FToolAddChild: TToolItem;
     FCurrent: TTreeNode;
     FTree: TTreeView;
     FRoot: TTreeNodes;
 
-    procedure AddChildClick(ASender: TObject);
     procedure AddTo(ANodes: TTreeNodes);
     procedure FillTree(AFrom, ATo: TTreeNodes);
     function  FindShown(ANodes: TTreeNodes; ANode: TTreeNode): TTreeNode;
@@ -269,6 +278,7 @@ type
     procedure TreeNodeMoved(ANode: TTreeNode);
     procedure TreeNodeSelected(ANode: TTreeNode);
   protected
+    procedure AddMoreTools; override;
     procedure CreateControls; override;
     procedure DoAdd; override;
     procedure DoDelete; override;
@@ -291,6 +301,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils,
+  System.Math,
   Winapi.Windows,
   Vcl.Base.Controls,
   Vcl.WinControls,
@@ -315,19 +326,14 @@ const
 
   // 컬렉션 다이얼로그 전용 메트릭(96DPI 기준)
   LIST_WIDTH    = 240;
-  TOOLBAR_HEIGHT = 36;
-  TOOL_BTN_WIDTH = 54;
-  TREE_BTN_WIDTH = 42;
-  TOOL_BTN_HEIGHT = 26;
+  TOOLBAR_HEIGHT = 30;
+  COLUMN_MIN     = 80;
+  COLUMN_SLACK   = 4;
 
   // 컬렉션 다이얼로그 버튼 Tag — DoBtnClick 분기 전용. 이름 있는 상수로 매직넘버를 없애고,
   // 여기 없는 Tag(툴바에 새 버튼을 추가하며 지정을 빠뜨린 경우)는 DoBtnClick 에서 아무 동작도
   // 하지 않는다(else 를 "닫기"로 두면 조용히 다이얼로그가 닫힌다).
   TAG_BTN_CLOSE  = 0;
-  TAG_BTN_ADD    = 2;
-  TAG_BTN_DELETE = 3;
-  TAG_BTN_UP     = 4;
-  TAG_BTN_DOWN   = 5;
 
 /// <summary>
 ///   대상 그래픽을 비웁니다. TPersistent.Assign(nil) 의 기본 구현은 EConvertError 를 던지므로
@@ -934,76 +940,34 @@ begin
   FPanelLeft.Width := Sc(LIST_WIDTH);
   FPanelLeft.Color := Theme('bg');
 
-  FPanelButtons := TPanel.Create(Self);
-  FPanelButtons.Parent := FPanelLeft;   // 도구 버튼 밴드를 먼저(alBottom) → 목록이 남은 영역을 먹는다
-  FPanelButtons.Align := alBottom;
-  FPanelButtons.Height := Sc(TOOLBAR_HEIGHT);
-  FPanelButtons.Color := Theme('bg');
+  FTools := TToolBar.Create(Self);
+  FTools.Name := 'CollectionTools';
+  FTools.Parent := FPanelLeft;   // 툴바를 먼저(alTop) → 목록이 남은 영역을 먹는다
+  FTools.AlignWithMargins := True;
+  FTools.Margins.SetBounds(Sc(PAD), Sc(4), 0, 0);
+  FTools.Align := alTop;
+  FTools.Height := Sc(TOOLBAR_HEIGHT);
+  FTools.ShowHint := True;
+  FTools.TabOrder := 1;
 
-  FBtnAdd := TButton.Create(Self);
-  FBtnAdd.Parent := FPanelButtons;
-  { 아이콘 단추 + 힌트 — 목록 폭에 글자 단추 넷은 들어가지 않는다(델파이 컬렉션 편집기도 아이콘) }
-  FBtnAdd.IconName := 'add';
-  FBtnAdd.Hint := SRes(@SInspectorCollectionAdd);
-  FBtnAdd.ShowHint := True;
-  FBtnAdd.SetBounds(Sc(PAD), Sc(4), Sc(TOOL_BTN_WIDTH), Sc(TOOL_BTN_HEIGHT));
-  FBtnAdd.Tag := TAG_BTN_ADD;
-  FBtnAdd.TabStop := True;
-  FBtnAdd.TabOrder := 1;
-  FBtnAdd.OnClick := DoBtnClick;
-
-  FBtnDelete := TButton.Create(Self);
-  FBtnDelete.Parent := FPanelButtons;
-  FBtnDelete.IconName := 'trash';
-  FBtnDelete.Hint := SRes(@SInspectorCollectionDelete);
-  FBtnDelete.ShowHint := True;
-  FBtnDelete.SetBounds(Sc(PAD + (TOOL_BTN_WIDTH + 4)), Sc(4), Sc(TOOL_BTN_WIDTH), Sc(TOOL_BTN_HEIGHT));
-  FBtnDelete.Tag := TAG_BTN_DELETE;
-  FBtnDelete.TabStop := True;
-  FBtnDelete.TabOrder := 2;
-  FBtnDelete.OnClick := DoBtnClick;
-
-  FBtnUp := TButton.Create(Self);
-  FBtnUp.Parent := FPanelButtons;
-  FBtnUp.IconName := 'arrow-up';
-  FBtnUp.Hint := SRes(@SInspectorCollectionUp);
-  FBtnUp.ShowHint := True;
-  FBtnUp.SetBounds(Sc(PAD + (TOOL_BTN_WIDTH + 4) * 2), Sc(4), Sc(TOOL_BTN_WIDTH), Sc(TOOL_BTN_HEIGHT));
-  FBtnUp.Tag := TAG_BTN_UP;
-  FBtnUp.TabStop := True;
-  FBtnUp.TabOrder := 3;
-  FBtnUp.OnClick := DoBtnClick;
-
-  FBtnDown := TButton.Create(Self);
-  FBtnDown.Parent := FPanelButtons;
-  FBtnDown.IconName := 'arrow-down';
-  FBtnDown.Hint := SRes(@SInspectorCollectionDown);
-  FBtnDown.ShowHint := True;
-  FBtnDown.SetBounds(Sc(PAD + (TOOL_BTN_WIDTH + 4) * 3), Sc(4), Sc(TOOL_BTN_WIDTH), Sc(TOOL_BTN_HEIGHT));
-  FBtnDown.Tag := TAG_BTN_DOWN;
-  FBtnDown.TabStop := True;
-  FBtnDown.TabOrder := 4;
-  FBtnDown.OnClick := DoBtnClick;
-
-  FList := TListBox.Create(Self);
+  FList := TListView.Create(Self);
   FList.Parent := FPanelLeft;
   FList.AlignWithMargins := True;
-  FList.Margins.SetBounds(Sc(PAD), Sc(PAD), 0, 0);
+  FList.Margins.SetBounds(Sc(PAD), Sc(4), if FUseEmbeddedInspector then 0 else Sc(PAD), Sc(4));
   FList.Align := alClient;
+  { 순서가 뜻인 목록이다 — 머리글을 눌러 섞이면 행과 항목이 어긋난다 }
+  FList.HeaderSort := False;
   FList.TabStop := True;
   FList.TabOrder := 0;
+  CreateColumns;
+  FList.OnResize := DoListResize;
   FList.OnSelect := MapEvent(FList,
-    procedure(ASender: TObject; AIndex: Integer)
+    procedure(ASender: TObject)
     begin
-      SetInspectorTarget(AIndex);
+      SetInspectorTarget(FList.SelectedIndex);
       UpdateButtons;
     end);
-  // 주의: TListBox.KeyDown 은 화살표(VK_UP/VK_DOWN 등) 이동 시 FSelectedIndex 만 바꾸고
-  //   OnSelect 를 발화하지 않는다(마우스 클릭·VK_RETURN 경로에서만 발화) — 공용 컨트롤이라
-  //   여기서 발화 여부를 바꾸면 다른 소비자(Vcl.ComboBox/Vcl.Bar/Vcl.DataControls 등, OnSelect 에서
-  //   팝업 닫기·DB 기록 등을 수행)가 키 반복마다 그 동작을 타는 회귀가 생긴다. 따라서 베이스는
-  //   그대로 두고, 이 다이얼로그에서만 OnKeyUp 후처리로 중첩 인스펙터/버튼 상태를 동기화한다.
-  FList.OnKeyUp := DoListKeyUp;
+  CreateTools;
 
   { 우측 — 중첩 인스펙터 }
   if FUseEmbeddedInspector then
@@ -1071,38 +1035,62 @@ end;
 
 procedure TInspectorCollectionDialog.DoBtnClick(ASender: TObject);
 begin
-  // 주의: 알 수 없는 Tag(툴바에 새 버튼을 추가하며 Tag 지정을 빠뜨린 경우)는 아무 case 에도 걸리지
-  //   않아 아무 동작도 하지 않는다 — else 를 "닫기" 로 두면 조용히 다이얼로그가 닫힌다.
-  case TButton(ASender).Tag of
-    TAG_BTN_ADD:
-      begin
-        DoAdd;
-      end;
-    TAG_BTN_DELETE:
-      begin
-        DoDelete;
-      end;
-    TAG_BTN_UP:
-      begin
-        DoMove(-1);
-      end;
-    TAG_BTN_DOWN:
-      begin
-        DoMove(1);
-      end;
-    TAG_BTN_CLOSE:
-      begin
-        // 닫기 — 편집은 이미 live 반영됐다(취소 없음). 모달이 아니게 띄웠으면 창을 닫는다.
-        if fsModal in FormState then
-        begin
-          ModalResult := mrOk;
-        end
-        else
-        begin
-          Close;
-        end;
-      end;
+  // 닫기 — 편집은 이미 live 반영됐다(취소 없음). 모달이 아니게 띄웠으면 창을 닫는다.
+  if fsModal in FormState then
+  begin
+    ModalResult := mrOk;
+  end
+  else
+  begin
+    Close;
   end;
+end;
+
+procedure TInspectorCollectionDialog.CreateTools;
+begin
+  FToolAdd := FTools.AddButton('add', procedure begin DoAdd; end);
+  FToolAdd.Hint := SRes(@SInspectorCollectionAdd);
+  AddMoreTools;
+  FToolDelete := FTools.AddButton('trash', procedure begin DoDelete; end);
+  FToolDelete.Hint := SRes(@SInspectorCollectionDelete);
+  FTools.AddSeparator;
+  FToolUp := FTools.AddButton('arrow-up', procedure begin DoMove(-1); end);
+  FToolUp.Hint := SRes(@SInspectorCollectionUp);
+  FToolDown := FTools.AddButton('arrow-down', procedure begin DoMove(1); end);
+  FToolDown.Hint := SRes(@SInspectorCollectionDown);
+end;
+
+procedure TInspectorCollectionDialog.AddMoreTools;
+begin
+end;
+
+procedure TInspectorCollectionDialog.CreateColumns;
+begin
+  FList.Columns.Add('#', 40, taRightJustify);
+  FList.Columns.Add(SRes(@SInspectorCollectionItem), 160);
+end;
+
+procedure TInspectorCollectionDialog.FillRow(AIndex: Integer; ARow: TListItem);
+begin
+  ARow.Caption := IntToStr(AIndex);
+  ARow.SubItems.Add(ItemText(AIndex));
+end;
+
+procedure TInspectorCollectionDialog.DoListResize(ASender: TObject);
+begin
+  if FList.Columns.Count = 0 then
+  begin
+    Exit;
+  end;
+
+  { 마지막 열이 남는 폭 — 열 폭은 96DPI 논리값이다 }
+  var LRest := MulDiv(FList.ClientWidth, 96, FList.CurrentPPI) - COLUMN_SLACK;
+  for var I := 0 to FList.Columns.Count - 2 do
+  begin
+    Dec(LRest, FList.Columns[I].Width);
+  end;
+
+  FList.Columns[FList.Columns.Count - 1].Width := Max(COLUMN_MIN, LRest);
 end;
 
 procedure TInspectorCollectionDialog.DoDelete;
@@ -1128,20 +1116,6 @@ begin
 
   Changed;
   RebuildList(LIndex);
-end;
-
-procedure TInspectorCollectionDialog.DoListKeyUp(ASender: TObject; var AKey: Word; AShift: TShiftState);
-begin
-  // 화살표/Home/End 로 목록 선택이 바뀐 뒤(KeyDown 은 이미 처리 완료) 중첩 인스펙터 타깃과
-  // 버튼 상태를 현재 SelectedIndex 에 맞춰 동기화한다. 그렇지 않으면 인스펙터가 옛 항목을 계속
-  // 보여주는 상태에서 삭제를 누를 때 화면과 다른 항목이 지워진다.
-  case AKey of
-    VK_UP, VK_DOWN, VK_HOME, VK_END:
-      begin
-        SetInspectorTarget(FList.SelectedIndex);
-        UpdateButtons;
-      end;
-  end;
 end;
 
 procedure TInspectorCollectionDialog.DoMove(ADelta: Integer);
@@ -1189,27 +1163,37 @@ end;
 
 procedure TInspectorCollectionDialog.RebuildList(ASelectIndex: Integer);
 begin
-  FList.Clear;
-  for var I := 0 to ItemCount - 1 do
-  begin
-    FList.Add(ItemText(I));
-  end;
-
-  var LIndex := ASelectIndex;
-  if LIndex >= FList.Items.Count then
-  begin
-    LIndex := FList.Items.Count - 1;
-  end;
-
-  if (LIndex < 0) and (FList.Items.Count > 0) then
+  var LIndex := Min(ASelectIndex, ItemCount - 1);
+  if (LIndex < 0) and (ItemCount > 0) then
   begin
     LIndex := 0;
   end;
 
-  FList.SelectedIndex := LIndex;   // 필드 직접 대입 — OnSelect 는 발화하지 않는다(재진입 없음)
-  FList.EnsureItemVisible(LIndex);   // 추가/삭제/이동 후 새로 선택된 항목이 화면 밖에 남지 않도록 스크롤
-  FList.Invalidate;
+  { 다시 채우는 동안의 선택 알림은 옛 행을 가리킨다 — 끄고, 끝에 한 번 맞춘다 }
+  var LOnSelect := FList.OnSelect;
+  FList.OnSelect := nil;
+  try
+    FList.Items.BeginUpdate;
+    try
+      FList.Items.Clear;
+      for var I := 0 to ItemCount - 1 do
+      begin
+        FillRow(I, FList.Items.Add);
+      end;
+    finally
+      FList.Items.EndUpdate;
+    end;
 
+    FList.SelectedIndex := LIndex;
+    if LIndex >= 0 then
+    begin
+      FList.EnsureVisible(LIndex);   // 추가/삭제/이동 후 새로 선택된 항목이 화면 밖에 남지 않도록 스크롤
+    end;
+  finally
+    FList.OnSelect := LOnSelect;
+  end;
+
+  DoListResize(FList);
   SetInspectorTarget(LIndex);
   UpdateButtons;
 end;
@@ -1239,7 +1223,7 @@ end;
 
 function TInspectorCollectionDialog.ItemText(AIndex: Integer): string;
 begin
-  Result := Format('%d - %s', [AIndex, FCollection.Items[AIndex].DisplayName]);
+  Result := FCollection.Items[AIndex].DisplayName;
 end;
 
 function TInspectorCollectionDialog.AddItem: Integer;
@@ -1288,9 +1272,10 @@ begin
   var LIndex := FList.SelectedIndex;
   var LHasSel := (LIndex >= 0) and (LIndex < LCount);
 
-  FBtnDelete.Enabled := LHasSel;
-  FBtnUp.Enabled := LHasSel and (LIndex > 0);
-  FBtnDown.Enabled := LHasSel and (LIndex < LCount - 1);
+  FToolDelete.Enabled := LHasSel;
+  FToolUp.Enabled := LHasSel and (LIndex > 0);
+  FToolDown.Enabled := LHasSel and (LIndex < LCount - 1);
+  FTools.Invalidate;
 end;
 
 class function TInspectorCollectionDialog.Execute(ACollection: TCollection;
@@ -1320,6 +1305,12 @@ end;
 {$ENDREGION}
 
 {$REGION 'TInspectorTreeNodesDialog'}
+procedure TInspectorTreeNodesDialog.AddMoreTools;
+begin
+  FToolAddChild := FTools.AddButton('chevron-right', procedure begin AddChild; end);
+  FToolAddChild.Hint := SRes(@SInspectorTreeAddChild);
+end;
+
 procedure TInspectorTreeNodesDialog.CreateControls;
 begin
   FRoot := TTreeNodes(FCollection);
@@ -1338,21 +1329,6 @@ begin
   FTree.OnNodeSelected := TreeNodeSelected;
   FTree.OnNodeMoved := TreeNodeMoved;
   FTree.OnNodeEdited := TreeNodeEdited;
-
-  { 단추 다섯 — 추가 옆에 하위 추가 }
-  FBtnAddChild := TButton.Create(Self);
-  FBtnAddChild.Parent := FPanelButtons;
-  FBtnAddChild.IconName := 'chevron-right';
-  FBtnAddChild.Hint := SRes(@SInspectorTreeAddChild);
-  FBtnAddChild.ShowHint := True;
-  FBtnAddChild.TabStop := True;
-  FBtnAddChild.OnClick := AddChildClick;
-  var LButtons: TArray<TButton> := [FBtnAdd, FBtnAddChild, FBtnDelete, FBtnUp, FBtnDown];
-  for var I := 0 to High(LButtons) do
-  begin
-    LButtons[I].SetBounds(Sc(PAD + (TREE_BTN_WIDTH + 4) * I), Sc(4), Sc(TREE_BTN_WIDTH), Sc(TOOL_BTN_HEIGHT));
-    LButtons[I].TabOrder := I + 1;
-  end;
 
   RebuildList(0);
 end;
@@ -1460,11 +1436,6 @@ begin
   AddTo(if FCurrent = nil then FRoot else FCurrent.Children);
 end;
 
-procedure TInspectorTreeNodesDialog.AddChildClick(ASender: TObject);
-begin
-  AddChild;
-end;
-
 procedure TInspectorTreeNodesDialog.DoDelete;
 begin
   if FCurrent = nil then
@@ -1513,20 +1484,16 @@ end;
 
 procedure TInspectorTreeNodesDialog.UpdateButtons;
 begin
-  if FBtnAddChild = nil then
-  begin
-    Exit;
-  end;
-
-  FBtnAddChild.Enabled := FCurrent <> nil;
-  FBtnDelete.Enabled := FCurrent <> nil;
-  FBtnUp.Enabled := (FCurrent <> nil) and (FCurrent.Index > 0);
-  FBtnDown.Enabled := (FCurrent <> nil) and (FCurrent.Index < FCurrent.Collection.Count - 1);
+  FToolAddChild.Enabled := FCurrent <> nil;
+  FToolDelete.Enabled := FCurrent <> nil;
+  FToolUp.Enabled := (FCurrent <> nil) and (FCurrent.Index > 0);
+  FToolDown.Enabled := (FCurrent <> nil) and (FCurrent.Index < FCurrent.Collection.Count - 1);
+  FTools.Invalidate;
 end;
 {$ENDREGION}
 
 var
-  DialogsResStrings: array[0..11] of TResStringItem;
+  DialogsResStrings: array[0..12] of TResStringItem;
 
 initialization
   DialogsResStrings[0].Res := @SInspectorStringsTitle; DialogsResStrings[0].Name := 'SInspectorStringsTitle';
@@ -1541,6 +1508,7 @@ initialization
   DialogsResStrings[9].Res := @SInspectorCollectionDown; DialogsResStrings[9].Name := 'SInspectorCollectionDown';
   DialogsResStrings[10].Res := @SInspectorTreeTitle; DialogsResStrings[10].Name := 'SInspectorTreeTitle';
   DialogsResStrings[11].Res := @SInspectorTreeAddChild; DialogsResStrings[11].Name := 'SInspectorTreeAddChild';
+  DialogsResStrings[12].Res := @SInspectorCollectionItem; DialogsResStrings[12].Name := 'SInspectorCollectionItem';
   RegisterLangStrings('Vcl.Inspector.Dialogs', DialogsResStrings);
 
 finalization

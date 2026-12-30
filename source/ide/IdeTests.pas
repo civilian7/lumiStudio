@@ -67,6 +67,8 @@ type
     { the tests in the open editors' texts }
     FPlaces: TDictionary<TCodeEditor, TArray<TTestPlace>>;
     FToScan: TList<TCodeEditor>;
+    { jobs of an earlier generation are of a project that was left: their news are dropped }
+    FOldest: Integer;
     { how many changes an editor's text had when it was looked at: some come without an event (a fix, a refactoring) }
     FChangeCounts: TDictionary<TCodeEditor, Integer>;
     FScanTimer, FNewsTimer: TTimer;
@@ -167,6 +169,8 @@ type
     procedure RunFailed;
     procedure RunAgain;
     procedure Stop;
+    { the open project (or its group) is left: its tests, its results and what runs of it go }
+    procedure ProjectLeft;
     function IsBusy: Boolean;
     function HasRun: Boolean;
     { until what runs has ended, the IDE alive meanwhile }
@@ -744,6 +748,20 @@ begin
   FRunner.Cancel;
 end;
 
+procedure TIdeTests.ProjectLeft;
+begin
+  Stop;
+  Inc(FGeneration);
+  FOldest := FGeneration;
+  FLastRun := nil;
+  FSaved := nil;
+  FProjectsKey := '';
+  FUnitFiles.Clear;
+  FBroken.Clear;
+  FDigest := '';
+  Clear;
+end;
+
 function TIdeTests.IsBusy: Boolean;
 begin
   Result := FRunner.IsBusy;
@@ -764,6 +782,7 @@ begin
   var News := FRunner.TakeNews;
   var HasResults := False;
   for var Item in News do
+    if (Item.Job = nil) or (Item.Job.Generation >= FOldest) then
     case Item.Kind of
       tnSources:
         TakeSources(Item.Job, Item.Text);
@@ -790,7 +809,10 @@ begin
           TakeEnd(Item.Job);
           HasResults := True;
         end;
-    end;
+    end
+    else if Item.Kind = tnEnded then
+      { the summary says that nothing runs any more }
+      HasResults := True;
   if HasResults then
     ShowResults
   else if FMustFill then
@@ -1127,6 +1149,7 @@ function TIdeTests.BuildPanel(AOwner: TComponent): TPanel;
 begin
   Result := TPanel.Create(AOwner);
   TestTree := TTreeView.Create(Result);
+  TestTree.ToggleOnNodeClick := False;
   TestTree.Name := 'TestTree';
   TestTree.Parent := Result;
   TestTree.Align := alClient;

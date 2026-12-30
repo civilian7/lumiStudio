@@ -48,7 +48,8 @@ SetupArchitecture=x64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
-; the update check of the IDE runs this installer silently: it closes the running IDE and starts it again
+; the update check of the IDE runs this installer silently: PrepareToInstall closes the IDE, [Run] starts it again
+; (Windows' Restart Manager starts only the programs that asked it to, which lumiStudio 0.4.0 does not)
 CloseApplications=yes
 RestartApplications=yes
 ChangesEnvironment=yes
@@ -85,6 +86,7 @@ Source: "{#StageDir}\platform.cfg"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\lumiStudio"; Filename: "{app}\bin\lumiStudio.exe"; WorkingDir: "{app}"
+Name: "{group}\lumiIcons"; Filename: "{app}\bin\lumiIcons.exe"; WorkingDir: "{app}"
 Name: "{group}\{cm:UninstallProgram,lumi platform}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\lumiStudio"; Filename: "{app}\bin\lumiStudio.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
@@ -104,6 +106,7 @@ Root: HKA; Subkey: "Software\Classes\Applications\lumiStudio.exe\SupportedTypes"
 
 [Run]
 Filename: "{app}\bin\lumiStudio.exe"; Description: "{cm:LaunchProgram,lumiStudio}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\bin\lumiStudio.exe"; WorkingDir: "{app}"; Flags: nowait runasoriginaluser; Check: AskedByTheIde
 
 [CustomMessages]
 english.AddToPath=Add lumi to the PATH
@@ -114,6 +117,8 @@ english.OpenLumiFiles=Open lumiStudio files with lumiStudio (.lumiproj, .lumigro
 korean.OpenLumiFiles=lumiStudio 파일을 lumiStudio로 열기(.lumiproj, .lumigroup, .fpr, .fpk, .form)
 english.OpenPasFiles=Open Pascal units with lumiStudio (.pas)
 korean.OpenPasFiles=파스칼 유닛을 lumiStudio로 열기(.pas)
+english.StillInUse=lumiStudio was not updated: %1 is in use.%n%nClose lumiStudio and the programs that use its files, then check for updates again.
+korean.StillInUse=%1 파일을 사용 중이라 lumiStudio를 업데이트하지 못했습니다.%n%nlumiStudio와 이 파일을 사용하는 프로그램을 닫은 뒤 업데이트를 다시 확인하세요.
 ; the names Explorer shows: IdeStrings' SFileType...
 english.FileTypeProject=lumiStudio Project
 korean.FileTypeProject=lumiStudio 프로젝트
@@ -138,6 +143,21 @@ var
 
 function AssocQueryString(Flags: Cardinal; What: Integer; Assoc, Extra, Answer: String; var Size: Cardinal): Integer;
   external 'AssocQueryStringW@shlwapi.dll stdcall setuponly';
+
+function FindWindowEx(Parent, After: HWND; ClassName: String; Title: Integer): HWND;
+  external 'FindWindowExW@user32.dll stdcall setuponly';
+function GetWindow(Window: HWND; What: Cardinal): HWND;
+  external 'GetWindow@user32.dll stdcall setuponly';
+function IsWindowVisible(Window: HWND): Boolean;
+  external 'IsWindowVisible@user32.dll stdcall setuponly';
+function GetWindowThreadProcessId(Window: HWND; var Process: Cardinal): Cardinal;
+  external 'GetWindowThreadProcessId@user32.dll stdcall setuponly';
+function OpenProcess(Access: Cardinal; Inherit: Boolean; Process: Cardinal): THandle;
+  external 'OpenProcess@kernel32.dll stdcall setuponly';
+function QueryFullProcessImageName(Process: THandle; Flags: Cardinal; Name: String; var Size: Cardinal): Boolean;
+  external 'QueryFullProcessImageNameW@kernel32.dll stdcall setuponly';
+function CloseHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall setuponly';
 
 function InList(const Name, List: String): Boolean;
 begin
@@ -179,6 +199,109 @@ end;
 function WritesFileTypes(Name: String): Boolean;
 begin
   Result := not WizardSilent or TaskAskedFor(Name);
+end;
+
+{ the update of a running lumiStudio (FinishUpdate, IdeShell.pas) }
+function AskedByTheIde: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  if WizardSilent then
+    for I := 1 to ParamCount do
+      if CompareText(ParamStr(I), '/RESTARTAPPLICATIONS') = 0 then
+        Result := True;
+end;
+
+{ the main windows of the IDE that runs from here, asked to close: it asks about unsaved files itself }
+procedure CloseTheIde(const Program_: String);
+var
+  Window: HWND;
+  Process, Size: Cardinal;
+  Handle: THandle;
+  Name: String;
+begin
+  Window := FindWindowEx(0, 0, 'UIForm', 0);
+  while Window <> 0 do
+  begin
+    if IsWindowVisible(Window) and (GetWindow(Window, 4 { GW_OWNER }) = 0) then
+    begin
+      GetWindowThreadProcessId(Window, Process);
+      Handle := OpenProcess($1000 { PROCESS_QUERY_LIMITED_INFORMATION }, False, Process);
+      if Handle <> 0 then
+      begin
+        Size := 1000;
+        Name := StringOfChar(#0, 1000);
+        if QueryFullProcessImageName(Handle, 0, Name, Size) and (CompareText(Copy(Name, 1, Size), Program_) = 0) then
+          PostMessage(Window, $10 { WM_CLOSE }, 0, 0);
+        CloseHandle(Handle);
+      end;
+    end;
+    Window := FindWindowEx(0, Window, 'UIForm', 0);
+  end;
+end;
+
+function Writable(const FileName: String): Boolean;
+var
+  Stream: TFileStream;
+begin
+  Result := True;
+  try
+    Stream := TFileStream.Create(FileName, fmOpenReadWrite or fmShareDenyNone);
+    Stream.Free;
+  except
+    Result := False;
+  end;
+end;
+
+{ a program or package of the installation that something runs or has loaded: '' when none is; the IDE itself first }
+function FileInUse(const Folder: String): String;
+var
+  Found: TFindRec;
+  Extension: String;
+begin
+  Result := '';
+  if FileExists(Folder + '\lumiStudio.exe') and not Writable(Folder + '\lumiStudio.exe') then
+  begin
+    Result := 'lumiStudio.exe';
+    Exit;
+  end;
+  if not FindFirst(Folder + '\*', Found) then
+    Exit;
+  try
+    repeat
+      Extension := Lowercase(ExtractFileExt(Found.Name));
+      if ((Extension = '.exe') or (Extension = '.fpl') or (Extension = '.dll')) and not Writable(Folder + '\' + Found.Name) then
+        Result := Found.Name;
+    until (Result <> '') or not FindNext(Found);
+  finally
+    FindClose(Found);
+  end;
+end;
+
+{ an update writes nothing before every file can be written: one stopped half way leaves programs of two versions }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Folder, Used: String;
+  Waited: Integer;
+begin
+  Result := '';
+  if not AskedByTheIde then
+    Exit;
+  Folder := ExpandConstant('{app}\bin');
+  CloseTheIde(Folder + '\lumiStudio.exe');
+  Waited := 0;
+  Used := FileInUse(Folder);
+  while (Used <> '') and (Waited < 120) do
+  begin
+    Sleep(1000);
+    Waited := Waited + 1;
+    Used := FileInUse(Folder);
+  end;
+  if Used = '' then
+    Exit;
+  Result := FmtMessage(CustomMessage('StillInUse'), [Used]);
+  MsgBox(Result, mbError, MB_OK);
 end;
 
 function OthersIn(Root: Integer; const Key: String): Boolean;

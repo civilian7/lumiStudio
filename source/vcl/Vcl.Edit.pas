@@ -259,7 +259,9 @@ type
     procedure PasteText(const AText: string); virtual;
     { 숫자만 받는 칸에 친 글자를 받지 않았는지 — 소수점과 부호, 그 뒤에 이어 친 숫자 }
     function  RefuseTyped(AChar: Char): Boolean;
-    function  MeasureUpTo(const AStr: string; ACount: Integer): Single;
+    { 글 안의 자리가 놓이는 X(글의 시작에서). 글자를 칸에 맞춰 놓는 파생은 PosAtX, TextLeft, DrawShownText 와 함께 재정의한다 }
+    function  MeasureUpTo(const AStr: string; ACount: Integer): Single; virtual;
+    procedure DrawShownText(const AText: string; AX, AY: Single; const AColor: TColorArgb); virtual;
     /// <summary>
     ///   캐럿을 왼쪽으로 <b>한 글자</b> 옮긴 위치. 이모지(서로게이트 페어)와 결합 문자를
     ///   통째로 건너뛴다.
@@ -276,12 +278,13 @@ type
     function  DisplayText: string;       // 조합 문자열을 캐럿 위치에 끼운 표시용
     function  DisplayCaret: Integer;     // 표시용 문자열에서의 캐럿 위치
     function  EffectiveAlignment: TAlignment;
-    function  TextLeft: Single;          // 텍스트 시작 X(스크롤 반영)
-    function  PosAtX(X: Single): Integer;
+    function  TextLeft: Single; virtual; // 텍스트 시작 X(스크롤 반영)
+    function  PosAtX(X: Single): Integer; virtual;
     function  SelLo: Integer;
     function  SelHi: Integer;
     function  HasSel: Boolean;
-    procedure DeleteSelection;
+    { 고른 글을 지우기만 한다 — 실행 취소 기록과 알림은 부른 쪽의 몫이다 }
+    procedure DeleteSelection; virtual;
     /// <summary>선택이 없으면 캐럿에서 앞(뒤) 낱말 시작까지를 지웁니다. 선택이 있으면 선택을 지웁니다(Ctrl+Backspace/Delete).</summary>
     procedure DeleteWord(AForward: Boolean);
     procedure InsertStr(const AStr: string);
@@ -405,10 +408,12 @@ type
     procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
     procedure WMSetFocus(var AMsg: TWMSetFocus); message WM_SETFOCUS;
     procedure WMKillFocus(var AMsg: TWMKillFocus); message WM_KILLFOCUS;
-    procedure WMLButtonDblClk(var AMsg: TWMLButtonDblClk); message WM_LBUTTONDBLCLK;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+    procedure DoubleClick(X, Y: Single); override;
+    { 두 번 누른 자리의 낱말을 고른다. 값 하나가 여러 낱말로 보이는 칸은 재정의한다 }
+    procedure SelectWordAt(APos: Integer); virtual;
     procedure WMTimer(var AMsg: TWMTimer); message WM_TIMER;
     procedure WMSize(var AMsg: TWMSize); message WM_SIZE;
     procedure CMMouseEnter(var AMsg: TMessage); message CM_MOUSEENTER;
@@ -635,11 +640,11 @@ type
     /// <summary>전체 텍스트를 선택합니다.</summary>
     procedure SelectAll;
     /// <summary>선택 영역을 클립보드에 복사합니다. 선택이 없으면 아무 일도 하지 않습니다.</summary>
-    procedure CopyToClipboard;
+    procedure CopyToClipboard; virtual;
     /// <summary>
     ///   선택 영역을 잘라 클립보드에 넣습니다. <c>ReadOnly</c> 면 복사만 합니다.
     /// </summary>
-    procedure CutToClipboard;
+    procedure CutToClipboard; virtual;
     /// <summary>
     ///   클립보드 텍스트를 캐럿 위치에 넣습니다. <c>ReadOnly</c> 면 아무 일도 하지 않습니다.
     /// </summary>
@@ -789,7 +794,7 @@ type
     /// </summary>
     /// <remarks>가려도 <see cref="Text"/> 는 원문을 그대로 돌려줍니다.</remarks>
     property PasswordChar: Char read FPasswordChar write SetPasswordChar default #0;
-    /// <summary>비어 있을 때 흐린 글씨로 보여 줄 안내문.</summary>
+    /// <summary>비어 있을 때 흐린 글씨로 보여 줄 안내문. 포커스가 있어도 글을 치기 전까지 보입니다.</summary>
     property Placeholder: string read FPlaceholder write SetPlaceholder stored IsPlaceholderStored;
     /// <summary>
     ///   검증 실패 사유. 비어 있지 않으면 이 칸이 <b>오류 상태</b>가 되어 테두리가 오류색으로
@@ -1575,6 +1580,11 @@ begin
   { 주의: 계산은 캔버스에 있다 — 메모·뷰어와 같은 구현을 쓰게 두는 것이 요점이다.
     여기서 따로 재면 같은 문자열의 캐럿이 컨트롤마다 다른 자리에 선다. }
   Result := D2D.TextPrefixWidth(AStr, ACount);
+end;
+
+procedure TCustomEdit.DrawShownText(const AText: string; AX, AY: Single; const AColor: TColorArgb);
+begin
+  D2D.DrawText(AText, AX, AY, AColor);
 end;
 
 function TCustomEdit.PrevCaretPos(APos: Integer): Integer;
@@ -2914,7 +2924,15 @@ begin
   end;
 end;
 
-procedure TCustomEdit.WMLButtonDblClk(var AMsg: TWMLButtonDblClk);
+{ 창 없는 컨트롤에는 WM_LBUTTONDBLCLK 이 오지 않고 이 메서드가 불린다. }
+procedure TCustomEdit.DoubleClick(X, Y: Single);
+begin
+  SelectWordAt(PosAtX(X));
+
+  inherited;
+end;
+
+procedure TCustomEdit.SelectWordAt(APos: Integer);
 begin
   // 단어 선택 — 같은 종류(공백·낱말·기호)가 이어지는 구간(윈도우 에디트와 같다)
   var LLen := Length(FText);
@@ -2923,7 +2941,15 @@ begin
     Exit;
   end;
 
-  var LAt := EnsureRange(PosAtX(AMsg.XPos), 0, LLen - 1);
+  { 암호는 낱말의 경계를 드러내지 않는다 }
+  if ShownText <> FText then
+  begin
+    SelectAll;
+
+    Exit;
+  end;
+
+  var LAt := EnsureRange(APos, 0, LLen - 1);
   var LKind := WordCharClass(FText[LAt + 1]);
   var LStart := LAt;
   while (LStart > 0) and (WordCharClass(FText[LStart]) = LKind) do
@@ -2937,14 +2963,7 @@ begin
     Inc(LEnd);
   end;
 
-  FSelAnchor := LStart;
-  FCaret := LEnd;
-  Invalidate;
-  DoSelect;
-
-  { 주의: inherited 를 부르지 않아(그 길은 MouseDown 을 다시 돌려 방금 고른 단어를 푼다) OnDblClick 이 나지 않았다 —
-    직접 낸다. 찾아보기 대화상자를 두 번 누르기로 여는 앱이 있다. }
-  DblClick;
+  SelectRange(LStart, LEnd);
 end;
 
 procedure TCustomEdit.WMTimer(var AMsg: TWMTimer);
@@ -3118,14 +3137,18 @@ begin
   var LCR := GetEditContentRect;
   D2D.PushClip(Rect(LCR.Left - 1, 0, LCR.Right + 1, Height));
 
-  if (LDisp = '') and (FPlaceholder <> '') and (not Focused) then
+  { 포커스가 있어도 글을 치기 전까지는 보인다. 델파이는 포커스를 받으면 지워, 무엇을 넣는 칸인지 알 수 없게 된다 }
+  var LShowsHint := (LDisp = '') and (FPlaceholder <> '');
+  if LShowsHint then
   begin
     { placeholder 색 — 부분(part) 스타일. 미설정이면 기존과 동일한 토큰으로 폴백. }
     var LPlaceholderColor: TColor;
     ResolveStyleColor(ResolvedPartStyle('placeholder', LState).Fg, Theme('input.placeholder'), LPlaceholderColor);
     D2D.DrawText(FPlaceholder, LCR.Left, (Height - D2D.TextHeight(FPlaceholder)) div 2, LPlaceholderColor);
-  end
-  else
+  end;
+
+  { 포커스가 있으면 안내문 위에 캐럿을 그린다 }
+  if (not LShowsHint) or Focused then
   begin
     { 텍스트 높이 기준으로 세로 중앙 정렬 — 선택/IME/캐럿 모두 이 높이에 맞춘다.
       (고정 여백 방식은 작은 높이의 에디트에서 캐럿이 쪼그라드는 문제가 있었다.) }
@@ -3192,7 +3215,7 @@ begin
       AdjustTextColor(LState, LFgColor);
 
       // Draw the same literal text used for caret and selection positions, including ampersands.
-      D2D.DrawText(LDisp, TextLeft, Single(LTextY), TColorArgb.FromColor(LFgColor));
+      DrawShownText(LDisp, TextLeft, LTextY, TColorArgb.FromColor(LFgColor));
 
       { 캐럿 — 텍스트 높이만큼, 세로 중앙 }
       { 읽기 전용이어도 캐럿은 보인다(윈도우 에디트) — 고르기 전용 콤보처럼 칸을 고칠 수 없는 쪽만 숨긴다 }

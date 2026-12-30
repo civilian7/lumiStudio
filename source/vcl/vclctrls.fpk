@@ -53,6 +53,7 @@ contains
   Vcl.FontStyleGroup,
   Vcl.FontTypes,
   Vcl.Forms,
+  Vcl.LayoutForm,
   Vcl.GlobalHotKeys,
   Vcl.AboutDialog,
   Vcl.InputDialog,
@@ -66,6 +67,7 @@ contains
   Vcl.ImageBox,
   Vcl.ImgList,
   Vcl.InputStyle,
+  Vcl.IPEdit,
   Vcl.ItemAction,
   Vcl.ItemGroup,
   Vcl.Items,
@@ -118,6 +120,10 @@ contains
   Vcl.Splitter,
   Vcl.StatusBar,
   Vcl.StdActns,
+  Vcl.ControlCommands,
+  Vcl.ControlToolBar,
+  Vcl.ExtActns,
+  Vcl.ListActns,
   Vcl.StdCtrls,
   Vcl.Stepper,
   Vcl.TabMessages,
@@ -152,6 +158,8 @@ contains
   Vcl.ContentPanel,
   Vcl.Shell.ShellCtrls,
   Vcl.Shell.DragFiles,
+  Vcl.Shell.VirtualFiles,
+  Vcl.TaskbarProgress,
   Vcl.WicImageView;
 
 end.

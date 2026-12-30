@@ -21,6 +21,7 @@ contains
   System.Win.ComConst,
   Winapi.ActiveX,
   System.Win.ComObj,
+  System.Win.ComServ,
   System.Win.StdVCL,
   Winapi.ShlObj,
   Winapi.MSXML,
@@ -34,6 +35,7 @@ contains
   System.DialogOwner,
   System.ShellExecute,
   System.DllLoader,
+  System.MalwareScan,
   System.CommandLine,
   System.SymbolResolver,
   System.StackWalk,
@@ -41,6 +43,7 @@ contains
   System.ExceptionReport,
   System.ExceptionReport.Enable,
   System.Crypt,
+  System.FileOwner,
   System.Settings,
   System.UserConsent,
   System.WinCred,
@@ -70,6 +73,7 @@ contains
   System.SysInfo.Hardware,
   System.Wifi,
   System.Shares,
-  System.Bluetooth;
+  System.Bluetooth,
+  System.VirtualFiles.Host;
 
 end.

@@ -37,6 +37,8 @@ var
   file can name or reach, with its published properties (kind, enumeration and set members, the class of an
   object). }
 function FormSchemaJson: string;
+{ the class of that name in the schema; nil when it has none }
+function FormSchemaClass(const AName: string): TClass;
 
 implementation
 
@@ -760,6 +762,19 @@ begin
     Output.Free;
     Classes.Free;
   end;
+end;
+
+function FormSchemaClass(const AName: string): TClass;
+begin
+  var Classes := autofree TStringList.Create;
+  Classes.Sorted := True;
+  Classes.CaseSensitive := False;
+  for var FormClass in RegisteredFormClasses do
+    AddSchemaClass(FormClass, Classes);
+  for var Def in RegisteredFormDefs do
+    AddSchemaClass(Def.FormClass, Classes);
+  var Position := Classes.IndexOf(AName);
+  Result := if Position < 0 then nil else TClass(Classes.Objects[Position]);
 end;
 
 initialization

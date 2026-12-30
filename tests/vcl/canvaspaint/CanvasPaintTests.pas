@@ -24,6 +24,7 @@ uses
   Vcl.CheckControls,
   Vcl.Labels,
   Vcl.Themes,
+  Vcl.TextEditor,
   Vcl.Forms;
 {$ENDREGION}
 
@@ -73,6 +74,8 @@ type
     procedure HandleSetToNone_FormAndPaintBoxPaintAgain;
     procedure HandleSetToNone_InPaint;
     procedure HandleSetToNone_OutsidePaint;
+    { the editor drew what came after it at 100% on a display of 150% (lumiZip's issue 1, 2026-12-28) }
+    procedure TextEditor_LeavesTheScaleOfTheWindow;
     procedure HandleSetToNone_IsANewOne;
     procedure HandleSetToNone_ControlCanvas;
     procedure HandleSetToNone_Bitmap;
@@ -1712,6 +1715,27 @@ begin
     FormPrintHook := Before;
     FreeAndNil(Page);
   end;
+end;
+
+procedure TCanvasPaintTests.TextEditor_LeavesTheScaleOfTheWindow;
+begin
+  { as a display at 150% does }
+  FForm.Zoom := 1.5;
+  var Editor := TTextEditor.Create(FForm);
+  Editor.Parent := FForm;
+  Editor.SetBounds(0, 0, 100, 60);
+  Editor.Text := 'one';
+  { drawn after the editor }
+  var Mark := TPanel.Create(FForm);
+  Mark.Parent := FForm;
+  Mark.SetBounds(100, 60, 40, 30);
+  Mark.BevelOuter := bvNone;
+  Mark.Color := clRed;
+  ShowForm;
+  DrawFrame;
+  var Unit_ := FForm.Scale;
+  CheckWindow(Round(120 * Unit_), Round(75 * Unit_), clRed, 'the panel is where 150% puts it');
+  Check(WindowColor(Round(120 * Unit_ / 1.5), Round(75 * Unit_ / 1.5)) <> clRed, 'and not where 100% would');
 end;
 
 initialization

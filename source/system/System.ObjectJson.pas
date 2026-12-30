@@ -204,8 +204,9 @@ type
     { The property a key means (the key or an alias, any case; [Transient] ones are not found). }
     class function FindProperty(AClass: TClass; const AKey: string; out AProperty: TJsonPropertyInfo): Boolean; static;
     { One property's value put into AJson under AKey, whatever its value; False when there is nothing to write (an
-      event, a kind that is left out, a nil object). }
-    class function SaveProperty(AObject: TObject; AProp: PPropInfo; AJson: TJsonObject; const AKey: string): Boolean; static;
+      event, a kind that is left out, a nil object). AOptions are for the objects in it. }
+    class function SaveProperty(AObject: TObject; AProp: PPropInfo; AJson: TJsonObject; const AKey: string;
+      AOptions: TObjectJsonOptions = [ojIncludeSecrets]): Boolean; static;
     { One JSON value set into a property; False with AProblem when it could not be. }
     class function ApplyProperty(AObject: TObject; AProp: PPropInfo; AValue: PJsonDataValue; out AProblem: TJsonProblem;
       AOptions: TObjectJsonOptions = []): Boolean; static;
@@ -2327,7 +2328,8 @@ begin
     AProperty := Holder.Meta.Props[Position];
 end;
 
-class function TObjectJson.SaveProperty(AObject: TObject; AProp: PPropInfo; AJson: TJsonObject; const AKey: string): Boolean;
+class function TObjectJson.SaveProperty(AObject: TObject; AProp: PPropInfo; AJson: TJsonObject; const AKey: string;
+  AOptions: TObjectJsonOptions): Boolean;
 begin
   Result := False;
   if (AObject = nil) or (AProp = nil) or (AProp^.GetProc = nil) then
@@ -2339,7 +2341,7 @@ begin
     Exit;
   var Entry := Meta.Props[Position];
   var Run := autofree TSaveRun.Create;
-  Run.Options := [ojIncludeSecrets];
+  Run.Options := AOptions;
   if not (Entry.Kind in [jpkObject, jpkStrings, jpkCollection, jpkComponent]) then
     Exit(Run.WriteValue(AObject, Entry, Meta.Converters[Position], AJson, AKey));
   var Value := GetObjectProp(AObject, Entry.Info);

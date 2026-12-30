@@ -228,11 +228,10 @@ function Install-RuntimeData([string]$Dir) {
   # the phrases by domain (lumi phrases, Tools > Phrase Dictionary)
   Copy-Changed (Join-Path $Root 'source\terms') (Join-Path $Dir 'data\terms')
   Copy-Item (Join-Path $Root 'source\ide\data\ide.css') (Join-Path $Dir 'data\ide.css') -Force
-  # About's Acknowledgements: kept in docs (a document to read), copied where the IDE reads it
-  Copy-Item (Join-Path $Root 'docs\acknowledgements.md') (Join-Path $Dir 'data\acknowledgements.md') -Force
-  Copy-Item (Join-Path $Root 'docs\acknowledgements.en.md') (Join-Path $langOut 'en\acknowledgements.md') -Force
-  # the open-source licenses (tools\licenses\gen_licenses.py) in the install folder's licenses\: the tables (About's
-  # Open Source Licenses reads them) and the texts, for anyone to read beside the program
+  # what an earlier build copied for About's Acknowledgements (gone from the IDE; the document stays in docs)
+  Remove-Item (Join-Path $Dir 'data\acknowledgements.md'), (Join-Path $langOut 'en\acknowledgements.md') -ErrorAction Ignore
+  # the open-source licenses (tools\licenses\gen_licenses.py) in the install folder's licenses\: the tables
+  # and the texts, for anyone to read beside the program
   $licensesOut = Join-Path $Dir 'licenses'
   New-Item -ItemType Directory -Force $licensesOut | Out-Null
   Copy-Item (Join-Path $Root 'docs\open-source-licenses*.md') $licensesOut -Force
@@ -306,7 +305,22 @@ if ($Studio) {
     if ((Test-Path $placed) -and ((Get-FileHash $placed).Hash -eq (Get-FileHash $native.FullName).Hash)) { continue }
     Copy-Item $native.FullName $placed -Force
   }
+  # the icons TImageList's editor searches (dclvcltabler)
+  New-Item -ItemType Directory -Force (Join-Path $Bin 'data') | Out-Null
+  Copy-Item (Join-Path $Root 'third_party\tabler-icons\tabler-icons.db') (Join-Path $Bin 'data') -Force
+  # the same search on its own (tools\lumiicons), beside the IDE
+  # linked anew each time: a change in a platform unit alone did not relink it
+  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $Root 'tools\lumiicons\out')
+  $env:LUMI_TOOLCHAIN = $Toolchain
+  $iconsLog = & (Join-Path $Root 'bin\lumi.exe') build (Join-Path $Root 'tools\lumiicons\lumiIcons.lumiproj') 2>&1 | ForEach-Object { "$_" }
+  if ($LASTEXITCODE -ne 0) {
+    $iconsLog | Select-String 'error|fatal' | ForEach-Object { "  $_" }
+    throw 'lumiIcons did not compile'
+  }
+  Copy-Item (Join-Path $Root 'tools\lumiicons\out\lumiIcons.exe') $Bin -Force
   Install-RuntimeData $Bin
+  # the help's pages (Help Documents). They need a connection the first time: without one the IDE is built all the same
+  try { & (Join-Path $Root 'build-help.ps1') } catch { "help: not made - $_" }
   "built: $StudioExe"
   if (-not $NoLaunch) {
     Start-Process -FilePath $StudioExe -WorkingDirectory $Bin

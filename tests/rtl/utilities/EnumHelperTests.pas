@@ -6,6 +6,15 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.Classes,
+  System.IniFiles,
+  System.TypInfo,
+  System.Threading,
+  System.Json,
+  System.JsonHelpers,
+  System.JsonMapper,
+  Data.DB,
+  Data.MemoryDataSet,
   fpcunit,
   testregistry,
   TestChk,
@@ -25,7 +34,16 @@ type
   { values given: no RTTI }
   TTestNoRtti = (nrA = 1, nrB = 5);
 
+  { another type with a value for the same alias }
+  TTestLight = (tlOn, tlOff);
+
+  TTestPainted = record
+    Color: TTestColor;
+  end;
+
   TEnumHelperTests = class(TTestCase)
+  private
+    procedure Known(AType: PTypeInfo; const AAlias: string; AValue: Integer; const AReal: string);
   published
     procedure Count_And_Bounds;
     procedure Subrange_BoundsAndDefault;
@@ -40,7 +58,20 @@ type
     procedure Set_RoundTrip;
     procedure Set_InvalidElement;
     procedure NoRtti_Raises;
+    procedure Alias_IsRead_RealNameIsSaid;
+    procedure Alias_InSetAndSubrange;
+    procedure Alias_IsOfItsTypeOnly;
+    procedure Alias_TwiceAndTakenBack;
+    procedure Alias_Wrong_IsRefused;
+    procedure Alias_InJson;
+    procedure Alias_ReadWhileRegistered;
+    procedure Alias_OfTheRtl;
   end;
+
+const
+  { another name of a value, as a unit declares it }
+  tcCrimson = tcRed;
+  tcSky = tcBlue;
 
 implementation
 
@@ -176,6 +207,170 @@ begin
     begin
       TEnumHelper.Count<TTestNoRtti>;
     end, ENotSupportedException);
+end;
+
+procedure TEnumHelperTests.Known(AType: PTypeInfo; const AAlias: string; AValue: Integer; const AReal: string);
+var
+  Ordinal: Integer;
+begin
+  Chk.IsTrue(TEnumHelper.TryStringToOrdinal(AType, AAlias, Ordinal), AAlias);
+  Chk.AreEqual(AValue, Ordinal, AAlias);
+  Chk.IsTrue(TEnumHelper.TryStringToOrdinal(AType, AAlias.ToUpper, Ordinal), AAlias + ' in upper case');
+  Chk.AreEqual(AReal, TEnumHelper.OrdinalToString(AType, AValue));
+end;
+
+procedure TEnumHelperTests.Alias_IsRead_RealNameIsSaid;
+var
+  Color: TTestColor;
+  Ordinal: Integer;
+begin
+  Chk.IsFalse(TEnumHelper.TryStringToEnum<TTestColor>('tcCrimson', Color), 'not registered yet');
+  TEnumHelper.RegisterAlias<TTestColor>('tcCrimson', tcCrimson);
+  TEnumHelper.RegisterAlias<TTestColor>('tcSky', tcSky);
+  { a real name goes first }
+  TEnumHelper.RegisterAlias<TTestColor>('tcGreen', tcBlue);
+  try
+    Known(TypeInfo(TTestColor), 'tcCrimson', Ord(tcCrimson), 'tcRed');
+    Known(TypeInfo(TTestColor), 'tcSky', Ord(tcSky), 'tcBlue');
+    Known(TypeInfo(TTestColor), 'tcGreen', Ord(tcGreen), 'tcGreen');
+    Chk.IsTrue(TEnumHelper.TryStringToEnum<TTestColor>('TCSKY', Color) and (Color = tcBlue));
+    Chk.AreEqual('tcBlue', TEnumHelper.EnumToString<TTestColor>(tcSky));
+    Chk.IsFalse(TEnumHelper.TryStringToOrdinal(TypeInfo(TTestColor), 'tcPink', Ordinal), 'no such name');
+    Chk.AreEqual(-1, Ordinal);
+    Chk.IsFalse(TEnumHelper.TryStringToOrdinal(TypeInfo(TTestColor), '', Ordinal), 'empty');
+    Chk.IsFalse(TEnumHelper.TryStringToOrdinal(TypeInfo(Integer), '1', Ordinal), 'no enumeration');
+    Chk.IsFalse(TEnumHelper.TryStringToOrdinal(nil, 'tcRed', Ordinal), 'no type');
+    Chk.AreEqual('', TEnumHelper.OrdinalToString(TypeInfo(TTestColor), 3), 'out of range');
+  finally
+    RemoveEnumElementAliases(TypeInfo(TTestColor));
+  end;
+  Chk.IsFalse(TEnumHelper.TryStringToEnum<TTestColor>('tcCrimson', Color), 'taken back');
+end;
+
+procedure TEnumHelperTests.Alias_InSetAndSubrange;
+var
+  Colors: TTestColors;
+  Warm: TTestWarm;
+begin
+  TEnumHelper.RegisterAlias<TTestColor>('tcCrimson', tcCrimson);
+  TEnumHelper.RegisterAlias<TTestColor>('tcSky', tcSky);
+  try
+    Chk.IsTrue(TEnumHelper.TryStringToSet<TTestColors>('[tcCrimson, tcsky]', Colors));
+    Chk.IsTrue(Colors = [tcRed, tcBlue]);
+    Chk.AreEqual('tcRed,tcBlue', TEnumHelper.SetToString<TTestColors>(Colors));
+    Chk.IsFalse(TEnumHelper.TryStringToSet<TTestColors>('tcCrimson,tcPink', Colors), 'one unknown');
+    Chk.IsTrue(TEnumHelper.TryStringToEnum<TTestWarm>('tcSky', Warm) and (Warm = tcBlue), 'a subrange');
+    Chk.IsFalse(TEnumHelper.TryStringToEnum<TTestWarm>('tcCrimson', Warm), 'outside the subrange');
+  finally
+    RemoveEnumElementAliases(TypeInfo(TTestColor));
+  end;
+end;
+
+procedure TEnumHelperTests.Alias_IsOfItsTypeOnly;
+var
+  Color: TTestColor;
+begin
+  TEnumHelper.RegisterAlias<TTestColor>('xSame', tcBlue);
+  TEnumHelper.RegisterAlias<TTestLight>('xSame', tlOff);
+  TEnumHelper.RegisterAlias<TTestLight>('xOther', tlOn);
+  try
+    Known(TypeInfo(TTestColor), 'xSame', Ord(tcBlue), 'tcBlue');
+    Known(TypeInfo(TTestLight), 'xSame', Ord(tlOff), 'tlOff');
+    Chk.IsFalse(TEnumHelper.TryStringToEnum<TTestColor>('xOther', Color), 'an alias of the other type');
+  finally
+    RemoveEnumElementAliases(TypeInfo(TTestColor));
+    RemoveEnumElementAliases(TypeInfo(TTestLight));
+  end;
+end;
+
+{ two units say the same: the name stays until both have taken it back }
+procedure TEnumHelperTests.Alias_TwiceAndTakenBack;
+var
+  Color: TTestColor;
+begin
+  TEnumHelper.RegisterAlias<TTestColor>('tcSky', tcSky);
+  TEnumHelper.RegisterAlias<TTestColor>('tcSky', tcSky);
+  TEnumHelper.UnregisterAlias<TTestColor>('tcSky', tcSky);
+  Chk.IsTrue(TEnumHelper.TryStringToEnum<TTestColor>('tcSky', Color));
+  TEnumHelper.UnregisterAlias<TTestColor>('tcSky', tcSky);
+  Chk.IsFalse(TEnumHelper.TryStringToEnum<TTestColor>('tcSky', Color));
+  TEnumHelper.UnregisterAlias<TTestColor>('tcSky', tcSky);
+end;
+
+procedure TEnumHelperTests.Alias_Wrong_IsRefused;
+begin
+  TEnumHelper.RegisterAlias<TTestColor>('tcSky', tcSky);
+  try
+    Chk.WillRaise(
+      procedure
+      begin
+        TEnumHelper.RegisterAlias<TTestColor>('TCSKY', tcRed);
+      end, EArgumentException, 'the same alias for another value');
+    Known(TypeInfo(TTestColor), 'tcSky', Ord(tcSky), 'tcBlue');
+    Chk.WillRaise(
+      procedure
+      begin
+        AddEnumElementAliases(TypeInfo(TTestColor), ['a', 'b', 'c', 'd']);
+      end, EArgumentException, 'more names than values');
+    Chk.WillRaise(
+      procedure
+      begin
+        AddEnumElementAliases(TypeInfo(Integer), ['a']);
+      end, EArgumentException, 'no enumeration');
+  finally
+    RemoveEnumElementAliases(TypeInfo(TTestColor));
+  end;
+end;
+
+procedure TEnumHelperTests.Alias_InJson;
+begin
+  TEnumHelper.RegisterAlias<TTestColor>('tcSky', tcSky);
+  try
+    var Obj := TJsonObject.Parse('{"Color": "tcSky"}') as TJsonObject;
+    try
+      Chk.IsTrue(TJsonHelper.SafeEnum<TTestColor>(Obj, 'Color', tcGreen) = tcBlue, 'JsonHelpers');
+    finally
+      Obj.Free;
+    end;
+    Chk.IsTrue(TJsonMapper.FromJson<TTestPainted>('{"Color": "tcSky"}').Color = tcBlue, 'JsonMapper');
+  finally
+    RemoveEnumElementAliases(TypeInfo(TTestColor));
+  end;
+end;
+
+procedure TEnumHelperTests.Alias_ReadWhileRegistered;
+begin
+  TEnumHelper.RegisterAlias<TTestColor>('tcSky', tcSky);
+  try
+    var Missed := 0;
+    TParallel.&For(1, 2000,
+      procedure(I: Integer)
+      var
+        Color: TTestColor;
+      begin
+        if I mod 4 = 0 then
+        begin
+          TEnumHelper.RegisterAlias<TTestLight>('l' + I.ToString, tlOff);
+          TEnumHelper.UnregisterAlias<TTestLight>('l' + I.ToString, tlOff);
+        end
+        else if not TEnumHelper.TryStringToEnum<TTestColor>('tcSky', Color) or (Color <> tcBlue) then
+          AtomicIncrement(Missed);
+      end);
+    Chk.AreEqual(0, Missed);
+  finally
+    RemoveEnumElementAliases(TypeInfo(TTestColor));
+  end;
+end;
+
+procedure TEnumHelperTests.Alias_OfTheRtl;
+begin
+  Known(TypeInfo(TShiftStateEnum), 'ssCommand', Ord(ssCommand), 'ssMeta');
+  Known(TypeInfo(TIniFileOption), 'ifoWriteStringBoolean', Ord(ifoWriteStringBoolean), 'ifoStringBoolean');
+  Known(TypeInfo(TUpdateStatus), 'susUnmodified', Ord(susUnmodified), 'usUnmodified');
+  Known(TypeInfo(TRowUpdateStatus), 'susModified', Ord(susModified), 'usModified');
+  Known(TypeInfo(TRowUpdateStatus), 'susInserted', Ord(susInserted), 'usInserted');
+  Known(TypeInfo(TRowUpdateStatus), 'susDeleted', Ord(susDeleted), 'usDeleted');
+  Chk.IsTrue(TEnumHelper.StringToSet<TShiftState>('[ssCommand,ssCtrl]') = [ssMeta, ssCtrl]);
 end;
 
 initialization

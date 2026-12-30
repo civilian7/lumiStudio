@@ -13,12 +13,16 @@ requires
   vcl,
   vclctrls,
   vcleditorcode,
+  vclgrid,
   designide;
 
 contains
   IdeToolPalette,
   IdeDesignArea,
   IdeWelcomePage,
+  IdeApiClientStrings,
+  IdeApiClientGrids,
+  IdeApiClientPages,
   IdeApiClientView,
   IdeSplash,
   IdeFormPositioner;

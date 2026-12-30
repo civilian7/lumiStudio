@@ -2187,7 +2187,9 @@ type
     property State: TDataSetState read FState;
     property Fields : TFields read FFieldList;
     property FieldValues[FieldName : string] : Variant read GetFieldValues write SetFieldValues; default;
+    { which rows are shown when Filtered is on: an expression (Price > 100 and Name = 'A') }
     property Filter: string read FFilterText write SetFilterText;
+    { True: only the rows Filter and OnFilterRecord let through }
     property Filtered: Boolean read FFiltered write SetFiltered default False;
     property FilterOptions: TFilterOptions read FFilterOptions write SetFilterOptions;
     { not kept in the form file (as a database's Connected): a data set is opened by the program, or in the designer to
@@ -2212,10 +2214,13 @@ type
     property AfterScroll: TDataSetNotifyEvent read FAfterScroll write FAfterScroll;
     property BeforeRefresh: TDataSetNotifyEvent read FBeforeRefresh write FBeforeRefresh;
     property AfterRefresh: TDataSetNotifyEvent read FAfterRefresh write FAfterRefresh;
+    { fill the calculated fields of the row here }
     property OnCalcFields: TDataSetNotifyEvent read FOnCalcFields write FOnCalcFields;
     property OnDeleteError: TDataSetErrorEvent read FOnDeleteError write FOnDeleteError;
     property OnEditError: TDataSetErrorEvent read FOnEditError write FOnEditError;
+    { a row is looked at while Filtered is on; Accept := False leaves it out }
     property OnFilterRecord: TFilterRecordEvent read FOnFilterRecord write SetOnFilterRecord;
+    { a new row was begun: set its first values here }
     property OnNewRecord: TDataSetNotifyEvent read FOnNewRecord write FOnNewRecord;
     property OnPostError: TDataSetErrorEvent read FOnPostError write FOnPostError;
   end;
@@ -2345,6 +2350,33 @@ type
     Procedure RefreshParamNames; virtual;
     Procedure CopyParamsFromMaster(CopyBound : Boolean); virtual;
     Property Params : TParams Read FParams Write SetParams;
+  end;
+
+{ a data set that gathers changes and saves them together (TQuery with CachedUpdates, TMemTable with an UpdateDataSet,
+  TRestDataSet): what an action or a tool needs of it, whatever its class }
+
+  IPendingUpdates = interface
+    ['{6E0C1B52-3B0B-4C1B-9E7B-5D9C2C1F7A41}']
+    { it has a place to save them to }
+    function CanSaveUpdates: Boolean;
+    function HasUpdates: Boolean;
+    { all or an exception }
+    procedure SaveUpdates;
+    { back to the values last saved }
+    procedure DropUpdates;
+  end;
+
+{ a data set that can take back one change of those it gathers: of the current record, or the last one made }
+
+  IRecordUpdates = interface
+    ['{C1A4E8D3-72F6-4B0D-8E95-3F6B1D7A2C58}']
+    { the current record is being typed, or differs from what was saved }
+    function CanRevertRecord: Boolean;
+    { the record as it was saved; an inserted one goes }
+    procedure RevertRecord;
+    function CanUndoChange: Boolean;
+    { what is being typed; else the last change made }
+    procedure UndoChange;
   end;
 
 { TDataSource }

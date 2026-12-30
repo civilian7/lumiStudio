@@ -84,9 +84,9 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Math, Vcl.Dock.Manager, Vcl.Dock.Types, System.Json, Vcl.ListBox, Vcl.ComboBox, System.Lang,
+  System.IOUtils, System.AtomicFile, System.Math, Vcl.Dock.Manager, Vcl.Dock.Types, System.Json, Vcl.ListBox, Vcl.ComboBox, System.Lang,
   Vcl.Commands,
-  IdeShell, IdeStrings, IdeMenus;
+  IdeShell, IdeStrings, IdeFiles, IdeMenus;
 {$ENDREGION}
 
 type
@@ -203,8 +203,10 @@ procedure TIdeDesktops.SaveDesktop(const AName: string);
 begin
   if Vcl.Base.Forms.Application.Unattended or (Trim(AName) = '') then
     Exit;
-  ForceDirectories(DesktopFolder);
-  TFile.WriteAllText(DesktopFolder + Trim(AName) + '.json', DesktopText, TEncoding.UTF8);
+  { closed while a program is debugged: the layout before the debug desktop is the one to come back }
+  var Layout := if SameText(Trim(AName), 'Last') and (Shell.Debugging.DesktopBeforeDebug <> '') then
+    Shell.Debugging.DesktopBeforeDebug else DesktopText;
+  TAtomicFile.WriteAllText(DesktopFolder + Trim(AName) + '.json', Layout, True);
   SetCurrent(AName);
 end;
 
@@ -430,7 +432,10 @@ begin
   Result := nil;
   if not FileExists(FileSetsFile) then
     Exit;
-  var Doc := TJsonObject.Parse(TFile.ReadAllText(FileSetsFile, TEncoding.UTF8)) as TJsonObject;
+  { (the menus ask: a damaged file has no names here, saving a set says what is wrong) }
+  var Doc := ParseJsonObject(ReadSourceText(FileSetsFile));
+  if Doc = nil then
+    Exit;
   try
     for var Index := 0 to Doc.Count - 1 do
       Result := Result + [Doc.Names[Index]];
@@ -445,8 +450,7 @@ begin
     raise Exception.Create(SRes(@SFileSetNoName));
   if (Shell.FFolder = '') and (FileSetsFileOverride = '') then
     raise Exception.Create(SRes(@SFileSetNoProject));
-  var Doc := if FileExists(FileSetsFile) then TJsonObject.Parse(TFile.ReadAllText(FileSetsFile, TEncoding.UTF8)) as TJsonObject
-    else TJsonObject.Create;
+  var Doc := ReadJsonFile(FileSetsFile);
   try
     var Files := TJsonArray.Create;
     for var Index := 0 to Shell.Tabs.PageCount - 1 do
@@ -454,8 +458,7 @@ begin
         Files.Add(Shell.Tabs.Pages[Index].Hint);
     Result := Files.Count;
     Doc.A[Trim(AName)] := Files;
-    ForceDirectories(ExtractFilePath(FileSetsFile));
-    TFile.WriteAllText(FileSetsFile, Doc.ToJSON(False), TEncoding.UTF8);
+    WriteJsonFile(FileSetsFile, Doc);
   finally
     Doc.Free;
   end;
@@ -471,7 +474,7 @@ begin
   Result := False;
   if not FileExists(FileSetsFile) then
     Exit;
-  var Doc := TJsonObject.Parse(TFile.ReadAllText(FileSetsFile, TEncoding.UTF8)) as TJsonObject;
+  var Doc := ReadJsonFile(FileSetsFile);
   try
     Result := Doc.Contains(Trim(AName));
     if not Result then
@@ -481,7 +484,7 @@ begin
     if Doc.Count = 0 then
       TFile.Delete(FileSetsFile)
     else
-      TFile.WriteAllText(FileSetsFile, Doc.ToJSON(False), TEncoding.UTF8);
+      WriteJsonFile(FileSetsFile, Doc);
   finally
     Doc.Free;
   end;
@@ -514,7 +517,7 @@ begin
   Result := -1;
   if not FileExists(FileSetsFile) then
     Exit;
-  var Doc := TJsonObject.Parse(TFile.ReadAllText(FileSetsFile, TEncoding.UTF8)) as TJsonObject;
+  var Doc := ReadJsonFile(FileSetsFile);
   try
     if Doc.Types[Trim(AName)] <> jdtArray then
       Exit;
@@ -548,8 +551,7 @@ begin
   if LoadingDesktop or Vcl.Base.Forms.Application.Unattended or (Shell.FFolder = '') then
     Exit;
   try
-    ForceDirectories(ExtractFilePath(ProjectDesktopFile));
-    TFile.WriteAllText(ProjectDesktopFile, DesktopJson, TEncoding.UTF8);
+    TAtomicFile.WriteAllText(ProjectDesktopFile, DesktopJson, True);
   except
     { a desktop not written is not worth a message }
   end;

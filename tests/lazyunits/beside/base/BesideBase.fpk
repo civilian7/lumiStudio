@@ -1,0 +1,10 @@
+package BesideBase;
+
+requires
+  rtlwin,
+  rtl;
+
+contains
+  BaseText;
+
+end.

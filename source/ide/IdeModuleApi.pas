@@ -1536,6 +1536,8 @@ begin
 
     var ByText := TStringList.Create;
     try
+      { 'Open' and 'open' are two texts }
+      ByText.CaseSensitive := True;
       for var Body in Bodies do
       begin
         if Tokens[Body.X].IsWord('asm') then
@@ -1546,6 +1548,13 @@ begin
           { a quoted text on one line: not $'..', not a multi-line one, not '' or #13 alone }
           if (Tokens[Index].Kind <> tkString) or not Literal.StartsWith('''') or Literal.StartsWith('''''''') or
             (Literal = '''''') or Literal.Contains(#10) or Literal.Contains(#13) then
+            Continue;
+          { a case's label ('a', 'b'..'c':) takes a constant only }
+          var LabelEnd := Index + 1;
+          while (LabelEnd + 1 < Body.Y) and (Tokens[LabelEnd].IsWord(',') or Tokens[LabelEnd].IsWord('..')) and
+            (Tokens[LabelEnd + 1].Kind = tkString) do
+            Inc(LabelEnd, 2);
+          if Tokens[LabelEnd].IsWord(':') then
             Continue;
           var HasLetter := False;
           for var Ch in Literal do
@@ -1748,6 +1757,7 @@ begin
     for var Extracted in Found do
       Holder.Names := Holder.Names + [Extracted.Name];
     var List := TTreeView.Create(Dialog);
+    List.ToggleOnNodeClick := False;
     List.Parent := Dialog;
     List.ShowCheckBoxes := True;
     TCodeRows.Create(Dialog, Shell, Editor, crCode).Attach(List);

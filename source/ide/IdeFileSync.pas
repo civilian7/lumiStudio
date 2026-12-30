@@ -55,6 +55,10 @@ type
     function AskOverwrite(const AFileName: string): Boolean;
   end;
 
+{ AFileName's stamp now }
+function StampOf(const AFileName: string): TFileStamp;
+function SameStamp(const AStamp, AOther: TFileStamp): Boolean;
+
 implementation
 
 {$REGION 'uses'}
@@ -81,6 +85,11 @@ begin
     Exit;
   Result.WriteTime := (Int64(Data.ftLastWriteTime.dwHighDateTime) shl 32) or Int64(Data.ftLastWriteTime.dwLowDateTime);
   Result.Size := (Int64(Data.nFileSizeHigh) shl 32) or Int64(Data.nFileSizeLow);
+end;
+
+function SameStamp(const AStamp, AOther: TFileStamp): Boolean;
+begin
+  Result := (AStamp.WriteTime = AOther.WriteTime) and (AStamp.Size = AOther.Size);
 end;
 
 function TextOf(ALines: TTextEditorLines): string;

@@ -402,7 +402,14 @@ begin
   FFollowTimer.Enabled := False;
   var Editor := FFollowEditor;
   FFollowEditor := nil;
-  UpdateSide(Editor, True);
+  { its tab may have closed since }
+  for var I := 0 to Shell.Tabs.PageCount - 1 do
+    for var J := 0 to Shell.Tabs.Pages[I].ControlCount - 1 do
+      if Shell.Tabs.Pages[I].Controls[J] = Editor then
+      begin
+        UpdateSide(Editor, True);
+        Exit;
+      end;
 end;
 
 function TIdeModelViewer.UnitFileOf(APage: TPageTabSheet): string;

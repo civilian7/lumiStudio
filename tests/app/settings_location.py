@@ -502,6 +502,9 @@ def stopped(check, base, exe):
             proc.kill()
             proc.wait()
             killed += 1
+            # the PC is busier than when the time was taken: the whole change has to fit in the longest wait
+            if turn % 10 == 9:
+                spent = min(3, spent * 2)
         v = app.run('load', 'print')
         folder = Path(v.get('1.folder', '.'))
         prefix = app.title + '.' if v.get('1.location') == 'exe' else ''

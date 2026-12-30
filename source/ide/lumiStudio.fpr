@@ -61,7 +61,7 @@ begin
     Splash.Align := alClient;
     Splash.Title := ProductName;
     Splash.Codename := ProductCodename;
-    Splash.Detail := Format(SRes(@SSplashBuild), [FormatDateTime('yyyy-mm-dd', FileDateToDateTime(FileAge(ParamStr(0))))]);
+    Splash.Detail := 'v' + IdeVersion + '  '#$00B7'  ' + Format(SRes(@SSplashBuild), [FormatDateTime('yyyy-mm-dd', FileDateToDateTime(FileAge(ParamStr(0))))]);
     SplashWindow.Show;
     SplashStep(Splash, SRes(@SSplashStarting));
     { the steps inside building the IDE and opening the project on it too (each package as it loads) }
@@ -105,6 +105,9 @@ begin
     { nothing to put back (a first start): only a folder that is a project opens; any other folder stays closed and the
       Welcome Page is all there is }
     Shell.OpenFolder(GetCurrentDir);
+  { the project's own layout came with it: the desktop chosen for the start goes over it }
+  if Shell.Options.StartupDesktop <> '' then
+    Shell.Desktops.LoadDesktop(Shell.Options.StartupDesktop);
   { the edits a crash left (Autorecover): offered back }
   Shell.OfferRecovery;
   { Delphi opens with its Welcome Page in front (unless Tools > Options > IDE Environment says not) }
@@ -142,6 +145,8 @@ begin
     SplashWindow.Hide;
     SetForegroundWindow(Shell.Handle);
   end;
+  { the user's packages that did not load (after an update they were built for the version before) }
+  Shell.OfferPackageRebuild;
   Application.Run;
   SplashWindow.Free;
   { Error Insight's copy of the project goes with the IDE (by hand: TDirectory.Delete leaves hidden and

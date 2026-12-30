@@ -9103,6 +9103,7 @@ begin
       tkUString,
       tkWString,
       tkInterface,
+      tkVariant,
       tkDynArray:
         Result := True;
       tkArray: begin
@@ -9167,6 +9168,8 @@ begin
     else begin
       td := GetTypeData(aArgs[i].Info.ParamType);
       case aArgs[i].Info.ParamType^.Kind of
+        { a Variant is a record of 24 bytes: its address, by value too (the routine makes its own copy) }
+        tkVariant,
         tkSString,
         tkMethod:
           val := PtrUInt(aArgs[i].ValueRef);
@@ -9176,7 +9179,7 @@ begin
           else
             val := PtrUInt(aArgs[i].ValueRef);
         tkRecord:
-          if (td^.RecSize in [1, 2, 4, 8]) and not (pfConst in aArgs[i].Info.ParamFlags) then
+          if td^.RecSize in [1, 2, 4, 8] then { a const one too, as the compiler passes it }
             val := PPtrUInt(aArgs[i].ValueRef)^
           else
             val := PtrUInt(aArgs[i].ValueRef);
@@ -9555,6 +9558,7 @@ begin
     else begin
       td := GetTypeData(fArgs[i].ParamType);
       case fArgs[i].ParamType^.Kind of
+        tkVariant,
         tkSString,
         tkMethod:
           fArgInfos[argidx].Deref := True;

@@ -33,12 +33,17 @@ bin\lumi run   <project> [-- args]  build and start the application;
                                    what is behind -- goes to the application as it is
 bin\lumi client <service project | openapi.json> [--out=file] [--json]
                                    the unit that calls a service (Service projects below)
+bin\lumi header <library project> [--lang=pascal,c,csharp] [--out=dir] [--json]
+                                   the declarations a DLL's callers need: a Pascal unit, a C header, a C# class (out\sdk)
 bin\lumi package <project> [--config=name] [--check] [--eject] [--dist]
                                    build, gather out\dist, sign, make the Inno Setup installer (Installers below)
                                    (--dist: out\dist alone, signed, no installer: for another packer, such as
                                    the launcher's publish.ps1)
 bin\lumi imports <folder>          what the programs and libraries there need that a clean Windows does not have (Installers
                                    below); exit 1 when there is any
+bin\lumi setup <file.json> [key=value ...] [--parts folder] [--make-parts | --pack]
+                                   an installer made by the platform's own Setup (source\setup); the keys of the file are
+                                   in tools\common\LumiSetupPack.pas. lumiStudio's own installer is made with it
 bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    the application's user manual, HTML in the program's data\manual and Markdown in
                                    out\manual (The user's manual below; --no-html: the Markdown alone;
@@ -189,6 +194,83 @@ invalid value, `LUMI2004` unknown control type, `LUMI2005` no such
 component in the form, `LUMI2006` unknown pseudo-class or part,
 `LUMI2007` undefined variable.
 
+## Layout forms (rows and columns, built in code)
+
+`TLayoutForm` (unit `Vcl.LayoutForm`) is a form without a form file and without the designer. The code creates the
+controls; the form's style sheet draws where they go. It is a `TCustomForm`, not a `TForm`.
+
+`CustomerForm.css`:
+
+```css
+:root {
+  grid-template-columns: 120px 1fr auto;
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas:
+    "NameLabel NameEdit SearchButton"
+    "Result    Result   Result"
+    ".         .        CloseButton";
+  gap: 8px;
+  padding: 12px;
+}
+```
+
+`CustomerForm.pas`:
+
+```pascal
+type
+  TCustomerForm = class(TLayoutForm)
+  protected
+    procedure BuildLayout; override;
+  end;
+
+implementation
+
+{$embedstr CustomerFormCss 'CustomerForm.css'}
+
+procedure TCustomerForm.BuildLayout;
+
+  procedure Add(AControl: TSurfaceControl; const AName, ACaption: string);
+  begin
+    AControl.Name := AName;
+    AControl.Caption := ACaption;
+    AControl.Parent := Self;
+  end;
+
+begin
+  Caption := 'Customers';
+  ClientWidth := 640;
+  ClientHeight := 400;
+  Add(TLabel.Create(Self), 'NameLabel', 'Name');
+  Add(TEdit.Create(Self), 'NameEdit', '');
+  Add(TButton.Create(Self), 'SearchButton', 'Search');
+  Add(TMemo.Create(Self), 'Result', '');
+  Add(TButton.Create(Self), 'CloseButton', 'Close');
+end;
+
+initialization
+  RegisterFormStyle(TCustomerForm, CustomerFormCss, 'CustomerForm.css');
+```
+
+It can be the program's main form like any other: `Application.CreateForm(TCustomerForm, CustomerForm);` and
+`Application.Run;`. Closing it ends the program.
+
+Rules:
+
+- `:root` is the form, `#Name` a control of it. A name in `grid-template-areas` is a component's `Name`; `.` is an
+  empty cell; a name over several cells must cover a rectangle. A name no child has raises when the form is created.
+- Grid properties: `grid-template-columns` / `-rows` (`auto`, `1fr`, `120px`, `repeat(n, ...)`),
+  `grid-template-areas`, `gap` (one length), `padding` (one length), `grid-column` / `grid-row` (lines from 1:
+  `2`, `2 / span 3`, `1 / 4`), `justify-self` / `align-self` (`stretch`, `start`, `center`, `end`).
+  `display: grid` is accepted and changes nothing.
+- Not there: flexbox, `%`, `em`, `minmax()`, `row-gap`, `column-gap`, `justify-content`, `align-items`, margins and
+  widths from CSS. The build reports them (`LUMI2002`, `LUMI2003`).
+- A control of one line (up to 40 high) keeps its height and the texts of a row share one baseline; a higher one fills
+  its cell. Widths fill the cell unless `justify-self` says otherwise.
+- A child without a cell, or with `Align` set, behaves as on any form; the grid uses what aligned children leave.
+- In code, `Put(Control, Column, Row, ColumnSpan, RowSpan)` (from 0) with `Columns`, `Rows`, `Gap` does the same; what
+  the style sheet says goes first. Prefer the sheet: the layout is read in one place.
+- The build cannot check `#Name` of a form made in code; a misspelled one in a rule does nothing.
+
 ## Glowing text
 
 `DrawGlowText` draws text as `DrawTextRect` does, with light in the shape of the letters behind
@@ -302,6 +384,8 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   `Data`, `Cache`, `Logs` (%LOCALAPPDATA%), `Machine` (%PROGRAMDATA%),
   `Documents`. A `portable` file next to the executable keeps everything in
   `userdata\` beside it; `LUMI_APP_ROOT` does the same for tests.
+  Settings in `Machine` are read only when the file and its folders belong to
+  an administrator, the system or the user running the program.
 - **Settings are any object**, read and written by RTTI: published
   properties, nested objects as groups, attributes for keys, `[Transient]`,
   `[Secret]`. Layers, later wins: the object's values, `<name>.json` next to
@@ -1392,6 +1476,19 @@ makes its installer with Inno Setup: `out\installer\<name>-setup-<version>.exe`.
   "package": { "files": ["readme.txt"], "desktopIcon": true },
   "sign": { "certificate": "auto", "timestamp": "http://timestamp.digicert.com" } }
 ```
+
+## A build number that counts
+
+`"autoIncrement": true` in `versionInfo` gives every build a number of its own: `lumi build`,
+`run` and `package` make the fourth number of `version` one more and, when the build
+succeeds, write it into the project file (Project > Options > Version Info). A build that
+fails, or that is not run because nothing changed, leaves the number.
+
+```json
+{ "main": "Hello.fpr", "versionInfo": { "version": "1.2.0.7", "autoIncrement": true } }
+```
+
+The project file is changed by the build: under version control it is a change to commit.
 
 ## Which sources a program was built from
 

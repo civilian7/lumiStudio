@@ -1,0 +1,11 @@
+package BesideTop;
+
+requires
+  rtlwin,
+  rtl,
+  BesideBase;
+
+contains
+  TopText;
+
+end.

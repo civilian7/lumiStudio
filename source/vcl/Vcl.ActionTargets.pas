@@ -40,14 +40,44 @@ type
     nvToday
   );
 
-  /// <summary>찾기 명령 — 찾기(입력 창 열기)·다음 찾기·이전 찾기·바꾸기.</summary>
+  /// <summary>찾기 명령 — 찾기(입력 창 열기)·다음 찾기·이전 찾기·바꾸기·처음부터 찾기.</summary>
   TFindCommand = (
     fdNone,
     fdFind,
     fdFindNext,
     fdFindPrev,
-    fdReplace
+    fdReplace,
+    fdFindFirst
   );
+
+  /// <summary>글자·문단 서식 명령 — 굵게·기울임·밑줄·취소선, 글머리표, 정렬.</summary>
+  TFormatCommand = (
+    fmNone,
+    fmBold,
+    fmItalic,
+    fmUnderline,
+    fmStrikeOut,
+    fmBullets,
+    fmAlignLeft,
+    fmAlignCenter,
+    fmAlignRight
+  );
+
+  /// <summary>서식 명령을 받는 컨트롤(서식이 있는 편집기·스프레드시트)의 계약.</summary>
+  IFormatTarget = interface
+    ['{5B7D3E19-0C4A-4E62-9F38-A1D6C2B84E70}']
+    /// <summary>지금 이 명령을 할 수 있는가. 할 줄 모르는 서식은 False.</summary>
+    /// <param name="ACommand">명령.</param>
+    /// <returns>할 수 있으면 True.</returns>
+    function  CanFormat(ACommand: TFormatCommand): Boolean;
+    /// <summary>고른 곳에 이미 걸린 서식인가 — 버튼이 눌린 모양이 된다. 알 수 없으면 False.</summary>
+    /// <param name="ACommand">명령.</param>
+    /// <returns>걸려 있으면 True.</returns>
+    function  HasFormat(ACommand: TFormatCommand): Boolean;
+    /// <summary>서식을 건다. 이미 걸린 것이면 푼다.</summary>
+    /// <param name="ACommand">명령.</param>
+    procedure ExecuteFormat(ACommand: TFormatCommand);
+  end;
 
   /// <summary>재생 명령 — 재생·일시 정지·재생/일시 정지 전환·정지.</summary>
   TMediaCommand = (

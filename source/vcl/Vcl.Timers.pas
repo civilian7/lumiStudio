@@ -29,8 +29,11 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
   published
+    { True: it runs }
     property Enabled: Boolean read FEnabled write SetEnabled default True;
+    { milliseconds between two OnTimer; 0: it does not run }
     property Interval: Cardinal read FInterval write SetInterval default 1000;
+    { Interval has passed; runs on the thread that started the timer }
     property OnTimer: TNotifyEvent read FOnTimer write SetOnTimer;
   end;
 
@@ -72,12 +75,12 @@ begin
       var WindowClass := Default(WNDCLASSEXW);
       WindowClass.cbSize := SizeOf(WindowClass);
       WindowClass.lpfnWndProc := @TimerWindowProc;
-      WindowClass.hInstance := MainInstance;
+      WindowClass.hInstance := ProgramInstance;
       WindowClass.lpszClassName := TimerWindowClass;
       RegisterClassExW(WindowClass);
       ClassRegistered := True;
     end;
-    ThreadTimerWindow := CreateWindowExW(0, TimerWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, MainInstance, nil);
+    ThreadTimerWindow := CreateWindowExW(0, TimerWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, ProgramInstance, nil);
   end;
   Result := ThreadTimerWindow;
 end;

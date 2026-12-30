@@ -43,6 +43,7 @@ contains
   Vcl.Help.Doc,
   Vcl.Help.Map,
   Vcl.Manual,
+  Vcl.AppActns,
   Vcl.MenuActions,
   Vcl.MenuBinder,
   Vcl.ThemeViewer,

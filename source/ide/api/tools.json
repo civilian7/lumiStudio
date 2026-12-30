@@ -1,6 +1,15 @@
 {
   "service": "tools",
   "methods": {
+    "tools.apiClient.environments": {
+      "description": "Edit the environments of the API collection"
+    },
+    "tools.apiClient.importFile": {
+      "description": "Import a Postman collection or environment, or an OpenAPI 3 file, into the API client"
+    },
+    "tools.apiClient.run": {
+      "description": "Send the requests of the selected API collection folder in order and check them"
+    },
     "tools.apiClient.importCurl": {
       "description": "Import curl from Clipboard"
     },
@@ -118,6 +127,9 @@
     },
     "tools.themeEditor": {
       "description": "Theme Editor"
+    },
+    "tools.iconExplorer": {
+      "description": "Icon Explorer"
     },
     "tools.templateLibraries": {
       "description": "Template Libraries"

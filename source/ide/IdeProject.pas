@@ -21,10 +21,16 @@ type
       last build was cancelled }
     BuildJob: Integer;
     RunningWatch: TComponent;
+    { a build runs: the Compiling window's message loop lets commands and finished work in meanwhile (CheckNotBuilding) }
+    IsBuilding: Boolean;
     { LastSuccessfulBuild's record as last read: the menus ask for it often, and it can be a megabyte }
     RecordRead, RecordOutput: string;
     RecordWarnings, RecordHints: Integer;
     BuildCancelled: Boolean;
+    { the units the program NamedOf (its name, time and folders) names with a file, as last read: the tree asks for them
+      every other second }
+    NamedOf: string;
+    NamedUnits: TArray<string>;
     { the project (its folder, no '\' at its end) Shell.LastBuildOk and LastOutput tell of }
     LastBuildFolder: string;
     { the project group (Delphi's .groupproj): a .lumigroup file listing project folders (relative to it); '' none }
@@ -72,6 +78,30 @@ type
     { the project's units, and the units that have a form file (Ctrl+F12, Shift+F12) }
     function ProjectUnits: TArray<string>;
     function ProjectForms: TArray<string>;
+    { AFolder's project's own folders of sources, full names without a last '\': the project's, its program's and the
+      "paths" below it (those outside are libraries it uses) }
+    function SourceFolders(const AFolder: string): TArray<string>;
+    { the files in them and the units the program names with a file ("X in 'below\X.pas'", their forms with them),
+      without the ones taken out of the project. Read from the disk: what another program added is in it }
+    function SourceFiles(const AFolder: string): TArray<string>;
+    { where the open project's new units go, and the files added from elsewhere: its program's folder, '\' last }
+    function NewFileFolder: string;
+    { the units below AFolder that its project does not have: in folders that are not on its unit path. Not looked into:
+      build output, hidden folders and the ones of another project; not told: what was taken out of the project }
+    function MissingUnits(const AFolder: string): TArray<string>;
+    { some of the missing units into the open project: their folders on its unit path, the other units of those folders
+      left out ("exclude"). How many came in }
+    function AddMissingUnits(const AUnits: TArray<string>): Integer;
+    { the open project's units nothing of it uses: no unit that is compiled with the program names them, or the program
+      alone does and has nothing of theirs in its text. ADoubtful: the ones of these that may do something by being there
+      (an initialization, a form another makes by its name) }
+    function UnusedUnits(out ADoubtful: TArray<string>): TArray<string>;
+    { Project > Remove Unused Units: out of the project (the program's uses with them); their files stay }
+    procedure UnusedUnitsDialog;
+    { Project > Library Interface: what the callers of the library's exports need, in the chosen languages, in out\sdk }
+    procedure LibraryInterfaceDialog;
+    { Project > Add Missing Units }
+    procedure MissingUnitsDialog;
     { File > Save Project As: the project's files (not its build output, lib, .git) copied into AFolder, which
       is opened then; '' or why not }
     function SaveProjectAs(const AFolder: string): string;
@@ -100,6 +130,9 @@ type
     procedure CleanProject(AUnitsOnly: Boolean);
     { the project file's main: the program file ('' without a project) }
     function ProjectMainFile: string;
+    { what an opened project shows first: the form file of the first form its program creates; without one (a console
+      program, a package) the program itself; '' when there is none }
+    function MainFormFile: string;
     { Project Options > Forms (Delphi's): the project's forms with a variable to create them in; the ones the main
       program creates (Application.CreateForm, in its order: the first is the main form); the program's text with
       AForms created instead (their units added to its uses when missing) }
@@ -112,8 +145,9 @@ type
     function AddProjectToGroup(const AFolder: string): Boolean;
     { a project out of the group (its files stay) }
     function RemoveProjectFromGroup(const AFolder: string): Boolean;
-    { Project > Add to Project (Shift+F11): files copied into the project's folder (a lumi project is its folder); one
-      of the folder's taken out before comes back }
+    { Project > Add to Project (Shift+F11). A file below the project's folder stays where it is: one taken out before
+      comes back, one in a folder that is not on the unit path puts it there (.lumiproj "paths"). A file from elsewhere
+      is copied into NewFileFolder }
     function AddFilesToProject(const AFiles: TArray<string>): Integer;
     { Project > Remove from Project for a file: kept on disk, listed in the project file's "exclude" - the project
       manager, the searches and Code Insight leave it out -, a unit (its form with it) out of the program's uses }
@@ -141,6 +175,8 @@ type
     { the open project's program (library, package) on disk: the last successful build's, else what this session built;
       '' when there is none - never another project's, as Shell.LastOutput may be }
     function ProjectOutput: string;
+    { Shell.LastOutput made the open project's when the last build was another project's ('' when it has none) }
+    procedure TakeOwnOutput;
     { the packages and libraries a program needs to run (LumiDeploy, with the project's package.loads), and Project >
       Runtime Dependencies: those of the project's program in a list }
     function RuntimeModules(const AProgram: string): TArray<TRuntimeModule>;
@@ -161,6 +197,8 @@ type
     { lumi build, or lumi check (Syntax Check: compiled, not linked) }
     procedure BuildProject(const ACommand: string = 'build');
     procedure BuildProjectNow(const ACommand: string);
+    { raises when a build runs: another one, or another project, has to wait for its end }
+    procedure CheckNotBuilding;
     { the build as a job (Vcl.Jobs, ide.build wait=false): started on the UI thread's next turn, its number now }
     function StartBuildJob(const ACommand: string = 'build'): Integer;
     { the running build stopped (its Compiling window's Cancel): False when none is running that can be }
@@ -181,8 +219,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.Math, System.UITypes, System.Generics.Collections, Vcl.Base.Dialogs, Vcl.Timers, Vcl.Buttons, Vcl.Labels,
-  System.Lang, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, Insight.Outline, Insight.UnitGraph, IdeShell, IdeStrings,
-  IdeMenus, LumiProjectFile, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine;
+  System.Lang, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, Insight.Outline, Insight.Lexer, Insight.UnitGraph, IdeShell, IdeStrings,
+  IdeMenus, IdeFiles, IdePackageEditor, LumiLibraryApi, LumiProjectFile, LumiProjectPackages, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine;
 {$ENDREGION}
 
 type
@@ -211,6 +249,8 @@ type
     procedure Take2(const ALine: string);
     procedure Tick(Sender: TObject);
     procedure ButtonClick(Sender: TObject);
+    { Esc and the window's x while it builds: Cancel; the window goes when the build has ended }
+    procedure CloseQuery(Sender: TObject; var ACanClose: Boolean);
     procedure CloseOnSuccessClick(Sender: TObject);
     procedure ShowCounts;
   end;
@@ -351,6 +391,13 @@ begin
     TProcess.KillTree(ProcessId);
 end;
 
+procedure TBuildWatch.CloseQuery(Sender: TObject; var ACanClose: Boolean);
+begin
+  ACanClose := Finished;
+  if not Finished then
+    ButtonClick(nil);
+end;
+
 procedure TBuildWatch.CloseOnSuccessClick(Sender: TObject);
 begin
   Shell.Options.CloseOnSuccess := TCheckBox(Sender).Checked;
@@ -397,9 +444,24 @@ begin
   if Length(Kept) <> Length(Excluded) then
     WriteExcludedFiles(Shell.FFolder, Kept);
 
+  var Root := IncludeTrailingPathDelimiter(ExpandFileName(Shell.FFolder));
   for var Source in AFiles do
   begin
-    var Target := TPath.Combine(Shell.FFolder, ExtractFileName(Source));
+    if FileExists(Source) and SameText(Copy(ExpandFileName(Source), 1, Length(Root)), Root) then
+    begin
+      if IsListed(ExtractFileDir(ExpandFileName(Source)), SourceFolders(Shell.FFolder)) or
+        not SameText(ExtractFileExt(Source), '.pas') then
+        Continue;
+      var Paths := ReadProjectSetting(Shell.FFolder, 'paths');
+      var Folder := ExtractFileDir(ExtractRelativePath(Root, ExpandFileName(Source))).Replace('\', '/');
+      WriteProjectSettings(Shell.FFolder, ReadProjectSetting(Shell.FFolder, 'main'),
+        if Paths = '' then Folder else Paths + ';' + Folder, ReadProjectSetting(Shell.FFolder, 'unitScopes'));
+      Shell.Log(SRes(@SProjectFileAdded, [Source]));
+      Inc(Result);
+      Continue;
+    end;
+
+    var Target := NewFileFolder + ExtractFileName(Source);
     if not FileExists(Source) or SameText(ExpandFileName(Source), ExpandFileName(Target)) then
       Continue;
     if FileExists(Target) then
@@ -433,11 +495,7 @@ end;
 procedure TIdeProject.WriteExcludedFiles(const AFolder: string; const AFiles: TArray<string>);
 begin
   var ProjectFile := ProjectFileFor(AFolder);
-  var Doc: TJsonObject := nil;
-  if FileExists(ProjectFile) then
-    Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
-  if Doc = nil then
-    Doc := TJsonObject.Create;
+  var Doc := ReadJsonFile(ProjectFile);
   try
     if Length(AFiles) = 0 then
     begin
@@ -452,7 +510,7 @@ begin
         List.Add(ExtractRelativePath(IncludeTrailingPathDelimiter(AFolder), FileName));
     end;
 
-    TFile.WriteAllText(ProjectFile, Doc.ToJSON(False), TEncoding.UTF8);
+    WriteJsonFile(ProjectFile, Doc);
   finally
     Doc.Free;
   end;
@@ -483,17 +541,54 @@ begin
     TFile.ReadAllText(Script, TEncoding.UTF8).Contains(CustomScriptName + '"');
 end;
 
+function CreatedFormClass(const ALine: string): string; forward;
+
+{ the nearest folder above AFileName that holds a project file; '' none }
+function ProjectFolderAbove(const AFileName: string): string;
+begin
+  Result := ExtractFileDir(ExpandFileName(AFileName));
+  while not HasProjectFile(Result) do
+  begin
+    var Above := ExtractFileDir(Result);
+    if (Above = '') or (Above = Result) then
+      Exit('');
+    Result := Above;
+  end;
+end;
+
 function TIdeProject.CanRemoveFile(const AFileName: string): Boolean;
 begin
-  Result := (AFileName <> '') and FileExists(AFileName) and HasProjectFile(ExtractFileDir(ExpandFileName(AFileName))) and
+  Result := (AFileName <> '') and FileExists(AFileName) and (ProjectFolderAbove(AFileName) <> '') and
     not IsProjectFileName(AFileName) and not SameText(AFileName, GroupFile);
+end;
+
+{ a program's text without the statement that creates the form of AFormClass }
+function WithoutCreatedForm(const AText, AFormClass: string): string;
+begin
+  if AFormClass = '' then
+    Exit(AText);
+  var Kept: TArray<string> := nil;
+  for var Line in AText.Split([#10]) do
+  begin
+    var Stop := Pos(';', Line);
+    if (Stop = 0) or not SameText(CreatedFormClass(Line), AFormClass) then
+    begin
+      Kept := Kept + [Line];
+      Continue;
+    end;
+    { what else is on the line stays }
+    var Rest := Copy(Line, Stop + 1, MaxInt);
+    if (Trim(Rest) <> '') and not Trim(Rest).StartsWith('//') and not Trim(Rest).StartsWith('{') then
+      Kept := Kept + [Copy(Line, 1, Length(Line) - Length(TrimLeft(Line))) + TrimLeft(Rest)];
+  end;
+  Result := string.Join(#10, Kept);
 end;
 
 function TIdeProject.RemoveFileFromProject(const AFileName: string): Boolean;
 begin
   Result := False;
   var FileName := ExpandFileName(AFileName);
-  var Folder := ExtractFileDir(FileName);
+  var Folder := ProjectFolderAbove(FileName);
   if not CanRemoveFile(FileName) then
     Exit;
 
@@ -502,6 +597,12 @@ begin
   var FormFile := ChangeFileExt(FileName, '.form');
   if SameText(ExtractFileExt(FileName), '.pas') and FileExists(FormFile) then
     Leaving := Leaving + [FormFile];
+
+  { read while the unit is still one of the project's }
+  var FormClass := '';
+  for var Form in ProjectForms(Folder) do
+    if SameText(Form.UnitFile, FileName) then
+      FormClass := Form.FormClass;
 
   var Excluded := ExcludedFiles(Folder);
   for var Leaver in Leaving do
@@ -514,22 +615,26 @@ begin
   end;
   WriteExcludedFiles(Folder, Excluded);
 
-  { the unit out of the program's uses: in its editor when it is open (undone there), else on disk }
+  { the unit out of the program's uses (with the form it creates) or the package's contains: in its editor when it is open
+    (undone there), else on disk }
   var Main := ReadProjectSetting(Folder, 'main');
   if SameText(ExtractFileExt(FileName), '.pas') and (Main <> '') then
   begin
     Main := ExpandFileName(TPath.Combine(Folder, Main));
     var UnitName := ChangeFileExt(ExtractFileName(FileName), '');
-
-    var Editor := Shell.EditorForFile(Main);
-    if Assigned(Editor) then
-      Shell.RemoveUsesUnits(Editor, [UnitName])
-    else if FileExists(Main) then
+    var Before := Shell.UnitText(Main);
+    var After := Before;
+    if IsPackageFileName(Main) then
+      After := WithoutPackageEntry(Before, PackageContains, UnitName)
+    else
     begin
-      var Rewritten := Shell.WithoutUsesUnits(TFile.ReadAllText(Main, TEncoding.UTF8), [UnitName]);
+      var Rewritten := Shell.WithoutUsesUnits(Before, [UnitName]);
       if Rewritten <> '' then
-        TFile.WriteAllText(Main, Rewritten, TEncoding.UTF8);
+        After := Rewritten;
+      After := WithoutCreatedForm(After, FormClass);
     end;
+    if After <> Before then
+      Shell.SetUnitText(Main, After, False);
   end;
 
   Shell.FillProjectTree;
@@ -614,7 +719,7 @@ begin
           Pos(#9, Pair) - 1))).TrimRight(['\'])].Add(ExtractRelativePath(ExtractFilePath(GroupFile),
           IncludeTrailingPathDelimiter(Copy(Pair, Pos(#9, Pair) + 1, MaxInt))).TrimRight(['\']));
     end;
-    TFile.WriteAllText(GroupFile, Doc.ToJSON(False), TEncoding.UTF8);
+    WriteJsonFile(GroupFile, Doc);
   finally
     Doc.Free;
   end;
@@ -622,10 +727,16 @@ end;
 
 procedure TIdeProject.OpenGroup(const AGroupFile: string);
 begin
+  CheckNotBuilding;
   var Doc := ParseJsonObject(TFile.ReadAllText(AGroupFile, TEncoding.UTF8));
   if Doc = nil then
     Exit;
   try
+    if Shell.FFolder <> '' then
+    begin
+      Shell.Debugging.EndSession;
+      Shell.Testing.ProjectLeft;
+    end;
     GroupFile := AGroupFile;
     GroupProjects := nil;
     var List := Doc.A['projects'];
@@ -692,6 +803,7 @@ end;
 
 procedure TIdeProject.BuildWithDependencies(const ACommand: string);
 begin
+  CheckNotBuilding;
   Shell.SaveAll;
   var Active := Shell.FFolder;
   try
@@ -759,7 +871,15 @@ begin
     if Shell.FFolder = '' then
       Exit;
     var Parent := ExtractFileDir(Shell.FFolder);
-    GroupFile := TPath.Combine(Parent, ExtractFileName(Parent) + '.lumigroup');
+    { a drive's root has no name; a file that is there is another group's }
+    var Name := if ExtractFileName(Parent) <> '' then ExtractFileName(Parent) else ExtractFileName(Shell.FFolder);
+    GroupFile := TPath.Combine(Parent, Name + '.lumigroup');
+    var Number := 2;
+    while FileExists(GroupFile) do
+    begin
+      GroupFile := TPath.Combine(Parent, Name + IntToStr(Number) + '.lumigroup');
+      Inc(Number);
+    end;
     GroupProjects := [Shell.FFolder];
   end;
   for var Project in GroupProjects do
@@ -888,6 +1008,28 @@ begin
     Result := Trim(Copy(Inside, 1, Pos(',', Inside) - 1));
 end;
 
+function TIdeProject.MainFormFile: string;
+begin
+  Result := ExpandFileName(ProjectMainFile.Replace('/', '\'));
+  if not FileExists(Result) then
+    Exit('');
+  var Forms := SourceFiles(Shell.FFolder);
+  for var Created in AutoCreatedForms(Shell.UnitText(Result)) do
+    for var FormFile in Forms do
+      if SameText(ExtractFileExt(FormFile), '.form') then
+        for var Line in TFile.ReadAllLines(FormFile, TEncoding.UTF8) do
+        begin
+          { "form Form1: TForm1 {" - or "TForm1 extends TBaseForm {" }
+          var Trimmed := Trim(Line);
+          if not Trimmed.StartsWith('form ') or (Pos(':', Trimmed) = 0) then
+            Continue;
+          var FormClass := Trim(Copy(Trimmed, Pos(':', Trimmed) + 1, MaxInt)).Split([' ', '{'])[0];
+          if SameText(FormClass, Created.FormClass) then
+            Exit(FormFile);
+          Break;
+        end;
+end;
+
 function TIdeProject.AutoCreatedForms(const AProgramText: string): TArray<TProjectForm>;
 begin
   Result := nil;
@@ -938,18 +1080,22 @@ begin
   finally
     Lines.Free;
   end;
-  { the units in the program's uses: the first "uses ... ;" }
-  var UsesAt := Pos('uses', LowerCase(Result));
-  while (UsesAt > 0) and (((UsesAt > 1) and IsValidIdent('a' + Result[UsesAt - 1])) or
-    ((UsesAt + 4 <= Length(Result)) and IsValidIdent('a' + Result[UsesAt + 4]))) do
-    UsesAt := Pos('uses', LowerCase(Result), UsesAt + 4);
-  if UsesAt = 0 then
+  { the units in the program's uses }
+  var Tokens := Tokenize(Result);
+  var UsesAt := 0;
+  while (UsesAt < High(Tokens)) and not Tokens[UsesAt].IsWord('uses') do
+    Inc(UsesAt);
+  var EndAt := UsesAt;
+  var Listed := ',';
+  while (EndAt < High(Tokens)) and not Tokens[EndAt].IsWord(';') do
+  begin
+    if (EndAt > UsesAt) and (Tokens[EndAt].Kind <> tkDirective) then
+      Listed := Listed + LowerCase(Tokens[EndAt].Text);
+    Inc(EndAt);
+  end;
+  if EndAt >= High(Tokens) then
     Exit;
-  var EndAt := Pos(';', Result, UsesAt);
-  if EndAt = 0 then
-    Exit;
-  var Listed := ',' + LowerCase(Copy(Result, UsesAt + 4, EndAt - UsesAt - 4)).Replace(' ', '').Replace(#13, '')
-    .Replace(#10, '') + ',';
+  Listed := Listed + ',';
   var Added := '';
   for var Form in AForms do
     if (Form.UnitName <> '') and not Listed.Contains(',' + LowerCase(Form.UnitName) + ',') and
@@ -959,7 +1105,7 @@ begin
       Listed := Listed + LowerCase(Form.UnitName) + ',';
     end;
   if Added <> '' then
-    Insert(Added, Result, EndAt);
+    Insert(Added, Result, Tokens[EndAt].Offset + 1);
 end;
 
 function TIdeProject.ReadProjectApplication(const AFolder: string): TProjectApplication;
@@ -989,6 +1135,7 @@ begin
       var Info := Doc.O['versionInfo'];
       if Info.S['version'] <> '' then
         Result.Version := Info.S['version'];
+      Result.AutoIncrementBuild := (Info.Types['autoIncrement'] = jdtBool) and Info.B['autoIncrement'];
       if Info.Contains('language') then
         Result.Language := Info.I['language'];
       if Info.Types['strings'] = jdtObject then
@@ -1004,11 +1151,7 @@ end;
 procedure TIdeProject.WriteProjectApplication(const AFolder: string; const AApplication: TProjectApplication);
 begin
   var ProjectFile := ProjectFileFor(AFolder);
-  var Doc: TJsonObject := nil;
-  if FileExists(ProjectFile) then
-    Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
-  if Doc = nil then
-    Doc := TJsonObject.Create;
+  var Doc := ReadJsonFile(ProjectFile);
   try
     { a text: its key, or none when it is empty or the default }
     var SetText := procedure(const AName, AValue, ADefault: string)
@@ -1035,6 +1178,10 @@ begin
     begin
       var Info := Doc.O['versionInfo'];
       Info.S['version'] := Trim(AApplication.Version);
+      if AApplication.AutoIncrementBuild then
+        Info.B['autoIncrement'] := True
+      else if Info.Contains('autoIncrement') then
+        Info.Remove('autoIncrement');
       Info.I['language'] := AApplication.Language;
       if Info.Contains('strings') then
         Info.Remove('strings');
@@ -1045,7 +1192,7 @@ begin
           Info.O['strings'].S[Copy(Pair, 1, Equals - 1)] := Trim(Copy(Pair, Equals + 1, MaxInt));
       end;
     end;
-    TFile.WriteAllText(ProjectFile, Doc.ToJSON(False), TEncoding.UTF8);
+    WriteJsonFile(ProjectFile, Doc);
   finally
     Doc.Free;
   end;
@@ -1054,11 +1201,7 @@ end;
 procedure TIdeProject.WriteProjectSettings(const AFolder, AMain, APaths, AScopes: string);
 begin
   var ProjectFile := ProjectFileFor(AFolder);
-  var Doc: TJsonObject := nil;
-  if FileExists(ProjectFile) then
-    Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
-  if Doc = nil then
-    Doc := TJsonObject.Create;
+  var Doc := ReadJsonFile(ProjectFile);
   try
     Doc.S['main'] := Trim(AMain);
     var Names: TArray<string> := ['paths', 'unitScopes'];
@@ -1077,7 +1220,7 @@ begin
       for var Item in Items do
         List.Add(Trim(Item));
     end;
-    TFile.WriteAllText(ProjectFile, Doc.ToJSON(False), TEncoding.UTF8);
+    WriteJsonFile(ProjectFile, Doc);
   finally
     Doc.Free;
   end;
@@ -1108,11 +1251,7 @@ end;
 procedure TIdeProject.WriteCompilerOptions(const AFolder, ADefines: string; AOptimize, ADebugInfo: Boolean);
 begin
   var ProjectFile := ProjectFileFor(AFolder);
-  var Doc: TJsonObject := nil;
-  if FileExists(ProjectFile) then
-    Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
-  if Doc = nil then
-    Doc := TJsonObject.Create;
+  var Doc := ReadJsonFile(ProjectFile);
   try
     var Items := ADefines.Split([';'], TStringSplitOptions.ExcludeEmpty);
     if Length(Items) = 0 then
@@ -1134,7 +1273,7 @@ begin
       Doc.B['debugInfo'] := ADebugInfo
     else if Doc.Contains('debugInfo') then
       Doc.Remove('debugInfo');
-    TFile.WriteAllText(ProjectFile, Doc.ToJSON(False), TEncoding.UTF8);
+    WriteJsonFile(ProjectFile, Doc);
   finally
     Doc.Free;
   end;
@@ -1169,11 +1308,7 @@ end;
 procedure TIdeProject.WriteResources(const AFolder: string; const AResources: TArray<TProjectResource>);
 begin
   var ProjectFile := ProjectFileFor(AFolder);
-  var Doc: TJsonObject := nil;
-  if FileExists(ProjectFile) then
-    Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
-  if Doc = nil then
-    Doc := TJsonObject.Create;
+  var Doc := ReadJsonFile(ProjectFile);
   try
     if Length(AResources) = 0 then
     begin
@@ -1187,7 +1322,7 @@ begin
       for var Item in AResources do
         List.Add(JsonObjectOf(['file', Item.FileName, 'name', Item.Name, 'type', Item.Kind]));
     end;
-    TFile.WriteAllText(ProjectFile, Doc.ToJSON(False), TEncoding.UTF8);
+    WriteJsonFile(ProjectFile, Doc);
   finally
     Doc.Free;
   end;
@@ -1200,7 +1335,8 @@ begin
   for var Ch in UpperCase(ChangeFileExt(ExtractFileName(AFileName), '')) do
     if CharInSet(Ch, ['A'..'Z', '0'..'9', '_']) then
       Name := Name + Ch;
-  Result.Name := if Name = '' then 'RESOURCE' else Name;
+  { a name of digits (what is left of a Korean one's) would be a number }
+  Result.Name := if (Name = '') or CharInSet(Name[1], ['0'..'9']) then 'RESOURCE' + Name else Name;
   var Extension := LowerCase(ExtractFileExt(AFileName));
   Result.Kind := if Extension = '.ico' then 'ICON' else if Extension = '.cur' then 'CURSOR' else if Extension = '.bmp' then 'BITMAP'
     else 'RCDATA';
@@ -1214,36 +1350,51 @@ begin
   var Items := ReadResources(Shell.FFolder);
   var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdProjectResources)), dsMedium);
   try
-    var List := TListBox.Create(Dialog);
-    List.Parent := Dialog;
+    var Tools := NewListTools(Dialog);
+    var List := NewNameList(Dialog, Dialog, SRes(@SColumnName), 140);
+    List.Columns.Add(SRes(@SColumnKind), 90);
+    List.Columns.Add(SRes(@SColumnFile), 440);
     var Fill := procedure
       begin
         List.Items.Clear;
         for var Item in Items do
-          List.Items.Add(Format('%s   %s   %s', [Item.Name, Item.Kind, Item.FileName]));
+        begin
+          var Row := List.Items.Add(Item.Name);
+          Row.SubItems.Add(Item.Kind);
+          Row.SubItems.Add(Item.FileName);
+        end;
       end;
     Fill();
-    var Add := TButton.Create(Dialog);
-    Add.Parent := Dialog;
-    Add.Caption := SRes(@SToolAdd);
-    Add.OnClick := ToolButtonHandler(procedure
+    AddListTool(Tools, 'add', SRes(@SToolAdd), procedure
       begin
         var FileDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
         try
           FileDialog.InitialDir := Shell.FFolder;
           if FileDialog.Execute(Dialog.Handle) then
           begin
-            Items := Items + [ResourceFor(Shell.FFolder, FileDialog.FileName)];
+            var Added := ResourceFor(Shell.FFolder, FileDialog.FileName);
+            { two of a type may not have one name }
+            var Name := Added.Name;
+            var Number := 1;
+            var Taken: Boolean;
+            repeat
+              Taken := False;
+              for var Item in Items do
+                Taken := Taken or SameText(Item.Name, Added.Name) and SameText(Item.Kind, Added.Kind);
+              if Taken then
+              begin
+                Inc(Number);
+                Added.Name := Name + IntToStr(Number);
+              end;
+            until not Taken;
+            Items := Items + [Added];
             Fill();
           end;
         finally
           FileDialog.Free;
         end;
       end);
-    var Remove := TButton.Create(Dialog);
-    Remove.Parent := Dialog;
-    Remove.Caption := SRes(@SToolRemove);
-    Remove.OnClick := ToolButtonHandler(procedure
+    AddListTool(Tools, 'trash', SRes(@SToolRemove), procedure
       begin
         var At := List.SelectedIndex;
         if (At >= 0) and (At <= High(Items)) then
@@ -1323,7 +1474,7 @@ begin
     Exit;
   try
     Doc.S['icon'] := IconFile;
-    TFile.WriteAllText(ProjectFile, Doc.ToJSON(False) + sLineBreak, TEncoding.UTF8);
+    WriteJsonFile(ProjectFile, Doc);
   finally
     Doc.Free;
   end;
@@ -1469,7 +1620,7 @@ begin
     Exit;
   try
     Doc.S['configuration'] := AName;
-    TFile.WriteAllText(ProjectFile, Doc.ToJSON(False), TEncoding.UTF8);
+    WriteJsonFile(ProjectFile, Doc);
   finally
     Doc.Free;
   end;
@@ -1504,6 +1655,7 @@ procedure TIdeProject.BuildAllConfigurations;
 begin
   if Shell.FFolder = '' then
     Exit;
+  CheckNotBuilding;
   var Folder := Shell.FFolder;
   EnsureConfigurations(Folder);
   var Active := ActiveConfiguration(Folder);
@@ -1540,11 +1692,7 @@ begin
   var Base := Default(TProjectDetails);
   if AConfig <> '' then
     Base := ReadProjectDetails(AFolder, '');
-  var Root: TJsonObject := nil;
-  if FileExists(ProjectFile) then
-    Root := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
-  if Root = nil then
-    Root := TJsonObject.Create;
+  var Root := ReadJsonFile(ProjectFile);
   try
     var Doc := if AConfig = '' then Root else Root.O['configurations'].O[AConfig];
     var Explicit := AConfig <> '';
@@ -1627,7 +1775,7 @@ begin
       end;
     SetItems('preBuild', CommandsOf(ADetails.PreBuild), ADetails.PreBuild.Replace(#13, '') = Base.PreBuild.Replace(#13, ''));
     SetItems('postBuild', CommandsOf(ADetails.PostBuild), ADetails.PostBuild.Replace(#13, '') = Base.PostBuild.Replace(#13, ''));
-    TFile.WriteAllText(ProjectFile, Root.ToJSON(False), TEncoding.UTF8);
+    WriteJsonFile(ProjectFile, Root);
   finally
     Root.Free;
   end;
@@ -1710,6 +1858,16 @@ begin
   { a syntax check takes the record away, not the program }
   Result := if SameText(LastBuildFolder, ExcludeTrailingPathDelimiter(Shell.FFolder)) and FileExists(Shell.LastOutput) then
     Shell.LastOutput else '';
+end;
+
+procedure TIdeProject.TakeOwnOutput;
+begin
+  var Folder := ExcludeTrailingPathDelimiter(Shell.FFolder);
+  if SameText(LastBuildFolder, Folder) then
+    Exit;
+  Shell.LastOutput := ProjectOutput;
+  Shell.LastBuildOk := Shell.LastOutput <> '';
+  LastBuildFolder := Folder;
 end;
 
 function TIdeProject.ProjectInformation: TArray<string>;
@@ -2012,14 +2170,26 @@ end;
 
 procedure TIdeProject.BuildProject(const ACommand: string);
 begin
-  { a package installed in the IDE that the build makes: unloaded while it is written (the designs that use it
-    come back with the new build); a syntax check writes nothing }
-  var TakenPackages := if ACommand = 'check' then nil else Shell.TakeOutProjectPackages;
+  CheckNotBuilding;
+  IsBuilding := True;
   try
-    BuildProjectNow(ACommand);
+    { a package installed in the IDE that the build makes: unloaded while it is written (the designs that use it
+      come back with the new build); a syntax check writes nothing }
+    var TakenPackages := if ACommand = 'check' then nil else Shell.TakeOutProjectPackages;
+    try
+      BuildProjectNow(ACommand);
+    finally
+      Shell.BringBackPackages(TakenPackages);
+    end;
   finally
-    Shell.BringBackPackages(TakenPackages);
+    IsBuilding := False;
   end;
+end;
+
+procedure TIdeProject.CheckNotBuilding;
+begin
+  if IsBuilding then
+    raise Exception.Create(SRes(@SBuildRunning));
 end;
 
 { lumi's arguments for a build command and its options ('package --check'): the command, the project, the options }
@@ -2087,11 +2257,14 @@ begin
       Watch.View.Links := ACommand <> 'check';
       Watch.ShowCounts;
       Watch.Button.OnClick := Watch.ButtonClick;
+      Dialog.OnCloseQuery := Watch.CloseQuery;
       Dialog.ActiveControl := Watch.Button;
       Watch.Timer := Vcl.Timers.TTimer.Create(Dialog);
       Watch.Timer.Interval := 100;
       Watch.Timer.OnTimer := Watch.Tick;
       Watch.Timer.Enabled := True;
+      { the result is taken once: by the queued call, or below when the window went first (then Watch may be gone) }
+      var IsTaken := False;
       var Worker := TThread.CreateAnonymousThread(
         procedure
         begin
@@ -2108,6 +2281,9 @@ begin
               try
                 Process.Start;
                 Watch.ProcessId := Process.Pid;
+                { cancelled before it had started }
+                if Watch.Cancelled then
+                  TProcess.KillTree(Process.Pid);
 
                 { "progress: " lines to the window as they come, the rest is the report }
                 var Line := '';
@@ -2130,10 +2306,16 @@ begin
           Vcl.Base.Forms.Queue(
             procedure
             begin
+              if IsTaken then
+                Exit;
+              IsTaken := True;
               { the result first, then the window says it }
-              ApplyBuildReport(Report);
-              Shell.StatusLine.BuildFinished(Shell.LastBuildOk, Watch.Cancelled);
-              Watch.Finished := True;
+              try
+                ApplyBuildReport(Report);
+              finally
+                Watch.Finished := True;
+                Shell.StatusLine.BuildFinished(Shell.LastBuildOk, Watch.Cancelled);
+              end;
             end);
         end);
       Worker.FreeOnTerminate := False;
@@ -2142,8 +2324,9 @@ begin
       Worker.WaitFor;
       Worker.Free;
       { the queued result may not have run while the window closed: once more }
-      if not Watch.Finished then
+      if not IsTaken then
       begin
+        IsTaken := True;
         ApplyBuildReport(Report);
         Shell.StatusLine.BuildFinished(Shell.LastBuildOk, Watch.Cancelled);
       end;
@@ -2173,6 +2356,7 @@ end;
 
 function TIdeProject.StartBuildJob(const ACommand: string): Integer;
 begin
+  CheckNotBuilding;
   var Project := Self;
   var Job := StartJob('build', Shell.FFolder, procedure
     begin
@@ -2180,6 +2364,13 @@ begin
     end);
   Vcl.Base.Forms.Queue(procedure
     begin
+      { another one began between the two }
+      if Project.IsBuilding then
+      begin
+        Shell.Log(SRes(@SBuildRunning), okError);
+        FinishJob(Job, False);
+        Exit;
+      end;
       Project.BuildJob := Job;
       Project.BuildCancelled := False;
       try
@@ -2265,7 +2456,13 @@ begin
     Shell.Log(SRes(@SLogBuildUnreadable, [Trim(Report)]), okError);
     Exit;
   end;
-  var Root := TJsonObject.Parse(Copy(Report, Start, MaxInt)) as TJsonObject;
+  { cut off (lumi ended in the middle): not read }
+  var Root := ParseJsonObject(Copy(Report, Start, MaxInt));
+  if Root = nil then
+  begin
+    Shell.Log(SRes(@SLogBuildUnreadable, [Trim(Report)]), okError);
+    Exit;
+  end;
   try
     Shell.LastBuildOk := Root.B['ok'];
     Shell.LastOutput := Root.S['output'];
@@ -2317,7 +2514,10 @@ begin
   var ProjectFile := ProjectFileFor(Shell.FFolder);
   if (Shell.FFolder = '') or not FileExists(ProjectFile) then
     Exit;
-  var Project := TJsonObject.Parse(TFile.ReadAllText(ProjectFile, TEncoding.UTF8)) as TJsonObject;
+  { a damaged one: no main file }
+  var Project := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  if Project = nil then
+    Exit('');
   try
     Result := IncludeTrailingPathDelimiter(Shell.FFolder) + Project.S['main'];
   finally
@@ -2347,10 +2547,12 @@ begin
   { a program built into an output folder of its own (.lumiproj "outputDir"): only that file goes - the folder may
     hold other things }
   var OwnOutput := ReadProjectApplication(Shell.FFolder).OutputDir <> '';
-  if not AUnitsOnly and OwnOutput and (Shell.LastOutput <> '') and FileExists(Shell.LastOutput) then
+  { (the last build may have been another project's) }
+  var Built := if OwnOutput and not AUnitsOnly then ProjectOutput else '';
+  if (Built <> '') and FileExists(Built) then
   begin
-    DeleteFile(Shell.LastOutput);
-    Shell.Log(SRes(@SProjectCleaned, [Shell.LastOutput]));
+    DeleteFile(Built);
+    Shell.Log(SRes(@SProjectCleaned, [Built]));
   end;
   { the units of a build with debug information are apart; the record of the last build is with them }
   if AUnitsOnly then
@@ -2623,30 +2825,54 @@ begin
   if ProjectLanguageCodes = nil then
     Exit;
   var Strings := ProjectResourceStrings;
-  { each language's file: what is translated kept, the strings new since with the text compiled in }
+  { each language's file: what is in it stays as it is (comments, "@" lines, empty translations, strings the sources have
+    no more), the strings new since come in with the text compiled in }
   for var Code in ProjectLanguageCodes do
   begin
     var LangFile := ProjectLanguageFile(Code);
-    var Known := TStringList.Create;
+    var Before := Shell.UnitText(LangFile).Replace(#13#10, #10);
+    var Lines: TArray<string> := nil;
+    if Trim(Before) <> '' then
+      Lines := Before.TrimRight([#10]).Split([#10]);
+    var Named := False;
+    for var Line in Lines do
+      Named := Named or Line.StartsWith('@lang=');
+    if not Named then
+      Lines := ['@lang=' + Code] + Lines;
+
+    { the new ones after the string before them in the sources }
+    var Added: TArray<string>;
+    SetLength(Added, Length(Lines));
+    var Known := TDictionary<string, Integer>.Create;
     try
-      Known.NameValueSeparator := '=';
-      if FileExists(LangFile) then
-        for var Line in TFile.ReadAllLines(LangFile, TEncoding.UTF8) do
-          if (Pos('=', Line) > 1) and not Line.StartsWith('@') and not Line.StartsWith('#') then
-            Known.Values[Copy(Line, 1, Pos('=', Line) - 1)] := Copy(Line, Pos('=', Line) + 1, MaxInt);
-      var Written: TArray<string> := ['@lang=' + Code];
+      for var I := 0 to High(Lines) do
+      begin
+        var Line := Trim(Lines[I]);
+        if (Pos('=', Line) > 1) and not CharInSet(Line[1], ['@', '#', ';']) then
+          Known.AddOrSetValue(LowerCase(Trim(Copy(Line, 1, Pos('=', Line) - 1))), I);
+      end;
+      var Last := High(Lines);
       for var Item in Strings do
       begin
         var Key := Item.UnitName + '.' + Item.Name;
-        var Index := Known.IndexOfName(Key);
-        Written := Written + [Key + '=' + (if Index >= 0 then Known.ValueFromIndex[Index] else Item.Text)];
+        var At: Integer;
+        if Known.TryGetValue(LowerCase(Key), At) then
+          Last := At
+        else
+          Added[Last] := Added[Last] + #10 + Key + '=' + Item.Text;
       end;
-      var Open := Shell.EditorForFile(LangFile);
-      if Assigned(Open) then
-        Open.Text := string.Join(sLineBreak, Written) + sLineBreak;
-      TFile.WriteAllLines(LangFile, Written, TEncoding.UTF8);
     finally
       Known.Free;
+    end;
+    var Text := '';
+    for var I := 0 to High(Lines) do
+      Text := Text + Lines[I] + Added[I] + #10;
+    if Text <> Before then
+    begin
+      Shell.SetUnitText(LangFile, Text.Replace(#10, sLineBreak), True);
+      var Open := Shell.EditorForFile(LangFile);
+      if Assigned(Open) then
+        Open.Modified := False;
     end;
   end;
   { ProjectLanguages.pas: the strings registered by unit (System.Lang finds them by Unit.Name in the files) }
@@ -2734,20 +2960,389 @@ begin
   Result := not DirectoryExists(Folder);
 end;
 
+function TIdeProject.SourceFolders(const AFolder: string): TArray<string>;
+begin
+  Result := nil;
+  if AFolder = '' then
+    Exit;
+
+  var Root := ExcludeTrailingPathDelimiter(ExpandFileName(AFolder));
+  Result := [Root];
+  var Main := ReadProjectSetting(Root, 'main');
+  var Named: TArray<string> := [ExtractFileDir(Main.Replace('/', '\'))];
+  for var Path in Named + ReadProjectSetting(Root, 'paths').Split([';'], TStringSplitOptions.ExcludeEmpty) do
+  begin
+    { $(LUMI): the platform's }
+    if (Trim(Path) = '') or Path.Contains('$(') then
+      Continue;
+    var Folder := ExcludeTrailingPathDelimiter(ExpandFileName(TPath.Combine(Root, Trim(Path).Replace('/', '\'))));
+    if SameText(Copy(Folder, 1, Length(Root) + 1), Root + '\') and DirectoryExists(Folder) and not IsListed(Folder, Result) then
+      Result := Result + [Folder];
+  end;
+end;
+
+function TIdeProject.SourceFiles(const AFolder: string): TArray<string>;
+begin
+  Result := nil;
+  var Folders := SourceFolders(AFolder);
+  if (Folders = nil) or not DirectoryExists(Folders[0]) then
+    Exit;
+
+  var Excluded := ExcludedFiles(AFolder);
+  for var Folder in Folders do
+    for var FileName in TDirectory.GetFiles(Folder) do
+      if not IsListed(FileName, Excluded) then
+        Result := Result + [FileName];
+
+  var Main := ReadProjectSetting(AFolder, 'main');
+  if Main = '' then
+    Exit;
+  Main := ExpandFileName(TPath.Combine(Folders[0], Main.Replace('/', '\')));
+  if not FileExists(Main) then
+    Exit;
+  var Stamp := Main + '|' + DateTimeToStr(TFile.GetLastWriteTime(Main)) + '|' + string.Join('|', Folders);
+  if Stamp <> NamedOf then
+  begin
+    NamedUnits := NamedUnitFiles(Main, Folders);
+    NamedOf := Stamp;
+  end;
+  for var UnitFile in NamedUnits do
+    for var FileName in [ExpandFileName(UnitFile), ChangeFileExt(ExpandFileName(UnitFile), '.form')] do
+      if SameText(Copy(FileName, 1, Length(Folders[0]) + 1), Folders[0] + '\') and FileExists(FileName) and
+        not IsListed(FileName, Excluded) and not IsListed(FileName, Result) then
+        Result := Result + [FileName];
+end;
+
+function TIdeProject.NewFileFolder: string;
+begin
+  Result := IncludeTrailingPathDelimiter(Shell.FFolder);
+  var Main := ProjectMainFile;
+  if Main = '' then
+    Exit;
+  var Folder := ExtractFilePath(ExpandFileName(Main));
+  if SameText(Copy(Folder, 1, Length(Result)), Result) and DirectoryExists(Folder) then
+    Result := Folder;
+end;
+
+function TIdeProject.MissingUnits(const AFolder: string): TArray<string>;
+begin
+  Result := nil;
+  if (AFolder = '') or not DirectoryExists(AFolder) then
+    Exit;
+
+  var Known := SourceFiles(AFolder) + ExcludedFiles(AFolder);
+  var Folders: TArray<string> := [ExcludeTrailingPathDelimiter(ExpandFileName(AFolder))];
+  var Next := 0;
+  while Next < Length(Folders) do
+  begin
+    for var FileName in TDirectory.GetFiles(Folders[Next], '*.pas') do
+      if not IsListed(FileName, Known) then
+        Result := Result + [FileName];
+    for var Below in TDirectory.GetDirectories(Folders[Next]) do
+    begin
+      var Name := ExtractFileName(Below);
+      if Name.StartsWith('.') or Name.StartsWith('__') or IsListed(Name, ['out', 'lib', 'bin', 'node_modules']) or
+        HasProjectFile(Below) then
+        Continue;
+      Folders := Folders + [Below];
+    end;
+    Inc(Next);
+  end;
+end;
+
+function TIdeProject.AddMissingUnits(const AUnits: TArray<string>): Integer;
+begin
+  Result := 0;
+  if Length(AUnits) = 0 then
+    Exit;
+
+  var Folders: TArray<string> := nil;
+  for var FileName in AUnits do
+    if not IsListed(ExtractFileDir(FileName), Folders) then
+      Folders := Folders + [ExtractFileDir(FileName)];
+  var Excluded := ExcludedFiles(Shell.FFolder);
+  var Before := Length(Excluded);
+  for var FileName in MissingUnits(Shell.FFolder) do
+    if IsListed(ExtractFileDir(FileName), Folders) and not IsListed(FileName, AUnits) then
+      Excluded := Excluded + [FileName];
+  if Length(Excluded) > Before then
+    WriteExcludedFiles(Shell.FFolder, Excluded);
+  AddFilesToProject(AUnits);
+  Result := Length(AUnits);
+end;
+
+procedure TIdeProject.MissingUnitsDialog;
+begin
+  var Missing := MissingUnits(Shell.FFolder);
+  if Length(Missing) = 0 then
+  begin
+    Shell.Log(SRes(@SNoMissingUnits));
+    Exit;
+  end;
+
+  var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdProjectAddMissing)), dsMedium);
+  try
+    var List := TListBox.Create(Dialog);
+    List.Parent := Dialog;
+    List.ShowCheckBoxes := True;
+    { a unit whose name the project has already, or the list, is not chosen: which of the two is compiled would depend on
+      the order of the folders }
+    var Names: TArray<string> := nil;
+    for var FileName in ProjectUnits do
+      Names := Names + [ExtractFileName(FileName)];
+    for var FileName in Missing do
+    begin
+      List.Items.Add(ExtractRelativePath(IncludeTrailingPathDelimiter(Shell.FFolder), FileName)).Checked :=
+        not IsListed(ExtractFileName(FileName), Names);
+      Names := Names + [ExtractFileName(FileName)];
+    end;
+    Shell.DialogButtons(Dialog);
+    Shell.ArrangeDialog(Dialog, []);
+    if Dialog.ShowModal <> mrOk then
+      Exit;
+
+    var Chosen: TArray<string> := nil;
+    for var I := 0 to High(Missing) do
+      if List.Items[I].Checked then
+        Chosen := Chosen + [Missing[I]];
+    AddMissingUnits(Chosen);
+  finally
+    Dialog.Free;
+  end;
+end;
+
+function TIdeProject.UnusedUnits(out ADoubtful: TArray<string>): TArray<string>;
+
+  { the names AOutline declares, at any depth: a unit is also used by a method of a helper or a value of an enumeration }
+  procedure Declared(ANode: TOutlineNode; ANames: TDictionary<string, Boolean>);
+  const
+    AttributeSuffix = 'attribute';
+  begin
+    for var I := 0 to ANode.Count - 1 do
+    begin
+      var Child := ANode[I];
+      if Child.Kind = okUses then
+        Continue;
+      var Name := LowerCase(Child.Name);
+      if Name <> '' then
+      begin
+        ANames.AddOrSetValue(Name, True);
+        { [OleMember] is OleMemberAttribute }
+        if Name.EndsWith(AttributeSuffix) then
+          ANames.AddOrSetValue(Copy(Name, 1, Length(Name) - Length(AttributeSuffix)), True);
+      end;
+      Declared(Child, ANames);
+    end;
+  end;
+
+begin
+  Result := nil;
+  ADoubtful := nil;
+  var Main := ProjectMainFile;
+  if (Main = '') or not FileExists(Main) then
+    Exit;
+  Main := ExpandFileName(Main);
+
+  { the units there are to be used: the project's, and the ones on its paths and below its folder, through which one of the
+    project's may be used }
+  var Own := ProjectUnits;
+  var Files: TArray<string> := [Main] + Own;
+  for var FileName in MissingUnits(Shell.FFolder) do
+    Files := Files + [FileName];
+  for var Path in ReadProjectSetting(Shell.FFolder, 'paths').Split([';'], TStringSplitOptions.ExcludeEmpty) do
+  begin
+    var Folder := ExpandFileName(TPath.Combine(Shell.FFolder, Trim(Path).Replace('/', '\')));
+    if DirectoryExists(Folder) then
+      for var FileName in TDirectory.GetFiles(Folder, '*.pas') do
+        if not IsListed(FileName, Files) then
+          Files := Files + [FileName];
+  end;
+  var Outlines: TArray<TOutline> := nil;
+  for var FileName in Files do
+    Outlines := Outlines + [Shell.CodeInsight.Outlines.Outline(FileName, Shell.UnitText(FileName))];
+  var Graph := BuildUnitGraph(Outlines, Files);
+
+  { the words of the program, and of the files it takes in as text: a unit named there is used }
+  var Words := autofree TDictionary<string, Boolean>.Create;
+  var ProgramWords := autofree TDictionary<string, Boolean>.Create;
+  for var Token in Tokenize(Shell.UnitText(Main)) do
+    if Token.Kind = tkIdentifier then
+      ProgramWords.AddOrSetValue(Token.Lower, True);
+  for var FileName in Shell.SearchFiles('*.inc', Shell.FFolder) do
+    for var Token in Tokenize(Shell.UnitText(FileName)) do
+      if Token.Kind = tkIdentifier then
+        Words.AddOrSetValue(Token.Lower, True);
+
+  var Count := Length(Files);
+  var Reached: TArray<Boolean> := nil;
+  SetLength(Reached, Count);
+  var Queue: TArray<Integer> := nil;
+  var Reach := procedure(AUnit: Integer)
+    begin
+      if (AUnit < 0) or Reached[AUnit] then
+        Exit;
+      Reached[AUnit] := True;
+      Queue := Queue + [AUnit];
+    end;
+
+  { from the program: the units whose names it uses }
+  var IsPackage := IsPackageFileName(Main);
+  var Doubtful: TArray<string> := nil;
+  Reached[0] := True;
+  for var Use in Graph.Units[0].Used do
+  begin
+    if Use.Target < 0 then
+      Continue;
+    var Names := autofree TDictionary<string, Boolean>.Create;
+    Declared(Outlines[Use.Target].Root, Names);
+    var IsNamed := IsPackage;
+    for var Name in Names.Keys do
+      IsNamed := IsNamed or ProgramWords.ContainsKey(Name);
+    if IsNamed then
+    begin
+      Reach(Use.Target);
+      Continue;
+    end;
+    var HasEffect := FileExists(ChangeFileExt(Files[Use.Target], '.form'));
+    var Previous := '';
+    for var Token in Tokenize(Shell.UnitText(Files[Use.Target])) do
+    begin
+      if Token.Kind <> tkIdentifier then
+        Continue;
+      HasEffect := HasEffect or (Token.Lower = 'initialization') or (Token.Lower = 'finalization') or
+        (Previous = 'class') and ((Token.Lower = 'constructor') or (Token.Lower = 'destructor'));
+      Previous := Token.Lower;
+    end;
+    { what it uses is used while it is there }
+    if HasEffect then
+    begin
+      Doubtful := Doubtful + [Files[Use.Target]];
+      for var Below in Graph.Units[Use.Target].Used do
+        Reach(Below.Target);
+    end;
+  end;
+  { a package's own are in its "contains": every word of its text }
+  for var I := 1 to Count - 1 do
+  begin
+    var Name := LowerCase(Graph.Units[I].Name);
+    var Last := Copy(Name, LastDelimiter('.', Name) + 1, MaxInt);
+    if Words.ContainsKey(Last) or IsPackage and ProgramWords.ContainsKey(Last) then
+      Reach(I);
+  end;
+
+  var Next := 0;
+  while Next < Length(Queue) do
+  begin
+    for var Use in Graph.Units[Queue[Next]].Used do
+      Reach(Use.Target);
+    Inc(Next);
+  end;
+
+  for var I := 1 to Length(Own) do
+    if not Reached[I] and not SameText(Files[I], Main) then
+    begin
+      Result := Result + [Files[I]];
+      if IsListed(Files[I], Doubtful) then
+        ADoubtful := ADoubtful + [Files[I]];
+    end;
+end;
+
+procedure TIdeProject.UnusedUnitsDialog;
+begin
+  var Doubtful: TArray<string>;
+  var Unused := UnusedUnits(Doubtful);
+  if Length(Unused) = 0 then
+  begin
+    Shell.Log(SRes(@SNoUnusedUnits));
+    Exit;
+  end;
+
+  var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdProjectRemoveUnused)), dsMedium);
+  try
+    var List := TListBox.Create(Dialog);
+    List.Parent := Dialog;
+    List.ShowCheckBoxes := True;
+    for var FileName in Unused do
+      List.Items.Add(ExtractRelativePath(IncludeTrailingPathDelimiter(Shell.FFolder), FileName)).Checked :=
+        not IsListed(FileName, Doubtful);
+    Shell.DialogButtons(Dialog);
+    Shell.ArrangeDialog(Dialog, []);
+    if Dialog.ShowModal <> mrOk then
+      Exit;
+
+    for var I := 0 to High(Unused) do
+      if List.Items[I].Checked then
+        RemoveFileFromProject(Unused[I]);
+  finally
+    Dialog.Free;
+  end;
+end;
+
+procedure TIdeProject.LibraryInterfaceDialog;
+begin
+  var Main := ProjectMainFile;
+  if (Main = '') or not FileExists(Main) or not IsLibrarySource(Shell.UnitText(Main)) then
+  begin
+    Shell.Log(SRes(@SNotALibrary), okWarning);
+    Exit;
+  end;
+  var Units := ProjectUnits;
+  var Texts: TArray<string> := nil;
+  for var FileName in Units do
+    Texts := Texts + [Shell.UnitText(FileName)];
+  var Api := autofree TLibraryApi.Create(Main, Shell.UnitText(Main), Units, Texts, ChangeFileExt(ExtractFileName(Main), '.dll'));
+  if Length(Api.Routines) = 0 then
+  begin
+    Shell.Log(SRes(@SNoLibraryExports), okWarning);
+    Exit;
+  end;
+
+  var Languages: TApiLanguages := [];
+  var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdProjectLibraryInterface)), dsSmall);
+  try
+    var List := TListBox.Create(Dialog);
+    List.Parent := Dialog;
+    List.ShowCheckBoxes := True;
+    for var Title in [SRes(@SApiPascalUnit), SRes(@SApiCHeader), SRes(@SApiCSharpClass)] do
+      List.Items.Add(Title).Checked := True;
+    Shell.DialogButtons(Dialog);
+    Shell.ArrangeDialog(Dialog, []);
+    if Dialog.ShowModal <> mrOk then
+      Exit;
+    for var I := 0 to List.Items.Count - 1 do
+      if List.Items[I].Checked then
+        Include(Languages, TApiLanguage(I));
+  finally
+    Dialog.Free;
+  end;
+
+  var Folder := TPath.Combine(Shell.FFolder, 'out\sdk');
+  ForceDirectories(Folder);
+  for var Item in Api.Files(Languages) do
+  begin
+    var Target := TPath.Combine(Folder, Item.Name);
+    TFile.WriteAllText(Target, Item.Text, TEncoding.UTF8);
+    Shell.Log(Target);
+    Shell.OpenFile(Target);
+  end;
+  for var Problem in Api.Problems do
+    Shell.Log(Problem, okWarning);
+end;
+
 function TIdeProject.ProjectUnits: TArray<string>;
 begin
   Result := nil;
-  if Shell.FFolder <> '' then
-    for var UnitFile in TDirectory.GetFiles(Shell.FFolder, '*.pas') do
-      Result := Result + [UnitFile];
+  for var FileName in SourceFiles(Shell.FFolder) do
+    if SameText(ExtractFileExt(FileName), '.pas') then
+      Result := Result + [FileName];
 end;
 
 function TIdeProject.ProjectForms: TArray<string>;
 begin
   Result := nil;
-  if Shell.FFolder <> '' then
-    for var FormFile in TDirectory.GetFiles(Shell.FFolder, '*.form') do
-      Result := Result + [FormFile];
+  for var FileName in SourceFiles(Shell.FFolder) do
+    if SameText(ExtractFileExt(FileName), '.form') then
+      Result := Result + [FileName];
 end;
 
 end.

@@ -19,6 +19,8 @@ resourcestring
   SCmdFileNewProject = '프로젝트(&J)...';
   SCmdFileNewVclApp = 'VCL 폼 애플리케이션(&V)';
   SCmdFileNewConsoleApp = '콘솔 애플리케이션(&L)';
+  SCmdFileNewLibrary = 'DLL(&B)';
+  SCmdFileNewActiveX = 'ActiveX 컨트롤(&X)';
   SCmdFileNewPackage = '패키지(&P)';
   SCmdFileNewUnit = '유닛(&U)';
   SCmdFileNewForm = '폼(&F)';
@@ -26,7 +28,6 @@ resourcestring
   SCmdFileNewDataModule = '데이터 모듈(&D)';
   SCmdFileNewDocument = '문서(&M)...';
   SCmdFileNewOther = '기타(&O)...';
-  SCmdFileNewCustomize = '사용자 지정(&C)...';
   SCmdFileOpen = '열기(&O)...';
   SCmdFileOpenProject = '프로젝트 열기(&J)...';
   SCmdFileOpenFromVersionControl = '버전 관리에서 열기(&V)...';
@@ -34,6 +35,10 @@ resourcestring
   SCmdFileReopenEmpty = '(목록 없음)';
   SCmdFileOpenFavorite = '즐겨찾기 열기(&F)';
   SCmdFileOpenFavoriteProperties = '속성(&P)...';
+  SCmdFileTabLists = '워크스페이스(&K)';
+  SCmdWindowSaveFileSet = '워크스페이스 저장(&S)...';
+  SCmdWindowOpenFileSet = '워크스페이스 열기(&O)...';
+  SCmdWindowDeleteFileSet = '워크스페이스 삭제(&D)...';
   SCmdFileSave = '저장(&S)';
   SCmdFileSaveAs = '다른 이름으로 저장(&A)...';
   SCmdFileSaveProjectAs = '프로젝트를 다른 이름으로 저장(&E)...';
@@ -159,18 +164,18 @@ resourcestring
   SCmdViewToolbarsStandard = '표준(&S)';
   SCmdViewToolbarsDebug = '디버그(&D)';
   SCmdViewToolbarsView = '보기(&V)';
-  SCmdViewToolbarsDesktop = '데스크톱(&K)';
+  SCmdViewToolbarsDesktop = '레이아웃(&L)';
   SCmdViewToolbarsCaptions = '캡션 보이기(&A)';
   SCmdViewToolbarsCustomize = '사용자 지정(&C)...';
   SCmdViewZenMode = 'Zen 모드(&Z)';
-  SCmdViewDesktops = '데스크톱(&K)';
+  SCmdViewDesktops = '레이아웃(&K)';
   SCmdViewDesktopsDefault = '기본 레이아웃(&D)';
   SCmdViewDesktopsDebug = '디버그 레이아웃(&B)';
   SCmdViewDesktopsInspector = '인스펙터 레이아웃(&I)';
-  SCmdViewDesktopsSave = '데스크톱 저장(&S)...';
-  SCmdViewDesktopsDelete = '데스크톱 삭제(&L)...';
-  SCmdViewDesktopsStartup = '시작 데스크톱 설정(&T)...';
-  SCmdViewDesktopsSetDebug = '디버그 데스크톱 설정(&G)...';
+  SCmdViewDesktopsSave = '레이아웃 저장(&S)...';
+  SCmdViewDesktopsDelete = '레이아웃 삭제(&L)...';
+  SCmdViewDesktopsStartup = '시작할 때 쓸 레이아웃(&T)...';
+  SCmdViewDesktopsSetDebug = '디버깅할 때 쓸 레이아웃(&G)...';
   SCmdViewWelcomePage = '시작 페이지(&W)';
   SCmdRefactor = '리팩터링(&O)';
   SCmdRefactorRename = '이름 바꾸기(&R)...';
@@ -207,7 +212,10 @@ resourcestring
   SCmdRefactorUseUnit = '유닛 사용(&E)...';
   SCmdProject = '프로젝트(&P)';
   SCmdProjectAdd = '프로젝트에 추가(&A)...';
+  SCmdProjectAddMissing = '누락된 유닛 추가(&F)...';
   SCmdProjectRemove = '프로젝트에서 제거(&R)...';
+  SCmdProjectRemoveUnused = '사용하지 않는 유닛 제거(&W)...';
+  SCmdProjectLibraryInterface = '라이브러리 인터페이스 만들기(&Y)...';
   SCmdProjectViewSource = '소스 보기(&V)';
   SCmdProjectGroupMenu = '프로젝트 그룹(&J)';
   SCmdProjectAddNewProject = '새 프로젝트 추가(&N)...';
@@ -290,6 +298,7 @@ resourcestring
   SCmdToolsRepository = '저장소(&Y)...';
   SCmdToolsTemplateLibraries = '템플릿 라이브러리(&T)...';
   SCmdToolsThemeEditor = '테마 편집기(&H)...';
+  SCmdToolsIconExplorer = '아이콘 탐색기(&X)...';
   SCmdToolsLanguageEditor = '언어 편집기(&L)...';
   SCmdToolsDictionary = '용어와 문구 사전(&G)...';
   SCmdToolsTerms = '용어 교정(&M)';
@@ -303,7 +312,10 @@ resourcestring
   SCmdToolsApiClientShow = '열기(&S)';
   SCmdToolsApiClientNew = '새 컬렉션(&N)';
   SCmdToolsApiClientOpen = '컬렉션 열기(&O)...';
+  SCmdToolsApiClientImportFile = 'Postman·OpenAPI 파일 가져오기(&P)...';
   SCmdToolsApiClientImportCurl = '클립보드의 curl 가져오기(&C)';
+  SCmdToolsApiClientEnvironments = '환경 편집(&E)';
+  SCmdToolsApiClientRun = '선택한 폴더 실행(&R)';
   SCmdToolsServiceRoutes = '서비스 경로(&V)';
   SCmdToolsSettings = '설정 옮기기(&S)';
   SCmdToolsImportDelphiSettings = '델파이 설정 가져오기(&D)...';
@@ -315,15 +327,9 @@ resourcestring
   SCmdViewNewEditWindow = '새 편집 창(&E)';
   SCmdWindowNext = '다음 창(&N)';
   SCmdWindowList = '창 목록(&L)...';
-  SCmdWindowSaveFileSet = '열린 파일 묶음 저장(&S)...';
-  SCmdWindowOpenFileSet = '파일 묶음 열기(&O)...';
-  SCmdWindowDeleteFileSet = '파일 묶음 삭제(&D)...';
   SCmdHelp = '도움말(&H)';
-  SCmdHelpContents = '도움말(&H)';
-  SCmdHelpDocuments = '도움말 문서(&D)...';
-  SCmdHelpGettingStarted = '시작하기(&G)';
+  SCmdHelpDocuments = '도움말(&H)';
   SCmdHelpWhatsNew = '새 기능(&W)';
-  SCmdHelpBugReport = '버그 보고서 만들기(&B)';
   SCmdHelpCheckUpdates = '업데이트 확인(&U)...';
   SCmdHelpAbout = '정보(&A)...';
   SCmdToolsEditorOptions = '편집기 옵션...';
@@ -339,6 +345,25 @@ resourcestring
   SCmdViewStickyScroll = '고정 스크롤';
   SCmdViewCodeLens = '코드 렌즈';
   SCmdViewParameterNames = '매개변수 이름 힌트';
+  SCmdHelpContents = '커서 위치 도움말';
+  SCmdHelpBugReport = '버그 보고서 만들기';
+  SCmdViewMarkdownPreview = 'Markdown 미리 보기';
+  SCmdMarkdownBold = '굵게';
+  SCmdMarkdownItalic = '기울임꼴';
+  SCmdMarkdownStrikethrough = '취소선';
+  SCmdMarkdownCode = '코드';
+  SCmdMarkdownHeading1 = '제목 1';
+  SCmdMarkdownHeading2 = '제목 2';
+  SCmdMarkdownHeading3 = '제목 3';
+  SCmdMarkdownList = '글머리 기호 목록';
+  SCmdMarkdownNumberedList = '번호 매기기 목록';
+  SCmdMarkdownTaskList = '작업 목록';
+  SCmdMarkdownQuote = '인용';
+  SCmdMarkdownLink = '링크';
+  SCmdMarkdownImage = '이미지';
+  SCmdMarkdownCodeBlock = '코드 블록';
+  SCmdMarkdownTable = '표';
+  SCmdMarkdownRule = '가로줄';
   SCmdRunParameters = '매개변수...';
 
 type
@@ -366,13 +391,15 @@ type
   end;
 
 const
-  MenuEntries: array[0..389] of TMenuEntry = (
+  MenuEntries: array[0..414] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.vclApp'; Title: @SCmdFileNewVclApp; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.consoleApp'; Title: @SCmdFileNewConsoleApp; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'file.new.library'; Title: @SCmdFileNewLibrary; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'file.new.activeX'; Title: @SCmdFileNewActiveX; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.package'; Title: @SCmdFileNewPackage; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.unit'; Title: @SCmdFileNewUnit; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
     (Level: 2; Id: 'file.new.form'; Title: @SCmdFileNewForm; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
@@ -381,7 +408,6 @@ const
     (Level: 2; Id: 'file.new.document'; Title: @SCmdFileNewDocument; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.other'; Title: @SCmdFileNewOther; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'file.new.customize'; Title: @SCmdFileNewCustomize; Shortcut: ''; IsMenu: False; When: 'repository'; Hidden: False),
     (Level: 1; Id: 'file.open'; Title: @SCmdFileOpen; Shortcut: 'Ctrl+O'; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.openProject'; Title: @SCmdFileOpenProject; Shortcut: 'Ctrl+F11'; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.openFromVersionControl'; Title: @SCmdFileOpenFromVersionControl; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -389,6 +415,10 @@ const
     (Level: 2; Id: 'file.reopen.empty'; Title: @SCmdFileReopenEmpty; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.openFavorite'; Title: @SCmdFileOpenFavorite; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.openFavorite.properties'; Title: @SCmdFileOpenFavoriteProperties; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'file.tabLists'; Title: @SCmdFileTabLists; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
+    (Level: 2; Id: 'window.saveFileSet'; Title: @SCmdWindowSaveFileSet; Shortcut: ''; IsMenu: False; When: 'projectPages'; Hidden: False),
+    (Level: 2; Id: 'window.openFileSet'; Title: @SCmdWindowOpenFileSet; Shortcut: ''; IsMenu: False; When: 'fileSets'; Hidden: False),
+    (Level: 2; Id: 'window.deleteFileSet'; Title: @SCmdWindowDeleteFileSet; Shortcut: ''; IsMenu: False; When: 'fileSets'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.save'; Title: @SCmdFileSave; Shortcut: 'Ctrl+S'; IsMenu: False; When: 'modified'; Hidden: False),
     (Level: 1; Id: 'file.saveAs'; Title: @SCmdFileSaveAs; Shortcut: ''; IsMenu: False; When: 'saveable'; Hidden: False),
@@ -596,7 +626,10 @@ const
     (Level: 1; Id: 'refactor.useUnit'; Title: @SCmdRefactorUseUnit; Shortcut: 'Alt+F11'; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 0; Id: 'project'; Title: @SCmdProject; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'project.add'; Title: @SCmdProjectAdd; Shortcut: 'Shift+F11'; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 1; Id: 'project.addMissing'; Title: @SCmdProjectAddMissing; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: 'project.remove'; Title: @SCmdProjectRemove; Shortcut: ''; IsMenu: False; When: 'removable'; Hidden: False),
+    (Level: 1; Id: 'project.removeUnused'; Title: @SCmdProjectRemoveUnused; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 1; Id: 'project.libraryInterface'; Title: @SCmdProjectLibraryInterface; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: 'project.viewSource'; Title: @SCmdProjectViewSource; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'project.groupMenu'; Title: @SCmdProjectGroupMenu; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
@@ -697,6 +730,7 @@ const
     (Level: 1; Id: 'tools.repository'; Title: @SCmdToolsRepository; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.templateLibraries'; Title: @SCmdToolsTemplateLibraries; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.themeEditor'; Title: @SCmdToolsThemeEditor; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'tools.iconExplorer'; Title: @SCmdToolsIconExplorer; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.languageEditor'; Title: @SCmdToolsLanguageEditor; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.dictionary'; Title: @SCmdToolsDictionary; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.terms'; Title: @SCmdToolsTerms; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
@@ -712,7 +746,11 @@ const
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'tools.apiClient.new'; Title: @SCmdToolsApiClientNew; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'tools.apiClient.open'; Title: @SCmdToolsApiClientOpen; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'tools.apiClient.importFile'; Title: @SCmdToolsApiClientImportFile; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'tools.apiClient.importCurl'; Title: @SCmdToolsApiClientImportCurl; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'tools.apiClient.environments'; Title: @SCmdToolsApiClientEnvironments; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'tools.apiClient.run'; Title: @SCmdToolsApiClientRun; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.serviceRoutes'; Title: @SCmdToolsServiceRoutes; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.settings'; Title: @SCmdToolsSettings; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
@@ -729,18 +767,11 @@ const
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'window.next'; Title: @SCmdWindowNext; Shortcut: 'Alt+End'; IsMenu: False; When: 'windows'; Hidden: False),
     (Level: 1; Id: 'window.list'; Title: @SCmdWindowList; Shortcut: 'Alt+0'; IsMenu: False; When: 'pages'; Hidden: False),
-    (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'window.saveFileSet'; Title: @SCmdWindowSaveFileSet; Shortcut: ''; IsMenu: False; When: 'projectPages'; Hidden: False),
-    (Level: 1; Id: 'window.openFileSet'; Title: @SCmdWindowOpenFileSet; Shortcut: ''; IsMenu: False; When: 'fileSets'; Hidden: False),
-    (Level: 1; Id: 'window.deleteFileSet'; Title: @SCmdWindowDeleteFileSet; Shortcut: ''; IsMenu: False; When: 'fileSets'; Hidden: False),
     (Level: 0; Id: 'help'; Title: @SCmdHelp; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
-    (Level: 1; Id: 'help.contents'; Title: @SCmdHelpContents; Shortcut: 'F1'; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.documents'; Title: @SCmdHelpDocuments; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'help.gettingStarted'; Title: @SCmdHelpGettingStarted; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.whatsNew'; Title: @SCmdHelpWhatsNew; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'help.bugReport'; Title: @SCmdHelpBugReport; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.checkUpdates'; Title: @SCmdHelpCheckUpdates; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.about'; Title: @SCmdHelpAbout; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.editorOptions'; Title: @SCmdToolsEditorOptions; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
@@ -756,6 +787,25 @@ const
     (Level: 1; Id: 'view.stickyScroll'; Title: @SCmdViewStickyScroll; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
     (Level: 1; Id: 'view.codeLens'; Title: @SCmdViewCodeLens; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
     (Level: 1; Id: 'view.parameterNames'; Title: @SCmdViewParameterNames; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
+    (Level: 1; Id: 'help.contents'; Title: @SCmdHelpContents; Shortcut: 'F1'; IsMenu: False; When: ''; Hidden: True),
+    (Level: 1; Id: 'help.bugReport'; Title: @SCmdHelpBugReport; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
+    (Level: 1; Id: 'view.markdownPreview'; Title: @SCmdViewMarkdownPreview; Shortcut: ''; IsMenu: False; When: 'markdown'; Hidden: True),
+    (Level: 1; Id: 'markdown.bold'; Title: @SCmdMarkdownBold; Shortcut: 'Ctrl+B'; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.italic'; Title: @SCmdMarkdownItalic; Shortcut: 'Ctrl+I'; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.strikethrough'; Title: @SCmdMarkdownStrikethrough; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.code'; Title: @SCmdMarkdownCode; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.heading1'; Title: @SCmdMarkdownHeading1; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.heading2'; Title: @SCmdMarkdownHeading2; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.heading3'; Title: @SCmdMarkdownHeading3; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.list'; Title: @SCmdMarkdownList; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.numberedList'; Title: @SCmdMarkdownNumberedList; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.taskList'; Title: @SCmdMarkdownTaskList; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.quote'; Title: @SCmdMarkdownQuote; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.link'; Title: @SCmdMarkdownLink; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.image'; Title: @SCmdMarkdownImage; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.codeBlock'; Title: @SCmdMarkdownCodeBlock; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.table'; Title: @SCmdMarkdownTable; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
+    (Level: 1; Id: 'markdown.rule'; Title: @SCmdMarkdownRule; Shortcut: ''; IsMenu: False; When: 'markdownSource'; Hidden: True),
     (Level: 1; Id: 'run.parameters'; Title: @SCmdRunParameters; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: True));
 
   ToolEntries: array[0..39] of TToolEntry = (
@@ -800,16 +850,17 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..233] of TMenuIcon = (
+  MenuIcons: array[0..238] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
     (Id: 'file.new.consoleApp'; Icon: 'terminal'),
+    (Id: 'file.new.library'; Icon: 'project-library'),
+    (Id: 'file.new.activeX'; Icon: 'project-activex'),
     (Id: 'file.new.package'; Icon: 'plugin'),
     (Id: 'file.new.unit'; Icon: 'file-new'),
     (Id: 'file.new.frame'; Icon: 'rect'),
     (Id: 'file.new.dataModule'; Icon: 'database'),
-    (Id: 'file.new.customize'; Icon: 'settings'),
     (Id: 'file.openFromVersionControl'; Icon: 'commit'),
     (Id: 'file.openFavorite.properties'; Icon: 'settings'),
     (Id: 'file.saveAs'; Icon: 'file-saveas'),
@@ -1008,6 +1059,7 @@ const
     (Id: 'tools.repository'; Icon: 'database'),
     (Id: 'tools.templateLibraries'; Icon: 'file-template'),
     (Id: 'tools.themeEditor'; Icon: 'theme-dark'),
+    (Id: 'tools.iconExplorer'; Icon: 'grid'),
     (Id: 'tools.importDelphiSettings'; Icon: 'file-open'),
     (Id: 'options.export'; Icon: 'export'),
     (Id: 'options.import'; Icon: 'file-open'),
@@ -1016,6 +1068,9 @@ const
     (Id: 'tools.apiClient.new'; Icon: 'file-new'),
     (Id: 'tools.apiClient.open'; Icon: 'file-open'),
     (Id: 'tools.apiClient.importCurl'; Icon: 'terminal'),
+    (Id: 'tools.apiClient.importFile'; Icon: 'file-open'),
+    (Id: 'tools.apiClient.environments'; Icon: 'settings'),
+    (Id: 'tools.apiClient.run'; Icon: 'play'),
     (Id: 'tools.serviceRoutes'; Icon: 'list-bullet'),
     (Id: 'tools.restartElevated'; Icon: 'shield'),
     (Id: 'tools.languageEditor'; Icon: 'globe-outline'),
@@ -1030,7 +1085,7 @@ const
     (Id: 'window.openFileSet'; Icon: 'folder-open'),
     (Id: 'window.deleteFileSet'; Icon: 'trash'),
     (Id: 'help.contents'; Icon: 'help'),
-    (Id: 'help.gettingStarted'; Icon: 'book'),
+    (Id: 'help.documents'; Icon: 'book'),
     (Id: 'help.whatsNew'; Icon: 'sparkles'),
     (Id: 'help.bugReport'; Icon: 'bug'),
     (Id: 'help.checkUpdates'; Icon: 'update'),
@@ -1060,7 +1115,11 @@ function RunShortcut(const AShortcut: string): Boolean;
 { The menu's items greyed as their commands are available now (its submenus' too): as a menu opens, and on the
   shell's tick (a menu whose items are all greyed is greyed on the bar too - it must not wait for its opening). }
 procedure RefreshIdeMenu(AMenu: TMenuItem);
-{ The tool bar's buttons greyed as their commands are available now (BuildIdeToolBar's, by their Tag). }
+{ A button that runs a command of the IDE. (TToolBar.AddCommandItem's name is looked up in the platform's TCommandManager,
+  which does not have the IDE's commands: such a button is drawn and does nothing.) }
+function AddCommandButton(ABar: TToolBar; const AId, AIcon: string): TToolItem;
+{ The tool bar's buttons greyed as their commands are available now (BuildIdeToolBar's by their Tag, AddCommandButton's by
+  their Name). }
 procedure RefreshIdeToolBar(ABar: TToolBar);
 { A menu caption without its access key: 'Open...' for '&Open...', '열기...' for '열기(&O)...' }
 function PlainCaption(const ACaption: string): string;
@@ -1232,14 +1291,23 @@ begin
   end;
 end;
 
+function AddCommandButton(ABar: TToolBar; const AId, AIcon: string): TToolItem;
+begin
+  Result := ABar.AddButton(AIcon, ButtonClickOf(AId));
+  Result.Name := AId;
+  var Command := FindCommand(AId);
+  Result.Enabled := not Assigned(Command) or Command.IsAvailable;
+end;
+
 procedure RefreshIdeToolBar(ABar: TToolBar);
 begin
   for var Index := 0 to ABar.Items.Count - 1 do
   begin
     var Item := ABar.Items[Index];
-    if (Item.Tag < 1) or (Item.Tag > Length(ToolEntries)) then
+    var Id := if (Item.Tag >= 1) and (Item.Tag <= Length(ToolEntries)) then ToolEntries[Item.Tag - 1].Id else Item.Name;
+    if Id = '' then
       Continue;
-    var Command := FindCommand(ToolEntries[Item.Tag - 1].Id);
+    var Command := FindCommand(Id);
     var Available := not Assigned(Command) or Command.IsAvailable;
     if Item.Enabled <> Available then
       Item.Enabled := Available;
@@ -1247,12 +1315,14 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..325] of TResStringItem = (
+  IdeMenuItems: array[0..350] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
     (Res: @SCmdFileNewVclApp; Name: 'SCmdFileNewVclApp'),
     (Res: @SCmdFileNewConsoleApp; Name: 'SCmdFileNewConsoleApp'),
+    (Res: @SCmdFileNewLibrary; Name: 'SCmdFileNewLibrary'),
+    (Res: @SCmdFileNewActiveX; Name: 'SCmdFileNewActiveX'),
     (Res: @SCmdFileNewPackage; Name: 'SCmdFileNewPackage'),
     (Res: @SCmdFileNewUnit; Name: 'SCmdFileNewUnit'),
     (Res: @SCmdFileNewForm; Name: 'SCmdFileNewForm'),
@@ -1260,7 +1330,6 @@ const
     (Res: @SCmdFileNewDataModule; Name: 'SCmdFileNewDataModule'),
     (Res: @SCmdFileNewDocument; Name: 'SCmdFileNewDocument'),
     (Res: @SCmdFileNewOther; Name: 'SCmdFileNewOther'),
-    (Res: @SCmdFileNewCustomize; Name: 'SCmdFileNewCustomize'),
     (Res: @SCmdFileOpen; Name: 'SCmdFileOpen'),
     (Res: @SCmdFileOpenProject; Name: 'SCmdFileOpenProject'),
     (Res: @SCmdFileOpenFromVersionControl; Name: 'SCmdFileOpenFromVersionControl'),
@@ -1268,6 +1337,10 @@ const
     (Res: @SCmdFileReopenEmpty; Name: 'SCmdFileReopenEmpty'),
     (Res: @SCmdFileOpenFavorite; Name: 'SCmdFileOpenFavorite'),
     (Res: @SCmdFileOpenFavoriteProperties; Name: 'SCmdFileOpenFavoriteProperties'),
+    (Res: @SCmdFileTabLists; Name: 'SCmdFileTabLists'),
+    (Res: @SCmdWindowSaveFileSet; Name: 'SCmdWindowSaveFileSet'),
+    (Res: @SCmdWindowOpenFileSet; Name: 'SCmdWindowOpenFileSet'),
+    (Res: @SCmdWindowDeleteFileSet; Name: 'SCmdWindowDeleteFileSet'),
     (Res: @SCmdFileSave; Name: 'SCmdFileSave'),
     (Res: @SCmdFileSaveAs; Name: 'SCmdFileSaveAs'),
     (Res: @SCmdFileSaveProjectAs; Name: 'SCmdFileSaveProjectAs'),
@@ -1441,7 +1514,10 @@ const
     (Res: @SCmdRefactorUseUnit; Name: 'SCmdRefactorUseUnit'),
     (Res: @SCmdProject; Name: 'SCmdProject'),
     (Res: @SCmdProjectAdd; Name: 'SCmdProjectAdd'),
+    (Res: @SCmdProjectAddMissing; Name: 'SCmdProjectAddMissing'),
     (Res: @SCmdProjectRemove; Name: 'SCmdProjectRemove'),
+    (Res: @SCmdProjectRemoveUnused; Name: 'SCmdProjectRemoveUnused'),
+    (Res: @SCmdProjectLibraryInterface; Name: 'SCmdProjectLibraryInterface'),
     (Res: @SCmdProjectViewSource; Name: 'SCmdProjectViewSource'),
     (Res: @SCmdProjectGroupMenu; Name: 'SCmdProjectGroupMenu'),
     (Res: @SCmdProjectAddNewProject; Name: 'SCmdProjectAddNewProject'),
@@ -1524,6 +1600,7 @@ const
     (Res: @SCmdToolsRepository; Name: 'SCmdToolsRepository'),
     (Res: @SCmdToolsTemplateLibraries; Name: 'SCmdToolsTemplateLibraries'),
     (Res: @SCmdToolsThemeEditor; Name: 'SCmdToolsThemeEditor'),
+    (Res: @SCmdToolsIconExplorer; Name: 'SCmdToolsIconExplorer'),
     (Res: @SCmdToolsLanguageEditor; Name: 'SCmdToolsLanguageEditor'),
     (Res: @SCmdToolsDictionary; Name: 'SCmdToolsDictionary'),
     (Res: @SCmdToolsTerms; Name: 'SCmdToolsTerms'),
@@ -1537,7 +1614,10 @@ const
     (Res: @SCmdToolsApiClientShow; Name: 'SCmdToolsApiClientShow'),
     (Res: @SCmdToolsApiClientNew; Name: 'SCmdToolsApiClientNew'),
     (Res: @SCmdToolsApiClientOpen; Name: 'SCmdToolsApiClientOpen'),
+    (Res: @SCmdToolsApiClientImportFile; Name: 'SCmdToolsApiClientImportFile'),
     (Res: @SCmdToolsApiClientImportCurl; Name: 'SCmdToolsApiClientImportCurl'),
+    (Res: @SCmdToolsApiClientEnvironments; Name: 'SCmdToolsApiClientEnvironments'),
+    (Res: @SCmdToolsApiClientRun; Name: 'SCmdToolsApiClientRun'),
     (Res: @SCmdToolsServiceRoutes; Name: 'SCmdToolsServiceRoutes'),
     (Res: @SCmdToolsSettings; Name: 'SCmdToolsSettings'),
     (Res: @SCmdToolsImportDelphiSettings; Name: 'SCmdToolsImportDelphiSettings'),
@@ -1549,15 +1629,9 @@ const
     (Res: @SCmdViewNewEditWindow; Name: 'SCmdViewNewEditWindow'),
     (Res: @SCmdWindowNext; Name: 'SCmdWindowNext'),
     (Res: @SCmdWindowList; Name: 'SCmdWindowList'),
-    (Res: @SCmdWindowSaveFileSet; Name: 'SCmdWindowSaveFileSet'),
-    (Res: @SCmdWindowOpenFileSet; Name: 'SCmdWindowOpenFileSet'),
-    (Res: @SCmdWindowDeleteFileSet; Name: 'SCmdWindowDeleteFileSet'),
     (Res: @SCmdHelp; Name: 'SCmdHelp'),
-    (Res: @SCmdHelpContents; Name: 'SCmdHelpContents'),
     (Res: @SCmdHelpDocuments; Name: 'SCmdHelpDocuments'),
-    (Res: @SCmdHelpGettingStarted; Name: 'SCmdHelpGettingStarted'),
     (Res: @SCmdHelpWhatsNew; Name: 'SCmdHelpWhatsNew'),
-    (Res: @SCmdHelpBugReport; Name: 'SCmdHelpBugReport'),
     (Res: @SCmdHelpCheckUpdates; Name: 'SCmdHelpCheckUpdates'),
     (Res: @SCmdHelpAbout; Name: 'SCmdHelpAbout'),
     (Res: @SCmdToolsEditorOptions; Name: 'SCmdToolsEditorOptions'),
@@ -1573,6 +1647,25 @@ const
     (Res: @SCmdViewStickyScroll; Name: 'SCmdViewStickyScroll'),
     (Res: @SCmdViewCodeLens; Name: 'SCmdViewCodeLens'),
     (Res: @SCmdViewParameterNames; Name: 'SCmdViewParameterNames'),
+    (Res: @SCmdHelpContents; Name: 'SCmdHelpContents'),
+    (Res: @SCmdHelpBugReport; Name: 'SCmdHelpBugReport'),
+    (Res: @SCmdViewMarkdownPreview; Name: 'SCmdViewMarkdownPreview'),
+    (Res: @SCmdMarkdownBold; Name: 'SCmdMarkdownBold'),
+    (Res: @SCmdMarkdownItalic; Name: 'SCmdMarkdownItalic'),
+    (Res: @SCmdMarkdownStrikethrough; Name: 'SCmdMarkdownStrikethrough'),
+    (Res: @SCmdMarkdownCode; Name: 'SCmdMarkdownCode'),
+    (Res: @SCmdMarkdownHeading1; Name: 'SCmdMarkdownHeading1'),
+    (Res: @SCmdMarkdownHeading2; Name: 'SCmdMarkdownHeading2'),
+    (Res: @SCmdMarkdownHeading3; Name: 'SCmdMarkdownHeading3'),
+    (Res: @SCmdMarkdownList; Name: 'SCmdMarkdownList'),
+    (Res: @SCmdMarkdownNumberedList; Name: 'SCmdMarkdownNumberedList'),
+    (Res: @SCmdMarkdownTaskList; Name: 'SCmdMarkdownTaskList'),
+    (Res: @SCmdMarkdownQuote; Name: 'SCmdMarkdownQuote'),
+    (Res: @SCmdMarkdownLink; Name: 'SCmdMarkdownLink'),
+    (Res: @SCmdMarkdownImage; Name: 'SCmdMarkdownImage'),
+    (Res: @SCmdMarkdownCodeBlock; Name: 'SCmdMarkdownCodeBlock'),
+    (Res: @SCmdMarkdownTable; Name: 'SCmdMarkdownTable'),
+    (Res: @SCmdMarkdownRule; Name: 'SCmdMarkdownRule'),
     (Res: @SCmdRunParameters; Name: 'SCmdRunParameters'));
 
 initialization

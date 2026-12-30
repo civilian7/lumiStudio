@@ -984,7 +984,14 @@ begin
 
     if Caption <> '' then
     begin
-      var LFocusRect := if FAlignment = taLeftJustify then Rect(1, 1, Width - LBox - LGap + 2, Height - 1) else Rect(LBox + LGap - 2, 1, Width - 1, Height - 1);
+      { 초점 사각은 캡션이 끝나는 데까지다 — 폼에서 넉넉히 잡은 폭까지 두르지 않는다 }
+      var LEnd := Width - 1;
+      var LUsed := PreferredWidth;
+      if (LUsed < Width) and not FWordWrap then
+        LEnd := LUsed;
+      var LFocusRect := if FAlignment = taLeftJustify then
+          Rect(1, 1, Min(Width - LBox - LGap + 2, LEnd - LBox - LGap + 1), Height - 1)
+        else Rect(LBox + LGap - 2, 1, LEnd, Height - 1);
       { 주의: 기본(실선 1px)이면 가는 점선 초점 사각으로 그린다 — 키보드로 옮겨 다닐 때 "여기"임을 알리는
         표식이지 테두리가 아니다. 실선은 입력칸 테두리와 같은 무게라 눈에 띄지 않는다.
         앱이 FocusBorder.Style 을 바꿨으면 그대로 따른다. }
@@ -1504,7 +1511,14 @@ begin
       LFbR := MulDiv(FFocusBorder.CornerRadius, FCurrentPPI, 96);
     end;
 
-    var LFocusRect := if FAlignment = taLeftJustify then Rect(1, 1, Width - LCircle - LGap + 2, Height - 1) else Rect(LCircle + LGap - 2, 1, Width - 1, Height - 1);
+    { 초점 사각은 캡션이 끝나는 데까지다 — 폼에서 넉넉히 잡은 폭까지 두르지 않는다 }
+    var LEnd := Width - 1;
+    var LUsed := PreferredWidth;
+    if LUsed < Width then
+      LEnd := LUsed;
+    var LFocusRect := if FAlignment = taLeftJustify then
+        Rect(1, 1, Min(Width - LCircle - LGap + 2, LEnd - LCircle - LGap + 1), Height - 1)
+      else Rect(LCircle + LGap - 2, 1, LEnd, Height - 1);
     { 기본(실선 1px)이면 가는 점선 초점 사각 — 체크박스와 같은 규칙(그쪽 주석 참조). }
     if (FFocusBorder.Style = blsSolid) and (FFocusBorder.Width <= 1) then
     begin

@@ -950,6 +950,10 @@ sealed class Gen
         ["IPersistPropertyBag.Load.pErrorLog"] = "const",
         ["IPersistPropertyBag.Save.pPropBag"] = "const",
         ["IErrorLog.AddError.pExcepInfo"] = "PEXCEPINFO",
+        // Winapi.UrlMon's
+        ["IBindStatusCallback.GetPriority.pnPriority"] = "out untyped",
+        ["IBindStatusCallback.OnDataAvailable.pformatetc"] = "PFORMATETC",
+        ["IBindStatusCallback.OnDataAvailable.pstgmed"] = "PSTGMEDIUM",
         // Winapi.ShlObj's (IEnumExtraSearch stays the SDK's: Delphi's has a pointer more than the interface)
         ["IEnumIDList.Next.rgelt"] = "out",
         ["IEnumIDList.Next.pceltFetched"] = "var",

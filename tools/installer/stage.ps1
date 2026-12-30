@@ -39,13 +39,18 @@ if ((Test-Path $Added) -and (Get-Content $Added | Where-Object { $_.Trim() })) {
   throw "the platform has added packages: lumi lib remove $((Get-Content $Added) -join ', ') first"
 }
 # and what another repository puts into bin by itself: only the programs, the folders and the data this one makes (a new one is added here)
-$Programs = 'lumi.exe', 'lumiStudio.exe', 'lumidbg.exe', 'lumidesign.exe', 'lumilsp.exe', 'lumires.exe'
-$Folders = 'Highlighters', 'axpkg', 'data', 'licenses'
-$Data = 'acknowledgements.md', 'compiler-messages.json', 'contributors.json', 'ide.css', 'lang', 'migrate', 'projects', 'repository',
-  'templates.json', 'terms', 'terms.ko.json', 'welcome.json', 'win32-docs.txt'
-$Foreign = @(Get-ChildItem (Join-Path $Root 'bin\*.exe') | Where-Object { $Programs -notcontains $_.Name }) +
+$Programs = 'lumi.exe', 'lumiStudio.exe', 'lumidbg.exe', 'lumidesign.exe', 'lumilsp.exe', 'lumires.exe', 'lumiIcons.exe'
+# lumi's own Setup (build-tools.ps1): the installer is made of it, it is not in it
+$NotStaged = 'lumisetup.exe'
+$Folders = 'Highlighters', 'axpkg', 'data', 'help', 'licenses'
+$Data = 'compiler-messages.json', 'contributors.json', 'ide.css', 'lang', 'migrate', 'projects', 'repository',
+  'tabler-icons.db', 'templates.json', 'terms', 'terms.ko.json', 'welcome.json', 'win32-docs.txt'
+$Foreign = @(Get-ChildItem (Join-Path $Root 'bin\*.exe') | Where-Object { $Programs + $NotStaged -notcontains $_.Name }) +
   @(Get-ChildItem (Join-Path $Root 'bin') -Directory | Where-Object { $Folders -notcontains $_.Name }) +
   @(Get-ChildItem (Join-Path $Root 'bin\data') | Where-Object { $Data -notcontains $_.Name })
+foreach ($Language in 'ko', 'en') {
+  if (-not (Test-Path (Join-Path $Root "bin\help\$Language\index.html"))) { throw "bin has no $Language help: run build-help.ps1" }
+}
 if ($Foreign) { throw "bin has what this repository does not make:`n$($Foreign.FullName -join "`n")" }
 if (-not (Test-Path (Join-Path $Toolchain 'bin\x86_64-win64\fpc.exe'))) { throw "no toolchain at $Toolchain" }
 
@@ -84,7 +89,7 @@ function Copy-Tree([string]$From, [string]$To, [string[]]$ExcludeFiles = @(), [s
 # bin's debug files go with it: the lines of an error report and of a call stack (the packages' are line tables alone;
 # all of them 10 MB in the installer). bin's packages are the ones that run here; redist's, for the programs a user
 # hands on, stay without. lib.key is of a checkout that builds its library
-Copy-Tree (Join-Path $Root 'bin') (Join-Path $Out 'bin') @('*.pdb', '*.lnk')
+Copy-Tree (Join-Path $Root 'bin') (Join-Path $Out 'bin') (@('*.pdb', '*.lnk') + $NotStaged)
 foreach ($Debug in Get-ChildItem (Join-Path $Out 'bin\*.dbg')) {
   if (-not (Test-Path ([IO.Path]::ChangeExtension($Debug.FullName, '.fpl'))) -and $Debug.Name -ne 'lumiStudio.dbg') { Remove-Item $Debug.FullName }
 }

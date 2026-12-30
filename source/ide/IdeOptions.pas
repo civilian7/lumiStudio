@@ -79,12 +79,18 @@ type
     { View > Editor's toggles, kept (Tools > Options > Editor Display shows them too): the minimap, its large form,
       word wrap, sticky scroll, the parameter names' hints, the code lens }
     EditorMinimap, EditorMinimapLarge, EditorWordWrap, EditorStickyScroll, EditorParameterNames, EditorCodeLens: Boolean;
+    { the part in view on the minimap a clear grey the text shows through, as in VS Code (on unless told otherwise) }
+    EditorMinimapShade: Boolean;
+    { the selection, what was found, errors and unsaved lines marked on the minimap }
+    EditorMinimapMarks: Boolean;
     { Tools > Options > IDE Environment (Delphi's): the Welcome Page at startup, the Reopen menu's length }
     WelcomeAtStart: Boolean;
     { Delphi's Close Welcome screen when opening a new project: File > New's project closes the Welcome Page }
     WelcomeCloseOnNew: Boolean;
     { Delphi's Reopen last opened project when starting: the last session (its project, its files) opened again }
     ReopenLastProject: Boolean;
+    { a project opened with no file of it: its main form is opened too }
+    OpenMainForm: Boolean;
     { Help > Check for Updates by itself: at startup, at most once a day; when it last asked GitHub (yyyy-mm-dd hh:nn:ss) }
     AutoCheckUpdates: Boolean;
     LastUpdateCheck: string;
@@ -236,6 +242,9 @@ begin
   Result.InspectorSearch := True;
   Result.InspectorBold := True;
   Result.ReopenLastProject := True;
+  Result.OpenMainForm := True;
+  Result.EditorMinimapShade := True;
+  Result.EditorMinimapMarks := True;
   Result.RecentFileCount := 15;
   Result.AutoRecover := True;
   Result.NotifyReloads := True;
@@ -300,9 +309,9 @@ begin
     EditorRightMarginColumn, 'editorActiveLine', EditorActiveLine, 'editorAutoIndent', EditorAutoIndent, 'editorGroupUndo', EditorGroupUndo,
     'editorUndoAfterSave', EditorUndoAfterSave, 'editorBracePairs', EditorBracePairs, 'editorKeepTrailingBlanks',
     EditorKeepTrailingBlanks, 'editorShowSpaces', EditorShowSpaces, 'editorMinimap', EditorMinimap, 'editorMinimapLarge',
-    EditorMinimapLarge, 'editorWordWrap', EditorWordWrap, 'editorStickyScroll', EditorStickyScroll, 'editorParameterNames',
+    EditorMinimapLarge, 'editorMinimapShade', EditorMinimapShade, 'editorMinimapMarks', EditorMinimapMarks, 'editorWordWrap', EditorWordWrap, 'editorStickyScroll', EditorStickyScroll, 'editorParameterNames',
     EditorParameterNames, 'editorCodeLens', EditorCodeLens, 'welcomeAtStart', WelcomeAtStart, 'autoCheckUpdates', AutoCheckUpdates, 'lastUpdateCheck', LastUpdateCheck, 'projectsFolder', ProjectsFolder, 'newProjectCompany', NewProjectCompany, 'projectDesktop', ProjectDesktop, 'recentCount',
-    RecentCount, 'recentFileCount', RecentFileCount, 'welcomeCloseOnNew', WelcomeCloseOnNew, 'reopenLastProject', ReopenLastProject, 'newLineEnding', NewLineEnding, 'unifyLineEndings', UnifyLineEndings, 'languageTabs', LanguageTabs,
+    RecentCount, 'recentFileCount', RecentFileCount, 'welcomeCloseOnNew', WelcomeCloseOnNew, 'reopenLastProject', ReopenLastProject, 'openMainForm', OpenMainForm, 'newLineEnding', NewLineEnding, 'unifyLineEndings', UnifyLineEndings, 'languageTabs', LanguageTabs,
     'searchCase', SearchCase, 'searchWholeWords', SearchWholeWords, 'searchWrap', SearchWrap, 'searchHighlight',
     SearchHighlight, 'hiddenStatusParts', HiddenStatusParts, 'zenHideMenu', ZenHideMenu, 'zenHideTools', ZenHideTools,
     'zenHideStatus', ZenHideStatus, 'zenMaximize', ZenMaximize, 'hiddenInsight', HiddenInsight, 'insightRecentFirst',
@@ -466,6 +475,10 @@ begin
     Result.EditorShowSpaces := Doc.Contains('editorShowSpaces') and Doc.B['editorShowSpaces'];
     Result.EditorMinimap := Doc.Contains('editorMinimap') and Doc.B['editorMinimap'];
     Result.EditorMinimapLarge := Doc.Contains('editorMinimapLarge') and Doc.B['editorMinimapLarge'];
+    if Doc.Contains('editorMinimapShade') then
+      Result.EditorMinimapShade := Doc.B['editorMinimapShade'];
+    if Doc.Contains('editorMinimapMarks') then
+      Result.EditorMinimapMarks := Doc.B['editorMinimapMarks'];
     Result.EditorWordWrap := Doc.Contains('editorWordWrap') and Doc.B['editorWordWrap'];
     Result.EditorStickyScroll := Doc.Contains('editorStickyScroll') and Doc.B['editorStickyScroll'];
     Result.EditorParameterNames := Doc.Contains('editorParameterNames') and Doc.B['editorParameterNames'];
@@ -490,6 +503,8 @@ begin
       Result.WelcomeCloseOnNew := Doc.B['welcomeCloseOnNew'];
     if Doc.Contains('reopenLastProject') then
       Result.ReopenLastProject := Doc.B['reopenLastProject'];
+    if Doc.Contains('openMainForm') then
+      Result.OpenMainForm := Doc.B['openMainForm'];
     if Doc.Contains('newLineEnding') then
       Result.NewLineEnding := if SameText(Doc.S['newLineEnding'], 'lf') then 'lf' else 'crlf';
     if Doc.Contains('unifyLineEndings') then

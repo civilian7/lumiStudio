@@ -8442,7 +8442,7 @@ begin
   end;
 
   try
-    LRes := TResourceStream.Create(MainInstance, AResName, RT_RCDATA);
+    LRes := TResourceStream.Create(ProgramInstance, AResName, RT_RCDATA);
   except
     on E: Exception do
     begin
@@ -9293,12 +9293,12 @@ var
   LStream: TResourceStream;
   LBytes: TBytes;
 begin
-  if FindResource(MainInstance, PChar(AResName), RT_RCDATA) = 0 then
+  if FindResource(ProgramInstance, PChar(AResName), RT_RCDATA) = 0 then
   begin
     Exit;
   end;
 
-  LStream := TResourceStream.Create(MainInstance, AResName, RT_RCDATA);
+  LStream := TResourceStream.Create(ProgramInstance, AResName, RT_RCDATA);
   try
     SetLength(LBytes, LStream.Size);
     if LStream.Size > 0 then

@@ -8,7 +8,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, Vcl.Base.Controls, Vcl.WinForms, Vcl.Edit, Vcl.ComboBox, Vcl.Buttons, Vcl.ListView, Vcl.Panel, Insight.Terms;
+  System.SysUtils, Vcl.Base.Controls, Vcl.WinForms, Vcl.Edit, Vcl.ComboBox, Vcl.Buttons, Vcl.Bar, Vcl.ListView, Vcl.Panel, Insight.Terms;
 {$ENDREGION}
 
 type
@@ -25,7 +25,8 @@ type
     FSearch: TEdit;
     FKind: TComboBox;
     FList: TListView;
-    FAdd, FEdit, FRemove: TButton;
+    FTools: TToolBar;
+    FAdd, FEdit, FRemove: TToolItem;
     FRows: TArray<TGlossaryRow>;
     function ProjectFile: string;
     function OnIgnored: Boolean;
@@ -109,15 +110,6 @@ end;
 
 constructor TGlossaryPage.Create(AShell, ADialog: TWinForm; ABar: TPanel; APage: TControl);
 
-  function BarButton(const ACaption: string; ABefore: TButton; const AAction: TProc): TButton;
-  begin
-    Result := TButton.Create(FDialog);
-    Result.Parent := ABar;
-    Result.Caption := ACaption;
-    Result.SetBounds(if ABefore = nil then Side else ABefore.Left + ABefore.Width + 8, 8, Max(84, Result.PreferredWidth), 28);
-    Result.OnClick := ToolButtonHandler(AAction);
-  end;
-
 begin
   inherited Create;
   FShell := AShell;
@@ -136,9 +128,13 @@ begin
   FList.Columns.Add(SRes(@SGlossaryAvoid), 250);
   FList.Columns.Add(SRes(@SGlossaryNote), 370);
   FList.Columns.Add(SRes(@SGlossarySource), 100);
-  FAdd := BarButton(SRes(@SRepositoryAdd), nil, procedure begin Add; end);
-  FEdit := BarButton(SRes(@SRepositoryEdit), FAdd, procedure begin Edit; end);
-  FRemove := BarButton(SRes(@SRepositoryRemove), FEdit, procedure begin Remove; end);
+  { the tools over the list, under the search row }
+  FTools := NewListTools(APage);
+  FTools.Top := 100;
+  FTools.Align := alTop;
+  FAdd := AddListTool(FTools, 'add', SRes(@SRepositoryAdd), procedure begin Add; end);
+  FEdit := AddListTool(FTools, 'pen', SRes(@SRepositoryEdit), procedure begin Edit; end);
+  FRemove := AddListTool(FTools, 'trash', SRes(@SRepositoryRemove), procedure begin Remove; end);
 
   FSearch.OnChange := ToolButtonHandler(procedure begin Fill; end);
   FKind.OnChange := ToolButtonHandler(procedure begin Fill; end);
@@ -153,9 +149,7 @@ end;
 
 procedure TGlossaryPage.SetVisible(AValue: Boolean);
 begin
-  FAdd.Visible := AValue;
-  FEdit.Visible := AValue;
-  FRemove.Visible := AValue;
+  FTools.Visible := AValue;
 end;
 
 { the glossary the project's words go to: the one it has (a folder above may hold it), else one of its own; '' no project }
@@ -279,6 +273,7 @@ begin
   FAdd.Enabled := HasProject or OnIgnored;
   FEdit.Enabled := Any and HasProject and not Row.IsIgnored;
   FRemove.Enabled := Any and (Row.IsIgnored or (HasProject and (Row.Entry.Layer = '')));
+  FTools.Invalidate;
 end;
 
 procedure TGlossaryPage.ChangeEntry(const AOld, ANew: TTermEntry);

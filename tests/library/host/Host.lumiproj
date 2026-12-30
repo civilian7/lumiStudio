@@ -1,0 +1,1 @@
+{ "main": "Host.fpr", "paths": [".", "../shapes/out/sdk"], "runtimePackages": true }

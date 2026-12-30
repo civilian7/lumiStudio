@@ -146,6 +146,16 @@ if all(result.get('ok') for code, result in lazy_built):
               'loaded package: one that another requires stays until that one is unloaded', str((both.returncode, lines)))
     else:
         check(False, 'loaded package: the requiring package builds', str(user_built.get('diagnostics')))
+    # a package needs another that is beside it alone: neither with the program nor on the PATH
+    top_code, top_built = lumi('build', ROOT / 'tests' / 'lazyunits' / 'beside' / 'top')
+    if top_built.get('ok'):
+        beside = subprocess.run([lazy_built[1][1]['output'], top_built['output']], capture_output=True, timeout=60,
+                                creationflags=FLAGS)
+        lines = [line.strip() for line in beside.stdout.decode('utf-8', errors='replace').split('\n') if line.strip()]
+        check(beside.returncode == 0 and lines == ['base beside top'] * 2 + ['done'],
+              'loaded package: the one it needs is found beside it', str((beside.returncode, lines)))
+    else:
+        check(False, 'loaded package: the package with one beside it builds', str(top_built.get('diagnostics')))
 else:
     check(False, 'loaded package: builds', str([result.get('diagnostics') for code, result in lazy_built]))
 
@@ -348,6 +358,8 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                              ('run_unittests.py', 'unit tests', 'UNIT TESTS OK'),
                              ('run_testset.py', 'test set', 'TEST SET OK'),
                              ('run_apppackages.py', 'app packages', 'APP PACKAGES OK'),
+                             ('run_hinstance.py', 'hinstance', 'HINSTANCE OK'),
+                             ('run_library.py', 'library', 'LIBRARY OK'),
                              ('run_packagefiles.py', 'package files', 'PACKAGE FILES OK'),
                              ('run_deployment.py', 'deployment', 'DEPLOYMENT OK'),
                              ('run_formbases.py', 'form bases', 'FORM BASES OK'),
@@ -364,9 +376,9 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
-for project in ['ai', 'testing/attributes', 'testing/windows', 'testing/insight', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'net/serverunits', 'net/conformance', 'net/phonelink', 'system/objectjson', 'system/decimals', 'system/mathexpr', 'system/barcodereader', 'system/serialport', 'system/barcodechannel', 'system/monitoring', 'system/speech', 'system/urlprotocol', 'system/fileassoc', 'sheet', 'rtl/storedfloats', 'rtl/logrelay', 'rtl/imagefiles', 'db/jsondataset', 'db/decimalfields', 'db/memdataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/currency', 'rtl/zip', 'rtl/variantrange', 'rtl/utilities', 'rtl/dialogowner', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
-                'vcl/cssbridge', 'vcl/hint', 'vcl/canvaspaint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/webviewfreed', 'vcl/pdfprint', 'vcl/mdi', 'vcl/htmltext', 'vcl/aichat',
-                'vcl/photos', 'vcl/imagebox', 'vcl/slideshow', 'vcl/systemicons', 'vcl/wizard', 'vcl/about', 'vcl/edits', 'vcl/drag', 'vcl/fields', 'vcl/formloaded', 'vcl/hotkeys', 'vcl/blobviewer', 'vcl/numberedit', 'vcl/keyboard', 'vcl/dialogtimeout', 'vcl/memtable', 'vcl/svg', 'vcl/combomenu', 'vcl/barcodereader', 'vcl/barcodescanner', 'vcl/itemsjson', 'vcl/verticalgrid', 'vcl/dbgridevents', 'vcl/gridrows', 'chart/base', 'chart/render',
+for project in ['ai', 'testing/attributes', 'testing/windows', 'testing/insight', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'net/serverunits', 'net/conformance', 'net/phonelink', 'system/objectjson', 'system/decimals', 'system/mathexpr', 'system/barcodereader', 'system/serialport', 'system/barcodechannel', 'system/monitoring', 'system/speech', 'system/urlprotocol', 'system/fileassoc', 'system/settinglists', 'system/virtualfiles', 'sheet', 'rtl/storedfloats', 'rtl/logrelay', 'rtl/imagefiles', 'db/jsondataset', 'db/decimalfields', 'db/memdataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/currency', 'rtl/zip', 'rtl/variantrange', 'rtl/rttiinvoke', 'rtl/utilities', 'rtl/dialogowner', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
+                'vcl/cssbridge', 'vcl/hint', 'vcl/canvaspaint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/stdactions', 'vcl/fluent', 'vcl/webviewfreed', 'vcl/pdfprint', 'vcl/mdi', 'vcl/htmltext', 'vcl/aichat',
+                'vcl/photos', 'vcl/imagebox', 'vcl/slideshow', 'vcl/systemicons', 'vcl/wizard', 'vcl/about', 'vcl/edits', 'vcl/drag', 'vcl/fields', 'vcl/formloaded', 'vcl/hotkeys', 'vcl/blobviewer', 'vcl/numberedit', 'vcl/ipedit', 'vcl/keyboard', 'vcl/dialogtimeout', 'vcl/memtable', 'vcl/svg', 'vcl/combomenu', 'vcl/barcodereader', 'vcl/barcodescanner', 'vcl/itemsjson', 'vcl/verticalgrid', 'vcl/dbgridevents', 'vcl/gridrows', 'chart/base', 'chart/render',
                 'report/screen']:
     run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'tests', str(ROOT / 'tests' / project)], capture_output=True,
                          timeout=600, creationflags=FLAGS)
@@ -464,6 +476,15 @@ run = subprocess.run([str(TEST_OUT / 'menumanager' / 'MenuManagerApp.exe'), str(
 lines = menu_report.read_text(encoding='utf-8').splitlines() if menu_report.exists() else []
 check(len(lines) == 32 and all(line.startswith('ok') for line in lines), 'menu manager: JSON, bars, click info',
       '; '.join(line for line in lines if not line.startswith('ok')) or str(run.returncode))
+# 2e''''. lumi form schema with a class named: what its properties are for, from the sources' comments - of the class, of
+#         an ancestor (Left), from an include file (Margins); without the notes for those who work on the control
+run = subprocess.run([str(LUMI), 'form', 'schema', 'TButton', 'TMargins'], capture_output=True, timeout=60, creationflags=FLAGS)
+described = json.loads(run.stdout.decode('utf-8'))['classes'] if run.returncode == 0 else {}
+button = {prop['name']: prop.get('description', '') for prop in described.get('TButton', {}).get('props', [])}
+missing = [name for name, text in button.items() if not text]
+check(button and not missing and described['TButton'].get('description') and described['TMargins']['props'][0].get('description') and
+      not any('<b>' in text or '<see' in text or '주의:' in text for text in button.values()),
+      'form schema: a named class is described', ', '.join(missing) or run.stdout.decode('utf-8', 'replace')[:300])
 # 2e'''''. completion in form files: the language server reads out\formschema.json (written by the form check)
 check((TEST_OUT / 'formfile' / 'formschema.json').exists(), 'form schema: written by the form check', '')
 completion_server = subprocess.Popen([str(LSP)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, creationflags=FLAGS)
