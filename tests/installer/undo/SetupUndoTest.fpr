@@ -1,0 +1,15 @@
+program SetupUndoTest;
+
+{ What a failed installation puts back (source\setup\Setup.Undo.pas), also when it cannot at once. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  SetupUndoTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

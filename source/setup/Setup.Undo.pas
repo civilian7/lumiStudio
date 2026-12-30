@@ -31,6 +31,8 @@ type
     FHandle: THandle;
     FLines: TArray<string>;
     FDone: Boolean;
+    { the old files that could not be put back, where they wait }
+    FLost: TArray<string>;
     procedure Write(const ALines: TArray<string>);
     procedure Add(const AFields: TArray<string>);
     procedure DeleteTemporaries;
@@ -57,7 +59,8 @@ type
     { it stays as it is now: the old files beside those outside of the staging folder are deleted }
     procedure Commit;
     { all taken back, from the last to the first, and AStaging deleted ('' none) }
-    procedure TakeBack(const AStaging: string);
+    { False: an old file could not be put back. It stays in AStaging with the journal, and the next Setup goes on }
+    function TakeBack(const AStaging: string): Boolean;
     { an installation that did not end in ADir (is-*.tmp with a journal): taken back, or its temporary files removed
       when it was done }
     class procedure Recover(const ADir: string); static;
@@ -319,11 +322,17 @@ begin
     Exit;
   case (AFields[0] + ' ')[1] of
     'D': RemoveDirectory(PChar(LongPath(Field(1))));
-    'T', 'N': Winapi.Windows.DeleteFile(PChar(LongPath(Field(1))));
+    'T':
+      if not InList(Field(1), FLost) then
+        Winapi.Windows.DeleteFile(PChar(LongPath(Field(1))));
+    'N': Winapi.Windows.DeleteFile(PChar(LongPath(Field(1))));
     'R':
       { the old file is still in its place when it was not moved yet }
       if FileThere(Field(2)) and not Move_(Field(2), Field(1), MoveReplace) then
+      begin
         LogFmt('Not taken back: %s (%d)', [Field(1), GetLastError]);
+        FLost := FLost + [Field(2)];
+      end;
     'K': RegDeleteKeyIfEmpty(RootOf(Field(1)), Field(2));
     'V':
       if Field(4) = '-1' then
@@ -333,10 +342,12 @@ begin
   end;
 end;
 
-procedure TUndo.TakeBack(const AStaging: string);
+function TUndo.TakeBack(const AStaging: string): Boolean;
 begin
+  Result := True;
   if FDone then
     Exit;
+  FLost := nil;
   LogFmt('Taking back %d changes.', [Length(FLines)]);
   for var I := High(FLines) downto 0 do
     if not FLines[I].StartsWith('D'#9) then
@@ -344,6 +355,9 @@ begin
   if FHandle <> INVALID_HANDLE_VALUE then
     CloseHandle(FHandle);
   FHandle := INVALID_HANDLE_VALUE;
+  { the only copy of that file is in the staging folder }
+  if Length(FLost) > 0 then
+    Exit(False);
   { the folders last: the staging folder is in one of them }
   if AStaging <> '' then
     DeleteTree(AStaging);
@@ -396,8 +410,9 @@ begin
       Undo.DeleteTemporaries;
       DeleteTree(Dir);
     end
-    else
-      Undo.TakeBack(Dir);
+    else if not Undo.TakeBack(Dir) then
+      { a journal left behind must not be played back over a newer version }
+      raise ESetupError.CreateFmt('%s: %s', [Dir, SysErrorMessage(ERROR_SHARING_VIOLATION)]);
   end;
 end;
 

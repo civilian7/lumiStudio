@@ -204,14 +204,6 @@ begin
       Result := Result + [Trim(Item)];
 end;
 
-function InList(const AName: string; const AList: TArray<string>): Boolean;
-begin
-  Result := False;
-  for var Item in AList do
-    if SameText(Item, AName) then
-      Exit(True);
-end;
-
 { ---- work for several threads ---- }
 
 type
@@ -995,7 +987,8 @@ begin
       on E: Exception do
       begin
         LogFmt('Failed: %s', [if E is ECancelled then 'cancelled' else E.Message]);
-        FUndo.TakeBack(FStaging);
+        if not FUndo.TakeBack(FStaging) then
+          FStaging := '';
         raise;
       end;
     end;

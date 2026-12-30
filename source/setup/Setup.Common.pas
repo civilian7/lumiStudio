@@ -106,6 +106,7 @@ function RegReadRaw(ARoot: HKEY; const AKey, AName: string; out AType: DWORD; ou
 function RegWriteRaw(ARoot: HKEY; const AKey, AName: string; AType: DWORD; const AData: TBytes): Longint;
 function RegValueNames(ARoot: HKEY; const AKey: string): TArray<string>;
 function RegKeyThere(ARoot: HKEY; const AKey: string): Boolean;
+function InList(const AName: string; const AList: TArray<string>): Boolean;
 function RegDeleteTreeOf(ARoot: HKEY; const AKey: string): Longint;
 { ERROR_DIR_NOT_EMPTY when it has values or keys }
 function RegDeleteKeyIfEmpty(ARoot: HKEY; const AKey: string): Longint;
@@ -702,6 +703,14 @@ begin
   Result := RegOpenKeyEx(ARoot, PChar(AKey), 0, KEY_QUERY_VALUE, Key) = ERROR_SUCCESS;
   if Result then
     RegCloseKey(Key);
+end;
+
+function InList(const AName: string; const AList: TArray<string>): Boolean;
+begin
+  Result := False;
+  for var Item in AList do
+    if SameText(Item, AName) then
+      Exit(True);
 end;
 
 function RegDeleteTreeOf(ARoot: HKEY; const AKey: string): Longint;
