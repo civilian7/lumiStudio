@@ -50,6 +50,7 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   end;
 
+  /// <summary>A text editor bound to a field.</summary>
   [ComponentPlatformsAttribute(pidWin32 or pidWin64)]
   TDBTextEditor = class(TCustomDBTextEditor)
   published

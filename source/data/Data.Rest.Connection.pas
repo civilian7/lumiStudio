@@ -69,6 +69,7 @@ type
     property ServerMessage: string read FServerMessage;
   end;
 
+  /// <summary>Connects to one REST backend: its address, the way to sign in (bearer, API key, basic) and common headers.</summary>
   [ComponentPlatforms(pfidWindows)]
   TRestConnection = class(TComponent)
   strict private

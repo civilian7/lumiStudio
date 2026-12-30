@@ -114,11 +114,7 @@ type
     property Bottom default CMemoPaddingY;
   end;
 
-  /// <summary>
-  ///   Themed Direct2D multiline text editing control.
-  ///   Task 1 scope: TStrings storage, read-only display, vertical scroll, visible line virtualization.
-  ///   Task 2 scope: caret/selection fields, coordinate conversion, keyboard navigation, mouse hit test, blinking.
-  /// </summary>
+  /// <summary>Themed Direct2D multi-line text editing control: what <c>TMemo</c> publishes.</summary>
   TCustomMemo = class(TScrollControl, IAccessibleControl, IErrorState, IEditTarget, IEditMessageTarget, IUndoTarget, IValidatable, ILineSized)
   private
     FLines: TMemoStrings;
@@ -831,6 +827,7 @@ type
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 
+  /// <summary>A multi-line text box.</summary>
   [ComponentPlatforms(pfidWindows)]
   TMemo = class(TCustomMemo)
   end;

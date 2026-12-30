@@ -556,6 +556,7 @@ type
     property Border: TBorder read FBorder write SetBorder;
   end;
 
+  /// <summary>Groups controls inside a titled frame.</summary>
   TGroupBox = class(TCustomGroupBox)
   end;
 

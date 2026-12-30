@@ -386,7 +386,8 @@ begin
   var Described := FormSchemaClass(AName);
   if Described = nil then
     Exit;
-  var Words := ComponentDescription(Described);
+  { the source's comment, which is English: the registered description is the palette's, in the user's language }
+  var Words := ADocs.ClassDescription(Described);
   if Words <> '' then
     ADefinition.S['description'] := Words;
   var Props := ADefinition.A['props'];

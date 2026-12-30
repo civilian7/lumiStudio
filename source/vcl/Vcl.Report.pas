@@ -122,6 +122,7 @@ type
   TReportFormEvent = procedure(ASender: TObject; const ASource: string; var AText: string; var AHandled: Boolean)
     of object;
 
+  /// <summary>A report: makes pages from a template and datasets, to preview, print or save as PDF.</summary>
   TReport = class(TComponent)
   private
     FTemplate: TStrings;

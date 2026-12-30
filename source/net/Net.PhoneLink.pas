@@ -103,6 +103,7 @@ type
     Text: string;
   end;
 
+  /// <summary>Takes pictures and text from the browser of a phone on the same network, and gives it files and text.</summary>
   TPhoneLink = class(TComponent)
   private
     type

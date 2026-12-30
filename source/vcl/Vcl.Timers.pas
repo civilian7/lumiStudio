@@ -11,6 +11,7 @@ uses
   SysUtils, Classes, Win32.Foundation, Win32.UI.WindowsAndMessaging;
 
 type
+  /// <summary>Runs <c>OnTimer</c> at a set interval.</summary>
   TTimer = class(TComponent)
   private
     FInterval: Cardinal;

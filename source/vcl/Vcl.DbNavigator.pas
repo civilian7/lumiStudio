@@ -79,6 +79,7 @@ type
     property OnClick: TNavClick read FOnClick write FOnClick;
   end;
 
+  /// <summary>A row of buttons that move through a dataset and edit it.</summary>
   TDBNavigator = class(TBaseNavigator)
   end;
 

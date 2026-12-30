@@ -1739,6 +1739,7 @@ type
     function FillDefaultMenu(AMenu: TPopupMenu; const ASpot: TPoint): TObject;
   end;
 
+  /// <summary>The context menu opened with the right button.</summary>
   TPopupMenu = class(TComponent, IControlContextMenu)
   private
     FItems: TMenuItems;

@@ -230,6 +230,7 @@ type
     property State: TActionListState read FState write SetState default asNormal;
   end;
 
+  /// <summary>Holds the actions that menus and buttons share.</summary>
   TActionList = class(TCustomActionList)
   published
     property Images;

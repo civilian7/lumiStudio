@@ -68,6 +68,7 @@ type
   /// <param name="APoint">Number of the pressed point or bar; in the legend, the slice number. -1 if unknown.</param>
   TChartPartEvent = procedure(ASender: TObject; APart: TChartPart; ATrace: TChartTrace; APoint: Integer) of object;
 
+  /// <summary>A chart: line, bar, area, range, candlestick and pie, drawn from Plotly JSON or from code.</summary>
   TChart = class(TChartControl, IAccessibleControl, IViewTarget, IEditTarget, IExportTarget)
   private
     FAnimPhase: Single;

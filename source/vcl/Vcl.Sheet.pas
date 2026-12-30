@@ -69,6 +69,7 @@ type
     Keys: string;
   end;
 
+  /// <summary>A spreadsheet used as Excel is: formulas and formats, reading and writing .xlsx files.</summary>
   TSpreadsheet = class(TPanel, IFindTarget, ICommandProvider, IDefaultMenu)
   strict private
     FToolTexts: TArray<TSheetToolText>;

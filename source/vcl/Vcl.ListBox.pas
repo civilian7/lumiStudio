@@ -1426,6 +1426,7 @@ type
     property OnItemMoved: TListBoxItemEvent read FOnItemMoved write FOnItemMoved;
   end;
 
+  /// <summary>Picks items from a list.</summary>
   [ComponentPlatforms(pfidWindows)]
   TListBox = class(TCustomListBox)
   end;

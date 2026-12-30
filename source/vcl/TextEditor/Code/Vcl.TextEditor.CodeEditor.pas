@@ -329,12 +329,13 @@ type
   // =========================================================================
   //  TCodeEditor
   // =========================================================================
+  // IThemeObserver is already implemented by TCustomControl (ancestor of TCustomTextEditor), so
+  // it is not listed again here: ThemeChanged is redefined with override.
+
   /// <summary>
   ///   Native implementation of the SCEditor core API based on TTextEditor.
   ///   Aims to be a drop-in replacement for the editor-core of Monaco (TCustomEditor).
   /// </summary>
-  // IThemeObserver is already implemented by TCustomControl (ancestor of TCustomTextEditor), so
-  // it is not listed again here: ThemeChanged is redefined with override.
   [ComponentPlatforms(pfidWindows)]
   TCodeEditor = class(TTextEditor, IEditor, IAccessibleControl, IViewTarget, IFindTarget, IEditTarget, IUndoTarget)
   strict private

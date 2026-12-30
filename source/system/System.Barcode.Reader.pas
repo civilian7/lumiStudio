@@ -49,6 +49,7 @@ type
     function Bounds: TRect;
   end;
 
+  /// <summary>Reads barcodes and QR codes from a picture file, a bitmap or the clipboard.</summary>
   TBarcodeReader = class(TComponent)
   private
     FKinds: TBarcodeKinds;

@@ -98,6 +98,7 @@ type
     property Path: string read FPath write FPath;
   end;
 
+  /// <summary>Opens one path of a REST backend as a dataset. Inserts, edits and deletes are sent row by row to their paths.</summary>
   [ComponentPlatforms(pfidWindows)]
   TRestDataSet = class(TJsonDataSet, IPendingUpdates)
   strict private

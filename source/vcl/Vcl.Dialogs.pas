@@ -95,6 +95,7 @@ type
     property Options: TOpenOptions read FOpenOptions write SetOpenOptions default [ofHideReadOnly, ofEnableSizing];
   end;
 
+  /// <summary>The file save dialog.</summary>
   TSaveDialog = class(TOpenDialog)
   public
     constructor Create(AOwner: TComponent); override;
@@ -141,11 +142,13 @@ type
     property FileTypeIndex: Integer read GetFileTypeIndex write SetFileTypeIndex default 1;
   end;
 
+  /// <summary>An open dialog with detailed file types and options. It picks folders too.</summary>
   TFileOpenDialog = class(TCustomFileDialog)
   public
     constructor Create(AOwner: TComponent); override;
   end;
 
+  /// <summary>A save dialog with detailed file types and options.</summary>
   TFileSaveDialog = class(TCustomFileDialog)
   public
     constructor Create(AOwner: TComponent); override;

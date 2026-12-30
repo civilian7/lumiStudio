@@ -2287,6 +2287,7 @@ type
     property ZoomPercentage: Integer read FZoom.Percentage write FZoom.Percentage default TTextEditorDefaults.ZoomPercentage;
   end;
 
+  /// <summary>A text editor with syntax highlighting, folding and a minimap.</summary>
   [ComponentPlatformsAttribute(pidWin32 or pidWin64)]
   TTextEditor = class(TCustomTextEditor)
   published

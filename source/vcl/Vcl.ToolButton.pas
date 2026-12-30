@@ -40,6 +40,7 @@ type
   /// </summary>
   TToolButtonKind = (tbkButton, tbkCheck, tbkDropDown, tbkSeparator, tbkDivider);
 
+  /// <summary>A button of a tool bar: push button, check, drop-down or separator.</summary>
   [ComponentPlatforms(pfidWindows)]
   TToolButton = class(TSpeedButton)
   private

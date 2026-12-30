@@ -57,6 +57,7 @@ type
   { a report the bundle made from a file, before it is used: its rows, its parameters }
   TReportBundleEvent = procedure(ASender: TObject; AReport: TReport) of object;
 
+  /// <summary>Previews, prints and saves several reports, with a cover, as one document.</summary>
   TReportBundle = class(TComponent)
   private
     FTitle: string;

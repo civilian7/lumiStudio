@@ -185,10 +185,10 @@ type
     property ReadOnly: Boolean read GetReadOnly write SetDbReadOnly default False;
   end;
 
+  {$WARN SYMBOL_DEPRECATED OFF}
   /// <summary>Calculator input box. Links <c>Value</c> with a numeric field both ways. An empty box is NULL. New
   ///   screens use <c>TDBNumberEdit</c> (<c>Vcl.DbNumberEdit</c>).</summary>
   [ComponentPlatforms(pfidWindows)]
-  {$WARN SYMBOL_DEPRECATED OFF}
   TDBCalcEdit = class(TCalcEdit)
   {$WARN SYMBOL_DEPRECATED ON}
   strict private
