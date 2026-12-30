@@ -11,20 +11,10 @@ What was deliberately made different from Delphi is not listed. If you run into 
 - **When**: a value has more decimals than its column. In MySQL and Oracle, a fraction put into an integer column gives no error either. For integer columns in PostgreSQL and SQL Server, lumi refuses the value, except for `abs(:value)` and `+:value` in PostgreSQL.
 - **What to do**: turn on `TDatabase.RaiseOnDecimalLoss` to get an exception. It is on for a `TDatabase` newly placed in the designer; turn it on yourself for one made in code or on an older form. Round values that you pass directly to SQL statements first.
 
-### A spin box changes values outside its limits without telling
-
-- **When**: you type a number outside the `Min` and `Max` you set on a `TSpinEdit` or `TDBSpinEdit`. With `Max` at 100, typing 1000 stores 100.
-- **What to do**: use `TNumberEdit` where the user has to be told.
-
-### A date box drops text it cannot read
-
-- **When**: you type text that is not a date and leave the box. It beeps and goes back to the previous date.
-- **What to do**: show important dates again and ask for confirmation before saving.
-
 ### Saving a spreadsheet removes what it does not support
 
 - **When**: `TSpreadsheet` opens and saves an Excel file with charts, pictures, conditional formats, data validation, hyperlinks, sheet protection or macros.
-- **What to do**: look at `Book.Losses` after opening. If it is not empty, save under another name.
+- **What to do**: save under another name. Saving over the original raises `ESheetLosses`, which names what would be lost, and leaves the file as it was. To overwrite it all the same, turn `Book.DropsLosses` on.
 
 ### The last digit of a floating-point constant can be off
 
@@ -46,11 +36,7 @@ What was deliberately made different from Delphi is not listed. If you run into 
 
 | Symptom | When | What to do |
 |---|---|---|
-| The end of the contents is hidden behind a scroll bar | A scroll box shows both a horizontal and a vertical bar | Leave a margin as wide as the bar at the right and bottom of the contents |
-| PageUp and PageDown do not scroll | A form with `AutoScroll` on | Use the mouse wheel or the scroll bar |
-| A panel stays light | A panel with `Color` set to `clBtnFace` in a dark theme | Remove `Color`, so that it follows the theme |
 | Alt+F4 does not close the form | The list of a combo box is open. Only the list closes | Press it once more |
-| A screen reader does not find controls | Controls on the pages of a `TPageControl` | Nothing yet |
 | Row heights differ from Excel | `TSpreadsheet` with a file that has rows without a height of their own | Set the row heights in Excel and save |
 | The build does not report a wrong CSS property name | Rules for a control type such as `Button` or `Edit` | If the look does not change, check the spelling of the property first |
 

@@ -134,6 +134,7 @@ type
     procedure Field_Spin;
     procedure Field_Calc;
     procedure Field_DateLeft;
+    procedure Field_DateLeftIsMarked;
     procedure Field_DateWaitingIsFinished;
     procedure Field_MaskHalfTyped;
     procedure Field_DateRange;
@@ -514,6 +515,28 @@ begin
   Click(Ok);
   Chk.AreEqual(1, Oks);
   Chk.AreEqual('2026-02-10', FormatDateTime('yyyy-mm-dd', Date.DateTime));
+end;
+
+procedure TUnreadInputTests.Field_DateLeftIsMarked;
+begin
+  var Date := TDateTimePicker.Create(Form);
+  Date.DateTime := EncodeDate(2026, 2, 10);
+  Date.Hint := 'its own';
+  Place(Date, 0);
+  var Other := TEdit.Create(Form);
+  Place(Other, 1);
+  Show;
+  Date.SetFocus;
+  Press(VK_RIGHT);
+  Press(VK_RIGHT);
+  Say('0');
+  Other.SetFocus;
+  Pump;
+  Chk.IsTrue((Date.Hint <> '') and (Date.Hint <> 'its own'), 'says why the date is the one before');
+  Chk.AreEqual('', Date.ErrorText, 'what the app sets is the app''s');
+  Date.SetFocus;
+  Pump;
+  Chk.AreEqual('its own', Date.Hint, 'seen');
 end;
 
 procedure TUnreadInputTests.Field_DateWaitingIsFinished;

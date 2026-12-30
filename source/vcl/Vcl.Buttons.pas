@@ -264,6 +264,9 @@ type
   ///   테마 적용 버튼. TCustomControl 기반 D2D 렌더링. VCL 스타일 간섭 없음.
   /// </summary>
   TCustomButton = class(TButtonControl, IAccessibleControl, IUIAAccessKey)
+  public
+    /// <summary>True — PageUp·PageDown 은 단추가 놓인 스크롤 상자나 폼을 굴린다.</summary>
+    function PagesLeave: Boolean; override;
   public const
     /// <summary>Enter 로 온 단추가 바로 뒤따른 Enter 를 버리는 시간(ms). 손은 이보다 빨리 두 번 누르지 못한다.</summary>
     FOLLOWING_ENTER_MS = 100;
@@ -5097,6 +5100,11 @@ begin
   end;
 
   Result := CenteredTextBaseline(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style, CurrentPPI, Height);
+end;
+
+function TCustomButton.PagesLeave: Boolean;
+begin
+  Result := True;
 end;
 
 constructor TCustomButton.Create(AOwner: TComponent);

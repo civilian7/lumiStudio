@@ -1030,7 +1030,12 @@ type
   private
     procedure WMNCHitTest(var AMessage: TWMNCHitTest); message WM_NCHITTEST;
     procedure WMSize(var AMessage: TWMSize); message WM_SIZE;
+    { the window buttons of the caption bar, as Windows shows them for BorderIcons and BorderStyle. Only when one of the
+      two changes: what the app set on the buttons itself (CaptionBar.BtnMaximize.Visible) stays }
+    procedure ShowWindowButtons;
   protected
+    procedure SetBorderIcons(AValue: TBorderIcons); override;
+    procedure BorderStyleChanged; override;
     { its caption bar is its own (TCaptionBar): no dialog title bar on top of it }
     function WantsDialogTitleBar: Boolean; override;
     procedure BuildFramelessUI(AResizeBorder: Integer);
@@ -5314,6 +5319,31 @@ begin
   begin
     APos := FCaptionBar.ClientToScreen(Point(AItem.FRect.Left, AItem.FRect.Bottom));
   end;
+end;
+
+procedure TFramelessForm.SetBorderIcons(AValue: TBorderIcons);
+begin
+  var Changes := AValue <> BorderIcons;
+  inherited;
+  if Changes then
+    ShowWindowButtons;
+end;
+
+procedure TFramelessForm.BorderStyleChanged;
+begin
+  inherited;
+  ShowWindowButtons;
+end;
+
+procedure TFramelessForm.ShowWindowButtons;
+begin
+  if FCaptionBar = nil then
+    Exit;
+
+  { 대화상자·도구 창 테두리에는 닫기 단추뿐이고, 시스템 메뉴가 없으면 단추가 하나도 없다 }
+  var Any := biSystemMenu in BorderIcons;
+  var More := Any and not (BorderStyle in [bsDialog, bsToolWindow, bsSizeToolWin]);
+  FCaptionBar.ShowWindowButtons(Any, More and (biMinimize in BorderIcons), More and (biMaximize in BorderIcons));
 end;
 
 procedure TFramelessForm.InvalidateCaptionBar;

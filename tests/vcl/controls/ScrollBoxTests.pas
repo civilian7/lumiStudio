@@ -58,6 +58,8 @@ type
     procedure Hidden_IsNoContent;
     procedure AddedAndTakenOut_ContentFollows;
     procedure Shrunk_PullsThePositionIn;
+    procedure TwoBars_TheEndIsBesideThem;
+    procedure Aligned_NoBarForItsWidth;
     procedure Scrolled_ChildSizedWhileScrolled;
     procedure ManyChildren_MeasuredSeldom;
     procedure AtRest_PaintsNoMore;
@@ -148,7 +150,7 @@ procedure TScrollBoxTests.RunBare;
 const
   INPUT_TESTS =
     'Moved_ContentFollows,Hidden_IsNoContent,AddedAndTakenOut_ContentFollows,Shrunk_PullsThePositionIn,' +
-    'Scrolled_ChildSizedWhileScrolled,ManyChildren_MeasuredSeldom,AtRest_PaintsNoMore';
+    'TwoBars_TheEndIsBesideThem,Aligned_NoBarForItsWidth,Scrolled_ChildSizedWhileScrolled,ManyChildren_MeasuredSeldom,AtRest_PaintsNoMore';
 begin
   if not RanOnOwnDesktop(Self, INPUT_TESTS) then
     inherited RunBare;
@@ -252,7 +254,8 @@ begin
   Chk.AreEqual(-800, Child.Top, 'scrolled');
 
   Child.Height := 400;
-  Chk.AreEqual(400 - FBox.ClientHeight, FBox.ScrollTop, 'pulled in to the end of what is left');
+  Chk.AreEqual(400 - FBox.ClientHeight + FBox.ScrollBars.Controller.EffectiveScrollBarWidth, FBox.ScrollTop,
+    'pulled in to the end of what is left, above the other bar');
   Chk.AreEqual(-FBox.ScrollTop, Child.Top, 'and the child with it');
   Chk.AreEqual(300, FBox.ScrollLeft, 'the other way is as it was');
 
@@ -260,6 +263,38 @@ begin
   Chk.AreEqual(0, FBox.ScrollTop, 'all of it fits');
   Chk.AreEqual(0, FBox.ScrollLeft);
   Chk.AreEqual(FBox.ClientHeight, FBox.ContentHeight);
+end;
+
+procedure TScrollBoxTests.TwoBars_TheEndIsBesideThem;
+begin
+  var Bar := FBox.ScrollBars.Controller.EffectiveScrollBarWidth;
+  var Child := AddChild(0, 0, 600, 1000);
+  FBox.ScrollTop := 5000;
+  FBox.ScrollLeft := 5000;
+  Chk.AreEqual(FBox.ClientHeight - Bar, Round(Child.Top + Child.Height), 'its lower end');
+  Chk.AreEqual(FBox.ClientWidth - Bar, Round(Child.Left + Child.Width), 'its right end');
+
+  { one bar takes the room the other way needs }
+  FBox.ScrollTop := 0;
+  FBox.ScrollLeft := 0;
+  Child.SetBounds(0, 0, FBox.ClientWidth, 1000);
+  FBox.ScrollLeft := 5000;
+  Chk.AreEqual(Bar, FBox.ScrollLeft, 'as wide as the box');
+  Child.Width := FBox.ClientWidth - Bar;
+  Chk.AreEqual(0, FBox.MaxScrollLeft, 'beside the bar');
+  Chk.AreEqual(1000 - FBox.ClientHeight, FBox.MaxScrollTop);
+end;
+
+procedure TScrollBoxTests.Aligned_NoBarForItsWidth;
+begin
+  for var I := 1 to 6 do
+  begin
+    var Row := AddChild(0, I * 50, 50, 50);
+    Row.Align := alTop;
+  end;
+  Application.ProcessMessages;
+  Chk.IsTrue(FBox.MaxScrollTop > 0);
+  Chk.AreEqual(0, FBox.MaxScrollLeft, 'the rows are as wide as what is left');
 end;
 
 procedure TScrollBoxTests.Scrolled_ChildSizedWhileScrolled;
@@ -441,15 +476,16 @@ begin
   Chk.IsTrue(MostLeft > 0, 'and sideways');
   Chk.IsTrue(TBoxAccess(FBox).HasVScroll and TBoxAccess(FBox).HasHScroll, 'with both bars');
 
-  { the page and the room around it, no more: to the end, its edge is as far from the view's as at the top }
+  { the page and the room around it, no more: to the end, its edge is as far from the bar as at the top from the view's }
   FBox.ScrollTop := 0;
   FBox.ScrollLeft := 0;
   var Room := FPage.Top;
   Chk.IsTrue(Room > 0, 'room above the page');
   FBox.ScrollTop := MostTop;
   FBox.ScrollLeft := MostLeft;
-  Chk.AreEqual(Room, FBox.ClientHeight - (FPage.Top + FPage.Height), 'the same below it');
-  Chk.AreEqual(Room, FBox.ClientWidth - (FPage.Left + FPage.Width), 'and at the right');
+  var Bar := TBoxAccess(FBox).ScrollBars.Controller.EffectiveScrollBarWidth;
+  Chk.AreEqual(Room, FBox.ClientHeight - Bar - (FPage.Top + FPage.Height), 'the same between it and the bar below');
+  Chk.AreEqual(Room, FBox.ClientWidth - Bar - (FPage.Left + FPage.Width), 'and at the right');
 end;
 
 procedure TPreviewScrollTests.Magnified_KeepsTheMiddle;

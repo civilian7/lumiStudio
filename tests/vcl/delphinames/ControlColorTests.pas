@@ -13,6 +13,7 @@ uses
   fpcunit,
   testregistry,
   TestChk,
+  Vcl.Base.Controls,
   Vcl.Base.Forms,
   Vcl.Graphics,
   Vcl.WinForms,
@@ -36,6 +37,7 @@ uses
   Vcl.PageControl,
   Vcl.GridPanel,
   Vcl.FlowPanel,
+  Vcl.ContentPanel,
   Vcl.FormFile.Design,
   Vcl.StatusBar,
   Vcl.DateTimePicker,
@@ -57,8 +59,12 @@ type
     FControl: TCustomControl;
     procedure NewControl(AClass: TCustomControlClass);
     function Shown: TColor;
+    function ShownAt(ALeft, ATop: Integer): TColor;
+    { FControl in the content of a panel in a scroll box }
+    procedure InSection(AClass: TCustomControlClass; out ASection: TContentPanel);
     { letters of this color are seen in the control }
     function HasInk(AColor: TColor): Boolean;
+    function InkIn(AControl: Vcl.Base.Controls.TControl; AColor: TColor): Boolean;
     procedure Scheme(AScheme: TColorScheme);
     procedure SameColor(AWanted, AShown: TColor; const AWhat: string);
   protected
@@ -97,6 +103,10 @@ type
     { made while the theme is dark already: nothing changes later that would color it (lumiKVM, 2026-12-30) }
     procedure Sheet_MadeInTheDark;
     procedure Containers_MadeInTheDark;
+    { a section tells its children the color it paints (lumiKVM, 2026-12-30) }
+    procedure Section_ChildrenHaveItsColor;
+    procedure Section_LabelIsReadInTheDark;
+    procedure Section_TakesThePanelsColor;
   end;
 
 implementation
@@ -154,6 +164,11 @@ end;
 
 function TControlColorTests.HasInk(AColor: TColor): Boolean;
 begin
+  Result := InkIn(FControl, AColor);
+end;
+
+function TControlColorTests.InkIn(AControl: Vcl.Base.Controls.TControl; AColor: TColor): Boolean;
+begin
   Result := False;
   var Wanted := ColorToRGB(AColor);
   var Picture := TBitmap.Create;
@@ -162,8 +177,10 @@ begin
     Picture.SetSize(FForm.Width, FForm.Height);
     FForm.HandleNeeded;
     FForm.PaintTo(Picture.Canvas, 0, 0);
-    for var Y := FControl.Top to FControl.Top + FControl.Height - 1 do
-      for var X := FControl.Left to FControl.Left + FControl.Width - 1 do
+    var Left, Top: Single;
+    AControl.FormOrigin(Left, Top);
+    for var Y := Round(Top) to Round(Top) + Round(AControl.Height) - 1 do
+      for var X := Round(Left) to Round(Left) + Round(AControl.Width) - 1 do
       begin
         var Pixel := ColorToRGB(Picture.Canvas.Pixels[X, Y]);
         if (Abs(GetRValue(Pixel) - GetRValue(Wanted)) < 40) and (Abs(GetGValue(Pixel) - GetGValue(Wanted)) < 40) and
@@ -739,6 +756,87 @@ begin
     TControlAccess(FControl).Color := clRed;
     SameColor(clRed, Shown, FControl.ClassName + ' set');
   end;
+end;
+
+procedure TControlColorTests.InSection(AClass: TCustomControlClass; out ASection: TContentPanel);
+begin
+  FreeAndNil(FControl);
+  var Box := TScrollBox.Create(FForm);
+  Box.Parent := FForm;
+  Box.SetBounds(0, 0, 400, 260);
+  ASection := TContentPanel.Create(FForm);
+  ASection.Parent := Box;
+  ASection.SetBounds(0, 0, 380, 200);
+  ASection.HeaderHeight := 40;
+  ASection.Title.Transparent := True;
+  FControl := AClass.Create(FForm);
+  FControl.Parent := ASection.Content;
+  FControl.SetBounds(20, 20, 200, 60);
+end;
+
+{ the pixel of the form at a place in the control }
+function TControlColorTests.ShownAt(ALeft, ATop: Integer): TColor;
+begin
+  FForm.HandleNeeded;
+  FForm.Realign;
+  var Left, Top: Single;
+  FControl.FormOrigin(Left, Top);
+  var Picture := TBitmap.Create;
+  try
+    Picture.PixelFormat := pf32bit;
+    Picture.SetSize(FForm.Width, FForm.Height);
+    FForm.PaintTo(Picture.Canvas, 0, 0);
+    Result := Picture.Canvas.Pixels[Round(Left) + ALeft, Round(Top) + ATop];
+  finally
+    Picture.Free;
+  end;
+end;
+
+procedure TControlColorTests.Section_ChildrenHaveItsColor;
+begin
+  for var Dark in [False, True] do
+    for var Kind in [TCustomControlClass(TCheckBox), TCustomControlClass(TRadioButton)] do
+    begin
+      Scheme(if Dark then csDark else csLight);
+      var Section: TContentPanel;
+      InSection(Kind, Section);
+      SameColor(ShownAt(-5, -5), ShownAt(190, 5), Kind.ClassName);
+      Section.Content.BgColor := Theme('bg');
+      SameColor(Theme('bg'), ShownAt(-5, -5), 'the content');
+      SameColor(Theme('bg'), ShownAt(190, 5), Kind.ClassName + ' on BgColor');
+      Section.Content.BgColor := clRed;
+      SameColor(clRed, ShownAt(190, 5), Kind.ClassName + ' on red');
+      SameColor(clRed, Section.Content.ColorForChildren, 'said');
+      Section.Parent.Free;
+      FControl := nil;
+    end;
+end;
+
+procedure TControlColorTests.Section_LabelIsReadInTheDark;
+begin
+  Scheme(csDark);
+  var Section: TContentPanel;
+  InSection(TCheckBox, Section);
+  var Caption := TLabel.Create(FForm);
+  Caption.Parent := Section.Content;
+  Caption.SetBounds(20, 100, 200, 30);
+  Section.Content.BgColor := Theme('bg');
+  Caption.Caption := 'WWWWWWWW';
+  { its letters: far lighter than what they are on }
+  SameColor(Theme('bg'), ShownAt(-5, -5), 'the content');
+  Chk.IsTrue(InkIn(Caption, clWhite), 'read');
+end;
+
+procedure TControlColorTests.Section_TakesThePanelsColor;
+begin
+  var Section: TContentPanel;
+  InSection(TCheckBox, Section);
+  Section.Color := clYellow;
+  SameColor(clYellow, ShownAt(-5, -5), 'the content');
+  SameColor(clYellow, ShownAt(190, 5), 'the check box');
+  TControlAccess(TCustomControl(Section.Content)).Color := clLime;
+  SameColor(clLime, ShownAt(-5, -5), 'its own');
+  SameColor(clLime, ShownAt(190, 5), 'the check box');
 end;
 
 initialization

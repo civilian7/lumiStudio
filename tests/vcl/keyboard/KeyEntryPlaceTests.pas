@@ -746,17 +746,28 @@ begin
   Start(Spin);
   Say('250');
   Chk.AreEqual(0, FRuns, 'while it is typed');
+  var Said := '';
+  try
+    FData.Post;
+  except
+    on E: EDatabaseError do
+      Said := E.Message;
+  end;
+  Chk.IsTrue(Said.Contains('100'), 'outside the range: ' + Said);
+  Chk.AreEqual('250', Spin.Text);
+  Spin.SelectAll;
+  Say('90');
   FData.Post;
-  Chk.AreEqual('100', Value('Amount'), 'as when it is left');
+  Chk.AreEqual('90', Value('Amount'), 'as when it is left');
   Chk.AreEqual(1, FRuns);
 
   FSource.AutoEdit := False;
   Say('7');
-  Chk.AreEqual('100', Spin.Text, 'the record is not being edited');
+  Chk.AreEqual('90', Spin.Text, 'the record is not being edited');
   FSource.AutoEdit := True;
   Spin.ReadOnly := True;
   Say('7');
-  Chk.AreEqual('100', Spin.Text);
+  Chk.AreEqual('90', Spin.Text);
   Chk.IsTrue(FData.State = dsBrowse);
 end;
 

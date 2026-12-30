@@ -135,6 +135,8 @@ type
     procedure CaptionChanged; virtual;
     { FormStyle has changed at run time (Delphi makes the window again): an MDI child leaves the MDI area }
     procedure FormStyleChanged(AOld: TFormStyle); virtual;
+    { BorderStyle is another one: a form that draws its caption itself shows the buttons that go with it }
+    procedure BorderStyleChanged; virtual;
     { a dialog draws its own title bar, as the main window does (Windows' caption is lower and its height is the
       system's, the same for every window): a top-level dialog frame (bsDialog). A form that draws a caption of its
       own another way says False }
@@ -2219,6 +2221,11 @@ begin
     SetWindowLongPtrW(FHandle, GWL_EXSTYLE, NativeInt(Params.ExStyle));
     SetWindowPos(FHandle, 0, 0, 0, 0, 0, SWP_FRAMECHANGED or SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
   end;
+  BorderStyleChanged;
+end;
+
+procedure TForm.BorderStyleChanged;
+begin
 end;
 
 procedure TForm.SetFormStyle(AValue: TFormStyle);

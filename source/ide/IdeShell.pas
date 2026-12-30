@@ -479,6 +479,8 @@ type
     InstanceNames: TArray<string>;
     FillingInstances: Boolean;
     ClosingTab: Boolean;
+    { the tabs close after ConfirmSaveTabs: none is asked about again }
+    SavesAsked: Boolean;
     { how many objects the inspector shows (several: their common properties) }
     InspectedCount: Integer;
     { Find in Files: its results (a panel under the editor, as Delphi's Search Results) }
@@ -717,10 +719,13 @@ type
     function EditorOnPage(APage: TPageTabSheet): TCodeEditor;
     procedure SavePage(APage: TPageTabSheet);
     function ConfirmSavePage(APage: TPageTabSheet): Boolean;
+    { every tab that would close, asked about before any of them does: a cancelled close changes nothing }
+    function ConfirmSaveTabs: Boolean;
     procedure ShellCloseQuery(ASender: TObject; var ACanClose: Boolean);
     function CloseActive: Boolean;
     procedure CloseAll;
-    function CloseAllPages: Boolean;
+    { AIsAsked: ConfirmSaveTabs has been }
+    function CloseAllPages(AIsAsked: Boolean = False): Boolean;
     procedure SaveActiveAs;
     { the page's file (a unit with its form) written as AFileName and open as it from now on; '' or what stopped it }
     function SavePageAs(APage: TPageTabSheet; const AFileName: string): string;
@@ -3898,8 +3903,13 @@ begin
   else if AWhen = 'file' then
     Result := Assigned(Design) or Assigned(Code)
   else if AWhen = 'modified' then
-    Result := (Assigned(Design) and Design.Modified) or (Assigned(Code) and Code.Modified) or
-      (ApiClient.Owns(Tabs.ActivePage) and ApiClient.Modified)
+  begin
+    { the unit and its form, whichever is in front: SavePage writes both }
+    var PageDesign := FormDesigner.DesignOnPage(Tabs.ActivePage);
+    var PageCode := ActiveEditor;
+    Result := (Assigned(PageDesign) and PageDesign.Modified) or (Assigned(PageCode) and PageCode.Modified) or
+      (ApiClient.Owns(Tabs.ActivePage) and ApiClient.Modified);
+  end
   else if AWhen = 'code' then
     Result := Assigned(Code)
   else if AWhen = 'writable' then
@@ -7610,11 +7620,14 @@ end;
 procedure TIdeShell.CloseProject;
 begin
   ProjectArea.CheckNotBuilding;
+  { before anything of it ends: the program being debugged goes on when the close is cancelled }
+  if not ConfirmSaveTabs then
+    Exit;
   Debugging.EndSession;
   { the desktop as it is (its open files), before they close }
   if FFolder <> '' then
     Desktops.SaveProjectDesktop;
-  if not CloseAllPages then
+  if not CloseAllPages(True) then
     Exit;
   if FFolder <> '' then
     Testing.ProjectLeft;
@@ -14594,9 +14607,19 @@ begin
   end;
 end;
 
+function TIdeShell.ConfirmSaveTabs: Boolean;
+begin
+  for var Index := 0 to Tabs.PageCount - 1 do
+    if TPageTabAccess(Tabs.Pages[Index]).CanClose and not ConfirmSavePage(Tabs.Pages[Index]) then
+      Exit(False);
+  Result := True;
+end;
+
 function TIdeShell.ConfirmSavePage(APage: TPageTabSheet): Boolean;
 begin
   Result := True;
+  if SavesAsked then
+    Exit;
   if ApiClient.Owns(APage) then
     Exit(ApiClient.ConfirmSave);
   if Vcl.Base.Forms.Application.Unattended then
@@ -14695,20 +14718,28 @@ end;
 
 { File > Close All (Delphi's): every tab, the pinned ones and the welcome page too, then the project; False when a
   tab stayed (its changes not given up) }
-function TIdeShell.CloseAllPages: Boolean;
+function TIdeShell.CloseAllPages(AIsAsked: Boolean): Boolean;
 begin
-  for var Index := Tabs.PageCount - 1 downto 0 do
-  begin
-    if Index >= Tabs.PageCount then
-      Continue;
-    var Page := Tabs.Pages[Index];
-    if not TPageTabAccess(Page).CanClose then
-      Continue;
-    Tabs.ActivePage := Page;
-    if Page.Pinned then
-      Tabs.PinTab(Tabs.IndexOfTab(Page), False);
-    if not CloseActive then
-      Exit(False);
+  if not AIsAsked and not ConfirmSaveTabs then
+    Exit(False);
+  var WasAsked := SavesAsked;
+  SavesAsked := True;
+  try
+    for var Index := Tabs.PageCount - 1 downto 0 do
+    begin
+      if Index >= Tabs.PageCount then
+        Continue;
+      var Page := Tabs.Pages[Index];
+      if not TPageTabAccess(Page).CanClose then
+        Continue;
+      Tabs.ActivePage := Page;
+      if Page.Pinned then
+        Tabs.PinTab(Tabs.IndexOfTab(Page), False);
+      if not CloseActive then
+        Exit(False);
+    end;
+  finally
+    SavesAsked := WasAsked;
   end;
   Result := True;
 end;

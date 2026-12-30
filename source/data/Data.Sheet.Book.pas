@@ -34,6 +34,19 @@ resourcestring
   SSheetTableMeets = '표가 다른 표나 병합된 셀과 겹칩니다.';
   SSheetNothingToFilter = '선택한 범위에는 적용할 수 없습니다. 데이터가 있는 셀을 고르고 다시 시도하세요.';
   SSheetMergeCut = '병합된 셀의 일부만 옮길 수 없습니다.';
+  SSheetLosses = '저장하면 이 파일의 다음 내용이 없어집니다: %s. 다른 이름으로 저장하십시오.';
+  SSheetLossChart = '차트';
+  SSheetLossPicture = '그림';
+  SSheetLossConditional = '조건부 서식';
+  SSheetLossValidation = '데이터 유효성 검사';
+  SSheetLossLink = '하이퍼링크';
+  SSheetLossProtection = '시트 보호';
+  SSheetLossMacros = '매크로';
+  SSheetLossComments = '메모';
+  SSheetLossPivot = '피벗 테이블';
+  SSheetLossSlicer = '슬라이서';
+  SSheetLossSparkline = '스파크라인';
+  SSheetLossOther = '그 밖의 내용';
 
 type
   { with the row of the formula, -1 when it has none }
@@ -433,6 +446,8 @@ type
     FNeedsRelink: Boolean;
     FActiveAt: Integer;
     FLosses: TArray<string>;
+    FLossesOf: string;
+    FDropsLosses: Boolean;
     FTheme: TArray<TSheetFilePart>;
     FThemeFonts: array[Boolean] of string;
     FOnChange: TNotifyEvent;
@@ -648,6 +663,14 @@ type
     property ActiveAt: Integer read FActiveAt write FActiveAt;
     { what the file had that is not known here, and that is not written again: 'chart', 'conditionalFormatting' }
     property Losses: TArray<string> read FLosses write FLosses;
+    { the losses as a user reads them: '차트, 조건부 서식' }
+    function LossesText: string;
+    { for a writer: ESheetLosses when AFileName is the file with the losses, unless DropsLosses }
+    procedure CheckLosses(const AFileName: string);
+    { the file the losses are of; for a reader }
+    property LossesOf: string read FLossesOf write FLossesOf;
+    { the user knows and wants it: the file is written over itself without them }
+    property DropsLosses: Boolean read FDropsLosses write FDropsLosses;
     property IsModified: Boolean read FIsModified write FIsModified;
     { the last change led a formula to itself: such cells show 0 }
     property HasCircle: Boolean read FHasCircle;
@@ -1464,6 +1487,8 @@ begin
   FMaxChange := 0.001;
   FActiveAt := 0;
   FLosses := nil;
+  FLossesOf := '';
+  FDropsLosses := False;
   FTheme := nil;
   FThemeFonts[False] := '';
   FThemeFonts[True] := '';
@@ -1471,6 +1496,36 @@ begin
   FStyleKeys.Clear;
   StyleIndex(TSheetStyle.Standard);
   FIsModified := False;
+end;
+
+function TSheetBook.LossesText: string;
+begin
+  Result := '';
+  for var Loss in FLosses do
+  begin
+    var Name := case Loss of
+      'chart', 'chartsheet': SSheetLossChart;
+      'picture', 'drawing': SSheetLossPicture;
+      'conditionalFormatting': SSheetLossConditional;
+      'dataValidations': SSheetLossValidation;
+      'hyperlinks': SSheetLossLink;
+      'sheetProtection': SSheetLossProtection;
+      'macros': SSheetLossMacros;
+      'comments', 'legacyDrawing': SSheetLossComments;
+      'pivotTable': SSheetLossPivot;
+      'slicer', 'timeline': SSheetLossSlicer;
+      'sparkline': SSheetLossSparkline;
+    else
+      SSheetLossOther;
+    if Pos(', ' + Name + ',', ', ' + Result + ',') = 0 then
+      Result := if Result = '' then Name else Result + ', ' + Name;
+  end;
+end;
+
+procedure TSheetBook.CheckLosses(const AFileName: string);
+begin
+  if (FLosses <> nil) and not FDropsLosses and (FLossesOf <> '') and SameFileName(ExpandFileName(AFileName), FLossesOf) then
+    raise ESheetLosses.CreateFmt(SSheetLosses, [LossesText]);
 end;
 
 procedure TSheetBook.StartNew;

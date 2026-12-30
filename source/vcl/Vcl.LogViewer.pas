@@ -5160,7 +5160,7 @@ procedure TLogViewer.ListCommands(AList: TControlCommands);
   end;
 
 begin
-  AList.Add('AutoScroll', SLangDef('action.log.autoscroll', '자동 스크롤'), 'arrow-double-down',
+  AList.Add('AutoScroll', SLangDef('action.log.autoscroll', '자동 스크롤'), 'arrow-to-bottom',
     procedure
     begin
       AutoScroll := not AutoScroll;

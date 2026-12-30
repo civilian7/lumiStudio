@@ -367,6 +367,8 @@ type
     function TitleRect: TRect;
     /// <summary>캡션바 크기와 배율에 맞춰 버튼과 검색 상자의 위치와 크기를 갱신한다.</summary>
     procedure LayoutButtons;
+    /// <summary>창 단추 셋을 보이거나 감추고 나머지를 다시 놓는다.</summary>
+    procedure ShowWindowButtons(AClose, AMinimize, AMaximize: Boolean);
 
     /// <summary>
     ///   폼 활성 상태.
@@ -1024,7 +1026,12 @@ end;
 
 function TCaptionBar.RightGroupLeft: Integer;
 begin
-  Result := ClientWidth - Sc(WIN_BTN_W_96);
+  Result := ClientWidth;
+
+  if FBtnClose.Visible then
+  begin
+    Dec(Result, Sc(WIN_BTN_W_96));
+  end;
 
   if FBtnMaximize.Visible then
   begin
@@ -1049,6 +1056,15 @@ begin
   Dec(Result, HostButtonsWidthRight);
 end;
 
+procedure TCaptionBar.ShowWindowButtons(AClose, AMinimize, AMaximize: Boolean);
+begin
+  FBtnClose.Visible := AClose;
+  FBtnMinimize.Visible := AMinimize;
+  FBtnMaximize.Visible := AMaximize;
+  LayoutButtons;
+  Invalidate;
+end;
+
 procedure TCaptionBar.LayoutButtons;
 begin
   var LH := ClientHeight;
@@ -1064,8 +1080,11 @@ begin
   FBtnMenu.SetBounds(0, 0, System.Math.Min(Sc(MENU_BTN_W_96), LH), LH);
 
   { 시스템 버튼: 닫기 → 최대 → 최소 }
-  Dec(LRight, Sc(WIN_BTN_W_96));
-  FBtnClose.SetBounds(LRight, 0, Sc(WIN_BTN_W_96), LH);
+  if FBtnClose.Visible then
+  begin
+    Dec(LRight, Sc(WIN_BTN_W_96));
+    FBtnClose.SetBounds(LRight, 0, Sc(WIN_BTN_W_96), LH);
+  end;
 
   if FBtnMaximize.Visible then
   begin

@@ -58,6 +58,9 @@ type
     function  ReadTyped(out AValue: Double; out AError: string): Boolean;
     { Double 이 끝자리까지 담지 못하는 수면 까닭. 범위 밖이라 잘릴 수는 여기서 가리지 않는다 }
     function  DigitsError: string;
+    function  LimitText(AValue: Double): string;
+    function  OutsideLimits(AValue: Double): Boolean;
+    procedure LimitsChanged;
     procedure SetDecimalPlaces(AValue: Integer);
     procedure SetMax(AValue: Double);
     procedure SetMin(AValue: Double);
@@ -196,8 +199,10 @@ type
     property TabOrder;
     property TabStop;
     /// <summary>
-    ///   현재 값. <see cref="Min"/>~<see cref="Max"/> 범위로 보정해 담습니다. 둘이 같으면 보정하지 않습니다.
+    ///   현재 값. 코드에서 넣은 값은 <see cref="Min"/>~<see cref="Max"/> 범위로 보정해 담습니다. 둘이 같으면 보정하지 않습니다.
     /// </summary>
+    /// <remarks>사람이 친 수가 범위를 넘으면 보정하지 않습니다. 친 글을 두고 까닭을 보이며, 값은 앞의 것입니다. 확인 단추는
+    ///   그 칸을 고칠 때까지 듣지 않습니다.</remarks>
     property Value: Double read FValue write SetValue;
 
     property OnChange;
@@ -412,6 +417,16 @@ begin
   end;
 end;
 
+procedure TSpinEdit.LimitsChanged;
+begin
+  { 범위 밖이라 붙잡아 둔 글이 이제 맞는 수다 }
+  if (RuleError <> '') and (TypedError = '') then
+  begin
+    ClearRuleError;
+    FinishInput;
+  end;
+end;
+
 procedure TSpinEdit.SetMax(AValue: Double);
 begin
   FMaxGiven := True;
@@ -420,6 +435,8 @@ begin
     FMax := AValue;
     Invalidate;
   end;
+
+  LimitsChanged;
 
   { 범위가 없던 칸의 값은 다른 쪽 끝도 넘어 있을 수 있다 }
   if (FValue > UpperLimit) or ((FValue < LowerLimit) and (LowerLimit <= UpperLimit)) then
@@ -436,6 +453,8 @@ begin
     FMin := AValue;
     Invalidate;
   end;
+
+  LimitsChanged;
 
   if (FValue < LowerLimit) or ((FValue > UpperLimit) and (LowerLimit <= UpperLimit)) then
   begin
@@ -495,7 +514,7 @@ begin
     { 값은 같아도 칸에는 받을 수 없는 수가 남아 있을 수 있다 }
     var LTyped: Double;
     var LError: string;
-    if not ReadTyped(LTyped, LError) then
+    if not ReadTyped(LTyped, LError) or OutsideLimits(LTyped) then
     begin
       SyncTextFromValue;
     end;
@@ -551,13 +570,29 @@ begin
   end;
 end;
 
+function TSpinEdit.LimitText(AValue: Double): string;
+begin
+  Result := FloatToStrF(AValue, ffFixed, CSpinDigits, FDecimalPlaces);
+end;
+
+function TSpinEdit.OutsideLimits(AValue: Double): Boolean;
+begin
+  Result := (AValue < LowerLimit) or (AValue > UpperLimit);
+end;
+
 function TSpinEdit.TypedError: string;
 begin
   var LValue: Double;
-  if ReadTyped(LValue, Result) and BeforeKept and (Text <> BeforeText) then
+  { 까닭을 보인 칸은 떠났다 돌아와 그대로 있어도 손댄 칸이다 }
+  if ReadTyped(LValue, Result) and ((BeforeKept and (Text <> BeforeText)) or (RuleError <> '')) then
   begin
-    { 손대지 않은 칸은 긴 수여도 그대로 둔다 }
+    { 손대지 않은 칸은 긴 수여도, 범위 밖이어도 그대로 둔다 }
     Result := DigitsError;
+    if (Result = '') and not IsBlankText and OutsideLimits(LValue) then
+    begin
+      Result := OutsideRange(if LowerLimit = -MaxDouble then '' else LimitText(LowerLimit),
+        if UpperLimit = MaxDouble then '' else LimitText(UpperLimit));
+    end;
   end;
 end;
 
@@ -619,7 +654,8 @@ begin
     ClearRuleError;
   end;
 
-  if LFits then
+  { 범위를 넘는 수를 끝값으로 바꾸지 않는다 — 앞의 값을 두고, 떠날 때 까닭을 알린다(TypedError) }
+  if LFits and not (BeforeKept and OutsideLimits(LTyped)) then
   begin
     var LNew := KeptInLimits(LTyped);
     if not SameValue(FValue, LNew) then
@@ -905,7 +941,7 @@ begin
     { 편집 중 텍스트를 현재 값으로 반영 }
     var LVal: Double;
     var LError: string;
-    if ReadTyped(LVal, LError) then
+    if ReadTyped(LVal, LError) and not ((BeforeKept or (RuleError <> '')) and OutsideLimits(LVal)) then
     begin
       FValue := KeptInLimits(LVal);
     end;

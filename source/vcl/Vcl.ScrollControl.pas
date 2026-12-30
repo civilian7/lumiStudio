@@ -165,7 +165,7 @@ type
     property Inner: Vcl.Base.Controls.TControl read FInner write FInner;
     /// <summary><c>KeepsPlace</c> 인 자식은 굴러가지 않는다 — 폼에서만.</summary>
     property HasKept: Boolean read FHasKept write FHasKept;
-    /// <summary>컨트롤러의 뷰포트에 막대의 자리가 들어 있는지 — 보이는 곳은 그만큼 좁다.</summary>
+    /// <summary>막대가 자리를 차지하는지 — 컨트롤러의 뷰포트에 그 자리가 들어 있으면 보이는 곳은 그만큼 좁다.</summary>
     property TakesRoom: Boolean read FTakesRoom write FTakesRoom;
     property OnSync: TSyncBarsEvent read FOnSync write FOnSync;
     property OnStripColor: TStripColorEvent read FOnStripColor write FOnStripColor;
@@ -804,11 +804,11 @@ begin
   var LView := FController.ViewportRect;
   if FTakesRoom and FController.HasV then
   begin
-    LView.Width := LView.Width - FController.EffectiveScrollBarWidth;
+    LView.Right := Min(LView.Right, FController.BarState(True).Bounds.Left);
   end;
   if FTakesRoom and FController.HasH then
   begin
-    LView.Height := LView.Height - FController.EffectiveScrollBarWidth;
+    LView.Bottom := Min(LView.Bottom, FController.BarState(False).Bounds.Top);
   end;
 
   if LView.IsEmpty then

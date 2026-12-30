@@ -25,6 +25,8 @@ const
 
 type
   ESpreadsheet = class(Exception);
+  { a file is not written over itself: what of it cannot be kept would be gone (TSheetBook.Losses) }
+  ESheetLosses = class(ESpreadsheet);
 
   TSheetValueKind = (svEmpty, svNumber, svText, svBoolean, svError);
 

@@ -669,9 +669,12 @@ type
 
 function TContentBodySection.FallbackBg: TColor;
 begin
-  { 부모 콘텐츠 패널의 배경(content.bg)을 따른다. 테마 변경 시 Paint 마다 다시 조회되므로
-    ThemeChanged 재적용 없이 자동으로 반영된다. }
-  Result := Theme('content.bg');
+  { 콘텐츠 패널의 배경을 따른다 — 앱이 패널에 정한 Color, 없으면 content.bg. 테마 변경 시 Paint 마다 다시
+    조회되므로 ThemeChanged 재적용 없이 자동으로 반영된다. }
+  if not ((Parent is TContentPanel) and TContentPanel(Parent).ChosenColor(Result)) then
+  begin
+    Result := Theme('content.bg');
+  end;
 end;
 
 {$ENDREGION}

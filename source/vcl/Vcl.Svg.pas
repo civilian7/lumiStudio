@@ -2366,8 +2366,9 @@ begin
   TSvgIconRegistry.Add('trash',
     'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('eraser',
-    'M12.41 2.58l9.01 9.01c.78.78.78 2.05 0 2.83l-7 7c-.78.78-2.05.78-2.83 0L2.58 12.41' +
-    'c-.78-.78-.78-2.05 0-2.83l7-7c.78-.78 2.05-.78 2.83 0zM6 11l5 5h4l5-5-7-7-7 7z');
+    { a slanted eraser with its sleeve, on the line it rubs }
+    'M8 20l-4.5-4.5a1.5 1.5 0 0 1 0-2.1L13 4a1.5 1.5 0 0 1 2.1 0L20 8.9a1.5 1.5 0 0 1 0 2.1L11 20' +
+    ' M8.5 8.5l7 7 M5 20h16', 24, 24, SVG_ICON_STROKE);
   { 주의: <b>채움이 아니라 선으로 그린다</b>. <b>채운 덩어리와 가는 윤곽선이 한 줄에 섞이면</b>
     굵기가 달라 보인다 — 채움판은 같은 크기라도 훨씬 무겁게 보인다.
     주의: 목록 위·아래 이동 단추라는 뜻은 <b>자루가 있는 화살표</b>가 삼각형보다 잘 전한다. }
@@ -3081,9 +3082,12 @@ begin
 
   { z-order — 단일/이중 화살표 }
   TSvgIconRegistry.Add('arrow-double-up',
-    'M12 2l-6 6h4v6h4V8h4l-6-6z M12 12l-6 6h4v4h4v-4h4l-6-6z');
+    'M6 11l6-6 6 6 M6 18l6-6 6 6', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('arrow-double-down',
-    'M12 22l6-6h-4v-6h-4v6H6l6 6z M12 12l6-6h-4V2h-4v4H6l6 6z');
+    'M6 6l6 6 6-6 M6 13l6 6 6-6', 24, 24, SVG_ICON_STROKE);
+  { down to the last line: a log that follows its end }
+  TSvgIconRegistry.Add('arrow-to-bottom',
+    'M12 3v13 M6 10.5l6 6 6-6 M5 21h14', 24, 24, SVG_ICON_STROKE);
 
   { 격자 토글 }
   TSvgIconRegistry.Add('grid',

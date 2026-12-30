@@ -56,6 +56,7 @@ type
   TXlsxReader = class
   strict private
     FBook: TSheetBook;
+    FFileName: string;
     FFile: TXlsxBook;
     FTheme: TArray<Integer>;
     FFormats: TDictionary<Integer, string>;
@@ -122,6 +123,7 @@ begin
   FBook := ABook;
   FFormats := TDictionary<Integer, string>.Create;
   FLosses := TList<string>.Create;
+  FFileName := AFileName;
   FFile := TXlsxBook.Open(AFileName);
 end;
 
@@ -1167,6 +1169,7 @@ begin
   if FLosses.Contains('chart') or FLosses.Contains('picture') then
     FLosses.Remove('drawing');
   FBook.Losses := FLosses.ToArray;
+  FBook.LossesOf := ExpandFileName(FFileName);
 end;
 
 procedure LoadXlsx(ABook: TSheetBook; const AFileName: string);
@@ -1686,8 +1689,15 @@ end;
 
 procedure SaveXlsx(ABook: TSheetBook; const AFileName: string);
 begin
+  ABook.CheckLosses(AFileName);
   var Writer := autofree TXlsxWriter.Create(ABook);
   Writer.Write(AFileName);
+  { written over itself: the file has them no more }
+  if SameFileName(ExpandFileName(AFileName), ABook.LossesOf) then
+  begin
+    ABook.Losses := nil;
+    ABook.LossesOf := '';
+  end;
   ABook.IsModified := False;
 end;
 
