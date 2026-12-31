@@ -3,7 +3,9 @@ unit IdeOutsideGuard;
 { What another program (an AI agent through MCP, a pipe, the local HTTP) may do without the user: the option
   "outsideRights" (Tools > Options > IDE > External Programs and AI). 'ask', as it starts: a commit, a switch of
   branch, an external tool, a package or plugin put in and the user's files deleted wait for a yes. 'allow': they run,
-  and Messages says so. The option itself is changed in the dialog only, or a program would allow itself. }
+  and Messages says so. The option itself is changed in the dialog only, or a program would allow itself; so is the
+  AI assistant's command line, or a program would have the IDE run another. The assistant's input is the user's:
+  no program puts text into it. }
 
 interface
 
@@ -17,6 +19,8 @@ const
   OutsideAllow = 'allow';
   { the option's name in options.json }
   OutsideRightsKey = 'outsideRights';
+  { the command line the AI assistant's panel runs }
+  AssistantCommandKey = 'assistantCommand';
 
 { AShell's guard for the commands that come from outside (Vcl.Commands' SetOutsideGuard) }
 procedure InstallOutsideGuard(AShell: TWinForm);
@@ -70,6 +74,11 @@ begin
       Result := '';
       if SameText(AId, 'options.set') and SameText(ArgText(AArgs, 'key'), OutsideRightsKey) then
         Exit('what other programs may do is set by the user, in Tools > Options');
+      if SameText(AId, 'options.set') and SameText(ArgText(AArgs, 'key'), AssistantCommandKey) then
+        Exit('the AI assistant''s command is set by the user, in Tools > Options');
+      { (the variable: the tests, which start the IDE themselves) }
+      if StartsText('assistant.send', AId) and (GetEnvironmentVariable('LUMI_ALLOW_OUTSIDE') <> '1') then
+        Exit('what goes to the AI assistant is sent by the user, from the IDE''s menus');
       var Work := WorkOf(Shell, AId, AArgs);
       if Work = '' then
         Exit;

@@ -59,8 +59,10 @@ procedure StopCommandServers;
 
 { MCP: a command offered as a tool of its own (the ones an agent uses most; the rest through call). AReadOnly:
   it changes nothing; ADestructive: what it changes is not easily undone; APicture: the name in its result that has a PNG
-  file, given as a picture too }
-procedure RegisterMcpTool(const AId: string; AReadOnly: Boolean = False; ADestructive: Boolean = False; const APicture: string = '');
+  file, given as a picture too; AConfirm: the user says yes to every call of the tool (Net.McpServer's
+  mhUserInteraction) }
+procedure RegisterMcpTool(const AId: string; AReadOnly: Boolean = False; ADestructive: Boolean = False; const APicture: string = '';
+  AConfirm: Boolean = False);
 { MCP: the server's name and version (initialize); the program's name by default }
 procedure SetMcpServerInfo(const AName, AVersion: string);
 
@@ -181,7 +183,8 @@ var
   GMcpTools: TArray<TCommandTool>;
   GMcpName, GMcpVersion: string;
 
-procedure RegisterMcpTool(const AId: string; AReadOnly: Boolean; ADestructive: Boolean; const APicture: string);
+procedure RegisterMcpTool(const AId: string; AReadOnly: Boolean; ADestructive: Boolean; const APicture: string;
+  AConfirm: Boolean);
 begin
   var Tool: TCommandTool;
   Tool.Id := AId;
@@ -191,6 +194,8 @@ begin
     Include(Tool.Hints, mhReadOnly);
   if ADestructive then
     Include(Tool.Hints, mhDestructive);
+  if AConfirm then
+    Include(Tool.Hints, mhUserInteraction);
   GMcpTools := GMcpTools + [Tool];
 end;
 

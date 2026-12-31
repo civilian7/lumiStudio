@@ -12,6 +12,7 @@
 ## IDE 사용
 
 - [lumiStudio 시작 페이지 바꾸기](welcome-page.md)
+- [AI 도우미](ai-assistant.md)
 - [테마 편집기](theme-editor.md)
 - [언어 편집기](language-editor.md)
 - [용어 교정](terms.md)

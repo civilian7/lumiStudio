@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..708] of TApiMethod = (
+  Methods: array[0..715] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -61,6 +61,13 @@ const
       '":"none: the program this IDE started last"}},"required":["text"]}'),
     (Id: 'app.windows'; Schema: '{"type":"object","properties":{"pid":{"type":"integer","description":"none: the program this IDE sta' +
       'rted last"}}}'),
+    (Id: 'assistant.send'; Schema: '{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}'),
+    (Id: 'assistant.sendDesign'; Schema: '{"type":"object","properties":{}}'),
+    (Id: 'assistant.sendMessage'; Schema: '{"type":"object","properties":{"index":{"type":"integer","description":"none: the row chosen"}}}'),
+    (Id: 'assistant.sendSelection'; Schema: '{"type":"object","properties":{}}'),
+    (Id: 'assistant.sendStop'; Schema: '{"type":"object","properties":{}}'),
+    (Id: 'assistant.start'; Schema: '{"type":"object","properties":{}}'),
+    (Id: 'assistant.state'; Schema: '{"type":"object","properties":{}}'),
     (Id: 'component.createTemplate'; Schema: ''),
     (Id: 'component.import'; Schema: ''),
     (Id: 'component.install'; Schema: ''),

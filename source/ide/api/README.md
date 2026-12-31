@@ -35,6 +35,18 @@ Arguments: `name: type`, `?` when optional.
 | `app.type` | Gives a control of the running program a text, in place of what it has | text: string, control: string?, ref: string?, type: string?, window: string?, pid: integer? | value: string?, running: boolean?, stopped: boolean?, windows: array? |
 | `app.windows` | The windows of the program this IDE started, the front one first | pid: integer? | pid: integer?, windows: array? |
 
+## assistant
+
+| Method | Description | Arguments | Result |
+|---|---|---|---|
+| `assistant.send` | Puts text on one line into the AI assistant's input, without Enter. The user's: refused to another program | text: string |  |
+| `assistant.sendDesign` | Sends the form designer's selected components to the AI assistant's input. The user's |  |  |
+| `assistant.sendMessage` | Sends a row of the Messages list to the AI assistant's input. The user's | index: integer? |  |
+| `assistant.sendSelection` | Sends the active editor's selected lines, as @file#L1-2, to the AI assistant's input. The user's |  |  |
+| `assistant.sendStop` | Sends where the debugged program stands to the AI assistant's input. The user's |  |  |
+| `assistant.start` | Brings the AI assistant's panel forward and starts its agent unless it is up |  | running: boolean? |
+| `assistant.state` | Whether the AI assistant's agent runs and whether text waits for it |  | running: boolean?, pending: boolean? |
+
 ## component
 
 | Method | Description | Arguments | Result |

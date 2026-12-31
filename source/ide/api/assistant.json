@@ -1,0 +1,123 @@
+{
+  "service": "assistant",
+  "methods": {
+    "assistant.start": {
+      "description": "Brings the AI assistant's panel forward and starts its agent unless it is up",
+      "args": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "boolean",
+            "description": "the agent's process is up"
+          }
+        }
+      }
+    },
+    "assistant.state": {
+      "description": "Whether the AI assistant's agent runs and whether text waits for it",
+      "args": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "boolean",
+            "description": "the agent's process is up"
+          },
+          "pending": {
+            "type": "boolean",
+            "description": "text waits for a just started agent"
+          }
+        }
+      }
+    },
+    "assistant.send": {
+      "description": "Puts text on one line into the AI assistant's input, without Enter. The user's: refused to another program",
+      "args": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    "assistant.sendSelection": {
+      "description": "Sends the active editor's selected lines, as @file#L1-2, to the AI assistant's input. The user's",
+      "args": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    "assistant.sendMessage": {
+      "description": "Sends a row of the Messages list to the AI assistant's input. The user's",
+      "args": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "description": "none: the row chosen"
+          }
+        }
+      }
+    },
+    "assistant.sendDesign": {
+      "description": "Sends the form designer's selected components to the AI assistant's input. The user's",
+      "args": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    "assistant.sendStop": {
+      "description": "Sends where the debugged program stands to the AI assistant's input. The user's",
+      "args": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  "interface": {
+    "name": "IAssistantServices",
+    "property": "Assistant",
+    "guid": "{8F3B2A61-4D57-4C0E-9A1B-6E2D7C945F30}",
+    "methods": [
+      [
+        "Start",
+        "assistant.start"
+      ],
+      [
+        "State",
+        "assistant.state"
+      ],
+      [
+        "Send",
+        "assistant.send"
+      ],
+      [
+        "SendSelection",
+        "assistant.sendSelection"
+      ],
+      [
+        "SendMessage",
+        "assistant.sendMessage"
+      ],
+      [
+        "SendDesign",
+        "assistant.sendDesign"
+      ],
+      [
+        "SendStop",
+        "assistant.sendStop"
+      ]
+    ]
+  }
+}

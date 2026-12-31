@@ -45,7 +45,10 @@ type
     { again with the same arguments: nothing more happens }
     mhIdempotent,
     { reaches beyond this machine (the web) }
-    mhOpenWorld
+    mhOpenWorld,
+    { the user says yes to every call, also in a client set to allow the server's tools (Claude Code:
+      _meta "anthropic/requiresUserInteraction"; other clients pass it over) }
+    mhUserInteraction
   );
   TMcpHints = set of TMcpHint;
 
@@ -282,6 +285,8 @@ begin
   { each one said: a client takes a tool that says nothing for a destructive one }
   Result.O['annotations'] := JsonObjectOf(['readOnlyHint', mhReadOnly in FHints, 'destructiveHint', mhDestructive in FHints,
     'idempotentHint', mhIdempotent in FHints, 'openWorldHint', mhOpenWorld in FHints]);
+  if mhUserInteraction in FHints then
+    Result.O['_meta'] := JsonObjectOf(['anthropic/requiresUserInteraction', True]);
 end;
 {$ENDREGION}
 

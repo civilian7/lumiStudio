@@ -1501,6 +1501,8 @@ begin
   if Assigned(ActiveDesign) and (ActiveDesign.Designer.SelectionCount <= 1) then
     AddTermItems(Shell, Popup, DesignTermFixes(Shell, ActiveDesign, ActiveDesign.Designer.ComponentOf(ActiveDesign.Designer.Selected)));
   Shell.AddCommandItems(Popup, DesignMenuLayout);
+  Popup.AddSeparator;
+  Popup.AddItem(SRes(@SSendToAssistant), procedure(ASender: TObject) begin Shell.Assistant.SendDesignSelection; end);
   Shell.UiApi.AddContextItems(Popup, 'designer', if Assigned(ActiveDesign) and Assigned(ActiveDesign.Designer.Selected)
     then ActiveDesign.Designer.ComponentOf(ActiveDesign.Designer.Selected).Name else '');
   Popup.Popup(AScreenX, AScreenY);

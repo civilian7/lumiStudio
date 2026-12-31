@@ -1277,6 +1277,13 @@ resourcestring
   SFormatExport = '내보내기(&E)...';
   SPanelTerminal = '터미널';
   SPanelAssistant = 'AI 도우미';
+  SSendToAssistant = 'AI 도우미로 보내기';
+  SAssistantCommand = '명령:';
+  SAssistantError = '오류';
+  SAssistantWarning = '경고';
+  SAssistantHint = '힌트';
+  SAssistantOfForm = '%s 의 %s';
+  SAssistantStopped = '%s 에서 멈춤(debug_locals, debug_callStack)';
   SPanelStructure = '구조';
   SPanelPalette = '도구 팔레트';
   SPanelProfiler = '프로파일러';
@@ -1419,7 +1426,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1382] of TResStringItem = (
+  IdeStringItems: array[0..1389] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2701,6 +2708,13 @@ const
     (Res: @SFormatExport; Name: 'SFormatExport'),
     (Res: @SPanelTerminal; Name: 'SPanelTerminal'),
     (Res: @SPanelAssistant; Name: 'SPanelAssistant'),
+    (Res: @SSendToAssistant; Name: 'SSendToAssistant'),
+    (Res: @SAssistantCommand; Name: 'SAssistantCommand'),
+    (Res: @SAssistantError; Name: 'SAssistantError'),
+    (Res: @SAssistantWarning; Name: 'SAssistantWarning'),
+    (Res: @SAssistantHint; Name: 'SAssistantHint'),
+    (Res: @SAssistantOfForm; Name: 'SAssistantOfForm'),
+    (Res: @SAssistantStopped; Name: 'SAssistantStopped'),
     (Res: @SMenuFile; Name: 'SMenuFile'),
     (Res: @SMenuOpenFolder; Name: 'SMenuOpenFolder'),
     (Res: @SMenuSave; Name: 'SMenuSave'),

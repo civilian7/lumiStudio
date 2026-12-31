@@ -9,6 +9,11 @@ uses
   Insight.Format;
 {$ENDREGION}
 
+const
+  { the AI assistant's command line as it comes, and what stands in it for the MCP configuration's file }
+  DefaultAssistantCommand = 'claude --mcp-config "{mcp}"';
+  McpPlaceholder = '{mcp}';
+
 type
   { Tools | Options: what the user sets for the IDE (%LOCALAPPDATA%\Lumi\lumiStudio\options.json) }
   TIdeOptions = record
@@ -68,6 +73,9 @@ type
     NotifyReloads: Boolean;
     { what other programs may do without the user (IdeOutsideGuard): 'ask' or 'allow' }
     OutsideRights: string;
+    { the agent View > AI Assistant runs in the IDE's panel: a command line, McpPlaceholder in it the MCP configuration's file
+      (IdeAssistant); changed in the dialog only (IdeOutsideGuard) }
+    AssistantCommand: string;
     { Tools > Options > Editor Display (Delphi's Editor > Display and Source Options): the Tab key's spaces, the smart
       tab, the cursor past a line's end, the right margin and its column, the current line's highlight }
     EditorTabsToSpaces, EditorSmartTabs, EditorPastEndOfLine, EditorRightMargin, EditorActiveLine: Boolean;
@@ -249,6 +257,7 @@ begin
   Result.AutoRecover := True;
   Result.NotifyReloads := True;
   Result.OutsideRights := 'ask';
+  Result.AssistantCommand := DefaultAssistantCommand;
   Result.EditorTabsToSpaces := True;
   Result.EditorRightMargin := True;
   Result.EditorRightMarginColumn := 80;
@@ -304,6 +313,7 @@ begin
     EnvironmentOverrides, 'completionDelay', CompletionDelay, 'autoParameterHints', AutoParameterHints,
     'inspectorInstances', InspectorInstances, 'inspectorStatusBar', InspectorStatusBar, 'inspectorGridLines',
     InspectorGridLines, 'inspectorGutter', InspectorGutter, 'inspectorHints', InspectorHints, 'inspectorSearch', InspectorSearch, 'inspectorBold', InspectorBold, 'autoRecover', AutoRecover, 'notifyReloads', NotifyReloads, 'outsideRights', OutsideRights,
+    'assistantCommand', AssistantCommand,
     'autoRecoverMinutes', AutoRecoverMinutes, 'editorTabsToSpaces', EditorTabsToSpaces, 'editorSmartTabs', EditorSmartTabs,
     'editorPastEndOfLine', EditorPastEndOfLine, 'editorRightMargin', EditorRightMargin, 'editorRightMarginColumn',
     EditorRightMarginColumn, 'editorActiveLine', EditorActiveLine, 'editorAutoIndent', EditorAutoIndent, 'editorGroupUndo', EditorGroupUndo,
@@ -450,6 +460,8 @@ begin
       Result.NotifyReloads := Doc.B['notifyReloads'];
     if SameText(Doc.S['outsideRights'], 'allow') then
       Result.OutsideRights := 'allow';
+    if Doc.S['assistantCommand'] <> '' then
+      Result.AssistantCommand := Doc.S['assistantCommand'];
     if Doc.Contains('editorTabsToSpaces') then
       Result.EditorTabsToSpaces := Doc.B['editorTabsToSpaces'];
     if Doc.Contains('editorSmartTabs') then

@@ -120,6 +120,16 @@ type
     function TypeText(const AText, AControl, ARef, AType, AWindow: WideString; APid: Integer): WideString; safecall;
   end;
 
+  TAssistantServices = class(TInterfacedObject, IAssistantServices)
+    function Start: WideString; safecall;
+    function State: WideString; safecall;
+    procedure Send(const AText: WideString); safecall;
+    procedure SendSelection; safecall;
+    procedure SendMessage(AIndex: Integer); safecall;
+    procedure SendDesign; safecall;
+    procedure SendStop; safecall;
+  end;
+
   TDebuggerServices = class(TInterfacedObject, IDebuggerServices)
     function Start: WordBool; safecall;
     procedure Continue; safecall;
@@ -539,6 +549,7 @@ type
     FActions: IActionServices;
     FApi: IApiServices;
     FApp: IAppServices;
+    FAssistant: IAssistantServices;
     FDebugger: IDebuggerServices;
     FFormEditor: IFormEditorServices;
     FDesktops: IDesktopServices;
@@ -584,6 +595,7 @@ type
     function Actions: IActionServices; safecall;
     function Api: IApiServices; safecall;
     function App: IAppServices; safecall;
+    function Assistant: IAssistantServices; safecall;
     function Debugger: IDebuggerServices; safecall;
     function FormEditor: IFormEditorServices; safecall;
     function Desktops: IDesktopServices; safecall;
@@ -1899,6 +1911,88 @@ begin
     Args.Free;
   end;
   Result := WideString(Answer);
+end;
+
+function TAssistantServices.Start: WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Answer := ExecuteCommand('assistant.start', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TAssistantServices.State: WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Answer := ExecuteCommand('assistant.state', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+procedure TAssistantServices.Send(const AText: WideString);
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['text'] := string(AText);
+    Answer := ExecuteCommand('assistant.send', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+end;
+
+procedure TAssistantServices.SendSelection;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Answer := ExecuteCommand('assistant.sendSelection', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+end;
+
+procedure TAssistantServices.SendMessage(AIndex: Integer);
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if AIndex <> 0 then
+      Args.I['index'] := AIndex;
+    Answer := ExecuteCommand('assistant.sendMessage', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+end;
+
+procedure TAssistantServices.SendDesign;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Answer := ExecuteCommand('assistant.sendDesign', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+end;
+
+procedure TAssistantServices.SendStop;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Answer := ExecuteCommand('assistant.sendStop', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
 end;
 
 function TDebuggerServices.Start: WordBool;
@@ -6240,6 +6334,11 @@ begin
   Result := FApp;
 end;
 
+function TIdeServicesRoot.Assistant: IAssistantServices;
+begin
+  Result := FAssistant;
+end;
+
 function TIdeServicesRoot.Debugger: IDebuggerServices;
 begin
   Result := FDebugger;
@@ -6456,6 +6555,7 @@ begin
   Root.FActions := TActionServices.Create;
   Root.FApi := TApiServices.Create;
   Root.FApp := TAppServices.Create;
+  Root.FAssistant := TAssistantServices.Create;
   Root.FDebugger := TDebuggerServices.Create;
   Root.FFormEditor := TFormEditorServices.Create;
   Root.FDesktops := TDesktopServices.Create;

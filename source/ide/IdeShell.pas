@@ -2144,6 +2144,7 @@ begin
   NewPanel('errors', MessageArea.Errors, BottomDock);
   NewPanel('terminal', Terminal, BottomDock);
   Assistant := TIdeAssistant.Create(Self);
+  Assistant.RegisterCommands;
   NewPanel('assistant', Assistant.Terminal, BottomDock);
   SearchResults := TListBox.Create(Self);
   SearchResults.OnDblClickItem := SearchResultDblClick;
@@ -9721,6 +9722,11 @@ begin
   EditorPopup := TPopupMenu.Create(Self);
   AddCommandItems(EditorPopup, EditorMenuLayout, EditorContextGate(ActiveEditor));
   if Assigned(ActiveEditor) then
+  begin
+    EditorPopup.AddSeparator;
+    EditorPopup.AddItem(SRes(@SSendToAssistant), procedure(ASender: TObject) begin Assistant.SendSelection; end);
+  end;
+  if Assigned(ActiveEditor) then
     UiApi.AddContextItems(EditorPopup, 'editor', ActiveEditor.Lines[ActiveEditor.TextPosition.Line],
       ModuleApi.PathOf(ActiveEditor),
       ActiveEditor.TextPosition.Line + 1)
@@ -12282,6 +12288,10 @@ begin
           GoToDiagnostic(MessageArea.Errors.SelectedIndex);
           ExecuteCommand('edit.quickFix');
         end).Enabled := MessageArea.Errors.SelectedIndex >= 0;
+      APopup.AddItem(SRes(@SSendToAssistant), procedure(ASender: TObject)
+        begin
+          Assistant.SendDiagnostic(MessageArea.Errors.SelectedIndex);
+        end).Enabled := MessageArea.Errors.SelectedIndex >= 0;
       ErrorsMenu(APopup);
       APopup.AddItem(SRes(@SClearAllMessages), procedure(ASender: TObject) begin MessageArea.ClearAllMessages; end);
     end);
@@ -12465,6 +12475,8 @@ begin
           var Place := Debugging.CallStackPlaces[Debugging.CallStack.SelectedIndex];
           ExecuteCommand('debug.toggleBreakpoint', Format('{"path":%s,"line":%d}', [JsonValueText(Place.FileName), Place.Line]));
         end).Enabled := HasLine;
+      APopup.AddItem(SRes(@SSendToAssistant), procedure(ASender: TObject) begin Assistant.SendStopPlace; end).Enabled :=
+        Assistant.CanSendStopPlace;
       APopup.AddSeparator;
       if Assigned(StackMenu) then
         StackMenu(APopup);
@@ -12473,6 +12485,8 @@ begin
   SetPanelMenu('locals', procedure(APopup: TPopupMenu)
     begin
       AddCommandItems(APopup, ['run.inspect', 'run.evaluate']);
+      APopup.AddItem(SRes(@SSendToAssistant), procedure(ASender: TObject) begin Assistant.SendStopPlace; end).Enabled :=
+        Assistant.CanSendStopPlace;
       APopup.AddSeparator;
       var Node := Debugging.LocalVariables.SelectedNode;
       APopup.AddItem(PlainCaption(SRes(@SCmdRunAddWatch)), procedure(ASender: TObject)
@@ -14275,7 +14289,8 @@ begin
     'insight.references', 'refactor.renameAt', 'debug.setBreakpoint', 'debug.start', 'debug.continue', 'debug.step',
     'debug.stop', 'debug.locals', 'debug.callStack', 'test.list', 'test.run', 'test.runFailed', 'test.stop', 'test.create', 'form.components', 'form.add', 'form.setBounds',
     'form.createHandler'] do
-    RegisterMcpTool(Id, ReadOnlyCommand(Id), (Id = 'editor.setText') or (Id = 'git.commit'));
+    { (a commit is asked for every time, also by a client set to allow the server's tools) }
+    RegisterMcpTool(Id, ReadOnlyCommand(Id), (Id = 'editor.setText') or (Id = 'git.commit'), '', Id = 'git.commit');
 end;
 
 { an event's parameters as its declaration has them - '(Sender: TObject; var Key: Word; Shift: TShiftState)' -

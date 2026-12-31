@@ -12,6 +12,7 @@ Choose a subject at the left, or type a word in the search box above.
 ## Using the IDE
 
 - [Changing the start page (Korean)](welcome-page.md)
+- [AI Assistant](ai-assistant.md)
 - [Theme Editor](theme-editor.md)
 - [Language Editor](language-editor.md)
 - [Correct Terms](terms.md)
