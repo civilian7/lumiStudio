@@ -13,7 +13,8 @@ uses
   fpcunit,
   testregistry,
   TestChk,
-  Vcl.Toast;
+  Vcl.Toast,
+  Vcl.Toast.Native;
 {$ENDREGION}
 
 type
@@ -33,6 +34,9 @@ type
     procedure Show_TwoDoNotOverlap;
     procedure Show_GoesWhenItsTimeIsUp;
     procedure ClearAll_NoneLeft;
+    procedure Native_NotRegisteredShowsTheOwn;
+    procedure Native_WithoutTheOwn;
+    procedure Native_UnknownIdIsNotShown;
   end;
 
 implementation
@@ -81,6 +85,36 @@ procedure TToastTests.TearDown;
 begin
   TToast.ClearAll;
   Pump(50);
+end;
+
+procedure TToastTests.Native_NotRegisteredShowsTheOwn;
+begin
+  Chk.IsTrue(TSystemToast.Show('Done', 'Saved') = strNotRegistered, 'no id was given');
+  Chk.IsTrue(WaitShown(1, 2000), 'the toast of the application instead');
+end;
+
+procedure TToastTests.Native_WithoutTheOwn;
+begin
+  TSystemToast.FallbackToAppToast := False;
+  try
+    Chk.IsTrue(TSystemToast.Show('Done', 'Saved') = strNotRegistered, 'it says so');
+    Pump(300);
+    Chk.AreEqual(0, Length(Shown), 'and shows nothing');
+  finally
+    TSystemToast.FallbackToAppToast := True;
+  end;
+end;
+
+{ asked only: a real one would go to the user's notifications }
+procedure TToastTests.Native_UnknownIdIsNotShown;
+begin
+  TSystemToast.Register('Lumi.Tests.NoSuchApplication');
+  try
+    var Answer := TSystemToast.CanShow;
+    Chk.IsTrue(Answer = strNotRegistered, Format('an id Windows does not know (%d)', [Ord(Answer)]));
+  finally
+    TSystemToast.Register('');
+  end;
 end;
 
 procedure TToastTests.Show_WindowOverTheOthers;

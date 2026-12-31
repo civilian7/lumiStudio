@@ -37,7 +37,8 @@ uses
   FontNameTests,
   TextOutTests,
   TextContrastTests,
-  ScrollBoxTests;
+  ScrollBoxTests,
+  UnusedPartsTests;
 {$ENDREGION}
 
 begin

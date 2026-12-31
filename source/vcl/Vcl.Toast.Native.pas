@@ -222,7 +222,9 @@ begin
     begin
       TLog.Instance.Warn(Format('시스템 토스트 확인 실패 (%s: %s)',
         [E.ClassName, E.Message]), 'Toast');
-      Result := strUnsupported;
+      { what Windows answers when no shortcut and no package of the user has the id }
+      Result := if (E is EOleSysError) and (EOleSysError(E).ErrorCode = HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) then strNotRegistered
+        else strUnsupported;
     end;
   end;
 end;
