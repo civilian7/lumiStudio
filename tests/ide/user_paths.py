@@ -1031,6 +1031,8 @@ var
 begin
   Write('이름? ');
   ReadLn(Name);
+  if GetEnvironmentVariable('PATH') = '' then
+    Name := 'no environment';
   AssignFile(Said, ExtractFilePath(ParamStr(0)) + 'said.txt');
   Rewrite(Said);
   Write(Said, Name);

@@ -529,7 +529,7 @@ type
     property WorkingDir: string read FWorkingDir write FWorkingDir;
     /// <summary>
     ///   Environment variables passed to the shell (<c>NAME=VALUE</c>, one per line). They are added to the parent
-    ///   environment.
+    ///   environment; a name it has already takes the value given here.
     /// </summary>
     property Environment: TStrings read FEnvironment write SetEnvironment;
     /// <summary>If True, <see cref="Start"/> is called automatically when the form appears (default False).</summary>
@@ -2200,6 +2200,49 @@ end;
 
 { ---- Operations ---- }
 
+{ This process's environment with AAdded's NAME=VALUE lines put in, each entry ended by #0; a name both have (in any
+  case) takes AAdded's value. TERM and COLORTERM are set when neither has them, as for a shell started without AAdded. }
+function MergedEnvironment(AAdded: TStrings): string;
+begin
+  var Entries := autofree TStringList.Create;
+  var Block := GetEnvironmentStringsW;
+  if Block = nil then
+    RaiseLastOSError;
+  try
+    var Entry := Block;
+    while Entry^ <> #0 do
+    begin
+      var Text: string := Entry;
+      Entries.Add(Text);
+      Inc(Entry, Length(Text) + 1);
+    end;
+  finally
+    FreeEnvironmentStringsW(Block);
+  end;
+  { from 2: a drive's current directory is kept as =C:=C:\folder }
+  var Put := procedure(const AText: string; AReplaces: Boolean)
+    begin
+      var Name := Copy(AText, 1, Pos('=', AText, 2));
+      if Name = '' then
+        Exit;
+      for var I := 0 to Entries.Count - 1 do
+        if Entries[I].StartsWith(Name, True) then
+        begin
+          if AReplaces then
+            Entries[I] := AText;
+          Exit;
+        end;
+      Entries.Add(AText);
+    end;
+  for var I := 0 to AAdded.Count - 1 do
+    Put(AAdded[I], True);
+  Put('TERM=xterm-256color', False);
+  Put('COLORTERM=truecolor', False);
+  Result := '';
+  for var I := 0 to Entries.Count - 1 do
+    Result := Result + Entries[I] + #0;
+end;
+
 procedure TTerminal.Start;
 var
   LOpts: TRataSpawnOptions;
@@ -2255,10 +2298,7 @@ begin
   end;
   if FEnvironment.Count > 0 then
   begin
-    var LEnv := '';
-    for var I := 0 to FEnvironment.Count - 1 do
-      LEnv := LEnv + FEnvironment[I] + #0;
-    LEnvBlock := UTF8Encode(LEnv);
+    LEnvBlock := UTF8Encode(MergedEnvironment(FEnvironment));
     LOpts.EnvUtf8 := PByte(@LEnvBlock[1]);
     LOpts.EnvLen := Length(LEnvBlock);
   end;

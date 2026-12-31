@@ -11269,6 +11269,7 @@ begin
     Check('palette: non-visual components', Pos('TTimer', string.Join(',', Shell.Palette.VisibleNames)) > 0,
       string.Join(',', Shell.Palette.VisibleNames));
     { the palette by use: TButton used twice, TLabel once - TButton first; back to palette order }
+    Shell.Palette.UsageText := '';
     Shell.Palette.Used(Vcl.Labels.TLabel);
     Shell.Palette.Used(Vcl.Buttons.TButton);
     Shell.Palette.Used(Vcl.Buttons.TButton);
