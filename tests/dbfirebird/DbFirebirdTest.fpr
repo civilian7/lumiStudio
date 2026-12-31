@@ -175,8 +175,14 @@ end;
 
 procedure DropDatabase(const AFile: string);
 begin
-  { through the server: DROP DATABASE has no statement of its own in the driver }
-  SysUtils.DeleteFile(Folder + AFile);
+  { the server lets go of the file a moment after the last connection }
+  for var I := 1 to 30 do
+  begin
+    if SysUtils.DeleteFile(Folder + AFile) then
+      Break;
+    Sleep(100);
+  end;
+  Check(not FileExists(Folder + AFile), 'the database file is deleted');
 end;
 
 procedure CheckTypes(ADatabase: TDatabase);
@@ -749,6 +755,10 @@ begin
     Same(RowsOf(Shared[1].Connection.QueryResult('select count(*) from people')), '3', 'through the pool');
     for var I := 0 to 1 do
       Shared[I].Free;
+    { those the pool keeps }
+    Database := Connect(FileName);
+    Database.Connection.Execute('delete from mon$attachments where mon$attachment_id <> current_connection');
+    Database.Free;
   finally
     DropDatabase(FileName);
   end;
