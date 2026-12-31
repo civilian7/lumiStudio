@@ -42,7 +42,8 @@
   made for, written by lumi client - and run starts lumiserver.
 
   "target": "linux64" in the project file, or --target=linux64, builds for Linux (LumiTarget): a console or server
-  program, a library or a package, in out\linux64. It is built here and runs there.
+  program, a library or a package, in out\linux64. lumi run starts it in WSL, in the distribution the variable
+  LUMI_WSL names, else in the default one.
 
   A project may name packages of its own ("packages", "loadedPackages": LumiProjectPackages). They are built first,
   each by a lumi of its own that is told where the application is (--packages=<the list>, not for a person to give).
@@ -65,7 +66,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, LumiTarget, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiTarball, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools, LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, LumiTarget, LumiWsl, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiTarball, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools, LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
 
 type
   TDiag = record
@@ -2795,6 +2796,29 @@ begin
     Say('  no database drivers for Linux: third_party\linux64 is empty (third_party\README.md says how they are built)');
 end;
 
+{ bin\linux64\lumidbg, the debugger lumiStudio starts in WSL for a program for Linux, when its source is here and newer }
+function BuildLinuxDebugger: Boolean;
+begin
+  var Folder := PlatformDir + 'tools\lumidbg';
+  Result := True;
+  if not FileExists(Folder + '\lumidbg.lumiproj') then
+    Exit;
+  var Count := 0;
+  var Newest: Int64 := 0;
+  { its sources: the folder has its compiled units too }
+  TreeMark(Folder, True, Count, Newest);
+  var Program_ := RuntimeDir + TargetNames[btLinux64] + '\lumidbg';
+  if FileExists(Program_) and (FileTime(Program_) >= FileTime(LibDir + LibKeyFile)) and (FileTime(Program_) >= Newest) then
+    Exit;
+  Say('  build ' + Folder);
+  var Output := '';
+  if RunTool(ParamStr(0), ['build', Folder, '--target=' + TargetNames[btLinux64]], Folder, Output) <> 0 then
+  begin
+    AddDiag(Folder, 0, 0, 'error', 'LUMI0086', Trim(Output));
+    Result := False;
+  end;
+end;
+
 { lumi lib --target=linux64: lib\linux64 (units, package symbols) and redist\linux64 (lib<name>.so), from the same sources
   as Windows' library, which stays as it is. All of it or, when nothing it is made of changed, none. }
 function BuildLinuxLib(AIsAll: Boolean): Boolean;
@@ -2808,7 +2832,7 @@ begin
   begin
     Say('  lib: nothing changed (' + LibDir + ')');
     CopyLinuxNatives;
-    Exit(LibReady);
+    Exit(LibReady and BuildLinuxDebugger);
   end;
 
   ForceDirectories(LibDir + 'base\');
@@ -2857,6 +2881,7 @@ begin
   Index.SaveToFile(LibDir + 'symbols.txt', TEncoding.UTF8);
   CopyLinuxNatives;
   WriteUtf8(LibDir + LibKeyFile, Key);
+  Result := BuildLinuxDebugger;
 end;
 
 { what of redist\linux64 the modules AModules (full names) run on: the packages they are linked with, the ones their stamps
@@ -10359,6 +10384,12 @@ begin
   end;
 end;
 
+{ the WSL distribution a program for Linux runs in }
+function LinuxDistribution: string;
+begin
+  Result := WslDistribution('');
+end;
+
 function RunService: Boolean;
 begin
   var Config := ExpandFileName(ProjectDir + JStr(Project, 'server'));
@@ -10368,8 +10399,24 @@ begin
     Exit(False);
   end;
   Flush(Output);
-  var Code := RunAttached(RuntimeDir + 'lumiserver.exe', ['run', Config, '--services',
-    ExcludeTrailingPathDelimiter(OutDir), '--developer'], ExtractFileDir(Config));
+  var Server := RuntimeDir + 'lumiserver.exe';
+  var Services := ExcludeTrailingPathDelimiter(OutDir);
+  var Code: Cardinal := 0;
+  if Target = btLinux64 then
+  begin
+    Server := LinuxPrograms + 'lumiserver';
+    if not FileExists(Server) then
+    begin
+      AddDiag(Server, 0, 0, 'error', 'LUMI0084', 'the server is not in the library for Linux: lumi lib add <the folder of ' +
+        'lumiServer> --target=linux64');
+      Exit(False);
+    end;
+    var Distribution := LinuxDistribution;
+    Code := RunAttached(WslExe, WslArguments(Distribution, ExtractFileDir(Config), Server, ['run',
+      WslPath(Distribution, Config), '--services', WslPath(Distribution, Services), '--developer']), ExtractFileDir(Config));
+  end
+  else
+    Code := RunAttached(Server, ['run', Config, '--services', Services, '--developer'], ExtractFileDir(Config));
   Result := Code = 0;
   if not Result then
     AddDiag(Config, 0, 0, 'error', 'LUMI0083', Format('lumiserver ended with %d', [Code]));
@@ -11283,8 +11330,17 @@ begin
     end;
     LoadProject;
     if Target = btLinux64 then
-      if (Command <> 'build') and (Command <> 'check') and not ((Command = 'package') and IsServiceProject) then
-        raise ENotForTarget.Create('a program for Linux is built here and runs there: lumi build, not lumi ' + Command);
+    begin
+      var ShotFolder: string;
+      var ShotDelay: Integer;
+      if (Command <> 'build') and (Command <> 'check') and (Command <> 'run') and
+        not ((Command = 'package') and IsServiceProject) then
+        raise ENotForTarget.Create('a project for Linux is for lumi build, check and run, not for lumi ' + Command);
+      if (Command = 'run') and ShotFolderAsked(ShotFolder, ShotDelay) then
+        raise ENotForTarget.Create('a program for Linux has no screen to take a picture of: lumi run without --shot');
+      if (Command = 'run') and (WslDistribution('') = '') then
+        raise ENotForTarget.Create('a program for Linux runs in WSL here, and there is no Linux distribution: wsl --install');
+    end;
     if (Command = 'client') and not IsServiceProject then
       raise Exception.Create('not a service project: its project file names no server ("server": "config/server.json")');
     if (Command = 'run') and IsServiceProject and (Length(ProgramArguments) > 0) then
@@ -11425,6 +11481,16 @@ begin
         var ShotDelay: Integer;
         if ShotFolderAsked(ShotFolder, ShotDelay) then
           TakeRunShots(OutputExe, OutDir, ShotFolder, ShotDelay)
+        else if Target = btLinux64 then
+        begin
+          { a console program: what it says is what it was run for }
+          var Arguments := WslArguments(LinuxDistribution, OutDir, OutputExe, ProgramArguments);
+          Flush(Output);
+          var Code := if JsonOut then Cardinal(RunTool(WslExe, Arguments, OutDir, ToolOutput))
+            else RunAttached(WslExe, Arguments, OutDir);
+          if Code <> 0 then
+            Say(Format('  the program ended with %d', [Code]));
+        end
         else
           RunTool(OutputExe, ProgramArguments, OutDir, ToolOutput);
       end;

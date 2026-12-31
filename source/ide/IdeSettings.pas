@@ -100,7 +100,7 @@ uses
   Vcl.ListBox, Vcl.PageControl, Vcl.Panel, Vcl.Bevel, Vcl.ComboBox, Vcl.Edit, Vcl.ButtonEdit, Vcl.CheckControls, Vcl.TextEditor.FindDialog, Vcl.Controls, Vcl.Dock.Types,
   Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Manual, Vcl.Inspector.Rtti, Vcl.TextEditor.KeyCommands, Vcl.Direct2D, Insight.Syntax, Insight.Inspections,
   System.Generics.Collections, System.Generics.Defaults, Vcl.Glyphs, Vcl.Divider, Vcl.ListView, Win32.System.Environment, IdeShell, IdeThemes, IdeStrings, IdeToolPalette, IdeMenus, IdeTypes, IdeRun,
-  IdeOptions, IdeFiles, IdeOutsideGuard, IdeLanguageTexts, LumiProjectFile, LumiFormat, Vcl.Designer, System.Hangul;
+  IdeOptions, IdeFiles, IdeOutsideGuard, IdeLanguageTexts, LumiProjectFile, LumiFormat, LumiWsl, Vcl.Designer, System.Hangul;
 {$ENDREGION}
 
 function TabSideOf(const AName: string): TTabPosition;
@@ -1957,6 +1957,17 @@ begin
     MinimizeBox.Caption := SRes(@SOptionsMinimizeOnRun);
     MinimizeBox.Checked := Shell.Options.MinimizeOnRun;
     MinimizeBox.SetBounds(16, 0, 400, 24);
+    { the WSL distribution programs for Linux run in }
+    var LinuxLabel := TLabel.Create(Dialog);
+    LinuxLabel.Parent := Holder.Pages[6];
+    LinuxLabel.Caption := SRes(@SOptionsLinuxDistribution);
+    var LinuxBox := TComboBox.Create(Dialog);
+    LinuxBox.Parent := Holder.Pages[6];
+    LinuxBox.Items.Add(SRes(@SOptionsDefaultDistribution));
+    for var Name in WslDistributions do
+      LinuxBox.Items.Add(Name);
+    LinuxBox.ItemIndex := Max(0, LinuxBox.Items.IndexOf(Shell.Options.LinuxDistribution));
+    LinuxLabel.FocusControl := LinuxBox;
     { Environment Variables (Delphi's): the system's variables (the IDE's own environment) in a list; the user's
       overrides (what a program run from the IDE gets) under it - one added from the system variable chosen, a new
       one, edited (a double click too), deleted }
@@ -2709,6 +2720,7 @@ begin
     Shell.Options.ShowBuildProgress := ProgressBox.Checked;
     Shell.Options.ShowCommandLine := CommandLineBox.Checked;
     Shell.Options.MinimizeOnRun := MinimizeBox.Checked;
+    Shell.Options.LinuxDistribution := if LinuxBox.ItemIndex > 0 then LinuxBox.Items[LinuxBox.ItemIndex] else '';
     Shell.Options.InspectorInstances := InspectorBoxes[0].Checked;
     Shell.Options.InspectorSearch := InspectorBoxes[1].Checked;
     Shell.Options.InspectorStatusBar := InspectorBoxes[2].Checked;

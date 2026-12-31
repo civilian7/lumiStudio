@@ -45,7 +45,29 @@ chmod +x Shop
 
 A distribution with glibc 2.34 or later is needed (Rocky Linux 9, Ubuntu 22.04 and later).
 
-The IDE does not run or debug programs for Linux, and `lumi run` and `lumi tests` are for Windows only. `lumi package` makes packages of service projects for Linux, not of other programs.
+`lumi tests` is for Windows only. `lumi package` makes packages of service projects for Linux, not of other programs.
+
+## Running and debugging
+
+A program for Linux is run and debugged in WSL on this PC. Without WSL, install a distribution in a terminal.
+
+```text
+wsl --install
+```
+
+In the IDE the menus and shortcuts are those for Windows programs: breakpoints, steps, the call stack, local variables, watches and the profiler. A service project runs in `lumiserver` for Linux.
+
+On the command line it is `lumi run`. The arguments after `--` go to the program.
+
+```text
+lumi run OrderServer --target=linux64 -- --port 8080
+```
+
+With several distributions, WSL's default one is used. Choose another on the `Compiling and Running` page of `Tools > Options`, or name it in the environment variable `LUMI_WSL`.
+
+- The program gets the environment variables of the project options and of the IDE options. To pass another variable of Windows with `lumi run`, name it in WSL's variable `WSLENV` (`set WSLENV=ORDER_SECRET`).
+- `Attach to Process`, the program log, the memory leak report, the diagnostic tools and heap snapshots are for Windows programs only.
+- While a program you started in a terminal still runs, WSL may run its old contents even after a new build. End it first.
 
 ## Databases
 

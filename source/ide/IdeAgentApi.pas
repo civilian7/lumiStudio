@@ -605,7 +605,8 @@ begin
   if Debugger.InSession and (Debugger.ProgramId <> 0) and (Length(Debugger.LastDebugArguments) > 0) and
     (Debugger.LastDebugArguments[0] <> 'attach') then
     Result := [Debugger.ProgramId];
-  if Assigned(Shell.Runner.Running) and Shell.Runner.Running.Running then
+  { wsl.exe is not the program: it has no windows of its own }
+  if Assigned(Shell.Runner.Running) and Shell.Runner.Running.Running and not Shell.Runner.IsForLinux then
     Result := Result + [Shell.Runner.Running.ProcessID];
 end;
 

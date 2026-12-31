@@ -62,7 +62,16 @@ type
     function RunArguments: TArray<string>;
     { ATarget is a program; a package or a library needs a host one (Delphi's): said }
     function CanStart(const ATarget: string): Boolean;
-    { the open project is built for Windows; False (told in the log and a message box): its programs do not run here }
+    { the open project is built for Linux: its program runs in WSL }
+    function IsForLinux: Boolean;
+    { the WSL distribution a program for Linux runs in: the one of the options, else the default one; '' none installed }
+    function Distribution: string;
+    { the program AProgram for Linux as wsl.exe starts it, in AFolder, with AEnvironment and the variables of the options;
+      EWsl when the distribution does not start }
+    function LinuxArguments(const AProgram: string; const AArguments: TArray<string>; const AFolder: string;
+      const AEnvironment: TArray<string>): TArray<string>;
+    { the open project's program runs on this PC: it is built for Windows, or for Linux and there is a WSL distribution.
+      False: told in the log and a message box }
     function RunsHere: Boolean;
     { the same for a command from outside, which no message box may hold up: an exception when it is not }
     procedure CheckRunsHere;
@@ -87,7 +96,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, Win32.System.Threading, System.Json, System.Lang, System.Process, System.UITypes, Vcl.Base.Dialogs, IdeShell, IdeStrings, IdeFiles, IdeToolPaths, LumiProjectFile, LumiTarget;
+  System.IOUtils, Win32.System.Threading, System.Json, System.Lang, System.Process, System.UITypes, Vcl.Base.Dialogs, IdeShell, IdeStrings, IdeFiles, IdeToolPaths, LumiProjectFile, LumiTarget, LumiWsl;
 {$ENDREGION}
 
 type
@@ -399,7 +408,7 @@ begin
   if Host <> '' then
     Result := ExpandFileName(TPath.Combine(Shell.FFolder, Host))
   else if ServerConfig <> '' then
-    Result := ExtractFilePath(LumiExePath) + 'lumiserver.exe';
+    Result := ExtractFilePath(LumiExePath) + if IsForLinux then TargetNames[btLinux64] + '\lumiserver' else 'lumiserver.exe';
 end;
 
 function TIdeRun.ServerConfig: string;
@@ -423,13 +432,23 @@ function TIdeRun.RunArguments: TArray<string>;
 begin
   Result := nil;
   if ServerConfig <> '' then
-    Result := ['run', ServerConfig, '--services', ExtractFileDir(Shell.LastOutput), '--developer'];
+  begin
+    var Config := ServerConfig;
+    var Services := ExtractFileDir(Shell.LastOutput);
+    if IsForLinux then
+    begin
+      Config := WslPath(Distribution, Config);
+      Services := WslPath(Distribution, Services);
+    end;
+    Result := ['run', Config, '--services', Services, '--developer'];
+  end;
   Result := Result + SplitArguments(RunParameters);
 end;
 
 function TIdeRun.CanStart(const ATarget: string): Boolean;
 begin
-  Result := SameText(ExtractFileExt(ATarget), '.exe');
+  { a program for Linux has any name but a library's }
+  Result := if IsForLinux then not SameText(ExtractFileExt(ATarget), '.so') else SameText(ExtractFileExt(ATarget), '.exe');
   if Result then
     Exit;
   var Said := SRes(@SRunNeedsHost, [ExtractFileName(ATarget)]);
@@ -438,20 +457,41 @@ begin
     ShowMessageBox(Said, mkInformation, [mbnOk]);
 end;
 
+function TIdeRun.IsForLinux: Boolean;
+begin
+  Result := (Shell.FFolder <> '') and (Shell.ProjectArea.ProjectTarget(Shell.FFolder) = btLinux64);
+end;
+
+function TIdeRun.Distribution: string;
+begin
+  Result := WslDistribution(Shell.Options.LinuxDistribution);
+end;
+
+function TIdeRun.LinuxArguments(const AProgram: string; const AArguments: TArray<string>; const AFolder: string;
+  const AEnvironment: TArray<string>): TArray<string>;
+begin
+  { WSL passes on none of the variables the IDE has: the user's own are named }
+  var Variables: TArray<string> := nil;
+  for var Line in Shell.Options.EnvironmentOverrides.Split([#13, #10], TStringSplitOptions.ExcludeEmpty) do
+    if Pos('=', Line) > 1 then
+      Variables := Variables + [Trim(Copy(Line, 1, Pos('=', Line) - 1)) + Copy(Line, Pos('=', Line), MaxInt)];
+  Result := WslArguments(Distribution, AFolder, AProgram, AArguments, Variables + AEnvironment);
+end;
+
 function TIdeRun.RunsHere: Boolean;
 begin
-  Result := Shell.ProjectArea.ProjectTarget(Shell.FFolder) = btWin64;
+  Result := not IsForLinux or (Distribution <> '');
   if Result then
     Exit;
-  Shell.Log(SRes(@SRunOtherTarget), okWarning);
+  Shell.Log(SRes(@SRunNoWsl), okWarning);
   if not Vcl.Base.Forms.Application.Unattended then
-    ShowMessageBox(SRes(@SRunOtherTarget), mkInformation, [mbnOk]);
+    ShowMessageBox(SRes(@SRunNoWsl), mkInformation, [mbnOk]);
 end;
 
 procedure TIdeRun.CheckRunsHere;
 begin
-  if Shell.ProjectArea.ProjectTarget(Shell.FFolder) <> btWin64 then
-    raise Exception.Create('the project is built for Linux ("target": "linux64"): its program does not run here');
+  if IsForLinux and (Distribution = '') then
+    raise Exception.Create('the project is built for Linux ("target": "linux64"): its program runs in WSL, and no Linux distribution is installed (wsl --install)');
 end;
 
 function TIdeRun.RunFolder: string;
@@ -483,7 +523,12 @@ begin
     Shell.BuildForDebugging := False;
   end;
   if Shell.LastBuildOk and (Shell.LastOutput <> '') and CanStart(RunTarget) then
-    ProfileProgram(RunTarget, RunArguments);
+    try
+      ProfileProgram(RunTarget, RunArguments);
+    except
+      on E: EWsl do
+        Shell.Log(SRes(@SRunWslFailed, [E.Message]), okError);
+    end;
 end;
 
 function TIdeRun.RunningPrograms: TArray<TRunningProgram>;
@@ -550,9 +595,19 @@ begin
   Shell.StartLeakReport(Target);
   try
     try
-      Running := TStartedProgram.Create(Target, RunArguments, RunFolder,
-        RunEnvironment + Shell.ProgramLog.RelayEnvironment);
+      if IsForLinux then
+        { neither the program log nor the leak report: a pipe and a file of Windows }
+        Running := TStartedProgram.Create(WslExe, LinuxArguments(Target, RunArguments, RunFolder, RunEnvironment),
+          ExtractFilePath(Shell.LastOutput))
+      else
+        Running := TStartedProgram.Create(Target, RunArguments, RunFolder,
+          RunEnvironment + Shell.ProgramLog.RelayEnvironment);
     except
+      on E: EWsl do
+      begin
+        Shell.Log(SRes(@SRunWslFailed, [E.Message]), okError);
+        Exit;
+      end;
       on EElevationRequired do
       begin
         { its manifest asks for administrator rights: with the user's consent, elevated }
@@ -569,7 +624,8 @@ begin
         end;
       end;
     end;
-    Shell.DiagTools.Attach(Running.ProcessID, Target);
+    if not IsForLinux then
+      Shell.DiagTools.Attach(Running.ProcessID, Target);
   finally
     StopLeakReport;
   end;

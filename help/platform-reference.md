@@ -179,8 +179,9 @@ program, a library or a package for x86-64 Linux, into `out\linux64`: `Shop`, `l
 builds the platform's packages for it first. There is no `Vcl.*` and no Windows API there: a unit that uses them stops the
 build with `LUMI0102`, which names the unit; leave the code out with `{$IFDEF MSWINDOWS}`. Reports (`report`, `reportdata`), Excel
 (`dataexport`, `dataexcel`, `sheet`) and `ai` are there; a report needs a TrueType font with Hangul on the server, or in
-`fonts` beside the program. Only `lumi build`, `rebuild` and
-`check` take the target: the program runs on Linux, not here. A service project is packed for Linux as well: `lumi lib add
+`fonts` beside the program. `lumi build`, `rebuild`, `check` and
+`run` take the target. `lumi run <project> --target=linux64 -- <arguments>` runs it in WSL (the distribution in `LUMI_WSL`, else the
+default one) and shows its output; lumiStudio runs and debugs it there as well (`run.start`, `debug.start`). A service project is packed for Linux as well: `lumi lib add
 <lumiServer> --target=linux64` once, then `lumi package --target=linux64` writes a `.tar.gz` with the server in it.
 `help\en\linux-programs.md` is the guide.
 

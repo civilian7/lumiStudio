@@ -3,7 +3,7 @@ packages of its own, a library, one with a database, a service (when lumiServer 
 
 python -I tests\\run_linuxtarget.py [--wsl=<distribution>]
 Builds the platform's library for Linux first when it is not as the sources are (about a minute). With --wsl the programs
-are run there too; without it their files are looked at. A toolchain that does not build for Linux: said to be skipped.
+are run there too, and the debugger (tests\\debugger, a minute more); without it their files are looked at. A toolchain that does not build for Linux: said to be skipped.
 Prints LINUX TARGET OK, exit code 0, when every check passes."""
 
 from concurrent.futures import ThreadPoolExecutor
@@ -243,8 +243,19 @@ typos = [d for d in answer.get('diagnostics', []) if 'Missing' in d.get('message
 check(code != 0 and typos and typos[0].get('line') == 4 and typos[0].get('file', '').endswith('Typo.fpr'),
       'a compiler error has its place', answer.get('diagnostics'))
 
-code, answer = lumi('run', WORK / 'hello')
-check(code != 0 and refused(answer, 'LUMI0102', 'runs there'), 'lumi run is refused', said(answer))
+for command, more in [('tests', []), ('run', ['--shot'])]:
+    code, answer = lumi(command, WORK / 'hello', *more)
+    check(code != 0 and refused(answer, 'LUMI0102', 'for Linux'), ' '.join(['lumi', command, *more, 'is refused']), said(answer))
+if WSL:
+    # a folder with a space and Hangul: the linker's and WSL's file names
+    write('인자 하나/Echo.fpr', "program Echo;\n\nuses\n  System.SysUtils;\n\nbegin\n  for var I := 1 to ParamCount do\n"
+          "    WriteLn(ParamStr(I));\n  WriteLn(ExtractFileName(ExtractFileDir(ParamStr(0))));\n  Halt(ParamCount);\nend.\n")
+    project('인자 하나', main='Echo.fpr', target='linux64')
+    words = ['a b', 'c"d', '*', '$HOME', 'x\\', '한글']
+    run = subprocess.run([str(LUMI), 'run', str(WORK / '인자 하나'), '--', *words], capture_output=True, timeout=120,
+                         env={**os.environ, 'LUMI_WSL': WSL}, creationflags=FLAGS)
+    out = run.stdout.decode('utf-8', 'replace').replace('\r', '')
+    check(run.returncode == 0 and '\n'.join([*words, 'linux64', '  the program ended with 6']) in out, 'lumi run runs it in WSL', out)
 wrong = subprocess.run([str(LUMI), 'build', str(WORK / 'hello'), '--target=mac'], capture_output=True, creationflags=FLAGS)
 check(wrong.returncode == 2 and b'win64 or linux64' in wrong.stdout, 'a target there is none of', wrong.stdout)
 
@@ -262,4 +273,20 @@ check(is_elf(hello) and is_elf(shop / 'Shop'), 'the Linux programs stay')
 
 code, answer = lumi('clean', WORK / 'hello')
 check(code == 0 and not hello.exists() and (hello.parent / 'keep.txt').is_file(), 'lumi clean takes the program alone', answer)
+
+if WSL:
+    # two builds in one folder would wait for each other
+    for folder in ('debugger', 'debugger/threads'):
+        code, answer = lumi('build', ROOT / 'tests' / folder, '--target=linux64')
+        check(code == 0, f'tests/{folder} for Linux', said(answer))
+
+    def debug(name):
+        run = subprocess.run([sys.executable, str(ROOT / 'tests' / 'debugger' / f'{name}.py'), f'--wsl={WSL}'], capture_output=True,
+                             timeout=300, creationflags=FLAGS, env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
+        return name, run.returncode, (run.stdout + run.stderr).decode('utf-8', 'replace')
+
+    with ThreadPoolExecutor(3) as pool:
+        for name, code, out in pool.map(debug, ['session', 'attach', 'threads']):
+            check(code == 0, f'the debugger on Linux: {name}.py',
+                  [line for line in out.splitlines() if not line.startswith('ok')][:10])
 finish()

@@ -45,7 +45,29 @@ chmod +x Shop
 
 glibc 2.34 이상인 배포판(Rocky Linux 9, Ubuntu 22.04 이후)이 필요합니다.
 
-IDE는 Linux 프로그램을 실행하거나 디버깅하지 않습니다. `lumi run`과 `lumi tests`도 Windows용만 됩니다. `lumi package`는 서비스 프로젝트만 Linux용으로 만듭니다.
+`lumi tests`는 Windows용만 됩니다. `lumi package`는 서비스 프로젝트만 Linux용으로 만듭니다.
+
+## 실행과 디버깅
+
+Linux 프로그램은 이 PC의 WSL에서 실행하고 디버깅합니다. WSL이 없으면 터미널에서 배포판을 하나 설치하세요.
+
+```text
+wsl --install
+```
+
+IDE에서는 Windows 프로그램과 같은 메뉴와 단축키를 씁니다. 중단점, 한 단계씩 실행, 호출 스택, 지역 변수, 조사식, 프로파일러가 됩니다. 서비스 프로젝트는 Linux용 `lumiserver`로 실행됩니다.
+
+명령줄에서는 `lumi run`을 씁니다. `--` 뒤의 인자가 프로그램에 전달됩니다.
+
+```text
+lumi run OrderServer --target=linux64 -- --port 8080
+```
+
+배포판이 여러 개면 WSL의 기본 배포판을 씁니다. 다른 배포판은 `도구 > 옵션`의 `컴파일과 실행` 페이지에서 고르거나, 환경 변수 `LUMI_WSL`에 이름을 적습니다.
+
+- 프로그램에는 프로젝트 옵션의 환경 변수와 IDE 옵션의 환경 변수만 전달됩니다. Windows의 다른 환경 변수를 `lumi run`으로 전달하려면 이름을 WSL의 변수 `WSLENV`에 적습니다(`set WSLENV=ORDER_SECRET`).
+- `프로세스에 연결`, 프로그램 로그, 메모리 누수 보고, 진단 도구, 힙 스냅샷은 Windows 프로그램에서만 됩니다.
+- 터미널에서 직접 실행한 프로그램이 아직 돌고 있으면, 다시 빌드해도 WSL이 이전 내용을 실행할 수 있습니다. 먼저 끝내세요.
 
 ## 데이터베이스
 

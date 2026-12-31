@@ -55,6 +55,8 @@ type
       minimized while the program it started runs }
     ShowCommandLine: Boolean;
     MinimizeOnRun: Boolean;
+    { the WSL distribution programs for Linux are run and debugged in; '' WSL's default one }
+    LinuxDistribution: string;
     { Tools > Options > Environment Variables (Delphi's user overrides): NAME=value lines, given to the programs
       run and debugged }
     EnvironmentOverrides: string;
@@ -309,7 +311,7 @@ begin
     'hiddenTools', HiddenTools, 'toolCaptions', ToolCaptions, 'editorFont', EditorFont, 'editorFontSize', EditorFontSize, 'uiFont', UIFont, 'uiFontSize', UIFontSize, 'bottomFullWidth', BottomFullWidth, 'leftTabs', LeftTabs, 'rightTabs', RightTabs, 'bottomTabs', BottomTabs, 'filesPinned', FilesPinned, 'disabledPackages', DisabledPackages, 'filesSourceOnly', FilesSourceOnly, 'filesBuildOutput', FilesBuildOutput, 'filesHidden', FilesHidden, 'filesFollow', FilesFollow, 'tabWidth', TabWidth,
     'autoCompletion', AutoCompletion, 'fadeUnused', FadeUnused, 'spelling', Spelling, 'spellLanguages', SpellLanguages, 'inspections', Inspections, 'disabledInspections', DisabledInspections, 'structPatterns', StructPatterns, 'formatIndent', FormatIndent, 'formatBlankLines', FormatBlankLines, 'formatCommaSpace', FormatCommaSpace, 'formatAssignSpace', FormatAssignSpace, 'formatKeywords', FormatKeywords, 'formatOnSave', FormatOnSave, 'notifyExceptions', NotifyExceptions, 'debugChildren', DebugChildren, 'ignoredExceptions', IgnoredExceptions, 'theme', Theme, 'lightTheme', LightTheme, 'darkTheme', DarkTheme, 'language', Language, 'windowPlace', WindowPlace, 'startupDesktop', StartupDesktop, 'debugDesktop', DebugDesktop,
     'favoriteProjects', FavoriteProjects, 'showBuildProgress', ShowBuildProgress, 'showCommandLine', ShowCommandLine,
-    'minimizeOnRun', MinimizeOnRun, 'environmentOverrides',
+    'minimizeOnRun', MinimizeOnRun, 'linuxDistribution', LinuxDistribution, 'environmentOverrides',
     EnvironmentOverrides, 'completionDelay', CompletionDelay, 'autoParameterHints', AutoParameterHints,
     'inspectorInstances', InspectorInstances, 'inspectorStatusBar', InspectorStatusBar, 'inspectorGridLines',
     InspectorGridLines, 'inspectorGutter', InspectorGutter, 'inspectorHints', InspectorHints, 'inspectorSearch', InspectorSearch, 'inspectorBold', InspectorBold, 'autoRecover', AutoRecover, 'notifyReloads', NotifyReloads, 'outsideRights', OutsideRights,
@@ -446,6 +448,8 @@ begin
       Result.ShowCommandLine := Doc.B['showCommandLine'];
     if Doc.Contains('minimizeOnRun') then
       Result.MinimizeOnRun := Doc.B['minimizeOnRun'];
+    if Doc.Contains('linuxDistribution') then
+      Result.LinuxDistribution := Doc.S['linuxDistribution'];
     if Doc.Contains('environmentOverrides') then
       Result.EnvironmentOverrides := Doc.S['environmentOverrides'];
     if Doc.Contains('completionDelay') then

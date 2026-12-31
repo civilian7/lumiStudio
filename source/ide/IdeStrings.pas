@@ -210,7 +210,9 @@ resourcestring
   SEvaluateButton = '평가(&E)';
   SEvaluateModify = '수정(&M)';
   SDebugDetached = '%s 에서 분리했습니다. 프로그램은 계속 실행됩니다.';
-  SRunOtherTarget = 'Linux 프로그램은 IDE에서 실행하거나 디버깅할 수 없습니다. 빌드한 파일을 Linux에서 실행하세요.';
+  SRunNoWsl = 'Linux 프로그램을 실행하려면 WSL이 필요합니다. 터미널에서 wsl --install을 실행해 배포판을 설치하세요.';
+  SRunWslFailed = 'WSL에서 실행하지 못했습니다: %s';
+  SDebugNoLinuxDebugger = 'Linux용 디버거가 없습니다. 터미널에서 lumi lib --target=linux64를 실행하세요.';
   SRunNeedsHost = '%s 파일은 직접 실행할 수 없습니다. 프로젝트 옵션의 디버거 페이지에서 호스트 애플리케이션을 지정하세요.';
   SLanguageAddTitle = '언어 추가';
   SLanguageRemoveTitle = '언어 제거';
@@ -340,6 +342,8 @@ resourcestring
   SOptionsSectionRunning = '실행';
   SOptionsShowCommandLine = '명령줄 표시(&S)';
   SOptionsMinimizeOnRun = '실행할 때 최소화(&M)';
+  SOptionsLinuxDistribution = 'Linux용 WSL 배포판(&W)';
+  SOptionsDefaultDistribution = 'WSL 기본 배포판';
   SOptionsSectionSystemVariables = '시스템 변수(&S)';
   SOptionsSystemVariables = '시스템 변수';
   SEnvColumnVariable = '변수';
@@ -1455,7 +1459,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1418] of TResStringItem = (
+  IdeStringItems: array[0..1422] of TResStringItem = (
     (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
     (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
@@ -1532,7 +1536,9 @@ const
     (Res: @SEvaluateButton; Name: 'SEvaluateButton'),
     (Res: @SEvaluateModify; Name: 'SEvaluateModify'),
     (Res: @SDebugDetached; Name: 'SDebugDetached'),
-    (Res: @SRunOtherTarget; Name: 'SRunOtherTarget'),
+    (Res: @SRunNoWsl; Name: 'SRunNoWsl'),
+    (Res: @SRunWslFailed; Name: 'SRunWslFailed'),
+    (Res: @SDebugNoLinuxDebugger; Name: 'SDebugNoLinuxDebugger'),
     (Res: @SRunNeedsHost; Name: 'SRunNeedsHost'),
     (Res: @SLanguageAddTitle; Name: 'SLanguageAddTitle'),
     (Res: @SLanguageRemoveTitle; Name: 'SLanguageRemoveTitle'),
@@ -1784,6 +1790,8 @@ const
     (Res: @SOptionsSectionRunning; Name: 'SOptionsSectionRunning'),
     (Res: @SOptionsShowCommandLine; Name: 'SOptionsShowCommandLine'),
     (Res: @SOptionsMinimizeOnRun; Name: 'SOptionsMinimizeOnRun'),
+    (Res: @SOptionsLinuxDistribution; Name: 'SOptionsLinuxDistribution'),
+    (Res: @SOptionsDefaultDistribution; Name: 'SOptionsDefaultDistribution'),
     (Res: @SOptionsSectionSystemVariables; Name: 'SOptionsSectionSystemVariables'),
     (Res: @SOptionsSystemVariables; Name: 'SOptionsSystemVariables'),
     (Res: @SEnvColumnVariable; Name: 'SEnvColumnVariable'),

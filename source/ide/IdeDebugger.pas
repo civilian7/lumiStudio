@@ -75,6 +75,8 @@ type
     StopReason: string;
     { the program's process, 0 without a session; the exit code of the last one }
     ProgramId: Cardinal;
+    { this session's program runs in WSL: its process ids are Linux' own }
+    IsLinuxSession: Boolean;
     LastExitCode: Integer;
     { run.capture reads the stops: nobody is asked about an exception }
     IsQuiet: Boolean;
@@ -127,6 +129,8 @@ type
     { Delphi's Trace to Next Source Line }
     procedure DebugNextLine;
     { the debugger (lumidbg) with these arguments - run <exe> or attach <id> - its events read }
+    { StartDebugger's link to lumidbg in WSL (bin\linux64\lumidbg) for a program for Linux; False: told in the log }
+    function StartLinuxDebugger(const AArguments: TArray<string>; const AProgram: string): Boolean;
     procedure StartDebugger(const AArguments: TArray<string>; const AProgram: string; AElevated: Boolean = False);
     { Delphi's: a debug session in the Debug Desktop (View > Desktops > Set Debug Desktop) when one is set, the
       layout before it put back when the session ends }
@@ -244,7 +248,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.UITypes, System.Math, System.RegularExpressions, Win32.System.Threading, Vcl.Events, Vcl.Memo, Vcl.Edit, Vcl.Samples.Spin, Vcl.Labels, Vcl.CheckControls, System.Lang,
-  Vcl.InputDialog, Vcl.Buttons, IdeShell, LumiProjectFile, IdeStrings, IdeMenus, IdeToolPaths;
+  Vcl.InputDialog, Vcl.Buttons, IdeShell, LumiProjectFile, IdeStrings, IdeMenus, IdeToolPaths, LumiTarget, LumiWsl;
 {$ENDREGION}
 
 { the placeholder child: a node that has members shows its expander before they are read }
@@ -322,7 +326,8 @@ end;
 
 function TIdeDebugger.DebugRunning: Boolean;
 begin
-  Result := Assigned(Debugger) and Debugger.Running;
+  { a session told as ended is over, though the debugger's process (wsl.exe) may take a moment more }
+  Result := InSession and Assigned(Debugger) and Debugger.Running;
 end;
 
 procedure TIdeDebugger.DebugSend(const AJson: string);
@@ -438,7 +443,12 @@ begin
   if not Shell.Runner.CanStart(Target) then
     Exit;
   PendingRunTo := AStopAt;
-  StartDebugger(['run', Target] + Shell.Runner.RunArguments, Target);
+  try
+    StartDebugger(['run', Target] + Shell.Runner.RunArguments, Target);
+  except
+    on E: EWsl do
+      Shell.Log(SRes(@SRunWslFailed, [E.Message]), okError);
+  end;
 end;
 
 procedure TIdeDebugger.ApplyDebuggerEnvironment;
@@ -448,6 +458,42 @@ begin
   SetEnvironmentVariable('LUMIDBG_SYMBOLS', PChar(Shell.Options.SymbolPath));
   var ChildrenFlag: string := if Shell.Options.DebugChildren then '1' else '0';
   SetEnvironmentVariable('LUMIDBG_CHILDREN', PChar(ChildrenFlag));
+end;
+
+function TIdeDebugger.StartLinuxDebugger(const AArguments: TArray<string>; const AProgram: string): Boolean;
+begin
+  var Tool := ExtractFilePath(LumiExePath) + TargetNames[btLinux64] + '\lumidbg';
+  if not FileExists(Tool) then
+  begin
+    Shell.Log(SRes(@SDebugNoLinuxDebugger), okError);
+    Exit(False);
+  end;
+  try
+    var Distribution := Shell.Runner.Distribution;
+    var ChildrenFlag: string := if Shell.Options.DebugChildren then '1' else '0';
+    var SymbolsFlag: string := if Shell.Options.LoadAllSymbols then '1' else '0';
+    var Variables: TArray<string> := ['LUMIDBG_MODULE_SYMBOLS=' + SymbolsFlag, 'LUMIDBG_CHILDREN=' + ChildrenFlag];
+    var Folder := ExtractFilePath(AProgram);
+    if SameText(AProgram, Shell.Runner.RunTarget) then
+    begin
+      Folder := Shell.Runner.RunFolder;
+      Variables := Shell.Runner.RunEnvironment + Variables + ['LUMIDBG_FOLDER=' + WslPath(Distribution, ExcludeTrailingPathDelimiter(Folder))];
+    end;
+    { run or profile, the program, its arguments }
+    var Arguments := Copy(AArguments);
+    Arguments[1] := WslPath(Distribution, AProgram);
+    var Options := TProcOptions.Create;
+    Options.TimeoutMs := 0;
+    Options.Encoding := peUtf8;
+    Debugger := TProcessLink.Create(WslExe, Shell.Runner.LinuxArguments(Tool, Arguments, Folder, Variables), Options);
+    Result := True;
+  except
+    on E: EWsl do
+    begin
+      Shell.Log(SRes(@SRunWslFailed, [E.Message]), okError);
+      Result := False;
+    end;
+  end;
 end;
 
 procedure TIdeDebugger.StartDebugger(const AArguments: TArray<string>; const AProgram: string; AElevated: Boolean);
@@ -464,23 +510,33 @@ begin
     EventLog.Items.Clear;
   ApplyDebuggerEnvironment;
   var Lumi := LumiExePath;
-  var Options := TProcOptions.Create;
-  Options.TimeoutMs := 0;
-  Options.Encoding := peUtf8;
-  { Project Options > Debugger: the program's working folder (lumidbg takes it, LUMIDBG_FOLDER) and its environment
-    variables (lumidbg's, which the program inherits). Another program - a test, one profiled - starts in its own
-    folder: the project's may be gone (Clean) }
-  if (Shell.FFolder <> '') and SameText(AProgram, Shell.Runner.RunTarget) then
-    Options.Env := Shell.Runner.RunEnvironment + ['LUMIDBG_FOLDER=' + Shell.Runner.RunFolder];
-  { the program's log to the IDE (TLogRelay) }
-  Options.Env := Options.Env + Shell.ProgramLog.RelayEnvironment;
-  if AElevated then
+  { attached to a program of Windows: whatever the project is built for }
+  IsLinuxSession := Shell.Runner.IsForLinux and (AArguments[0] <> 'attach');
+  if IsLinuxSession then
   begin
-    { the elevated start does not inherit the IDE's environment: its variables go with it }
-    Debugger := TElevatedLink.Create(ExtractFilePath(Lumi) + 'lumidbg.exe', AArguments, Options.Env, GetCurrentDir);
+    if not StartLinuxDebugger(AArguments, AProgram) then
+      Exit;
   end
   else
-    Debugger := TProcessLink.Create(ExtractFilePath(Lumi) + 'lumidbg.exe', AArguments, Options);
+  begin
+    var Options := TProcOptions.Create;
+    Options.TimeoutMs := 0;
+    Options.Encoding := peUtf8;
+    { Project Options > Debugger: the program's working folder (lumidbg takes it, LUMIDBG_FOLDER) and its environment
+      variables (lumidbg's, which the program inherits). Another program - a test, one profiled - starts in its own
+      folder: the project's may be gone (Clean) }
+    if (Shell.FFolder <> '') and SameText(AProgram, Shell.Runner.RunTarget) then
+      Options.Env := Shell.Runner.RunEnvironment + ['LUMIDBG_FOLDER=' + Shell.Runner.RunFolder];
+    { the program's log to the IDE (TLogRelay) }
+    Options.Env := Options.Env + Shell.ProgramLog.RelayEnvironment;
+    if AElevated then
+    begin
+      { the elevated start does not inherit the IDE's environment: its variables go with it }
+      Debugger := TElevatedLink.Create(ExtractFilePath(Lumi) + 'lumidbg.exe', AArguments, Options.Env, GetCurrentDir);
+    end
+    else
+      Debugger := TProcessLink.Create(ExtractFilePath(Lumi) + 'lumidbg.exe', AArguments, Options);
+  end;
   ThreadList.Items.Clear;
   ThreadNames.Clear;
   ModuleList.Items.Clear;
@@ -783,8 +839,11 @@ begin
     { the program under the debugger: Diagnostic Tools watches it }
     if (Kind = 'started') and Event.Contains('process') then
     begin
-      ProgramId := Cardinal(Event.I['process']);
-      Shell.DiagTools.Attach(Event.I['process'], Shell.LastOutput);
+      if not IsLinuxSession then
+      begin
+        ProgramId := Cardinal(Event.I['process']);
+        Shell.DiagTools.Attach(Event.I['process'], Shell.LastOutput);
+      end;
       Shell.Runner.ProgramStarted;
     end;
     { the event log: its time and what it said (stack and value answers are the panels') }
