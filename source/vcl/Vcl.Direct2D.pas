@@ -6032,6 +6032,11 @@ var
   LGeometry: ID2D1PathGeometry;
   LSink: ID2D1GeometrySink;
 begin
+  if GD2DSquareCorners then
+  begin
+    ARadius := 0;
+    AFlare := 0;
+  end;
   LBrush := GetBrush(AColor, AAlpha);
   { FillRect 와 동일한 device-loss nil 가드 }
   if (FTarget = nil) or (LBrush = nil) then
@@ -6061,6 +6066,11 @@ var
   LSink: ID2D1GeometrySink;
   LEnd: D2D1_FIGURE_END;
 begin
+  if GD2DSquareCorners then
+  begin
+    ARadius := 0;
+    AFlare := 0;
+  end;
   LBrush := GetBrush(AColor, AAlpha);
   { FillRect 와 동일한 device-loss nil 가드 }
   if (FTarget = nil) or (LBrush = nil) then

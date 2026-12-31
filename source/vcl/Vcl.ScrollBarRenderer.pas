@@ -908,7 +908,8 @@ begin
     LAlpha := TScrollBarMetrics.ThumbActiveAlpha;
   end;
 
-  var LRadius := MulDiv(LRadiusLogical, AState.PPI, 96);
+  { the ends of the thumb are square too in a flat look, not a pill }
+  var LRadius := if GD2DSquareCorners then 0 else MulDiv(LRadiusLogical, AState.PPI, 96);
   if LRadius > 0 then
   begin
     AD2D.FillRoundRect(LThumb, LRadius, LColor, LAlpha);
