@@ -3,7 +3,7 @@ program ObjectJsonTest;
 { System.ObjectJson: an object's published properties as JSON and back - every kind of value there and back, a part
   applied, each problem's code, enumerations without their prefix, both forms of a set, strings and collections
   replaced, components by name, a key that depends on a later one, checking without setting, defaults left out,
-  old keys, an object's own keys, the update scope, the depth limit, the cache. }
+  old keys, an object's own keys, the update scope, the depth limit, the cache. And System.Json's assignments within one document. }
 
 {$APPTYPE CONSOLE}
 
@@ -11,6 +11,7 @@ program ObjectJsonTest;
 uses
   LumiTests,
   WideSample,
+  JsonAssignTests,
   ObjectJsonTests;
 {$ENDREGION}
 
