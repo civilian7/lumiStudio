@@ -71,6 +71,7 @@ type
     FOnFilterChange: TNotifyEvent;
     FSort: TIdePaletteSort;
     FOnPick: TIdePaletteClassEvent;
+    FOnPointer: TNotifyEvent;
     FOnPlace: TIdePaletteClassEvent;
     FIconOf: TFunc<TClass, string>;
     FDescriptionOf: TFunc<TClass, string>;
@@ -174,6 +175,10 @@ type
     { a template double clicked (or Enter): to be placed on the form }
     property OnTemplate: TIdePaletteTemplateEvent read FOnTemplate write FOnTemplate;
     property OnPick: TIdePaletteClassEvent read FOnPick write FOnPick;
+    { Esc with no filter: the host goes back to selecting. }
+    property OnPointer: TNotifyEvent read FOnPointer write FOnPointer;
+    { No row is the chosen one. }
+    procedure ClearSelection;
     property OnPlace: TIdePaletteClassEvent read FOnPlace write FOnPlace;
     { a right click: the palette's own menu (its sort), at the click in screen coordinates }
     property OnMenu: TIdePaletteMenuEvent read FOnMenu write FOnMenu;
@@ -831,6 +836,12 @@ begin
   Invalidate;
 end;
 
+procedure TIdeToolPalette.ClearSelection;
+begin
+  FSelected := -1;
+  Invalidate;
+end;
+
 function TIdeToolPalette.ArrowKeysMoveSelection: Boolean;
 begin
   Result := True;
@@ -945,7 +956,9 @@ begin
       end;
     VK_ESCAPE:
       if FFilter <> '' then
-        Filter := '';
+        Filter := ''
+      else if Assigned(FOnPointer) then
+        FOnPointer(Self);
     VK_BACK:
       if FFilter <> '' then
         Filter := Copy(FFilter, 1, Length(FFilter) - 1);

@@ -548,6 +548,34 @@ def undo_and_redo_on_the_form(ide):
     return wrong(until(lambda: str(left()) == after), 'Shift+Ctrl+Z does not move it again')
 
 
+def palette_back_to_selecting(ide):
+    """a component taken from the palette and thought better of: the arrow, Esc on the form, Esc in the palette"""
+    ide.show('form')
+    count = lambda: len(ide.call('designer.state')['components'])
+    form, before = ide.editor(), count()
+
+    def take(name):
+        row = next((r for r in ide.look() if r['cls'] == 'TIdeToolPalette'), None)
+        ide.click(row, at=(60, 24 + 12))
+
+    def arrow():
+        ide.click('선택 모드')
+
+    for way, back in (('the arrow', arrow), ('Esc in the palette', lambda: ide.press('Esc'))):
+        take(way)
+        back()
+        ide.click(form, at=(130, 130))
+        if count() != before:
+            return '%s: the click on the form still places a component' % way
+    ide.click(form, at=(130, 130))
+    take('')
+    ide.click(form, at=(130, 130))
+    if not until(lambda: count() == before + 1):
+        return 'the chosen component is not placed'
+    ide.click(form, at=(300, 250))
+    return wrong(count() == before + 1, 'a second click places another one')
+
+
 def delete_component(ide):
     ide.show('form')
     ide.call('designer.select', name='Panel1')
@@ -905,7 +933,7 @@ PATHS = [first_program, review_reverts_a_file, review_reverts_one_change, review
          review_added_and_deleted, assistant_again, windows_by_key, rename_in_the_code, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
          save_while_typing_a_property, delete_key_while_typing_a_property, save_from_the_project_tree, find_and_find_again,
-         undo_and_redo_on_the_form, delete_component,
+         undo_and_redo_on_the_form, palette_back_to_selecting, delete_component,
          compile_what_is_typed, closing_asks_about_what_is_not_saved]
 
 

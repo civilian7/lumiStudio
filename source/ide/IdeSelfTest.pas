@@ -3908,6 +3908,20 @@ begin
     ExecuteCommand('designer.select', '{"name":"Label1"}');
     Design.Designer.DeleteSelected;
     Design.Designer.Select(NameEdit);
+    { the arrow beside the filter: up while a component waits to be placed; a click on it, or Esc on the form, selects again }
+    var Arrow := Shell.PaletteArrow;
+    var ArrowSteps := BoolToStr(Arrow.Down, True);
+    Shell.FormDesigner.PalettePick(Shell.Palette, Vcl.Buttons.TButton);
+    ArrowSteps := ArrowSteps + ' ' + BoolToStr(Arrow.Down, True);
+    Arrow.Click;
+    ArrowSteps := ArrowSteps + ' ' + BoolToStr(Arrow.Down and (Design.Designer.PlaceClass = nil), True);
+    Arrow.Click;
+    ArrowSteps := ArrowSteps + ' ' + BoolToStr(Arrow.Down, True);
+    Shell.FormDesigner.PalettePick(Shell.Palette, Vcl.Buttons.TButton);
+    Design.Designer.KeyDown(VK_ESCAPE, False, False, False);
+    ArrowSteps := ArrowSteps + ' ' + BoolToStr(Arrow.Down and (Design.Designer.PlaceClass = nil) and
+      (Shell.Palette.SelectedClass = nil), True);
+    Check('palette: back to selecting', ArrowSteps = 'True False True True True', ArrowSteps);
     Design.Designer.PlaceClass := Vcl.Buttons.TButton;
     Shell.OpenFile(TPath.Combine(Shell.FFolder, 'Hello.pas'));
     var DesignCount := Design.Surface.ComponentCount;

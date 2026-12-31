@@ -7,7 +7,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.UITypes, System.RegularExpressions, Winapi.Windows, Winapi.Messages,
+  Vcl.Buttons, System.SysUtils, System.Classes, System.UITypes, System.RegularExpressions, Winapi.Windows, Winapi.Messages,
   Win32.Storage.FileSystem, Win32.UI.WindowsAndMessaging, Win32.Graphics.Gdi, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Graphics,
   Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.Designer, Vcl.Timers, System.Json, Vcl.TreeView, Vcl.Memo, Vcl.ImgList, Vcl.ListBox, Vcl.Direct2D, Vcl.ListView,
   Vcl.PageControl, Vcl.Dock.Panel, Vcl.Dock.Host, Vcl.Dock.Splitter, Vcl.Splitter, Vcl.Panel, Vcl.ComboBox, Vcl.Edit, Vcl.ButtonEdit, Vcl.Labels, Insight.Outline, Vcl.Tabs,
@@ -452,6 +452,8 @@ type
     FileFilter: TEdit;
     { the tool palette's search box (Delphi's): above the list, typing in the list comes here }
     PaletteFilter: TEdit;
+    { beside the filter: down while a click on the form selects, up while it places the chosen component }
+    PaletteArrow: Vcl.Buttons.TSpeedButton;
     { Find in Files' folder when not the project's (the file explorer's Find in Folder) }
     FindInFilesFolder: string;
     { the tab Follow the Editor followed last }
@@ -1491,7 +1493,7 @@ uses
   Vcl.Divider,
   System.IOUtils, System.Math, System.TypInfo, System.Masks, System.Generics.Collections, Win32.System.Threading, Win32.System.Memory,
   Win32.UI.Shell, Win32.System.Ole, Vcl.Base.Dialogs, Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, Vcl.FormFile, Vcl.CommandServer, Vcl.Events,
-  Vcl.TabStyleRenderer, Vcl.TextEditor.Diff, Vcl.Controls, Vcl.Dock.Types, Vcl.Buttons, Vcl.Samples.Spin, Insight.Lexer, Vcl.Inspector.Rtti, System.Lang,
+  Vcl.TabStyleRenderer, Vcl.TextEditor.Diff, Vcl.Controls, Vcl.Dock.Types, Vcl.Samples.Spin, Insight.Lexer, Vcl.Inspector.Rtti, System.Lang,
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
@@ -2511,9 +2513,26 @@ begin
   NewPanel('dependencies', ProjectArea.DependencyTree, RightDock);
   { the palette under its search box }
   var PalettePanel := TPanel.Create(Self);
+  var PaletteTop := TPanel.Create(PalettePanel);
+  PaletteTop.Parent := PalettePanel;
+  PaletteTop.Align := alTop;
+  PaletteArrow := TSpeedButton.Create(PalettePanel);
+  PaletteArrow.Parent := PaletteTop;
+  PaletteArrow.Align := alLeft;
+  PaletteArrow.AlignWithMargins := True;
+  PaletteArrow.Margins.SetBounds(3, 3, 0, 3);
+  PaletteArrow.IconName := 'cursor';
+  PaletteArrow.Hint := SRes(@SPaletteArrow);
+  PaletteArrow.ShowHint := True;
+  PaletteArrow.GroupIndex := 1;
+  PaletteArrow.AllowAllUp := True;
+  PaletteArrow.Down := True;
+  PaletteArrow.OnClick := FormDesigner.PalettePointer;
   PaletteFilter := TEdit.Create(PalettePanel);
-  PaletteFilter.Parent := PalettePanel;
-  PaletteFilter.Align := alTop;
+  PaletteFilter.Parent := PaletteTop;
+  PaletteTop.Height := PaletteFilter.Height + 6;
+  PaletteArrow.Width := PaletteFilter.Height;
+  PaletteFilter.Align := alClient;
   PaletteFilter.AlignWithMargins := True;
   PaletteFilter.Margins.SetBounds(3, 3, 3, 3);
   PaletteFilter.SearchIcon := True;
@@ -2528,12 +2547,14 @@ begin
   NewPanel('palette', PalettePanel, RightDock);
   Palette.OnPlace := FormDesigner.PalettePlace;
   Palette.OnPick := FormDesigner.PalettePick;
+  Palette.OnPointer := FormDesigner.PalettePointer;
   Palette.OnMenu := FormDesigner.PaletteMenu;
   Palette.OnDrop := FormDesigner.PaletteDrop;
   Palette.OnTemplate := FormDesigner.PaletteTemplate;
   Palette.IsNonVisualTemplate := FormDesigner.IsNonVisualTemplate;
   Palette.Enabled := False;
   PaletteFilter.Enabled := False;
+  PaletteArrow.Enabled := False;
   SetListPanelMenus;
   SetPanelMenu('palette', procedure(APopup: TPopupMenu)
     begin
@@ -9593,6 +9614,8 @@ begin
   TitleSearch.Caption := SRes(@STitleSearch) + '   Ctrl+.';
   TitleSearch.Hint := PlainCaption(SRes(@SInsightTitle)) + ' (Ctrl+.)';
   TitleNotices.Hint := SRes(@SNotices);
+  if Assigned(PaletteArrow) then
+    PaletteArrow.Hint := SRes(@SPaletteArrow);
   TitleNotices.Caption := if UnreadNotices > 0 then IntToStr(UnreadNotices) else '';
   TitleNotices.Width := if UnreadNotices > 0 then 48 else 32;
   TitleLanguage.Hint := PlainCaption(SRes(@SOptionsLanguage)) + ': ' + CurrentLang;

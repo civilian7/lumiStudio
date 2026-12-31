@@ -783,6 +783,7 @@ resourcestring
   SMenuAddFavorite = '즐겨찾기에 추가(&F)';
   SMenuRemoveFavorite = '즐겨찾기에서 빼기(&F)';
   SMenuSaveList = '저장(&S)...';
+  SPaletteArrow = '선택 모드(Esc)';
   SMenuConfigurePalette = '팔레트 구성(&C)...';
   SDialogOk = '확인';
   SDialogCancel = '취소';
@@ -1459,7 +1460,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1422] of TResStringItem = (
+  IdeStringItems: array[0..1423] of TResStringItem = (
     (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
     (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
@@ -2230,6 +2231,7 @@ const
     (Res: @SMenuAddFavorite; Name: 'SMenuAddFavorite'),
     (Res: @SMenuRemoveFavorite; Name: 'SMenuRemoveFavorite'),
     (Res: @SMenuSaveList; Name: 'SMenuSaveList'),
+    (Res: @SPaletteArrow; Name: 'SPaletteArrow'),
     (Res: @SMenuConfigurePalette; Name: 'SMenuConfigurePalette'),
     (Res: @SDialogOk; Name: 'SDialogOk'),
     (Res: @SDialogCancel; Name: 'SDialogCancel'),

@@ -200,6 +200,7 @@ type
     FSelectedItem: TObject;
     FItemOwner: TControl;
     FPlaceClass: TComponentClass;
+    FOnPlaceClassChange: TNotifyEvent;
     FTiles: TList;
     FShowNonVisual: Boolean;
     { the selection beyond FSelected (Shift+click, a band): moved and deleted with it }
@@ -226,6 +227,7 @@ type
     procedure SetLocked(AValue: Boolean);
     procedure SetShowNonVisual(AValue: Boolean);
     procedure SetMarkedNames(const AValue: TArray<string>);
+    procedure SetPlaceClass(AValue: TComponentClass);
     function GetSelectionCount: Integer;
     function GetSelection(AIndex: Integer): TControl;
     { a drag given up (Esc): everything where it started }
@@ -401,9 +403,11 @@ type
     { the inner element selected now (nil: a control or the form is) }
     property SelectedItem: TObject read FSelectedItem;
     procedure SelectItem(AControl: TControl; AItem: TObject);
-    { a class picked in a palette: the next click on the form places one there (and clears it) }
-    { the palette's class to place on the next click: a control, or a non-visual component (a tile) }
-    property PlaceClass: TComponentClass read FPlaceClass write FPlaceClass;
+    { The class the next click on the form places there: a control, or a non-visual component (a tile). nil: a click
+      selects. Placing one and Esc set it back to nil. }
+    property PlaceClass: TComponentClass read FPlaceClass write SetPlaceClass;
+    { PlaceClass changed, by the host or by the designer itself. }
+    property OnPlaceClassChange: TNotifyEvent read FOnPlaceClassChange write FOnPlaceClassChange;
   end;
 
 { the properties Quick Edit shows for AClass and its descendants (the closest registration), instead of the
@@ -1722,6 +1726,15 @@ begin
   end;
 end;
 
+procedure TFormDesigner.SetPlaceClass(AValue: TComponentClass);
+begin
+  if FPlaceClass = AValue then
+    Exit;
+  FPlaceClass := AValue;
+  if Assigned(FOnPlaceClassChange) then
+    FOnPlaceClassChange(Self);
+end;
+
 procedure TFormDesigner.CancelDrag;
 begin
   if FDrag in [ddMove, ddResize] then
@@ -1735,7 +1748,7 @@ begin
       end;
   end;
   if FDrag = ddPlace then
-    FPlaceClass := nil;
+    PlaceClass := nil;
   FDrag := ddNone;
   FDragMoved := False;
   FGuides := nil;
@@ -1766,6 +1779,8 @@ begin
     VK_ESCAPE:
       if FDrag <> ddNone then
         CancelDrag
+      else if Assigned(FPlaceClass) then
+        PlaceClass := nil
       else if Assigned(FSelected) and (FSelected <> FForm) then
         Select(DesignedControl(FSelected.Parent));
     VK_TAB: SelectNext(not AShift);
@@ -2105,7 +2120,7 @@ begin
         FDrag := ddNone;
         ReleaseCapture;
         var Placed := FPlaceClass;
-        FPlaceClass := nil;
+        PlaceClass := nil;
         var Left := if X < FDragX then X else FDragX;
         var Top := if Y < FDragY then Y else FDragY;
         { into the container under the click (a panel, a group box), else the form - its own coordinates }
