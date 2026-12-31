@@ -47,4 +47,5 @@ Choose a subject at the left, or type a word in the search box above.
 
 - [An application in packages](app-packages.md)
 - [Making a DLL and an ActiveX control](libraries.md)
+- [Building programs for Linux](linux-programs.md)
 - [Build with GitHub Actions](github-actions.md)

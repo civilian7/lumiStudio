@@ -9,6 +9,7 @@
     lumi lib add <folder>        the packages of another repository into the library (its packages.json); lumi lib
                                 builds them again from then on, until lumi lib remove <folder>
     lumi lib list [--json]       the added folders and their packages (nothing is built)
+    lumi lib --target=linux64    the library for Linux programs, into lib\linux64 and redist\linux64
     lumi lib places              where each package is loaded (its image base), and a free place for a new one
     lumi build [dir] [--json]    mode check, compile, form check
     lumi check [dir] [--json]    mode check and form check only
@@ -40,6 +41,9 @@
   at the service's routes, check compares them with openapi.json beside the project file - the ones its clients were
   made for, written by lumi client - and run starts lumiserver.
 
+  "target": "linux64" in the project file, or --target=linux64, builds for Linux (LumiTarget): a console or server
+  program, a library or a package, in out\linux64. It is built here and runs there.
+
   A project may name packages of its own ("packages", "loadedPackages": LumiProjectPackages). They are built first,
   each by a lumi of its own that is told where the application is (--packages=<the list>, not for a person to give).
 
@@ -61,7 +65,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools, LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, LumiTarget, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools, LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
 
 type
   TDiag = record
@@ -81,6 +85,9 @@ type
     { the compiler's names near a mistyped one ("identifier not found", "no member"), the nearest first }
     Candidates: TArray<string>;
   end;
+
+  { asked for what a build for Linux does not do (LUMI0102) }
+  ENotForTarget = class(Exception);
 
 const
   { the platform's run-time packages, in dependency order }
@@ -155,7 +162,14 @@ const
     (Name: 'aitesting'; Base: '149800000'), (Name: 'testing'; Base: '138000000'),
     (Name: 'idectrls'; Base: '17C000000'), (Name: 'axpkg'; Base: '171000000'));
 
+  { the platform's packages for Linux, in build order, each with its source: the system's part (rtllinux, rtllinuxx for
+    rtlwin and rtlwinx) and what of the others needs no Windows. The rest of PlatformPackages is for Windows }
+  LinuxPackages: array[0..16] of string = ('rtllinux', 'rtl', 'rtllinuxx', 'dbrtl', 'dbsql', 'compress', 'netbase', 'tlsbase', 'httpbase', 'httptls', 'httpserver', 'net', 'nettls', 'nethttp', 'netserver', 'dbrest', 'testing');
+
 var
+  { what this lumi builds for; TargetAsked: --target, which goes before the project file's ('' not given) }
+  Target: TBuildTarget = btWin64;
+  TargetAsked: string;
   PackageSuffix: string;
   { those of lumi lib add that are in the library; their sources, for lumi lib alone (an installation has none) }
   AddedNames: TArray<string>;
@@ -479,7 +493,39 @@ end;
 
 function ToolchainUnits: string;
 begin
-  Result := IncludeTrailingPathDelimiter(ToolchainDir) + 'units\x86_64-win64\';
+  Result := IncludeTrailingPathDelimiter(ToolchainDir) + (if Target = btLinux64 then 'units\x86_64-linux\' else 'units\x86_64-win64\');
+end;
+
+{ what the compiler is told before any configuration file, which may ask for the target: Linux', its linker's name and
+  the libraries it links against }
+function TargetOptions: TArray<string>;
+begin
+  Result := nil;
+  if Target = btLinux64 then
+    Result := ['-Tlinux', '-XPx86_64-linux-', '-XR' + IncludeTrailingPathDelimiter(ToolchainDir) + 'sysroot\x86_64-linux'];
+end;
+
+{ the packages of the platform's library for the target }
+function TargetPackages: TStringArray;
+begin
+  Result := nil;
+  if Target = btLinux64 then
+    for var Package in LinuxPackages do
+      Result := Result + [Package]
+  else
+    for var Package in PlatformPackages do
+      Result := Result + [Package];
+end;
+
+{ the folders of the target: its library and its packages. A project file says its target, so this is done again when
+  one is read }
+procedure UseTarget(ATarget: TBuildTarget);
+begin
+  Target := ATarget;
+  PackageTarget := ATarget;
+  LibDir := PlatformDir + 'lib\' + TargetNames[Target] + '\';
+  RedistDir := PlatformDir + 'redist\' + TargetNames[Target] + '\';
+  AddedNames := KnownLines(LibDir + 'added.packages');
 end;
 
 { The toolchain gives the platform System and what the compiler adds to every module by itself; the RTL
@@ -737,6 +783,8 @@ function JsonList(const AWords: TArray<string>): TJsonArray; forward;
 function ReadJsonFile(const AFileName: string): TJsonObject; forward;
 procedure Report(const ACommand: string; AOk: Boolean); forward;
 procedure ExplainMissingUnit(var ADiagnostic: TDiag); forward;
+procedure ExplainWindowsUnit(var ADiagnostic: TDiag); forward;
+function NameIn(const AName: string; const ANames: TStringArray): Boolean; forward;
 
 procedure ParseCompilerOutput(const AText: string; const ADir: string);
 var
@@ -833,6 +881,8 @@ begin
       end;
       AddDiag(F, Line, Col, Kind, 'FPC', Msg);
       Diags[High(Diags)].Candidates := Candidates;
+      if Target = btLinux64 then
+        ExplainWindowsUnit(Diags[High(Diags)]);
       if PackagesFile <> '' then
         ExplainMissingUnit(Diags[High(Diags)]);
       { (5000) Identifier not found "X": which unit declares it }
@@ -890,6 +940,73 @@ begin
   end;
 end;
 
+{ What the linker for Linux said, which the compiler passes on as it is, when it did not link: the libraries of Windows it
+  was asked for (LUMI0102, with the units in AUnitOut that use its API), else each thing it did not find }
+procedure ExplainLinuxLink(const ASource, AOut, AUnitOut, AOutput: string);
+const
+  Linker = 'x86_64-linux-ld.exe: ';
+  NotFound = 'cannot find -l';
+  Undefined = 'undefined reference to ';
+  MostTold = 20;
+begin
+  var Missing: TStringArray := nil;
+  var Others: TStringArray := nil;
+  for var Line in AOutput.Split([#10]) do
+  begin
+    var Text := Line.Trim;
+    if Pos(Linker, Text) > 0 then
+      Text := Copy(Text, Pos(Linker, Text) + Length(Linker), MaxInt)
+    else if Pos(Undefined, Text) = 0 then
+      Continue;
+    if Text.StartsWith(NotFound) and (Pos('.dll', LowerCase(Text)) > 0) then
+      Missing := Missing + [Copy(Text, Length(NotFound) + 1, Pos('.dll', LowerCase(Text)) - Length(NotFound) + 3)]
+    else if not Text.StartsWith('warning:', True) and not Text.Contains(': in function ') and not NameIn(Text, Others) then
+      Others := Others + [Text];
+  end;
+
+  if Length(Missing) > 0 then
+  begin
+    { the main source has no compiled unit to look into: named when it is none of the others }
+    var Users: TStringArray := nil;
+    var Found: TSearchRec;
+    if FindFirst(IncludeTrailingPathDelimiter(AUnitOut) + '*.ppu', faAnyFile, Found) = 0 then
+    try
+      repeat
+        { Winapi.Windows says more than the units it brings with it }
+        var Api := '';
+        for var UnitName in PpuUsedUnits(IncludeTrailingPathDelimiter(AUnitOut) + Found.Name) do
+          if UnitName.StartsWith('Winapi.', True) or ((Api = '') and UnitName.StartsWith('Win32.', True)) then
+            Api := UnitName;
+        if Api <> '' then
+          Users := Users + [ChangeFileExt(Found.Name, '') + ' uses ' + Api];
+      until FindNext(Found) <> 0;
+    finally
+      FindClose(Found);
+    end;
+    AddDiag(ASource, 0, 0, 'error', 'LUMI0102', Format('the Windows API is not there on Linux (%s%s): %s. Leave it out with ' +
+      '{$IFDEF MSWINDOWS}', [string.Join(', ', Copy(Missing, 0, 3)), if Length(Missing) > 3 then ' ...' else '',
+      if Length(Users) > 0 then string.Join(', ', Users) else ExtractFileName(ASource) + ' uses it']));
+  end
+  else
+    for var I := 0 to Min(High(Others), MostTold - 1) do
+      AddDiag(ASource, 0, 0, 'error', 'LUMI0002', 'link: ' + Others[I]);
+
+  { the linker's list of files, which the compiler leaves behind }
+  if Length(Missing) + Length(Others) > 0 then
+  begin
+    var Left: TSearchRec;
+    if FindFirst(IncludeTrailingPathDelimiter(AOut) + 'link*.res', faAnyFile, Left) = 0 then
+    try
+      repeat
+        if TRegEx.IsMatch(Left.Name, '^link\d+\.res$') then
+          DeleteFile(IncludeTrailingPathDelimiter(AOut) + Left.Name);
+      until FindNext(Left) <> 0;
+    finally
+      FindClose(Left);
+    end;
+  end;
+end;
+
 { AOut receives the program or package, AUnitOut the compiled units. }
 function Compile(const ASource: string; const AExtra: array of string; const AOut, AUnitOut: string;
   const AUnitPaths: array of string; AUsePackages: Boolean; const ACwd: string = ''; ALinkPackages: Boolean = True): Boolean;
@@ -924,6 +1041,8 @@ begin
   ForceDirectories(AUnitOut);
   Args := TStringList.Create;
   try
+    for P in TargetOptions do
+      Args.Add(P);
     Args.Add('-n');
     Args.Add('@' + BaseCfg);
     Args.Add('@' + PlatformDir + 'platform.cfg');
@@ -937,6 +1056,13 @@ begin
     Args.Add('-vq');
     { the messages as JSON lines: the near names of a mistyped one with them (ParseCompilerOutput) }
     Args.Add('--diagnostics=json');
+    { where the linker finds the packages; on Windows a package's symbols name its import library }
+    if (Target = btLinux64) and not BuildingLib then
+    begin
+      Args.Add('-Fl' + RedistDir);
+      if Length(OwnPackages) > 0 then
+        Args.Add('-Fl' + OutDir);
+    end;
     { source\package.inc: the packages' version suffix }
     Args.Add('-Fi' + PlatformDir + 'source');
     for P in AUnitPaths do
@@ -966,11 +1092,13 @@ begin
         Args.Add('-vm' + string.Join(',', ProjectDisabledMessages));
       if ProjectConstantsReadOnly then
         Args.Add('-Sj-');
-      if ProjectAppType = 'console' then
+      if Target = btLinux64 then
+        { a program of Linux has no such kind, and is loaded anywhere }
+      else if ProjectAppType = 'console' then
         Args.Add('-WC')
       else if ProjectAppType = 'gui' then
         Args.Add('-WG');
-      if ProjectImageBase <> '' then
+      if (ProjectImageBase <> '') and (Target = btWin64) then
       begin
         var HexOnly := True;
         for var Character in ProjectImageBase do
@@ -998,7 +1126,7 @@ begin
       Args.Add('-Fu' + LibDir);
       if ProjectRuntimePackages and ALinkPackages then
       begin
-        for P in PlatformPackages do
+        for P in TargetPackages do
           Args.Add('-FP' + P);
         for var Package in AddedNames do
           Args.Add('-FP' + Package);
@@ -1025,6 +1153,8 @@ begin
   end;
   ParseCompilerOutput(Output, IncludeTrailingPathDelimiter(ExtractFileDir(ASource)));
   Result := Code = 0;
+  if not Result and (Target = btLinux64) then
+    ExplainLinuxLink(ASource, AOut, AUnitOut, Output);
   if not Result and (ErrorCount = 0) then
   begin
     var Text := '';
@@ -1460,7 +1590,7 @@ end;
 
 function FplName(const APackage: string): string;
 begin
-  Result := APackage + PackageSuffix + '.fpl';
+  Result := if Target = btLinux64 then 'lib' + APackage + PackageSuffix + '.so' else APackage + PackageSuffix + '.fpl';
 end;
 
 function ReadPackageSuffix(const AInc: string): string;
@@ -1640,7 +1770,7 @@ begin
   for var Package in AddedPackages do
     if SameText(Package.Name, APackage) then
       Exit(Package.Source);
-  for var Folder in ['rtl', 'data', 'net', 'ai', 'report', 'vcl', 'testing'] do
+  for var Folder in ['rtl', 'rtl\linux', 'data', 'net', 'ai', 'report', 'vcl', 'testing'] do
   begin
     Result := PlatformDir + 'source\' + Folder + '\' + APackage + '.fpk';
     if FileExists(Result) then
@@ -2476,6 +2606,258 @@ begin
     WriteUtf8(LibDir + LibKeyFile, KeyAtStart);
 end;
 
+{$REGION 'the library for Linux'}
+
+const
+  { the toolchain's units the library for Linux stands on: System's, and those over the kernel and the C library that
+    rtllinux holds }
+  LinuxBaseUnits: array[0..19] of string = ('system', 'objpas', 'sysinit', 'sysdelay', 'fpintres', 'unix', 'unixtype',
+    'unixutil', 'baseunix', 'syscall', 'cthreads', 'ctypes', 'linux', 'errors', 'dl', 'initc', 'pthreads', 'cwstring',
+    'unixcp', 'dynlibs');
+
+{ The toolchain builds for Linux: its units, its linker and the libraries to link against are there. False: told. }
+function HasLinuxToolchain: Boolean;
+begin
+  Result := False;
+  var Folder := IncludeTrailingPathDelimiter(ToolchainDir);
+  for var Needed in [ToolchainUnits + 'rtl\system.ppu', Folder + 'bin\x86_64-win64\x86_64-linux-ld.exe',
+    Folder + 'sysroot\x86_64-linux\usr\lib64'] do
+    if not FileExists(Needed) and not DirectoryExists(Needed) then
+    begin
+      AddDiag(Needed, 0, 0, 'error', 'LUMI0101', 'this toolchain does not build for Linux: ' + Needed + ' is not there ' +
+        '(MoonCompiler: scripts\linux-target\Add-LinuxTarget.ps1)');
+      Exit;
+    end;
+  Result := True;
+end;
+
+{ what the library for Linux is built from, as a text: the same text, the same library }
+function LinuxLibKey: string;
+begin
+  var Lines := autofree TStringList.Create;
+  Lines.Add('version ' + LibBuildVersion);
+  Lines.Add(FileMark(ParamStr(0)));
+  Lines.Add(Compiler + ' ' + FileMark(Compiler));
+  Lines.Add(FileMark(ToolchainUnits + 'rtl\system.ppu'));
+  Lines.Add(FileMark(PlatformDir + 'platform.cfg'));
+  Lines.Add(FileMark(PlatformDir + 'source\package.inc'));
+  for var Folder in ['rtl', 'data', 'net', 'ai', 'report', 'testing', 'system'] do
+    for var IsPascal in [True, False] do
+    begin
+      var Count := 0;
+      var Newest: Int64 := 0;
+      TreeMark(PlatformDir + 'source\' + Folder, IsPascal, Count, Newest);
+      Lines.Add(Format('%s %d %d', [Folder, Count, Newest]));
+    end;
+  Result := Lines.Text;
+end;
+
+procedure CopyLinuxBase(const ABaseDir: string);
+begin
+  for var UnitName in LinuxBaseUnits do
+    for var Extension in ['.ppu', '.o'] do
+      CopyFile(PChar(ToolchainUnits + 'rtl\' + UnitName + Extension), PChar(ABaseDir + UnitName + Extension), False);
+  for var Extension in ['.ppu', '.o'] do
+    CopyFile(PChar(ToolchainUnits + 'rtl-extra\sockets' + Extension), PChar(ABaseDir + 'sockets' + Extension), False);
+  { a program's start (si_*), and the native objects of System.ZLib and the regular expressions }
+  for var Pattern in ['rtl\si_*.*', 'rtl\abitag.o', 'rtl\moonzlib_*.o', 'rtl\*.a', 'libpcre\libmoonpcre2.a'] do
+  begin
+    var Found: TSearchRec;
+    if FindFirst(ToolchainUnits + Pattern, faAnyFile, Found) = 0 then
+    try
+      repeat
+        CopyFile(PChar(ExtractFilePath(ToolchainUnits + Pattern) + Found.Name), PChar(ABaseDir + Found.Name), False);
+      until FindNext(Found) <> 0;
+    finally
+      FindClose(Found);
+    end;
+  end;
+end;
+
+{ base.cfg of the library for Linux: the C library's memory manager is not taken, nor the toolchain's own - the
+  programs run on the RTL's; every unit may go into a package (-Cg) }
+procedure WriteLinuxBaseCfg;
+begin
+  var Cfg := autofree TStringList.Create;
+  Cfg.Add('# lumi lib --target=linux64');
+  for var Line in ['-Sgic', '-viwn', '-dPOSIX', '-dMOONCOMPILER_UNICODE_DEFAULT', '-dMOONCOMPILER_VANILLA_RUNTIME', '-Cg',
+    '-Fu$THISCFGDIR\base', '-Fl$THISCFGDIR\base', '-Fo$THISCFGDIR\base', '-Fu$THISCFGDIR\rtl'] do
+    Cfg.Add(Line);
+  Cfg.WriteBOM := False;
+  Cfg.SaveToFile(LibDir + 'base.cfg');
+end;
+
+{ The RTL's units for Linux, in one compiler run: those of units.txt, the Windows API's types and Delphi's names over them
+  (sources that share code with Windows name them), each into lib\linux64\rtl. }
+function BuildLinuxRtl: Boolean;
+begin
+  var SourceDir := PlatformDir + 'source\rtl\';
+  var OutputDir := LibDir + 'rtl\';
+  ForceDirectories(OutputDir);
+  var Names: TArray<string> := nil;
+  for var ListFile in [SourceDir + 'units.txt', SourceDir + 'win32\units.txt'] do
+    for var Line in KnownLines(ListFile) do
+      if not Line.StartsWith('#') then
+        Names := Names + ['  ' + Line];
+  var Found: TSearchRec;
+  if FindFirst(SourceDir + 'win\Winapi.*.pas', faAnyFile, Found) = 0 then
+  try
+    repeat
+      var Name := ChangeFileExt(Found.Name, '');
+      { over COM and the shell }
+      if not TRegEx.IsMatch(Name, 'ActiveX|ShlObj|MSXML|Credentials|WinRT') then
+        Names := Names + ['  ' + Name];
+    until FindNext(Found) <> 0;
+  finally
+    FindClose(Found);
+  end;
+  WriteUtf8(OutputDir + 'rtl_all.pas', 'unit rtl_all;' + #10#10 + 'interface' + #10#10 + 'uses' + #10 +
+    string.Join(','#10, Names) + ';' + #10#10 + 'implementation' + #10#10 + 'end.' + #10);
+
+  var BaseDir := LibDir + 'base\';
+  var Arguments := TargetOptions + ['-n', '@' + SourceDir + 'rtl.cfg', '-Cg', '-Fu' + BaseDir, '-Fo' + BaseDir, '-Fl' + BaseDir,
+    '-FNWinapi', '-FNSystem.Win', '-FNSystem', '-FNData', '-FU' + OutputDir, '-FE' + OutputDir, '-vq'];
+  for var Folder in KnownLines(SourceDir + 'paths.txt') + ['win32'] do
+    Arguments := Arguments + ['-Fu' + SourceDir + Folder, '-Fi' + SourceDir + Folder];
+  var Output: string;
+  Result := RunTool(Compiler, Arguments + [OutputDir + 'rtl_all.pas'], LibDir, Output) = 0;
+  if Result then
+    Exit;
+  for var Line in Output.Split([#10]) do
+    if (Pos('Error:', Line) > 0) or (Pos('Fatal:', Line) > 0) then
+      AddDiag(OutputDir + 'rtl_all.pas', 0, 0, 'error', 'LUMI0002', Trim(Line));
+  if ErrorCount = 0 then
+    AddDiag(OutputDir + 'rtl_all.pas', 0, 0, 'error', 'LUMI0002', 'compiler failed: ' + Trim(Output));
+end;
+
+{ a package of the library for Linux: its units that are not compiled yet in one run, then the package }
+function BuildLinuxPackage(const AName: string; const APaths: TStringArray): Boolean;
+begin
+  Result := True;
+  var Source := PlatformDpk(AName);
+  var Units: TStringArray := nil;
+  for var UnitName in PackageUnits(Source) do
+    if not FileExists(LibDir + 'base\' + UnitName + '.ppu') and not FileExists(LibDir + 'rtl\' + UnitName + '.ppu') then
+      Units := Units + [UnitName];
+  if Length(Units) > 0 then
+  begin
+    var Driver := LibDir + AName + '_all.pas';
+    WriteUtf8(Driver, 'unit ' + AName + '_all;' + #10#10 + 'interface' + #10#10 + 'uses' + #10 + '  ' +
+      string.Join(','#10'  ', Units) + ';' + #10#10 + 'implementation' + #10#10 + 'end.' + #10);
+    Result := Compile(Driver, [], LibDir, LibDir, APaths, False);
+    for var Extension in ['.pas', '.ppu', '.o'] do
+      DeleteFile(ChangeFileExt(Driver, Extension));
+  end;
+  { 13028: System is in rtllinux, which a package over rtl need not name }
+  Result := Result and Compile(Source, ['-vm13028'], LibDir, LibDir, APaths, False);
+end;
+
+{ no Windows API in a package for Linux: a unit that uses it compiles there, and its program would not start }
+function CheckNoWindowsUnits: Boolean;
+begin
+  Result := True;
+  for var Package in TargetPackages do
+  begin
+    var Units := autofree PackageUnitNames(RedistDir + FplName(Package));
+    for var UnitName in Units do
+      if UnitName.StartsWith('WIN32.') or UnitName.StartsWith('WINAPI.') then
+      begin
+        AddDiag(PlatformDpk(Package), 0, 0, 'error', 'LUMI0022', Format('%s uses %s, which is Windows'' API: leave it out ' +
+          'for Linux ({$IFDEF MSWINDOWS})', [Package, UnitName]));
+        Result := False;
+        Break;
+      end;
+  end;
+end;
+
+{ lumi lib --target=linux64: lib\linux64 (units, package symbols) and redist\linux64 (lib<name>.so), from the same sources
+  as Windows' library, which stays as it is. All of it or, when nothing it is made of changed, none. }
+function BuildLinuxLib(AIsAll: Boolean): Boolean;
+begin
+  BuildingLib := True;
+  if not HasLinuxToolchain then
+    Exit(False);
+  { as it is now: a source saved while this builds is not in it }
+  var Key := LinuxLibKey;
+  if not AIsAll and FileExists(LibDir + LibKeyFile) and (TFile.ReadAllText(LibDir + LibKeyFile, TEncoding.UTF8) = Key) then
+  begin
+    Say('  lib: nothing changed (' + LibDir + ')');
+    Exit(LibReady);
+  end;
+
+  ForceDirectories(LibDir + 'base\');
+  ForceDirectories(RedistDir);
+  DeleteFile(LibDir + LibKeyFile);
+  for var Folder in [LibDir, LibDir + 'base\', LibDir + 'rtl\', RedistDir] do
+    ClearDir(Folder);
+  Say('  lib: ' + string.Join(', ', TargetPackages) + ' -> ' + LibDir);
+  CopyLinuxBase(LibDir + 'base\');
+  WriteLinuxBaseCfg;
+  Result := BuildLinuxRtl;
+  { a unit of source\system comes last: a package's own folder has its units }
+  var Paths: TStringArray := [LibDir];
+  for var Folder in ['rtl', 'rtl\data', 'data', 'net', 'ai', 'report', 'testing', 'system'] do
+    Paths := Paths + [PlatformDir + 'source\' + Folder];
+  for var Package in TargetPackages do
+    Result := Result and BuildLinuxPackage(Package, Paths);
+  if not Result then
+    Exit;
+
+  PackageSuffix := ReadPackageSuffix(PlatformDir + 'source\package.inc');
+  WriteUtf8(LibDir + 'package.suffix', PackageSuffix);
+  for var Package in TargetPackages do
+    if not RenameFile(LibDir + FplName(Package), RedistDir + FplName(Package)) then
+    begin
+      AddDiag(LibDir + FplName(Package), 0, 0, 'error', 'LUMI0007', 'cannot move the package to ' + RedistDir);
+      Exit(False);
+    end;
+  if not StampPlatformPackages(TargetPackages, TargetPackages) or not CheckDuplicateUnits(TargetPackages) or not CheckNoWindowsUnits then
+    Exit(False);
+
+  { what declares a name, for the messages of a build }
+  var Index := autofree TStringList.Create;
+  IndexRtl(Index);
+  for var Package in TargetPackages do
+    for var UnitName in PackageUnits(PlatformDpk(Package)) do
+      for var Folder in Paths do
+        if FileExists(IncludeTrailingPathDelimiter(Folder) + UnitName + '.pas') then
+        begin
+          IndexFile(IncludeTrailingPathDelimiter(Folder) + UnitName + '.pas', UnitName, Index);
+          Break;
+        end;
+  Index.Sorted := True;
+  Index.Duplicates := dupIgnore;
+  Index.WriteBOM := False;
+  Index.SaveToFile(LibDir + 'symbols.txt', TEncoding.UTF8);
+  WriteUtf8(LibDir + LibKeyFile, Key);
+end;
+
+{ the packages of the platform a program or package for Linux was linked with, and the ones those need, beside it: it looks
+  for them in its own folder }
+procedure CopyLinuxPackages;
+begin
+  var Pending: TArray<string> := [OutputExe];
+  for var Package in OwnPackages do
+    if FileExists(OutDir + FplName(Package.Name)) then
+      Pending := Pending + [OutDir + FplName(Package.Name)];
+  var Seen: TStringArray := nil;
+  while Length(Pending) > 0 do
+  begin
+    var Module := Pending[0];
+    Delete(Pending, 0, 1);
+    for var Needed in ElfNeeded(Module) do
+      if not NameIn(Needed, Seen) and FileExists(RedistDir + Needed) then
+      begin
+        Seen := Seen + [Needed];
+        Pending := Pending + [RedistDir + Needed];
+        if not CopyFile(PChar(RedistDir + Needed), PChar(OutDir + Needed), False) then
+          AddDiag(OutDir + Needed, 0, 0, 'error', 'LUMI0007', 'not replaced (a running program has it open)');
+      end;
+  end;
+end;
+
+{$ENDREGION}
+
 const
   AddedNamesFile = 'added.packages';
 
@@ -2836,6 +3218,13 @@ begin
       'an installed lumiStudio has its library built already: lumi lib builds it in a checkout of the repository (lumi lib add adds packages to it here)');
     Exit(False);
   end;
+  if Target = btLinux64 then
+  begin
+    var IsAll := False;
+    for var I := 2 to ParamCount do
+      IsAll := IsAll or (ParamStr(I) = '--all');
+    Exit(BuildLinuxLib(IsAll));
+  end;
   { before minutes of building }
   if not CheckPlaces then
     Exit(False);
@@ -2887,11 +3276,11 @@ begin
     finally
       Free;
     end;
-  for P in PlatformPackages do
+  for P in TargetPackages do
     if not FileExists(LibDir + P + '.fcp') or not FileExists(RedistDir + FplName(P)) then
     begin
       AddDiag(LibDir, 0, 0, 'error', 'LUMI0006', 'the platform library is not built (' + P +
-        '): run "lumi lib"');
+        '): run "lumi lib' + (if Target = btLinux64 then ' --target=linux64' else '') + '"');
       Exit(False);
     end;
   Result := True;
@@ -2918,7 +3307,7 @@ var
 begin
   { base.cfg: its defines reach the units compiled into the project's folder (the pinned memory manager) }
   Result := 'compiler=' + IntToStr(FileTime(Compiler)) + ' base=' + IntToStr(FileTime(LibDir + 'base.cfg'));
-  for P in PlatformPackages do
+  for P in TargetPackages do
     Result := Result + ' ' + P + '=' + IntToStr(FileTime(LibDir + P + '.fcp'));
   for var Package in AddedNames do
     Result := Result + ' ' + Package + '=' + IntToStr(FileTime(LibDir + Package + '.fcp'));
@@ -3290,6 +3679,21 @@ begin
   end
   else if ConfigName <> '' then
     raise Exception.Create('no build configurations in the project file (--config=' + ConfigName + ')');
+  { the target: --target before the project's }
+  var Named := if TargetAsked <> '' then TargetAsked else JStr(Project, TargetKey);
+  if Named <> '' then
+  begin
+    var Asked: TBuildTarget;
+    if not TryTarget(Named, Asked) then
+      raise Exception.Create('no target "' + Named + '": ' + string.Join(' or ', [TargetNames[btWin64], TargetNames[btLinux64]]));
+    UseTarget(Asked);
+  end;
+  if Target = btLinux64 then
+  begin
+    BuildDir := BuildDir + TargetNames[Target] + '\';
+    OutDir := BuildDir;
+    DcuDir := OutDir + 'dcu\';
+  end;
   UnitScopes := JStrings(Project, 'unitScopes');
   ProjectUses := JStrings(Project, 'uses');
   ProjectDefines := JStrings(Project, 'defines');
@@ -3324,7 +3728,8 @@ begin
   var OutputSetting := JStr(Project, 'outputDir').Replace('$(CONFIG)', BuiltConfig, [rfReplaceAll, rfIgnoreCase])
     .Replace('$(Config)', BuiltConfig, [rfReplaceAll]);
   if Trim(OutputSetting) <> '' then
-    OutDir := IncludeTrailingPathDelimiter(ProjectPath(OutputSetting));
+    OutDir := IncludeTrailingPathDelimiter(ProjectPath(OutputSetting)) +
+      (if Target = btLinux64 then TargetNames[Target] + '\' else '');
 end;
 
 { ---- the packages of the project's own (LumiProjectPackages) ---- }
@@ -4138,7 +4543,8 @@ begin
   try
     if AProgram then
     begin
-      var Manifest := JStr(Project, 'manifest');
+      { the manifest and the icon are Windows' }
+      var Manifest := if Target = btLinux64 then 'none' else JStr(Project, 'manifest');
       if (Manifest = '') or SameText(Manifest, 'auto') then
       begin
         var Level := JStr(Project, 'executionLevel');
@@ -4165,7 +4571,7 @@ begin
         end;
         Generated.Add('1 24 "' + ManifestFile.Replace('\', '/') + '"');
       end;
-      var Icon := JStr(Project, 'icon');
+      var Icon := if Target = btLinux64 then '' else JStr(Project, 'icon');
       if Icon <> '' then
       begin
         var IconFile := ExpandFileName(ProjectDir + Icon);
@@ -4350,7 +4756,7 @@ const
 { ACommand with the build's macros: $(OUTPUTPATH) the module the build writes, $(OUTPUTDIR) its folder (with its
   backslash), $(OUTPUTNAME) its name, $(OUTPUTFILENAME) with its extension, $(OUTPUTEXT) the extension (with its
   dot); the same of the project's main file ($(PROJECTPATH) ...); $(CONFIG) the build configuration, $(PLATFORM)
-  Win64 - then an environment variable's value ($(PATH)); an unknown name stays as it is }
+  Win64 or Linux64 - then an environment variable's value ($(PATH)); an unknown name stays as it is }
 function ExpandBuildMacros(const ACommand, AMain: string): string;
 begin
   Result := '';
@@ -4374,7 +4780,7 @@ begin
       else if Name = 'PROJECTFILENAME' then Value := ExtractFileName(AMain)
       else if Name = 'PROJECTEXT' then Value := ExtractFileExt(AMain)
       else if Name = 'CONFIG' then Value := BuiltConfig
-      else if Name = 'PLATFORM' then Value := 'Win64'
+      else if Name = 'PLATFORM' then Value := TargetPlatforms[Target]
       else if (Name <> '') and (GetEnvironmentVariable(Name) <> '') then Value := GetEnvironmentVariable(Name)
       else Known := False;
       if Known then
@@ -4555,6 +4961,7 @@ begin
     Lines.Add(LibStamp);
     Lines.Add(FileStamp(LibDir + 'base.cfg'));
     Lines.Add(FileStamp(PlatformDir + 'platform.cfg'));
+    Lines.Add('target=' + TargetNames[Target]);
     Lines.Add(FileStamp(IncludeTrailingPathDelimiter(GetEnvironmentVariable('LOCALAPPDATA')) + 'Lumi\lumiStudio\options.json'));
     Lines.Add('config=' + ConfigName + ' debug=' + BoolToStr(ProjectDebugInfo, True));
     { the packages of its own: as they are now (they are built before) }
@@ -4741,7 +5148,7 @@ function LibraryPackageOf(const AUnitName: string): string;
 begin
   Result := '';
   var Names: TArray<string> := nil;
-  for var Package in PlatformPackages do
+  for var Package in TargetPackages do
     Names := Names + [Package];
   Names := Names + AddedNames;
   for var Package in Names do
@@ -4774,6 +5181,32 @@ begin
       Exit;
   end;
   Result := '';
+end;
+
+{ built for Linux, the compiler did not find a unit: one the platform has for Windows (LUMI0102)? }
+procedure ExplainWindowsUnit(var ADiagnostic: TDiag);
+const
+  NotFound = '(10022) Can''t find unit ';
+begin
+  if not ADiagnostic.Message.StartsWith(NotFound) then
+    Exit;
+  var UnitName := ADiagnostic.Message.Substring(Length(NotFound)).Split([' '])[0];
+  { as Windows' library and its sources (an unbuilt one) name it, with the scopes a bare name is looked for under }
+  var Folders := [PlatformDir + 'lib\win64\', PlatformDir + 'lib\win64\rtl\'];
+  for var Scope in TStringArray(['', 'Vcl.', 'Winapi.', 'System.Win.', 'System.', 'Data.']) + UnitScopes do
+  begin
+    var FullName := (if (Scope = '') or Scope.EndsWith('.') then Scope else Scope + '.') + UnitName;
+    var IsThere := False;
+    for var Folder in Folders do
+      IsThere := IsThere or FileExists(Folder + FullName + '.ppu');
+    if not IsThere then
+      Continue;
+    ADiagnostic.Code := 'LUMI0102';
+    ADiagnostic.Message := ADiagnostic.Message + Format(' - the platform has %s for Windows only: %s', [FullName,
+      if FullName.StartsWith('Vcl.', True) then 'an application with a screen is not built for Linux'
+      else 'leave it out for Linux with {$IFDEF MSWINDOWS}']);
+    Exit;
+  end;
 end;
 
 { the compiler did not find a unit that is in one of the project's packages: which one, and what to write (LUMI0087) }
@@ -4961,6 +5394,7 @@ begin
     '--json', '--packages=' + PackagesFile];
   if BuiltConfig <> '' then
     Arguments := Arguments + ['--config=' + BuiltConfig];
+  Arguments := Arguments + ['--target=' + TargetNames[Target]];
   if DebugBuild then
     Arguments := Arguments + ['--debug'];
   if FixMode then
@@ -5112,7 +5546,7 @@ var
   Main, P: string;
 begin
   Main := ProjectDir + JStr(Project, 'main');
-  OutputExe := OutDir + ChangeFileExt(ExtractFileName(Main), '.exe');
+  OutputExe := OutDir + ChangeFileExt(ExtractFileName(Main), if Target = btLinux64 then '' else '.exe');
   { a library (an IDE plugin, say) makes a .dll; a package (a .fpk: components for the IDE) a .fpl }
   var IsPackage := False;
   var IsLibrary := False;
@@ -5126,7 +5560,8 @@ begin
     for var MainLine in MainText do
       if LowerCase(Trim(MainLine)).StartsWith('library ') then
       begin
-        OutputExe := OutDir + ChangeFileExt(ExtractFileName(Main), '.dll');
+        OutputExe := OutDir + (if Target = btLinux64 then 'lib' + ChangeFileExt(ExtractFileName(Main), '.so')
+          else ChangeFileExt(ExtractFileName(Main), '.dll'));
         IsLibrary := True;
         Break;
       end
@@ -5137,11 +5572,17 @@ begin
       end
       else if LowerCase(Trim(MainLine)).StartsWith('program ') then
         Break;
-    if not IsPackage then
+    if not IsPackage and (Target = btWin64) then
       OwnExtension := ExtensionDirective(MainText.ToStringArray);
     IsActiveX := IsLibrary and (Pos('dllinstall', LowerCase(MainText.Text)) > 0);
   finally
     MainText.Free;
+  end;
+  if (Target = btLinux64) and (ProjectAppType = 'gui') then
+  begin
+    AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0102', 'an application with a screen ("appType": "gui") is not ' +
+      'built for Linux: the visual library is for Windows');
+    Exit(False);
   end;
   { a library has the platform's units in itself, whatever "runtimePackages" says: on the packages it would set up the
     run-time library of a program that is on them a second time, and end it }
@@ -5190,9 +5631,11 @@ begin
   Phase('resources');
   { the forms' classes registered by name: a unit of the build's own (a package's: of its contained units) }
   FormsUnitName := '';
-  if not SyntaxOnly and not FormsHaveTheirClasses then
+  { no forms on Linux: a unit of one stops at the Vcl unit it uses (ExplainWindowsUnit) }
+  var HasForms := not SyntaxOnly and (Target = btWin64);
+  if HasForms and not FormsHaveTheirClasses then
     Exit(False);
-  if not SyntaxOnly then
+  if HasForms then
     PrepareFormsUnit(Main, if IsPackage then PackageUnits(Main) else nil, PackageForms);
   var FormsArgs: TArray<string> := nil;
   { a package's resources: a contained unit too }
@@ -5258,7 +5701,7 @@ begin
       { notes: the units it takes in that its source does not name (ImplicitUnits) }
       if PackagesFile <> '' then
         PackageArgs := PackageArgs + ['-vn'];
-      if IsPartOfApplication then
+      if IsPartOfApplication and (Target = btWin64) then
         PackageArgs := PackageArgs + ['-WB' + OwnImageBase];
       Compiled := Compile(Main, PackageArgs, DcuDir, DcuDir, UnitPaths, False);
       if Compiled and (PackagesFile <> '') then
@@ -5282,7 +5725,7 @@ begin
         begin
           var RequiredAbi: TPackageAbi;
           Abi.Names := Abi.Names + [Required];
-          var Folder := if PackageIndex(OwnPackages, Required) >= 0 then OutDir else RuntimeDir;
+          var Folder := if PackageIndex(OwnPackages, Required) >= 0 then OutDir else if Target = btLinux64 then RedistDir else RuntimeDir;
           Abi.Abis := Abi.Abis + [if ReadPackageAbi(Folder + FplName(Required), RequiredAbi) then RequiredAbi.Own else ''];
         end;
         if (Abi.Own <> '') and not WritePackageAbi(OutputExe, Abi) then
@@ -5316,6 +5759,11 @@ begin
     Exit(False);
   if SyntaxOnly then
     Exit(ErrorCount = 0);
+  if Target = btLinux64 then
+  begin
+    CopyLinuxPackages;
+    Exit(RunBuildEvents('postBuild', Main) and (ErrorCount = 0));
+  end;
   { the program runs on bin's packages (lumi lib puts them there), nothing beside it but the packages of its own }
   if not CheckPackageImports(OutputExe, if PackagesFile <> '' then [OutDir, RuntimeDir] else [RuntimeDir]) then
     Exit(False);
@@ -10292,6 +10740,17 @@ begin
     else if Arg.StartsWith('--format=') then MessageFormat := LowerCase(Copy(Arg, Length('--format=') + 1, MaxInt))
     else if Arg = '--progress' then ProgressMode := True
     else if Arg = '--debug' then DebugBuild := True
+    else if Arg.StartsWith('--target=') then
+    begin
+      TargetAsked := Copy(Arg, Length('--target=') + 1, MaxInt);
+      var Asked: TBuildTarget;
+      if not TryTarget(TargetAsked, Asked) then
+      begin
+        WriteLn('--target: ', string.Join(' or ', [TargetNames[btWin64], TargetNames[btLinux64]]));
+        Halt(2);
+      end;
+      Target := Asked;
+    end
     else if Arg.StartsWith('--config=') then ConfigName := Copy(Arg, Length('--config=') + 1, MaxInt)
     else if Arg.StartsWith('--packages=') then
     begin
@@ -10343,10 +10802,8 @@ begin
     if not DirectoryExists(ToolchainDir) then
       ToolchainDir := ExpandFileName(PlatformDir + '..\MoonCompiler\toolchain');
   end;
-  LibDir := PlatformDir + 'lib\win64\';
-  RedistDir := PlatformDir + 'redist\win64\';
   RuntimeDir := PlatformDir + 'bin\';
-  AddedNames := KnownLines(LibDir + AddedNamesFile);
+  UseTarget(Target);
   { a program built here runs on bin's packages and native libraries: nothing is copied beside it (that is
     for a distribution). bin first on the path of every program lumi starts }
   SetEnvironmentVariable('PATH', PChar(RuntimeDir + ';' + GetEnvironmentVariable('PATH')));
@@ -10555,6 +11012,11 @@ begin
       end;
     end;
     LoadProject;
+    if Target = btLinux64 then
+      if (Command <> 'build') and (Command <> 'check') then
+        raise ENotForTarget.Create('a program for Linux is built here and runs there: lumi build, not lumi ' + Command)
+      else if IsServiceProject then
+        raise ENotForTarget.Create('a service is not built for Linux yet: its server (lumiserver) is not in the library for Linux');
     if (Command = 'client') and not IsServiceProject then
       raise Exception.Create('not a service project: its project file names no server ("server": "config/server.json")');
     if (Command = 'run') and IsServiceProject and (Length(ProgramArguments) > 0) then
@@ -10694,6 +11156,11 @@ begin
       Ok := MakePackage;
     end;
   except
+    on E: ENotForTarget do
+    begin
+      AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0102', E.Message);
+      Ok := False;
+    end;
     on E: Exception do
     begin
       AddDiag(ProjectDir, 0, 0, 'error', 'LUMI0000', E.Message);

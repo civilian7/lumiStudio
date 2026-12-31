@@ -1,0 +1,76 @@
+# Linux 프로그램 빌드하기
+
+콘솔 프로그램, 서버 프로그램, 라이브러리, 패키지는 Windows에서 Linux용(x86-64)으로 빌드할 수 있습니다. 화면이 있는 앱은 Windows용으로만 빌드됩니다.
+
+## 대상 고르기
+
+IDE에서는 상태 표시줄의 플랫폼 칸을 눌러 `Linux 64비트`를 고릅니다. 프로젝트 관리자의 대상 플랫폼 아래에서 두 번 클릭해도 됩니다. 고른 값은 프로젝트 파일에 저장됩니다.
+
+```json
+{ "main": "OrderServer.fpr", "target": "linux64" }
+```
+
+`target`은 `win64`나 `linux64`이고, 없으면 Windows입니다. 구성(configuration) 안에 적으면 그 구성에만 적용됩니다. 명령줄에서 `--target`을 쓰면 프로젝트 파일보다 먼저입니다.
+
+```text
+lumi build OrderServer --target=linux64
+```
+
+## 플랫폼 라이브러리
+
+Linux용 라이브러리는 처음에 한 번 빌드합니다. 1분 남짓 걸리고, 플랫폼 소스가 바뀌었을 때만 다시 빌드하면 됩니다.
+
+```text
+lumi lib --target=linux64
+```
+
+들어 있는 패키지는 `rtl`, `dbrtl`, `dbsql`, `compress`, `net`, `nettls`, `nethttp`, `netserver`, `dbrest`, `testing`과 이 패키지들이 쓰는 것입니다.
+
+## 결과 파일
+
+결과는 `out\linux64`에 나옵니다. `outputDir`를 정했으면 그 폴더 아래의 `linux64`입니다. Windows용 결과와 섞이지 않습니다.
+
+| 프로젝트 | Windows | Linux |
+|---|---|---|
+| 프로그램 | `Shop.exe` | `Shop` |
+| 라이브러리 | `Adder.dll` | `libAdder.so` |
+| 패키지 | `core.fpl` | `libcore.so` |
+
+`"runtimePackages": true`이면 필요한 플랫폼 패키지(`.so`)가 프로그램 옆에 놓입니다. `out\linux64`의 파일을 `dcu` 폴더만 빼고 한 폴더에 담아 옮기세요. Windows에서 복사한 파일에는 실행 권한이 없을 수 있습니다.
+
+```sh
+chmod +x Shop
+./Shop
+```
+
+glibc 2.34 이상인 배포판(Rocky Linux 9, Ubuntu 22.04 이후)이 필요합니다.
+
+IDE는 Linux 프로그램을 실행하거나 디버깅하지 않습니다. `lumi run`, `lumi tests`, `lumi package`도 Windows용만 됩니다.
+
+## 두 시스템에서 쓰는 소스
+
+Windows API를 쓰는 코드는 조건부 컴파일로 나눕니다.
+
+```pascal
+uses
+  System.SysUtils{$IFDEF MSWINDOWS}, Winapi.Windows{$ENDIF};
+
+function ConfigFolder: string;
+begin
+  {$IFDEF LINUX}
+  Result := '/etc/shop/';
+  {$ELSE}
+  Result := ExtractFilePath(ParamStr(0));
+  {$ENDIF}
+end;
+```
+
+패키지 소스(`.fpk`)의 `contains`에도 같은 조건을 쓸 수 있습니다. `requires`에는 두 시스템 모두 `rtlwin`이라고 적으면 됩니다. Linux용으로 빌드할 때는 `rtllinux`로 읽습니다.
+
+## 오류
+
+| 코드 | 뜻 |
+|---|---|
+| `LUMI0101` | 툴체인에 Linux용 유닛이나 링커가 없습니다. |
+| `LUMI0102` | Linux용으로 빌드할 수 없습니다. 화면이 있는 앱이거나, Windows API를 쓰는 유닛이 있거나, 서비스 프로젝트입니다. 메시지에 유닛 이름이 나옵니다. |
+| `LUMI0002` `link: undefined reference to ...` | 링커가 외부 함수를 찾지 못했습니다. |

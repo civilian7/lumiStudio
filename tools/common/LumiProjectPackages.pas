@@ -20,7 +20,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.Json;
+  System.SysUtils, System.Classes, System.Json, LumiTarget;
 {$ENDREGION}
 
 const
@@ -46,6 +46,10 @@ type
   TPackageProblem = record
     FileName, Text: string;
   end;
+
+var
+  { the system PackageUnits and PackageRequires read a package for: a package may contain other units on another }
+  PackageTarget: TBuildTarget = btWin64;
 
 { the names in a package source's clause (AClause: 'contains' or 'requires'), in their order: the source
   without its comments and strings (a comment may run over lines and hold commas; an include directive is
@@ -163,7 +167,7 @@ function PackageClause(const ADpk, AClause: string): TStringArray;
 begin
   var Source := autofree TStringList.Create;
   Source.LoadFromFile(ADpk);
-  Result := PackageClauseIn(Source.Text, AClause);
+  Result := PackageClauseIn(PackageTextFor(PackageTarget, Source.Text, ExtractFilePath(ADpk)), AClause);
 end;
 
 function PackageUnits(const ADpk: string): TStringArray;
@@ -174,6 +178,13 @@ end;
 function PackageRequires(const ADpk: string): TStringArray;
 begin
   Result := PackageClause(ADpk, 'requires');
+  { platform.cfg reads the two names so for Linux: one source for both }
+  if PackageTarget = btLinux64 then
+    for var I := 0 to High(Result) do
+      if SameText(Result[I], 'rtlwin') then
+        Result[I] := 'rtllinux'
+      else if SameText(Result[I], 'rtlwinx') then
+        Result[I] := 'rtllinuxx';
 end;
 
 type

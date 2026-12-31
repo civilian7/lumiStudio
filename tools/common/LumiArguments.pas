@@ -62,12 +62,12 @@ type
 
 const
   { of everything that builds: what the IDE adds to its builds among them (--progress, --debug) }
-  BuildOptions = 'json fix format= config= debug progress ';
+  BuildOptions = 'json fix format= config= target= debug progress ';
   ReportOptions = 'json format= ';
 
   CommandUses: array of TCommandUse = [
-    (Command: 'lib'; Action: ''; Options: ReportOptions + 'all'; Least: 0; Most: 0;
-      Usage: '[--all] [--json]'),
+    (Command: 'lib'; Action: ''; Options: ReportOptions + 'all target='; Least: 0; Most: 0;
+      Usage: '[--all] [--target=win64|linux64] [--json]'),
     (Command: 'lib'; Action: 'list'; Options: ReportOptions; Least: 0; Most: 0;
       Usage: '[--json]'),
     (Command: 'lib'; Action: 'places'; Options: ReportOptions; Least: 0; Most: 0;
@@ -77,7 +77,7 @@ const
     (Command: 'lib'; Action: 'remove'; Options: ReportOptions; Least: 1; Most: 1;
       Usage: '<folder with packages.json> [--json]'),
     (Command: 'build'; Action: ''; Options: BuildOptions + 'packages='; Least: 0; Most: 1;
-      Usage: '[project dir] [--config=name] [--debug] [--fix] [--json] [--format=msbuild|github|delphi]'),
+      Usage: '[project dir] [--config=name] [--target=win64|linux64] [--debug] [--fix] [--json] [--format=msbuild|github|delphi]'),
     (Command: 'rebuild'; Action: ''; Options: BuildOptions + 'packages='; Least: 0; Most: 1;
       Usage: '[project dir] [the options of build]'),
     (Command: 'check'; Action: ''; Options: BuildOptions; Least: 0; Most: 1;

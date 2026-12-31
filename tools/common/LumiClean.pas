@@ -179,6 +179,16 @@ begin
             Add(AItems, FileName, False);
           end;
         end;
+        { a build for Linux is in a folder of its own there (LumiTarget) }
+        for var LinuxName in [Name, 'lib' + Name + '.so'] do
+        begin
+          var FileName := TPath.Combine(TPath.Combine(Dir, 'linux64'), LinuxName);
+          if (Listed.IndexOf(FileName) < 0) and FileExists(FileName) then
+          begin
+            Listed.Add(FileName);
+            Add(AItems, FileName, False);
+          end;
+        end;
       end;
 end;
 

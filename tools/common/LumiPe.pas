@@ -35,6 +35,9 @@ function ReadExports(const AFileName: string): TStringList;
 function MissingPackageImports(const AFileName: string; const APackageDirs: array of string): TStringArray;
 { a file Linux runs or loads: by its first bytes }
 function IsElfFile(const AFileName: string): Boolean;
+{ The shared libraries an x86-64 ELF file is linked with (DT_NEEDED: librtl.so, libc.so.6), in the file's order; nil when it
+  is none, or needs none. }
+function ElfNeeded(const AFileName: string): TArray<string>;
 { The units compiled into a package (.fpl, .so), upper case, read from the names it exports (a package exports all its
   symbols: UNIT_$$_NAME, RTTI_$UNIT_$$_NAME, INIT$_$UNIT ...) - the ones it contains and the ones the compiler put in
   without being told (note 13005: used, not in a required package). A unit that exports nothing (types and
@@ -243,6 +246,46 @@ begin
       { the section it is in; 0: another file's }
       if (AData.U16(Entry + 6) <> 0) and (Name < UInt64(Size)) then
         ANames.Add(AData.Text(Integer(Name)));
+    end;
+  end;
+end;
+
+function ElfNeeded(const AFileName: string): TArray<string>;
+const
+  DynamicSection = 6;
+  NeededTag = 1;
+  EntryBytes = 16;
+begin
+  Result := nil;
+  if not IsElfFile(AFileName) then
+    Exit;
+  var Data: TPeImage;
+  Data.Bytes := TFile.ReadAllBytes(AFileName);
+  var Size := Length(Data.Bytes);
+  if Size < 64 then
+    Exit;
+  var Sections := Integer(Data.U64($28));
+  var HeaderSize := Data.U16($3A);
+  var Count := Data.U16($3C);
+  if (Sections <= 0) or (HeaderSize < 64) or (Int64(Sections) + Int64(Count) * HeaderSize > Size) then
+    Exit;
+  for var I := 0 to Count - 1 do
+  begin
+    var Section := Sections + I * HeaderSize;
+    if Data.U32(Section + 4) <> DynamicSection then
+      Continue;
+    var Entries := Data.U64(Section + $18);
+    var Bytes := Data.U64(Section + $20);
+    var Link := Data.U32(Section + $28);
+    if (Link >= Count) or (Entries > UInt64(Size)) or (Bytes > UInt64(Size) - Entries) then
+      Exit;
+    var Texts := Data.U64(Sections + Integer(Link) * HeaderSize + $18);
+    for var K := 0 to Integer(Bytes div EntryBytes) - 1 do
+    begin
+      var Entry := Integer(Entries) + K * EntryBytes;
+      var Name := Texts + Data.U64(Entry + 8);
+      if (Data.U64(Entry) = NeededTag) and (Name < UInt64(Size)) then
+        Result := Result + [Data.Text(Integer(Name))];
     end;
   end;
 end;
