@@ -3840,9 +3840,44 @@ end;
 
 { Does the project register form files or style sheets? Only then is there
   anything for --formcheck (and only then is the program run for it). }
+{ the language files (data\lang\<code>\*.lang, the IDE's Project > Languages) beside the program, where System.Lang
+  reads them; with each, the platform's own texts in that language (data\lang\<code>.lang, read first, so the
+  project's win). Called when the build is skipped too: a .lang file is none of its inputs }
+procedure CopyLanguageFiles;
+begin
+  var LangDir := ProjectDir + 'data\lang\';
+  if not DirectoryExists(LangDir) or SameText(OutDir, ProjectDir) then
+    Exit;
+  var Folder: TSearchRec;
+  if FindFirst(LangDir + '*', faDirectory, Folder) <> 0 then
+    Exit;
+  try
+    repeat
+      if ((Folder.Attr and faDirectory) = 0) or (Folder.Name = '.') or (Folder.Name = '..') then
+        Continue;
+      var Target := OutDir + 'data\lang\';
+      ForceDirectories(Target + Folder.Name);
+      var Shipped := RuntimeDir + 'data\lang\' + Folder.Name + '.lang';
+      if FileExists(Shipped) and not FileExists(LangDir + Folder.Name + '.lang') then
+        CopyFile(PChar(Shipped), PChar(Target + Folder.Name + '.lang'), False);
+      var Found: TSearchRec;
+      if FindFirst(LangDir + Folder.Name + '\*.lang', faAnyFile, Found) = 0 then
+      try
+        repeat
+          CopyFile(PChar(LangDir + Folder.Name + '\' + Found.Name), PChar(Target + Folder.Name + '\' + Found.Name), False);
+        until FindNext(Found) <> 0;
+      finally
+        FindClose(Found);
+      end;
+    until FindNext(Folder) <> 0;
+  finally
+    FindClose(Folder);
+  end;
+end;
+
 { The files a form file names with file("...") go beside the program, at the
   same path below it: Vcl.FormFile reads them from there, and the form check
-  reports the ones that are missing (LUMI1013). The project's language files too. }
+  reports the ones that are missing (LUMI1013). }
 procedure CopyFormFiles;
 var
   D, Text, Rel, Source, Target: string;
@@ -3883,32 +3918,6 @@ begin
       end;
   finally
     L.Free;
-  end;
-  { the language files (data\lang\<code>\*.lang, the IDE's Project > Languages) beside the program, where
-    System.Lang reads them }
-  var LangDir := ProjectDir + 'data\lang\';
-  if DirectoryExists(LangDir) then
-  begin
-    var Folder: TSearchRec;
-    if FindFirst(LangDir + '*', faDirectory, Folder) = 0 then
-    try
-      repeat
-        if ((Folder.Attr and faDirectory) = 0) or (Folder.Name = '.') or (Folder.Name = '..') then
-          Continue;
-        var Found: TSearchRec;
-        if FindFirst(LangDir + Folder.Name + '\*.lang', faAnyFile, Found) = 0 then
-        try
-          ForceDirectories(OutDir + 'data\lang\' + Folder.Name);
-          repeat
-            CopyFile(PChar(LangDir + Folder.Name + '\' + Found.Name), PChar(OutDir + 'data\lang\' + Folder.Name + '\' + Found.Name), False);
-          until FindNext(Found) <> 0;
-        finally
-          FindClose(Found);
-        end;
-      until FindNext(Folder) <> 0;
-    finally
-      FindClose(Folder);
-    end;
   end;
 end;
 
@@ -5316,6 +5325,7 @@ begin
     Exit(False);
   Phase('package imports');
   CopyFormFiles;
+  CopyLanguageFiles;
   Phase('form files');
   { a test program (LumiTests.RunTests) is not an application: an application's units on its path do not make it
     answer --formcheck }
@@ -10598,6 +10608,7 @@ begin
     if Skipped then
     begin
       Say('  up to date');
+      CopyLanguageFiles;
       BuildSkipped := True;
       Ok := True;
     end

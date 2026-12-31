@@ -142,6 +142,9 @@ function ResourceNameOf(const ALiteral: string): string;
   (a line, from 0), else in a new one after the implementation's uses clause; False: no implementation before it }
 function AddImplementationDeclarations(var ALines: TArray<string>; const ASection: string;
   const ADeclarations: TArray<string>; ALimit: Integer): Boolean;
+{ resourcestring declarations where Project > Languages finds them: in the unit's interface (another unit cannot name
+  an implementation's). A file with no interface (a program) has them as AddImplementationDeclarations puts them }
+function AddResourceStrings(var ALines: TArray<string>; const ADeclarations: TArray<string>; ALimit: Integer): Boolean;
 { a form file's class ('' without one) }
 function FormClassInText(const AText: string): string;
 { AText, ARename's unit, declares AName as what ARename is of }
@@ -1855,7 +1858,10 @@ begin
   var Lines := AEditor.Text.Replace(#13#10, #10).Split([#10]);
   var Line := Lines[CaretLine];
   Lines[CaretLine] := Copy(Line, 1, Start - 1) + AName + Copy(Line, Stop + 1, MaxInt);
-  if not AddImplementationDeclarations(Lines, ASection, ['  ' + AName + ' = ' + Literal + ';'], CaretLine) then
+  var Declaration: TArray<string> := ['  ' + AName + ' = ' + Literal + ';'];
+  var Placed := if SameText(ASection, 'resourcestring') then AddResourceStrings(Lines, Declaration, CaretLine)
+    else AddImplementationDeclarations(Lines, ASection, Declaration, CaretLine);
+  if not Placed then
     Exit;
   ReplaceEditorText(AEditor, string.Join(sLineBreak, Lines));
   Result := True;
@@ -2093,25 +2099,26 @@ begin
     Result := 'StrText';
 end;
 
-function AddImplementationDeclarations(var ALines: TArray<string>; const ASection: string;
+{ at the end of ASection after the line APart (interface, implementation) and its uses clause, or in a new one there }
+function AddDeclarations(var ALines: TArray<string>; const APart, ASection: string;
   const ADeclarations: TArray<string>; ALimit: Integer): Boolean;
 begin
-  { the implementation line, and a section of that kind right after it }
-  var Implementation_ := -1;
+  { the part's line, and a section of that kind right after it }
+  var Head := -1;
   for var Index := 0 to High(ALines) do
-    if SameText(Trim(ALines[Index]), 'implementation') then
+    if SameText(Trim(ALines[Index]), APart) then
     begin
-      Implementation_ := Index;
+      Head := Index;
       Break;
     end;
-  if (Implementation_ < 0) or (Implementation_ >= ALimit) then
+  if (Head < 0) or (Head >= ALimit) then
     Exit(False);
 
-  { after the implementation's uses clause (and the end of the region or condition it is in) when it has one }
+  { after its uses clause (and the end of the region or condition it is in) when it has one }
   var Tokens := Tokenize(string.Join(#10, ALines));
-  var After := Implementation_ + 1;
+  var After := Head + 1;
   for var Index := 0 to High(Tokens) do
-    if (Tokens[Index].Line = Implementation_ + 1) and Tokens[Index].IsWord('implementation') then
+    if (Tokens[Index].Line = Head + 1) and Tokens[Index].IsWord(APart) then
     begin
       var At := Index + 1;
       while Tokens[At].Kind = tkDirective do
@@ -2148,6 +2155,37 @@ begin
   else
     Insert(['', ASection] + ADeclarations, ALines, After);
   Result := True;
+end;
+
+function AddImplementationDeclarations(var ALines: TArray<string>; const ASection: string;
+  const ADeclarations: TArray<string>; ALimit: Integer): Boolean;
+begin
+  Result := AddDeclarations(ALines, 'implementation', ASection, ADeclarations, ALimit);
+end;
+
+function AddResourceStrings(var ALines: TArray<string>; const ADeclarations: TArray<string>; ALimit: Integer): Boolean;
+begin
+  var Implementation_ := -1;
+  for var Index := 0 to High(ALines) do
+    if SameText(Trim(ALines[Index]), 'implementation') then
+    begin
+      Implementation_ := Index;
+      Break;
+    end;
+  if (Implementation_ >= 0) and (Implementation_ < ALimit) and
+    AddDeclarations(ALines, 'interface', 'resourcestring', ADeclarations, Implementation_) then
+  begin
+    { the blank line before "implementation" stays }
+    for var Index := 1 to High(ALines) do
+      if SameText(Trim(ALines[Index]), 'implementation') then
+      begin
+        if Trim(ALines[Index - 1]) <> '' then
+          Insert([''], ALines, Index);
+        Break;
+      end;
+    Exit(True);
+  end;
+  Result := AddImplementationDeclarations(ALines, 'resourcestring', ADeclarations, ALimit);
 end;
 
 procedure TIdeRefactor.ExtractResourceStringCommand;

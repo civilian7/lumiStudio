@@ -68,7 +68,6 @@ MainUnit.SGreeting=안녕하세요, %s
 ## Watch out for
 
 - Texts written in a form file (`.form`), such as `Caption`, are not translated by themselves. Set them in code, as `ApplyTexts` does.
-- A `resourcestring` in the **implementation** section does not go into the language files. Refactor > Extract Resource String declares it there, so move the declaration to the interface before updating.
-- Many of the control library's texts are Korean in the source. To show them in English, copy `bin\data\lang\en.lang` of the lumiStudio installation to `data\lang\en\lumi.lang` in your project.
-- When only a `.lang` file changed, `lumi build` considers the program up to date and does not copy it. Run `lumi rebuild`.
+- A `resourcestring` in the **implementation** section does not go into the language files. Refactor > Extract Resource String declares it in the interface.
+- Many control-library texts are Korean in the source. When the project has a `data\lang\en` folder, `lumi build` also puts the platform's `en.lang` beside the program. A key written in the project's `data\lang\en\*.lang` wins.
 - The program reads `data\lang` beside the executable. Ship that folder with it.

@@ -68,7 +68,6 @@ MainUnit.SGreeting=안녕하세요, %s
 ## 주의할 점
 
 - 폼 파일(`.form`)에 적은 `Caption` 같은 문구는 저절로 번역되지 않습니다. 위의 `ApplyTexts`처럼 코드에서 넣습니다.
-- **implementation** 부분의 `resourcestring`은 언어 파일에 들어가지 않습니다. 리팩터링 > 리소스 문자열 추출은 implementation에 선언을 만들므로, 선언을 interface로 옮긴 뒤 갱신합니다.
-- 컨트롤 라이브러리의 문구 가운데 상당수는 소스가 한국어입니다. 영어 화면에도 영어로 나오게 하려면 lumiStudio 설치 폴더의 `bin\data\lang\en.lang`을 프로젝트의 `data\lang\en\lumi.lang`으로 복사합니다.
-- `.lang` 파일만 고치면 `lumi build`가 최신 상태로 보고 복사하지 않습니다. `lumi rebuild`를 실행합니다.
+- **implementation** 부분의 `resourcestring`은 언어 파일에 들어가지 않습니다. 리팩터링 > 리소스 문자열 추출은 선언을 interface에 만듭니다.
+- 컨트롤 라이브러리의 문구 가운데 상당수는 소스가 한국어입니다. 프로젝트에 `data\lang\en` 폴더가 있으면 `lumi build`가 플랫폼의 `en.lang`을 실행 파일 옆에 함께 넣습니다. 프로젝트의 `data\lang\en\*.lang`에 같은 키를 적으면 그 값이 먼저입니다.
 - 프로그램은 실행 파일 옆의 `data\lang`을 읽습니다. 배포할 때 이 폴더를 함께 넣습니다.

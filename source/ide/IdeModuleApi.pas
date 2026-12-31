@@ -1741,7 +1741,7 @@ begin
     for var Extracted in AFound do
       if not Extracted.Declared then
         Declarations := Declarations + ['  ' + Extracted.Name + ' = ' + Extracted.Literal + ';'];
-    if (Declarations <> nil) and not AddImplementationDeclarations(Lines, 'resourcestring', Declarations, FirstLine) then
+    if (Declarations <> nil) and not AddResourceStrings(Lines, Declarations, FirstLine) then
       raise Exception.Create('no implementation section before the strings');
   finally
     EditNames.Free;
