@@ -1,0 +1,89 @@
+format 1
+
+form MainForm: TMainForm {
+  Width = 720
+  Height = 520
+  Caption = "$(Title)"
+  SearchLabel: TLabel {
+    Bounds = (16, 19, 90, 20)
+    Caption = "$(search)"
+    FocusControl = SearchEdit
+  }
+  SearchEdit: TEdit {
+    Bounds = (112, 16, 240, 26)
+    TabOrder = 0
+    OnChange = SearchEditChange
+  }
+  Navigator: TDbNavigator {
+    Bounds = (412, 15, 290, 28)
+    Anchors = [akTop, akRight]
+    DataSource = StoreModule.CustomerSource
+  }
+  CustomerGrid: TDbGrid {
+    Bounds = (16, 56, 686, 300)
+    Anchors = [akLeft, akTop, akRight, akBottom]
+    DataSource = StoreModule.CustomerSource
+    Columns = [
+      {
+        DataField = "id"
+        Title = "$(number)"
+        Width = 60
+      }
+      {
+        DataField = "name"
+        Title = "$(name)"
+        Width = 160
+      }
+      {
+        DataField = "phone"
+        Title = "$(phone)"
+        Width = 140
+      }
+      {
+        DataField = "memo"
+        Title = "$(memo)"
+        Width = 270
+      }
+    ]
+    TabOrder = 1
+  }
+  NameLabel: TLabel {
+    Bounds = (16, 375, 90, 20)
+    Anchors = [akLeft, akBottom]
+    Caption = "$(name)"
+    FocusControl = NameEdit
+  }
+  NameEdit: TDbEdit {
+    Bounds = (112, 372, 240, 26)
+    Anchors = [akLeft, akBottom]
+    DataField = "name"
+    DataSource = StoreModule.CustomerSource
+    TabOrder = 2
+  }
+  PhoneLabel: TLabel {
+    Bounds = (16, 409, 90, 20)
+    Anchors = [akLeft, akBottom]
+    Caption = "$(phone)"
+    FocusControl = PhoneEdit
+  }
+  PhoneEdit: TDbEdit {
+    Bounds = (112, 406, 240, 26)
+    Anchors = [akLeft, akBottom]
+    DataField = "phone"
+    DataSource = StoreModule.CustomerSource
+    TabOrder = 3
+  }
+  MemoLabel: TLabel {
+    Bounds = (16, 443, 90, 20)
+    Anchors = [akLeft, akBottom]
+    Caption = "$(memo)"
+    FocusControl = MemoEdit
+  }
+  MemoEdit: TDbEdit {
+    Bounds = (112, 440, 590, 26)
+    Anchors = [akLeft, akBottom, akRight]
+    DataField = "memo"
+    DataSource = StoreModule.CustomerSource
+    TabOrder = 4
+  }
+}

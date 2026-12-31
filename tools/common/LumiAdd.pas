@@ -22,20 +22,24 @@ const
   "dialog": AName is the form's name (OrderDialog in OrderDialogUnit), made from the repository item ATemplate:
   ok (StandardDialog, the one when ''), login, about, duallist, or an item's own name; ARepositories are searched
   in turn; its texts are in ALanguage ('ko', 'en').
-  Raises, having written nothing, when there is no program project, a name is no identifier or a file is there }
+  Raises, having written nothing, when there is no program or package project, a name is no identifier or a file is there }
 function AddToProject(const AFolder, AKind, AName, AUnit, ATests: string; ACreate: Boolean): TArray<string>;
 function AddDialog(const AFolder, AName, AUnit, ATemplate, ALanguage: string;
   const ARepositories: TArray<string>): TArray<string>;
+{ A test project in ATests ('' AFolder\tests) for the project in AFolder, which is on its unit path: the project file,
+  the program and AGENTS.md; with ASample a first test unit too. The files written. Raises when the folder holds
+  something else }
+function AddTestProject(const AFolder, ATests: string; ASample: Boolean): TArray<string>;
 
 implementation
 
 {$REGION 'uses'}
 uses
-  System.Classes, System.IOUtils, System.Json, System.RegularExpressions, LumiProjectFile, LumiNewProject, LumiTemplates, LumiUses;
+  System.Classes, System.IOUtils, System.Json, System.RegularExpressions, LumiProjectFile, LumiNewProject, LumiPackageText, LumiTemplates, LumiUses;
 {$ENDREGION}
 
-{ the project's program file; raises when AFolder holds no program }
-function ProgramOf(const AFolder: string): string;
+{ the project's program or package file; raises when AFolder holds neither }
+function MainOf(const AFolder: string): string;
 begin
   if not HasProjectFile(AFolder) then
     raise Exception.Create('no project file (*' + ProjectFileExtension + ') in ' + AFolder);
@@ -49,8 +53,8 @@ begin
   end;
   if not FileExists(Result) then
     raise Exception.Create('the project''s main file is not there: ' + Result);
-  if not IsProgramFileName(Result) then
-    raise Exception.Create(ExtractFileName(Result) + ' is not a program: add the unit to a package in the IDE');
+  if not IsProgramFileName(Result) and not IsPackageFileName(Result) then
+    raise Exception.Create(ExtractFileName(Result) + ' is neither a program nor a package');
 end;
 
 procedure CheckName(const AName: string);
@@ -65,15 +69,25 @@ begin
     raise Exception.Create(AFile + ' is there already');
 end;
 
-{ AUnit in the program's uses clause, and ACreate (class, variable) made before Application.Run; True when the
-  program's text changed }
+{ AUnit in the program's uses clause (a package's contains), and ACreate (class, variable) made before
+  Application.Run; True when the text changed }
 function IntoProgram(const AProgram, AUnit, ACreate: string): Boolean;
 begin
   var Bom: Boolean;
   var Source := ReadSource(AProgram, Bom);
   var Before := Source;
   var Edit: TTextEdit;
-  if AddUsesEdit(Source, AUnit, Edit) then
+  if IsPackageFileName(AProgram) then
+  begin
+    if ACreate <> '' then
+      raise Exception.Create('a package makes no forms: it has no program to start');
+    var Listed := False;
+    for var Entry in PackageEntries(Source, PackageContains) do
+      Listed := Listed or SameText(PackageEntryName(Entry), AUnit);
+    if not Listed then
+      Source := WithPackageEntry(Source, PackageContains, AUnit);
+  end
+  else if AddUsesEdit(Source, AUnit, Edit) then
     Source := ApplyEdit(Source, Edit);
   if ACreate <> '' then
   begin
@@ -119,7 +133,7 @@ end;
 
 function AddFormUnit(const AFolder, AKind, AName, AUnit: string; ACreate: Boolean): TArray<string>;
 begin
-  var Main := ProgramOf(AFolder);
+  var Main := MainOf(AFolder);
   CheckName(AName);
   var UnitName := AUnit;
   if UnitName = '' then
@@ -158,7 +172,9 @@ begin
   else
     Form := Form + '  Width = 320'#10'  Height = 240'#10;
 
-  var Create := if (AKind = 'datamodule') or (ACreate and (AKind = 'form')) then 'T' + AName + ', ' + AName else '';
+  { a program makes its data modules as it starts; a package has nothing to start }
+  var Create := if ((AKind = 'datamodule') and not IsPackageFileName(Main)) or (ACreate and (AKind <> 'frame')) then
+    'T' + AName + ', ' + AName else '';
   { the program first: what is wrong with it is told before a file is written }
   var Changed := IntoProgram(Main, UnitName, Create);
   TFile.WriteAllText(UnitFile, UnitText(UnitName, Used, Types), TEncoding.UTF8);
@@ -193,7 +209,7 @@ function AddDialog(const AFolder, AName, AUnit, ATemplate, ALanguage: string;
   const ARepositories: TArray<string>): TArray<string>;
 begin
   var Folder := ExcludeTrailingPathDelimiter(ExpandFileName(AFolder));
-  var Main := ProgramOf(Folder);
+  var Main := MainOf(Folder);
   CheckName(AName);
   var UnitName := if AUnit <> '' then AUnit else AName + 'Unit';
   CheckName(UnitName);
@@ -251,9 +267,40 @@ begin
     Result := Result + [Main];
 end;
 
+function AddTestProject(const AFolder, ATests: string; ASample: Boolean): TArray<string>;
+begin
+  var Folder := ExcludeTrailingPathDelimiter(ExpandFileName(AFolder));
+  var Tests := if ATests <> '' then ExpandFileName(ATests) else TPath.Combine(Folder, 'tests');
+  if DirectoryExists(Tests) and (Length(TDirectory.GetFileSystemEntries(Tests)) > 0) then
+    raise Exception.Create(Tests + ' is there already and holds no project');
+  ForceDirectories(Tests);
+  var ProjectName := ProjectNameOf(Folder) + 'Tests';
+  var Main := TPath.Combine(Tests, ProjectName + ProgramFileExtension);
+  var Source := TestProgramSource(ProjectName);
+  if ASample then
+  begin
+    Source := Source.Replace('  LumiTests;', '  LumiTests,' + sLineBreak + '  SampleTests;');
+    TFile.WriteAllText(TPath.Combine(Tests, 'SampleTests.pas'), SampleTestSource, TEncoding.UTF8);
+  end;
+  TFile.WriteAllText(Main, Source, TEncoding.UTF8);
+  var Path := ExcludeTrailingPathDelimiter(ExtractRelativePath(IncludeTrailingPathDelimiter(Tests),
+    IncludeTrailingPathDelimiter(Folder))).Replace('\', '/');
+  var Doc := ParseJsonObject(NewProjectSettingsText(ProjectName + ProgramFileExtension, ''));
+  try
+    Doc.A['paths'].Add(if Path = '' then '.' else Path);
+    TFile.WriteAllText(NewProjectFileOf(Tests, ProjectName), Doc.ToJSON(False) + sLineBreak, TEncoding.UTF8);
+  finally
+    Doc.Free;
+  end;
+  WriteAgentsFile(Tests, ProjectName, 'test');
+  Result := [NewProjectFileOf(Tests, ProjectName), Main];
+  if ASample then
+    Result := Result + [TPath.Combine(Tests, 'SampleTests.pas')];
+end;
+
 function AddTest(const AFolder, AName, ATests: string): TArray<string>;
 begin
-  ProgramOf(AFolder);
+  MainOf(AFolder);
   CheckName(AName);
   var Tested := TPath.Combine(AFolder, AName + '.pas');
   if not FileExists(Tested) then
@@ -264,25 +311,7 @@ begin
   CheckNew(TestFile);
   Result := nil;
   if not HasProjectFile(Tests) then
-  begin
-    if DirectoryExists(Tests) and (Length(TDirectory.GetFileSystemEntries(Tests)) > 0) then
-      raise Exception.Create(Tests + ' is there already and holds no project');
-    ForceDirectories(Tests);
-    var ProjectName := ProjectNameOf(AFolder) + 'Tests';
-    var Main := TPath.Combine(Tests, ProjectName + ProgramFileExtension);
-    TFile.WriteAllText(Main, TestProgramSource(ProjectName), TEncoding.UTF8);
-    var Path := ExcludeTrailingPathDelimiter(ExtractRelativePath(IncludeTrailingPathDelimiter(Tests),
-      IncludeTrailingPathDelimiter(AFolder))).Replace('\', '/');
-    var Doc := ParseJsonObject(NewProjectSettingsText(ProjectName + ProgramFileExtension, ''));
-    try
-      Doc.A['paths'].Add(if Path = '' then '.' else Path);
-      TFile.WriteAllText(NewProjectFileOf(Tests, ProjectName), Doc.ToJSON(False) + sLineBreak, TEncoding.UTF8);
-    finally
-      Doc.Free;
-    end;
-    WriteAgentsFile(Tests, ProjectName, 'test');
-    Result := [NewProjectFileOf(Tests, ProjectName), Main];
-  end;
+    Result := AddTestProject(AFolder, Tests, False);
 
   var Lines := autofree TStringList.Create;
   Lines.Add('unit ' + TestUnit + ';');
@@ -313,7 +342,7 @@ begin
   TFile.WriteAllText(TestFile, Lines.Text, TEncoding.UTF8);
   Result := Result + [TestFile];
 
-  var TestProgram := ProgramOf(Tests);
+  var TestProgram := MainOf(Tests);
   if IntoProgram(TestProgram, TestUnit, '') and (Length(Result) < 3) then
     Result := Result + [TestProgram];
 end;
@@ -326,7 +355,7 @@ begin
     Result := AddFormUnit(Folder, Kind, AName, AUnit, ACreate)
   else if Kind = 'unit' then
   begin
-    var Main := ProgramOf(Folder);
+    var Main := MainOf(Folder);
     CheckName(AName);
     var UnitFile := TPath.Combine(Folder, AName + '.pas');
     CheckNew(UnitFile);

@@ -154,8 +154,8 @@ const
       Usage: '[folder] [--commit=name] [--fetch] [--only-new] [--sign] [--out=folder] [--keep=runs] [--timeout=minutes] [--json]'),
     (Command: 'api'; Action: ''; Options: 'json examples= brief search'; Least: 1; Most: -1;
       Usage: '<TType | TType.Member | Routine> [--examples=n] [--brief] | --search <word> ...'),
-    (Command: 'new'; Action: ''; Options: 'kind= template= list json title= description= company= version= lang='; Least: 0; Most: 2;
-      Usage: '<Name> [folder] [--kind=app|console|test | --template=id] [--title=text] [--description=text] [--company=name] [--version=n] [--lang=ko|en] | --list [--json]'),
+    (Command: 'new'; Action: ''; Options: 'with= kind= template= list json title= description= company= version= lang='; Least: 0; Most: 2;
+      Usage: '<Name> [folder] [--kind=app|console|test|library|activex|package | --template=id] [--with=tests,ci] [--title=text] [--description=text] [--company=name] [--version=n] [--lang=ko|en] | --list [--json]'),
     (Command: 'add'; Action: ''; Options: 'unit= tests= template= lang= create json'; Least: 2; Most: 3;
       Usage: 'form|frame|datamodule|dialog|unit|test <Name> [project] [--unit=name] [--create] [--tests=folder] [--template=ok|login|about|duallist] [--lang=ko|en] [--json]'),
     (Command: 'doctor'; Action: ''; Options: 'json'; Least: 0; Most: 1;

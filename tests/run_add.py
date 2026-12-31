@@ -84,5 +84,37 @@ settings.write_text(text.replace('"Shop.fpr"', '"Gone.fpr"'), encoding='utf-8')
 code, out = lumi('doctor', project, '--json')
 check(code == 1 and not json.loads(out)['ok'], 'doctor: a main file that is not there', out)
 
+# the other kinds build
+for kind in ('library', 'activex', 'package'):
+    name = f'Kind{kind.title()}'
+    code, out = lumi('new', name, f'--kind={kind}')
+    check(code == 0, f'new --kind={kind}', out)
+    code, out = lumi('build', WORK / name)
+    check(code == 0, f'{kind} builds', out[-600:])
+
+# into a package: its contains
+package = WORK / 'KindPackage'
+for args in (['unit', 'PackRules'], ['form', 'PackForm'], ['datamodule', 'StockDataModule']):
+    code, out = lumi('add', args[0], args[1], package)
+    check(code == 0, f'package: add {args[0]}', out)
+text = (package / 'KindPackage.fpk').read_text(encoding='utf-8-sig')
+check('contains' in text and all(u in text for u in ('PackRules', 'PackUnit', 'StockUnit')), 'the package contains them', text)
+code, out = lumi('add', 'form', 'MadeForm', package, '--create')
+check(code == 1 and not (package / 'MadeUnit.pas').exists(), 'a package makes no forms: --create refused', out)
+code, out = lumi('build', package)
+check(code == 0, 'the package with the added units builds', out[-600:])
+
+# --with: the test project and the workflow, in a repository of its own (the platform's is above WORK)
+repository = WORK / 'repo'
+(repository / '.git').mkdir(parents=True)
+code, out = lumi('new', 'Whole', repository, '--with=tests,ci')
+check(code == 0, 'new --with=tests,ci', out)
+code, out = lumi('tests', repository / 'Whole' / 'tests')
+check(code == 0 and '1 run, 0 failed' in out, 'its tests run', out[-600:])
+workflow = repository / '.github' / 'workflows' / 'lumi.yml'
+check(workflow.is_file() and 'Whole/tests' in workflow.read_text(encoding='utf-8'), 'the workflow builds and tests it', str(workflow))
+code, out = lumi('new', 'Bad', repository, '--with=docs')
+check(code == 1 and not (repository / 'Bad').exists(), '--with: an unknown part is refused', out)
+
 print('ADD ' + ('OK' if not failures else f'FAIL failures={len(failures)}'))
 sys.exit(1 if failures else 0)

@@ -66,7 +66,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile,
+  Windows, Winsock2, SysUtils, System.StrUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile,
   System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe,
   LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, LumiTarget, LumiWsl,
   System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs,
@@ -10486,7 +10486,8 @@ end;
 { lumi new --list [--json]: the kinds and templates a project can be made from }
 procedure ListProjectKinds(const ALanguage: string; AJson: Boolean);
 const
-  About: array[0..2] of string = ('a Windows program with a form', 'a console program', 'a LumiTests unit test program');
+  About: array[0..High(NewProjectKinds)] of string = ('a Windows program with a form', 'a console program',
+    'a LumiTests unit test program', 'a DLL', 'an ActiveX control (.ocx) with one active form', 'a package (.fpk)');
 begin
   var Ids: TArray<string> := nil;
   var Titles: TArray<string> := nil;
@@ -10526,12 +10527,28 @@ end;
 
 { lumi new <Name> [folder] [--kind=app|console|test | --template=id]: the project in folder\Name (folder: the current
   one) }
+{ lumi new --with=ci: the workflow of the repository the new project is in; one there is the user's and stays }
+procedure WriteCiWorkflow(const AFolder: string);
+begin
+  var Repository := RepositoryOf(AFolder);
+  var Workflow := WorkflowFileOf(Repository);
+  if FileExists(Workflow) then
+  begin
+    WriteLn('new: ', Workflow, ' is there already and is kept (lumi ci init --force writes it again)');
+    Exit;
+  end;
+  ForceDirectories(ExtractFilePath(Workflow));
+  WriteUtf8(Workflow, WorkflowText(CiProjectsIn(AFolder, Repository), LumiVersion));
+  WriteLn('new: ', Workflow);
+end;
+
 procedure NewCommand;
 begin
   var Name := '';
   var Parent := '';
   var Kind := '';
   var TemplateId := '';
+  var WithParts := '';
   var List := False;
   var Json := False;
   { the language of a template's texts and the version information: Windows' }
@@ -10546,6 +10563,8 @@ begin
       Kind := Value
     else if Argument.StartsWith('--template=') then
       TemplateId := Value
+    else if Argument.StartsWith('--with=') then
+      WithParts := WithParts + ',' + LowerCase(Value)
     else if Argument.StartsWith('--title=') then
       Details.Title := Value
     else if Argument.StartsWith('--description=') then
@@ -10575,6 +10594,9 @@ begin
       raise Exception.Create('the project needs a name: lumi new <Name> (lumi new --list shows what it can be)');
     if (Kind <> '') and (TemplateId <> '') then
       raise Exception.Create('--kind or --template, not both');
+    for var Part in WithParts.Split([','], TStringSplitOptions.ExcludeEmpty) do
+      if (Part <> 'tests') and (Part <> 'ci') then
+        raise Exception.Create('--with: tests, ci or both, not ' + Part);
     var Folder := ExpandFileName(TPath.Combine(if Parent = '' then GetCurrentDir else Parent, Name));
     var Bin := ExtractFilePath(ParamStr(0));
     var LanguageId := if Language = 'ko' then 1042 else 1033;
@@ -10610,6 +10632,16 @@ begin
         WriteProjectDetails(Folder, Details, LanguageId);
     end;
     WriteLn('new: ', Folder);
+    var Parts := WithParts.Split([','], TStringSplitOptions.ExcludeEmpty);
+    { a test project has its tests already }
+    if MatchStr('tests', Parts) and (TemplateProjectKind(Folder, '') <> 'test') and (Kind <> 'test') then
+    begin
+      AddTestProject(Folder, '', True);
+      WriteLn('new: ', TPath.Combine(Folder, 'tests'));
+    end;
+    { after the tests: the workflow runs them too }
+    if MatchStr('ci', Parts) then
+      WriteCiWorkflow(Folder);
     Halt(0);
   except
     on E: Exception do

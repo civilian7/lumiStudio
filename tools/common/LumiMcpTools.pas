@@ -66,8 +66,8 @@ const
     (Name: 'lumi_run_shot'; Description: 'Build and start the program off the screen, take a picture of each form and ' +
       'dialog it shows and end it. delay: milliseconds before the pictures (default 1500).';
       Properties: Folder + ',"delay":{"type":"integer"}'; Required: ''),
-    (Name: 'lumi_new'; Description: 'A new project in the folder. kind: app, console or test; or template: an id that list: true gives.';
-      Properties: Folder + ',"name":{"type":"string"},"kind":{"type":"string","enum":["app","console","test"]},"template":{"type":"string"},"list":{"type":"boolean"}';
+    (Name: 'lumi_new'; Description: 'A new project in the folder. kind: app, console, test, library, activex or package; or template: an id that list: true gives. with: tests,ci.';
+      Properties: Folder + ',"name":{"type":"string"},"kind":{"type":"string","enum":["app","console","test","library","activex","package"]},"with":{"type":"string"},"template":{"type":"string"},"list":{"type":"boolean"}';
       Required: ''),
     (Name: 'lumi_agents'; Description: 'Write AGENTS.md (how to work on the project) into a project that has none.';
       Properties: Folder; Required: ''),
@@ -204,6 +204,9 @@ begin
             Line := Line + ['--kind=' + Text('kind')];
           if Text('template') <> '' then
             Line := Line + ['--template=' + Plain(Text('template'))];
+          for var Part in Text('with').Split([','], TStringSplitOptions.ExcludeEmpty) do
+            if (Part = 'tests') or (Part = 'ci') then
+              Line := Line + ['--with=' + Part];
         end;
       end;
       10: Line := ['agents', '.'];

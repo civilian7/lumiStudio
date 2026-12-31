@@ -7,11 +7,11 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, LumiTemplates;
+  System.SysUtils, System.StrUtils, LumiTemplates;
 {$ENDREGION}
 
 const
-  NewProjectKinds: array[0..2] of string = ('app', 'console', 'test');
+  NewProjectKinds: array[0..5] of string = ('app', 'console', 'test', 'library', 'activex', 'package');
 
 { a project file's text for the program AMain: ADefaults (the text of the default project's file, '' none) with what
   it leaves out - Delphi's new project: Debug and Release, Debug active }
@@ -20,8 +20,16 @@ function NewProjectSettingsText(const AMain, ADefaults: string): string;
 function ApplicationSource(const AName: string): string;
 function ConsoleSource(const AName: string): string;
 function TestProgramSource(const AName: string): string;
+{ the test unit a new test project starts with }
+function SampleTestSource: string;
+function LibrarySource(const AName: string): string;
+{ an ActiveX library (.ocx) whose one active form is in Unit1: the program, the unit and its form file }
+function ActiveXSource(const AName: string): string;
+function ActiveXUnitSource(const AName: string): string;
+function ActiveXFormText: string;
+function PackageSource(const AName: string): string;
 
-{ AGENTS.md of a project of this kind ('app', 'console', 'test', '' another) into AFolder; a file there is kept }
+{ AGENTS.md of a project of this kind ('app', 'console', 'test', 'library', 'package', '' another) into AFolder; a file there is kept }
 procedure WriteAgentsFile(const AFolder, AName, AKind: string);
 { lumi agents: AGENTS.md into the project of AFolder, its kind told by what is there (form files: an application;
   LumiTests: tests; else a console program). One that is there stays unless AForce. What it did, in a line.
@@ -37,8 +45,7 @@ procedure CreateNewProject(const AFolder, AName, AKind, ABin: string);
   and the user's, which take the place of a shipped one with the same id }
 function ProjectTemplates(const ABin, ALanguage: string): TArray<TProjectTemplate>;
 { lumi new --template: the project of ATemplate in AFolder (made; it must not hold files), with its project file, icon
-  and AGENTS.md when the template brings none. ADetails.Name is the program's name. Raises with what is wrong: a
-  template whose generator is the IDE's only (library, activeX, package) }
+  and AGENTS.md when the template brings none. ADetails.Name is the program's name. Raises with what is wrong }
 procedure CreateFromTemplate(const AFolder: string; const ATemplate: TProjectTemplate; const ADetails: TNewProjectDetails;
   const ABin: string; ALanguageId: Integer);
 
@@ -114,6 +121,44 @@ begin
     'end.' + sLineBreak;
 end;
 
+function LibrarySource(const AName: string): string;
+begin
+  Result := 'library ' + AName + ';' + sLineBreak + sLineBreak + 'uses' + sLineBreak + '  SysUtils, Classes;' +
+    sLineBreak + sLineBreak + 'begin' + sLineBreak + 'end.' + sLineBreak;
+end;
+
+function ActiveXSource(const AName: string): string;
+begin
+  Result := 'library ' + AName + ';' + sLineBreak + sLineBreak + '{$E ocx}' + sLineBreak + sLineBreak +
+    'uses' + sLineBreak + '  Vcl.Styles, System.Win.ComServ, Unit1;' + sLineBreak + sLineBreak +
+    'exports' + sLineBreak + '  DllGetClassObject, DllCanUnloadNow, DllRegisterServer, DllUnregisterServer, DllInstall;' +
+    sLineBreak + sLineBreak + 'begin' + sLineBreak + 'end.' + sLineBreak;
+end;
+
+function ActiveXUnitSource(const AName: string): string;
+begin
+  Result := 'unit Unit1;' + sLineBreak + sLineBreak + 'interface' + sLineBreak + sLineBreak +
+    'uses' + sLineBreak + '  Classes,' + sLineBreak + '  Vcl.Base.Forms,' + sLineBreak + '  Vcl.AxCtrls,' + sLineBreak +
+    '  Vcl.Labels,' + sLineBreak + '  Vcl.Edit,' + sLineBreak + '  Vcl.Buttons;' + sLineBreak + sLineBreak +
+    'type' + sLineBreak + '  TForm1 = class(TForm)' + sLineBreak + '  published' + sLineBreak + '  end;' + sLineBreak + sLineBreak +
+    'implementation' + sLineBreak + sLineBreak + '{$R *.form}' + sLineBreak + sLineBreak +
+    'initialization' + sLineBreak +
+    '  RegisterActiveForm(TForm1, ''' + GUIDToString(TGUID.NewGuid) + ''', ''' + AName + ''');' + sLineBreak + sLineBreak +
+    'end.' + sLineBreak;
+end;
+
+function ActiveXFormText: string;
+begin
+  Result := 'format 1'#10#10'form Form1: TForm1 {'#10'  Caption = "Form1"'#10'  Width = 480'#10'  Height = 320'#10'}'#10;
+end;
+
+function PackageSource(const AName: string): string;
+begin
+  Result := 'package ' + AName + ';' + sLineBreak + sLineBreak + '{$I package.inc}' + sLineBreak + sLineBreak +
+    'requires' + sLineBreak + '  rtl,' + sLineBreak + '  rtlwin,' + sLineBreak + '  vcl;' + sLineBreak + sLineBreak +
+    'end.' + sLineBreak;
+end;
+
 function AgentsText(const AName, AKind: string): string;
 begin
   var Lines := autofree TStringList.Create;
@@ -128,7 +173,7 @@ begin
   Lines.Add('- `lumi build` - compile; `lumi build --fix` also puts the `uses` clauses right.');
   if AKind = 'test' then
     Lines.Add('- `lumi tests .` - build and run the tests.')
-  else
+  else if (AKind <> 'library') and (AKind <> 'package') then
     Lines.Add('- `lumi run` - build and start the program; `lumi run --shot` saves a picture of its windows and ends it.');
   Lines.Add('- `lumi lint` - code that compiles but is likely wrong.');
   if AKind <> 'test' then
@@ -265,10 +310,16 @@ begin
   for var Form in TDirectory.GetFiles(AFolder, '*.form', TSearchOption.soAllDirectories) do
     if not Form.StartsWith(Build, True) then
       Kind := 'app';
-  if Kind = 'console' then
-    for var Source in TDirectory.GetFiles(AFolder, '*.fpr') do
-      if TFile.ReadAllText(Source, TEncoding.UTF8).ToLower.Contains('lumitests') then
-        Kind := 'test';
+  for var Source in TDirectory.GetFiles(AFolder, '*.fpr') do
+  begin
+    var Text := TFile.ReadAllText(Source, TEncoding.UTF8).ToLower;
+    if Text.TrimLeft.StartsWith('library ') then
+      Kind := 'library'
+    else if (Kind = 'console') and Text.Contains('lumitests') then
+      Kind := 'test';
+  end;
+  if Length(TDirectory.GetFiles(AFolder, '*' + PackageFileExtension)) > 0 then
+    Kind := 'package';
   TFile.WriteAllText(Target, AgentsText(ChangeFileExt(ExtractFileName(Projects[0]), ''), Kind), TEncoding.UTF8);
   Result := 'written (' + Kind + '): ' + Target;
 end;
@@ -314,8 +365,10 @@ begin
     Kind := 'console'
   else if Generator = 'testproject' then
     Kind := 'test'
+  else if MatchStr(Generator, ['library', 'activex', 'package']) then
+    Kind := Generator
   else if Generator <> '' then
-    raise Exception.Create('the template ' + ATemplate.Id + ' is made in the IDE only (generator ' + ATemplate.Generator + ')');
+    raise Exception.Create('the template ' + ATemplate.Id + ' has an unknown generator: ' + ATemplate.Generator);
 
   if Kind <> '' then
     CreateNewProject(AFolder, ADetails.Name, Kind, ABin)
@@ -337,7 +390,7 @@ begin
   var Icon := DefaultFile(ABin, '.ico');
   if Assigned(Doc) then
     try
-      if (Kind <> 'test') and (Icon <> '') and SameText(ExtractFileExt(Doc.S['main']), ProgramFileExtension) and
+      if not MatchStr(Kind, ['test', 'library', 'activex', 'package']) and (Icon <> '') and SameText(ExtractFileExt(Doc.S['main']), ProgramFileExtension) and
         ((Doc.S['icon'] = '') or not FileExists(TPath.Combine(AFolder, Doc.S['icon'].Replace('/', '\')))) then
       begin
         var IconFile := ADetails.Name + '.ico';
@@ -357,11 +410,11 @@ end;
 procedure CreateNewProject(const AFolder, AName, AKind, ABin: string);
 begin
   var Kind := LowerCase(AKind);
-  if (Kind <> 'app') and (Kind <> 'console') and (Kind <> 'test') then
-    raise Exception.Create('kind: app, console or test');
+  if not MatchStr(Kind, NewProjectKinds) then
+    raise Exception.Create('kind: ' + string.Join(', ', NewProjectKinds));
   MakeProjectFolder(AFolder, AName);
 
-  var Main := AName + ProgramFileExtension;
+  var Main := AName + (if Kind = 'package' then PackageFileExtension else ProgramFileExtension);
   var Settings := NewProjectSettingsText(Main, '');
   var Source := '';
   if Kind = 'app' then
@@ -387,6 +440,16 @@ begin
   end
   else if Kind = 'console' then
     Source := ConsoleSource(AName)
+  else if Kind = 'library' then
+    Source := LibrarySource(AName)
+  else if Kind = 'activex' then
+  begin
+    Source := ActiveXSource(AName);
+    TFile.WriteAllText(TPath.Combine(AFolder, 'Unit1.pas'), ActiveXUnitSource(AName), TEncoding.UTF8);
+    TFile.WriteAllText(TPath.Combine(AFolder, 'Unit1.form'), ActiveXFormText, TEncoding.UTF8);
+  end
+  else if Kind = 'package' then
+    Source := PackageSource(AName)
   else
   begin
     Source := TestProgramSource(AName).Replace('  LumiTests;', '  LumiTests,' + sLineBreak + '  SampleTests;');
@@ -395,7 +458,7 @@ begin
   TFile.WriteAllText(TPath.Combine(AFolder, Main), Source, TEncoding.UTF8);
 
   var Icon := DefaultFile(ABin, '.ico');
-  if (Kind <> 'test') and (Icon <> '') then
+  if ((Kind = 'app') or (Kind = 'console')) and (Icon <> '') then
   begin
     TFile.Copy(Icon, TPath.Combine(AFolder, AName + '.ico'), True);
     var Doc := autofree ParseJsonObject(Settings);

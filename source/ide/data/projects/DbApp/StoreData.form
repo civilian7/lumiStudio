@@ -1,0 +1,25 @@
+format 1
+
+form StoreModule: TStoreModule {
+  Width = 320
+  Height = 200
+  Database: TDatabase {
+    DesignPosition = (32, 32)
+  }
+  Customers: TTable {
+    Database = Database
+    TableName = "customers"
+    FieldLabels = """
+      id=$(number)
+      name=$(name)
+      phone=$(phone)
+      memo=$(memo)
+      """
+    OnFilterRecord = CustomersFilterRecord
+    DesignPosition = (112, 32)
+  }
+  CustomerSource: TDataSource {
+    DataSet = Customers
+    DesignPosition = (200, 32)
+  }
+}
