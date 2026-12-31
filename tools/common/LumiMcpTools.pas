@@ -43,7 +43,7 @@ const
   Folder = '"folder":{"type":"string","description":"the project folder; default: where lumi mcp was started"}';
   Files = '"files":{"type":"array","items":{"type":"string"},"description":"form files, relative to the folder"}';
 
-  Tools: array[0..12] of TCliTool = (
+  Tools: array[0..14] of TCliTool = (
     (Name: 'lumi_build'; Description: 'Compile the project. fix: put the uses clauses right first.';
       Properties: Folder + ',"fix":{"type":"boolean"}'; Required: ''),
     (Name: 'lumi_lint'; Description: 'Code that compiles but is likely wrong.'; Properties: Folder; Required: ''),
@@ -66,15 +66,22 @@ const
     (Name: 'lumi_run_shot'; Description: 'Build and start the program off the screen, take a picture of each form and ' +
       'dialog it shows and end it. delay: milliseconds before the pictures (default 1500).';
       Properties: Folder + ',"delay":{"type":"integer"}'; Required: ''),
-    (Name: 'lumi_new'; Description: 'A new project in the folder. kind: app, console or test.';
-      Properties: Folder + ',"name":{"type":"string"},"kind":{"type":"string","enum":["app","console","test"]}';
-      Required: '"name"'),
+    (Name: 'lumi_new'; Description: 'A new project in the folder. kind: app, console or test; or template: an id that list: true gives.';
+      Properties: Folder + ',"name":{"type":"string"},"kind":{"type":"string","enum":["app","console","test"]},"template":{"type":"string"},"list":{"type":"boolean"}';
+      Required: ''),
     (Name: 'lumi_agents'; Description: 'Write AGENTS.md (how to work on the project) into a project that has none.';
       Properties: Folder; Required: ''),
     (Name: 'lumi_terms_find'; Description: 'How a term is written on a Korean screen (the glossary). Look a word up ' +
       'before writing a screen text.'; Properties: Folder + ',"word":{"type":"string"}'; Required: '"word"'),
     (Name: 'lumi_terms_check'; Description: 'Korean screen texts that do not follow the glossary. changed: only the ' +
-      'lines changed since the last commit.'; Properties: Folder + ',"changed":{"type":"boolean"}'; Required: ''));
+      'lines changed since the last commit.'; Properties: Folder + ',"changed":{"type":"boolean"}'; Required: ''),
+    (Name: 'lumi_add'; Description: 'Add to the project in the folder: a form, frame, datamodule or dialog (name: the form''s), ' +
+      'a unit, or a test (name: the unit to test). create: make the form as the program starts. template: a dialog''s ' +
+      '(ok, login, about, duallist).';
+      Properties: Folder + ',"kind":{"type":"string","enum":["form","frame","datamodule","dialog","unit","test"]},"name":{"type":"string"},"create":{"type":"boolean"},"template":{"type":"string"}';
+      Required: '"kind","name"'),
+    (Name: 'lumi_doctor'; Description: 'What is wrong with the toolchain, the libraries, the tools and the project.';
+      Properties: Folder; Required: ''));
 
 function IndexOfTool(const AName: string): Integer;
 begin
@@ -188,9 +195,16 @@ begin
       end;
       9:
       begin
-        Line := ['new', Plain(Text('name'))];
-        if Text('kind') <> '' then
-          Line := Line + ['--kind=' + Text('kind')];
+        if (Arguments <> nil) and (Arguments.Types['list'] = jdtBool) and Arguments.B['list'] then
+          Line := ['new', '--list', '--json']
+        else
+        begin
+          Line := ['new', Plain(Text('name'))];
+          if Text('kind') <> '' then
+            Line := Line + ['--kind=' + Text('kind')];
+          if Text('template') <> '' then
+            Line := Line + ['--template=' + Plain(Text('template'))];
+        end;
       end;
       10: Line := ['agents', '.'];
       11:
@@ -205,6 +219,16 @@ begin
         if Flag('changed') then
           Line := Line + ['--changed'];
       end;
+      13:
+      begin
+        Line := ['add', Plain(Text('kind')), Plain(Text('name'))];
+        if Flag('create') then
+          Line := Line + ['--create'];
+        if Text('template') <> '' then
+          Line := Line + ['--template=' + Plain(Text('template'))];
+        Line := Line + ['--json'];
+      end;
+      14: Line := ['doctor', '--json'];
     else
       raise Exception.Create('no tool ' + AName);
     end;

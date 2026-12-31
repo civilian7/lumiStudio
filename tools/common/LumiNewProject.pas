@@ -7,7 +7,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils;
+  System.SysUtils, LumiTemplates;
 {$ENDREGION}
 
 const
@@ -32,6 +32,15 @@ function AddAgentsFile(const AFolder: string; AForce: Boolean): string;
   separator: a new project's default.css and default.ico are there (the IDE's), else in source\ide\res.
   Raises with what is wrong }
 procedure CreateNewProject(const AFolder, AName, AKind, ABin: string);
+
+{ The templates lumi new can use, in ALanguage: the shipped ones (ABin's data\projects, else source\ide\data\projects)
+  and the user's, which take the place of a shipped one with the same id }
+function ProjectTemplates(const ABin, ALanguage: string): TArray<TProjectTemplate>;
+{ lumi new --template: the project of ATemplate in AFolder (made; it must not hold files), with its project file, icon
+  and AGENTS.md when the template brings none. ADetails.Name is the program's name. Raises with what is wrong: a
+  template whose generator is the IDE's only (library, activeX, package) }
+procedure CreateFromTemplate(const AFolder: string; const ATemplate: TProjectTemplate; const ADetails: TNewProjectDetails;
+  const ABin: string; ALanguageId: Integer);
 
 implementation
 
@@ -122,6 +131,9 @@ begin
   else
     Lines.Add('- `lumi run` - build and start the program; `lumi run --shot` saves a picture of its windows and ends it.');
   Lines.Add('- `lumi lint` - code that compiles but is likely wrong.');
+  if AKind <> 'test' then
+    Lines.Add('- `lumi add form OrderForm` - a new form into the program (also `frame`, `datamodule`, `dialog`, `unit`, `test <Unit>`). Use it rather than writing the files and the `uses` by hand.');
+  Lines.Add('- `lumi doctor` - what is missing or old, when a build fails for no reason in the code.');
   Lines.Add('- `lumi api TButton.OnClick` - the declaration and comment of a type, a member or a routine. Look it up instead of guessing.');
   Lines.Add('  `--brief` shortens a type''s answer; `lumi api --search data folder` finds names by words.');
   if AKind = 'app' then
@@ -271,18 +283,83 @@ begin
     Result := '';
 end;
 
-procedure CreateNewProject(const AFolder, AName, AKind, ABin: string);
+{ AFolder made for a new project called AName; raises when it can not be one }
+procedure MakeProjectFolder(const AFolder, AName: string);
 begin
   if not IsValidIdent(AName) then
     raise Exception.Create(AName + ' is not a name a program can have');
-  var Kind := LowerCase(AKind);
-  if (Kind <> 'app') and (Kind <> 'console') and (Kind <> 'test') then
-    raise Exception.Create('kind: app, console or test');
   if FileExists(AFolder) or (DirectoryExists(AFolder) and
     (Length(TDirectory.GetFileSystemEntries(AFolder)) > 0)) then
     raise Exception.Create(AFolder + ' is there already and is not empty');
   if not ForceDirectories(AFolder) then
     raise Exception.Create('cannot make ' + AFolder);
+end;
+
+function ProjectTemplates(const ABin, ALanguage: string): TArray<TProjectTemplate>;
+begin
+  var Shipped := ABin + 'data\projects';
+  if not DirectoryExists(Shipped) then
+    Shipped := ExpandFileName(ABin + '..\source\ide\data\projects');
+  Result := FindTemplates([Shipped, UserTemplatesFolder], ALanguage);
+end;
+
+procedure CreateFromTemplate(const AFolder: string; const ATemplate: TProjectTemplate; const ADetails: TNewProjectDetails;
+  const ABin: string; ALanguageId: Integer);
+begin
+  var Generator := LowerCase(ATemplate.Generator);
+  var Kind := '';
+  if Generator = 'vclapp' then
+    Kind := 'app'
+  else if Generator = 'consoleapp' then
+    Kind := 'console'
+  else if Generator = 'testproject' then
+    Kind := 'test'
+  else if Generator <> '' then
+    raise Exception.Create('the template ' + ATemplate.Id + ' is made in the IDE only (generator ' + ATemplate.Generator + ')');
+
+  if Kind <> '' then
+    CreateNewProject(AFolder, ADetails.Name, Kind, ABin)
+  else
+    MakeProjectFolder(AFolder, ADetails.Name);
+  CopyTemplateFiles(ATemplate, AFolder, ADetails);
+
+  if not HasProjectFile(AFolder) then
+  begin
+    if ATemplate.Main = '' then
+      raise Exception.Create('the template ' + ATemplate.Id + ' has no "main" and no project file');
+    var Main := ExtractFileName(Placeheld(ATemplate.Main, ADetails).Replace('/', '\'));
+    TFile.WriteAllText(NewProjectFileOf(AFolder, ADetails.Name), NewProjectSettingsText(Main, '') + sLineBreak, TEncoding.UTF8);
+  end;
+
+  { every new program has an icon: a template that names none, or one that is not there, gets the default one }
+  var ProjectFile := ProjectFileFor(AFolder);
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
+  var Icon := DefaultFile(ABin, '.ico');
+  if Assigned(Doc) then
+    try
+      if (Kind <> 'test') and (Icon <> '') and SameText(ExtractFileExt(Doc.S['main']), ProgramFileExtension) and
+        ((Doc.S['icon'] = '') or not FileExists(TPath.Combine(AFolder, Doc.S['icon'].Replace('/', '\')))) then
+      begin
+        var IconFile := ADetails.Name + '.ico';
+        if not FileExists(TPath.Combine(AFolder, IconFile)) then
+          TFile.Copy(Icon, TPath.Combine(AFolder, IconFile), False);
+        Doc.S['icon'] := IconFile;
+        TFile.WriteAllText(ProjectFile, Doc.ToJSON(False) + sLineBreak, TEncoding.UTF8);
+      end;
+    finally
+      Doc.Free;
+    end;
+
+  WriteProjectDetails(AFolder, ADetails, ALanguageId);
+  WriteAgentsFile(AFolder, ADetails.Name, TemplateProjectKind(AFolder, ATemplate.Generator));
+end;
+
+procedure CreateNewProject(const AFolder, AName, AKind, ABin: string);
+begin
+  var Kind := LowerCase(AKind);
+  if (Kind <> 'app') and (Kind <> 'console') and (Kind <> 'test') then
+    raise Exception.Create('kind: app, console or test');
+  MakeProjectFolder(AFolder, AName);
 
   var Main := AName + ProgramFileExtension;
   var Settings := NewProjectSettingsText(Main, '');

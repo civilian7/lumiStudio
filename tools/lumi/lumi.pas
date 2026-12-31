@@ -66,7 +66,15 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, LumiTarget, LumiWsl, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiTarball, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools, LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile,
+  System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe,
+  LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, LumiTarget, LumiWsl,
+  System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs,
+  LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet,
+  LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiTarball, LumiCi, LumiCiRun, LumiDfm, LumiMigrate,
+  LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools,
+  LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit, {$ENDIF} Insight.Inspections,
+  Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format, LumiTemplates, LumiAdd, LumiDoctor;
 
 type
   TDiag = record
@@ -10473,22 +10481,132 @@ begin
   Halt(if Length(Problems) > 0 then 1 else 0);
 end;
 
-{ lumi new <Name> [folder] [--kind=app|console|test]: the project in folder\Name (folder: the current one) }
+{ lumi new --list [--json]: the kinds and templates a project can be made from }
+procedure ListProjectKinds(const ALanguage: string; AJson: Boolean);
+const
+  About: array[0..2] of string = ('a Windows program with a form', 'a console program', 'a LumiTests unit test program');
+begin
+  var Ids: TArray<string> := nil;
+  var Titles: TArray<string> := nil;
+  var Descriptions: TArray<string> := nil;
+  var Sources: TArray<string> := nil;
+  for var I := 0 to High(NewProjectKinds) do
+  begin
+    Ids := Ids + [NewProjectKinds[I]];
+    Titles := Titles + [NewProjectKinds[I]];
+    Descriptions := Descriptions + [About[I]];
+    Sources := Sources + ['kind'];
+  end;
+  for var Template in ProjectTemplates(ExtractFilePath(ParamStr(0)), ALanguage) do
+  begin
+    Ids := Ids + [Template.Id];
+    Titles := Titles + [Template.Title];
+    Descriptions := Descriptions + [Template.Description];
+    Sources := Sources + [if SameText(ExtractFileDir(Template.Folder), UserTemplatesFolder) then 'user' else 'template'];
+  end;
+  if AJson then
+  begin
+    var Doc := autofree TJsonObject.Create;
+    for var I := 0 to High(Ids) do
+    begin
+      var Item := Doc.A['kinds'].AddObject;
+      Item.S['id'] := Ids[I];
+      Item.S['source'] := Sources[I];
+      Item.S['title'] := Titles[I];
+      Item.S['description'] := Descriptions[I];
+    end;
+    WriteLn(Doc.ToJSON(True));
+    Exit;
+  end;
+  for var I := 0 to High(Ids) do
+    WriteLn(Format('%-16s %-9s %s', [Ids[I], Sources[I], Descriptions[I]]));
+end;
+
+{ lumi new <Name> [folder] [--kind=app|console|test | --template=id]: the project in folder\Name (folder: the current
+  one) }
 procedure NewCommand;
 begin
   var Name := '';
   var Parent := '';
-  var Kind := 'app';
+  var Kind := '';
+  var TemplateId := '';
+  var List := False;
+  var Json := False;
+  { the language of a template's texts and the version information: Windows' }
+  var Language := if (GetUserDefaultUILanguage and $3FF) = $12 then 'ko' else 'en';
+  var Details := Default(TNewProjectDetails);
+  Details.Version := '';
   for var I := 2 to ParamCount do
-    if ParamStr(I).StartsWith('--kind=') then
-      Kind := Copy(ParamStr(I), 8, MaxInt)
+  begin
+    var Argument := ParamStr(I);
+    var Value := Copy(Argument, Pos('=', Argument) + 1, MaxInt);
+    if Argument.StartsWith('--kind=') then
+      Kind := Value
+    else if Argument.StartsWith('--template=') then
+      TemplateId := Value
+    else if Argument.StartsWith('--title=') then
+      Details.Title := Value
+    else if Argument.StartsWith('--description=') then
+      Details.Description := Value
+    else if Argument.StartsWith('--company=') then
+      Details.Company := Value
+    else if Argument.StartsWith('--version=') then
+      Details.Version := Value
+    else if Argument.StartsWith('--lang=') then
+      Language := LowerCase(Value)
+    else if Argument = '--list' then
+      List := True
+    else if Argument = '--json' then
+      Json := True
     else if Name = '' then
-      Name := ParamStr(I)
+      Name := Argument
     else
-      Parent := ParamStr(I);
+      Parent := Argument;
+  end;
   try
+    if List then
+    begin
+      ListProjectKinds(Language, Json);
+      Halt(0);
+    end;
+    if Name = '' then
+      raise Exception.Create('the project needs a name: lumi new <Name> (lumi new --list shows what it can be)');
+    if (Kind <> '') and (TemplateId <> '') then
+      raise Exception.Create('--kind or --template, not both');
     var Folder := ExpandFileName(TPath.Combine(if Parent = '' then GetCurrentDir else Parent, Name));
-    CreateNewProject(Folder, Name, Kind, ExtractFilePath(ParamStr(0)));
+    var Bin := ExtractFilePath(ParamStr(0));
+    var LanguageId := if Language = 'ko' then 1042 else 1033;
+    Details.Name := Name;
+    { a kind's name given as the template's is that kind }
+    for var Known in NewProjectKinds do
+      if SameText(Known, TemplateId) then
+      begin
+        Kind := Known;
+        TemplateId := '';
+      end;
+    if TemplateId <> '' then
+    begin
+      var Found := False;
+      for var Template in ProjectTemplates(Bin, Language) do
+        if SameText(Template.Id, TemplateId) then
+        begin
+          Found := True;
+          if Details.Title = '' then
+            Details.Title := Name;
+          if Details.Version = '' then
+            Details.Version := '1.0.0';
+          CreateFromTemplate(Folder, Template, Details, Bin, LanguageId);
+          Break;
+        end;
+      if not Found then
+        raise Exception.Create('no template ' + TemplateId + ' (lumi new --list)');
+    end
+    else
+    begin
+      CreateNewProject(Folder, Name, if Kind = '' then 'app' else Kind, Bin);
+      if (Details.Title <> '') or (Details.Description <> '') or (Details.Company <> '') or (Details.Version <> '') then
+        WriteProjectDetails(Folder, Details, LanguageId);
+    end;
     WriteLn('new: ', Folder);
     Halt(0);
   except
@@ -10498,6 +10616,111 @@ begin
       Halt(1);
     end;
   end;
+end;
+
+{ lumi add form|frame|datamodule|dialog|unit|test <Name> [project] : into the project that is there }
+procedure AddCommand;
+begin
+  var Kind := '';
+  var Name := '';
+  var Folder := '';
+  var UnitName := '';
+  var Tests := '';
+  var Template := '';
+  var Language := if (GetUserDefaultUILanguage and $3FF) = $12 then 'ko' else 'en';
+  var Create := False;
+  var Json := False;
+  for var I := 2 to ParamCount do
+  begin
+    var Argument := ParamStr(I);
+    var Value := Copy(Argument, Pos('=', Argument) + 1, MaxInt);
+    if Argument.StartsWith('--unit=') then
+      UnitName := Value
+    else if Argument.StartsWith('--tests=') then
+      Tests := Value
+    else if Argument.StartsWith('--template=') then
+      Template := Value
+    else if Argument.StartsWith('--lang=') then
+      Language := Value
+    else if Argument = '--create' then
+      Create := True
+    else if Argument = '--json' then
+      Json := True
+    else if Kind = '' then
+      Kind := Argument
+    else if Name = '' then
+      Name := Argument
+    else
+      Folder := Argument;
+  end;
+  if IsProjectFileName(Folder) and FileExists(Folder) then
+    Folder := ExtractFilePath(ExpandFileName(Folder));
+  try
+    if Name = '' then
+      raise Exception.Create('lumi add form|frame|datamodule|dialog|unit|test <Name> [project]');
+    if Folder = '' then
+      Folder := GetCurrentDir;
+    { a dialog from the object repository: the user's items, then the shipped ones }
+    var Files := if SameText(Kind, 'dialog') then AddDialog(Folder, Name, UnitName, Template, Language,
+        [TPath.Combine(ExtractFileDir(UserTemplatesFolder), 'repository'), ExtractFilePath(ParamStr(0)) + 'data\repository'])
+      else AddToProject(Folder, Kind, Name, UnitName, Tests, Create);
+    if Json then
+    begin
+      var Doc := autofree TJsonObject.Create;
+      Doc.B['ok'] := True;
+      for var FileName in Files do
+        Doc.A['files'].Add(FileName);
+      WriteLn(Doc.ToJSON(True));
+    end
+    else
+      for var FileName in Files do
+        WriteLn('add: ', FileName);
+    Halt(0);
+  except
+    on E: Exception do
+    begin
+      WriteLn('add: ', E.Message);
+      Halt(1);
+    end;
+  end;
+end;
+
+{ lumi doctor [project] [--json]: exit 1 when something stops a build }
+procedure DoctorCommand(const APlatform, AToolchain: string);
+begin
+  var Project := '';
+  var Json := False;
+  for var I := 2 to ParamCount do
+    if ParamStr(I) = '--json' then
+      Json := True
+    else
+      Project := ExpandFileName(ParamStr(I));
+  if IsProjectFileName(Project) and FileExists(Project) then
+    Project := ExtractFilePath(Project);
+  { the current folder, when it holds a project }
+  if (Project = '') and HasProjectFile(GetCurrentDir) then
+    Project := GetCurrentDir;
+  var Checks := DoctorChecks(APlatform, AToolchain, Project);
+  var Failed := False;
+  for var Check in Checks do
+    Failed := Failed or (Check.Level = 'error');
+  if Json then
+  begin
+    var Doc := autofree TJsonObject.Create;
+    Doc.B['ok'] := not Failed;
+    for var Check in Checks do
+    begin
+      var Item := Doc.A['checks'].AddObject;
+      Item.S['name'] := Check.Name;
+      Item.S['level'] := Check.Level;
+      Item.S['detail'] := Check.Detail;
+    end;
+    WriteLn(Doc.ToJSON(True));
+  end
+  else
+    for var Check in Checks do
+      WriteLn(Format('%-8s %-17s %s', [Check.Level, Check.Name, Check.Detail]));
+  Halt(if Failed then 1 else 0);
 end;
 
 { lumi clean [project] [--all] [--dry-run] [--json]: the build's output and the leftovers beside the sources removed
@@ -10989,6 +11212,8 @@ begin
     NewCommand;
   if Command = 'api' then
     ApiCommand;
+  if Command = 'add' then
+    AddCommand;
   if Command = 'agents' then
     AgentsCommand;
   if Command = 'clean' then
@@ -11136,6 +11361,8 @@ begin
   end;
   OutDir := BuildDir;
   DcuDir := OutDir + 'dcu\';
+  if Command = 'doctor' then
+    DoctorCommand(PlatformDir, ToolchainDir);
   if Command = 'import' then
   begin
     { a Delphi .dproj: X.lumiproj beside it (never over the folder's project file, unless --force: then that one) }

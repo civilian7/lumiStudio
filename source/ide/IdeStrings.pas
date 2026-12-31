@@ -1444,9 +1444,6 @@ resourcestring
   SLanguageEditorUnknownKey = 'IDE에 없는 키';
   SLanguageEditorTerms = '용어집과 다름';
 
-{ the system's UI language as a language code: 'ko' for Korean, else 'en' }
-function SystemLanguageCode: string;
-
 { an IDE screen text by its name (SWelcomeNew), in the current language; '' when there is none }
 function IdeText(const AName: string): string;
 
@@ -1456,11 +1453,6 @@ implementation
 uses
   System.SysUtils, Winapi.Windows, System.Lang;
 {$ENDREGION}
-
-function SystemLanguageCode: string;
-begin
-  Result := if (GetUserDefaultUILanguage and $3FF) = LANG_KOREAN then 'ko' else 'en';
-end;
 
 const
   IdeStringItems: array[0..1426] of TResStringItem = (
