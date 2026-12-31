@@ -158,6 +158,7 @@ type
     { the quick edit window beside ADesigner's selected component }
     procedure ShowQuickEdit(ADesigner: TFormDesigner);
     procedure DesignQuickEdit(Sender: TObject);
+    procedure DesignPlaceClassChanged(Sender: TObject);
     procedure QuickEditClick(Sender: TObject);
     { a value set in the object inspector: the design changed }
     procedure InspectorValueChanged(Sender: TObject);
@@ -269,6 +270,8 @@ type
     function DesignOf(AComponent: TComponent): TDesign;
     { the palette: a class picked, the next click on the form places it (Delphi) }
     procedure PalettePick(ASender: TObject; AClass: TClass);
+    { The palette's arrow, and Esc in it: the next click on the form selects, nothing is placed. }
+    procedure PalettePointer(ASender: TObject);
     procedure PaletteMenu(ASender: TObject; AX, AY: Integer);
     { a component dragged from the palette onto the form in front: placed where it was let go (in the control
       there that takes others, else the form) }
@@ -1620,6 +1623,7 @@ begin
   Result.Designer.OnEditProperty := DesignEditProperty;
   Result.Designer.OnDroppedReferences := DesignDroppedReferences;
   Result.Designer.OnQuickEdit := DesignQuickEdit;
+  Result.Designer.OnPlaceClassChange := DesignPlaceClassChanged;
   Result.Designer.OnItemAt := DesignItemAt;
   Result.Designer.OnItemRect := DesignItemRect;
   { relative file names of the design (a database's): from the project, else the form's folder }
@@ -2160,6 +2164,11 @@ begin
   end;
   if Assigned(Shell.PaletteFilter) then
     Shell.PaletteFilter.Enabled := Assigned(Current);
+  if Assigned(Shell.PaletteArrow) then
+  begin
+    Shell.PaletteArrow.Enabled := Assigned(Current);
+    Shell.PaletteArrow.Down := (Current = nil) or (Current.Designer.PlaceClass = nil);
+  end;
   { the bar over a code editor, and over the Model View tab (its buttons) }
   var ShowCode := (Current = nil) and not FormTextShowing and
     (Assigned(Shell.ActiveEditor) or Shell.ModelViewer.Owns(Shell.Tabs.ActivePage));
@@ -3062,6 +3071,24 @@ begin
     Exit;
   Design.Designer.PlaceClass := TComponentClass(AClass);
   Shell.Palette.Used(AClass);
+end;
+
+procedure TIdeFormDesigner.PalettePointer(ASender: TObject);
+begin
+  var Design := ActiveDesign;
+  if Assigned(Design) then
+    Design.Designer.PlaceClass := nil;
+  { a row chosen with the keys has no PlaceClass; the arrow's own click has turned it over }
+  Shell.Palette.ClearSelection;
+  Shell.PaletteArrow.Down := True;
+end;
+
+procedure TIdeFormDesigner.DesignPlaceClassChanged(Sender: TObject);
+begin
+  var Selecting := TFormDesigner(Sender).PlaceClass = nil;
+  Shell.PaletteArrow.Down := Selecting;
+  if Selecting then
+    Shell.Palette.ClearSelection;
 end;
 
 procedure TIdeFormDesigner.DesignChanged(Sender: TObject);
