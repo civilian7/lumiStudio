@@ -1638,6 +1638,9 @@ begin
     var Listed := Answer('translation.languages', '{}');
     Check('language editor: create', Refused and FileExists(LanguageFileOf('ja')) and Listed.Contains('日本語') and
       Listed.Contains('"ko"') and Listed.Contains('"en"') and Assigned(FindCommand('tools.language.ja')), Listed);
+    var Chosen := string.Join(' ', [LanguageForLocale('ko-KR'), LanguageForLocale('tr-TR'), LanguageForLocale('pt-PT'),
+      LanguageForLocale('es-MX'), LanguageForLocale('ja-JP'), LanguageForLocale('kok-IN'), LanguageForLocale('')]);
+    Check('language: for the Windows language', Chosen = 'ko tr pt-br es ja en en', Chosen);
 
     { the untranslated texts in batches, with their originals }
     var Batch := ParseJsonObject(Answer('translation.texts', '{"language":"ja","part":"menus","limit":5}'));

@@ -113,6 +113,11 @@ function LanguageFileOf(const ACode: string): string;
 function IdeLanguages: TArray<TLanguageInfo>;
 { a language's own name, its code when it is not there }
 function LanguageTitle(const ACode: string): string;
+{ the IDE's language for a Windows locale name ('pt-PT'): the very one, else its language alone ('es' for 'es-MX'), else
+  another region's ('pt-br' for 'pt-PT'); 'en' when there is none }
+function LanguageForLocale(const ALocale: string): string;
+{ the IDE's language for the Windows display language: call UseLanguageFolder first }
+function SystemLanguageCode: string;
 { a language's code as it is kept: lower case ('ja', 'pt-br'); '' when it is not one }
 function LanguageCodeOf(const AText: string): string;
 { a new language, empty; raises when the code is not one or is taken }
@@ -134,7 +139,8 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.StrUtils, System.Math, System.Generics.Defaults, System.AtomicFile, System.Lang, Insight.Terms, IdeMenus;
+  System.IOUtils, System.StrUtils, System.Math, System.Generics.Defaults, System.AtomicFile, System.Lang, Winapi.Windows, Insight.Terms,
+  IdeMenus;
 {$ENDREGION}
 
 const
@@ -196,6 +202,34 @@ begin
   for var Info in IdeLanguages do
     if SameText(Info.Code, ACode) then
       Exit(Info.Title);
+end;
+
+function LanguageForLocale(const ALocale: string): string;
+begin
+  Result := 'en';
+  if ALocale = '' then
+    Exit;
+  var Wanted := LowerCase(ALocale);
+  var Alone := Wanted.Split(['-'])[0];
+  var Best := 0;
+  for var Info in IdeLanguages do
+  begin
+    var Fit := if Info.Code = Wanted then 3 else if Info.Code = Alone then 2
+      else if Info.Code.StartsWith(Alone + '-') then 1 else 0;
+    if Fit > Best then
+    begin
+      Best := Fit;
+      Result := Info.Code;
+    end;
+  end;
+end;
+
+function SystemLanguageCode: string;
+begin
+  var Name: array[0..LOCALE_NAME_MAX_LENGTH - 1] of WideChar;
+  if LCIDToLocaleName(GetUserDefaultUILanguage, @Name[0], Length(Name), 0) = 0 then
+    Exit('en');
+  Result := LanguageForLocale(PWideChar(@Name[0]));
 end;
 
 function LanguageCodeOf(const AText: string): string;

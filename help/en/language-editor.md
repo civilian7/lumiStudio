@@ -29,7 +29,7 @@ Translations are kept in `%LOCALAPPDATA%\Lumi\lumiStudio\lang\<code>\<code>.lang
 
 ## Switch languages
 
-Choose the language in Tools > Options, or use the language button in the title bar.
+At the first start the IDE takes the Windows display language, or English when it has no such language. Choose another in Tools > Options, or use the language button in the title bar.
 
 ## Command line and plugins
 
