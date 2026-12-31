@@ -488,6 +488,7 @@ begin
   var Debugger := Shell.Debugging;
   if Debugger.DebugRunning or (Assigned(Shell.Runner.Running) and Shell.Runner.Running.Running) then
     raise Exception.Create('a program is running already: run.terminate or debug.stop first');
+  Shell.Runner.CheckRunsHere;
   var Seconds := EnsureRange(ACall.ArgInt('seconds', 10), 1, LongestCapture);
   var IsKept := ACall.ArgText('keep', 'false') = 'true';
   Begin_('run.capture');

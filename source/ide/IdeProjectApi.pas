@@ -28,7 +28,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Json, Winapi.Windows, Vcl.Commands, System.Lang, LumiPe, LumiDeploy, IdeTypes, IdeStrings, IdeFiles, IdeShell, LumiProjectFile;
+  System.IOUtils, System.Json, Winapi.Windows, Vcl.Commands, System.Lang, LumiPe, LumiDeploy, IdeTypes, IdeStrings, IdeFiles, IdeShell, LumiProjectFile, LumiTarget;
 {$ENDREGION}
 
 type
@@ -104,7 +104,7 @@ begin
         Configurations.Add(Configuration);
       ACall.ResultDoc := JsonObjectOf(['folder', Folder, 'name', ExtractFileName(ExcludeTrailingPathDelimiter(Folder)),
         'configuration', Shell.ProjectArea.ActiveConfiguration(Folder), 'configurations', Configurations,
-        'output', if OwnBuild then Shell.LastOutput else '', 'lastBuildOk', OwnBuild and Shell.LastBuildOk, 'files', Sources, 'group',
+        'target', TargetNames[Shell.ProjectArea.ProjectTarget(Folder)], 'output', if OwnBuild then Shell.LastOutput else '', 'lastBuildOk', OwnBuild and Shell.LastBuildOk, 'files', Sources, 'group',
         Shell.ProjectArea.GroupFile, 'groupProjects', Projects]);
     end, 'project', '', '', '', Shell);
   RegisterCommand('project.addFile', function: string begin Result := 'Add a file to the project'; end,
@@ -193,6 +193,9 @@ begin
         Doc.Free;
         Given.Free;
       end;
+      { the tree shows it }
+      if Key = TargetKey then
+        Shell.FillProjectTree;
       EmitEvent('project.optionsChanged', ['project', Shell.FFolder, 'key', Key]);
     end, 'project', '', '', '', Shell);
   RegisterCommand('project.setConfiguration', function: string begin Result := 'Set the build configuration'; end,
@@ -218,6 +221,7 @@ begin
   RegisterCommand('run.start', function: string begin Result := 'Run the program'; end,
     procedure(ACall: TCommandCall)
     begin
+      Shell.Runner.CheckRunsHere;
       { a program that runs keeps its name: RunProgram says it is busy }
       if not (Assigned(Shell.Runner.Running) and Shell.Runner.Running.Running) then
         Shell.ProjectArea.TakeOwnOutput;

@@ -605,7 +605,7 @@ Arguments: `name: type`, `?` when optional.
 | `project.group.activate` | Activate |  |  |
 | `project.group.add` | Add Existing Project |  |  |
 | `project.group.open` | Open Project Group |  |  |
-| `project.info` | The project |  | folder: string?, name: string?, configuration: string?, configurations: array?, output: string?, lastBuildOk: boolean?, files: array?, group: string?, groupProjects: array? |
+| `project.info` | The project |  | folder: string?, name: string?, configuration: string?, configurations: array?, target: string?, output: string?, lastBuildOk: boolean?, files: array?, group: string?, groupProjects: array? |
 | `project.information` | Information |  |  |
 | `project.installer.check` | Installer Script > Check: the script compiled without an installer, its errors in Messages |  |  |
 | `project.installer.custom` | Installer Script > Edit Additions: installer.custom.iss, added at the end of the generated script |  |  |
@@ -628,7 +628,7 @@ Arguments: `name: type`, `?` when optional.
 | `project.runtimeModules` | The packages (.fpl) and libraries a program needs to run, theirs after them: each found beside the program, in lumi's bin or in Windows, or not. Result {file, modules:[{module, kind (package, native, windows), found, path, onDemand (loaded when used), missingNames (names its importers want that the package does not export), neededBy}], problems} | file: string? |  |
 | `project.saveAsTemplate` | Make Project Template: the open project's files copied into a template of the user's (settings folder\projects), its name made $(Name) |  |  |
 | `project.setConfiguration` | Set the build configuration | name: string |  |
-| `project.setOption` | Set a project option (a .lumiproj key); with configuration, that configuration's own value - the project's value or null makes it inherit again | key: string, value: string, configuration: string? |  |
+| `project.setOption` | Set a project option (a .lumiproj key, as target: "linux64" for a console or server program that runs on Linux); with configuration, that configuration's own value - the project's value or null makes it inherit again | key: string, value: string, configuration: string? |  |
 | `project.syntaxCheck` | Syntax Check |  |  |
 | `project.viewSource` | View Source |  |  |
 

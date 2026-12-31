@@ -1493,7 +1493,7 @@ uses
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
-  IdeDesignArea, IdeFiles, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject;
+  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject;
 {$ENDREGION}
 
 type
@@ -7869,7 +7869,7 @@ procedure TIdeShell.FillProjectTree;
   end;
 
   { Delphi's first two nodes of a project: its build configurations (the active one bold, a double click makes one
-    active) and its target platforms (Windows 64-bit, the only one a client is built for) }
+    active) and its target platforms (the same) }
   procedure AddProjectSettings(ANode: TTreeNode; const AFolder: string);
   begin
     if not FileExists(ProjectFileFor(AFolder)) then
@@ -7891,13 +7891,17 @@ procedure TIdeShell.FillProjectTree;
     end;
     Configurations.Expanded := False;
 
-    var Platforms := ANode.AddChild(SRes(@SProjectPlatformsNode) + ' (' + SRes(@SProjectPlatformWin64) + ')');
+    var ActiveTarget := ProjectArea.ProjectTarget(AFolder);
+    var Platforms := ANode.AddChild(SRes(@SProjectPlatformsNode) + ' (' + TargetCaption(ActiveTarget) + ')');
     Platforms.Tag := ProjectNodePlatforms;
     Platforms.IconName := 'project-platforms';
-    var PlatformNode := Platforms.AddChild(SRes(@SProjectPlatformWin64));
-    PlatformNode.Tag := ProjectNodePlatform;
-    PlatformNode.IconName := 'project-platform';
-    PlatformNode.Bold := True;
+    for var Target := Low(TBuildTarget) to High(TBuildTarget) do
+    begin
+      var PlatformNode := Platforms.AddChild(TargetCaption(Target));
+      PlatformNode.Tag := ProjectNodePlatform;
+      PlatformNode.IconName := 'project-platform';
+      PlatformNode.Bold := Target = ActiveTarget;
+    end;
     Platforms.Expanded := False;
   end;
 
@@ -7905,6 +7909,8 @@ begin
   Tree.RootNodes.Clear;
   DocFolders := nil;
   ProjectTreeSources := ProjectSourcesNow;
+  { the branches of $IFDEF the code insight reads }
+  Insight.Syntax.IsForLinux := (FFolder <> '') and (ProjectArea.ProjectTarget(FFolder) = btLinux64);
   if ProjectArea.GroupFile = '' then
   begin
     if FFolder = '' then
@@ -7965,8 +7971,8 @@ function TIdeShell.CanActivateNode(ANode: TTreeNode): Boolean;
 begin
   if ANode = nil then
     Exit(False);
-  { the active configuration is the bold one }
-  if ANode.Tag = ProjectNodeConfiguration then
+  { the active configuration, and platform, is the bold one }
+  if (ANode.Tag = ProjectNodeConfiguration) or (ANode.Tag = ProjectNodePlatform) then
     Exit(not ANode.Bold);
   Result := (ProjectArea.GroupFile <> '') and DirectoryExists(ANode.Hint) and
     not SameText(ExcludeTrailingPathDelimiter(ANode.Hint), ExcludeTrailingPathDelimiter(FFolder));
@@ -19645,14 +19651,19 @@ end;
 
 procedure TIdeShell.TreeNodeDblClick(ANode: TTreeNode);
 begin
-  { a build configuration: the active one of its project (Delphi's Activate) }
-  if Assigned(ANode) and (ANode.Tag = ProjectNodeConfiguration) then
+  { a build configuration or a target platform: the active one of its project (Delphi's Activate) }
+  if Assigned(ANode) and ((ANode.Tag = ProjectNodeConfiguration) or (ANode.Tag = ProjectNodePlatform)) then
   begin
     var Folder := FFolder;
     var ProjectNode := ANode.Parent.Parent;
     if Assigned(ProjectNode) and DirectoryExists(ProjectNode.Hint) then
       Folder := ProjectNode.Hint;
-    ProjectArea.SetActiveConfiguration(Folder, ANode.Text);
+    if ANode.Tag = ProjectNodeConfiguration then
+      ProjectArea.SetActiveConfiguration(Folder, ANode.Text)
+    else
+      for var Target := Low(TBuildTarget) to High(TBuildTarget) do
+        if TargetCaption(Target) = ANode.Text then
+          ProjectArea.SetProjectTarget(Folder, Target);
     FillProjectTree;
     Exit;
   end;

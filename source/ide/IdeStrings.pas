@@ -184,6 +184,7 @@ resourcestring
   SEvaluateButton = '평가(&E)';
   SEvaluateModify = '수정(&M)';
   SDebugDetached = '%s 에서 분리했습니다. 프로그램은 계속 실행됩니다.';
+  SRunOtherTarget = 'Linux 프로그램은 IDE에서 실행하거나 디버깅할 수 없습니다. 빌드한 파일을 Linux에서 실행하세요.';
   SRunNeedsHost = '%s 파일은 직접 실행할 수 없습니다. 프로젝트 옵션의 디버거 페이지에서 호스트 애플리케이션을 지정하세요.';
   SLanguageAddTitle = '언어 추가';
   SLanguageRemoveTitle = '언어 제거';
@@ -1006,6 +1007,7 @@ resourcestring
   SProjectTarget = '대상';
   SProjectTargetDefaults = '새 프로젝트 기본값';
   SLogConfiguration = '빌드 구성: %s';
+  SLogTarget = '대상 플랫폼: %s';
   SConfigActive = '활성 구성';
   SConfigMakeActive = '활성으로(&A)';
   SConfigNew = '새로 만들기(&N)...';
@@ -1365,6 +1367,7 @@ resourcestring
   SProjectConfigurationsNode = '빌드 구성';
   SProjectPlatformsNode = '대상 플랫폼';
   SProjectPlatformWin64 = 'Windows 64비트';
+  SProjectPlatformLinux64 = 'Linux 64비트';
   SFileTypeProject = 'lumiStudio 프로젝트';
   SFileTypeGroup = 'lumiStudio 프로젝트 그룹';
   SFileTypeProgram = '프로그램 소스';
@@ -1418,7 +1421,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1381] of TResStringItem = (
+  IdeStringItems: array[0..1384] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1493,6 +1496,7 @@ const
     (Res: @SEvaluateButton; Name: 'SEvaluateButton'),
     (Res: @SEvaluateModify; Name: 'SEvaluateModify'),
     (Res: @SDebugDetached; Name: 'SDebugDetached'),
+    (Res: @SRunOtherTarget; Name: 'SRunOtherTarget'),
     (Res: @SRunNeedsHost; Name: 'SRunNeedsHost'),
     (Res: @SLanguageAddTitle; Name: 'SLanguageAddTitle'),
     (Res: @SLanguageRemoveTitle; Name: 'SLanguageRemoveTitle'),
@@ -2447,6 +2451,7 @@ const
     (Res: @SProjectTarget; Name: 'SProjectTarget'),
     (Res: @SProjectTargetDefaults; Name: 'SProjectTargetDefaults'),
     (Res: @SLogConfiguration; Name: 'SLogConfiguration'),
+    (Res: @SLogTarget; Name: 'SLogTarget'),
     (Res: @SRepositoryAskDelete; Name: 'SRepositoryAskDelete'),
     (Res: @SMenuLineEnding; Name: 'SMenuLineEnding'),
     (Res: @SOptionsLineEndings; Name: 'SOptionsLineEndings'),
@@ -2788,6 +2793,7 @@ const
     (Res: @SProjectConfigurationsNode; Name: 'SProjectConfigurationsNode'),
     (Res: @SProjectPlatformsNode; Name: 'SProjectPlatformsNode'),
     (Res: @SProjectPlatformWin64; Name: 'SProjectPlatformWin64'),
+    (Res: @SProjectPlatformLinux64; Name: 'SProjectPlatformLinux64'),
     (Res: @SFileTypeProject; Name: 'SFileTypeProject'),
     (Res: @SFileTypeGroup; Name: 'SFileTypeGroup'),
     (Res: @SFileTypeProgram; Name: 'SFileTypeProgram'),

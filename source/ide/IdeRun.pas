@@ -62,6 +62,10 @@ type
     function RunArguments: TArray<string>;
     { ATarget is a program; a package or a library needs a host one (Delphi's): said }
     function CanStart(const ATarget: string): Boolean;
+    { the open project is built for Windows; False (told in the log and a message box): its programs do not run here }
+    function RunsHere: Boolean;
+    { the same for a command from outside, which no message box may hold up: an exception when it is not }
+    procedure CheckRunsHere;
     function RunFolder: string;
     function RunEnvironment: TArray<string>;
     procedure ResetProgram;
@@ -83,7 +87,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, Win32.System.Threading, System.Json, System.Lang, System.Process, System.UITypes, Vcl.Base.Dialogs, IdeShell, IdeStrings, IdeFiles, IdeToolPaths, LumiProjectFile;
+  System.IOUtils, Win32.System.Threading, System.Json, System.Lang, System.Process, System.UITypes, Vcl.Base.Dialogs, IdeShell, IdeStrings, IdeFiles, IdeToolPaths, LumiProjectFile, LumiTarget;
 {$ENDREGION}
 
 type
@@ -434,6 +438,22 @@ begin
     ShowMessageBox(Said, mkInformation, [mbnOk]);
 end;
 
+function TIdeRun.RunsHere: Boolean;
+begin
+  Result := Shell.ProjectArea.ProjectTarget(Shell.FFolder) = btWin64;
+  if Result then
+    Exit;
+  Shell.Log(SRes(@SRunOtherTarget), okWarning);
+  if not Vcl.Base.Forms.Application.Unattended then
+    ShowMessageBox(SRes(@SRunOtherTarget), mkInformation, [mbnOk]);
+end;
+
+procedure TIdeRun.CheckRunsHere;
+begin
+  if Shell.ProjectArea.ProjectTarget(Shell.FFolder) <> btWin64 then
+    raise Exception.Create('the project is built for Linux ("target": "linux64"): its program does not run here');
+end;
+
 function TIdeRun.RunFolder: string;
 begin
   var Folder := ReadRunSettings(Shell.FFolder).Folder;
@@ -452,7 +472,7 @@ end;
 
 procedure TIdeRun.ProfileRun;
 begin
-  if Shell.Debugging.DebugRunning then
+  if Shell.Debugging.DebugRunning or not RunsHere then
     Exit;
   Shell.ProjectArea.CheckNotBuilding;
   Shell.SaveAll;
@@ -514,6 +534,8 @@ begin
     Exit;
   end;
   FreeAndNil(Running);
+  if not RunsHere then
+    Exit;
   if (Shell.LastOutput = '') or not FileExists(Shell.LastOutput) then
     Exit;
   { the host program in its place when the project has one (Project Options > Debugger) }

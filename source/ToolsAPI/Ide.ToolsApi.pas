@@ -792,7 +792,7 @@ type
     function AddFile(const APath: WideString): WordBool; safecall;
     { project.option: A project option (a .lumiproj key); with configuration, that configuration's value - its own or the project's it inherits }
     function Option(const AKey, AConfiguration: WideString): WideString; safecall;
-    { project.setOption: Set a project option (a .lumiproj key); with configuration, that configuration's own value - the project's value or null makes it inherit again }
+    { project.setOption: Set a project option (a .lumiproj key, as target: "linux64" for a console or server program that runs on Linux); with configuration, that configuration's own value - the project's value or null makes it inherit again }
     procedure SetOption(const AKey, AValue, AConfiguration: WideString); safecall;
     { project.setConfiguration: Set the build configuration }
     function SetConfiguration(const AName: WideString): WideString; safecall;

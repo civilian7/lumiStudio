@@ -26,7 +26,7 @@ uses
   IdeLanguageTexts, IdeModelViewer, Insight.Format, LumiFormat, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
   Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.TextEditor.KeyCommands,
   Vcl.TextEditor.SQL, Vcl.TextEditor.SQL.Editor, Vcl.InputDialog, Vcl.Bar.Popup,
-  Vcl.PopupControl, Vcl.ButtonEdit, Insight.Syntax, Insight.Inspections, Insight.Docs, Insight.XmlDoc, LumiPe, LumiAbi, Vcl.Mermaid, Insight.Diagram,
+  Vcl.PopupControl, Vcl.ButtonEdit, Insight.Syntax, Insight.Inspections, Insight.Docs, Insight.XmlDoc, LumiPe, LumiAbi, LumiTarget, Vcl.Mermaid, Insight.Diagram,
   Vcl.Image, Vcl.Image.Types, Vcl.Memo, Vcl.StatusBar, Vcl.Grid, Vcl.Splitter, Vcl.ValEdit, Vcl.ComboBox,
   Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
   IdeToolPalette, IdeDesignArea, IdeStrings, IdeDebugger, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
@@ -1362,6 +1362,25 @@ begin
     Menu.Free;
     Check('status bar: another configuration', Listed.Contains(Before + '*') and (Chosen <> '') and (After = Chosen),
       Listed + '-> ' + After);
+
+    { the target platform: Linux from the menu - kept in the project file, bold in the tree, not run here, its branches
+      of $IFDEF read -, and Windows again by a double click in the tree }
+    var Platforms := Line.PlatformMenu;
+    var IsWindowsChecked := (Platforms.Items.Count = 2) and Platforms.Items[0].Checked and not Platforms.Items[1].Checked;
+    Platforms.Items[1].DoClick(nil);
+    Platforms.Free;
+    var OnLinux := Cell('platform').Text;
+    var IsKept := TFile.ReadAllText(ProjectFile).Contains('linux64');
+    var IsRefused := not Shell.Runner.RunsHere;
+    var IsRead := Length(QuickSyntaxErrors('{$IFDEF LINUX} begin end; {$ELSE} begin {$ENDIF}')) = 0;
+    var PlatformsNode := TTreeNode(TTreeNode(Shell.Tree.RootNodes.Items[0]).Children.Items[1]);
+    var IsBold := TTreeNode(PlatformsNode.Children.Items[1]).Bold and not TTreeNode(PlatformsNode.Children.Items[0]).Bold;
+    Shell.TreeNodeDblClick(TTreeNode(PlatformsNode.Children.Items[0]));
+    var IsBack := (Shell.ProjectArea.ProjectTarget(Shell.FFolder) = btWin64) and
+      not TFile.ReadAllText(ProjectFile).Contains(TargetKey) and Shell.Runner.RunsHere;
+    Check('status bar: another platform', IsWindowsChecked and IsKept and IsRefused and IsRead and IsBold and IsBack,
+      Format('%s %s %s %s %s %s %s', [OnLinux, BoolToStr(IsWindowsChecked, True), BoolToStr(IsKept, True),
+      BoolToStr(IsRefused, True), BoolToStr(IsRead, True), BoolToStr(IsBold, True), BoolToStr(IsBack, True)]));
   finally
     TFile.WriteAllBytes(ProjectFile, Kept);
     Shell.FillProjectTree;
@@ -10612,7 +10631,7 @@ begin
     var PlatformsNode := TTreeNode(Root.Children.Items[1]);
     var NodesMade := (ConfigurationsNode.Tag = ProjectNodeConfigurations) and (ConfigurationsNode.Children.Count = 2) and
       TTreeNode(ConfigurationsNode.Children.Items[0]).Bold and (PlatformsNode.Tag = ProjectNodePlatforms) and
-      (PlatformsNode.Children.Count = 1);
+      (PlatformsNode.Children.Count = 2) and TTreeNode(PlatformsNode.Children.Items[0]).Bold;
     Shell.TreeNodeDblClick(TTreeNode(ConfigurationsNode.Children.Items[1]));
     var ActiveChosen := Shell.ProjectArea.ActiveConfiguration(Project);
     Root := TTreeNode(Shell.Tree.RootNodes.Items[0]);

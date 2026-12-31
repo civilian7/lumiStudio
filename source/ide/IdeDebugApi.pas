@@ -73,6 +73,7 @@ begin
     begin
       if Debugger.DebugRunning then
         raise Exception.Create('a program is being debugged already');
+      Shell.Runner.CheckRunsHere;
       Debugger.DebugRun;
       ACall.Result := Debugger.DebugRunning;
     end, 'debug', '', '', '', Shell);

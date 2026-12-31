@@ -409,6 +409,8 @@ begin
     LetGo('{"cmd":"continue"}');
     Exit;
   end;
+  if not Shell.Runner.RunsHere then
+    Exit;
   Shell.ProjectArea.CheckNotBuilding;
   { only this run's: one asked for before a build that failed is not this one's }
   PendingRunTo := '';
