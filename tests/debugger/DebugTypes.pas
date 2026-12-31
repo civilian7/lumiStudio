@@ -84,7 +84,7 @@ procedure ComNotice;
 implementation
 
 uses
-  Variants, SysUtils, Windows;
+  Variants, SysUtils{$IFDEF MSWINDOWS}, Windows{$ENDIF};
 
 function TPlainLabel.ReadSize: Integer;
 begin
@@ -279,7 +279,7 @@ end;
 procedure ComNotice;
 begin
   try
-    RaiseException($8001010D, 0, 0, nil);
+    {$IFDEF MSWINDOWS}RaiseException($8001010D, 0, 0, nil);{$ENDIF}
   except
     { handled, as COM does }
   end;

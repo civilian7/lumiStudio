@@ -14,6 +14,9 @@ uses
 type
   TReadMemory = function(AAddress: UInt64; ABuffer: Pointer; ASize: Integer): Boolean;
   TWriteMemory = function(AAddress: UInt64; ABuffer: Pointer; ASize: Integer): Boolean;
+  { a variable's place in the stopped thread (Linux: a threadvar's is not the one the debug information has); 0 it has
+    none yet }
+  TThreadPlace = function(AAddress: UInt64): UInt64;
 
   { the registers a location reads, in DWARF's numbering: 0 rax, 1 rdx, 2 rcx, 3 rbx, 4 rsi, 5 rdi, 6 rbp,
     7 rsp, 8..15 r8..r15, 16 rip; 17 (not DWARF's 59) the gs base, the thread's block }
@@ -64,11 +67,15 @@ type
       address passed }
     IsBytes: Boolean;
     Bytes: TBytes;
+    { Linux: a record of 9 to 16 bytes passed by value goes in two registers: its second half }
+    IsPair: Boolean;
+    Second: UInt64;
+    SecondIsFloat: Boolean;
   end;
 
-  { how a routine gives its result: none (a procedure), in RAX, in XMM0, or through a hidden pointer (strings:
-    after Self in a method, first otherwise) }
-  TResultKind = (rkNone, rkRegister, rkFloat, rkHidden);
+  { how a routine gives its result: none (a procedure), in RAX, in XMM0, through a hidden pointer (strings: after Self
+    in a method, first otherwise), or (Linux) a record of up to 16 bytes in the registers of its halves }
+  TResultKind = (rkNone, rkRegister, rkFloat, rkHidden, rkHalves);
 
   { a call an expression asks for (Box.Area(3), Query.RecordCount, Twice(4)): its routine, its arguments (Self
     first in a method) and its result }
@@ -82,6 +89,8 @@ type
     ResultKind: TResultKind;
     { the result's size (the hidden result's slot) }
     ResultSize: Integer;
+    { rkHalves: which half is in an XMM register }
+    HalfIsFloat: array[0..1] of Boolean;
   end;
 
   TDebugInfo = class
@@ -93,6 +102,7 @@ type
     FLoadOffset: Int64;
     FRead: TReadMemory;
     FWrite: TWriteMemory;
+    FThreadPlace: TThreadPlace;
     procedure Parse(const AInfo, AAbbrev, AStrings, ALineStrings: TBytes);
     procedure LoadSpelling;
     function Spelled(const AName: string): string;
@@ -151,6 +161,9 @@ type
     function ByReference(AEntry: Integer): Boolean;
     { a real type's size (4 or 8); 0 not a real }
     function RealSize(AType: Integer): Integer;
+    { Linux' rule for a record passed or returned by value: the 8 bytes at AStart have reals only, so they go in an XMM
+      register }
+    function HalfOfReals(AType: Integer; AStart: Int64): Boolean;
     { the routine's result variable (result); -1 none (the RTL's routines: lines only) }
     function ResultVariable(ARoutine: Integer): Integer;
 
@@ -194,11 +207,17 @@ type
     { a value of this type at this address, as Evaluate shows it }
     function ValueAt(AType: Integer; AAddress: UInt64): string;
     property Write: TWriteMemory read FWrite write FWrite;
+    property ThreadPlace: TThreadPlace read FThreadPlace write FThreadPlace;
     property LoadOffset: Int64 read FLoadOffset write FLoadOffset;
     property Entries: TList<TEntry> read FEntries;
   end;
 
 implementation
+
+{$IFDEF LINUX}
+uses
+  LinuxTarget;
+{$ENDIF}
 
 const
   TagArray = $01;
@@ -560,8 +579,8 @@ begin
     var Name := Copy(Source, Bar + 1, MaxInt);
     var Path := Name;
     if (Directory <> '') and not ((Length(Name) > 1) and (Name[2] = ':')) then
-      Path := IncludeTrailingPathDelimiter(Directory.Replace('/', '\')) + Name.Replace('/', '\');
-    Path := ExpandFileName(Path.Replace('/', '\'));
+      Path := Directory + '/' + Name;
+    Path := ExpandFileName({$IFDEF LINUX}LocalPath(Path){$ELSE}Path.Replace('/', '\'){$ENDIF});
     if not FileExists(Path) or (Loaded >= 64) then
       Continue;
     Inc(Loaded);
@@ -757,6 +776,12 @@ begin
   var Entry := FEntries[AEntry];
   var Location := if Length(Entry.ThreadLocation) > 0 then Entry.ThreadLocation else Entry.Location;
   Result := LocationOf(Location, ARegisters, AAddress);
+  { DW_OP_addr alone: a global variable, or a threadvar }
+  if Result and Assigned(FThreadPlace) and (Length(Location) = 9) and (Location[0] = $03) then
+  begin
+    AAddress := FThreadPlace(AAddress);
+    Result := AAddress <> 0;
+  end;
 end;
 
 function Quoted(const AText: string): string;
@@ -1198,7 +1223,9 @@ function TDebugInfo.TypeOfRtti(AInfo: UInt64): Integer;
   begin
     Result := -1;
     for var Index := 0 to FEntries.Count - 1 do
-      if (FEntries[Index].Tag in [TagTypedef, TagBase, TagEnumeration]) and SameText(FEntries[Index].Name, AName) then
+      if (FEntries[Index].Tag in [TagTypedef, TagBase, TagEnumeration]) and SameText(FEntries[Index].Name, AName) and
+        { a unit that only names it may have it without a size }
+        ((FEntries[Index].Tag <> TagBase) or (FEntries[Index].ByteSize > 0)) then
         Exit(Index);
   end;
 
@@ -1359,6 +1386,44 @@ begin
   var Base := Resolved(AType);
   if (Base >= 0) and (FEntries[Base].Tag = TagBase) and (FEntries[Base].Encoding = 4) and (FEntries[Base].ByteSize in [4, 8]) then
     Result := FEntries[Base].ByteSize;
+end;
+
+function TDebugInfo.HalfOfReals(AType: Integer; AStart: Int64): Boolean;
+
+  { what is in the half of the values at AOffset: 0 nothing, 1 reals, 2 something else too }
+  function Kinds(AInner: Integer; AOffset: Int64; ADepth: Integer): Integer;
+  begin
+    Result := 0;
+    var Base := Resolved(AInner);
+    if (Base < 0) or (ADepth > 16) then
+      Exit(2);
+    if FEntries[Base].Tag in [TagStructure, TagClass] then
+    begin
+      if FEntries[Base].Tag = TagClass then
+        Exit(if (AOffset < AStart + 8) and (AOffset + 8 > AStart) then 2 else 0);
+      var Child := FEntries[Base].FirstChild;
+      while Child >= 0 do
+      begin
+        if FEntries[Child].Tag in [TagMember, TagInheritance] then
+          Result := Max(Result, Kinds(TypeIndex(Child), AOffset + FEntries[Child].MemberOffset, ADepth + 1));
+        Child := FEntries[Child].NextSibling;
+      end;
+      Exit;
+    end;
+    var Stride, Lower, Upper: Int64;
+    if (FEntries[Base].Tag = TagArray) and not IsDynamicArray(Base) and ArrayShape(Base, Stride, Lower, Upper) and
+      (Upper - Lower < 16) then
+    begin
+      for var I := 0 to Integer(Upper - Lower) do
+        Result := Max(Result, Kinds(TypeIndex(Base), AOffset + I * Stride, ADepth + 1));
+      Exit;
+    end;
+    if (AOffset < AStart + 8) and (AOffset + Max(1, SizeOf_(AInner)) > AStart) then
+      Result := if RealSize(AInner) > 0 then 1 else 2;
+  end;
+
+begin
+  Result := Kinds(AType, 0, 0) = 1;
 end;
 
 function TDebugInfo.ResultVariable(ARoutine: Integer): Integer;
@@ -1616,7 +1681,8 @@ begin
       a larger one is a copy the routine makes of what the address it is given points to }
     if not ByReference(Parameters[Index]) and (ParameterBase >= 0) and
       (FEntries[ParameterBase].Tag in [TagStructure, TagArray]) and
-      (IsLiteral or not (FEntries[ParameterBase].ByteSize in [1, 2, 4, 8])) then
+      (IsLiteral or {$IFDEF LINUX}not (FEntries[ParameterBase].ByteSize in [1..16]){$ELSE}
+      not (FEntries[ParameterBase].ByteSize in [1, 2, 4, 8]){$ENDIF}) then
     begin
       AError := if IsLiteral then Format('argument %d: a variable (it is a record or an array)', [Index + 1])
         else Format('argument %d: a record of %d bytes passed by value is not supported', [Index + 1,
@@ -1685,6 +1751,24 @@ begin
           Move(Read_, Argument.Value, 8);
         Argument.IsFloat := True;
       end
+      {$IFDEF LINUX}
+      else if (ParameterBase >= 0) and (FEntries[ParameterBase].Tag in [TagStructure, TagArray]) and
+        (FEntries[ParameterBase].ByteSize in [1..16]) then
+      begin
+        var Halves: array[0..1] of UInt64;
+        FillChar(Halves, SizeOf(Halves), 0);
+        if not FRead(PartAt, @Halves, FEntries[ParameterBase].ByteSize) then
+        begin
+          AError := 'cannot read ' + Part;
+          Exit;
+        end;
+        Argument.Value := Halves[0];
+        Argument.IsFloat := HalfOfReals(Parameter, 0);
+        Argument.IsPair := FEntries[ParameterBase].ByteSize > 8;
+        Argument.Second := Halves[1];
+        Argument.SecondIsFloat := Argument.IsPair and HalfOfReals(Parameter, 8);
+      end
+      {$ENDIF}
       else
       begin
         var PartSize := if IsStringType(PartKind, CharSize) then 8 else SizeOf_(PartKind);
@@ -1717,11 +1801,20 @@ begin
     APlan.ResultKind := rkNone
   else if (Variable >= 0) and ByReference(Variable) then
     APlan.ResultKind := rkHidden
-  else if (Variable < 0) and (IsStringType(APlan.ResultType, ResultCharSize) or (APlan.ResultSize > 8) or
+  else if (Variable < 0) and (IsStringType(APlan.ResultType, ResultCharSize) or
+    (APlan.ResultSize > {$IFDEF LINUX}16{$ELSE}8{$ENDIF}) or
     ((ResultBase >= 0) and (UpperCase(FEntries[ResultBase].Name) = 'VARIANT'))) then
     APlan.ResultKind := rkHidden
   else if RealSize(APlan.ResultType) > 0 then
     APlan.ResultKind := rkFloat
+  {$IFDEF LINUX}
+  else if (ResultBase >= 0) and (FEntries[ResultBase].Tag in [TagStructure, TagArray]) then
+  begin
+    APlan.ResultKind := rkHalves;
+    APlan.HalfIsFloat[0] := HalfOfReals(AType, 0);
+    APlan.HalfIsFloat[1] := (APlan.ResultSize > 8) and HalfOfReals(AType, 8);
+  end
+  {$ENDIF}
   else
     APlan.ResultKind := rkRegister;
 end;
@@ -2504,6 +2597,7 @@ begin
       Result := IntToStr(Int64(Raw));
     VarQWord:
       Result := UIntToStr(Raw);
+    {$IFDEF MSWINDOWS}
     VarOleStr:
       begin
         { a BSTR: its byte length just before it }
@@ -2514,7 +2608,9 @@ begin
           Exit('?');
         Result := Quoted(ReadText(Raw, 2, Int64(Bytes div 2)));
       end;
-    VarString, VarUString:
+    {$ENDIF}
+    { Linux has no BSTR: a WideString is laid out as a UnicodeString }
+    VarString, {$IFDEF LINUX}VarOleStr,{$ENDIF} VarUString:
       begin
         if Raw = 0 then
           Exit('''''');

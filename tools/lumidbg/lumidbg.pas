@@ -1,6 +1,6 @@
 ﻿program lumidbg;
 
-(* The platform's debugger (Win64), for the IDE and the command line alike.
+(* The platform's debugger (Win64, and Linux x86-64: LinuxTarget has the system's part of it), for the IDE and the command line alike.
 
     lumidbg lines <exe> [file:line]   the line table: a line's addresses, or a summary
     lumidbg run <exe> [args...]       the program under the debugger; commands on stdin, events on stdout,
@@ -28,11 +28,15 @@
   a step over a call puts a breakpoint after it; the call stack follows the frame pointers. *)
 
 {$APPTYPE CONSOLE}
+{$IFDEF MSWINDOWS}
 {$R lumidbg.res}
+{$ENDIF}
 
 uses
-  Windows, SysUtils, Classes, Math, SyncObjs, Generics.Collections, System.Json, DwarfLines, DwarfInfo, DebugExpr;
+  {$IFDEF MSWINDOWS}Windows,{$ELSE}LinuxTarget, DwarfFrames, ElfFile,{$ENDIF} SysUtils, Classes, Math, SyncObjs,
+  Generics.Collections, System.Json, DwarfLines, DwarfInfo, DebugExpr;
 
+{$IFDEF MSWINDOWS}
 { kernel32's, not in the Windows unit }
 function QueryFullProcessImageNameW(hProcess: THandle; dwFlags: DWORD; lpExeName: PWideChar;
   var lpdwSize: DWORD): BOOL; stdcall; external 'kernel32' name 'QueryFullProcessImageNameW';
@@ -58,6 +62,13 @@ begin
   var Information: TThreadBasicInformation;
   Result := if NtQueryInformationThread(AThread, 0, Information, SizeOf(Information), nil) >= 0 then Information.TebBaseAddress else 0;
 end;
+{$ELSE}
+{ threadvars are found through TDebugInfo.ThreadPlace }
+function ThreadBlock(AThread: THandle): UInt64;
+begin
+  Result := 0;
+end;
+{$ENDIF}
 
 var
   { an elevated start (lumidbg --elevated <file> run ...): the two arguments in front; the IDE's pipe of commands
@@ -70,11 +81,18 @@ begin
   Result := if AIndex = 0 then ParamStr(0) else ParamStr(AIndex + ArgShift);
 end;
 
+{ a file's or a folder's whole path; on Linux one of Windows' (E:\work) is where the drive is mounted }
+function LocalFile(const AName: string): string;
+begin
+  Result := ExpandFileName({$IFDEF LINUX}LocalPath(AName){$ELSE}AName{$ENDIF});
+end;
+
 function ArgCount: Integer;
 begin
   Result := ParamCount - ArgShift;
 end;
 
+{$IFDEF MSWINDOWS}
 { Started with administrator rights by the IDE (UAC: ShellExecuteEx, no pipes of its own, not the IDE's environment):
   the file's first line names the IDE's pipes (<name>-in its commands, <name>-out the events), the second the working
   folder, the others the IDE's environment (NAME=VALUE). Input and Output are the pipes from then on. The file is
@@ -115,6 +133,7 @@ begin
     Settings.Free;
   end;
 end;
+{$ENDIF}
 
 type
   TBreakpoint = record
@@ -153,9 +172,11 @@ type
   end;
 
 
+{$IFDEF MSWINDOWS}
 function DebugBreakProcess(AProcess: THandle): LongBool; stdcall; external 'kernel32.dll';
 function GetFinalPathNameByHandleW(AFile: THandle; APath: PWideChar; ALength, AFlags: Cardinal): Cardinal; stdcall;
   external 'kernel32.dll';
+{$ENDIF}
 
 var
   Commands: TThreadList;
@@ -172,8 +193,10 @@ var
   StepLine: Integer;
   StepFile: string;
   StepFrame: UInt64;
-  { the breakpoint stepped over (its int3 written back after one instruction) }
-  RearmAddress: UInt64;
+  { the thread that steps: the others run into breakpoints meanwhile }
+  StepThread: Cardinal;
+  { the breakpoint each thread steps over (its int3 written back after one instruction) }
+  RearmAddresses: TDictionary<Cardinal, UInt64>;
   Finished: Boolean;
   { lumidbg cover: the folders whose files are measured (lower case, with a trailing \), the lines with code
     ("file|line", the file as the line table names it) and the ones that ran }
@@ -249,7 +272,7 @@ begin
     { the IDE's pipe: UTF-8 lines }
     var Pending: RawByteString := '';
     var Buffer: array[0..4095] of AnsiChar;
-    var Done: DWORD := 0;
+    var Done: Cardinal := 0;
     while not Terminated and ReadFile(CommandPipe, Buffer[0], SizeOf(Buffer), Done, nil) and (Done > 0) do
     begin
       var Chunk: RawByteString;
@@ -442,6 +465,13 @@ var
   ProgramOffset: Int64;
   ProgramVariables: TDebugInfo;
 
+{$IFDEF LINUX}
+function PlaceInThread(AAddress: UInt64): UInt64;
+begin
+  Result := ThreadVariable(ThreadOf(StopThread), AAddress);
+end;
+{$ENDIF}
+
 procedure UseSources(AModule: Integer);
 begin
   if AModule = ActiveModule then
@@ -466,6 +496,9 @@ begin
     ModuleInfos[AModule] := TDebugInfo.Create(Lines, @ReadMemory);
   Variables := ModuleInfos[AModule];
   Variables.Write := @WriteMemory;
+  {$IFDEF LINUX}
+  Variables.ThreadPlace := @PlaceInThread;
+  {$ENDIF}
   Variables.LoadOffset := LoadOffset;
 end;
 
@@ -595,6 +628,17 @@ begin
   UseSources(-1);
 end;
 
+{ a source's whole path, from its name in the line table: one without a folder of its own is in AFolder }
+function SourcePath(const AName, AFolder: string): string;
+begin
+  {$IFDEF LINUX}
+  var Name := LocalPath(AName);
+  Result := ExpandFileName(if Name.StartsWith('/') then Name else AFolder + Name);
+  {$ELSE}
+  Result := ExpandFileName(if ExtractFileDrive(AName) <> '' then AName else AFolder + AName);
+  {$ENDIF}
+end;
+
 { Delphi's Trace to Next Source Line: every statement of AFolder's sources stops the thread that gets there first - a
   routine called back from code without lines too, which a step into goes over. The line stopped at is left out. }
 function RunToAnyLine(const AFolder: string; AFrom: UInt64): Boolean;
@@ -602,7 +646,7 @@ begin
   Result := False;
   UseSourcesOf(AFrom);
   var Beside := ExtractFilePath(ParamStr(2));
-  var Prefix := LowerCase(IncludeTrailingPathDelimiter(AFolder));
+  var Folder := IncludeTrailingPathDelimiter({$IFDEF LINUX}LocalPath(AFolder){$ELSE}AFolder{$ENDIF});
   var FromFile := '';
   var FromLine := 0;
   Lines.LineOf(UInt64(Int64(AFrom) - LoadOffset), FromFile, FromLine);
@@ -613,8 +657,8 @@ begin
   begin
     var Name := Lines.Files[I];
     { the RTL's files name folders that are not there: only a file that is }
-    var Full := LowerCase(ExpandFileName(if ExtractFileDrive(Name) <> '' then Name else Beside + Name));
-    Inside[I] := (Full.StartsWith(Prefix) and FileExists(Full)) or FileExists(Prefix + ExtractFileName(Name));
+    var Full := SourcePath(Name, Beside);
+    Inside[I] := (Full.StartsWith(Folder, True) and FileExists(Full)) or FileExists(Folder + ExtractFileName(Name));
   end;
   for var Row in Lines.Rows do
   begin
@@ -696,6 +740,7 @@ begin
     Result := ALines.LoadFromFile(ChangeFileExt(AExe, '.dbg'));
 end;
 
+{$IFDEF MSWINDOWS}
 { a file handle's path (a module's, from its debug event) }
 function PathOfHandle(AFile: THandle): string;
 begin
@@ -711,9 +756,20 @@ begin
       Result := Copy(Result, 5, MaxInt);
   end;
 end;
+{$ENDIF}
+
+{$IFDEF LINUX}
+var
+  { a module's file, and how its functions' frames are left (read when a call stack first goes through it), by its base }
+  ModulePaths: TDictionary<UInt64, string>;
+  FrameTables: TObjectDictionary<UInt64, TFrameTable>;
+{$ENDIF}
 
 procedure AddLoaded(ABase: UInt64; const APath: string);
 begin
+  {$IFDEF LINUX}
+  ModulePaths.AddOrSetValue(ABase, APath);
+  {$ENDIF}
   LoadedBases.Add(ABase);
   LoadedNames.Add(ExtractFileName(APath));
 end;
@@ -747,6 +803,7 @@ begin
         Source := IncludeTrailingPathDelimiter(Trim(Folder)) + ExtractFileName(Source);
         Break;
       end;
+  {$IFDEF MSWINDOWS}
   { the platform's packages have theirs beside them, a project's in it (a system DLL has none) }
   var Size: Cardinal := 0;
   if not FileExists(Source) then
@@ -759,6 +816,22 @@ begin
     if not ReadMemory(ABase + $3C, @Header, 4) or not ReadMemory(ABase + Header + 24 + 56, @Size, 4) then
       Size := 0;
   end;
+  {$ELSE}
+  { a package has its own in it, the platform's too: those are beside this tool or in the platform's folder of packages.
+    The system's shared objects are left out: a source of theirs is not there }
+  var Size: UInt64 := 0;
+  if not FileExists(Source) then
+  begin
+    if APath.StartsWith('/lib') or APath.StartsWith('/usr/') then
+      Exit;
+    Source := APath;
+    var Tool := ExtractFilePath(ParamStr(0));
+    var Name := ExtractFileName(APath);
+    var Elf := autofree TElfFile.Create;
+    if not FileExists(Tool + Name) and not FileExists(Tool + '../../redist/linux64/' + Name) and Elf.Open(APath) then
+      Size := Elf.HighAddress - Elf.LowAddress;
+  end;
+  {$ENDIF}
   var Table := TLineTable.Create;
   try
     if Table.LoadFromFile(Source) then
@@ -782,9 +855,13 @@ begin
   for var I := Breakpoints.Count - 1 downto 0 do
     if ModuleAt(Breakpoints[I].Address, ModuleName, Offset) and (Breakpoints[I].Address - Offset = ABase) then
       Breakpoints.Delete(I);
-  if ModuleAt(RearmAddress, ModuleName, Offset) and (RearmAddress - Offset = ABase) then
-    RearmAddress := 0;
+  for var Pair in RearmAddresses.ToArray do
+    if ModuleAt(Pair.Value, ModuleName, Offset) and (Pair.Value - Offset = ABase) then
+      RearmAddresses.Remove(Pair.Key);
 
+  {$IFDEF LINUX}
+  FrameTables.Remove(ABase);
+  {$ENDIF}
   UseSources(-1);
   for var I := ModuleLines.Count - 1 downto 0 do
     if UInt64(ModuleOffsets[I] + Int64(ModuleLines[I].ImageBase)) = ABase then
@@ -815,8 +892,35 @@ begin
       Exit(True);
 end;
 
+{$IFDEF LINUX}
+var
+  { the threads' names as they were told }
+  ThreadNames: TDictionary<Cardinal, string>;
+
+{ the names the threads have been given since the last stop: nothing tells of them on Linux. A thread has its maker's
+  name until it is given one, the first one the program's (15 bytes of it) }
+procedure EmitThreadNames;
+begin
+  var Main := UTF8ToString(Copy(UTF8Encode(LoadedNames[0]), 1, 15));
+  for var Id in Threads.Keys do
+  begin
+    var Name := ThreadNameOf(Id);
+    var Told: string;
+    if not ThreadNames.TryGetValue(Id, Told) then
+      Told := Main;
+    if (Name = '') or (Name = Told) then
+      Continue;
+    ThreadNames.AddOrSetValue(Id, Name);
+    Emit(JsonObjectOf(['event', 'threadname', 'id', Id, 'name', Name]));
+  end;
+end;
+{$ENDIF}
+
 procedure EmitStopped(const AReason: string; AAddress: UInt64);
 begin
+  {$IFDEF LINUX}
+  EmitThreadNames;
+  {$ENDIF}
   var FileName: string;
   var Line: Integer;
   LineAtAny(AAddress, FileName, Line);
@@ -850,12 +954,15 @@ begin
 end;
 
 type
+  {$IFDEF MSWINDOWS}
   TRuntimeFunction = record
     BeginAddress, EndAddress, UnwindData: Cardinal;
   end;
+  {$ENDIF}
   { the general registers in the CPU's numbering (rax 0, rcx 1, rdx 2, rbx 3, rsp 4, rbp 5, rsi 6, rdi 7, r8..r15) }
   TUnwindRegisters = array[0..15] of UInt64;
 
+{$IFDEF MSWINDOWS}
 { an address's unwind entry and its module's base: the module's .pdata, read from the process (the PE headers'
   exception directory, searched by halves). False in no module or in none of its functions (a leaf) }
 function FunctionEntryAt(AAddress: UInt64; out AEntry: TRuntimeFunction; out ABase: UInt64): Boolean;
@@ -981,14 +1088,85 @@ begin
   end;
   Result := ARip <> 0;
 end;
+{$ELSE}
+const
+  { a CPU register's number in DWARF }
+  DwarfNumbers: array[0..15] of Integer = (0, 2, 1, 3, 7, 6, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15);
+
+{ the code just before AAddress is a call: it is a return address }
+function IsAfterCall(AAddress: UInt64): Boolean;
+begin
+  var ModuleName: string;
+  var Offset: UInt64;
+  var Before: array[0..6] of Byte;
+  Result := ModuleAt(AAddress, ModuleName, Offset) and ReadMemory(AAddress - 7, @Before, 7) and ((Before[2] = $E8) or
+    { call through a register, or through memory with a displacement of none, 1 or 4 bytes }
+    (Before[5] = $FF) and (Before[6] and $38 = $10) or (Before[4] = $FF) and (Before[5] and $F8 = $50) or
+    (Before[1] = $FF) and ((Before[2] = $15) or (Before[2] and $F8 = $90)));
+end;
+
+{ the caller's rip and registers from a frame's: by its module's .eh_frame. An address without an entry: a routine that
+  has a frame pointer, else a leaf (the return address on top of the stack) }
+function UnwindFrame(var ARip: UInt64; var ARegisters: TUnwindRegisters): Boolean;
+begin
+  var ModuleName, Path: string;
+  var Offset: UInt64;
+  var IsInModule := ModuleAt(ARip, ModuleName, Offset);
+  if IsInModule and ModulePaths.TryGetValue(ARip - Offset, Path) then
+  begin
+    var Table: TFrameTable;
+    var Low: UInt64 := 0;
+    if not FrameTables.TryGetValue(ARip - Offset, Table) then
+    begin
+      var Elf := autofree TElfFile.Create;
+      Elf.Open(Path);
+      Table := TFrameTable.Create(Elf, @ReadMemory);
+      Table.LowAddress := Elf.LowAddress;
+      FrameTables.Add(ARip - Offset, Table);
+    end;
+    Low := Table.LowAddress;
+    var Registers: TFrameRegisters;
+    for var I := 0 to 15 do
+      Registers[DwarfNumbers[I]] := ARegisters[I];
+    Registers[16] := ARip;
+    if Table.Unwind(Offset + Low, Registers) then
+    begin
+      for var I := 0 to 15 do
+        ARegisters[I] := Registers[DwarfNumbers[I]];
+      ARip := Registers[16];
+      Exit(ARip <> 0);
+    end;
+  end;
+  var Frame := ARegisters[5];
+  if IsInModule and not IsAfterCall(ReadQWord(ARegisters[4])) and (Frame >= ARegisters[4]) and (Frame - ARegisters[4] < 1 shl 20) and
+    ModuleAt(ReadQWord(Frame + 8), ModuleName, Offset) then
+  begin
+    ARip := ReadQWord(Frame + 8);
+    ARegisters[5] := ReadQWord(Frame);
+    ARegisters[4] := Frame + 16;
+  end
+  else
+  begin
+    ARip := ReadQWord(ARegisters[4]);
+    Inc(ARegisters[4], 8);
+  end;
+  Result := (ARip <> 0) and ModuleAt(ARip, ModuleName, Offset);
+end;
+{$ENDIF}
+
+{ a stopped thread's registers in the CPU's order }
+function UnwindRegisters(AContext: PContext): TUnwindRegisters;
+begin
+  Result := [AContext^.Rax, AContext^.Rcx, AContext^.Rdx, AContext^.Rbx, AContext^.Rsp, AContext^.Rbp, AContext^.Rsi,
+    AContext^.Rdi, AContext^.R8, AContext^.R9, AContext^.R10, AContext^.R11, AContext^.R12, AContext^.R13, AContext^.R14,
+    AContext^.R15];
+end;
 
 procedure EmitStack;
 begin
   var Context := ThreadContext(ThreadOf(StopThread));
   var Frames := TJSONArray.Create;
-  var Registers: TUnwindRegisters := [Context^.Rax, Context^.Rcx, Context^.Rdx, Context^.Rbx, Context^.Rsp,
-    Context^.Rbp, Context^.Rsi, Context^.Rdi, Context^.R8, Context^.R9, Context^.R10, Context^.R11, Context^.R12,
-    Context^.R13, Context^.R14, Context^.R15];
+  var Registers := UnwindRegisters(Context);
   var Rip := Context^.Rip;
   for var Depth := 0 to 63 do
   begin
@@ -1071,6 +1249,7 @@ procedure StartStep(AMode: TStepMode);
 begin
   var Context := ThreadContext(ThreadOf(StopThread));
   StepMode := AMode;
+  StepThread := StopThread;
   LineAt(Context^.Rip, StepFile, StepLine);
   StepFrame := Context^.Rsp;
   StepOnce;
@@ -1087,7 +1266,8 @@ begin
   var Line: Integer;
   var Known := LineAt(AAddress, FileName, Line);
   var Context := ThreadContext(ThreadOf(StopThread));
-  if Known and ((Line <> StepLine) or not SameText(FileName, StepFile)) and not InsideStatement(AAddress) then
+  { line 0: code of the compiler's own, of no line }
+  if Known and (Line > 0) and ((Line <> StepLine) or not SameText(FileName, StepFile)) and not InsideStatement(AAddress) then
   begin
     StepMode := smNone;
     DropTemporaries;
@@ -1096,8 +1276,17 @@ begin
   end;
   if not Known then
   begin
-    { in code without lines (the RTL): out through the return address at the stack's top }
-    Arm(ReadQWord(Context^.Rsp), '', 0, True);
+    { in code without lines (the RTL): out to its caller, found as the call stack finds it - it may have come here by a
+      return, with anything on top of the stack. No caller (a thread's first routine): it runs on }
+    var Registers := UnwindRegisters(Context);
+    var Caller := AAddress;
+    if UnwindFrame(Caller, Registers) and (Registers[4] > Context^.Rsp) then
+      Arm(Caller, '', 0, True)
+    else
+    begin
+      StepMode := smNone;
+      DropTemporaries;
+    end;
     Exit;
   end;
   StepOnce;
@@ -1212,9 +1401,7 @@ begin
   end
   else
   begin
-    var Unwound: TUnwindRegisters := [Context^.Rax, Context^.Rcx, Context^.Rdx, Context^.Rbx, Rsp, Rbp, Context^.Rsi,
-      Context^.Rdi, Context^.R8, Context^.R9, Context^.R10, Context^.R11, Context^.R12, Context^.R13, Context^.R14,
-      Context^.R15];
+    var Unwound := UnwindRegisters(Context);
     for var Depth := 1 to AFrame do
     begin
       var Before := Unwound[4];
@@ -1261,7 +1448,7 @@ type
     WatchAddresses: array[0..3] of UInt64;
     WatchSizes: array[0..3] of Integer;
     WatchNames: array[0..3] of string;
-    RearmAddress: UInt64;
+    StepThread: Cardinal;
     StepMode: TStepMode;
     StepLine: Integer;
     StepFile: string;
@@ -1307,7 +1494,7 @@ begin
     Current.WatchSizes[Slot] := WatchSizes[Slot];
     Current.WatchNames[Slot] := WatchNames[Slot];
   end;
-  Current.RearmAddress := RearmAddress;
+  Current.StepThread := StepThread;
   Current.StepMode := StepMode;
   Current.StepLine := StepLine;
   Current.StepFile := StepFile;
@@ -1341,7 +1528,7 @@ begin
     WatchSizes[Slot] := AState.WatchSizes[Slot];
     WatchNames[Slot] := AState.WatchNames[Slot];
   end;
-  RearmAddress := AState.RearmAddress;
+  StepThread := AState.StepThread;
   StepMode := AState.StepMode;
   StepLine := AState.StepLine;
   StepFile := AState.StepFile;
@@ -1460,6 +1647,9 @@ begin
   begin
     Variables := TDebugInfo.Create(Lines, @ReadMemory);
     Variables.Write := @WriteMemory;
+    {$IFDEF LINUX}
+    Variables.ThreadPlace := @PlaceInThread;
+    {$ENDIF}
   end;
   Variables.LoadOffset := LoadOffset;
 end;
@@ -1687,6 +1877,7 @@ begin
     Result := SameText(Value, 'True');
 end;
 
+{$IFDEF MSWINDOWS}
 { the IDE's heap snapshot while the program stands: the RTL's snapshot thread (named lumi-heap) alone run until it
   answers, every other thread suspended, then the program stopped again (a break-in) as it was. Stopped by a pause
   it runs already: only asked. }
@@ -1789,10 +1980,18 @@ begin
   else
     Emit(JsonObjectOf(['event', 'heap', 'id', AId, 'ok', False, 'error', Error]));
 end;
+{$ELSE}
+{ the RTL's snapshot thread answers through Windows' named events: none here }
+procedure TakeHeapSnapshot(const AId: string);
+begin
+  Emit(JsonObjectOf(['event', 'heap', 'id', AId, 'ok', False, 'error', 'no heap snapshots of a program for Linux']));
+end;
+{$ENDIF}
 
 { a routine of the stopped program called on its stopped thread (Delphi's Evaluate with function calls): the
   thread's registers kept, the call made on a frame below its stack (Win64: arguments in RCX RDX R8 R9 then on
-  the stack above 32 bytes of shadow space, the stack 16-aligned at the call), returning to an int3 on a page of
+  the stack above 32 bytes of shadow space, the stack 16-aligned at the call; Linux: in RDI RSI RDX RCX R8 R9 and
+  XMM0..7, each kind counted by itself, then on the stack; APairs: this argument and the next are the halves of one), returning to an int3 on a page of
   its own; the breakpoints are out and the other threads still meanwhile, then everything as it was. Not at an
   exception's stop (that event cannot be delivered again after) }
 var
@@ -1802,9 +2001,15 @@ var
   LateLanding: UInt64;
   LateContext: TContext;
   LateId: string;
+  { the last call's answer beside RAX and XMM0: a record of up to 16 bytes comes in two registers on Linux }
+  AnswerRdx, AnswerXmm1: UInt64;
+  { the program ended in a call: its end is told after the call's answer }
+  HasEndedInCall: Boolean;
+  EndedCode: Integer;
 
 function CallInProgram(const AId: string; AAddress: UInt64; const AArguments: TArray<UInt64>; ATimeout: Cardinal;
-  out ARax: UInt64; out AXmm0: Double; out AError: string; const AFloats: TArray<Boolean> = nil): Boolean;
+  out ARax: UInt64; out AXmm0: Double; out AError: string; const AFloats: TArray<Boolean> = nil;
+  const APairs: TArray<Boolean> = nil): Boolean;
 begin
   Result := False;
   ARax := 0;
@@ -1838,14 +2043,17 @@ begin
 
   { the call's frame: well below the stopped one; the stack's arguments after the shadow space }
   var Base := (Saved.Rsp - 2048) and not UInt64(15);
+  {$IFDEF MSWINDOWS}
   for var Index := 4 to High(AArguments) do
     WriteMemory(Base + 32 + UInt64(8 * (Index - 4)), @AArguments[Index], 8);
+  {$ENDIF}
   var Top := Base - 8;
   WriteMemory(Top, @Landing, 8);
   var Call := ThreadContext(Thread);
   Call^.Rip := AAddress;
   Call^.Rsp := Top;
   Call^.Rax := 0;
+  {$IFDEF MSWINDOWS}
   { the first four by their place: an integer register, or a real's XMM register (AFloats) }
   for var Index := 0 to Min(3, High(AArguments)) do
     if (Index < Length(AFloats)) and AFloats[Index] then
@@ -1868,6 +2076,61 @@ begin
         2: Call^.R8 := AArguments[2];
         3: Call^.R9 := AArguments[3];
       end;
+  {$ELSE}
+  { not the system call it may have been stopped in again }
+  Call^.OrigRax := High(UInt64);
+  var Whole := 0;
+  var Reals := 0;
+  var Above := 0;
+  var Place := 0;
+  while Place <= High(AArguments) do
+  begin
+    { an argument in halves is in registers whole, or on the stack }
+    var Count := if (Place < Length(APairs)) and APairs[Place] then 2 else 1;
+    var NeedsReals := 0;
+    for var I := Place to Place + Count - 1 do
+      if (I < Length(AFloats)) and AFloats[I] then
+        Inc(NeedsReals);
+    var IsAbove := (Reals + NeedsReals > 8) or (Whole + Count - NeedsReals > 6);
+    for var I := Place to Place + Count - 1 do
+      if IsAbove then
+      begin
+        WriteMemory(Base + UInt64(8 * Above), @AArguments[I], 8);
+        Inc(Above);
+      end
+      else if (I < Length(AFloats)) and AFloats[I] then
+      begin
+        var Register: TM128;
+        Register.Low := AArguments[I];
+        Register.High := 0;
+        case Reals of
+          0: Call^.Xmm0 := Register;
+          1: Call^.Xmm1 := Register;
+          2: Call^.Xmm2 := Register;
+          3: Call^.Xmm3 := Register;
+          4: Call^.Xmm4 := Register;
+          5: Call^.Xmm5 := Register;
+          6: Call^.Xmm6 := Register;
+          7: Call^.Xmm7 := Register;
+        end;
+        Inc(Reals);
+      end
+      else
+      begin
+        case Whole of
+          0: Call^.Rdi := AArguments[I];
+          1: Call^.Rsi := AArguments[I];
+          2: Call^.Rdx := AArguments[I];
+          3: Call^.Rcx := AArguments[I];
+          4: Call^.R8 := AArguments[I];
+          5: Call^.R9 := AArguments[I];
+        end;
+        Inc(Whole);
+      end;
+    Inc(Place, Count);
+  end;
+  Call^.Rax := UInt64(Reals);
+  {$ENDIF}
   { no single step, no data breakpoints, the direction flag clear (the ABI's) }
   Call^.EFlags := Call^.EFlags and not Cardinal($500);
   Call^.Dr7 := 0;
@@ -1917,13 +2180,20 @@ begin
         Threads.AddOrSetValue(Event.dwThreadId, Event.CreateThread.hThread);
       EXIT_THREAD_DEBUG_EVENT:
         Threads.Remove(Event.dwThreadId);
+      {$IFDEF MSWINDOWS}
       LOAD_DLL_DEBUG_EVENT:
         if Event.LoadDll.hFile <> 0 then
           CloseHandle(Event.LoadDll.hFile);
+      {$ELSE}
+      LOAD_DLL_DEBUG_EVENT:
+        AddLoaded(UInt64(PtrUInt(Event.LoadDll.lpBaseOfDll)), Event.Path);
+      {$ENDIF}
       EXIT_PROCESS_DEBUG_EVENT:
         begin
           AError := 'the program ended';
           Ended := True;
+          HasEndedInCall := True;
+          EndedCode := Integer(Event.ExitProcess.dwExitCode);
           Done := True;
         end;
       EXCEPTION_DEBUG_EVENT:
@@ -1940,6 +2210,8 @@ begin
             var Answer := ThreadContext(Thread);
             ARax := Answer^.Rax;
             Move(Answer^.Xmm0, AXmm0, SizeOf(Double));
+            AnswerRdx := Answer^.Rdx;
+            Move(Answer^.Xmm1, AnswerXmm1, 8);
             Result := True;
             Done := True;
           end
@@ -1952,6 +2224,21 @@ begin
             else
               AError := Format('exception $%x at $%x', [Code, Address]);
             Done := True;
+          end
+          { another thread's, on its way when the call began: a breakpoint it runs into again after, a step over one }
+          else if (Code = EXCEPTION_BREAKPOINT) and (BreakpointAt(Address) >= 0) then
+          begin
+            var Other := ThreadOf(Event.dwThreadId);
+            var Its := ThreadContext(Other);
+            Its^.Rip := Address;
+            SetContext(Other, Its);
+          end
+          else if (Code = EXCEPTION_SINGLE_STEP) and RearmAddresses.ContainsKey(Event.dwThreadId) then
+          begin
+            var Passed := RearmAddresses[Event.dwThreadId];
+            RearmAddresses.Remove(Event.dwThreadId);
+            if (BreakpointAt(Passed) >= 0) and not RearmAddresses.ContainsValue(Passed) then
+              Lifted := Lifted + [Passed];
           end
           else
             Status := DBG_EXCEPTION_NOT_HANDLED;
@@ -2074,6 +2361,7 @@ begin
   WriteMemory(Slot, @Zero[0], Length(Zero));
   var Arguments: TArray<UInt64> := nil;
   var Floats: TArray<Boolean> := nil;
+  var Pairs: TArray<Boolean> := nil;
   for var Index := 0 to High(Plan.Arguments) do
   begin
     { the hidden result's pointer: after Self in a method, first otherwise }
@@ -2081,9 +2369,18 @@ begin
     begin
       Arguments := Arguments + [Slot];
       Floats := Floats + [False];
+      Pairs := Pairs + [False];
     end;
     var Argument := Plan.Arguments[Index];
     Floats := Floats + [Argument.IsFloat];
+    Pairs := Pairs + [Argument.IsPair];
+    if Argument.IsPair then
+    begin
+      Arguments := Arguments + [Argument.Value, Argument.Second];
+      Floats := Floats + [Argument.SecondIsFloat];
+      Pairs := Pairs + [False];
+      Continue;
+    end;
     if Argument.IsBytes then
     begin
       { a value for a parameter passed by reference: made in the program, its address }
@@ -2116,13 +2413,25 @@ begin
   end;
   var Rax: UInt64;
   var Xmm0: Double;
-  if not CallInProgram(AId, Plan.Address, Arguments, 5000, Rax, Xmm0, AError, Floats) then
+  if not CallInProgram(AId, Plan.Address, Arguments, 5000, Rax, Xmm0, AError, Floats, Pairs) then
     Exit;
   case Plan.ResultKind of
     rkRegister:
       WriteMemory(Slot, @Rax, 8);
     rkFloat:
       WriteMemory(Slot, @Xmm0, 8);
+    rkHalves:
+      begin
+        { each half from the next register of its kind }
+        var Halves: array[0..1] of UInt64;
+        Move(Xmm0, Halves[0], 8);
+        Halves[1] := if Plan.HalfIsFloat[0] then AnswerXmm1 else Halves[0];
+        if not Plan.HalfIsFloat[0] then
+          Halves[0] := Rax;
+        if not Plan.HalfIsFloat[1] then
+          Halves[1] := if Plan.HalfIsFloat[0] then Rax else AnswerRdx;
+        WriteMemory(Slot, @Halves, 16);
+      end;
   end;
   if Plan.ResultKind = rkNone then
     AItem.Value := '(no value)'
@@ -2436,7 +2745,7 @@ begin
         WriteProcessMemory(Process, Pointer(PtrUInt(Breakpoint.Address)), @Original, 1, Done);
       end;
       Breakpoints.Clear;
-      RearmAddress := 0;
+      RearmAddresses.Clear;
       { no single step left armed: without the debugger it would be an exception of its own }
       for var Thread in Threads.Values do
       begin
@@ -2486,13 +2795,16 @@ begin
     if not Row.IsStatement or Row.EndSequence or (Row.FileIndex < 0) then
       Continue;
     var Name := Lines.Files[Row.FileIndex];
-    var Full := LowerCase(ExpandFileName(if ExtractFileDrive(Name) <> '' then Name else Folder + Name));
+    var Full := SourcePath(Name, Folder);
+    {$IFDEF MSWINDOWS}
+    Full := LowerCase(Full);
+    {$ENDIF}
     { the RTL's files name no folder: not the program's (only a file that is there) }
     if (CoverLines.IndexOf(Full + '|' + IntToStr(Row.Line)) < 0) and not FileExists(Full) then
       Continue;
     var Wanted := False;
     for var Covered in CoverFolders do
-      if Full.StartsWith(Covered) then
+      if Full.StartsWith(Covered, True) then
         Wanted := True;
     if not Wanted then
       Continue;
@@ -2541,7 +2853,9 @@ begin
   end;
 end;
 
+{$IFDEF MSWINDOWS}
 function timeBeginPeriod(APeriod: Cardinal): Cardinal; stdcall; external 'winmm.dll';
+{$ENDIF}
 
 { measuring (coverage or a profile): it runs on its own - nothing stops it }
 function Measuring: Boolean;
@@ -2660,6 +2974,13 @@ begin
   while not Finished do
   begin
     HandleCommands;
+    if HasEndedInCall then
+    begin
+      Resume(StopThread, DBG_CONTINUE);
+      DetachChildren;
+      Emit(JsonObjectOf(['event', 'exited', 'code', EndedCode]));
+      Break;
+    end;
     if Stopped then
     begin
       Sleep(5);
@@ -2692,7 +3013,7 @@ begin
           var ChildPath := '';
           if Current <> Processes[0] then
           begin
-            ChildPath := PathOfHandle(Event.CreateProcessInfo.hFile);
+            ChildPath := {$IFDEF LINUX}Event.Path{$ELSE}PathOfHandle(Event.CreateProcessInfo.hFile){$ENDIF};
             LoadProgramLines(Lines, ChildPath);
           end;
           Process := Event.CreateProcessInfo.hProcess;
@@ -2700,9 +3021,13 @@ begin
           MainThread := Event.CreateProcessInfo.hThread;
           Threads.AddOrSetValue(Event.dwThreadId, MainThread);
           LoadOffset := Int64(PtrUInt(Event.CreateProcessInfo.lpBaseOfImage)) - Int64(Lines.ImageBase);
+          {$IFDEF LINUX}
+          AddLoaded(UInt64(PtrUInt(Event.CreateProcessInfo.lpBaseOfImage)), Event.Path);
+          {$ELSE}
           AddLoaded(UInt64(PtrUInt(Event.CreateProcessInfo.lpBaseOfImage)), PathOfHandle(Event.CreateProcessInfo.hFile));
           if Event.CreateProcessInfo.hFile <> 0 then
             CloseHandle(Event.CreateProcessInfo.hFile);
+          {$ENDIF}
           if Current = Processes[0] then
             Emit(JsonObjectOf(['event', 'started', 'process', ProcessId]))
           else
@@ -2720,15 +3045,20 @@ begin
       EXIT_THREAD_DEBUG_EVENT:
         begin
           Threads.Remove(Event.dwThreadId);
+          RearmAddresses.Remove(Event.dwThreadId);
           Emit(JsonObjectOf(['event', 'thread', 'id', Event.dwThreadId, 'state', 'exited',
             'code', Event.ExitThread.dwExitCode]));
         end;
       LOAD_DLL_DEBUG_EVENT:
         begin
           { the module: its file's path (from the handle) and where it is loaded }
+          {$IFDEF LINUX}
+          var Path := Event.Path;
+          {$ELSE}
           var Path := PathOfHandle(Event.LoadDll.hFile);
           if Event.LoadDll.hFile <> 0 then
             CloseHandle(Event.LoadDll.hFile);
+          {$ENDIF}
           AddLoaded(UInt64(PtrUInt(Event.LoadDll.lpBaseOfDll)), Path);
           LoadModuleLines(Path, UInt64(PtrUInt(Event.LoadDll.lpBaseOfDll)));
           if (ModuleSizes.Count > 0) and (ModuleSizes.Last > 0) then
@@ -2748,6 +3078,7 @@ begin
         end;
       UNLOAD_DLL_DEBUG_EVENT:
         DropModule(UInt64(PtrUInt(Event.UnloadDll.lpBaseOfDll)));
+      {$IFDEF MSWINDOWS}
       OUTPUT_DEBUG_STRING_EVENT:
         begin
           var Info := Event.DebugString;
@@ -2771,6 +3102,7 @@ begin
             end;
           end;
         end;
+      {$ENDIF}
       EXCEPTION_DEBUG_EVENT:
         begin
           var Code := Event.Exception.ExceptionRecord.ExceptionCode;
@@ -2831,10 +3163,21 @@ begin
               ResumeStatus := $FFFFFFFF;
               Continue;
             end;
+            if (Index < 0) and (ReadByte(Address) <> $CC) then
+            begin
+              { a breakpoint taken out while this thread's stop waited for its turn: the instruction is there again }
+              var Thread := ThreadOf(Event.dwThreadId);
+              var Context := ThreadContext(Thread);
+              Context^.Rip := Address;
+              SetContext(Thread, Context);
+            end;
             if Index >= 0 then
             begin
               { back to the instruction, its byte restored; re-armed after one step unless it was a temporary one }
               var Breakpoint := Breakpoints[Index];
+              { a step's own breakpoint that another thread runs into: that one goes on }
+              var IsStep := (StepMode <> smNone) and (Event.dwThreadId = StepThread);
+              var IsPassing := (StepMode <> smNone) and not IsStep and Breakpoint.Temporary and not Breakpoint.RunTo;
               var Thread := ThreadOf(Event.dwThreadId);
               var Context := ThreadContext(Thread);
               Context^.Rip := Address;
@@ -2846,19 +3189,21 @@ begin
                 if CoverHits.IndexOf(Key) < 0 then
                   CoverHits.Add(Key);
               end;
-              if Breakpoint.Temporary then
+              if Breakpoint.Temporary and not IsPassing then
                 Breakpoints.Delete(Index)
               else
               begin
-                RearmAddress := Address;
+                RearmAddresses.AddOrSetValue(Event.dwThreadId, Address);
                 SingleStep(Thread);
               end;
-              if StepMode <> smNone then
+              if IsStep then
               begin
                 StepLanded(Address);
                 if Stopped then
                   Continue;
               end
+              else if IsPassing then
+                { nothing of its own }
               else if Breakpoint.RunTo and not (Breakpoint.NextLine and InsideStatement(Address)) then
               begin
                 DropTemporaries;
@@ -2881,6 +3226,12 @@ begin
                       EmitBreakpointLog(Breakpoint);
                     if not Breakpoint.NoBreak then
                     begin
+                      { another thread's step ends here }
+                      if StepMode <> smNone then
+                      begin
+                        StepMode := smNone;
+                        DropTemporaries;
+                      end;
                       EmitStopped('breakpoint', Address);
                       Continue;
                     end;
@@ -2907,14 +3258,16 @@ begin
               Continue;
             end;
             var Rearmed := False;
-            if RearmAddress <> 0 then
+            var RearmAddress: UInt64;
+            if RearmAddresses.TryGetValue(Event.dwThreadId, RearmAddress) then
             begin
-              if BreakpointAt(RearmAddress) >= 0 then
+              RearmAddresses.Remove(Event.dwThreadId);
+              { the last of the threads that step over it writes it back }
+              if (BreakpointAt(RearmAddress) >= 0) and not RearmAddresses.ContainsValue(RearmAddress) then
                 WriteByte(RearmAddress, $CC);
-              RearmAddress := 0;
               Rearmed := True;
             end;
-            if StepMode <> smNone then
+            if (StepMode <> smNone) and (Event.dwThreadId = StepThread) then
             begin
               StepLanded(Address);
               if Stopped then
@@ -2993,7 +3346,9 @@ begin
           { told once the process is gone: until the event is continued its handles stay open (the leak report
             it wrote, its output file - the IDE reads them on this event) }
           Resume(Event.dwThreadId, Status);
+          {$IFDEF MSWINDOWS}
           WaitForSingleObject(Process, 5000);
+          {$ENDIF}
           Emit(JsonObjectOf(['event', 'exited', 'code', Integer(Event.ExitProcess.dwExitCode)]));
           Finished := True;
           Continue;
@@ -3005,9 +3360,25 @@ end;
 
 procedure RunProgram(AFirst: Integer = 2);
 begin
-  var Exe := ExpandFileName(Arg(AFirst));
+  var Exe := LocalFile(Arg(AFirst));
   if not LoadProgramLines(Lines, Exe) then
     EmitError('no line information in ' + Exe + ' (build with "debugInfo": true)');
+  {$IFDEF LINUX}
+  var Arguments: TArray<string> := nil;
+  for var I := AFirst + 1 to ArgCount do
+    Arguments := Arguments + [Arg(I)];
+  var Folder := LocalPath(GetEnvironmentVariable('LUMIDBG_FOLDER'));
+  if Folder = '' then
+    Folder := ExtractFilePath(Exe);
+  var PipeRead: THandle;
+  var StartError := StartProgram(Exe, Arguments, Folder, ProcessId, PipeRead);
+  if StartError <> 0 then
+  begin
+    EmitError('cannot start ' + Exe + ': ' + SysErrorMessage(StartError), StartError);
+    ExitCode := 1;
+    Exit;
+  end;
+  {$ELSE}
   var CommandLine := '"' + Exe + '"';
   for var Index := AFirst + 1 to ArgCount do
     CommandLine := CommandLine + ' "' + Arg(Index) + '"';
@@ -3052,6 +3423,7 @@ begin
   CloseHandle(ProcessInfo.hThread);
   CloseHandle(ProcessInfo.hProcess);
   CloseHandle(PipeWrite);
+  {$ENDIF}
   var OutputReader := TOutputReader.Create(True);
   OutputReader.Pipe := PipeRead;
   { measuring: its output read to the end before the coverage (the thread waited for) }
@@ -3075,6 +3447,9 @@ procedure AttachProgram;
 begin
   ProcessId := StrToIntDef(Arg(2), 0);
   { its program file: the line information }
+  {$IFDEF LINUX}
+  var Exe := ProgramOf(ProcessId);
+  {$ELSE}
   var Exe := '';
   var Handle := OpenProcess($1000 { PROCESS_QUERY_LIMITED_INFORMATION }, False, ProcessId);
   if Handle <> 0 then
@@ -3085,6 +3460,7 @@ begin
       Exe := string(PWideChar(@Buffer[0]));
     CloseHandle(Handle);
   end;
+  {$ENDIF}
   if Exe = '' then
   begin
     EmitError('no process ' + Arg(2));
@@ -3100,8 +3476,10 @@ begin
     ExitCode := 1;
     Exit;
   end;
+  {$IFDEF MSWINDOWS}
   { the debugger's end is not the program's }
   DebugSetProcessKillOnExit(False);
+  {$ENDIF}
   var Reader := TCommandReader.Create(False);
   Reader.FreeOnTerminate := True;
   DebugLoop;
@@ -3109,7 +3487,7 @@ end;
 
 procedure ShowLines;
 begin
-  var Exe := ExpandFileName(Arg(2));
+  var Exe := LocalFile(Arg(2));
   if not LoadProgramLines(Lines, Exe) then
   begin
     EmitError('no line information in ' + Exe);
@@ -3145,7 +3523,7 @@ end;
   program or this tool (bin); its event has the module's path too }
 procedure ShowWhere;
 begin
-  var Exe := ExpandFileName(Arg(2));
+  var Exe := LocalFile(Arg(2));
   var ExeLines := LoadProgramLines(Lines, Exe);
   var Tables := TDictionary<string, TLineTable>.Create;
   try
@@ -3219,7 +3597,19 @@ begin
   end;
 end;
 
+{$IFDEF LINUX}
+{ what a child the program forks must not run into }
+function BytesWritten: TArray<TWrittenByte>;
 begin
+  Result := nil;
+  for var Breakpoint in Breakpoints do
+    if ReadByte(Breakpoint.Address) = $CC then
+      Result := Result + [TWrittenByte.Create(Breakpoint.Address, Breakpoint.Original)];
+end;
+{$ENDIF}
+
+begin
+  {$IFDEF MSWINDOWS}
   if not TakeElevatedStart then
   begin
     ExitCode := 3;
@@ -3227,6 +3617,13 @@ begin
   end;
   { the debugged program uses the packages and native libraries of bin (this tool's folder) }
   SetEnvironmentVariableW('PATH', PWideChar(UnicodeString(ExtractFilePath(ParamStr(0)) + ';' + GetEnvironmentVariable('PATH'))));
+  {$ELSE}
+  SetTextCodePage(Input, CP_UTF8);
+  LinuxTarget.WrittenBytes := @BytesWritten;
+  ModulePaths := TDictionary<UInt64, string>.Create;
+  FrameTables := TObjectDictionary<UInt64, TFrameTable>.Create([doOwnsValues]);
+  ThreadNames := TDictionary<Cardinal, string>.Create;
+  {$ENDIF}
   Commands := TThreadList.Create;
   ModuleLines := TList<TLineTable>.Create;
   ModuleOffsets := TList<Int64>.Create;
@@ -3243,6 +3640,7 @@ begin
   Threads := TDictionary<Cardinal, THandle>.Create;
   Processes := TList<TProcessState>.Create;
   RequestedBreaks := TStringList.Create;
+  RearmAddresses := TDictionary<Cardinal, UInt64>.Create;
   FollowChildren := GetEnvironmentVariable('LUMIDBG_CHILDREN') = '1';
   try
     if (ArgCount >= 2) and (Arg(1) = 'lines') then
@@ -3257,7 +3655,9 @@ begin
         events before exited) }
       Profiling := True;
       ProfileSamples := TDictionary<UInt64, Integer>.Create;
+      {$IFDEF MSWINDOWS}
       timeBeginPeriod(1);
+      {$ENDIF}
       RunProgram;
     end
     else if (ArgCount >= 3) and (Arg(1) = 'cover') then
@@ -3270,8 +3670,8 @@ begin
       CoverHits.Sorted := True;
       for var Folder in Arg(2).Split([';']) do
         if Folder <> '' then
-          CoverFolders := CoverFolders + [LowerCase(IncludeTrailingPathDelimiter(ExpandFileName(Folder)))];
-      CoverProgram := ExpandFileName(Arg(3));
+          CoverFolders := CoverFolders + [LowerCase(IncludeTrailingPathDelimiter(LocalFile(Folder)))];
+      CoverProgram := LocalFile(Arg(3));
       RunProgram(3);
     end
     else if (ArgCount >= 2) and (Arg(1) = 'attach') then

@@ -1,12 +1,24 @@
 """A lumidbg session on tests\\debugger\\Debuggee: a breakpoint, a step into, the stack, steps over, the end.
-Prints one line a check ("ok <name>" / "FAIL <name>: <detail>"); exit code = failures."""
+Prints one line a check ("ok <name>" / "FAIL <name>: <detail>"); exit code = failures.
+
+--wsl=<distribution>: the Linux program and the debugger built for Linux (bin\\linux64), started in that distribution."""
 import os
 import json, subprocess, sys, threading, queue
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-EXE = ROOT / 'out' / 'tests' / 'debugger' / 'Debuggee.exe'
+WSL = next((a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('--wsl=')), '')
+EXE = ROOT / 'out' / 'tests' / 'debugger' / ('linux64/Debuggee' if WSL else 'Debuggee.exe')
 failures = 0
+
+
+def in_wsl(path):
+    path = str(path).replace('\\', '/')
+    return '/mnt/' + path[0].lower() + path[2:]
+
+
+# the debugger's command line up to its arguments; paths of Windows it takes as they are
+LUMIDBG = ['wsl', '-d', WSL, '--exec', in_wsl(ROOT / 'bin' / 'linux64' / 'lumidbg')] if WSL else [str(ROOT / 'bin' / 'lumidbg.exe')]
 
 
 def check(ok, name, detail=''):
@@ -16,7 +28,7 @@ def check(ok, name, detail=''):
         failures += 1
 
 
-debugger = subprocess.Popen([str(ROOT / 'bin' / 'lumidbg.exe'), 'run', str(EXE)], stdin=subprocess.PIPE,
+debugger = subprocess.Popen([*LUMIDBG, 'run', str(EXE)], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, text=True, encoding='utf-8', bufsize=1)
 events = queue.Queue()
 def read_events():
@@ -39,7 +51,7 @@ def send(command):
     debugger.stdin.flush()
 
 
-def wait(kind, timeout=20):
+def wait(kind, timeout=8 if WSL else 20):
     """the next event of this kind (others on the way are kept in the log)"""
     while True:
         try:
@@ -100,7 +112,7 @@ routines = [f.get('routine', '') for f in (stack or {}).get('frames', [])]
 check(routines and routines[0].lower().endswith('twice') and any(r.lower().startswith('debuggee.') for r in routines),
       "debugger: the call stack's routines", routines[:4])
 modules = [f.get('module', '') for f in (stack or {}).get('frames', [])]
-check(modules and modules[0].lower() == 'debuggee.exe', "debugger: the call stack's modules", modules[:4])
+check(modules and modules[0].lower() == EXE.name.lower(), "debugger: the call stack's modules", modules[:4])
 # another frame chosen: its locals (Delphi's call stack)
 send({'cmd': 'locals', 'frame': 1})
 caller = wait('locals')
@@ -140,7 +152,8 @@ check(raised and raised.get('reason') == 'exception', 'debugger: stops at an exc
 told = next((e for e in reversed(log) if isinstance(e, dict) and e.get('event') == 'exception'), {})
 check(told.get('class') == 'Exception' and told.get('message') == 'on purpose', "debugger: a language exception's class and message", told)
 # COM's own exception, raised before it and handled where it is: told, not stopped at
-check(any(isinstance(e, dict) and e.get('code') == '$8001010D' for e in log), "debugger: COM's own exception passed by", log[-6:])
+if not WSL:
+    check(any(isinstance(e, dict) and e.get('code') == '$8001010D' for e in log), "debugger: COM's own exception passed by", log[-6:])
 send({'cmd': 'stack'})
 raised_stack = wait('stack')
 raised_lines = [f.get('line') for f in (raised_stack or {}).get('frames', []) if f.get('known') and f.get('file', '').endswith('Debuggee.pas')]
@@ -319,7 +332,7 @@ check(returned and returned.get('file', '').endswith('Debuggee.pas') and returne
 # an address breakpoint (Delphi's): line 30's code address - the line table's plus the load offset the first stop
 # shows (line 18's address there against the table's) - stops there; cleared, it is gone
 def table_address(line):
-    told = subprocess.run([str(ROOT / 'bin' / 'lumidbg.exe'), 'lines', str(EXE), 'Debuggee.pas:%d' % line],
+    told = subprocess.run([*LUMIDBG, 'lines', str(EXE), 'Debuggee.pas:%d' % line],
                           capture_output=True, text=True).stdout
     return int(json.loads(told)['addresses'][0].lstrip('$'), 16)
 offset = int((stop or {}).get('address', '$0').lstrip('$'), 16) - table_address(18)
@@ -352,7 +365,7 @@ late = [e for e in log if isinstance(e, dict) and e.get('event') == 'call' and e
 check(late and late[0].get('id') == 'slow' and late[0].get('result') == '2000', 'debugger: a late call ends when the program runs', late)
 output = ''.join(e.get('text', '') for e in log if isinstance(e, dict) and e.get('event') == 'output')
 modules = [e.get('path', '') for e in log if isinstance(e, dict) and e.get('event') == 'module']
-check(any(m.lower().endswith('kernel32.dll') for m in modules) and not any(m.lower().endswith('.fpl') for m in modules),
+check(any(m.lower().endswith('libc.so.6' if WSL else 'kernel32.dll') for m in modules) and not any(m.lower().endswith('.fpl') for m in modules),
       'debugger: the modules it loads', modules[:6])
 check('7' in output, "debugger: the program's output as events", output)
 try:
@@ -361,14 +374,14 @@ except subprocess.TimeoutExpired:
     debugger.kill()
 
 # a pause: the program waits three seconds (--wait); "pause" stops it, "continue" lets it end
-paused_run = subprocess.Popen([str(ROOT / 'bin' / 'lumidbg.exe'), 'run', str(EXE), '--wait'], stdin=subprocess.PIPE,
+paused_run = subprocess.Popen([*LUMIDBG, 'run', str(EXE), '--wait'], stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, text=True, encoding='utf-8', bufsize=1)
 debugger = paused_run
 events = queue.Queue()
 threading.Thread(target=read_events, daemon=True).start()
 wait('ready')
-# Delphi's module load breakpoint: imm32.dll is loaded after the start (it stops there, then runs on)
-send({'cmd': 'modulebreak', 'name': 'IMM32.DLL'})
+# Delphi's module load breakpoint: imm32.dll (Linux: libpthread) is loaded after the start (it stops there, then runs on)
+send({'cmd': 'modulebreak', 'name': 'libpthread.so.0' if WSL else 'IMM32.DLL'})
 wait('modulebreak')
 send({'cmd': 'continue'})
 loaded = wait('stopped')
@@ -390,17 +403,17 @@ except subprocess.TimeoutExpired:
     paused_run.kill()
 
 # Delphi's Find Error: a run-time error's address (the program's own) back to its line
-line_info = json.loads(subprocess.run([str(ROOT / 'bin' / 'lumidbg.exe'), 'lines', str(EXE), 'Debuggee.pas:18'], capture_output=True,
+line_info = json.loads(subprocess.run([*LUMIDBG, 'lines', str(EXE), 'Debuggee.pas:18'], capture_output=True,
                                       text=True, encoding='utf-8', errors='replace').stdout.splitlines()[0])
 error_address = line_info['addresses'][0]
-found = json.loads(subprocess.run([str(ROOT / 'bin' / 'lumidbg.exe'), 'where', str(EXE), '=' + error_address], capture_output=True,
+found = json.loads(subprocess.run([*LUMIDBG, 'where', str(EXE), '=' + error_address], capture_output=True,
                                   text=True, encoding='utf-8', errors='replace').stdout.splitlines()[0])
 check(found.get('line') == 18 and found.get('file', '').endswith('Debuggee.pas'), 'debugger: an error address to its line', found)
 
 # Delphi's Debug spawned processes (LUMIDBG_CHILDREN=1): the program starts itself again (--spawn); the breakpoint
 # stops in the child too, its values its own, then both end
 child_env = dict(os.environ, LUMIDBG_CHILDREN='1')
-spawn_run = subprocess.Popen([str(ROOT / 'bin' / 'lumidbg.exe'), 'run', str(EXE), '--spawn'], stdin=subprocess.PIPE,
+spawn_run = subprocess.Popen([*LUMIDBG, 'run', str(EXE), '--spawn'], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, text=True, encoding='utf-8', errors='replace', bufsize=1, env=child_env)
 debugger = spawn_run
 events = queue.Queue()
@@ -414,37 +427,49 @@ send({'cmd': 'continue'})
 parent_stop = wait('stopped')
 check(parent_stop and parent_stop.get('line') == 18 and parent_stop.get('process') == (started or {}).get('process'),
       'debugger: children - the program stops first', parent_stop)
-child_stop = None
-for _ in range(6):
-    send({'cmd': 'continue'})
-    landed = wait('stopped')
-    if not landed:
-        break
-    if landed.get('process') != (started or {}).get('process') and landed.get('reason') == 'breakpoint':
-        child_stop = landed
-        break
-created = [e for e in log if isinstance(e, dict) and e.get('event') == 'process' and e.get('state') == 'created']
-check(any(e.get('path', '').lower().endswith('debuggee.exe') for e in created), 'debugger: children - a child process told', created)
-check(child_stop and child_stop.get('line') == 18, 'debugger: children - a breakpoint stops in the child', child_stop)
-send({'cmd': 'eval', 'expr': 'Total', 'id': 'child'})
-child_value = wait('value')
-check(child_value and child_value.get('value') == '1', "debugger: children - the child's value", child_value)
-spawn_end = None
-for _ in range(6):
-    send({'cmd': 'continue'})
-    event = wait('stopped')
-    if event is None or event.get('event') == 'exited':
-        spawn_end = event
-        break
-ended = [e for e in log if isinstance(e, dict) and e.get('event') == 'process' and e.get('state') == 'exited']
-check(spawn_end and spawn_end.get('code') == 7 and any(e.get('code') == 7 for e in ended), 'debugger: children - both end', [ended, spawn_end])
+if WSL:
+    # Linux: a child is let go of, the breakpoint's byte in its copy of the memory put back: it runs to its end
+    child_output, spawn_end = '', None
+    for _ in range(6):
+        send({'cmd': 'continue'})
+        spawn_end = wait('stopped')
+        if spawn_end is None or spawn_end.get('event') == 'exited':
+            break
+    child_output = ''.join(e.get('text', '') for e in log if isinstance(e, dict) and e.get('event') == 'output')
+    check(spawn_end and spawn_end.get('code') == 7 and child_output.count('on purpose') == 2,
+          'debugger: children - a child runs without the debugger', [spawn_end, child_output])
+else:
+    child_stop = None
+    for _ in range(6):
+        send({'cmd': 'continue'})
+        landed = wait('stopped')
+        if not landed:
+            break
+        if landed.get('process') != (started or {}).get('process') and landed.get('reason') == 'breakpoint':
+            child_stop = landed
+            break
+    created = [e for e in log if isinstance(e, dict) and e.get('event') == 'process' and e.get('state') == 'created']
+    check(any(e.get('path', '').lower().endswith('debuggee.exe') for e in created), 'debugger: children - a child process told', created)
+    check(child_stop and child_stop.get('line') == 18, 'debugger: children - a breakpoint stops in the child', child_stop)
+    send({'cmd': 'eval', 'expr': 'Total', 'id': 'child'})
+    child_value = wait('value')
+    check(child_value and child_value.get('value') == '1', "debugger: children - the child's value", child_value)
+    spawn_end = None
+    for _ in range(6):
+        send({'cmd': 'continue'})
+        event = wait('stopped')
+        if event is None or event.get('event') == 'exited':
+            spawn_end = event
+            break
+    ended = [e for e in log if isinstance(e, dict) and e.get('event') == 'process' and e.get('state') == 'exited']
+    check(spawn_end and spawn_end.get('code') == 7 and any(e.get('code') == 7 for e in ended), 'debugger: children - both end', [ended, spawn_end])
 try:
     spawn_run.wait(timeout=10)
 except subprocess.TimeoutExpired:
     spawn_run.kill()
 
 # a run to a line without code refused with the program where it was; Trace to Next Source Line from the program's begin
-debugger = subprocess.Popen([str(ROOT / 'bin' / 'lumidbg.exe'), 'run', str(EXE)], stdin=subprocess.PIPE,
+debugger = subprocess.Popen([*LUMIDBG, 'run', str(EXE)], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, text=True, encoding='utf-8', bufsize=1)
 events = queue.Queue()
 log = []
@@ -480,7 +505,7 @@ try:
 except subprocess.TimeoutExpired:
     debugger.kill()
 # a step over that line: to the next one, once
-debugger = subprocess.Popen([str(ROOT / 'bin' / 'lumidbg.exe'), 'run', str(EXE)], stdin=subprocess.PIPE,
+debugger = subprocess.Popen([*LUMIDBG, 'run', str(EXE)], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, text=True, encoding='utf-8', bufsize=1)
 events = queue.Queue()
 log = []
@@ -501,7 +526,7 @@ try:
 except subprocess.TimeoutExpired:
     debugger.kill()
 # operators in an expression, and in a breakpoint's condition (both sides, brackets, an enumeration's value by its name)
-debugger = subprocess.Popen([str(ROOT / 'bin' / 'lumidbg.exe'), 'run', str(EXE)], stdin=subprocess.PIPE,
+debugger = subprocess.Popen([*LUMIDBG, 'run', str(EXE)], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, text=True, encoding='utf-8', bufsize=1)
 events = queue.Queue()
 log = []
@@ -535,8 +560,9 @@ try:
     debugger.wait(timeout=10)
 except subprocess.TimeoutExpired:
     debugger.kill()
-# the profiler: a wait counted for the system's module by its name (--wait: Sleep(3000))
-profile = subprocess.Popen([str(ROOT / 'bin' / 'lumidbg.exe'), 'profile', str(EXE), '--wait'], stdin=subprocess.PIPE,
+# the profiler: a wait counted for the system's module by its name (--wait: Sleep(3000)); on Linux the RTL makes
+# the system call itself
+profile = subprocess.Popen([*LUMIDBG, 'profile', str(EXE), '--wait'], stdin=subprocess.PIPE,
                            stdout=subprocess.PIPE, text=True, encoding='utf-8', errors='replace')
 try:
     profiled = profile.stdout.read()  # its input stays open: the end of it ends the debugger
@@ -545,5 +571,5 @@ finally:
     profile.wait(timeout=10)
 sampled = [json.loads(line) for line in profiled.splitlines() if line.startswith('{') and '"profile"' in line]
 top = next((e for e in sampled if e.get('kind') == 'routine'), {})
-check(top.get('name', '').lower() == 'ntdll.dll', "debugger: the profiler names the system's module", top)
+check(top.get('name', '').lower() == ('fpsyscall' if WSL else 'ntdll.dll'), "debugger: the profiler names the system's module", top)
 sys.exit(failures)
