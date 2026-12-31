@@ -24,7 +24,7 @@ The library for Linux is built once, in a little over a minute, and again only w
 lumi lib --target=linux64
 ```
 
-It has the packages `rtl`, `dbrtl`, `dbsql`, `compress`, `net`, `nettls`, `nethttp`, `netserver`, `dbrest`, `testing` and those they use.
+It has the packages `rtl`, `dbrtl`, `dbsql`, `compress`, `net`, `nettls`, `nethttp`, `netserver`, `dbrest`, `dataexport`, `dataexcel`, `sheet`, `report`, `reportdata`, `ai`, `testing` and those they use.
 
 ## What is built
 
@@ -50,6 +50,17 @@ The IDE does not run or debug programs for Linux, and `lumi run` and `lumi tests
 ## Databases
 
 Beside a program that uses `dbsql` are the drivers for SQLite and PostgreSQL too (`liblumisqlite.so`, `liblumipgsql.so`). To connect to PostgreSQL, install the distribution's package `libpq` on Linux (`libpq5` on Ubuntu). Other databases cannot be used on Linux yet.
+
+## Reports and Excel
+
+The report engine (`Reporting.Engine`) writes PDF, Excel and Hangul files. With the same fonts, a PDF breaks its lines and pages as one made on Windows does.
+
+Fonts are read from their files: in `fonts` beside the program, `~/.local/share/fonts`, `~/.fonts`, `/usr/local/share/fonts` and `/usr/share/fonts`. A server does not have Malgun Gothic, so install a TrueType font with Hangul; on Ubuntu it is the package `fonts-nanum`. The distributions' Noto Sans CJK has a format (CFF) that cannot go into the PDF and is not used. `TReportFonts.Substituted` has the names of the fonts that were replaced.
+
+- A report's script and barcodes (`reportscript`, `reportbarcode`) are not there on Linux.
+- Pictures are read from PNG, JPEG, GIF, BMP and SVG. A WebP or a TIFF leaves a warning in its place.
+- A PDF with a password and the signature need OpenSSL 3 (`libcrypto.so.3`).
+- The column widths of a workbook are Excel's for the fonts that are used most (Malgun Gothic, Gulim, Calibri), installed or not.
 
 ## Service projects
 

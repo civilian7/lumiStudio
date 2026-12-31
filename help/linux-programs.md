@@ -24,7 +24,7 @@ Linux용 라이브러리는 처음에 한 번 빌드합니다. 1분 남짓 걸�
 lumi lib --target=linux64
 ```
 
-들어 있는 패키지는 `rtl`, `dbrtl`, `dbsql`, `compress`, `net`, `nettls`, `nethttp`, `netserver`, `dbrest`, `testing`과 이 패키지들이 쓰는 것입니다.
+들어 있는 패키지는 `rtl`, `dbrtl`, `dbsql`, `compress`, `net`, `nettls`, `nethttp`, `netserver`, `dbrest`, `dataexport`, `dataexcel`, `sheet`, `report`, `reportdata`, `ai`, `testing`과 이 패키지들이 쓰는 것입니다.
 
 ## 결과 파일
 
@@ -50,6 +50,17 @@ IDE는 Linux 프로그램을 실행하거나 디버깅하지 않습니다. `lumi
 ## 데이터베이스
 
 `dbsql`을 쓰는 프로그램 옆에는 SQLite와 PostgreSQL 드라이버(`liblumisqlite.so`, `liblumipgsql.so`)도 놓입니다. PostgreSQL에 접속하려면 Linux에 배포판의 `libpq` 패키지(Ubuntu는 `libpq5`)를 설치하세요. 다른 데이터베이스는 아직 Linux에서 쓸 수 없습니다.
+
+## 보고서와 엑셀
+
+보고서 엔진(`Reporting.Engine`)으로 PDF, 엑셀, 한글 파일을 만들 수 있습니다. 같은 글꼴이 있으면 PDF의 줄바꿈과 쪽 나눔은 Windows에서 만든 것과 같습니다.
+
+글꼴은 파일을 직접 읽습니다. 프로그램 옆의 `fonts` 폴더, `~/.local/share/fonts`, `~/.fonts`, `/usr/local/share/fonts`, `/usr/share/fonts`에서 찾습니다. 서버에는 맑은 고딕이 없으므로 한글이 들어 있는 TrueType 글꼴을 설치하세요. Ubuntu에서는 `fonts-nanum` 패키지입니다. 배포판의 Noto Sans CJK는 PDF에 넣을 수 없는 형식(CFF)이라 쓰지 않습니다. 대신 쓴 글꼴은 `TReportFonts.Substituted`에 원래 이름으로 남습니다.
+
+- 보고서의 스크립트와 바코드(`reportscript`, `reportbarcode`)는 Linux에서 쓸 수 없습니다.
+- 그림은 PNG, JPEG, GIF, BMP, SVG만 읽습니다. WebP와 TIFF 자리에는 경고가 남습니다.
+- 암호를 건 PDF와 서명에는 OpenSSL 3(`libcrypto.so.3`)이 필요합니다.
+- 엑셀의 열 너비는 맑은 고딕, 굴림, Calibri처럼 자주 쓰는 글꼴이면 글꼴이 설치되어 있지 않아도 엑셀과 같게 계산합니다.
 
 ## 서비스 프로젝트
 

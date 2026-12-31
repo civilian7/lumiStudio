@@ -4,7 +4,8 @@ unit Reporting.Signature;
   P-256 with SHA-256), so whoever holds the public key can tell that they are the issuer's and unchanged - with this
   unit or with any JOSE library. The values are shown to a person, who compares them with the paper; nothing here
   compares a scanned picture. A copy of the whole document carries the same code: it is not told apart.
-  The keys are PEM files as OpenSSL writes them (PKCS #8, SubjectPublicKeyInfo). The cipher is Windows' own. }
+  The keys are PEM files as OpenSSL writes them (PKCS #8, SubjectPublicKeyInfo). The cipher is the system's own: Windows' CNG, on
+  Linux OpenSSL 3. }
 
 interface
 
@@ -38,7 +39,8 @@ type
   { What signs: the issuer's secret. It belongs to the application, never to a template }
   TReportSigningKey = class
   private
-    FKey: THandle;
+    { the system's: bcrypt's, or an EVP_PKEY }
+    FKey: NativeUInt;
     FPublicKey: TReportPublicKey;
     { X, Y and the secret number }
     procedure Import(const APoint, ASecret: TBytes);
@@ -90,6 +92,9 @@ uses
   System.IOUtils,
   System.Lang,
   System.Json,
+  {$IFDEF LINUX}
+  Reporting.OpenSsl,
+  {$ENDIF}
   System.Crypt;
 {$ENDREGION}
 
@@ -100,14 +105,27 @@ resourcestring
   SSignaturePasswordNeeded = '서명 키에 암호가 걸려 있습니다';
   SSignatureFieldName = '서명할 항목의 이름이 비었거나 겹칩니다: %s';
 
-{$REGION 'Windows CNG'}
+{$REGION 'keys and ciphers of the system'}
+const
+  NUMBER_SIZE = 32;
+
+procedure Wipe(var ABytes: TBytes);
+begin
+  if Length(ABytes) > 0 then
+    FillChar(ABytes[0], Length(ABytes), 0);
+  ABytes := nil;
+end;
+
+{$IFDEF MSWINDOWS}
+type
+  TReportKeyHandle = THandle;
+
 const
   bcrypt = 'bcrypt.dll';
   BCRYPT_BLOCK_PADDING = 1;
   BCRYPT_ALG_HANDLE_HMAC_FLAG = 8;
   PUBLIC_MAGIC = $31534345;
   PRIVATE_MAGIC = $32534345;
-  NUMBER_SIZE = 32;
 
 type
   TKeyBlob = packed record
@@ -149,13 +167,6 @@ procedure Require(AStatus: Integer);
 begin
   if AStatus < 0 then
     raise EOSError.CreateFmt('bcrypt: 0x%.8x', [Cardinal(AStatus)]);
-end;
-
-procedure Wipe(var ABytes: TBytes);
-begin
-  if Length(ABytes) > 0 then
-    FillChar(ABytes[0], Length(ABytes), 0);
-  ABytes := nil;
 end;
 
 function OpenAlgorithm(const AName: string; AFlags: Cardinal = 0): THandle;
@@ -205,7 +216,7 @@ begin
   end;
 end;
 
-function ImportKey(const APoint, ASecret: TBytes; out AKey: THandle): Boolean;
+function ImportKey(const APoint, ASecret: TBytes; out AKey: TReportKeyHandle): Boolean;
 begin
   Result := False;
   AKey := 0;
@@ -229,6 +240,66 @@ begin
     FillChar(Blob, SizeOf(Blob), 0);
   end;
 end;
+
+procedure FreeKey(AKey: TReportKeyHandle);
+begin
+  if AKey <> 0 then
+    BCryptDestroyKey(AKey);
+end;
+
+function NewKey(out APoint: TBytes): TReportKeyHandle;
+begin
+  var Algorithm := OpenAlgorithm('ECDSA_P256');
+  try
+    Require(BCryptGenerateKeyPair(Algorithm, Result, 256, 0));
+    Require(BCryptFinalizeKeyPair(Result, 0));
+  finally
+    BCryptCloseAlgorithmProvider(Algorithm, 0);
+  end;
+
+  var Blob: TKeyBlob;
+  var Written: Cardinal;
+  Require(BCryptExportKey(Result, 0, 'ECCPUBLICBLOB', @Blob, SizeOf(Blob), Written, 0));
+  SetLength(APoint, 2 * NUMBER_SIZE);
+  Move(Blob.Parts[0], APoint[0], 2 * NUMBER_SIZE);
+end;
+
+function SecretOf(AKey: TReportKeyHandle): TBytes;
+begin
+  var Blob: TKeyBlob;
+  var Written: Cardinal;
+  Require(BCryptExportKey(AKey, 0, 'ECCPRIVATEBLOB', @Blob, SizeOf(Blob), Written, 0));
+  SetLength(Result, NUMBER_SIZE);
+  Move(Blob.Parts[2 * NUMBER_SIZE], Result[0], NUMBER_SIZE);
+  FillChar(Blob, SizeOf(Blob), 0);
+end;
+
+function SignHash(AKey: TReportKeyHandle; const AHash: TBytes): TBytes;
+begin
+  var Written: Cardinal;
+  SetLength(Result, 2 * NUMBER_SIZE);
+  Require(BCryptSignHash(AKey, nil, @AHash[0], Length(AHash), @Result[0], Length(Result), Written, 0));
+end;
+
+function VerifyHash(AKey: TReportKeyHandle; const AHash, ASignature: TBytes): Boolean;
+begin
+  Result := BCryptVerifySignature(AKey, nil, @AHash[0], Length(AHash), @ASignature[0], Length(ASignature), 0) = 0;
+end;
+{$ELSE}
+{ the key a file's password makes, and the file's AES-256-CBC with it }
+function Cipher(const APassword: string; const ASalt, AVector, AData: TBytes; ARounds: Integer; AEncrypts: Boolean;
+  out AResult: TBytes): Boolean;
+begin
+  var Password := TEncoding.UTF8.GetBytes(APassword);
+  var Secret := TCrypt.PBKDF2(Password, ASalt, ARounds, 32);
+  try
+    Result := AesCbc(Secret, AVector, AData, AEncrypts, True, AResult);
+  finally
+    Wipe(Password);
+    Wipe(Secret);
+  end;
+end;
+{$ENDIF}
 {$ENDREGION}
 
 {$REGION 'DER and PEM'}
@@ -576,10 +647,10 @@ begin
     end;
   end;
 
-  var Key: THandle;
+  var Key: TReportKeyHandle;
   if not ImportKey(Result.FPoint, nil, Key) then
     raise EReportSignature.Create(SRes(@SSignaturePublicFile));
-  BCryptDestroyKey(Key);
+  FreeKey(Key);
 end;
 
 class function TReportPublicKey.FromFile(const AFileName: string): TReportPublicKey;
@@ -599,33 +670,20 @@ end;
 
 function TReportPublicKey.Verify(const AData, ASignature: TBytes): Boolean;
 begin
-  var Key: THandle;
+  var Key: TReportKeyHandle;
   if (Length(ASignature) <> 2 * NUMBER_SIZE) or not ImportKey(FPoint, nil, Key) then
     Exit(False);
   try
-    var Hash := TCrypt.Hash(AData);
-    Result := BCryptVerifySignature(Key, nil, @Hash[0], Length(Hash), @ASignature[0], Length(ASignature), 0) = 0;
+    Result := VerifyHash(Key, TCrypt.Hash(AData), ASignature);
   finally
-    BCryptDestroyKey(Key);
+    FreeKey(Key);
   end;
 end;
 
 constructor TReportSigningKey.Create;
 begin
   inherited Create;
-  var Algorithm := OpenAlgorithm('ECDSA_P256');
-  try
-    Require(BCryptGenerateKeyPair(Algorithm, FKey, 256, 0));
-    Require(BCryptFinalizeKeyPair(FKey, 0));
-  finally
-    BCryptCloseAlgorithmProvider(Algorithm, 0);
-  end;
-
-  var Blob: TKeyBlob;
-  var Written: Cardinal;
-  Require(BCryptExportKey(FKey, 0, 'ECCPUBLICBLOB', @Blob, SizeOf(Blob), Written, 0));
-  SetLength(FPublicKey.FPoint, 2 * NUMBER_SIZE);
-  Move(Blob.Parts[0], FPublicKey.FPoint[0], 2 * NUMBER_SIZE);
+  FKey := NewKey(FPublicKey.FPoint);
 end;
 
 constructor TReportSigningKey.CreateFromPem(const AText, APassword: string);
@@ -660,15 +718,16 @@ end;
 
 destructor TReportSigningKey.Destroy;
 begin
-  if FKey <> 0 then
-    BCryptDestroyKey(FKey);
+  FreeKey(FKey);
   inherited;
 end;
 
 procedure TReportSigningKey.Import(const APoint, ASecret: TBytes);
 begin
-  if not ImportKey(APoint, ASecret, FKey) then
+  var Key: TReportKeyHandle;
+  if not ImportKey(APoint, ASecret, Key) then
     raise EReportSignature.Create(SRes(@SSignatureKeyFile));
+  FKey := Key;
   FPublicKey.FPoint := Copy(APoint);
   { a file whose two halves are not of one key would sign what nobody can check }
   var Probe: TBytes := [1];
@@ -678,12 +737,7 @@ end;
 
 function TReportSigningKey.ExportSecret: TBytes;
 begin
-  var Blob: TKeyBlob;
-  var Written: Cardinal;
-  Require(BCryptExportKey(FKey, 0, 'ECCPRIVATEBLOB', @Blob, SizeOf(Blob), Written, 0));
-  SetLength(Result, NUMBER_SIZE);
-  Move(Blob.Parts[2 * NUMBER_SIZE], Result[0], NUMBER_SIZE);
-  FillChar(Blob, SizeOf(Blob), 0);
+  Result := SecretOf(FKey);
 end;
 
 function TReportSigningKey.ToPem(const APassword: string): string;
@@ -700,10 +754,7 @@ end;
 
 function TReportSigningKey.Sign(const AData: TBytes): TBytes;
 begin
-  var Hash := TCrypt.Hash(AData);
-  var Written: Cardinal;
-  SetLength(Result, 2 * NUMBER_SIZE);
-  Require(BCryptSignHash(FKey, nil, @Hash[0], Length(Hash), @Result[0], Length(Result), Written, 0));
+  Result := SignHash(FKey, TCrypt.Hash(AData));
 end;
 {$ENDREGION}
 

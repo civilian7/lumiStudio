@@ -27,6 +27,8 @@ contains
   Reporting.Html,
   Reporting.Pages,
   Reporting.PageFile,
+  {$IFDEF LINUX}Reporting.OpenSsl,
+  Reporting.PictureFiles,{$ENDIF}
   Reporting.Pictures,
   Reporting.Engine,
   Reporting.Bundle,

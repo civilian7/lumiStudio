@@ -1,7 +1,8 @@
 unit Reporting.Pictures;
 
 { The pictures of a report are PNG, JPEG, GIF or BMP, for every file it is saved to can have these. Others that Windows
-  reads (WebP, TIFF, icons, and the photos of a telephone where their codec is installed) become PNG. }
+  reads (WebP, TIFF, icons, and the photos of a telephone where their codec is installed) become PNG. On Linux the
+  others are not read. }
 
 interface
 
@@ -33,15 +34,18 @@ implementation
 uses
   System.Classes,
   System.ImageFiles,
-  System.Svg,
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
   Winapi.ActiveX,
-  Winapi.Wincodec;
+  Winapi.Wincodec,
+  {$ENDIF}
+  System.Svg;
 {$ENDREGION}
 
 const
   UsualKinds = [ikPng, ikJpeg, ikGif, ikBmp];
 
+{$IFDEF MSWINDOWS}
 { the interfaces live here: gone before COM is closed }
 function EncodeAsPng(const ABytes: TBytes; ATarget: TStream): Boolean;
 begin
@@ -77,12 +81,14 @@ begin
   Result := Succeeded(Written.SetPixelFormat(Format)) and Succeeded(Written.WriteSource(Converter, nil)) and
     Succeeded(Written.Commit) and Succeeded(Encoder.Commit);
 end;
+{$ENDIF}
 
 function ReportUsualPicture(const ABytes: TBytes): TBytes;
 begin
   if ImageFileKindOf(ABytes) in UsualKinds then
     Exit(ABytes);
   Result := nil;
+  {$IFDEF MSWINDOWS}
   if ABytes = nil then
     Exit;
 
@@ -96,6 +102,7 @@ begin
     if Succeeded(Opened) then
       CoUninitialize;
   end;
+  {$ENDIF}
 end;
 
 {$REGION 'SVG'}

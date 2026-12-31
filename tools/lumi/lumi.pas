@@ -164,7 +164,7 @@ const
 
   { the platform's packages for Linux, in build order, each with its source: the system's part (rtllinux, rtllinuxx for
     rtlwin and rtlwinx) and what of the others needs no Windows. The rest of PlatformPackages is for Windows }
-  LinuxPackages: array[0..16] of string = ('rtllinux', 'rtl', 'rtllinuxx', 'dbrtl', 'dbsql', 'compress', 'netbase', 'tlsbase', 'httpbase', 'httptls', 'httpserver', 'net', 'nettls', 'nethttp', 'netserver', 'dbrest', 'testing');
+  LinuxPackages: array[0..23] of string = ('rtllinux', 'rtl', 'rtllinuxx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'sheet', 'report', 'compress', 'netbase', 'tlsbase', 'httpbase', 'httptls', 'httpserver', 'net', 'nettls', 'nethttp', 'netserver', 'reportdata', 'ai', 'aitesting', 'dbrest', 'testing');
 
 var
   { what this lumi builds for; TargetAsked: --target, which goes before the project file's ('' not given) }

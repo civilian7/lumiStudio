@@ -42,19 +42,54 @@ implementation
 uses
   System.Classes,
   System.IOUtils,
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
+  {$ENDIF}
   System.Json,
   System.Process,
   FakeClaude;
 
+{$IFDEF MSWINDOWS}
+{ '': taken away }
+procedure SetVariable(const AName, AValue: string);
+begin
+  SetEnvironmentVariableW(PWideChar(AName), if AValue = '' then nil else PWideChar(AValue));
+end;
+
+function ClaudeProgram: string;
+begin
+  Result := ParamStr(0);
+end;
+{$ELSE}
+function LibChmod(AName: PAnsiChar; AMode: Cardinal): Integer; cdecl; external 'c' name 'chmod';
+
+var
+  Variables: string;
+
+{ a program does not change its own environment here: claude is a script that sets the variables and starts this program }
+function ClaudeProgram: string;
+begin
+  Result := ExtractFilePath(ParamStr(0)) + Format('fakeclaude-%d.sh', [GetProcessID]);
+end;
+
+{ '': all are taken away }
+procedure SetVariable(const AName, AValue: string);
+begin
+  Variables := if AValue = '' then '' else Variables + 'export ' + AName + '=''' + AValue + ''''#10;
+  TFile.WriteAllText(ClaudeProgram, '#!/bin/sh'#10 + Variables + 'exec ''' + ParamStr(0) + ''' "$@"'#10,
+    TEncoding.ASCII);
+  LibChmod(PAnsiChar(UTF8String(ClaudeProgram)), 448 {0700});
+end;
+{$ENDIF}
+
 procedure TClaudeCodeTests.SetUp;
 begin
-  FRecord := TPath.Combine(ExtractFilePath(ParamStr(0)), Format('fakeclaude-%d.txt', [GetCurrentProcessId]));
+  FRecord := TPath.Combine(ExtractFilePath(ParamStr(0)), Format('fakeclaude-%d.txt', [GetProcessID]));
   System.SysUtils.DeleteFile(FRecord);
-  SetEnvironmentVariableW(RecordVariable, PWideChar(FRecord));
+  SetVariable(RecordVariable, FRecord);
   FProvider := TClaudeCodeProvider.Create;
   FKept := FProvider;
-  FProvider.ExecutablePath := ParamStr(0);
+  FProvider.ExecutablePath := ClaudeProgram;
   FClient := TAiClient.Create(FKept);
 end;
 
@@ -62,14 +97,17 @@ procedure TClaudeCodeTests.TearDown;
 begin
   FreeAndNil(FClient);
   FKept := nil;
-  SetEnvironmentVariableW(ScriptVariable, nil);
-  SetEnvironmentVariableW(RecordVariable, nil);
+  SetVariable(ScriptVariable, '');
+  SetVariable(RecordVariable, '');
   System.SysUtils.DeleteFile(FRecord);
+  {$IFDEF LINUX}
+  System.SysUtils.DeleteFile(ClaudeProgram);
+  {$ENDIF}
 end;
 
 procedure TClaudeCodeTests.Play(const AScript: string);
 begin
-  SetEnvironmentVariableW(ScriptVariable, PWideChar(AScript));
+  SetVariable(ScriptVariable, AScript);
 end;
 
 function TClaudeCodeTests.Recorded: string;
@@ -80,17 +118,22 @@ end;
 procedure TClaudeCodeTests.Call_ArgumentsInputAndEnvironment;
 begin
   Play('json');
-  SetEnvironmentVariableW('ANTHROPIC_API_KEY', 'sk-other');
-  SetEnvironmentVariableW('CLAUDECODE', '1');
-  SetEnvironmentVariableW('CLAUDE_CONFIG_DIR', 'C:\kept');
+  { on Linux whoever starts the test sets the three }
+  {$IFDEF MSWINDOWS}
+  SetVariable('ANTHROPIC_API_KEY', 'sk-other');
+  SetVariable('CLAUDECODE', '1');
+  SetVariable('CLAUDE_CONFIG_DIR', 'C:\kept');
+  {$ENDIF}
   try
     var Jpeg: TBytes := [$FF, $D8, $FF, $E0, 0, 16, $4A, $46, $49, $46, 0, 1, 1];
     FClient.NewRequest.Effort(aeLow).MaxTokens(1234).Instructions('너는 "점원" \'#10'둘째 줄').Picture(Jpeg)
       .Pdf(TEncoding.ANSI.GetBytes('%PDF-1.7 x')).Text('읽어 줘').AnswerSchema('{"type":"object","title":"a \"b\""}').Ask;
   finally
-    SetEnvironmentVariableW('ANTHROPIC_API_KEY', nil);
-    SetEnvironmentVariableW('CLAUDECODE', nil);
-    SetEnvironmentVariableW('CLAUDE_CONFIG_DIR', nil);
+    {$IFDEF MSWINDOWS}
+    SetVariable('ANTHROPIC_API_KEY', '');
+    SetVariable('CLAUDECODE', '');
+    SetVariable('CLAUDE_CONFIG_DIR', '');
+    {$ENDIF}
   end;
 
   var Called := Recorded;
@@ -106,7 +149,7 @@ begin
   CheckTrue(Pos('--include-partial-messages', Called) = 0);
   CheckTrue(Pos('env ANTHROPIC_API_KEY='#13#10, Called) > 0, Called);
   CheckTrue(Pos('env CLAUDECODE='#13#10, Called) > 0);
-  CheckTrue(Pos('env CLAUDE_CONFIG_DIR=C:\kept', Called) > 0);
+  CheckTrue(Pos('env CLAUDE_CONFIG_DIR=' + {$IFDEF MSWINDOWS}'C:\kept'{$ELSE}GetEnvironmentVariable('CLAUDE_CONFIG_DIR'){$ENDIF} + #13#10, Called) > 0);
   CheckTrue(Pos('env CLAUDE_CODE_MAX_OUTPUT_TOKENS=1234', Called) > 0);
 
   var Input := Copy(Called, Pos('input=', Called) + 6, MaxInt);

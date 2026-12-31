@@ -644,7 +644,7 @@ begin
     end;
   end;
   for var Family in Result.Fonts.Substituted do
-    Result.Warnings.Add(ReportFontReplaced(Family));
+    Result.Warnings.Add(ReportFontReplaced(Result.Fonts, Family));
 end;
 
 class function TReportPageFile.LoadFromFile(const AFileName: string): TReportPages;

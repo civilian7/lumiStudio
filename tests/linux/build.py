@@ -42,10 +42,10 @@ def visit(n):
     if n in order: return
     for r in read(n)[0]: visit(r)
     order.append(n)
-roots = 'server serveradmin serverconsole serveropenapi servertesting migrate auth jobs audit menus files testing'.split()
-for r in roots if SV.exists() else ['data', 'net', 'testing']: visit(r)   # without lumiServer beside the checkout: the platform's own
+roots = 'reportdata aitesting sheet dataexcel server serveradmin serverconsole serveropenapi servertesting migrate auth jobs audit menus files testing'.split()
+for r in roots if SV.exists() else 'reportdata aitesting sheet dataexcel net testing'.split(): visit(r)   # without lumiServer beside the checkout: the platform's own
 F = ['-Fu%s/rtlout' % S] + base
-for d in ['system', 'rtl', 'rtl/data', 'data', 'net', 'testing']:
+for d in ['system', 'rtl', 'rtl/data', 'data', 'net', 'report', 'ai', 'testing']:
     F += ['-Fu%s/%s' % (L, d), '-Fi%s/%s' % (L, d)]
 for d in [SV] + [x for x in SV.iterdir() if x.is_dir()] if SV.exists() else []:
     F += ['-Fu%s' % d, '-Fi%s' % d]

@@ -130,6 +130,19 @@ def make():
     write('orders/config/server.json', '{}')
     project('orders', main='orders.fpk', runtimePackages=True, server='config/server.json')
 
+    # what the packages of reports, workbooks and AI services take of the system: ciphers, fonts, a program's place
+    write('papers/Papers.fpr', "program Papers;\n\nuses\n  System.SysUtils, Data.Excel.Xlsx.Widths, Data.Sheet.Book, "
+          "Reporting.Signature, Reporting.PdfCrypt, AI.ClaudeCode;\n\nbegin\n"
+          "  Writeln('calibri ', XlsxDigitWidth(TXlsxFont.Create('Calibri', 11)));\n"
+          "  var Key := autofree TReportSigningKey.Create;\n"
+          "  var Kept := autofree TReportSigningKey.CreateFromPem(Key.ToPem('secret'), 'secret');\n"
+          "  Writeln('signed ', Ord(Key.PublicKey.Verify([1, 2], Kept.Sign([1, 2]))), Ord(Key.PublicKey.Verify([1, 3], Kept.Sign([1, 2]))));\n"
+          "  var Cipher := autofree TPdfCipher.Create(TReportPdfProtection.WithPassword('x'));\n"
+          "  Writeln('sealed ', Length(Cipher.Encrypt([1, 2, 3])));\n"
+          "  var Provider := TClaudeCodeProvider.Create;\n  Provider.Free;\n"
+          "  var Book := autofree TSheetBook.Create;\n  Writeln('sheets ', Book.SheetCount);\nend.\n")
+    project('papers', main='Papers.fpr', runtimePackages=True)
+
     # what cannot be built
     write('screen/Screen.fpr', 'program Screen;\n\nuses\n  Vcl.Forms;\n\nbegin\n  Application.Initialize;\nend.\n')
     project('screen', main='Screen.fpr')
@@ -164,6 +177,7 @@ builds = {
     'shop': ['build', WORK / 'shop', '--config=Linux'],
     'adder': ['build', WORK / 'adder', LINUX],
     'store': ['build', WORK / 'store', LINUX],
+    'papers': ['build', WORK / 'papers', LINUX],
     'orders': ['package', WORK / 'orders', LINUX],
     'screen': ['build', WORK / 'screen', LINUX],
     'box': ['build', WORK / 'box', LINUX],
@@ -198,6 +212,12 @@ if HAS_DRIVERS:
     on_linux('a program with a database', store / 'Store', ['42'])
 else:
     print('skipped: the database drivers (third_party\\linux64 is empty)')
+
+papers = WORK / 'papers' / 'out' / 'linux64'
+code, answer = answers['papers']
+check(code == 0 and all(is_elf(papers / name) for name in ('Papers', 'libreport.so', 'libsheet.so', 'libdataexport.so', 'libai.so')),
+      'a program with reports, workbooks and an AI service', said(answer))
+on_linux('a program with reports, workbooks and an AI service', papers / 'Papers', ['calibri 7', 'signed 10', 'sealed 32', 'sheets 1'])
 
 code, answer = answers['orders']
 if HAS_SERVER:

@@ -258,7 +258,10 @@ begin
     begin
       var Numbers := ATarget.A[Key];
       for var Part in Value.Split([' ', ','], TStringSplitOptions.ExcludeEmpty) do
-        Numbers.Add(StrToFloatDef(Part, 0, TFormatSettings.Invariant));
+      begin
+        var Number: Double := StrToFloatDef(Part, 0, TFormatSettings.Invariant);
+        Numbers.Add(Number);
+      end;
     end
     else
       { as text: the property that takes it knows what it is }

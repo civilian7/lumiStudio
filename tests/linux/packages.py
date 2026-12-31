@@ -67,7 +67,7 @@ def visit(path):
     for n in re.split(r'[\s,]+', names.strip()):
         if n not in ('rtl', 'rtlwin', 'rtlwinx'): visit(FOUND[n])
     order.append(path)
-FOUND = {f.stem: f.relative_to(L) for d in ('rtl', 'net', 'data', 'system') for f in (L/d).glob('*.fpk')}
+FOUND = {f.stem: f.relative_to(L) for d in ('rtl', 'net', 'data', 'report', 'ai', 'system') for f in (L/d).glob('*.fpk')}
 SERVER = S/'src/server/server.fpk'
 visit(FOUND['netserver']); visit(FOUND['dbsql'])
 for path in order: real(path)

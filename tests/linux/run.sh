@@ -41,7 +41,7 @@ build() {
 # the changed sources over the copy of the last build, and what they change compiled again
 sync() { cp -ru $W/source/. $L/; cp $W/platform.cfg $S/src/; python3 -I $H/build.py "$@"; }
 
-folders() { F="-Fu$S/rtlout -Fu$S/pkgout -Fu$S/base -Fo$S/base -Fl$S/base"; for d in system rtl rtl/data net data; do F="$F -Fu$L/$d -Fi$L/$d"; done; }
+folders() { F="-Fu$S/rtlout -Fu$S/pkgout -Fu$S/base -Fo$S/base -Fl$S/base"; for d in system rtl rtl/data net data report ai; do F="$F -Fu$L/$d -Fi$L/$d"; done; }
 
 # program NAME: links programs/NAME.dpr against what build compiled and runs it in a folder of its own
 program() {
@@ -51,10 +51,21 @@ program() {
   S=$S timeout 120 ./$1 < /dev/null; code=$?; echo "run exit $code"; return $code
 }
 
+# what is measured of texts is measured with Windows' fonts: those of the Windows this distribution runs on, else the ones
+# of LUMI_LINUX_FONTS. The variables are those tests/ai expects (ClaudeCodeTests)
+surroundings() {
+  local from=${LUMI_LINUX_FONTS:-/mnt/c/Windows/Fonts} to=$S/share/fonts f; mkdir -p $to
+  for f in malgun.ttf malgunbd.ttf arial.ttf arialbd.ttf ariali.ttf arialbi.ttf batang.ttc gulim.ttc seguisym.ttf \
+    georgia.ttf verdana.ttf times.ttf cour.ttf cambria.ttc constan.ttf candara.ttf impact.ttf; do
+    [ -f $to/$f ] || cp "$from/$f" $to/ 2>/dev/null; done
+  export XDG_DATA_HOME=$S/share LANG=ko_KR.UTF-8 ANTHROPIC_API_KEY=sk-other CLAUDECODE=1 CLAUDE_CONFIG_DIR=/kept/here
+}
+
 # project FOLDER... (rtl/hash): builds the console test programs of tests/FOLDER and runs them
 project() {
   local n c; folders
   for t in "$@"; do
+    case $t in rtl/xlsx/*|sheet|report/*|ai) surroundings ;; esac
     local T=$S/projtest/$(echo $t | tr / _); rm -rf $T; T=$T/tests/$t; mkdir -p $T; cp -r $W/tests/$t/. $T/; cd $T
     # the folders its project file names ("paths")
     local X=$(python3 -I -c 'import glob, json, os, sys
@@ -96,7 +107,7 @@ nonroot() {
 
 # everything after a fresh build: each program has a folder of its own, so they run at the same time
 PROGRAMS="timertest filetest systest proctest pipetest crypttest ownertest settest relaytest comptest nettest"
-PROJECTS="rtl/rttiinvoke rtl/crypt rtl/utilities rtl/logrelay system/settinglists system/objectjson rtl/zipcrypto net/conformance net/adopt net/bodybegin net/params net/serverunits db/decimalfields db/memdataset db/jsondataset db/restdataset dbsql dbcommit dbnumbers dbredact dbtimeout"
+PROJECTS="rtl/rttiinvoke rtl/crypt rtl/utilities rtl/logrelay system/settinglists system/objectjson rtl/zipcrypto net/conformance net/adopt net/bodybegin net/params net/serverunits db/decimalfields db/memdataset db/jsondataset db/restdataset dbsql dbcommit dbnumbers dbredact dbtimeout rtl/xlsx/engine rtl/xlsx/xlreport rtl/xlsx/xls sheet report/engine report/sources ai"
 verify() {
   local T=/tmp/verify s=$(date +%s); rm -rf $T; mkdir -p $T
   echo "compiler $(cd $LINUXPKG_PORT && git log --oneline -1)"

@@ -51,7 +51,7 @@ function XlsxPixelsToWidth(APixels, ADigitWidth: Integer): Double;
 /// <summary>Pixels of a column with no width written. ACharacters is baseColWidth (default 8).</summary>
 function XlsxDefaultColumnPixels(ADigitWidth: Integer; ACharacters: Integer = 8): Integer;
 /// <summary>The height Excel gives a row of one line in this font (96 DPI pixels); 0 when the font is not on this
-/// computer. Bold and italic do not change it. A row without a height of its own is as tall as the tallest of its
+/// computer (on Linux the fonts that workbooks name most are known without being there). Bold and italic do not change it. A row without a height of its own is as tall as the tallest of its
 /// fonts, whatever height the file has written for it.</summary>
 function XlsxRowPixels(const AFont: TXlsxFont): Integer;
 
@@ -62,7 +62,13 @@ uses
   System.SysUtils,
   System.Math,
   System.Generics.Collections,
+  System.SyncObjs,
+  System.Internal.OsApi,
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
+  {$ELSE}
+  System.Internal.FontFiles,
+  {$ENDIF}
   Data.Excel.Xlsx.Xml;
 {$ENDREGION}
 
@@ -73,8 +79,7 @@ type
   end;
 
 var
-  { SRWLOCK 은 0 이 처음 상태라 초기화 구역이 필요 없다 }
-  MeasuredLock: SRWLOCK;
+  MeasuredLock: TCriticalSection;
   MeasuredFonts: TArray<TMeasuredFont>;
 
 class function TXlsxFont.Create(const AName: string; ASize: Double; ABold, AItalic: Boolean): TXlsxFont;
@@ -95,17 +100,23 @@ begin
   Result := False;
 end;
 
+{ the script of the screen's language as a theme names it; '' for one that takes the Latin font }
+function ScreenScript: string;
+begin
+  var Language: string := OsDisplayLanguage;
+  Result := '';
+  if Language.StartsWith('ko') then
+    Result := 'Hang'
+  else if Language.StartsWith('ja') then
+    Result := 'Jpan'
+  else if Language.StartsWith('zh') then
+    Result := if Language.EndsWith('TW') or Language.EndsWith('HK') or Language.EndsWith('MO') then 'Hant' else 'Hans';
+end;
+
 function XlsxThemeFontName(ABook: TXlsxBook; const AScheme: string): string;
 begin
   Result := '';
-  var Language := GetUserDefaultUILanguage;
-  var Script := '';
-  case Language and $3FF of
-    LANG_KOREAN: Script := 'Hang';
-    LANG_JAPANESE: Script := 'Jpan';
-    LANG_CHINESE:
-      Script := if (Language = $0404) or (Language = $0C04) or (Language = $1404) then 'Hant' else 'Hans';
-  end;
+  var Script := ScreenScript;
   if Script = '' then
     Exit;
 
@@ -136,7 +147,7 @@ end;
 
 function XlsxDefaultFont(ABook: TXlsxBook): TXlsxFont;
 begin
-  Result := TXlsxFont.Create(if GetUserDefaultUILanguage and $3FF = LANG_KOREAN then '맑은 고딕' else 'Calibri', 11);
+  Result := TXlsxFont.Create(if ScreenScript = 'Hang' then '맑은 고딕' else 'Calibri', 11);
   var Data: TBytes;
   if not ReadRelatedPart(ABook, 'styles', Data) then
     Exit;
@@ -192,6 +203,7 @@ begin
   Result := Max(Round(AtEleven * AFont.Size / 11), 4);
 end;
 
+{$IFDEF MSWINDOWS}
 function NoteFont(AFont: PLOGFONTW; AMetrics: Pointer; AKind: DWORD; AFound: LPARAM): Integer; stdcall;
 begin
   PBoolean(AFound)^ := True;
@@ -294,12 +306,61 @@ begin
   end;
 end;
 
+{$ELSE}
+{$I Data.Excel.Xlsx.Widths.Known.inc}
+
+{ -1: none of KnownFonts, or a size that is not in it }
+function KnownFont(const AName: string; APixels: Integer): Integer;
+begin
+  if (APixels >= Low(TKnownFont.Rows)) and (APixels <= High(TKnownFont.Rows)) then
+    for var I := 0 to High(KnownFonts) do
+      if SameText(KnownFonts[I].Name, AName) or ((AName <> '') and SameText(KnownFonts[I].OtherName, AName)) then
+        Exit(I);
+  Result := -1;
+end;
+
+function MeasureDigitWidth(const AFont: TXlsxFont): Integer;
+begin
+  Result := 0;
+  { the digits of Aptos Narrow are as wide as Calibri's, those of Aptos 1094 of 2048 }
+  var Name := if SameText(AFont.Name, 'Aptos Narrow') then 'Calibri' else AFont.Name;
+  var PixelSize := Floor(AFont.Size * 96 / 72 + 0.5);
+  var Known := KnownFont(Name, PixelSize);
+  if Known >= 0 then
+    Exit(if AFont.Bold then KnownFonts[Known].BoldDigits[PixelSize] else KnownFonts[Known].Digits[PixelSize]);
+  var Face: TFontFileFace;
+  if FindFontFace(Name, AFont.Bold, AFont.Italic, False, Face) then
+    Result := (FontDigitPixels(Face, PixelSize, AFont.Bold) + 9) div 10
+  else if SameText(Name, 'Aptos') then
+    Result := Round(1094 * PixelSize / 2048);
+end;
+
+function XlsxRowPixels(const AFont: TXlsxFont): Integer;
+begin
+  Result := 0;
+  var PixelSize := Floor(AFont.Size * 96 / 72 + 0.5);
+  var Known := KnownFont(AFont.Name, PixelSize);
+  if Known >= 0 then
+    Exit(KnownFonts[Known].Rows[PixelSize]);
+  var Face: TFontFileFace;
+  if FindFontFace(AFont.Name, False, False, False, Face) then
+  begin
+    var Metrics := FontMetricsOf(Face, PixelSize);
+    { as measured in Excel: see the one for Windows }
+    Result := PixelSize + Metrics.Descent + 1 +
+      2 * Max(Max(0, Metrics.Ascent - PixelSize), Ord(Metrics.ExternalLeading > 2));
+  end
+  else if SameText(AFont.Name, 'Aptos') or SameText(AFont.Name, 'Aptos Narrow') then
+    Result := PixelSize + Round(PixelSize * 0.275) + 1;
+end;
+{$ENDIF}
+
 function XlsxDigitWidth(const AFont: TXlsxFont): Integer;
 begin
   { 이어 붙인 글자라 다른 패키지의 상수를 쥐지 않는다 }
   var Key := AFont.Name + '|' + IntToStr(Round(AFont.Size * 100)) + '|' +
     IntToStr(Ord(AFont.Bold) + Ord(AFont.Italic) * 2 + (AFont.Family and $F) shl 2 + (AFont.CharSet and $FF) shl 8);
-  AcquireSRWLockExclusive(MeasuredLock);
+  MeasuredLock.Enter;
   try
     for var Known in MeasuredFonts do
       if Known.Key = Key then
@@ -312,7 +373,7 @@ begin
     Measured.DigitWidth := Result;
     MeasuredFonts := MeasuredFonts + [Measured];
   finally
-    ReleaseSRWLockExclusive(MeasuredLock);
+    MeasuredLock.Leave;
   end;
 end;
 
@@ -332,5 +393,11 @@ begin
   var Padding := (ADigitWidth + 3) div 4 * 2 + 1;
   Result := (ACharacters * ADigitWidth + Padding + 7) div 8 * 8;
 end;
+
+initialization
+  MeasuredLock := TCriticalSection.Create;
+
+finalization
+  FreeAndNil(MeasuredLock);
 
 end.

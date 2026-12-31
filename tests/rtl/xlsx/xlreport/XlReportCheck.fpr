@@ -50,7 +50,8 @@ var
 { this test's own folder (its sources and data): the program is built under the platform's out\tests\<folder> }
 function SourceFolder: string;
 begin
-  Result := ExtractFilePath(ParamStr(0)).Replace('\out\tests\', '\tests\', [rfIgnoreCase]);
+  Result := ExtractFilePath(ParamStr(0)).Replace(PathDelim + 'out' + PathDelim + 'tests' + PathDelim,
+    PathDelim + 'tests' + PathDelim, [rfIgnoreCase]);
 end;
 
 procedure Check(ACondition: Boolean; const AName: string; const ADetail: string = '');

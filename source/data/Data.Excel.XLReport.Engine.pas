@@ -150,7 +150,7 @@ uses
   System.Hash.Crypto,
   System.Hash.IO,
   System.NetEncoding,
-  Winapi.Windows,
+  System.AtomicFile,
   Data.Excel.Xlsx.Xml,
   Data.Excel.Xlsx.Book,
   Data.Excel.Xlsx.Widths,
@@ -4344,10 +4344,7 @@ begin
         LZip.Free;
       end;
 
-      if not MoveFileEx(PChar(LTemp), PChar(AOutputPath), MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then
-      begin
-        RaiseLastOSError;
-      end;
+      TAtomicFile.ReplaceWith(LTemp, AOutputPath);
     except
       on E: Exception do
       begin

@@ -247,7 +247,7 @@ implementation
 uses
   System.IOUtils,
   System.Math,
-  Winapi.Windows,
+  System.AtomicFile,
   System.Internal.FloatText,
   Data.Excel.Xlsx.Xml,
   System.Lang;
@@ -2133,10 +2133,7 @@ begin
       LZip.Free;
     end;
 
-    if not MoveFileEx(PChar(LTemp), PChar(FFileName), MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then
-    begin
-      RaiseLastOSError;
-    end;
+    TAtomicFile.ReplaceWith(LTemp, FFileName);
   except
     if TFile.Exists(LTemp) then
     begin

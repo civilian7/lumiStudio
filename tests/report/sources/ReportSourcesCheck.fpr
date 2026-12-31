@@ -22,7 +22,9 @@ uses
   Reporting.Model,
   Reporting.Pages,
   Reporting.Engine,
+  {$IFDEF MSWINDOWS}
   Reporting.Script,
+  {$ENDIF}
   Reporting.Sources;
 {$ENDREGION}
 
@@ -331,6 +333,7 @@ begin
 end;
 
 { the script's function before a query }
+{$IFDEF MSWINDOWS}
 procedure CheckBeforeQuery(const AFolder: string);
 begin
   MakeShop(TPath.Combine(AFolder, 'reportquery.db'));
@@ -399,6 +402,7 @@ begin
     Document.Free;
   end;
 end;
+{$ENDIF}
 
 procedure CheckRest;
 begin
@@ -783,7 +787,10 @@ begin
   Section('texts', CheckTexts);
   Section('rows of json', CheckRowsOfJson);
   Section('database', procedure begin CheckDatabase(Folder); end);
+  { a script needs the package reportscript, which is for Windows only }
+  {$IFDEF MSWINDOWS}
   Section('before a query', procedure begin CheckBeforeQuery(Folder); end);
+  {$ENDIF}
   Section('master and detail', procedure begin CheckMasterDetail(Folder); end);
   Section('rest', CheckRest);
   Section('server', CheckServer);

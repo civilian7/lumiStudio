@@ -1,6 +1,6 @@
 # The platform on Linux
 
-Builds the packages the server needs (RTL, `system`, `net`, `data`) for x86_64-linux and runs their tests. Everything runs
+Builds the platform's packages that have a Linux version (RTL, `system`, `net`, `data`, `report`, `ai`) for x86_64-linux and runs their tests. Everything runs
 inside a Linux distribution; on Windows that is WSL. `tests/run_tests.py` takes nothing from this folder.
 
 ```sh
@@ -49,6 +49,7 @@ get() { mkdir -p "$1/rpm" "$1/root"; cd "$1/rpm"; shift; dnf download --arch x86
 | `LUMI_LINUX_WORK` | `/root/linuxpkg`: all of the below; nothing compiled goes into the checkout, only logs to `out/tests/linux` |
 | `LINUXPKG_PORT` | `port` in it: the compiler's clone |
 | `LUMI_LINUX_CHECK` | `portcheck` in it: the copy of the sources and what is compiled of them |
+| `LUMI_LINUX_FONTS` | `/mnt/c/Windows/Fonts`: Windows' fonts, which `report/engine` measures with; without them it fails |
 | `LUMI_LINUX_PG` | `portcheck-pg/root` in it: the unpacked PostgreSQL |
 | `MOONCOMPILER`, `LUMI_SERVER_SOURCE` | the folders `MoonCompiler` and `lumiServer/source` of the workspace, looked for upwards |
 
@@ -63,4 +64,4 @@ removes it at the end; no other server is asked for anything.
 - `semantic`: 12 of 117 (units that are not part of the port, among them `ffi.manager`).
 
 In a test's own source `{$IFDEF MSWINDOWS}` leaves out what has no counterpart yet: MySQL, SQL Server and ODBC, the visual
-controls, `Data.Excel`.
+controls, a report's script and barcodes.
