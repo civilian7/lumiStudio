@@ -268,10 +268,11 @@ type
     dbMySQL,
     dbOracle,
     dbSQLServer,
-    dbODBC
+    dbODBC,
+    dbFirebird
   );
 
-/// <summary>The databaseId of a driver in a mapper's <c>databaseId=".."</c> (sqlite, postgresql, mysql, oracle, sqlserver, odbc).</summary>
+/// <summary>The databaseId of a driver in a mapper's <c>databaseId=".."</c> (sqlite, postgresql, mysql, oracle, sqlserver, odbc, firebird).</summary>
 function DriverDatabaseId(ADriver: TDatabaseDriver): string;
 
 type
@@ -464,7 +465,8 @@ type
     /// </remarks>
     property CommandTimeoutMs: Integer read GetCommandTimeoutMs write SetCommandTimeoutMs default 0;
     /// <summary>
-    ///   Database. A file path for SQLite, a service name for Oracle, a database name for the rest.
+    ///   Database. A file path for SQLite, a service name for Oracle, a path on the server or an alias for Firebird, a
+    ///   database name for the rest.
     /// </summary>
     property DatabaseName: string read FDatabaseName write FDatabaseName;
     /// <summary>The DBMS to open.</summary>
@@ -472,7 +474,8 @@ type
     /// <summary>
     ///   Other settings passed to the driver, one <c>name=value</c> per line. E.g. PostgreSQL, MySQL
     ///   <c>sslmode=require</c>; SQL Server, ODBC <c>driver=ODBC Driver 18 for SQL Server</c>,
-    ///   <c>trusted_connection=yes</c>.
+    ///   <c>trusted_connection=yes</c>; Firebird <c>charset=WIN1252</c>, <c>role=NAME</c>,
+    ///   <c>client=C:\Firebird\fbclient.dll</c>, <c>isolation=snapshot</c>.
     /// </summary>
     property Params: TStrings read FParams write SetParams;
     /// <summary>
@@ -1709,7 +1712,8 @@ uses
   Data.Sql.MySQL.Provider,
   Data.Sql.Oracle.Provider,
   Data.Sql.SQLServer.Provider,
-  Data.Sql.Odbc.Provider;
+  Data.Sql.Odbc.Provider,
+  Data.Sql.Firebird.Provider;
 {$ENDREGION}
 
 function DriverDatabaseId(ADriver: TDatabaseDriver): string;
@@ -1720,6 +1724,7 @@ begin
     dbMySQL: Result := 'mysql';
     dbOracle: Result := 'oracle';
     dbSQLServer: Result := 'sqlserver';
+    dbFirebird: Result := 'firebird';
   else
     Result := 'odbc';
   end;
@@ -1846,7 +1851,7 @@ begin
   if (LT = 'NUMBER') or LT.StartsWith('NUMBER(') or (LT = 'BINARY_FLOAT') or (LT = 'BINARY_DOUBLE') then
     Result := ftFloat
   else
-  if (LT = 'REAL') or (LT = 'FLOAT') or (LT = 'DOUBLE') or (LT = 'NUMERIC') or (LT = 'DECIMAL') or LT.StartsWith('NUMERIC') or LT.StartsWith('DECIMAL') or LT.StartsWith('DOUBLE') or LT.StartsWith('FLOAT') then
+  if LT.StartsWith('DECFLOAT') or (LT = 'REAL') or (LT = 'FLOAT') or (LT = 'DOUBLE') or (LT = 'NUMERIC') or (LT = 'DECIMAL') or LT.StartsWith('NUMERIC') or LT.StartsWith('DECIMAL') or LT.StartsWith('DOUBLE') or LT.StartsWith('FLOAT') then
     Result := ftFloat
   else
   if (LT = 'DATE') then
@@ -1908,7 +1913,7 @@ end;
 function IsDecimalColumn(const AColumn: TResultColumn): Boolean;
 begin
   var LType := UpperCase(Trim(AColumn.DeclType));
-  Result := LType.StartsWith('NUMERIC') or LType.StartsWith('DECIMAL') or (LType = 'NUMBER') or LType.StartsWith('NUMBER(');
+  Result := LType.StartsWith('NUMERIC') or LType.StartsWith('DECIMAL') or LType.StartsWith('DECFLOAT') or (LType = 'NUMBER') or LType.StartsWith('NUMBER(');
 end;
 
 { 열이나 식이 가질 수 있는 유효 숫자의 수. 드라이버가 알리지 않으면(옛 DLL 도) 선언한 타입의 글에서 읽고, 거기에도 없으면
@@ -2385,7 +2390,7 @@ end;
 
 const
   DriverDialects: array[TDatabaseDriver] of string = (TDialects.SQLite, TDialects.PostgreSQL, TDialects.MySQL,
-    TDialects.Oracle, TDialects.MSSQL, TDialects.ODBC);
+    TDialects.Oracle, TDialects.MSSQL, TDialects.ODBC, TDialects.Firebird);
 
 function TDatabase.Dialect: string;
 begin
@@ -2544,7 +2549,8 @@ begin
 
     var LDialect := Dialect;
     { these take the name at the login only }
-    if (FClientName <> '') and ((LDialect = TDialects.MSSQL) or (LDialect = TDialects.MySQL) or (LDialect = TDialects.ODBC)) then
+    if (FClientName <> '') and ((LDialect = TDialects.MSSQL) or (LDialect = TDialects.MySQL) or (LDialect = TDialects.ODBC) or
+      (LDialect = TDialects.Firebird)) then
       LURI := UriWithClientName(LURI, FClientName);
 
     if FPooling.Enabled then
@@ -5423,7 +5429,7 @@ procedure TCustomQuery.ExecuteOneDelta(AConn: IDatabaseConnection; ADialect: ISQ
   function InsertOfDefaults: string;
   begin
     case TActualNames.DbmsOf(AConn, ADialect) of
-      'mssql', 'postgresql', 'sqlite': Result := ' DEFAULT VALUES';
+      'mssql', 'postgresql', 'sqlite', 'firebird': Result := ' DEFAULT VALUES';
       'mysql': Result := ' () VALUES ()';
       'oracle': Result := ' (' + SavedColumn(AConn, ADialect, ADelta.FieldNames[0]) + ') VALUES (DEFAULT)';
     else
@@ -6299,7 +6305,8 @@ begin
   var LParams: TArray<TParamValue>;
   var LWhere := DeltaKeyWhere(AConn, ADialect, ADelta, ADelta.OriginalValues, AKeyFields, LParams);
   var LHint := if MatchText(ADialect.DialectName, ['mssql', 'sqlserver']) then ' WITH (UPDLOCK, ROWLOCK)' else '';
-  var LLock := if MatchText(ADialect.DialectName, ['postgresql', 'mysql', 'mariadb', 'oracle']) then ' FOR UPDATE' else '';
+  var LLock := if MatchText(ADialect.DialectName, ['postgresql', 'mysql', 'mariadb', 'oracle']) then ' FOR UPDATE'
+    else if ADialect.DialectName = TDialects.Firebird then ' WITH LOCK' else '';
   var LSQL := 'SELECT ' + LColumns + ' FROM ' + SavedTable(AConn, ADialect) + LHint + ' WHERE ' + LWhere + LLock;
 
   var LQR: TQueryResult := nil;

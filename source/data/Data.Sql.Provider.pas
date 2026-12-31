@@ -1003,6 +1003,7 @@ type
     const MSSQL      = 'mssql';
     const Oracle     = 'oracle';
     const ODBC       = 'odbc';
+    const Firebird   = 'firebird';
 
     /// <summary>
     ///   Extracts the dialect from the URI scheme.
@@ -1011,7 +1012,7 @@ type
     ///   Connection URI or file path
     /// </param>
     /// <returns>
-    ///   Dialect string (sqlite/mysql/postgresql/mssql/oracle)
+    ///   Dialect string (sqlite/mysql/postgresql/mssql/oracle/odbc/firebird)
     /// </returns>
     class function FromURI(const AURI: string): string; static;
 
@@ -1461,6 +1462,9 @@ begin
   if AURI.StartsWith('odbc://', True) then
     Result := ODBC
   else
+  if AURI.StartsWith('firebird://', True) then
+    Result := Firebird
+  else
   if AURI.StartsWith('sqlite://', True) then
     Result := SQLite
   else
@@ -1492,6 +1496,9 @@ begin
   else
   if ADialect = Oracle then
     Result := 'oracle://'
+  else
+  if ADialect = Firebird then
+    Result := 'firebird://'
   else
   if ADialect = SQLite then
     Result := 'sqlite://'

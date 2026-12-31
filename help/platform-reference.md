@@ -770,6 +770,39 @@ Oracle sends rows by the lot: one at first, then up to 1,024 (or 2 MB) as long a
 quickly, and the limit is for one lot. Rows with a `LONG`, LOB or `XMLTYPE` column come one
 by one, a call to the server for each.
 
+## Firebird
+
+`Driver = dbFirebird` opens Firebird 2.5 and later through its client library, which must be of the same
+bitness as the program: a 64-bit `fbclient.dll` on Windows, `libfbclient.so.2` on Linux. It is not part of the
+platform. It is looked for beside the program, then in the Firebird installed on the PC, then where the system
+looks; the option `client` gives a path instead. A server of 3.0 or later wants a client of 3.0 or later.
+
+`Server` and `Port` (3050) say where the server is, `DatabaseName` the path of the file on that server or an
+alias. Without a server the client library opens the file itself.
+
+| Line of `Params` | |
+|---|---|
+| `charset` | the character set of the connection, `UTF8` by default |
+| `role` | the SQL role |
+| `client` | the path of the client library |
+| `isolation` | `snapshot`: a transaction sees what was there when it began. Read committed otherwise |
+| `locktimeout` | seconds a statement waits for a row of another transaction; 0 until that one ends, -1 not at all |
+
+A column of the character set `NONE` holds bytes of which the server knows no letters. Its text is read and
+written with `charset` when that is given, else with the code page of the PC. For an old database of a
+Brazilian program, say, write `charset=WIN1252`.
+
+- The server runs nothing outside a transaction. Without `StartTransaction` each statement has one of its own,
+  committed when it succeeds.
+- A table made in a transaction takes rows only after the commit.
+- Names without quotes are in capitals in the dictionary; `TableName` takes them written either way.
+- Unlike the server, the driver does not round a parameter without a word: a fraction for a whole number, or a
+  decimal compared with a column of fewer decimals, is an error.
+- 2.5 has no `BOOLEAN` and no numbered columns: write a trigger, or give the key yourself.
+- Events, arrays and services (backup, users) are not supported.
+
+`TFirebirdDatabase.CreateNew` (unit `Data.Sql.Firebird.Database`) makes a new database file.
+
 ## SQL Server: temporary tables and SET
 
 A statement without parameters is sent to SQL Server as it is, by `Open` and by
@@ -1676,6 +1709,7 @@ login of the program (`Database.ClientName := 'emp-1024'`). Empty, a connection 
 | Oracle | `V$SESSION.CLIENT_IDENTIFIER`; the program in `MODULE` | at once |
 | SQL Server | `sys.dm_exec_sessions.program_name` | at the next opening |
 | MySQL | `performance_schema.session_connect_attrs`, `program_name` | at the next opening |
+| Firebird | `MON$ATTACHMENTS.MON$REMOTE_PROCESS`, up to 60 bytes | at the next opening |
 
 Where the statement and the sender show together (PostgreSQL):
 

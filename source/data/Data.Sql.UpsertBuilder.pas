@@ -71,6 +71,11 @@ type
     ///   Oracle: MERGE INTO t USING (SELECT :col AS col FROM DUAL) s ON ... .
     /// </summary>
     class function BuildOracleMerge(ADialect: ISQLDialect; const ATable: string; const ACols: TUpsertCols): string; static;
+
+    /// <summary>
+    ///   Firebird: UPDATE OR INSERT INTO t (cols) VALUES (...) MATCHING (pk).
+    /// </summary>
+    class function BuildFirebird(ADialect: ISQLDialect; const ATable: string; const ACols: TUpsertCols): string; static;
   end;
 
 implementation
@@ -281,6 +286,15 @@ begin
       LSB.Append(';');
     end
   );
+end;
+
+class function TSQLUpsertBuilder.BuildFirebird(ADialect: ISQLDialect; const ATable: string; const ACols: TUpsertCols): string;
+begin
+  Result := BuildInsertValues(ADialect, ATable, ACols.All);
+  { without a key there is nothing to match }
+  if ACols.PKs <> nil then
+    Result := FmtKeyword('update or') + ' ' + Result + FmtKeyword('matching') + ' (' + JoinIdents(ADialect, ACols.PKs) + ')';
+  Result := Result.TrimRight + ';';
 end;
 
 class function TSQLUpsertBuilder.BuildOracleMerge(ADialect: ISQLDialect; const ATable: string; const ACols: TUpsertCols): string;

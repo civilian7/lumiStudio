@@ -579,7 +579,9 @@ begin
   else if Dialect = TDialects.Oracle then
     Result := sdOracle
   else if Dialect = TDialects.MSSQL then
-    Result := sdSQLServer;
+    Result := sdSQLServer
+  else if Dialect = TDialects.Firebird then
+    Result := sdFirebird;
 end;
 
 destructor TQuerySqlDialog.Destroy;
@@ -715,6 +717,7 @@ begin
     sdMySQL: 'SQL - MySQL';
     sdOracle: 'SQL - Oracle';
     sdSQLServer: 'SQL - Transact';
+    sdFirebird: 'SQL - Firebird';
   else 'SQL - Standard';
   FSchema := TSQLSchemaCache.Create;
   FSchema.Dialect := Dialect;
@@ -986,7 +989,7 @@ type
 const
   DatabaseFieldNames: array[TDatabaseField] of string = ('URI', 'Server', 'Port', 'DatabaseName',
     'UserName', 'Password', 'MinPoolSize', 'MaxPoolSize', 'IdleTimeoutMs', 'AcquireTimeoutMs');
-  DatabaseDefaultPorts: array[TDatabaseDriver] of Integer = (0, 5432, 3306, 1521, 1433, 0);
+  DatabaseDefaultPorts: array[TDatabaseDriver] of Integer = (0, 5432, 3306, 1521, 1433, 0, 3050);
   { how much taller the window is while it shows a failure }
   FailureHeight = 84;
 
@@ -1056,7 +1059,7 @@ begin
   AddLabel(Connection, 'Driver', 16, 12, 190);
   FDriver := TComboBox.Create(Self);
   FDriver.Parent := Connection;
-  for var Name in ['SQLite', 'PostgreSQL', 'MySQL', 'Oracle', 'SQL Server', 'ODBC'] do
+  for var Name in ['SQLite', 'PostgreSQL', 'MySQL', 'Oracle', 'SQL Server', 'ODBC', 'Firebird'] do
     FDriver.Items.Add(Name);
   FDriver.ItemIndex := Ord(FDatabase.Driver);
   FDriver.SetBounds(ScaleValue(16), ScaleValue(31), ScaleValue(190), ScaleValue(26));
@@ -1247,6 +1250,11 @@ begin
           not SameText(Driver, ODBC_SQLSERVER_OLD) then
           Result := 'no';
       end;
+    dbFirebird:
+      if SameText(AName, 'charset') then
+        Result := 'UTF8'
+      else if SameText(AName, 'isolation') then
+        Result := 'read committed';
   end;
 end;
 
@@ -1344,6 +1352,14 @@ begin
         AddOption('dsn');
         AddOption('trusted_connection', 'yes');
         AddOption('trusted', 'yes');
+      end;
+    dbFirebird:
+      begin
+        AddOption('charset', 'UTF8;WIN1252;WIN1254;ISO8859_1;KSC_5601;NONE');
+        AddOption('role');
+        AddOption('client');
+        AddOption('isolation', 'read committed;snapshot');
+        AddOption('locktimeout');
       end;
   end;
   RefreshDefaults;

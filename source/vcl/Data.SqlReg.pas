@@ -27,7 +27,7 @@ uses
 resourcestring
   STableDescription = '테이블 하나를 통째로 엽니다. 편집하면 그 테이블에 반영됩니다.';
   SQueryDescription = 'SQL 로 조회하거나 실행합니다.';
-  SDatabaseDescription = '데이터베이스 하나에 연결합니다. Driver 로 SQLite, PostgreSQL, MySQL, Oracle, SQL Server, ODBC 를 고릅니다.';
+  SDatabaseDescription = '데이터베이스 하나에 연결합니다. Driver 로 SQLite, PostgreSQL, MySQL, Oracle, SQL Server, ODBC, Firebird 를 고릅니다.';
 
 var
   Descriptions: array[0..2] of TResStringItem;

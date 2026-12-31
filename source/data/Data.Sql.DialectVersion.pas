@@ -194,6 +194,9 @@ begin
   if LD = 'oracle' then
     Exit(TDialectVersion.Make(11, 2, 0));
 
+  if LD = 'firebird' then
+    Exit(TDialectVersion.Make(2, 5, 0));
+
   Result := Default(TDialectVersion);
 end;
 
@@ -217,6 +220,9 @@ begin
 
   if LD = 'oracle' then
     Exit(TDialectVersion.Make(23, 0, 0));   // 23ai
+
+  if LD = 'firebird' then
+    Exit(TDialectVersion.Make(4, 0, 0));
 
   Result := MinSupported(ADialect);
 end;

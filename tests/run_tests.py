@@ -329,6 +329,16 @@ run = subprocess.run([str(TEST_OUT / 'dboracle' / 'DbOracleTest.exe')], capture_
 db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(run.returncode == 0 and len(db_lines) >= 40 and all(line.startswith('ok ') for line in db_lines),
       'dboracle: rows are read ahead, and still end when told', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
+# 2e'''-a7. the Firebird driver: here only what needs neither client nor server (addresses, SQL, a missing client). With
+#       the arguments its source tells, the same program checks the rest against a server
+code, result = lumi('build', ROOT / 'tests' / 'dbfirebird')
+check(code == 0 and result.get('ok'), 'dbfirebird: the Firebird test builds',
+      str([d['message'] for d in result.get('diagnostics', [])]))
+run = subprocess.run([str(TEST_OUT / 'dbfirebird' / 'DbFirebirdTest.exe')], capture_output=True, timeout=60,
+                     creationflags=FLAGS, env=db_env)
+db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
+check(run.returncode == 0 and len(db_lines) >= 16 and all(line.startswith('ok ') for line in db_lines),
+      'dbfirebird: addresses, SQL and a missing client', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
 # 2e'''-b. lumi sqlmapper: the 2-way .sql files of a folder as the mapper XML (namespace = folder, id = file)
 sql_xml = TEST_OUT / 'shop.mapper.xml'
 run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'sqlmapper', str(ROOT / 'tests' / 'dbsql' / 'sql' / 'shop'), str(sql_xml)],

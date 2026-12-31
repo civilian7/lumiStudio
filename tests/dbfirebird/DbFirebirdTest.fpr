@@ -1,0 +1,773 @@
+﻿program DbFirebirdTest;
+
+{ The Firebird driver against a real server. Without arguments only what needs neither server nor client library is
+  checked. With arguments the rest is, in a new database it makes and drops:
+    DbFirebirdTest <client library> <host> <port> <folder on the server> <user> <password>
+  An empty host ("") opens the file with the engine in the client library (embedded).
+  Prints one "ok ..." or "FAIL ..." line per check. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Diagnostics,
+  System.Variants,
+  Data.DB,
+  Data.FmtBcd,
+  Data.Sql.Provider,
+  Data.Sql.QueryResult,
+  Data.Sql.Components,
+  Data.Sql.ActualNames,
+  Data.Sql.Manager,
+  Data.Sql.Firebird.Types,
+  Data.Sql.Firebird.Client,
+  Data.Sql.Firebird.Statement,
+  Data.Sql.Firebird.Database,
+  Data.Sql.Firebird.Dialect,
+  Data.Sql.Firebird.Provider,
+  Data.Excel.Xlsx.Api,
+  Data.Excel.Analyzer,
+  Data.Excel.SchemaInferrer,
+  Data.Excel.ImportRunner,
+  Data.Excel.LinkRegistry,
+  Data.Excel.LinkRunner;
+{$ENDREGION}
+
+const
+  Mixed = '한글 João çãé €';
+
+var
+  Failures: Integer = 0;
+  ClientPath, Host, Folder, User, Password: string;
+  Port: Integer;
+  Major: Integer;
+
+procedure Check(ACondition: Boolean; const AName: string; const ADetail: string = '');
+begin
+  if ACondition then
+    WriteLn('ok ', AName)
+  else
+  begin
+    WriteLn('FAIL ', AName, if ADetail <> '' then ' (' + ADetail + ')' else '');
+    Inc(Failures);
+  end;
+end;
+
+procedure Same(const AGot, AWanted, AName: string);
+begin
+  Check(AGot = AWanted, AName, 'got ' + AGot + ', wanted ' + AWanted);
+end;
+
+{ the message of the exception ARun raises, or '' }
+function ErrorOf(const ARun: TProc): string;
+begin
+  Result := '';
+  try
+    ARun();
+  except
+    on E: Exception do
+      Result := E.ClassName + ': ' + E.Message;
+  end;
+end;
+
+{ all rows of a query: cells by |, rows by / }
+function RowsOf(AAnswer: TQueryResult): string;
+begin
+  try
+    if not AAnswer.Success then
+      Exit('ERROR ' + AAnswer.ErrorMessage);
+    Result := '';
+    for var Row in AAnswer.Rows do
+      Result := Result + (if Result = '' then '' else '/') + string.Join('|', Row).Replace(NULL_MARKER, 'null');
+  finally
+    AAnswer.Free;
+  end;
+end;
+
+{$REGION 'without a server'}
+procedure CheckAddresses;
+begin
+  var Params: TFirebirdConnectionParams;
+  Check(ParseFirebirdURI('firebird://ana:p%40ss@db.example:3051/C%3A%5Cdata%5Cshop.fdb?charset=win1252&role=R%20A&client=x.dll' +
+    '&isolation=snapshot&locktimeout=5', Params), 'an address is read');
+  Same(Params.Host + '|' + IntToStr(Params.Port) + '|' + Params.User + '|' + Params.Password + '|' + Params.Database,
+    'db.example|3051|ana|p@ss|C:\data\shop.fdb', 'its server, login and database');
+  Same(Params.Charset + '|' + Params.Role + '|' + Params.ClientLibrary + '|' + BoolToStr(Params.Snapshot, True) + '|' +
+    IntToStr(Params.LockTimeout), 'WIN1252|R A|x.dll|True|5', 'its options');
+  Same(Params.AttachName, 'db.example/3051:C:\data\shop.fdb', 'the name for the client library');
+  Check(Pos('p@ss', BuildFirebirdURI(Params)) + Pos('p%40ss', BuildFirebirdURI(Params)) = 0, 'the address to show has no password');
+
+  Check(ParseFirebirdURI('firebird://h//srv/db/shop.fdb', Params) and (Params.Database = '/srv/db/shop.fdb') and
+    (Params.AttachName = 'h:/srv/db/shop.fdb'), 'a path of a Linux server', Params.Database);
+  Check(ParseFirebirdURI('firebird:///C:/x.fdb', Params) and (Params.Host = '') and (Params.AttachName = 'C:/x.fdb'), 'no server: the file itself');
+  Check(ParseFirebirdURI('firebird://[::1]:3052/shop', Params) and (Params.AttachName = '[::1]/3052:shop'), 'an IPv6 address', Params.AttachName);
+  Check(not ParseFirebirdURI('firebird://host/', Params) and not ParseFirebirdURI('oracle://h/x', Params), 'no address of a database');
+  Check((FirebirdCodePage('UTF8') = 65001) and (FirebirdCodePage('WIN1254') = 1254) and (FirebirdCodePage('DOS850') = 850) and
+    (FirebirdCodePage('ISO8859_15') = 28605) and (FirebirdCodePage('KLINGON') = 0), 'code pages of character sets');
+  Same(TDialects.FromURI('firebird://h/x') + TDialects.ToScheme(TDialects.Firebird), 'firebirdfirebird://', 'the scheme');
+end;
+
+procedure CheckDialect;
+begin
+  var Dialect: ISQLDialect := TFirebirdDialect.Create;
+  Same(Dialect.BuildSelectLimit('select 1', 5), 'select 1 ROWS 5', 'a limit');
+  Same(Dialect.BuildSelectPage('select 1', 10, 20), 'select 1 ROWS 21 TO 30', 'a page');
+  Same(Dialect.QuoteIdentifier('a"b'), '"a""b"', 'a quoted name');
+  Same(TActualNames.Fold('Order_1', 'firebird'), 'ORDER_1', 'a name without quotes is in capitals');
+end;
+
+procedure CheckMissingClient;
+begin
+  var Message := ErrorOf(
+    procedure
+    begin
+      NewClientLink('C:\no\such\fbclient.dll');
+    end);
+  Check(Message.StartsWith('EFirebirdError') and Message.Contains('client'), 'a missing client library is told', Message);
+end;
+{$ENDREGION}
+
+{$REGION 'with a server'}
+function Address(const AFile, AOptions: string): string;
+begin
+  Result := 'firebird://' + User + '@' + (if Host = '' then '' else Host + ':' + IntToStr(Port)) + '/' +
+    (Folder + AFile).Replace(':', '%3A').Replace('\', '%5C').Replace(' ', '%20') + '?client=' + ClientPath.Replace('\', '%5C').Replace(':', '%3A') +
+    (if AOptions = '' then '' else '&' + AOptions);
+end;
+
+function Connect(const AFile: string; const AOptions: string = ''): TDatabase;
+begin
+  Result := TDatabase.Create(nil);
+  try
+    Result.Driver := dbFirebird;
+    Result.Server := Host;
+    if Host <> '' then
+      Result.Port := Port;
+    Result.DatabaseName := Folder + AFile;
+    Result.UserName := User;
+    Result.Password := Password;
+    Result.Params.Add('client=' + ClientPath);
+    if AOptions <> '' then
+      Result.Params.Add(AOptions);
+    Result.Pooling.Enabled := False;
+    Result.Connected := True;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+procedure MakeDatabase(const AFile: string; const ACharset: string = 'UTF8');
+begin
+  var Database := TFirebirdDatabase.Create;
+  try
+    Database.CreateNew(Address(AFile, ''), Password, 8192, ACharset);
+    Major := Database.Session.Major;
+  finally
+    Database.Free;
+  end;
+end;
+
+procedure DropDatabase(const AFile: string);
+begin
+  { through the server: DROP DATABASE has no statement of its own in the driver }
+  SysUtils.DeleteFile(Folder + AFile);
+end;
+
+procedure CheckTypes(ADatabase: TDatabase);
+begin
+  var Connection := ADatabase.Connection;
+  Connection.Execute('create table kinds (id integer not null primary key, small smallint, big bigint, money numeric(18,2), ' +
+    'little numeric(4,1), real_ float, double_ double precision, day_ date, at_ time, moment timestamp, name varchar(40), ' +
+    'code char(5), note blob sub_type text, photo blob sub_type binary, raw char(4) character set octets)');
+
+  var Photo: TBytes;
+  SetLength(Photo, 200000);
+  for var I := 0 to High(Photo) do
+    Photo[I] := Byte(I * 7);
+  var Moment := EncodeDate(2026, 12, 31) + EncodeTime(23, 59, 58, 125);
+  var LongText := StringOfChar('가', 50000);
+  Same(RowsOf(Connection.QueryResult('insert into kinds values (:id, :small, :big, :money, :little, :real, :double, :day, :at, :moment, ' +
+    ':name, :code, :note, :photo, :raw)', [TParamValue.FromInt('id', 1), TParamValue.FromInt('small', -32768),
+    TParamValue.FromInt('big', Low(Int64)), TParamValue.FromDecimal('money', '-1234567890123456.78'), TParamValue.FromDecimal('little', '-0.5'),
+    TParamValue.FromFloat('real', 0.1), TParamValue.FromFloat('double', 0.1), TParamValue.FromDateTime('day', Moment),
+    TParamValue.FromDateTime('at', Moment), TParamValue.FromDateTime('moment', Moment), TParamValue.FromText('name', Mixed),
+    TParamValue.FromText('code', 'çã'), TParamValue.FromText('note', LongText), TParamValue.FromBlob('photo', Photo),
+    TParamValue.FromBlob('raw', [0, 1, 254, 255])])), '', 'a row of every type is saved');
+  var Nulls := 'insert into kinds values (:id';
+  var Params: TArray<TParamValue> := [TParamValue.FromInt('id', 2)];
+  for var I := 1 to 14 do
+  begin
+    Nulls := Nulls + ', :n' + IntToStr(I);
+    Params := Params + [TParamValue.FromNull('n' + IntToStr(I))];
+  end;
+  Same(RowsOf(Connection.QueryResult(Nulls + ')', Params)), '', 'a row of NULLs is saved');
+
+  Same(RowsOf(Connection.QueryResult('select id, small, big, money, little, real_, double_, day_, at_, moment, name, code from kinds order by id')),
+    '1|-32768|-9223372036854775808|-1234567890123456.78|-0.5|0.1|0.1|2026-12-31|23:59:58.125|2026-12-31 23:59:58.125|' + Mixed + '|çã   ' +
+    '/2|null|null|null|null|null|null|null|null|null|null|null', 'every type is read');
+  Same(RowsOf(Connection.QueryResult('select cast(''0001-01-01'' as date), cast(''1500-02-28'' as date), cast(''1858-11-16'' as date), ' +
+    'cast(''9999-12-31 23:59:59.9999'' as timestamp) from rdb$database')), '0001-01-01|1500-02-28|1858-11-16|9999-12-31 23:59:59.9999',
+    'dates far away');
+
+  var Answer := Connection.QueryResult('select * from kinds where id = 1');
+  try
+    Check(Answer.Success and (Answer.Rows[0][12] = LongText), 'a long text', Answer.ErrorMessage);
+    Check(Length(Answer.GetBlobData(0, 13)) = Length(Photo), 'a BLOB', IntToStr(Length(Answer.GetBlobData(0, 13))));
+    Check(CompareMem(PByte(Answer.GetBlobData(0, 13)), PByte(Photo), Length(Photo)), 'its bytes');
+    Check((Length(Answer.GetBlobData(0, 14)) = 4) and (Answer.GetBlobData(0, 14)[2] = 254), 'a column of bytes');
+    var Key := '';
+    for var Blob in Answer.BlobList do
+      if Blob.Col = 13 then
+        Key := Blob.RowKey + '|' + Blob.SourceTable + '|' + Blob.SourceColumn;
+    Check((Length(Key) = 16 + 12) and Key.EndsWith('|KINDS|PHOTO'), 'where the BLOB can be read again', Key);
+    Key := Copy(Key, 1, 16);
+    if Key <> '' then
+    begin
+      var Part := Connection.ReadBlobChunk('KINDS', 'PHOTO', Key, 70000, 100000);
+      Check((Length(Part) = 100000) and CompareMem(PByte(Part), @Photo[70000], 100000), 'a piece of a BLOB');
+      Check(Length(Connection.ReadBlobChunk('KINDS', 'PHOTO', Key, 199990, -1)) = 10, 'its end');
+      Check(Connection.GetBlobSize('KINDS', 'PHOTO', Key) = Length(Photo), 'its size');
+      Check(ErrorOf(procedure begin Connection.ReadBlobChunk('KINDS', 'NOTE', Key, 0, 10); end) <> '', 'a text is no BLOB to read in pieces');
+      Check(ErrorOf(procedure begin Connection.ReadBlobChunk('KINDS', 'PHOTO', 'FFFFFFFFFFFFFFFF', 0, 10); end) <> '', 'a row that is gone');
+      Check(ErrorOf(procedure begin Connection.ReadBlobChunk('KINDS', 'PHOTO', ''' or 1=1', 0, 10); end) <> '', 'a key that is none');
+    end;
+    Same(Answer.Columns[3].DeclType + '|' + Answer.Columns[4].DeclType + '|' + Answer.Columns[10].DeclType + '|' + Answer.Columns[11].DeclType +
+      '|' + Answer.Columns[12].DeclType + '|' + Answer.Columns[13].DeclType, 'NUMERIC(18,2)|NUMERIC(4,1)|VARCHAR(40)|CHAR(5)|TEXT|BLOB', 'types of columns');
+  finally
+    Answer.Free;
+  end;
+
+  if Major >= 3 then
+  begin
+    Connection.Execute('create table flags (id integer, yes boolean)');
+    Same(RowsOf(Connection.QueryResult('insert into flags values (:id, :yes)', [TParamValue.FromInt('id', 1), TParamValue.FromBool('yes', True)])), '',
+      'a boolean is saved');
+    Same(RowsOf(Connection.QueryResult('select yes from flags where yes = :yes', [TParamValue.FromBool('yes', True)])), 'true', 'and read');
+  end;
+  if Major >= 4 then
+    Same(RowsOf(Connection.QueryResult('select cast(170141183460469231731687303715884105727 as int128), cast(-12345678901234567890.123456 as numeric(38,6)), ' +
+      'cast(1.5 as decfloat(34)), cast(''2026-12-31 10:20:30 +09:00'' as timestamp with time zone) from rdb$database')),
+      '170141183460469231731687303715884105727|-12345678901234567890.123456|1.5|2026-12-31 10:20:30.0000 +09:00', 'types of 4.0');
+end;
+
+procedure CheckStatements(ADatabase: TDatabase);
+begin
+  var Connection := ADatabase.Connection;
+  Connection.Execute('create table people (id integer not null primary key, name varchar(30), pay numeric(9,2))');
+  var Answer := Connection.QueryResult('insert into people values (1, ''ana'', 10.5)');
+  Check(Answer.Success and (Answer.Changes = 1), 'one row is counted', IntToStr(Answer.Changes) + Answer.ErrorMessage);
+  Answer.Free;
+  Same(RowsOf(Connection.QueryResult('insert into people values (2, ''bea'', 20) returning id, name')), '2|bea', 'INSERT ... RETURNING');
+  Same(RowsOf(Connection.QueryResult('update people set pay = pay + 1 where id = 99 returning id')), '', 'UPDATE ... RETURNING of no row');
+  Same(RowsOf(Connection.QueryResult('update people set pay = pay + 1 where id = 2 returning pay')), '21.00', 'and of one');
+  Answer := Connection.QueryResult('update people set pay = pay + 1');
+  Check(Answer.Changes = 2, 'two rows are counted', IntToStr(Answer.Changes));
+  Answer.Free;
+  Same(IntToStr(Connection.QueryInt('select count(*) from people')) + Connection.QueryStr('select name from people where id = 2'), '2bea', 'one value');
+  Check(ErrorOf(procedure begin Connection.QueryInt('select count(*) from nothing'); end) <> '', 'one value of a missing table is an error');
+
+  Answer := Connection.QueryResult('insert into people values (1, ''twice'', 0)');
+  Check(not Answer.Success and (Answer.SqlState = '23000'), 'a key that exists', Answer.SqlState + ' ' + Answer.ErrorMessage);
+  Answer.Free;
+  Answer := Connection.QueryResult('selec 1');
+  Check(not Answer.Success and Answer.ErrorMessage.Contains('selec'), 'an error of syntax', Answer.ErrorMessage);
+  Answer.Free;
+
+  Check(RowsOf(Connection.QueryResult('select name from people where id = :id', [TParamValue.FromDecimal('id', '1.5')])).StartsWith('ERROR'),
+    'a fraction for a whole number is refused');
+  Same(RowsOf(Connection.QueryResult('select name from people where pay = :pay', [TParamValue.FromDecimal('pay', '11.50')])), 'ana', 'a decimal is compared');
+  Check(RowsOf(Connection.QueryResult('select name from people where pay = :pay', [TParamValue.FromDecimal('pay', '11.501')])).StartsWith('ERROR'),
+    'a decimal that would be rounded is not compared');
+  Same(RowsOf(Connection.QueryResult('select id from people where name = :n or :n is null', [TParamValue.FromNull('n')])), '1/2', 'is a parameter NULL');
+  Same(RowsOf(Connection.QueryResult('select id from people where name like :n', [TParamValue.FromText('n', 'a%')])), '1', 'LIKE');
+  Check(RowsOf(Connection.QueryResult('select id from people where name = :n', [TParamValue.FromText('n', StringOfChar('x', 40000))])).StartsWith('ERROR'),
+    'a text too long is refused');
+
+  Connection.Execute('create procedure twice (a integer) returns (b integer) as begin b = a * 2; suspend; b = a * 3; suspend; end');
+  Same(RowsOf(Connection.QueryResult('select b from twice(:a)', [TParamValue.FromInt('a', 4)])), '8/12', 'a selectable procedure');
+  Same(RowsOf(Connection.QueryResult('execute procedure twice(4)')), '8', 'EXECUTE PROCEDURE');
+  Same(RowsOf(Connection.QueryResult('execute block returns (n integer) as begin n = 1; while (n < 4) do begin suspend; n = n + 1; end end')), '1/2/3',
+    'EXECUTE BLOCK');
+  { longer than the 64 KB a Word tells }
+  Same(RowsOf(Connection.QueryResult('select 1 /*' + StringOfChar('x', if Major = 2 then 60000 else 100000) + '*/ from rdb$database')), '1', 'a long statement');
+end;
+
+procedure CheckTransactions(ADatabase: TDatabase; const AFile: string);
+begin
+  var Connection := ADatabase.Connection;
+  Connection.Execute('create table steps (id integer not null primary key)');
+  var Other := Connect(AFile);
+  try
+    ADatabase.StartTransaction;
+    Connection.Execute('insert into steps values (1)');
+    Check(Other.Connection.QueryInt('select count(*) from steps') = 0, 'not seen before the commit');
+    ADatabase.Commit;
+    Check(Other.Connection.QueryInt('select count(*) from steps') = 1, 'seen after it');
+    ADatabase.StartTransaction;
+    Connection.Execute('insert into steps values (2)');
+    ADatabase.Rollback;
+    Check(Connection.QueryInt('select count(*) from steps') = 1, 'rolled back');
+
+    ADatabase.StartTransaction;
+    Connection.Execute('insert into steps values (3)');
+    Connection.BeginSavepoint('here');
+    Connection.Execute('insert into steps values (4)');
+    Connection.RollbackToSavepoint('here');
+    Connection.ReleaseSavepoint('here');
+    Check(ErrorOf(procedure begin Connection.Execute('insert into steps values (3)'); end) <> '', 'a statement that fails');
+    ADatabase.Commit;
+    Same(RowsOf(Connection.QueryResult('select id from steps order by id')), '1/3', 'a savepoint, and what a failed statement leaves');
+
+    Connection.Execute('BEGIN');
+    Connection.Execute('insert into steps values (5)');
+    Connection.Execute('ROLLBACK');
+    Check(Connection.QueryInt('select count(*) from steps') = 2, 'the same in words');
+
+    { a row another one holds }
+    ADatabase.StartTransaction;
+    Connection.Execute('update steps set id = 10 where id = 1');
+    var Waiting := Connect(AFile, 'locktimeout=1');
+    try
+      var Watch := TStopwatch.StartNew;
+      var Message := ErrorOf(procedure begin Waiting.Connection.Execute('update steps set id = 11 where id = 1'); end);
+      Check((Message <> '') and (Watch.ElapsedMilliseconds < 8000), 'locktimeout', Message);
+    finally
+      Waiting.Free;
+    end;
+    ADatabase.Rollback;
+  finally
+    Other.Free;
+  end;
+end;
+
+procedure CheckPages(ADatabase: TDatabase);
+begin
+  var Connection := ADatabase.Connection;
+  Connection.Execute('create table many (id integer, name varchar(50))');
+  Connection.Execute('execute block as declare n integer = 0; begin while (n < 50000) do begin insert into many values (:n, ''row '' || :n); n = n + 1; end end');
+  var Watch := TStopwatch.StartNew;
+  var Answer := Connection.QueryResult('select id, name from many');
+  Check(Answer.RowCount = 50000, 'fifty thousand rows', IntToStr(Answer.RowCount) + Answer.ErrorMessage);
+  WriteLn('   ', Watch.ElapsedMilliseconds, ' ms');
+  Answer.Free;
+
+  Answer := Connection.QueryResultPaged('select id from many order by id', 100);
+  Check((Answer.RowCount = 100) and Answer.HasMore, 'a first page');
+  Answer.Free;
+  Answer := Connection.FetchMore(100);
+  Check((Answer.RowCount = 100) and Answer.HasMore and (Answer.Rows[0][0] = '100'), 'a next page');
+  Answer.Free;
+  Answer := Connection.FetchMore(0);
+  Check((Answer.RowCount = 49800) and not Answer.HasMore, 'the rest', IntToStr(Answer.RowCount));
+  Answer.Free;
+  Connection.QueryResultPaged('select id from many', 10).Free;
+  Check(Connection.QueryInt('select count(*) from many') = 50000, 'another statement while a page is open');
+end;
+
+procedure CheckLimits(ADatabase: TDatabase);
+const
+  { 2.5 has no way to be stopped inside one row of a cross join until it has gone through some }
+  Endless = 'select count(*) from many a, many b, many c where a.id + b.id + c.id = -1';
+begin
+  ADatabase.CommandTimeoutMs := 500;
+  var Watch := TStopwatch.StartNew;
+  var Answer := RowsOf(ADatabase.Connection.QueryResult(Endless));
+  Check(Answer.StartsWith('ERROR') and Answer.Contains('500') and (Watch.ElapsedMilliseconds < 5000), 'the time limit',
+    IntToStr(Watch.ElapsedMilliseconds) + ' ' + Answer);
+  Same(RowsOf(ADatabase.Connection.QueryResult('select 1 from rdb$database')), '1', 'the connection is still good');
+  ADatabase.CommandTimeoutMs := 0;
+
+  var Connection := ADatabase.Connection;
+  var Stopper := TThread.CreateAnonymousThread(
+    procedure
+    begin
+      Sleep(400);
+      Connection.Interrupt;
+    end);
+  Stopper.FreeOnTerminate := False;
+  Stopper.Start;
+  Watch := TStopwatch.StartNew;
+  Answer := RowsOf(Connection.QueryResult(Endless));
+  Stopper.WaitFor;
+  Stopper.Free;
+  Check(Answer.StartsWith('ERROR') and (Watch.ElapsedMilliseconds < 5000), 'Interrupt', IntToStr(Watch.ElapsedMilliseconds) + ' ' + Answer);
+  Connection.Interrupt;
+  Same(RowsOf(Connection.QueryResult('select 1 from rdb$database')), '1', 'an interrupt of nothing is forgotten');
+end;
+
+procedure CheckDictionary(const AFile: string);
+begin
+  var Factory: IDatabaseProviderFactory := TFirebirdProviderFactory.Create;
+  var Provider := Factory.CreateProvider(Address(AFile, ''), Password);
+  WriteLn('   ', Provider.SendCommand('server_version'));
+  var Connection := Provider.Connection;
+  Connection.Execute('create table parts (a integer not null, "b c" varchar(20) default ''x'' not null, twice computed by (a * 2), ' +
+    'person integer references people (id) on delete cascade, primary key (a, "b c"), check (a > 0))');
+  Connection.Execute('create unique index parts_person on parts (person)');
+  Connection.Execute('create view grown as select id, name from people where id > 0');
+  Connection.Execute('create sequence counter');
+  Connection.Execute('create trigger parts_bi for parts before insert as begin end');
+
+  var Names := '';
+  for var Table in Provider.GetTables do
+    Names := Names + Table.Name + ':' + Table.TableType + ' ';
+  Check(Names.Contains('PARTS:table') and Names.Contains('GROWN:view') and not Names.Contains('RDB$'), 'tables and views', Names);
+  var Columns := '';
+  for var Column in Provider.GetColumns('PARTS') do
+    Columns := Columns + Column.Name + ':' + Column.ColType + ':' + IntToStr(Column.PK) + ':' + IntToStr(Ord(Column.NotNull)) + ':' +
+      Column.DefaultValue + ':' + IntToStr(Column.Generated) + ':' + Column.FKTable + ' ';
+  Check(Columns.Contains('A:INTEGER:1:1::0: ') and Columns.Contains('b c:VARCHAR(20):2:1:''x'':0: ') and Columns.Contains('TWICE:') and
+    Columns.Contains('PERSON:INTEGER:0:0::0:PEOPLE '), 'columns', Columns);
+  var Indexes := '';
+  for var Index in Provider.GetIndexes('PARTS') do
+    Indexes := Indexes + Index.Name + ':' + IntToStr(Ord(Index.IsUnique)) + ':' + string.Join(',', Index.Columns) + ' ';
+  Check(Indexes.Contains('PARTS_PERSON:1:PERSON'), 'indexes', Indexes);
+  var Keys := Provider.GetForeignKeys('PARTS');
+  Check((Length(Keys) = 1) and (Keys[0].ToTable + Keys[0].ToColumn + Keys[0].OnDelete + Keys[0].OnUpdate = 'PEOPLEIDCASCADENO ACTION'), 'foreign keys');
+  Check((Length(Provider.GetTriggers('PARTS')) = 1) and (Provider.GetSequences[0].Name = 'COUNTER'), 'triggers and sequences');
+  Check((Length(Provider.GetProcedures) = 1) and (Provider.GetFunctions = nil), 'procedures and functions');
+  var Values := '';
+  for var Each in Provider.GetProperties do
+    Values := Values + Each.Name + '=' + Each.Value + ' ';
+  Check(Values.Contains('page_size=8192') and Values.Contains('character_set=UTF8'), 'properties', Values);
+  Provider.SetComment('table', 'PARTS', '', 'the parts');
+  Provider.SetComment('column', 'PARTS', 'b c', Mixed);
+  Provider.SetComment('table', 'GROWN', '', 'a view');
+  Same(Provider.GetComment('table', 'PARTS', '') + '|' + Provider.GetComment('column', 'PARTS', 'b c') + '|' + Provider.GetComment('table', 'GROWN', ''),
+    'the parts|' + Mixed + '|a view', 'comments');
+  Check(Provider.SendCommand('comments').Contains('the parts'), 'all comments at once');
+
+  { the statement the dictionary gives makes the same table }
+  var Sql := Provider.GetDDL('PARTS');
+  Connection.Execute('drop table parts');
+  var Message := ErrorOf(procedure begin Connection.Execute(Sql); end);
+  Check((Message = '') and Provider.GetDDL('PARTS').Contains('check (a > 0)'), 'CREATE TABLE of a table', Message + Sql);
+  Check(Provider.GetDDL('GROWN').Contains('CREATE VIEW'), 'CREATE VIEW of a view');
+
+  Provider.Connection.Execute('delete from people where id = 7');
+  var Upsert := Provider.GenerateUpsert('PEOPLE').Trim.TrimRight([';']);
+  for var I := 1 to 2 do
+    RowsOf(Connection.QueryResult(Upsert, [TParamValue.FromInt('p1', 7), TParamValue.FromText('p2', 'gil' + IntToStr(I)), TParamValue.FromInt('p3', 1)]));
+  Same(RowsOf(Connection.QueryResult('select name from people where id = 7')), 'gil2', 'insert or update');
+  Same(string.Join(',', TActualNames.Stored(Connection, Provider.Dialect, 'people')) + string.Join(',', TActualNames.PrimaryKey(Provider, ['PEOPLE'])),
+    'PEOPLEID', 'a name written small');
+end;
+
+procedure CheckComponents(ADatabase: TDatabase);
+begin
+  if Major >= 3 then
+    ADatabase.Connection.Execute('create table goods (id integer generated by default as identity primary key, name varchar(30), price numeric(9,2), ' +
+      'added date default current_date, photo blob sub_type binary)')
+  else
+    ADatabase.Connection.Execute('create table goods (id integer not null primary key, name varchar(30), price numeric(9,2), ' +
+      'added date default current_date, photo blob sub_type binary)');
+  var Query := TQuery.Create(nil);
+  try
+    Query.Database := ADatabase;
+    Query.SQL.Text := 'select * from goods order by id';
+    Query.TableName := 'goods';
+    Query.KeyFields := 'id';
+    Query.CachedUpdates := True;
+    Query.Open;
+    Check((Query.Fields[0].DataType = ftInteger) and (Query.FieldByName('added').DataType = ftDate) and
+      (Query.FieldByName('photo').DataType = ftBlob), 'fields of a query', IntToStr(Ord(Query.Fields[0].DataType)) + ' ' +
+      IntToStr(Ord(Query.FieldByName('added').DataType)) + ' ' + IntToStr(Ord(Query.FieldByName('photo').DataType)));
+    for var I := 1 to 3 do
+    begin
+      Query.Append;
+      if Major < 3 then
+        Query.FieldByName('id').AsInteger := I;
+      Query.FieldByName('name').AsString := Mixed + IntToStr(I);
+      Query.FieldByName('price').AsFloat := I + 0.25;
+      Query.FieldByName('photo').AsBytes := [I, 0, 255];
+      Query.Post;
+    end;
+    var Message := ErrorOf(procedure begin Query.ApplyUpdates; end);
+    Same(Message + RowsOf(ADatabase.Connection.QueryResult('select id, name, price from goods order by id')),
+      '1|' + Mixed + '1|1.25/2|' + Mixed + '2|2.25/3|' + Mixed + '3|3.25', 'rows of a query are saved');
+    Same(IntToStr(Query.FieldByName('id').AsInteger), '3', 'the number the server gave');
+
+    Query.First;
+    Query.Edit;
+    Query.FieldByName('price').AsFloat := 9.99;
+    Query.Post;
+    Query.Next;
+    Query.Delete;
+    Message := ErrorOf(procedure begin Query.ApplyUpdates; end);
+    Same(Message + RowsOf(ADatabase.Connection.QueryResult('select id, price from goods order by id')), '1|9.99/3|3.25', 'a change and a delete');
+    Query.Close;
+    Query.Open;
+    Same(IntToStr(Length(Query.FieldByName('photo').AsBytes)), '3', 'the BLOB of a query');
+
+    { bytes, and a field added to a query that is open }
+    Query.Close;
+    Query.SQL.Text := 'select id, cast(''ab'' as char(2) character set octets) as raw from goods';
+    Query.Open;
+    Check((Query.FieldByName('raw').DataType = ftBlob) and (Length(Query.FieldByName('raw').AsBytes) = 2), 'a field of bytes',
+      IntToStr(Ord(Query.FieldByName('raw').DataType)));
+    Query.Close;
+    Query.SQL.Text := 'select * from goods order by id';
+    Query.TableName := 'goods';
+    Query.KeyFields := 'id';
+    Query.Open;
+
+    { someone else was first }
+    Query.Edit;
+    Query.FieldByName('name').AsString := 'mine';
+    Query.Post;
+    ADatabase.Connection.Execute('delete from goods where id = 1');
+    Check(ErrorOf(procedure begin Query.ApplyUpdates; end) <> '', 'a row that is gone is told');
+  finally
+    Query.Free;
+  end;
+end;
+
+function NewColumn(const AName, AType: string; ALength: Integer = 0): TInferredColumn;
+begin
+  Result := Default(TInferredColumn);
+  Result.Name := AName;
+  Result.DbType := AType;
+  Result.DbTypeMaxLen := ALength;
+  Result.IsNullable := True;
+end;
+
+{ two sheets become two tables, one with a foreign key to the other; then a sheet is added to a table that is there }
+procedure CheckExcel(ADatabase: TDatabase);
+begin
+  var Plan := Default(TImportPlan);
+  Plan.TargetDialect := TDialects.Firebird;
+  Plan.SourceWorkbook.FilePath := ExtractFilePath(ParamStr(0)) + 'firebird' + IntToStr(Major) + '.xlsx';
+  SysUtils.DeleteFile(Plan.SourceWorkbook.FilePath);
+  var Book := XLSX_Create(PChar(Plan.SourceWorkbook.FilePath));
+  var Sheet := XLSX_OpenSheet(Book, 0);
+  var Cells: TArray<TArray<string>> := [['id', 'name', 'price', 'made', 'ready', 'note'], ['1', Mixed, '1.5', '2026-12-31', '1', StringOfChar('n', 500)],
+    ['7', 'it''s', '2', '2026-01-02', '0', '']];
+  for var I := 0 to High(Cells) do
+    for var J := 0 to High(Cells[I]) do
+      if Cells[I][J] <> '' then
+        XLSX_SetCellString(Sheet, I + 1, J + 1, PChar(Cells[I][J]));
+  XLSX_Save(Book);
+  XLSX_Close(Book);
+  try
+    var Id := NewColumn('id', 'INTEGER');
+    Id.IsPrimaryKey := True;
+    Id.IsAutoIncrement := True;
+    var Table := Default(TInferredTable);
+    Table.Name := 'wares';
+    Table.HeaderRow := 1;
+    Table.RowCount := 2;
+    Table.Columns := [Id, NewColumn('name', 'TEXT', 50), NewColumn('price', 'REAL'), NewColumn('made', 'DATE'), NewColumn('ready', 'BOOLEAN'),
+      NewColumn('note', 'TEXT')];
+    for var I := 0 to High(Table.Columns) do
+      Table.Columns[I].SourceColumnIndex := I;
+    var Second := Table;
+    Second.Name := 'copies';
+    var Reference := NewColumn('id', 'INTEGER');
+    Reference.ForeignKey.Enabled := True;
+    Reference.ForeignKey.Table := 'wares';
+    Reference.ForeignKey.Column := 'id';
+    Second.Columns := [Reference];
+    Plan.Tables := [Table, Second];
+    var Outcome := TExcelImportRunner.Run(ADatabase.Lease.Provider, Plan, nil);
+    Check(Outcome.Success and (Outcome.Error = ''), 'an Excel file is imported', Outcome.Error);
+    Same(RowsOf(ADatabase.Connection.QueryResult('select "id", "name", "price", "made", char_length("note") from "wares" order by 1')),
+      '1|' + Mixed + '|1.5|2026-12-31 00:00:00|500/7|it''s|2|2026-01-02 00:00:00|null', 'its rows');
+    Check(ErrorOf(procedure begin ADatabase.Connection.Execute('insert into "copies" values (99)'); end).Contains('FOREIGN KEY'), 'its foreign key');
+    if Major >= 3 then
+      Same(RowsOf(ADatabase.Connection.QueryResult('insert into "wares" ("name") values (''next'') returning "id"')), if Major = 3 then '9' else '8', 'the number after the last one');
+
+    var Link := Default(TExcelLink);
+    Link.ExcelPath := Plan.SourceWorkbook.FilePath;
+    var LinkSheet := Default(TExcelLinkSheet);
+    LinkSheet.SheetName := 'Sheet1';
+    LinkSheet.TableName := 'names';
+    LinkSheet.HeaderRow := 1;
+    var LinkColumn := Default(TExcelLinkColumn);
+    LinkColumn.ExcelHeader := 'name';
+    LinkColumn.DbColumn := 'name';
+    LinkSheet.Columns := [LinkColumn];
+    Link.Sheets := [LinkSheet];
+    ADatabase.Connection.Execute('create table names (name varchar(8) not null primary key)');
+    for var Policy in [elpAppend, elpReplace] do
+    begin
+      Link.Policy := Policy;
+      { a name too long goes to the quarantine table, the others stay }
+      var Data: TArray<TArray<string>> := [['one'], ['much too long'], ['three']];
+      if Policy = elpReplace then
+        Data := [['four']];
+      var Added := TExcelLinkRunner.RunSheet(ADatabase.Lease.Provider, Link, Link.Sheets[0], Data);
+      Same(IntToStr(Added.RowsInserted) + ':' + IntToStr(Added.RowsRejected) + ' ' + RowsOf(ADatabase.Connection.QueryResult('select name from names order by 1')),
+        if Policy = elpAppend then '2:1 one/three' else '1:0 four', 'rows are added to a table' + Added.ErrorMessage);
+    end;
+  finally
+    SysUtils.DeleteFile(Plan.SourceWorkbook.FilePath);
+  end;
+end;
+
+procedure CheckCharsets;
+const
+  FileName = 'lumi_none.fdb';
+begin
+  MakeDatabase(FileName, 'NONE');
+  try
+    var Database := Connect(FileName, 'charset=WIN1252');
+    try
+      Database.Connection.Execute('create table words (id integer, plain varchar(20), latin varchar(20) character set win1252)');
+      Same(RowsOf(Database.Connection.QueryResult('insert into words values (1, :a, :b)', [TParamValue.FromText('a', 'João'), TParamValue.FromText('b', 'ação')])), '',
+        'words in a database without a character set');
+      Same(RowsOf(Database.Connection.QueryResult('select plain, latin, char_length(plain) from words')), 'João|ação|4', 'are read');
+      Check(RowsOf(Database.Connection.QueryResult('insert into words values (2, :a, :a)', [TParamValue.FromText('a', '한글')])).StartsWith('ERROR'),
+        'a letter the character set does not have is refused');
+    finally
+      Database.Free;
+    end;
+    Database := Connect(FileName);
+    try
+      Same(RowsOf(Database.Connection.QueryResult('select latin from words')), 'ação', 'the server turns them into UTF8');
+    finally
+      Database.Free;
+    end;
+  finally
+    DropDatabase(FileName);
+  end;
+end;
+
+{ a database of SQL dialect 1, as InterBase 5 made them: DATE has a time, "x" is a text, a name has no quotes }
+procedure CheckOldDialect;
+const
+  FileName = 'lumi_old.fdb';
+  dpbSetDialect = 65;
+begin
+  MakeDatabase(FileName);
+  try
+    var Params: TFirebirdConnectionParams;
+    ParseFirebirdURI(Address(FileName, ''), Params);
+    Params.Password := Password;
+    TFirebirdSession.Create(NewClientLink(ClientPath), Params, False, [dpbSetDialect, 1, 1]).Free;
+
+    var Database := Connect(FileName);
+    try
+      Database.Connection.Execute('create table olds (id integer not null primary key, price numeric(15,2), made date, photo blob)');
+      Same(RowsOf(Database.Connection.QueryResult('insert into olds values (:id, :price, :made, :photo)', [TParamValue.FromInt('id', 1),
+        TParamValue.FromDecimal('price', '1234567.89'), TParamValue.FromDateTime('made', EncodeDate(2026, 12, 31) + EncodeTime(1, 2, 3, 0)),
+        TParamValue.FromBlob('photo', [1, 2, 3])])), '', 'SQL dialect 1: a row is saved');
+      Same(RowsOf(Database.Connection.QueryResult('select id, price, made, "text" from olds')), '1|1234567.89|2026-12-31 01:02:03|text', 'and read');
+      var Query := TQuery.Create(nil);
+      try
+        Query.Database := Database;
+        Query.SQL.Text := 'select * from olds';
+        Query.TableName := 'olds';
+        Query.KeyFields := 'id';
+        Query.Open;
+        Query.Edit;
+        Query.FieldByName('price').AsFloat := 2.5;
+        Query.Post;
+        Same(RowsOf(Database.Connection.QueryResult('select price from olds')) + IntToStr(Length(Query.FieldByName('photo').AsBytes)), '2.53', 'and changed');
+      finally
+        Query.Free;
+      end;
+    finally
+      Database.Free;
+    end;
+  finally
+    DropDatabase(FileName);
+  end;
+end;
+
+{ the server ends the connection: the program is told, and can connect again }
+procedure CheckLostConnection(const AFile: string);
+begin
+  var Lost := Connect(AFile);
+  var Other := Connect(AFile);
+  try
+    var Number := Lost.Connection.QueryStr('select mon$attachment_id from mon$attachments where mon$attachment_id = current_connection');
+    Lost.StartTransaction;
+    Lost.Connection.Execute('update people set pay = 1 where id = 1');
+    Other.Connection.Execute('delete from mon$attachments where mon$attachment_id = ' + Number);
+    var Message := ErrorOf(procedure begin Lost.Connection.Execute('update people set pay = 2 where id = 1'); end);
+    Check(Message <> '', 'a connection the server ended', Message);
+    Check(ErrorOf(procedure begin Lost.Commit; end) <> '', 'its commit is an error');
+    Lost.Connected := False;
+    Lost.Connected := True;
+    Same(Lost.Connection.QueryStr('select count(*) from people'), '3', 'it opens again');
+  finally
+    Other.Free;
+    Lost.Free;
+  end;
+end;
+
+procedure CheckServer;
+const
+  FileName = 'lumi test.fdb';
+begin
+  MakeDatabase(FileName);
+  try
+    Check(ErrorOf(procedure begin MakeDatabase(FileName); end) <> '', 'a database that exists is not made again');
+    var Database := Connect(FileName);
+    try
+      Check(Database.Dialect = TDialects.Firebird, 'connected');
+      CheckTypes(Database);
+      CheckStatements(Database);
+      CheckTransactions(Database, FileName);
+      CheckPages(Database);
+      CheckLimits(Database);
+      CheckDictionary(FileName);
+      CheckComponents(Database);
+      CheckExcel(Database);
+      CheckLostConnection(FileName);
+    finally
+      Database.Free;
+    end;
+    if Host <> '' then
+    begin
+      var Kept := Password;
+      Password := 'wrong';
+      var Message := ErrorOf(procedure begin Connect(FileName).Free; end);
+      Password := Kept;
+      Check((Message <> '') and not Message.Contains('wrong'), 'a wrong password', Message);
+    end;
+    { two at once, through the pool }
+    var Shared: array[0..1] of TDatabase;
+    for var I := 0 to 1 do
+    begin
+      Shared[I] := TDatabase.Create(nil);
+      Shared[I].URI := Address(FileName, '');
+      Shared[I].Password := Password;
+      Shared[I].Connected := True;
+    end;
+    Same(RowsOf(Shared[1].Connection.QueryResult('select count(*) from people')), '3', 'through the pool');
+    for var I := 0 to 1 do
+      Shared[I].Free;
+  finally
+    DropDatabase(FileName);
+  end;
+  CheckCharsets;
+  CheckOldDialect;
+end;
+{$ENDREGION}
+
+begin
+  try
+    CheckAddresses;
+    CheckDialect;
+    CheckMissingClient;
+    if ParamCount >= 6 then
+    begin
+      ClientPath := ParamStr(1);
+      Host := ParamStr(2);
+      Port := StrToInt(ParamStr(3));
+      Folder := IncludeTrailingPathDelimiter(ParamStr(4));
+      User := ParamStr(5);
+      Password := ParamStr(6);
+      CheckServer;
+    end;
+  except
+    on E: Exception do
+      Check(False, 'no exception', E.ClassName + ': ' + E.Message);
+  end;
+  if Failures > 0 then
+    ExitCode := 1;
+end.

@@ -563,7 +563,7 @@ The program adds `Reporting.Sources` to its uses (package `reportdata`). Without
 | Of a connection | |
 |---|---|
 | `kind` | `database` (default), `rest` |
-| `driver` | `sqlite` (default), `postgresql`, `mysql`, `oracle`, `sqlserver`, `odbc` |
+| `driver` | `sqlite` (default), `postgresql`, `mysql`, `oracle`, `sqlserver`, `odbc`, `firebird` |
 | `server`, `port`, `database`, `userName`, `password` | Where the database is. For SQLite `database` is the file; a relative path is looked for in the template's folder |
 | `options` | `name=value` for the driver, one a line. For MySQL and MariaDB, `sslmode` sets the encryption (the table below). For SQL Server the driver used is the ODBC Driver 18 when it is installed, else 17, else the old one that comes with Windows; with only the old one, `date` and `datetime2` columns arrive as text. Oracle's `INTEGER` has 38 digits and arrives as a floating number: give the digits (`NUMBER(10)`) for a whole number |
 | `onServer` | On: the connection of this name on the report server; no address and no password is saved |

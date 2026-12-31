@@ -135,7 +135,7 @@ type
   end;
 
 const
-  Queries: array[0..4] of TNameQueries = (
+  Queries: array[0..5] of TNameQueries = (
     (Dialect: 'mssql';
       Tables: 'SELECT name FROM sys.objects WHERE type IN (''U'', ''V'') AND schema_id = SCHEMA_ID() AND LOWER(name) = LOWER(<wanted>)';
       Columns: 'SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(<quoted>)'),
@@ -154,6 +154,10 @@ const
     (Dialect: 'mysql';
       Tables: 'SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = :wanted';
       Columns: 'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :wanted'),
+    { a name is a CHAR filled up with blanks }
+    (Dialect: 'firebird';
+      Tables: 'SELECT TRIM(RDB$RELATION_NAME) FROM RDB$RELATIONS WHERE LOWER(TRIM(RDB$RELATION_NAME)) = :wanted';
+      Columns: 'SELECT TRIM(RDB$FIELD_NAME) FROM RDB$RELATION_FIELDS WHERE RDB$RELATION_NAME = :wanted'),
     { its columns are read from the file, one table at a time }
     (Dialect: 'sqlite';
       Tables: 'SELECT name FROM sqlite_master WHERE type IN (''table'', ''view'') AND lower(name) = :wanted';
@@ -169,7 +173,7 @@ end;
 
 const
   { is there a table of this name (<table>), where a name without a schema is looked for }
-  NamedTables: array[0..4] of TNameQueries = (
+  NamedTables: array[0..5] of TNameQueries = (
     (Dialect: 'mssql';
       Tables: 'SELECT COUNT(*) FROM sys.objects WHERE type IN (''U'', ''V'', ''SN'') AND schema_id IN (SCHEMA_ID(), SCHEMA_ID(''dbo'')) ' +
         'AND name = N<table>'),
@@ -182,6 +186,8 @@ const
         'AND c.relkind IN (''r'', ''p'', ''v'', ''m'', ''f'') AND pg_catalog.pg_table_is_visible(c.oid)'),
     (Dialect: 'mysql';
       Tables: 'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = <table>'),
+    (Dialect: 'firebird';
+      Tables: 'SELECT COUNT(*) FROM RDB$RELATIONS WHERE RDB$RELATION_NAME = <table>'),
     (Dialect: 'sqlite';
       Tables: 'SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type IN (''table'', ''view'') AND name = <table> COLLATE NOCASE) + ' +
         '(SELECT COUNT(*) FROM sqlite_temp_master WHERE type IN (''table'', ''view'') AND name = <table> COLLATE NOCASE)'));
@@ -203,7 +209,7 @@ type
   end;
 
 const
-  KeyQuestions: array[0..4] of TKeyQueries = (
+  KeyQuestions: array[0..5] of TKeyQueries = (
     { <base>: the database the table is in; <object>: the table itself. A partitioned index lists a column that is not in
       the key with the ordinal 0 }
     (Dialect: 'mssql';
@@ -243,6 +249,16 @@ const
         'AND k.EXTRA LIKE ''%auto_increment%''';
       Named: 'k.TABLE_SCHEMA = <schema>';
       Here: 'k.TABLE_SCHEMA = DATABASE()'),
+    { no schemas: <place> has nothing to add. A trigger that takes a number from a generator cannot be told }
+    (Dialect: 'firebird';
+      Key: 'SELECT TRIM(s.RDB$FIELD_NAME) FROM RDB$RELATION_CONSTRAINTS c ' +
+        'JOIN RDB$INDEX_SEGMENTS s ON s.RDB$INDEX_NAME = c.RDB$INDEX_NAME ' +
+        'WHERE c.RDB$CONSTRAINT_TYPE = ''PRIMARY KEY'' AND <place> AND c.RDB$RELATION_NAME = <table> ORDER BY s.RDB$FIELD_POSITION';
+      { from 3.0 on }
+      Numbered: 'SELECT TRIM(c.RDB$FIELD_NAME) FROM RDB$RELATION_FIELDS c ' +
+        'WHERE c.RDB$IDENTITY_TYPE IS NOT NULL AND <place> AND c.RDB$RELATION_NAME = <table>';
+      Named: '1 = 1';
+      Here: '1 = 1'),
     { only INTEGER, to the letter, is the number of the row }
     (Dialect: 'sqlite';
       Key: 'SELECT name FROM pragma_table_info(<place>) WHERE pk > 0 ORDER BY pk';
@@ -322,7 +338,10 @@ begin
     Result := 'postgresql'
   else
   if Told = 'Microsoft SQL Server' then
-    Result := 'mssql';
+    Result := 'mssql'
+  else
+  if Told.StartsWith('Firebird') then
+    Result := 'firebird';
 end;
 
 class function TActualNames.MostParts(const ADbms: string): Integer;
@@ -399,13 +418,13 @@ end;
 
 class function TActualNames.Fold(const AName, ADbms: string): string;
 begin
-  if (AName = '') or not MatchStr(ADbms, ['oracle', 'postgresql']) then
+  if (AName = '') or not MatchStr(ADbms, ['oracle', 'postgresql', 'firebird']) then
     Exit(AName);
   for var I := 1 to Length(AName) do
     if not (CharInSet(AName[I], ['A'..'Z', 'a'..'z', '_']) or (AName[I] > #127) or
       ((I > 1) and CharInSet(AName[I], ['0'..'9', '$', '#']))) then
       Exit(AName);
-  Result := if ADbms = 'oracle' then UpperCase(AName) else LowerCase(AName);
+  Result := if ADbms = 'postgresql' then LowerCase(AName) else UpperCase(AName);
 end;
 
 class function TActualNames.Exists(const AConnection: IDatabaseConnection; const ADialect: ISQLDialect; const ADbms: string;
@@ -621,7 +640,7 @@ end;
 
 class function TActualNames.Folded(const AProvider: IDatabaseProvider; const AName: string): string;
 begin
-  Result := if SameText(AProvider.Dialect.DialectName, 'oracle') then AnsiUpperCase(AName) else AName;
+  Result := if MatchText(AProvider.Dialect.DialectName, ['oracle', 'firebird']) then AnsiUpperCase(AName) else AName;
 end;
 
 class function TActualNames.Pick(const AName: string; const AKnown: TArray<string>): string;

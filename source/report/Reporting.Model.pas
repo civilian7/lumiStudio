@@ -201,7 +201,7 @@ type
   { where a query's rows come from }
   TReportConnectionKind = (rcDatabase, rcRest);
   { as Data.Sql's TDatabaseDriver, in its order }
-  TReportDriver = (rdSqlite, rdPostgresql, rdMysql, rdOracle, rdSqlserver, rdOdbc);
+  TReportDriver = (rdSqlite, rdPostgresql, rdMysql, rdOracle, rdSqlserver, rdOdbc, rdFirebird);
   TReportRestAuth = (rhNone, rhBearer, rhApiKey, rhBasic);
 
   (* A database or a REST service of the template's data module. Its texts may hold ${parameter}: "${dbPassword}"
