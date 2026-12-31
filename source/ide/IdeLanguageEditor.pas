@@ -11,7 +11,7 @@ interface
 uses
   System.SysUtils, System.Classes, System.Types, System.Generics.Collections, Vcl.WinForms, Vcl.WinControls,
   Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Panel, Vcl.Buttons, Vcl.Labels, Vcl.ComboBox, Vcl.Edit, Vcl.Memo, Vcl.Splitter,
-  Vcl.Grid, Vcl.GridStyleRules, IdeLanguageTexts;
+  Vcl.Grid, Vcl.GridStyleRules, Vcl.Bar, IdeLanguageTexts;
 {$ENDREGION}
 
 type
@@ -77,6 +77,8 @@ type
     { a command for each language beside Korean and English (tools.language.<code>): the ones there are now }
     procedure RefreshLanguageCommands;
     { the languages to choose from, under the title bar's button }
+    { the list of the IDE's languages, the one in use checked; Show puts it at a point of the screen }
+    function LanguageMenu: TPopupMenu;
     procedure ShowLanguageMenu(AX, AY: Integer);
     { what the search box, the list, the translation box and Save do }
     procedure SearchFor(const AText: string);
@@ -93,7 +95,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.StrUtils, System.UITypes, System.Math, Vcl.Base.Dialogs, Vcl.Commands, Vcl.Bar, Vcl.Themes, System.Json, System.Lang,
+  System.StrUtils, System.UITypes, System.Math, Vcl.Base.Dialogs, Vcl.Commands, Vcl.Themes, System.Json, System.Lang,
   Win32.UI.WindowsAndMessaging, IdeShell, IdeStrings, IdeMenus;
 {$ENDREGION}
 
@@ -735,14 +737,18 @@ begin
   AMenu.AddItem(AInfo.Title, procedure(ASender: TObject) begin Choose(); end).Checked := AInfo.Code = CurrentLangCode;
 end;
 
-procedure TIdeLanguageEditor.ShowLanguageMenu(AX, AY: Integer);
+function TIdeLanguageEditor.LanguageMenu: TPopupMenu;
 begin
   FindComponent('LanguageMenu').Free;
-  var Menu := TPopupMenu.Create(Self);
-  Menu.Name := 'LanguageMenu';
+  Result := TPopupMenu.Create(Self);
+  Result.Name := 'LanguageMenu';
   for var Info in IdeLanguages do
-    AddLanguageItem(Menu, Self, Info);
-  Menu.Popup(AX, AY);
+    AddLanguageItem(Result, Self, Info);
+end;
+
+procedure TIdeLanguageEditor.ShowLanguageMenu(AX, AY: Integer);
+begin
+  LanguageMenu.Popup(AX, AY);
 end;
 {$ENDREGION}
 

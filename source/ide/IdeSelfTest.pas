@@ -12921,6 +12921,13 @@ begin
     var ThemeFlipped := (Shell.Options.Theme <> ThemeBefore) and (Vcl.Themes.IsDarkTheme = (Shell.Options.Theme = 'dark')) and
       (Shell.TitleTheme.Glyph = (if Shell.Options.Theme = 'dark' then #$E706 else #$E708));
     Shell.ThemeToggleClick(nil);
+    var LanguageList := Shell.LanguageEditor.LanguageMenu;
+    var LanguagesChecked := 0;
+    for var Index := 0 to LanguageList.Items.Count - 1 do
+      if LanguageList.Items[Index].Checked then
+        Inc(LanguagesChecked);
+    Check('caption bar: the list of languages', (LanguageList.Items.Count = Length(IdeLanguages)) and
+      (LanguagesChecked = 1), Format('%d %d', [LanguageList.Items.Count, LanguagesChecked]));
     Check('caption bar: its buttons, notices, theme', BarOrder and BarHits and NoticeCounted and NoticeListed and
       ThemeFlipped and (Shell.Options.Theme = ThemeBefore), Format('%s %s %s %s %s', [BoolToStr(BarOrder, True),
       BoolToStr(BarHits, True), BoolToStr(NoticeCounted, True), BoolToStr(NoticeListed, True), BoolToStr(ThemeFlipped, True)]));
