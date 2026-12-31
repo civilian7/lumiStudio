@@ -20,6 +20,7 @@ Choose a subject at the left, or type a word in the search box above.
 ## Forms and screens
 
 - [Form file (.form) syntax (Korean)](form-syntax.md)
+- [Applications in several languages](app-languages.md)
 - [Entry screens](data-entry.md)
 - [Laying out the fields of a form](fields.md)
 - [Dialogs that close by themselves](dialogs.md)
