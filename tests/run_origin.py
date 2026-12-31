@@ -130,5 +130,16 @@ write(APP / 'Origin.fpr', PROGRAM.replace('begin', 'begin nothing_there;', 1))
 subprocess.run([str(LUMI), 'build', str(APP)], capture_output=True, timeout=300)
 check(version() == '1.2.3.2', 'a build that fails leaves the number', version())
 
+# "main" from a folder that is not the project's: a change there builds again, and so does one of a file beside it
+write(WORK / 'program' / 'Origin.fpr', PROGRAM.replace('begin', '{$I beside.inc}\nbegin', 1))
+write(WORK / 'program' / 'beside.inc', '{ one }\n')
+write(APP / 'Origin.lumiproj', '{ "main": "../program/Origin.fpr" }\n')
+build()
+check(build()[1], 'a main file from another folder, nothing changed: not built again')
+write(WORK / 'program' / 'Origin.fpr', PROGRAM.replace('begin', '{$I beside.inc}\nbegin', 1) + '{ changed }\n')
+check(not build()[1], 'a main file from another folder, changed: built again')
+write(WORK / 'program' / 'beside.inc', '{ two, changed }\n')
+check(not build()[1], 'a file it includes, changed: built again')
+
 print('ORIGIN OK' if not failures else f'ORIGIN FAILED: {failures}')
 sys.exit(1 if failures else 0)

@@ -5114,7 +5114,7 @@ end;
 { A build whose inputs have not changed since the last one that succeeded is not run again (Delphi's Compile: the
   compiler would still compile the program and link it - 2 s on a 200-unit project, docs\bench-delphi-2026-12-07.md).
   The inputs: lumi, the compiler and the platform library (LibStamp), the configuration files, the project's options
-  and configuration, every file in the project's folders, the folders of the units named with a file among them. The output
+  and configuration, every file in the project's folders, the folders of the main file and of the units named with a file among them. The output
   too: another configuration's build (debug, release) writes the same file. "lumi rebuild" builds everything again.
   Recorded in the units' folder (uptodate.json) with the build's diagnostics, which a skipped build reports again. }
 
@@ -5248,6 +5248,10 @@ begin
       for var Folder in SourcePaths do
         if Folders.IndexOf(ExcludeTrailingPathDelimiter(Folder)) < 0 then
           Folders.Add(ExcludeTrailingPathDelimiter(Folder));
+      { "main" may be from any folder, with the files it includes and the units it finds beside it }
+      var MainFolder := ExtractFileDir(ExpandFileName(AMain));
+      if Folders.IndexOf(MainFolder) < 0 then
+        Folders.Add(MainFolder);
 
       for var Folder in Folders do
       begin
