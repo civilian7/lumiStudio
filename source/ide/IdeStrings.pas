@@ -1276,6 +1276,7 @@ resourcestring
   SFormatImport = '가져오기(&I)...';
   SFormatExport = '내보내기(&E)...';
   SPanelTerminal = '터미널';
+  SPanelAssistant = 'AI 도우미';
   SPanelStructure = '구조';
   SPanelPalette = '도구 팔레트';
   SPanelProfiler = '프로파일러';
@@ -1418,7 +1419,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1381] of TResStringItem = (
+  IdeStringItems: array[0..1382] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2699,6 +2700,7 @@ const
     (Res: @SFormatImport; Name: 'SFormatImport'),
     (Res: @SFormatExport; Name: 'SFormatExport'),
     (Res: @SPanelTerminal; Name: 'SPanelTerminal'),
+    (Res: @SPanelAssistant; Name: 'SPanelAssistant'),
     (Res: @SMenuFile; Name: 'SMenuFile'),
     (Res: @SMenuOpenFolder; Name: 'SMenuOpenFolder'),
     (Res: @SMenuSave; Name: 'SMenuSave'),

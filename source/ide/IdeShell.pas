@@ -15,7 +15,7 @@ uses
   Vcl.TextEditor.SharedEditors, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Minimap, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.StatusBar, Vcl.ImageBox,
   LumiPe, LumiAbi, Vcl.RadioGroup, Vcl.ActionTargets, Vcl.CheckControls, Insight.Docs, Insight.XmlDoc, Insight.Diagram, Vcl.Mermaid, IdeModelViewer,
   IdeFormSearch, IdeStructSearch, IdeSpell, IdeDiagTools, IdeHeapSnapshots, IdeToolPalette, IdeSplash, IdeFormPositioner, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions,
-  IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual, IdeGit, IdeFileSync, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
+  IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual, IdeGit, IdeFileSync, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeAssistant, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
   IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeServiceRoutes, IdeMacros, IdePackageEditor, IdeComponentWizards, IdeMinimapPreview,
   IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeAgentApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
   IdeRepository, IdePhrases, IdeMarkdown;
@@ -542,8 +542,8 @@ type
     ExpandHistory: TArray<TPoint>;
     ExpandEditor: TCodeEditor;
     ExpandLast: TPoint;
-    { View > AI Assistant: the claude CLI started in the terminal (it reaches the IDE through lumi mcp) }
-    AssistantStarted: Boolean;
+    { View > AI Assistant: the agent CLI in its panel (it reaches the IDE through lumi mcp) }
+    Assistant: TIdeAssistant;
     { View > Model View: the viewer's tab (IdeModelViewer) }
     ModelViewer: TIdeModelViewer;
     { View > Data Explorer: the project's REST data sets (their URLs and fields); a resource's rows below }
@@ -1078,8 +1078,6 @@ type
     procedure InspectorValueChanged(ASender: TObject);
     procedure InspectorEditorClass(ASender: TObject; AItem: TInspectorItem; var AClass: TInspectorEditorClass);
     procedure BuildPaletteMenu(APopup: TPopupMenu);
-    { View > AI Assistant: the claude CLI in the terminal, the IDE its MCP server (lumi mcp --pid) }
-    procedure StartAssistant;
     { Component > Install Packages (Delphi's): a package loaded - its units' initialization registers their
       components, its Register procedures run - and the palette made again; '' or the error }
     function InstallDesignPackage(const AFileName: string): string;
@@ -2145,6 +2143,8 @@ begin
     end);
   NewPanel('errors', MessageArea.Errors, BottomDock);
   NewPanel('terminal', Terminal, BottomDock);
+  Assistant := TIdeAssistant.Create(Self);
+  NewPanel('assistant', Assistant.Terminal, BottomDock);
   SearchResults := TListBox.Create(Self);
   SearchResults.OnDblClickItem := SearchResultDblClick;
   SearchResults.OnPaintItem := SearchResultDraw;
@@ -2573,6 +2573,7 @@ begin
   BottomDock.Docking.AddFirstPanel('output');
   BottomDock.Docking.DockPanel('output', daCenter, 'errors');
   BottomDock.Docking.DockPanel('output', daCenter, 'terminal');
+  BottomDock.Docking.DockPanel('output', daCenter, 'assistant');
   BottomDock.Docking.DockPanel('output', daCenter, 'search');
   BottomDock.Docking.DockPanel('output', daCenter, 'refactorings');
   BottomDock.Docking.DockPanel('output', daCenter, 'bookmarks');
@@ -4219,6 +4220,7 @@ begin
     else if Panel.PanelId = 'heapSnapshots' then Panel.Title := SRes(@SPanelHeapSnapshots)
     else if Panel.PanelId = 'dependencies' then Panel.Title := PlainCaption(SRes(@SCmdViewUnitDependencies))
     else if Panel.PanelId = 'terminal' then Panel.Title := SRes(@SPanelTerminal)
+    else if Panel.PanelId = 'assistant' then Panel.Title := SRes(@SPanelAssistant)
     else if Panel.PanelId = 'structure' then Panel.Title := SRes(@SPanelStructure)
     else if Panel.PanelId = 'palette' then Panel.Title := SRes(@SPanelPalette);
   BuildMenu;
@@ -5475,7 +5477,7 @@ begin
       AskAddToRepository(Self, FormFile);
     end);
 
-  Router.Route('view.assistant', procedure begin StartAssistant; end);
+  Router.Route('view.assistant', procedure begin Assistant.Start; end);
 
   { Delphi's Install Packages: the list, each one on or off, Add, Remove (the package manager too) }
   Router.Route('component.installPackages', procedure begin InstallPackagesDialog; end);
@@ -8043,6 +8045,7 @@ begin
   ManualArea.Free;
   Git.Free;
   FileSync.Free;
+  Assistant.Free;
   Desktops.Free;
   MessageArea.Free;
   HelpArea.Free;
@@ -12368,6 +12371,13 @@ begin
       APopup.AddSeparator;
       APopup.AddItem(SRes(@SMenuClearList), procedure(ASender: TObject) begin Terminal.ClearHistory; end);
     end);
+  SetPanelMenu('assistant', procedure(APopup: TPopupMenu)
+    begin
+      APopup.AddItem(SRes(@SMenuCopyItem), procedure(ASender: TObject) begin Assistant.Terminal.EditCopy; end);
+      APopup.AddItem(SRes(@SMenuPaste), procedure(ASender: TObject) begin Assistant.Terminal.EditPaste; end);
+      APopup.AddSeparator;
+      APopup.AddItem(SRes(@SMenuClearList), procedure(ASender: TObject) begin Assistant.Terminal.ClearHistory; end);
+    end);
   { To-Do List (d7studio's TodoPopup): Open, Add, Edit, Delete, Copy }
   SetPanelMenu('todo', procedure(APopup: TPopupMenu)
     begin
@@ -14266,28 +14276,6 @@ begin
     'debug.stop', 'debug.locals', 'debug.callStack', 'test.list', 'test.run', 'test.runFailed', 'test.stop', 'test.create', 'form.components', 'form.add', 'form.setBounds',
     'form.createHandler'] do
     RegisterMcpTool(Id, ReadOnlyCommand(Id), (Id = 'editor.setText') or (Id = 'git.commit'));
-end;
-
-procedure TIdeShell.StartAssistant;
-begin
-  var Running := AssistantStarted and Terminal.IsAlive;
-  ShowTerminal;
-  if Running then
-    Exit;
-  { lumi mcp bound to this IDE (its pid): the claude CLI's MCP server, written where the IDE keeps its own files }
-  var Lumi := LumiExePath;
-  var Config := JsonObjectOf(['mcpServers', JsonObjectOf(['lumi', JsonObjectOf(['command', Lumi,
-    'args', JsonArrayOf(['mcp', '--pid', IntToStr(GetCurrentProcessId)])])])]);
-  var ConfigFile := ExtractFilePath(RecentFile) + 'mcp.json';
-  try
-    WriteJsonFile(ConfigFile, Config);
-  finally
-    Config.Free;
-  end;
-  if not Terminal.IsAlive then
-    Exit;
-  Terminal.SendText('claude --mcp-config "' + ConfigFile + '"' + #13);
-  AssistantStarted := True;
 end;
 
 { an event's parameters as its declaration has them - '(Sender: TObject; var Key: Word; Shift: TShiftState)' -
