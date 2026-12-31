@@ -1297,6 +1297,8 @@ type
     { the page's file is AFileName from now on (Save As, Rename Unit) }
     procedure SetPageFile(APage: TPageTabSheet; const AFileName: string);
     function OpenFile(const AFileName: string): TCodeEditor;
+    /// The file opened for going to a line of it: as OpenFile, a form file as its text (OpenFile gives nil there).
+    function OpenForPlace(const AFileName: string): TCodeEditor;
     procedure OpenToType(const AFileName: string);
     function ActiveEditor: TCodeEditor;
     procedure SaveActive;
@@ -7377,9 +7379,12 @@ begin
   if (Entry.FileName <> '') and FileExists(Entry.FileName) then
   begin
     RecordPlace;
-    var Opened := OpenFile(Entry.FileName);
-    Opened.TextPosition := GetPosition(Max(Entry.Column, 1), Max(Entry.Line, 1) - 1);
-    Opened.SetFocus;
+    var Opened := OpenForPlace(Entry.FileName);
+    if Assigned(Opened) then
+    begin
+      Opened.TextPosition := GetPosition(Max(Entry.Column, 1), Max(Entry.Line, 1) - 1);
+      Opened.SetFocus;
+    end;
   end
   else if Entry.Command <> '' then
     ExecuteCommand(Entry.Command);
@@ -10790,7 +10795,7 @@ begin
       ExecuteCommand('designer.select', '{"name":' + JsonQuote(FoundComponents[AIndex]) + '}');
     Exit;
   end;
-  var Editor := OpenFile(FoundAt[AIndex].FileName);
+  var Editor := OpenForPlace(FoundAt[AIndex].FileName);
   if Editor = nil then
     Exit;
   { the editor's columns count from 1, as Pos and the compiler's do }
@@ -14430,6 +14435,14 @@ begin
   end;
   { one undo step: the form and the code written for it (redo puts the caret back in the body) }
   AddUnitUndoStep(Design, FormBefore, UnitBefore, UnitText(UnitFile));
+end;
+
+function TIdeShell.OpenForPlace(const AFileName: string): TCodeEditor;
+begin
+  if not SameText(ExtractFileExt(AFileName), '.form') then
+    Exit(OpenFile(AFileName));
+  AddRecentFile(AFileName);
+  Result := FormDesigner.OpenAsText(AFileName);
 end;
 
 function TIdeShell.OpenFile(const AFileName: string): TCodeEditor;
@@ -19645,7 +19658,9 @@ begin
   if not FileExists(Diagnostic.FileName) then
     Exit;
   RecordPlace;
-  var Editor := OpenFile(Diagnostic.FileName);
+  var Editor := OpenForPlace(Diagnostic.FileName);
+  if Editor = nil then
+    Exit;
   { diagnostics count lines from 1, the editor from 0; columns from 1 in both }
   Editor.TextPosition := GetPosition(Diagnostic.Column, Diagnostic.Line - 1);
   Editor.SetFocus;

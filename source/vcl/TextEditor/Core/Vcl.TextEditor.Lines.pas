@@ -106,6 +106,7 @@ type
     function GetStrings(const AIndex: Integer): string;
     function GetText: string;
     procedure InsertItem(const AIndex: Integer; const AValue: string);
+    procedure SetBufferSize(const AValue: Integer);
     procedure SetCapacity(AValue: Integer);
     procedure SetCommaText(const AValue: string);
     procedure SetEncoding(const AValue: System.SysUtils.TEncoding);
@@ -187,7 +188,9 @@ type
     procedure Sort(const ABeginLine: Integer; const AEndLine: Integer); virtual;
     procedure SwapLines(const AIndex1, AIndex2: Integer);
     procedure Trim(const ATrimStyle: TTextEditorTrimStyle; const ABeginLine: Integer; const AEndLine: Integer);
-    property BufferSize: Integer read FBufferSize write FBufferSize;
+    /// How many bytes of a stream or file are read at a time (512 KB; an editor gives its FileMaxReadBufferSize).
+    /// Zero or less sets the default.
+    property BufferSize: Integer read FBufferSize write SetBufferSize;
     property Columns: Boolean read FColumns write SetColumns;
     property CommaText: string read GetCommaText write SetCommaText;
     property Count: Integer read FCount;
@@ -233,6 +236,9 @@ implementation
 
 uses
   System.Character, System.Math, System.EncodingDetect, Vcl.TextEditor.Encoding, Vcl.TextEditor.Language;
+
+const
+  DefaultReadBufferSize = 524288;
 
 { TTextEditorLines }
 
@@ -295,6 +301,7 @@ begin
   inherited Create;
 
   FCount := 0;
+  FBufferSize := DefaultReadBufferSize;
   FOwner := AOwner;
   FUpdateCount := 0;
   FLengthOfLongestLine := 0;
@@ -309,6 +316,14 @@ begin
   FLineBreak := lbCRLF;
   FEncoding := TEncoding.Default;
   Add(EmptyStr);
+end;
+
+procedure TTextEditorLines.SetBufferSize(const AValue: Integer);
+begin
+  if AValue > 0 then
+    FBufferSize := AValue
+  else
+    FBufferSize := DefaultReadBufferSize;
 end;
 
 destructor TTextEditorLines.Destroy;
