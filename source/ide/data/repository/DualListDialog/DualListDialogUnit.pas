@@ -4,7 +4,7 @@ interface
 
 uses
   System.Classes,
-  Vcl.Base.Forms,
+  Vcl.Forms,
   Vcl.Labels,
   Vcl.ListBox,
   Vcl.Buttons;

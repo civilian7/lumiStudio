@@ -76,6 +76,7 @@ type
     procedure FilesThereAndBack;
     procedure WidthsAsExcelHasThem;
     procedure WidthsStayAsTheyAre;
+    procedure RowHeightsOfTheFont;
     procedure CirclesAsExcelFindsThem;
     procedure CirclesIterated;
     procedure LongChains;
@@ -918,6 +919,39 @@ begin
     ReadFile('<sz val="11"/><name val="Verdana"/><scheme val="minor"/>', '', Cols, '<a:latin typeface="Impact"/><a:ea typeface=""/>');
     Chk.AreEqual('100 87 205 5 88', Widths, 'theme without a font');
   end;
+end;
+
+{ as measured in Excel 16 }
+procedure TSheetTests.RowHeightsOfTheFont;
+
+  procedure Check(const AName, ASize: string; AExpected: Integer; const AMore: string = '');
+  begin
+    ReadFile(AMore + '<sz val="' + ASize + '"/><name val="' + AName + '"/>', '<sheetFormatPr defaultRowHeight="15"/>', '');
+    Chk.AreEqual(AExpected, FSheet.DefaultRowHeight, AName + ' ' + ASize);
+  end;
+
+begin
+  Check('Calibri', '8', 15);
+  Check('Calibri', '11', 20);
+  Check('Calibri', '20', 35);
+  Check('Calibri', '11', 20, '<b/>');
+  Check('Arial', '10', 17);
+  Check('Verdana', '11', 19);
+  Check('Segoe UI', '9', 16);
+  Check('Segoe UI', '16', 34);
+  Check('맑은 고딕', '10', 18);
+  Check('맑은 고딕', '11', 22);
+  Check('맑은 고딕', '16', 35);
+  Check('굴림', '12', 19);
+  Check('굴림', '14', 25);
+  Check('굴림', '20', 34);
+  Check('Aptos', '10', 18);
+  Check('Aptos Narrow', '11', 20);
+
+  { the one that is not here: the height of the file. One the user has set: that too }
+  Check('No Such Font', '11', 20);
+  ReadFile('<sz val="11"/><name val="Calibri"/>', '<sheetFormatPr defaultRowHeight="30" customHeight="1"/>', '');
+  Chk.AreEqual(40, FSheet.DefaultRowHeight, 'customHeight');
 end;
 
 procedure TSheetTests.WidthsStayAsTheyAre;

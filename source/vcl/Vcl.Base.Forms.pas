@@ -271,8 +271,17 @@ type
     property ModalInside: TModalInside read FModalInside write FModalInside;
     { the window ShowModal would show it inside (ModalInside, its size, the active window's room), or nil }
     function ModalHost: TWinControl;
-    { Esc on a modal form: mrCancel (after its controls: a cancel button takes it first) }
+    { Enter goes to the default button and Esc to the cancel button; Esc nothing took ends a modal form with mrCancel }
     function DialogKey(AKey: Word): Boolean; override;
+    { the control in this form that has the focus, or nil; for a form shown inside another window too }
+    function FocusedInForm: TControl;
+    { FinishEdit of the focused control and of those around it, up to this form: what is being typed is the value then,
+      though the focus stays. A default button asks for it before its OnClick; a Save on a toolbar or a shortcut may ask
+      too. False: something typed is not a value - do nothing with the form yet }
+    function FinishFocusedEdit: Boolean;
+    { What is in the focused field was just saved: Esc goes back to this and not to what was there before
+      (TControl.KeepEdit) }
+    procedure KeepFocusedEdit;
     procedure UnusedEscape; override;
     { Esc is for the program's handlers first, and ends a modal form when they leave it (UnusedEscape); False: at once }
     function LooksAtEscape: Boolean; virtual;
@@ -765,8 +774,12 @@ var
   that takes the messages itself (a menu's) does too. }
 procedure NoticeUserInput(const AMsg: MSG);
 
-{ The form AControl is drawn into, or nil. }
+{ The form whose window AControl is drawn into, or nil. For a form shown inside another it is the outer one: use
+  FormAround for the form that holds the control. }
 function GetParentForm(AControl: TControl): TForm;
+
+{ The nearest form that holds AControl (or is it), or nil. Any platform form, a Vcl.Base.Forms.TForm too. }
+function FormAround(AControl: TControl): TForm;
 
 { Delphi's: disable this thread's other top-level windows (those visible and enabled now; not AActiveWindow), as
   a modal window does while it is shown - ShowModal itself uses these. The result goes to EnableTaskWindows,
@@ -1279,6 +1292,14 @@ begin
   W := AControl.WindowControl;
   if W is TForm then
     Result := TForm(W);
+end;
+
+function FormAround(AControl: TControl): TForm;
+begin
+  var Around := AControl;
+  while Assigned(Around) and not (Around is TForm) do
+    Around := Around.Parent;
+  Result := TForm(Around);
 end;
 
 var
@@ -2543,12 +2564,85 @@ begin
 end;
 
 function TForm.DialogKey(AKey: Word): Boolean;
-begin
-  Result := False;
-  if FModal and (AKey = VK_ESCAPE) and not LooksAtEscape then
+
+  function Takes(AControl: TControl): Boolean;
   begin
+    if AControl is TSurfaceControl then
+      Exit(TSurfaceControl(AControl).Perform(CM_DIALOGKEY, AKey, 0) <> 0);
+    var Message := Default(TMessage);
+    Message.Msg := CM_DIALOGKEY;
+    Message.WParam := AKey;
+    AControl.Dispatch(Message);
+    Result := Message.Result <> 0;
+  end;
+
+  { VCL's CM_DIALOGKEY to every visible control under AControl: the default button takes Enter, the cancel button Esc }
+  function Broadcast(AControl: TControl): Boolean;
+  begin
+    Result := False;
+    for var Index := 0 to AControl.ChildCount - 1 do
+    begin
+      var Child := AControl.Children[Index];
+      if not Child.Visible then
+        Continue;
+      if Takes(Child) or Broadcast(Child) then
+        Exit(True);
+    end;
+  end;
+
+begin
+  { the form first (some dialogs answer Esc themselves), then the focused control (a focused button takes Enter
+    before the default one - VCL makes only the focused button active), then every control under it, then the
+    platform's (Esc ends a modal form) }
+  var Window := WindowControl;
+  var Focused := if Assigned(Window) then Window.FocusedControl else nil;
+  if Assigned(Focused) and (FormAround(Focused) <> Self) then
+    Focused := nil;
+  if Takes(Self) or (Assigned(Focused) and Takes(Focused)) or Broadcast(Self) then
+    Exit(True);
+  Result := FModal and (AKey = VK_ESCAPE) and not LooksAtEscape;
+  if Result then
     FModalResult := IDCANCEL;
-    Result := True;
+end;
+
+function TForm.FocusedInForm: TControl;
+begin
+  Result := FocusedControl;
+  { a form shown inside another window has none of its own: that window keeps the focus, and it counts here when it is on
+    something in this form }
+  if (FHandle <> 0) or Assigned(Result) then
+    Exit;
+  var Window := WindowControl;
+  if not Assigned(Window) or (Window = Self) then
+    Exit;
+  var Inside: TControl := Window.FocusedControl;
+  while Assigned(Inside) and (Inside <> Self) do
+    Inside := Inside.Parent;
+  if Assigned(Inside) then
+    Result := Window.FocusedControl;
+end;
+
+function TForm.FinishFocusedEdit: Boolean;
+begin
+  var Around := FocusedInForm;
+  while Assigned(Around) and (Around <> Self) do
+  begin
+    { a change it tells of may take the control away }
+    var Next := Around.Parent;
+    if not Around.FinishEdit then
+      Exit(False);
+    Around := Next;
+  end;
+  Result := True;
+end;
+
+procedure TForm.KeepFocusedEdit;
+begin
+  var Around := FocusedInForm;
+  while Assigned(Around) and (Around <> Self) do
+  begin
+    Around.KeepEdit;
+    Around := Around.Parent;
   end;
 end;
 

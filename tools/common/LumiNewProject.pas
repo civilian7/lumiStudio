@@ -83,7 +83,7 @@ end;
 function ApplicationSource(const AName: string): string;
 begin
   Result := 'program ' + AName + ';' + sLineBreak + sLineBreak + '{$APPTYPE GUI}' + sLineBreak + sLineBreak +
-    'uses' + sLineBreak + '  Vcl.Styles, Vcl.Base.Forms;' + sLineBreak + sLineBreak +
+    'uses' + sLineBreak + '  Vcl.Styles, Vcl.Forms;' + sLineBreak + sLineBreak +
     '{$embedstr AppStyle ''app.css''}' + sLineBreak + sLineBreak +
     'begin' + sLineBreak + '  Application.Initialize;' + sLineBreak +
     '  Application.KeyEntry := True;' + sLineBreak + '  RegisterAppStyle(AppStyle, ''app.css'');' + sLineBreak +
@@ -123,12 +123,13 @@ begin
     Lines.Add('- `lumi run` - build and start the program; `lumi run --shot` saves a picture of its windows and ends it.');
   Lines.Add('- `lumi lint` - code that compiles but is likely wrong.');
   Lines.Add('- `lumi api TButton.OnClick` - the declaration and comment of a type, a member or a routine. Look it up instead of guessing.');
+  Lines.Add('  `--brief` shortens a type''s answer; `lumi api --search data folder` finds names by words.');
   if AKind = 'app' then
   begin
     Lines.Add('- `lumi form check *.form` - classes, properties and values of the form files.');
     Lines.Add('- `lumi form layout *.form` - texts that do not fit, controls outside their parent or over each other, and wrong CSS.');
     Lines.Add('- `lumi form shot MainUnit.form --out=out\shots` - pictures of a form, every page, without running the program.');
-    Lines.Add('- `lumi form schema TButton` - the properties and events a form file may set.');
+    Lines.Add('- `lumi form schema TButton` - the properties and events a form file may set (`--brief`, `TButton.Default`).');
   end;
   Lines.Add('');
   Lines.Add('`lumi mcp` offers these as tools (`lumi_build`, `lumi_run_shot`, ...); with the IDE open, also `verify.run`, `run.capture` and `app.*`.');
@@ -165,12 +166,14 @@ begin
     Lines.Add('    Bounds = (8, 8, 90, 28)');
     Lines.Add('    Anchors = [akLeft, akTop]');
     Lines.Add('    Caption = "Save"');
+    Lines.Add('    Default = true');
     Lines.Add('    OnClick = SaveButtonClick');
     Lines.Add('  }');
     Lines.Add('}');
     Lines.Add('```');
     Lines.Add('');
-    Lines.Add('One property a line, except in a collection item. `lumi form fmt File.form --write` puts a file in order.');
+    Lines.Add('One property a line, except in a collection item. `true` and `false` are written in lower case.');
+    Lines.Add('`lumi form fmt File.form --write` puts a file in order.');
     Lines.Add('');
     Lines.Add('## Tests');
     Lines.Add('');
@@ -185,6 +188,15 @@ begin
     Lines.Add('`SampleTests.pas` shows the form: a class marked `[Tests]`, its public methods marked `[Test]`, registered with');
     Lines.Add('`RegisterTests` in `initialization`, and the unit named in the program''s `uses`. `uses LumiTests` alone gives the');
     Lines.Add('attributes (`[Test]`, `[TestData(...)]`, `[Setup]`, `[TearDown]`) and `Check.Equal`, `Check.IsTrue`, `Check.Raises<E>`.');
+    Lines.Add('`lumi tests . --only=TClass.Method` runs one.');
+    Lines.Add('');
+    Lines.Add('## Testing forms');
+    Lines.Add('');
+    Lines.Add('A test can drive the real forms of an application (its folder in `paths`): set `Application.Unattended := True`,');
+    Lines.Add('create the form, `Show` it, call `Button.Click` and read the controls. A click that opens a modal dialog does');
+    Lines.Add('not return until the dialog closes: before it, start a `TTimer` (`Vcl.ExtCtrls`) whose `OnTimer` finds the open');
+    Lines.Add('dialog, fills it and clicks its OK or Cancel button. A test that hangs is stopped after `testTimeout` seconds');
+    Lines.Add('(`.lumiproj`, or `--timeout=`), and the message names the windows that were open.');
   end;
   Result := Lines.Text;
 end;
@@ -278,11 +290,11 @@ begin
   if Kind = 'app' then
   begin
     Source := ApplicationSource(AName)
-      .Replace('  Vcl.Styles, Vcl.Base.Forms;', '  Vcl.Styles, Vcl.Base.Forms,' + sLineBreak + '  MainUnit;')
+      .Replace('  Vcl.Styles, Vcl.Forms;', '  Vcl.Styles, Vcl.Forms,' + sLineBreak + '  MainUnit;')
       .Replace('  Application.Run;', '  Application.CreateForm(TMainForm, MainForm);' + sLineBreak + '  Application.Run;');
     TFile.WriteAllText(TPath.Combine(AFolder, 'MainUnit.pas'),
       'unit MainUnit;' + sLineBreak + sLineBreak + 'interface' + sLineBreak + sLineBreak +
-      'uses' + sLineBreak + '  Classes,' + sLineBreak + '  Vcl.Base.Forms,' + sLineBreak + '  Vcl.Labels,' + sLineBreak +
+      'uses' + sLineBreak + '  Classes,' + sLineBreak + '  Vcl.Forms,' + sLineBreak + '  Vcl.Labels,' + sLineBreak +
       '  Vcl.Edit,' + sLineBreak + '  Vcl.Buttons;' + sLineBreak + sLineBreak +
       'type' + sLineBreak + '  TMainForm = class(TForm)' + sLineBreak + '  published' + sLineBreak + '  end;' + sLineBreak +
       sLineBreak + 'var' + sLineBreak + '  MainForm: TMainForm;' + sLineBreak + sLineBreak + 'implementation' + sLineBreak +

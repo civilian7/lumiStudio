@@ -95,6 +95,7 @@ type
     FLefts: TArray<Integer>;
     { the heights rows without one of their own take from what is in them }
     FAutoHeights: TDictionary<Integer, Integer>;
+    FStyleHeights: TDictionary<Integer, Integer>;
 
     FDrag: TSheetDrag;
     FDragLine: Integer;
@@ -142,6 +143,7 @@ type
     function Scaled(ASize: Integer): Integer;
     function RowPixels(ARow: Integer): Integer;
     function AutoHeight(ARow: Integer): Integer;
+    function StyleHeight(AStyle: Integer): Integer;
     function DataBottomEdge: Integer;
     function ColX(ACol: Integer): Integer;
     function RowY(ARow: Integer): Integer;
@@ -372,6 +374,7 @@ uses
   Vcl.Clipbrd,
   Vcl.GridFilter,
   Vcl.ScrollBarRenderer,
+  Data.Excel.Xlsx.Widths,
   Data.Sheet.Formats,
   Data.Sheet.Xlsx;
 {$ENDREGION}
@@ -543,6 +546,7 @@ begin
   inherited Create(AOwner);
   FViews := TDictionary<TSheet, TSheetView>.Create;
   FAutoHeights := TDictionary<Integer, Integer>.Create;
+  FStyleHeights := TDictionary<Integer, Integer>.Create;
   FAreas := [TSheetArea.Cell(0, 0)];
   FTabCol := -1;
   FZoom := 100;
@@ -572,6 +576,7 @@ begin
   FClip.Free;
   FViews.Free;
   FAutoHeights.Free;
+  FStyleHeights.Free;
   inherited;
 end;
 
@@ -626,6 +631,7 @@ begin
   FViews.Clear;
   FSheet := nil;
   FBook := AWorkbook;
+  FStyleHeights.Clear;
   if (FBook <> nil) and (FBook.SheetCount > 0) then
     ShowSheet(FBook.Sheet(EnsureRange(FBook.ActiveAt, 0, FBook.SheetCount - 1)));
 end;
@@ -777,12 +783,28 @@ begin
   Result := Max(1, MulDiv(Round(Tall * FZoom / 100), CurrentPPI, 96));
 end;
 
+{ a row of one line in the font of a style, as Excel has it; in pixels of 96 dpi without the zoom }
+function TSheetGrid.StyleHeight(AStyle: Integer): Integer;
+begin
+  if FStyleHeights.TryGetValue(AStyle, Result) then
+    Exit;
+  var Style := FBook.StyleAt(AStyle);
+  Result := XlsxRowPixels(TXlsxFont.Create(Style.FontName, Style.FontSize));
+  { a font that is not here }
+  if Result = 0 then
+    Result := Ceil(Style.FontSize * 96 / 72 * 1.36);
+  FStyleHeights.Add(AStyle, Result);
+end;
+
 { in pixels of 96 dpi without the zoom }
 function TSheetGrid.AutoHeight(ARow: Integer): Integer;
 begin
   if FAutoHeights.TryGetValue(ARow, Result) then
     Exit;
   Result := FSheet.DefaultRowHeight;
+  var Lines := FSheet.Layout.Rows;
+  if (ARow < Length(Lines)) and (Lines[ARow].Style <> 0) then
+    Result := Max(Result, StyleHeight(Lines[ARow].Style));
   if ARow < FSheet.UsedRows then
     for var I := 0 to FSheet.UsedCols - 1 do
     begin
@@ -791,19 +813,18 @@ begin
         Continue;
       var Style := FBook.StyleAt(Cell.Style);
       var HasLines := (Cell.Value.Kind = svText) and Style.Wrap;
-      if (Style.FontSize <= 11) and not HasLines then
+      if (Cell.Style = 0) and not HasLines then
         Continue;
       { a merged cell has no say }
       if not FSheet.MergeAt(ARow, I).IsCell then
         Continue;
-      var LineHeight := Style.FontSize * 96 / 72 * 1.36;
       var Count := 1;
       if HasLines and (D2D <> nil) then
       begin
         UseFont(FSheet.LookAt(ARow, I));
         Count := Length(WrappedLines(Cell.Value.Text, Scaled(Round(FSheet.ColWidth(I) * FZoom / 100)) - Scaled(5), True));
       end;
-      Result := Max(Result, Min(546, Ceil(LineHeight * Count + 2)));
+      Result := Max(Result, Min(546, StyleHeight(Cell.Style) * Count));
     end;
   FAutoHeights.Add(ARow, Result);
 end;
@@ -811,8 +832,13 @@ end;
 { a file has the heights the texts give their rows }
 procedure TSheetGrid.MeasureRows;
 begin
-  if FSheet <> nil then
-    for var I := 0 to FSheet.UsedRows - 1 do
+  if FSheet = nil then
+    Exit;
+  for var I := 0 to FSheet.UsedRows - 1 do
+    FSheet.SeenHeight[I] := AutoHeight(I);
+  { the empty ones below that have a style or a height of the file }
+  for var I := FSheet.UsedRows to High(FSheet.Layout.Rows) do
+    if (FSheet.Layout.Rows[I].Style <> 0) or (FSheet.Layout.Rows[I].Seen > 0) then
       FSheet.SeenHeight[I] := AutoHeight(I);
 end;
 

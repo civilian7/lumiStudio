@@ -15,6 +15,7 @@ uses
   Winapi.Windows,
   Winapi.Messages,
   Vcl.Base.Controls,   { First: so that the TControl and TWinControl here do not hide those of the later units }
+  Vcl.Base.Forms,      { Before the other form units, for the same reason }
   Vcl.ActnList,     { TCustomAction: overriding ActionChange }
   Vcl.WinControls,
   Vcl.Graphics,
@@ -396,7 +397,7 @@ type
     { If it is a confirming button and input that could not be read remains, sends to that field and returns False }
     function  InputsRead: Boolean;
     { The scope this button looks at: an in-form dialog, or the form if none }
-    function  InputRoot(AForm: TCustomWinForm): TWinControl;
+    function  InputRoot(AForm: Vcl.Base.Forms.TForm): TWinControl;
     procedure Loaded; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure KeyPress(var AKey: Char); override;
@@ -5278,7 +5279,7 @@ procedure RepaintDefaultButtons(AFrom: TCustomButton);
   end;
 
 begin
-  var Form := Vcl.WinForms.GetParentForm(AFrom);
+  var Form := Vcl.Base.Forms.FormAround(AFrom);
   if Assigned(Form) and not (csDestroying in Form.ComponentState) then
     Walk(Form);
 end;
@@ -5423,8 +5424,8 @@ begin
     Exit(True);
   if not FDefault or not Enabled then
     Exit(False);
-  var Form := Vcl.WinForms.GetParentForm(Self);
-  Result := not Assigned(Form) or not (Form.ActiveControl is TCustomButton);
+  var Form := Vcl.Base.Forms.FormAround(Self);
+  Result := not Assigned(Form) or not (Form.FocusedInForm is TCustomButton);
 end;
 
 procedure TCustomButton.SetDefault(AValue: Boolean);
@@ -5622,7 +5623,7 @@ begin
   Invalidate;
 end;
 
-function TCustomButton.InputRoot(AForm: TCustomWinForm): TWinControl;
+function TCustomButton.InputRoot(AForm: Vcl.Base.Forms.TForm): TWinControl;
 begin
   Result := AForm;
   var LScope := FindModalScope(Self);
@@ -5641,7 +5642,7 @@ begin
     Exit;
   end;
 
-  var LForm := Vcl.WinForms.GetParentForm(Self);
+  var LForm := Vcl.Base.Forms.FormAround(Self);
   if Assigned(LForm) and not ((LForm is TCustomForm) and TCustomForm(LForm).AllowsUnreadInput) then
   begin
     Result := CheckInputsRead(InputRoot(LForm));
@@ -5650,7 +5651,7 @@ end;
 
 function TCustomButton.ValidateBeforeClick: Boolean;
 begin
-  var LForm := Vcl.WinForms.GetParentForm(Self);
+  var LForm := Vcl.Base.Forms.FormAround(Self);
   if LForm = nil then
   begin
     Exit(True);
@@ -5682,8 +5683,6 @@ begin
 end;
 
 procedure TCustomButton.RunClick;
-var
-  LForm: TCustomWinForm;
 begin
   { 화면에 보이는 것과 다른 값이 저장되지 않게. Enter·단축 글쇠·마우스·코드의 Click 이 모두 여기로 온다 }
   if not InputsRead then
@@ -5742,7 +5741,7 @@ begin
     end
     else
     begin
-      LForm := Vcl.WinForms.GetParentForm(Self);
+      var LForm := Vcl.Base.Forms.FormAround(Self);
       if LForm <> nil then
       begin
         LForm.ModalResult := FModalResult;
@@ -6023,9 +6022,9 @@ begin
     Exit(True);
   end;
 
-  var LForm := Vcl.WinForms.GetParentForm(Self, False);
-  Result := Assigned(LForm) and (LForm.ActiveControl <> nil) and
-    (Vcl.WinForms.GetParentForm(LForm.ActiveControl, False) = LForm);
+  var LForm := Vcl.Base.Forms.FormAround(Self);
+  Result := Assigned(LForm) and (LForm.FocusedInForm <> nil) and
+    (Vcl.Base.Forms.FormAround(LForm.FocusedInForm) = LForm);
 end;
 
 function TCustomButton.GivesUpInput: Boolean;
@@ -6051,7 +6050,7 @@ begin
     Exit(True);
   end;
 
-  var LForm := Vcl.WinForms.GetParentForm(Self);
+  var LForm := Vcl.Base.Forms.FormAround(Self);
   Result := not Assigned(LForm) or LForm.FinishFocusedEdit;
   { 저장한 뒤의 Esc 가 저장하기 전 값으로 되돌리지 않게 }
   if Result and Assigned(LForm) then
@@ -6107,13 +6106,13 @@ begin
     LParent := LParent.Parent;
   end;
 
-  var LForm := Vcl.WinForms.GetParentForm(Self);
-  if not Assigned(LForm) or not Assigned(LForm.ActiveControl) then
+  var LForm := Vcl.Base.Forms.FormAround(Self);
+  if not Assigned(LForm) or not Assigned(LForm.FocusedInForm) then
   begin
     Exit(True);
   end;
 
-  Result := ScopeObject(LForm.ActiveControl) = ScopeObject(Self);
+  Result := ScopeObject(LForm.FocusedInForm) = ScopeObject(Self);
 end;
 
 function TCustomButton.OnEntryForm: Boolean;

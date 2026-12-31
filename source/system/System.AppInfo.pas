@@ -68,6 +68,10 @@ type
     function StateFile: string;
   end;
 
+  /// <summary>Where the program keeps its files: the data folder, config, cache and log folders of the user.
+  ///   <c>Application.Paths.Data</c> is where to save the program's own data.</summary>
+  /// <remarks>A folder is not made until something makes it (<c>ForceDirectories</c>). With a <c>portable</c> file
+  ///   beside the program, or <c>LUMI_APP_ROOT</c> set, the writable folders are under that one folder.</remarks>
   TAppPaths = class
   strict private
     FFolder, FExeDir, FRoot: string;
@@ -88,12 +92,19 @@ type
     destructor Destroy; override;
     { the folders of another name (TAppInfo when Title or Company changes) }
     procedure Rename(const ACompany, AName: string);
+    /// <summary>The folder of the user's settings files (roaming application data).</summary>
     function Config: string;
+    /// <summary>The folder to save the program's data in, per user (local application data).</summary>
     function Data: string;
+    /// <summary>The folder for files that can be made again (Data\Cache).</summary>
     function Cache: string;
+    /// <summary>The folder for log files (Data\Logs).</summary>
     function Logs: string;
+    /// <summary>The folder shared by all users of the computer (public application data).</summary>
     function Machine: string;
+    /// <summary>The user's Documents folder.</summary>
     function Documents: string;
+    /// <summary>The folder of the program file; it may not be writable.</summary>
     function ExeDir: string;
     { the files the application ships beside its executable: <exe>\data }
     function Resources: string;

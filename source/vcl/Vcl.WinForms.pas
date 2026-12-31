@@ -220,17 +220,9 @@ type
     constructor CreateNew(AOwner: TComponent; Dummy: Integer = 0); virtual;
     destructor Destroy; override;
     function ShowModal: Integer; override;
-    function DialogKey(AKey: Word): Boolean; override;
     function IsKeyForm: Boolean; override;
     procedure FormKey(AStage: TKeyStage; var AKey: Word; AShift: TShiftState; APreview: Boolean); override;
     function LooksAtEscape: Boolean; override;
-    { FinishEdit of the focused control and of those around it, up to this form: what is being typed is the value then,
-      though the focus stays. A default button asks for it before its OnClick; a Save on a toolbar or a shortcut may ask
-      too. False: something typed is not a value - do nothing with the form yet }
-    function FinishFocusedEdit: Boolean;
-    { What is in the focused field was just saved: Esc goes back to this and not to what was there before
-      (TControl.KeepEdit) }
-    procedure KeepFocusedEdit;
     procedure Release;
     { what Release queued }
     procedure ReleaseNow;
@@ -864,20 +856,7 @@ end;
 
 function TCustomWinForm.GetActiveControl: Vcl.Base.Controls.TControl;
 begin
-  Result := FocusedControl;
-  { 주의: 창 안에 뜬 폼(제 창 없음)의 포커스는 그 폼을 그리는 창이 적어 둔다(TControl.SetFocus) — 그쪽의 포커스가
-    이 폼 안이면 그것이 이 폼의 ActiveControl 이다. 아니면 늘 nil 이라, 입력칸에 건 첫 포커스를 대화상자가
-    「아직 없다」며 첫 단추로 옮겼다(TDialog.WMStartUp 의 SelectFirst). }
-  if (FHandle <> 0) or Assigned(Result) then
-    Exit;
-  var Window := WindowControl;
-  if not Assigned(Window) or (Window = Self) then
-    Exit;
-  var Inside: Vcl.Base.Controls.TControl := Window.FocusedControl;
-  while Assigned(Inside) and (Inside <> Self) do
-    Inside := Inside.Parent;
-  if Assigned(Inside) then
-    Result := Window.FocusedControl;
+  Result := FocusedInForm;
 end;
 
 procedure TCustomWinForm.SetActiveControl(AValue: Vcl.Base.Controls.TControl);
@@ -1373,35 +1352,6 @@ begin
   Result := inherited ShowModal;
 end;
 
-function TCustomWinForm.DialogKey(AKey: Word): Boolean;
-
-  { VCL's CM_DIALOGKEY to every visible control under AControl: the default button takes Enter, the cancel
-    button Esc (SC's buttons answer it) }
-  function Broadcast(AControl: Vcl.Base.Controls.TControl): Boolean;
-  begin
-    Result := False;
-    for var Index := 0 to AControl.ChildCount - 1 do
-    begin
-      var Child := AControl.Children[Index];
-      if not Child.Visible then
-        Continue;
-      if (Child.Perform(CM_DIALOGKEY, AKey, 0) <> 0) or Broadcast(Child) then
-        Exit(True);
-    end;
-  end;
-
-begin
-  { the form first (SC's dialogs answer Esc themselves), then the focused control (a focused button takes Enter
-    before the default one - VCL makes only the focused button active), then every control under it, then the
-    platform's (Esc ends a modal form) }
-  var Window := WindowControl;
-  var Focused := if Assigned(Window) then Window.FocusedControl else nil;
-  if Assigned(Focused) and (GetParentForm(Focused) <> Self) then
-    Focused := nil;
-  Result := (Perform(CM_DIALOGKEY, AKey, 0) <> 0) or (Assigned(Focused) and (Focused.Perform(CM_DIALOGKEY, AKey, 0) <> 0)) or
-    Broadcast(Self) or inherited DialogKey(AKey);
-end;
-
 procedure TCustomWinForm.WMNextDlgCtl(var Message: TMessage);
 begin
   Message.Result := 0;
@@ -1446,30 +1396,6 @@ end;
 function TCustomWinForm.LooksAtEscape: Boolean;
 begin
   Result := FKeyPreview;
-end;
-
-function TCustomWinForm.FinishFocusedEdit: Boolean;
-begin
-  var Around := GetActiveControl;
-  while Assigned(Around) and (Around <> Self) do
-  begin
-    { a change it tells of may take the control away }
-    var Next := Around.Parent;
-    if not Around.FinishEdit then
-      Exit(False);
-    Around := Next;
-  end;
-  Result := True;
-end;
-
-procedure TCustomWinForm.KeepFocusedEdit;
-begin
-  var Around := GetActiveControl;
-  while Assigned(Around) and (Around <> Self) do
-  begin
-    Around.KeepEdit;
-    Around := Around.Parent;
-  end;
 end;
 
 { free after the messages being handled now (Delphi's Release) }

@@ -653,7 +653,13 @@ begin
     GetPropList(AClass.ClassInfo, tkAny, List, False);
     for var Index := 0 to Count - 1 do
       if List^[Index]^.PropType^.Kind = tkClass then
-        AddSchemaClass(GetTypeData(List^[Index]^.PropType)^.ClassType, AClasses);
+      begin
+        var PropClass := GetTypeData(List^[Index]^.PropType)^.ClassType;
+        AddSchemaClass(PropClass, AClasses);
+        { and what a collection's items are: what a collection item may set }
+        if PropClass.InheritsFrom(TCollection) then
+          AddSchemaClass(CollectionItemClass(AClass, List^[Index]), AClasses);
+      end;
   finally
     FreeMem(List);
   end;
@@ -667,7 +673,7 @@ begin
     Result := Result + (if Result = '' then '' else ',') + '"' + FormFileJsonEscape(GetEnumName(ATypeInfo, Ordinal)) + '"';
 end;
 
-function PropSchemaJson(AInfo: PPropInfo): string;
+function PropSchemaJson(AOwner: TClass; AInfo: PPropInfo): string;
 begin
   var TypeInfo := AInfo^.PropType;
   var Kind := '';
@@ -702,6 +708,12 @@ begin
         else
           Kind := 'object';
         Extra := ',"class":"' + FormFileJsonEscape(PropClass.ClassName) + '"';
+        if Kind = 'collection' then
+        begin
+          var ItemClass := CollectionItemClass(AOwner, AInfo);
+          if Assigned(ItemClass) then
+            Extra := Extra + ',"item":"' + FormFileJsonEscape(ItemClass.ClassName) + '"';
+        end;
       end;
   else
     Kind := 'other';
@@ -754,7 +766,7 @@ begin
         try
           GetPropList(SchemaClass.ClassInfo, tkAny, List, False);
           for var PropIndex := 0 to Count - 1 do
-            Props := Props + (if Props = '' then '' else ',') + PropSchemaJson(List^[PropIndex]);
+            Props := Props + (if Props = '' then '' else ',') + PropSchemaJson(SchemaClass, List^[PropIndex]);
         finally
           FreeMem(List);
         end;

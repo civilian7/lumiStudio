@@ -50,6 +50,10 @@ function XlsxWidthToPixels(AWidth: Double; ADigitWidth: Integer): Integer;
 function XlsxPixelsToWidth(APixels, ADigitWidth: Integer): Double;
 /// <summary>Pixels of a column with no width written. ACharacters is baseColWidth (default 8).</summary>
 function XlsxDefaultColumnPixels(ADigitWidth: Integer; ACharacters: Integer = 8): Integer;
+/// <summary>The height Excel gives a row of one line in this font (96 DPI pixels); 0 when the font is not on this
+/// computer. Bold and italic do not change it. A row without a height of its own is as tall as the tallest of its
+/// fonts, whatever height the file has written for it.</summary>
+function XlsxRowPixels(const AFont: TXlsxFont): Integer;
 
 implementation
 
@@ -242,6 +246,45 @@ begin
         Inc(Total, Extent.cx);
       end;
       Result := (Total + 9) div 10;
+    finally
+      SelectObject(Context, Before);
+      DeleteObject(Font);
+    end;
+  finally
+    DeleteDC(Context);
+  end;
+end;
+
+function XlsxRowPixels(const AFont: TXlsxFont): Integer;
+const
+  { the fonts Office keeps to itself: the part below the base line, of their size }
+  AptosDescent = 0.275;
+begin
+  Result := 0;
+  var Context := CreateCompatibleDC(0);
+  if Context = 0 then
+    Exit;
+  try
+    var PixelSize := Floor(AFont.Size * 96 / 72 + 0.5);
+    if not HasFont(Context, AFont.Name) then
+    begin
+      if SameText(AFont.Name, 'Aptos') or SameText(AFont.Name, 'Aptos Narrow') then
+        Result := PixelSize + Round(PixelSize * AptosDescent) + 1;
+      Exit;
+    end;
+
+    var Font := CreateFont(-PixelSize, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+      DEFAULT_QUALITY, 0, PChar(AFont.Name));
+    if Font = 0 then
+      Exit;
+    var Before := SelectObject(Context, Font);
+    try
+      { found by measuring 28 fonts in nine sizes in Excel 16: the size and the part below the base line; what rises
+        above the size counts twice, as if the row were kept even around the text }
+      var Metrics: TEXTMETRICW;
+      if GetTextMetricsW(Context, @Metrics) then
+        Result := PixelSize + Metrics.tmDescent + 1 +
+          2 * Max(Max(0, Metrics.tmAscent - PixelSize), Ord(Metrics.tmExternalLeading > 2));
     finally
       SelectObject(Context, Before);
       DeleteObject(Font);

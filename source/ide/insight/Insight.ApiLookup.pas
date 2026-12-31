@@ -50,13 +50,16 @@ type
     { AName: a type (TButton), its member (TButton.OnClick) or a routine (Format); the caller frees the answer. Raises
       when there is nothing of the name }
     function Lookup(const AName, AMember: string; AExamples: Integer): TJsonObject;
+    { the types, members and routines whose name or first comment paragraph has every word of AWords, those whose
+      names have them first: for when the name is not known. The caller frees the answer }
+    function Search(const AWords: TArray<string>): TJsonObject;
   end;
 
 implementation
 
 {$REGION 'uses'}
 uses
-  System.Math, System.StrUtils, System.IOUtils, System.RegularExpressions, Winapi.Windows;
+  System.Math, System.StrUtils, System.IOUtils, System.RegularExpressions, Winapi.Windows, Insight.Docs;
 {$ENDREGION}
 
 { a name with what follows it in its declaration: parameters, a result's or a field's type }
@@ -450,7 +453,8 @@ begin
     Found.Node.Line, 'declaration', Found.Node.Detail]);
   try
     var Comment := PlainComment(CommentAt(Found.FileName, Found.Node.Line));
-    if Comment <> '' then
+    { a member asked for: the class's comment would be most of the answer }
+    if (Comment <> '') and (Member = '') then
       Result.S['comment'] := Comment;
     for var Other in Others do
       Result.A['alsoIn'].Add(Other);
@@ -511,6 +515,93 @@ begin
     Result.Free;
     raise;
   end;
+end;
+
+function TApiLookup.Search(const AWords: TArray<string>): TJsonObject;
+const
+  Most = 30;
+var
+  Words: TArray<string>;
+  { "rank|length|name" to sort by, with what is said of it }
+  Found: TStringList;
+
+  { in a name a word may be any part of it (CamelCase); in a comment it has to begin a word: "lent" is not in
+    "equivalent" }
+  function HasAll(const AText: string; AAtStart: Boolean = False): Boolean;
+  begin
+    for var Word in Words do
+      if not (if AAtStart then TRegEx.IsMatch(AText, '\b' + TRegEx.Escape(Word)) else AText.Contains(Word)) then
+        Exit(False);
+    Result := True;
+  end;
+
+  procedure Take(const AFullName, AShort, AUnit: string; const ALines: TArray<string>; ANode: TOutlineNode);
+  begin
+    var Name := AShort.ToLower;
+    var Comment := PlainComment(DeclarationComment(ALines, ANode.Line)).Replace(#13, '');
+    var Blank := Pos(#10#10, Comment);
+    if Blank > 0 then
+      Comment := Copy(Comment, 1, Blank - 1);
+    Comment := Comment.Replace(#10, ' ');
+    var Rank := if HasAll(Name) then 1 else if HasAll(AFullName.ToLower) then 2 else
+      if HasAll(AFullName.ToLower + ' ' + Comment.ToLower, True) then 3 else 0;
+    if Rank = 0 then
+      Exit;
+    { Windows' own declarations and the internal units are seldom what is looked for: after all the others }
+    var Low := AUnit.ToLower;
+    if Low.StartsWith('win32.') or Low.StartsWith('winapi.') or Low.Contains('.internal.') then
+      Inc(Rank, 5);
+    var Line := AFullName + (if ANode.Detail = '' then '' else Declared('', ANode.Detail)) + '  (' + AUnit + ')';
+    if Comment <> '' then
+      Line := Line + ' - ' + (if Length(Comment) > 160 then Copy(Comment, 1, 160) + '...' else Comment);
+    Found.Add(Format('%d|%.4d|%s'#9'%s', [Rank, Length(AFullName), AFullName, Line]));
+  end;
+
+begin
+  Words := nil;
+  for var Word in AWords do
+    if Trim(Word) <> '' then
+      Words := Words + [Trim(Word).ToLower];
+  if Words = nil then
+    raise Exception.Create('search: a word or more');
+  Found := autofree TStringList.Create;
+  var Files: TArray<string> := nil;
+  if ProjectFolder <> '' then
+    Files := SearchFiles('*.pas', ProjectFolder);
+  for var FileName in SearchFiles('*.pas', FRoot + 'source') do
+    { not the IDE's own code }
+    if not FileName.ToLower.Contains('\source\ide\') then
+      Files := Files + [FileName];
+  for var FileName in Files do
+  begin
+    var Text := UnitText(FileName);
+    var Lower := Text.ToLower;
+    if not HasAll(Lower) then
+      Continue;
+    var Outline := FileOutline(FileName);
+    if Outline = nil then
+      Continue;
+    var Lines := Text.Replace(#13#10, #10).Split([#10]);
+    for var Type_ in Outline.Types do
+    begin
+      if Type_.InImplementation then
+        Continue;
+      Take(Type_.Name, Type_.Name, Outline.UnitName, Lines, Type_);
+      for var I := 0 to Type_.Count - 1 do
+        if IsMember(Type_[I]) then
+          Take(Type_.Name + '.' + Type_[I].Name, Type_[I].Name, Outline.UnitName, Lines, Type_[I]);
+    end;
+    for var I := 0 to Outline.Root.Count - 1 do
+      if (Outline.Root[I].Kind in [okRoutine, okVar, okConst]) and not Outline.Root[I].InImplementation then
+        Take(Outline.Root[I].Name, Outline.Root[I].Name, Outline.UnitName, Lines, Outline.Root[I]);
+  end;
+  Found.Sort;
+  Result := JsonObjectOf(['found', Found.Count]);
+  var List := Result.A['results'];
+  for var I := 0 to Min(Most, Found.Count) - 1 do
+    List.Add(Copy(Found[I], Pos(#9, Found[I]) + 1, MaxInt));
+  if Found.Count > Most then
+    Result.S['note'] := 'the first ' + IntToStr(Most) + ': add a word to narrow it';
 end;
 
 end.

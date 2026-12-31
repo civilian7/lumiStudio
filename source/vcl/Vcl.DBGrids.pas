@@ -133,8 +133,8 @@ type
   end;
 
   /// <summary>
-  ///   Column of <see cref="TDBGrid"/>. Can also be used with Delphi's names (<c>Field</c>, <c>FieldName</c>,
-  ///   <c>Title.Caption</c>).
+  ///   Column of <see cref="TDBGrid"/>. In a form file set <c>DataField</c> and <c>Title = "Name"</c>; Delphi's
+  ///   <c>FieldName</c> and <c>Title.Caption</c> work in code only.
   /// </summary>
   /// <remarks>
   ///   Warning: the type of <c>Grid.Columns[0]</c> is <see cref="TGridColumn"/> and its <c>Title</c> is a string.

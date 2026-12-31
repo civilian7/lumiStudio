@@ -150,6 +150,7 @@ begin
     procedure(ACall: TCommandCall)
     begin
       Paused();
+      Debugger.Settle;
       var Frames := TJsonArray.Create;
       for var Index := 0 to Debugger.CallStack.Items.Count - 1 do
       begin
@@ -226,6 +227,7 @@ begin
     procedure(ACall: TCommandCall)
     begin
       Paused();
+      Debugger.Settle;
       var Locals := TJsonArray.Create;
       for var Index := 0 to Debugger.LocalVariables.RootNodes.Count - 1 do
       begin
