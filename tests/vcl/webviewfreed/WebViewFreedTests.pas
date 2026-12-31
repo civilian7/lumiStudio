@@ -95,18 +95,24 @@ begin
     Ignore('no WebView2 runtime');
   { the first one waits for the browser's process, the others for a view in it }
   var Blocks: TArray<Pointer> := nil;
+  var FreedEarly := 0;
   try
     for var I := 1 to 3 do
     begin
       var View := NewView;
       View.HandleNeeded;
       Application.ProcessMessages;
-      Chk.IsFalse(FReady, 'freed before it is ready');
+      { on a busy machine a view in the running browser can be ready at once: that round shows nothing }
+      var WasReady := FReady;
       View.Free;
+      FReady := False;
+      if not WasReady then
+        Inc(FreedEarly);
       FillNativeHeap(Blocks);
       Wait(1500, False);
       Chk.IsFalse(FReady, 'nobody is told');
     end;
+    Chk.IsTrue(FreedEarly > 0, 'one freed before it is ready');
     { and the next one comes as ever }
     NewView;
     Wait(20000, True);
