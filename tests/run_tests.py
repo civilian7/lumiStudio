@@ -406,7 +406,10 @@ for project in ['ai', 'testing/attributes', 'testing/windows', 'testing/insight'
     run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'tests', str(ROOT / 'tests' / project)], capture_output=True,
                          timeout=600, creationflags=FLAGS)
     tests_out = run.stdout.decode('utf-8', 'replace')
-    check(run.returncode == 0 and 'tests: ok' in tests_out, project + ': LumiTests', tests_out[-600:])
+    # the failed tests by name: warnings printed after them would push them out of the end
+    failed = [line for line in tests_out.splitlines() if ' error ' in line]
+    check(run.returncode == 0 and 'tests: ok' in tests_out, project + ': LumiTests',
+          '\n'.join(failed[:20]) or tests_out[-600:])
 # 2e'''. lumimysql loads MySQL's authentication plugins from beside libmariadb.dll, PATH emptied of other copies
 run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / 'db' / 'mysql_plugin_dir.py')], capture_output=True,
                      timeout=120, creationflags=FLAGS)

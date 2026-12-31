@@ -220,8 +220,17 @@ begin
     try
       Shot.PixelFormat := pf32bit;
       Shot.SetSize(Host.ClientWidth, Host.ClientHeight);
-      PrintWindow(Host.Handle, Shot.Canvas.Handle, 3);
-      var Seen := ColorToRGB(Shot.Canvas.Pixels[60, 60]);
+      { black until Windows has put the window's first frame together }
+      var Seen: TColor := 0;
+      for var I := 1 to 40 do
+      begin
+        PrintWindow(Host.Handle, Shot.Canvas.Handle, 3);
+        Seen := ColorToRGB(Shot.Canvas.Pixels[60, 60]);
+        if Seen <> 0 then
+          Break;
+        Application.ProcessMessages;
+        Sleep(50);
+      end;
       Chk.IsTrue((GetRValue(Seen) > 60) and (GetRValue(Seen) < 230) and (GetGValue(Seen) < 40) and (GetBValue(Seen) < 40),
         Format('panel %d: dark red, not %d,%d,%d', [Ord(AOverAPanel), GetRValue(Seen), GetGValue(Seen), GetBValue(Seen)]));
     finally

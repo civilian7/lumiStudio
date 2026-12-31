@@ -113,6 +113,14 @@ class Ide:
         env['PATH'] = bindir + ';' + env['PATH']
         env['LOCALAPPDATA'] = os.path.join(work, 'appdata')
         env['LUMI_INPUT_TRACE'] = os.path.join(work, 'input.log')
+        stand_in = os.path.join(work, 'agent.py')
+        with open(stand_in, 'w', encoding='utf-8') as f:
+            f.write('import sys\nfor line in iter(sys.stdin.readline, ""):\n'
+                    '    open(sys.argv[1], "a", encoding="utf-8").write(line)\n    if line.strip() == "stop": break\n')
+        settings = os.path.join(env['LOCALAPPDATA'], 'Lumi', 'lumiStudio')
+        os.makedirs(settings, exist_ok=True)
+        with open(os.path.join(settings, 'options.json'), 'w', encoding='utf-8') as f:
+            json.dump({'assistantCommand': '"%s" -I -X utf8 "%s" "%s"' % (sys.executable, stand_in, os.path.join(work, 'agent.txt'))}, f)
         self.process = subprocess.Popen([os.path.join(bindir, 'lumiStudio.exe'), project], cwd=work, env=env)
         self.info = os.path.join(env['LOCALAPPDATA'], 'Lumi', 'ide', '%d.json' % self.process.pid)
         self.window = until(lambda: os.path.exists(self.info) and self.main_window(), 40)
@@ -749,7 +757,152 @@ def windows_by_key(ide):
     return None
 
 
-PATHS = [first_program, windows_by_key, rename_in_the_code, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
+def git(*args):
+    subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'core.autocrlf=false', *args],
+                   cwd=project, check=True, capture_output=True, creationflags=0x08000000)
+
+
+def write(path, text):
+    with open(path, 'w', encoding='utf-8', newline='\r\n') as f:
+        f.write(text)
+
+
+def open_review(ide):
+    """in a git repository of its own, View > Tool Windows > Review Changes: the files as they are now are the baseline"""
+    git('init', '-q')
+    git('add', '-A')
+    git('commit', '-q', '-m', 'start')
+    ide.menu('보기', '도구 창', '변경 검토')
+    ide.see('파일 되돌리기')
+    if ide.call('review.files')['files']:
+        raise RuntimeError('changes right after the baseline')
+
+
+def listed(ide):
+    return {os.path.basename(item['path']): item['change'] for item in ide.call('review.files')['files']}
+
+
+def answer_revert(ide, name, answer):
+    """the file chosen in the list, Revert File, the question answered"""
+    ide.click('새로 고침', 'Button')
+    row = until(lambda: next((r for r in ide.look() if r['name'].startswith(name + '   ')), None))
+    if not row:
+        raise RuntimeError(name + ' is not in the list')
+    ide.click(row, at=(20, row['height'] // 2))
+    ide.click('파일 되돌리기')
+    if not until(ide.question):
+        raise RuntimeError('no question before a file is reverted')
+    ide.click(answer, 'Button')
+    until(lambda: not ide.question())
+
+
+def review_reverts_a_file(ide):
+    """another program changes a unit: Revert File brings the text back, Ctrl+Z in the editor the change"""
+    open_review(ide)
+    changed = FILES['Form1.pas'].replace('Classes, ', 'Classes, SysUtils, ').replace('implementation\n', 'implementation\n\n// added\n')
+    write(UNIT, changed)
+    answer_revert(ide, 'Form1.pas', '예')
+    if not until(lambda: disk(UNIT) == FILES['Form1.pas']):
+        return 'the file is not as at the baseline'
+    if 'Form1.pas' in listed(ide):
+        return 'a reverted file is still listed'
+    ide.call('ide.openFile', path=UNIT)
+    ide.show('code')
+    ide.click(ide.editor(), at=(160, 200))
+    for _ in range(2):   # the click that moved the caret is a step of its own
+        if ide.text() == FILES['Form1.pas']:
+            ide.press('Ctrl+Z')
+    return wrong(ide.text() == changed, 'Ctrl+Z does not bring the change back in one step')
+
+
+def review_reverts_one_change(ide):
+    """two changes, the first one's menu > Revert: the second one stays"""
+    open_review(ide)
+    write(UNIT, FILES['Form1.pas'].replace('unit Form1;\n', 'unit Form1;\n// first\n').replace('{$R *.form}\n', '{$R *.form}\n// second\n'))
+    ide.click('새로 고침', 'Button')
+    until(lambda: any(r['name'].startswith('Form1.pas   ') for r in ide.look()))
+    sides = sorted((r for r in ide.look() if 'TextEditor' in r['cls'] or 'CodeEditor' in r['cls']), key=lambda r: -r['x'])
+    if not sides:
+        return 'the comparison shows no text: %s' % sorted({r['cls'] for r in ide.last})
+    ide.click(sides[0], at=(100, 22), right=True)
+    ide.click('되돌리기', 'MenuItem')
+    if not until(lambda: '// first' not in disk(UNIT)):
+        return 'the change is not reverted'
+    return wrong('// second' in disk(UNIT), 'the other change is gone too')
+
+
+def review_keeps_unsaved_text(ide):
+    """typed and not saved, and the file changed outside too: a revert is refused, neither is lost"""
+    ide.type('//mine')
+    open_review_text = ide.text()
+    ide.menu('보기', '도구 창', '변경 검토')
+    ide.see('파일 되돌리기')
+    outside = FILES['Form1.pas'].replace('implementation\n', 'implementation\n\n// theirs\n')
+    write(UNIT, outside)
+    time.sleep(1.5)
+    while ide.question():
+        ide.press('Esc')
+        time.sleep(0.3)
+    answer_revert(ide, 'Form1.pas', '예')
+    if not until(ide.question):
+        return 'a refused revert says nothing'
+    ide.press('Esc')
+    until(lambda: not ide.question())
+    if disk(UNIT) != outside:
+        return 'the other program\'s text was written over'
+    ide.call('ide.openFile', path=UNIT)
+    kept = ide.text() == open_review_text
+    write(UNIT, open_review_text)
+    return wrong(kept, 'what was typed is gone')
+
+
+def review_added_and_deleted(ide):
+    """a new file stays when the question is answered with No; a deleted one comes back"""
+    open_review(ide)
+    added = os.path.join(project, 'New.pas')
+    write(added, '// a new file, like no other\nconst Answer = 42;\n')
+    os.remove(OTHER)
+    if listed(ide) != {'New.pas': 'added', 'Other.pas': 'deleted'}:
+        return 'listed: %s' % listed(ide)
+    answer_revert(ide, 'New.pas', '아니요')
+    if not os.path.exists(added):
+        return 'No deletes the file'
+    answer_revert(ide, 'Other.pas', '예')
+    return wrong(until(lambda: os.path.exists(OTHER) and disk(OTHER) == FILES['Other.pas']), 'the deleted file is not back')
+
+
+def assistant_again(ide):
+    """View > Tool Windows > AI Assistant with a command of the test's (no agent, nothing is sent anywhere): it starts
+    again after it has ended, and the selection goes into its input without Enter"""
+    state = lambda: ide.call('assistant.state')
+    for run in ('first', 'second'):
+        ide.menu('보기', '도구 창', 'AI 도우미')
+        if not until(lambda: state()['running'], 5):
+            return 'the %s start: not running' % run
+        if run == 'first':
+            ide.type('stop')
+            ide.press('Enter')
+            if not until(lambda: not state()['running'], 5):
+                return 'the command did not end'
+    got = os.path.join(work, 'agent.txt')
+    ide.call('ide.openFile', path=UNIT)
+    ide.show('code')
+    ide.click(ide.editor(), at=(160, 200), right=True)
+    ide.click('AI 도우미로 보내기', 'MenuItem')
+    until(lambda: not state()['pending'], 8)
+    time.sleep(0.5)
+    before = disk(got)
+    ide.press('Enter')
+    if not until(lambda: '@Form1.pas#L' in disk(got), 5):
+        return 'the place did not arrive: %r' % disk(got)
+    ide.type('stop')
+    ide.press('Enter')
+    until(lambda: not state()['running'], 5)
+    return wrong('@Form1.pas' not in before, 'it was sent without Enter')
+
+
+PATHS = [first_program, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
+         review_added_and_deleted, assistant_again, windows_by_key, rename_in_the_code, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
          save_while_typing_a_property, delete_key_while_typing_a_property, save_from_the_project_tree, find_and_find_again,
          undo_and_redo_on_the_form, delete_component,

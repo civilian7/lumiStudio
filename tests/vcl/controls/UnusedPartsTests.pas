@@ -424,7 +424,10 @@ begin
   Result := True;
   var Process: DWORD := 0;
   GetWindowThreadProcessId(AWindow, Process);
-  if (Process = GetCurrentProcessId) and IsWindowVisible(AWindow) and
+  { by its class too: Windows puts such windows into a process itself (the input indicator) }
+  var ClassText: array[0..63] of Char;
+  GetClassName(AWindow, @ClassText[0], Length(ClassText));
+  if (Process = GetCurrentProcessId) and IsWindowVisible(AWindow) and SameText(PChar(@ClassText[0]), 'Static') and
     (GetWindowLong(AWindow, GWL_EXSTYLE) and (WS_EX_TRANSPARENT or WS_EX_LAYERED) = WS_EX_TRANSPARENT or WS_EX_LAYERED) then
     PWindow(AData)^ := AWindow;
 end;
