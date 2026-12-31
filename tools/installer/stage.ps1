@@ -103,6 +103,17 @@ Copy-Tree (Join-Path $Root 'redist\win64') (Join-Path $Out 'redist\win64') @('*.
 foreach ($Part in @('bin', 'msg', 'runtime', 'share', 'units', 'units-release')) {
   if (Test-Path (Join-Path $Toolchain $Part)) { Copy-Tree (Join-Path $Toolchain $Part) (Join-Path $Out "toolchain\$Part") }
 }
+# of its programs those lumi and a build use: a toolchain that compiles itself also has Free Pascal's other utilities
+# (its text IDE, fppkg, pas2js, ...)
+$Compiler = Join-Path $Out 'toolchain\bin\x86_64-win64'
+$CompilerFiles = 'ar.exe', 'as.exe', 'chmcmd.exe', 'chmls.exe', 'fpc.cfg', 'fpc.exe', 'fpcjres.exe', 'fpcmkcfg.exe', 'fpcres.exe',
+  'ld.exe', 'mccompact.exe', 'mccompact.o', 'mka64ins.exe', 'mkarmins.exe', 'mkx86inl.exe', 'mkx86ins.exe', 'mkz80ins.exe',
+  'moon-base.cfg', 'moon-release-base.cfg', 'msg2inc.exe', 'nm.exe', 'objcopy.exe', 'objdump.exe', 'ppcx64.exe', 'ppudump.exe',
+  'ppufiles.exe', 'ppumove.exe', 'strip.exe', 'windres.exe'
+foreach ($Needed in $CompilerFiles) {
+  if (-not (Test-Path (Join-Path $Compiler $Needed))) { throw "the toolchain has no ${Needed}" }
+}
+Get-ChildItem $Compiler | Where-Object { $CompilerFiles -notcontains $_.Name } | Remove-Item -Recurse -Force
 # the compiler is GPL: its license texts travel in toolchain\share\doc\mooncompiler, and where its source is
 $CompilerBranch = $Lock['branch']
 $CompilerCommit = $Lock['commit']

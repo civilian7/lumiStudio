@@ -765,6 +765,16 @@ var
   FrameTables: TObjectDictionary<UInt64, TFrameTable>;
 {$ENDIF}
 
+{ a thread of the current process is still in the step over the breakpoint at AAddress: its int3 stays out. Another
+  process may have one at the same address }
+function IsSteppedOver(AAddress: UInt64): Boolean;
+begin
+  Result := False;
+  for var Pair in RearmAddresses do
+    if (Pair.Value = AAddress) and Threads.ContainsKey(Pair.Key) then
+      Exit(True);
+end;
+
 procedure AddLoaded(ABase: UInt64; const APath: string);
 begin
   {$IFDEF LINUX}
@@ -856,7 +866,7 @@ begin
     if ModuleAt(Breakpoints[I].Address, ModuleName, Offset) and (Breakpoints[I].Address - Offset = ABase) then
       Breakpoints.Delete(I);
   for var Pair in RearmAddresses.ToArray do
-    if ModuleAt(Pair.Value, ModuleName, Offset) and (Pair.Value - Offset = ABase) then
+    if Threads.ContainsKey(Pair.Key) and ModuleAt(Pair.Value, ModuleName, Offset) and (Pair.Value - Offset = ABase) then
       RearmAddresses.Remove(Pair.Key);
 
   {$IFDEF LINUX}
@@ -1641,6 +1651,16 @@ begin
   LoadState(if Processes.IndexOf(Back) >= 0 then Back else Processes[0]);
 end;
 
+{ a child ended: told, its state gone, the program's the current one again }
+procedure ChildEnded(ACode: Integer; AStatus: Cardinal);
+begin
+  Emit(JsonObjectOf(['event', 'process', 'id', ProcessId, 'state', 'exited', 'code', ACode]));
+  Resume(StopThread, AStatus);
+  Processes.Remove(Current);
+  Current := nil;
+  LoadState(Processes[0]);
+end;
+
 procedure EnsureVariables;
 begin
   if Variables = nil then
@@ -2194,6 +2214,9 @@ begin
           Ended := True;
           HasEndedInCall := True;
           EndedCode := Integer(Event.ExitProcess.dwExitCode);
+          { this event is the one to go on from }
+          PendingProcess := Event.dwProcessId;
+          PendingThread := Event.dwThreadId;
           Done := True;
         end;
       EXCEPTION_DEBUG_EVENT:
@@ -2237,7 +2260,7 @@ begin
           begin
             var Passed := RearmAddresses[Event.dwThreadId];
             RearmAddresses.Remove(Event.dwThreadId);
-            if (BreakpointAt(Passed) >= 0) and not RearmAddresses.ContainsValue(Passed) then
+            if (BreakpointAt(Passed) >= 0) and not IsSteppedOver(Passed) then
               Lifted := Lifted + [Passed];
           end
           else
@@ -2976,8 +2999,19 @@ begin
     HandleCommands;
     if HasEndedInCall then
     begin
-      Resume(StopThread, DBG_CONTINUE);
+      HasEndedInCall := False;
+      if Current <> Processes[0] then
+      begin
+        { a child: the program runs on }
+        Stopped := False;
+        ChildEnded(EndedCode, DBG_CONTINUE);
+        Continue;
+      end;
       DetachChildren;
+      Resume(StopThread, DBG_CONTINUE);
+      {$IFDEF MSWINDOWS}
+      WaitForSingleObject(Process, 5000);
+      {$ENDIF}
       Emit(JsonObjectOf(['event', 'exited', 'code', EndedCode]));
       Break;
     end;
@@ -3263,7 +3297,7 @@ begin
             begin
               RearmAddresses.Remove(Event.dwThreadId);
               { the last of the threads that step over it writes it back }
-              if (BreakpointAt(RearmAddress) >= 0) and not RearmAddresses.ContainsValue(RearmAddress) then
+              if (BreakpointAt(RearmAddress) >= 0) and not IsSteppedOver(RearmAddress) then
                 WriteByte(RearmAddress, $CC);
               Rearmed := True;
             end;
@@ -3325,14 +3359,7 @@ begin
       EXIT_PROCESS_DEBUG_EVENT:
         if Current <> Processes[0] then
         begin
-          { a child ended: told, its state gone, the program's the current one again }
-          Emit(JsonObjectOf(['event', 'process', 'id', ProcessId, 'state', 'exited', 'code',
-            Integer(Event.ExitProcess.dwExitCode)]));
-          Resume(Event.dwThreadId, Status);
-          var Ended := Current;
-          Processes.Remove(Ended);
-          Current := nil;
-          LoadState(Processes[0]);
+          ChildEnded(Integer(Event.ExitProcess.dwExitCode), Status);
           Continue;
         end
         else

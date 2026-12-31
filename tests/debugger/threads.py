@@ -1,7 +1,7 @@
 """lumidbg on tests\\debugger\\threads\\Threaded: threads running into one breakpoint, a thread's own values, steps out of a
 thread's routine, an access to nil, a package's code. Prints one line a check; exit code = failures.
 --wsl=<distribution>: the Linux program and debugger, in that distribution (session.py); a child process too."""
-import json, queue, subprocess, sys, threading
+import json, os, queue, subprocess, sys, threading
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding='utf-8')
@@ -30,8 +30,9 @@ def line_of(text):
 
 
 class Session:
-    def __init__(self, *arguments):
-        self.process = subprocess.Popen([*LUMIDBG, *arguments], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8', bufsize=1)
+    def __init__(self, *arguments, **environment):
+        self.process = subprocess.Popen([*LUMIDBG, *arguments], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8', bufsize=1,
+                                        env=dict(os.environ, **environment))
         self.events, self.log = queue.Queue(), []
         threading.Thread(target=self.read, daemon=True).start()
 
@@ -125,6 +126,36 @@ for how in ('stop', 'closed'):
     else:
         session.process.stdin.close()
     check(session.end(), 'threads: the debugger ends (%s)' % how)
+# a call that ends the program: the answer, then the end, and the debugger ends too
+session = Session('run', str(EXE))
+session.wait('ready')
+session.ask('break', 'breakpoint', file='Threaded.pas', line=nil)
+session.ask('continue', 'stopped')
+session.send('eval', expr='Leave(7)', id='leave', calls=True)
+end = session.wait('exited')
+check(end.get('event') == 'exited' and end.get('code') == 7, 'threads: a call that ends the program', session.log[-3:])
+check(session.end(), 'threads: the debugger ends after it')
+# the same in a child process: that one ends, the program runs on
+if not WSL:
+    session = Session('run', str(EXE), '--spawn', LUMIDBG_CHILDREN='1')
+    main = session.wait('started')['process']
+    session.wait('ready')
+    session.ask('break', 'breakpoint', file='Threaded.pas', line=nil)
+    stop = session.ask('continue', 'stopped')
+    check(stop.get('line') == nil and stop.get('process') not in (None, main), 'threads: a stop in a child process', stop)
+    session.send('eval', expr='Leave(9)', id='leave', calls=True)
+    stop = session.wait('stopped')
+    ended = [e for e in session.log if e['event'] == 'process' and e.get('state') == 'exited']
+    check([e.get('code') for e in ended] == [9] and stop.get('line') == nil and stop.get('process') == main,
+          'threads: a call that ends the child, the program goes on', [ended, stop])
+    session.ask('clear', 'breakpoint', file='Threaded.pas', line=nil)
+    end = {}
+    for _ in range(4):
+        end = session.ask('continue', 'stopped')
+        if end.get('event') in ('exited', 'closed'):
+            break
+    check(end.get('event') == 'exited' and end.get('code') == 5, 'threads: and ends itself', end)
+    check(session.end(), 'threads: the debugger ends after both')
 if WSL:
     left = subprocess.run(['wsl', '-d', WSL, '--exec', 'pgrep', '-x', 'Threaded'], capture_output=True, text=True).stdout
     check(left.strip() == '', 'threads: no program left', left)

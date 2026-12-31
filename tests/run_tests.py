@@ -857,6 +857,14 @@ if code == 0:
                          encoding='utf-8', timeout=180, creationflags=FLAGS)
     bad = [line for line in run.stdout.splitlines() if line.startswith('FAIL')]
     check(run.returncode == 0 and not bad, 'debugger: a session', '; '.join(bad) or run.stdout[-300:] + run.stderr[-300:])
+# threads that run into each other's breakpoints, calls that end the program
+code, result = lumi('build', ROOT / 'tests' / 'debugger' / 'threads')
+check(code == 0, 'debugger: the program with threads builds', str(result)[:200])
+if code == 0:
+    run = subprocess.run([sys.executable, str(ROOT / 'tests' / 'debugger' / 'threads.py')], capture_output=True, text=True,
+                         encoding='utf-8', timeout=180, creationflags=FLAGS)
+    bad = [line for line in run.stdout.splitlines() if line.startswith('FAIL')]
+    check(run.returncode == 0 and not bad, 'debugger: threads', '; '.join(bad) or run.stdout[-300:] + run.stderr[-300:])
 
 # line information through the packages' separate debug files (-Xg): an RTL frame (StrToInt) with its file and
 # line from rtl.dbg beside rtl.fpl (bin, where programs run while developed); without the .dbg, the package's

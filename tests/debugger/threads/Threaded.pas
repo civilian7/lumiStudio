@@ -39,7 +39,19 @@ begin
   ANumber^ := 1; { nil }
 end;
 
+{ called by the debugger; --leave keeps it in the program }
+function Leave(ACode: Integer): Integer;
 begin
+  Halt(ACode);
+  Result := ACode;
+end;
+
+begin
+  if ParamStr(1) = '--leave' then
+    Leave(1);
+  { a child process of its own, to its end }
+  if ParamStr(1) = '--spawn' then
+    ExecuteProcess(ParamStr(0), '');
   var Workers: array[1..6] of TWorker;
   for var I := 1 to 6 do
   begin
