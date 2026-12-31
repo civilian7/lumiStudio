@@ -21,10 +21,11 @@ type
   cannot start.
   AIdleMs: how long it may say nothing (0: as long as it likes) before it is stopped with everything it started;
   AStopped^ then True. ACancel^ True, set by another thread: stopped as well, AStopped^ stays False.
-  ADesktop: the desktop its windows are on ('' this program's), see TOwnDesktop. }
+  ADesktop: the desktop its windows are on ('' this program's), see TOwnDesktop. AWindows^: of one stopped for
+  saying nothing, the windows it had open, as "Caption" (class), comma separated ('' none) - what it waits in. }
 function RunCapture(const AExe: string; const AArgs: array of string; const ADir: string; AWithStderr: Boolean;
   AOnChunk: TRunChunk; out AOutput: RawByteString; AIdleMs: Cardinal = 0; AStopped: PBoolean = nil;
-  const ADesktop: string = ''; ACancel: PBoolean = nil): Cardinal;
+  const ADesktop: string = ''; ACancel: PBoolean = nil; AWindows: PString = nil): Cardinal;
 
 type
   { a desktop nobody sees: the windows of a program started on it neither show on the user's screen nor take the keys
@@ -145,9 +146,76 @@ begin
     Sleep(20);
 end;
 
+function EnumDesktopWindows(ADesktop: THandle; ACallback: Pointer; AParam: NativeInt): BOOL; stdcall;
+  external 'user32.dll';
+function OpenDesktopW(AName: PWideChar; AFlags: DWORD; AInherit: BOOL; AAccess: DWORD): THandle; stdcall;
+  external 'user32.dll';
+function IsProcessInJob(AProcess, AJob: THandle; out AResult: BOOL): BOOL; stdcall; external 'kernel32.dll';
+
+type
+  TWindowList = record
+    Job: THandle;
+    Count: Integer;
+    Text: string;
+  end;
+  PWindowList = ^TWindowList;
+
+function TakeWindow(AWindow: HWND; AParam: NativeInt): BOOL; stdcall;
+const
+  Most = 5;
+  QueryLimited = $1000;
+begin
+  Result := True;
+  var List := PWindowList(AParam);
+  var Id: DWORD := 0;
+  GetWindowThreadProcessId(AWindow, @Id);
+  if not IsWindowVisible(AWindow) then
+    Exit;
+  var Process := OpenProcess(QueryLimited, False, Id);
+  if Process = 0 then
+    Exit;
+  var Ours: BOOL := False;
+  IsProcessInJob(Process, List^.Job, Ours);
+  CloseHandle(Process);
+  if not Ours or (List^.Count >= Most) then
+    Exit;
+  var Caption: array[0..255] of WideChar;
+  var Name: array[0..255] of WideChar;
+  { of another process's window: what is kept of it, nothing is asked of the program that hangs }
+  Caption[GetWindowTextW(AWindow, @Caption[0], 255)] := #0;
+  Name[GetClassNameW(AWindow, @Name[0], 255)] := #0;
+  { one without a title says nothing (Windows' own input windows on a desktop of its own) }
+  if Caption[0] = #0 then
+    Exit;
+  Inc(List^.Count);
+  if List^.Text <> '' then
+    List^.Text := List^.Text + ', ';
+  List^.Text := List^.Text + '"' + string(PWideChar(@Caption[0])) + '" (' + string(PWideChar(@Name[0])) + ')';
+end;
+
+{ the visible windows of the job's processes, on the desktop they are on }
+function WindowsOf(AJob: THandle; const ADesktop: string): string;
+const
+  ReadAndEnumerate = $0041;
+begin
+  var List := Default(TWindowList);
+  List.Job := AJob;
+  var Desktop: THandle := 0;
+  if ADesktop <> '' then
+  begin
+    Desktop := OpenDesktopW(PWideChar(ADesktop), 0, False, ReadAndEnumerate);
+    if Desktop = 0 then
+      Exit('');
+  end;
+  EnumDesktopWindows(Desktop, @TakeWindow, NativeInt(@List));
+  if Desktop <> 0 then
+    CloseDesktop(Desktop);
+  Result := List.Text;
+end;
+
 function RunCapture(const AExe: string; const AArgs: array of string; const ADir: string; AWithStderr: Boolean;
   AOnChunk: TRunChunk; out AOutput: RawByteString; AIdleMs: Cardinal; AStopped: PBoolean; const ADesktop: string;
-  ACancel: PBoolean): Cardinal;
+  ACancel: PBoolean; AWindows: PString): Cardinal;
 begin
   AOutput := '';
   if Assigned(AStopped) then
@@ -195,6 +263,8 @@ begin
         begin
           if Assigned(AStopped) and not IsCancelled then
             AStopped^ := True;
+          if Assigned(AWindows) and not IsCancelled then
+            AWindows^ := WindowsOf(Job, ADesktop);
           TerminateJobObject(Job, 1);
           TerminateProcess(Info.hProcess, 1);
           WaitForJob(Job);

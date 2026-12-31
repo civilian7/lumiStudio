@@ -33,7 +33,9 @@ type
   { the events of a test program while it runs: Feed for each line of its output, Finish when it has ended }
   TTestReader = class
   private
-    FRunning, FStep, FUnhandled: string;
+    FRunning, FStep, FUnhandled, FWindows: string;
+    { the last lines the running test wrote that are no events }
+    FSaid: TArray<string>;
     FDone: string;
     FHasEvents: Boolean;
     FRun, FFailed, FErrors, FIgnored: Integer;
@@ -113,15 +115,29 @@ const
   { the tests' own programs look here before they start themselves again on another desktop (tests\common\OwnDesktop) }
   DesktopVariable = 'LUMI_TEST_DESKTOP';
 begin
+  var Windows := '';
   if not AHidden then
-    Exit(Integer(RunCapture(AExe, AArgs, ADir, True, AOnChunk, ARaw, Cardinal(ATimeout) * 1000, @AStopped, '', ACancel)));
-  var Desktop := autofree TOwnDesktop.Create;
-  SetEnvironmentVariable(DesktopVariable, PChar(Desktop.Name));
-  try
-    Result := Integer(RunCapture(AExe, AArgs, ADir, True, AOnChunk, ARaw, Cardinal(ATimeout) * 1000, @AStopped, Desktop.Name,
-      ACancel));
-  finally
-    SetEnvironmentVariable(DesktopVariable, nil);
+    Result := Integer(RunCapture(AExe, AArgs, ADir, True, AOnChunk, ARaw, Cardinal(ATimeout) * 1000, @AStopped, '',
+      ACancel, @Windows))
+  else
+  begin
+    var Desktop := autofree TOwnDesktop.Create;
+    SetEnvironmentVariable(DesktopVariable, PChar(Desktop.Name));
+    try
+      Result := Integer(RunCapture(AExe, AArgs, ADir, True, AOnChunk, ARaw, Cardinal(ATimeout) * 1000, @AStopped,
+        Desktop.Name, ACancel, @Windows));
+    finally
+      SetEnvironmentVariable(DesktopVariable, nil);
+    end;
+  end;
+  { what it had open when it was stopped, told as an event of its output: whoever reads the events has it }
+  if Windows <> '' then
+  begin
+    var Event := autofree JsonObjectOf(['event', 'windows', 'text', Windows]);
+    var Line: RawByteString := #10 + UTF8Encode(Event.ToJSON(True)) + #10;
+    ARaw := ARaw + Line;
+    if Assigned(AOnChunk) then
+      AOnChunk(Line);
   end;
 end;
 
@@ -159,12 +175,25 @@ begin
     Exit;
   var Text := EventIn(ALine);
   if Text = '' then
+  begin
+    if Trim(ALine) <> '' then
+    begin
+      FSaid := FSaid + [Trim(ALine)];
+      if Length(FSaid) > 3 then
+        Delete(FSaid, 0, 1);
+    end;
     Exit;
+  end;
   var Event := autofree ParseJsonObject(Text);
   if Event = nil then
     Exit;
-  FHasEvents := True;
   var Kind := Event.S['event'];
+  if Kind = 'windows' then
+  begin
+    FWindows := Event.S['text'];
+    Exit;
+  end;
+  FHasEvents := True;
   if Kind = 'done' then
   begin
     FDone := Text;
@@ -175,6 +204,7 @@ begin
   begin
     FRunning := Text;
     FStep := '';
+    FSaid := nil;
   end
   else if Kind = 'step' then
     FStep := Event.S['name']
@@ -226,6 +256,11 @@ begin
     Why := FStep + ': ' + Why;
   if FUnhandled <> '' then
     Why := Why + ': ' + FUnhandled;
+  { a window left open is most often a modal form or a message box nobody answers }
+  if FWindows <> '' then
+    Why := Why + '; open windows: ' + FWindows;
+  if FSaid <> nil then
+    Why := Why + '; last output: ' + string.Join(' | ', FSaid);
   if FRunning <> '' then
   begin
     var Event := autofree ParseJsonObject(FRunning);

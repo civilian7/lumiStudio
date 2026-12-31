@@ -188,6 +188,15 @@ begin
     Lines.Add('`SampleTests.pas` shows the form: a class marked `[Tests]`, its public methods marked `[Test]`, registered with');
     Lines.Add('`RegisterTests` in `initialization`, and the unit named in the program''s `uses`. `uses LumiTests` alone gives the');
     Lines.Add('attributes (`[Test]`, `[TestData(...)]`, `[Setup]`, `[TearDown]`) and `Check.Equal`, `Check.IsTrue`, `Check.Raises<E>`.');
+    Lines.Add('`lumi tests . --only=TClass.Method` runs one.');
+    Lines.Add('');
+    Lines.Add('## Testing forms');
+    Lines.Add('');
+    Lines.Add('A test can drive the real forms of an application (its folder in `paths`): set `Application.Unattended := True`,');
+    Lines.Add('create the form, `Show` it, call `Button.Click` and read the controls. A click that opens a modal dialog does');
+    Lines.Add('not return until the dialog closes: before it, start a `TTimer` (`Vcl.ExtCtrls`) whose `OnTimer` finds the open');
+    Lines.Add('dialog, fills it and clicks its OK or Cancel button. A test that hangs is stopped after `testTimeout` seconds');
+    Lines.Add('(`.lumiproj`, or `--timeout=`), and the message names the windows that were open.');
   end;
   Result := Lines.Text;
 end;

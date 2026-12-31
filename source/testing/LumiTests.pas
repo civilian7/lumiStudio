@@ -388,6 +388,9 @@ begin
   if System.SysUtils.GetEnvironmentVariable('LUMI_LOCAL_ONLY') = '' then
     SetEnvironmentVariable('LUMI_LOCAL_ONLY', '1');
 
+  { each line out as it is written: a test that hangs or dies has said what it said (lumi tests shows the last) }
+  TTextRec(Output).FlushFunc := TTextRec(Output).InOutFunc;
+
   var Only := autofree TStringList.Create;
   var Tests := autofree TList<TTest>.Create;
   var Listener := TJsonListener.Create;
@@ -455,7 +458,7 @@ begin
 
   var Problem := '';
   if Unknown <> '' then
-    Problem := 'no test is named ' + Unknown
+    Problem := 'no test is named ' + Unknown + ' (--only takes TClass or TClass.Method)'
   else if Outside <> '' then
     Problem := 'an exception while no test ran: ' + Outside;
   var Done := Format('{"event":"done","run":%d,"failed":%d,"errors":%d,"ignored":%d', [Listener.Run, Listener.FailedCount,

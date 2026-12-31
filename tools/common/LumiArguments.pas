@@ -88,7 +88,7 @@ const
       Usage: '[project dir] [--json]'),
     (Command: 'tests'; Action: ''; Options: BuildOptions + 'changed? failed watch jobs= only= shuffle? hidden timeout= coverage junit= cobertura=';
       Least: 0; Most: 1;
-      Usage: '[test project dir|dir] [--changed[=commit]] [--failed] [--watch] [--jobs=n] [--only=names] [--shuffle[=seed]] ' +
+      Usage: '[test project dir|dir] [--changed[=commit]] [--failed] [--watch] [--jobs=n] [--only=TClass,TClass.Method] [--shuffle[=seed]] ' +
         '[--hidden] [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file] [--json]'),
     (Command: 'package'; Action: ''; Options: BuildOptions + 'check eject dist'; Least: 0; Most: 1;
       Usage: '[project dir] [--config=name] [--check] [--eject] [--dist] [--json]'),
