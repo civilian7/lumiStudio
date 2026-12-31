@@ -43,7 +43,7 @@ const
   Folder = '"folder":{"type":"string","description":"the project folder; default: where lumi mcp was started"}';
   Files = '"files":{"type":"array","items":{"type":"string"},"description":"form files, relative to the folder"}';
 
-  Tools: array[0..14] of TCliTool = (
+  Tools: array[0..18] of TCliTool = (
     (Name: 'lumi_build'; Description: 'Compile the project. fix: put the uses clauses right first.';
       Properties: Folder + ',"fix":{"type":"boolean"}'; Required: ''),
     (Name: 'lumi_lint'; Description: 'Code that compiles but is likely wrong.'; Properties: Folder; Required: ''),
@@ -81,7 +81,19 @@ const
       Properties: Folder + ',"kind":{"type":"string","enum":["form","frame","datamodule","dialog","unit","test"]},"name":{"type":"string"},"create":{"type":"boolean"},"template":{"type":"string"}';
       Required: '"kind","name"'),
     (Name: 'lumi_doctor'; Description: 'What is wrong with the toolchain, the libraries, the tools and the project.';
-      Properties: Folder; Required: ''));
+      Properties: Folder; Required: ''),
+    (Name: 'lumi_remove'; Description: 'Take a unit, or a form''s unit, out of the project. delete: delete its files too.';
+      Properties: Folder + ',"name":{"type":"string"},"delete":{"type":"boolean"}'; Required: '"name"'),
+    (Name: 'lumi_rename'; Description: 'Name a unit or a form anew in all the project''s sources. unit: the form''s new unit name.';
+      Properties: Folder + ',"name":{"type":"string"},"to":{"type":"string"},"unit":{"type":"string"}';
+      Required: '"name","to"'),
+    (Name: 'lumi_info'; Description: 'What the project is made of: kind, main file, configurations, units, forms.';
+      Properties: Folder; Required: ''),
+    (Name: 'lumi_debug'; Description: 'Build and run the program under the debugger. breaks: "File.pas:12"; each stop gives ' +
+      'the call stack, locals and the values of evals, and an exception its class and message. hits: breakpoint stops ' +
+      'before it is ended (default 1). timeout: seconds (default 60).';
+      Properties: Folder + ',"breaks":{"type":"array","items":{"type":"string"}},"evals":{"type":"array","items":{"type":"string"}},"hits":{"type":"integer"},"timeout":{"type":"integer"}';
+      Required: ''));
 
 function IndexOfTool(const AName: string): Integer;
 begin
@@ -232,6 +244,33 @@ begin
         Line := Line + ['--json'];
       end;
       14: Line := ['doctor', '--json'];
+      15:
+      begin
+        Line := ['remove', Plain(Text('name')), '--json'];
+        if Flag('delete') then
+          Line := Line + ['--delete'];
+      end;
+      16:
+      begin
+        Line := ['rename', Plain(Text('name')), Plain(Text('to')), '--json'];
+        if Text('unit') <> '' then
+          Line := Line + ['--unit=' + Plain(Text('unit'))];
+      end;
+      17: Line := ['info', '--json'];
+      18:
+      begin
+        Line := ['debug', '.', '--json'];
+        { each value is one word behind its option: it cannot become another option }
+        if (Arguments <> nil) and (Arguments.Types['breaks'] = jdtArray) then
+          for var I := 0 to Arguments.A['breaks'].Count - 1 do
+            Line := Line + ['--break=' + Arguments.A['breaks'].S[I]];
+        if (Arguments <> nil) and (Arguments.Types['evals'] = jdtArray) then
+          for var I := 0 to Arguments.A['evals'].Count - 1 do
+            Line := Line + ['--eval=' + Arguments.A['evals'].S[I]];
+        for var Name in ['hits', 'timeout'] do
+          if (Arguments <> nil) and (Arguments.Types[Name] in [jdtInt, jdtLong]) then
+            Line := Line + ['--' + Name + '=' + IntToStr(Arguments.I[Name])];
+      end;
     else
       raise Exception.Create('no tool ' + AName);
     end;

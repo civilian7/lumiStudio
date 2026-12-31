@@ -61,7 +61,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, System.StrUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiTemplates, LumiAdd, LumiDoctor, LumiClean, LumiApi, LumiMcpTools, LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
+  Windows, Winsock2, SysUtils, System.StrUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiTemplates, LumiAdd, LumiProjectEdit, LumiDebug, LumiDoctor, LumiClean, LumiApi, LumiMcpTools, LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
 
 type
   TDiag = record
@@ -205,6 +205,9 @@ var
   TestsJobs: Integer;
   { their counts, and each project's when there are several (--json) }
   TestsOutput: TJsonObject;
+  { lumi debug: what was asked for, and what happened }
+  DebugOptions: TDebugRequest;
+  DebugOutput: TJsonObject;
   { .lumiproj "unitScopes": uses Vcl.Base.Forms as Forms (-FN) }
   UnitScopes: TStringArray;
   { .lumiproj "uses": units every unit of the project uses (--project-uses) }
@@ -6792,6 +6795,8 @@ begin
         O.O['phrases'] := PhrasesOutput.Clone;
       if Assigned(TestsOutput) then
         O.O['tests'] := TestsOutput.Clone;
+      if Assigned(DebugOutput) then
+        O.O['debug'] := DebugOutput.Clone;
       if Assigned(ManualResults) then
         O.A['results'] := ManualResults.Clone;
       A := O.A['diagnostics'];
@@ -9951,6 +9956,127 @@ begin
   end;
 end;
 
+{ the words of a command on a project: its plain words and its options; --json sets JsonOut }
+procedure ReadProjectWords(out AWords, AOptions: TArray<string>);
+begin
+  AWords := nil;
+  AOptions := nil;
+  for var I := 2 to ParamCount do
+    if ParamStr(I) = '--json' then
+      JsonOut := True
+    else if ParamStr(I).StartsWith('--') then
+      AOptions := AOptions + [ParamStr(I)]
+    else
+      AWords := AWords + [ParamStr(I)];
+end;
+
+{ the folder of the project a word names: a folder or its project file; '' the current folder }
+function ProjectFolderOf(const AWord: string): string;
+begin
+  Result := ExpandFileName(if AWord = '' then GetCurrentDir else AWord);
+  if IsProjectFileName(Result) and FileExists(Result) then
+    Result := ExtractFileDir(Result);
+end;
+
+{ lumi remove <Unit|Form> [project] and lumi rename <Old> <New> [project] (LumiProjectEdit) }
+procedure ChangeCommand(const ACommand: string);
+begin
+  var Words, Options: TArray<string>;
+  ReadProjectWords(Words, Options);
+  var UnitName := '';
+  var DeleteFiles := False;
+  for var Option in Options do
+    if Option = '--delete' then
+      DeleteFiles := True
+    else if Option.StartsWith('--unit=') then
+      UnitName := Copy(Option, Length('--unit=') + 1, MaxInt);
+  var Names := if ACommand = 'remove' then 1 else 2;
+  try
+    var Folder := ProjectFolderOf(if Length(Words) > Names then Words[Names] else '');
+    var Change := if ACommand = 'remove' then RemoveFromProject(Folder, Words[0], DeleteFiles)
+      else RenameInProject(Folder, Words[0], Words[1], UnitName);
+    if JsonOut then
+    begin
+      var Doc := autofree TJsonObject.Create;
+      Doc.B['ok'] := True;
+      for var FileName in Change.Changed do
+        Doc.A['files'].Add(FileName);
+      for var FileName in Change.Deleted do
+        Doc.A['deleted'].Add(FileName);
+      for var Note in Change.Notes do
+        Doc.A['notes'].Add(Note);
+      WriteLn(Doc.ToJSON(True));
+    end
+    else
+    begin
+      for var FileName in Change.Changed do
+        WriteLn(ACommand, ': ', FileName);
+      for var FileName in Change.Deleted do
+        WriteLn(ACommand, ': deleted ', FileName);
+      for var Note in Change.Notes do
+        WriteLn(ACommand, ': warning: ', Note);
+    end;
+    Halt(0);
+  except
+    on E: Exception do
+    begin
+      WriteLn(ACommand, ': ', E.Message);
+      Halt(1);
+    end;
+  end;
+end;
+
+{ lumi info [project] [--json] }
+procedure InfoCommand;
+begin
+  var Words, Options: TArray<string>;
+  ReadProjectWords(Words, Options);
+  try
+    var Doc := autofree ProjectInfo(ProjectFolderOf(if Length(Words) > 0 then Words[0] else ''));
+    if JsonOut then
+      WriteLn(Doc.ToJSON(False))
+    else
+    begin
+      for var Key in ['name', 'kind', 'main', 'projectFile', 'configuration', 'version', 'outputDir'] do
+        if Doc.S[Key] <> '' then
+          WriteLn(Format('%-15s %s', [Key, Doc.S[Key]]));
+      for var Key in ['configurations', 'paths', 'packages', 'loadedPackages', 'requires', 'defines', 'autoCreate'] do
+        if Doc.Contains(Key) and (Doc.A[Key].Count > 0) then
+        begin
+          var Items := '';
+          for var I := 0 to Doc.A[Key].Count - 1 do
+            Items := Items + (if I = 0 then '' else ', ') + Doc.A[Key].S[I];
+          WriteLn(Format('%-15s %s', [Key, Items]));
+        end;
+      for var I := 0 to Doc.A['units'].Count - 1 do
+      begin
+        var Item := Doc.A['units'].O[I];
+        WriteLn(Format('unit            %-20s %s', [Item.S['name'], Item.S['file']]) +
+          (if Item.Contains('form') then '  (' + Item.S['form'] + ': ' + Item.S['class'] + ')' else ''));
+      end;
+    end;
+    Halt(0);
+  except
+    on E: Exception do
+    begin
+      WriteLn('info: ', E.Message);
+      Halt(1);
+    end;
+  end;
+end;
+
+{ lumi completion [powershell] }
+procedure CompletionCommand;
+begin
+  if (ParamCount >= 2) and not SameText(ParamStr(2), 'powershell') then
+  begin
+    WriteLn('completion: only powershell');
+    Halt(2);
+  end;
+  WriteLn(CompletionScript);
+  Halt(0);
+end;
+
 { lumi doctor [project] [--json]: exit 1 when something stops a build }
 procedure DoctorCommand(const APlatform, AToolchain: string);
 begin
@@ -10466,6 +10592,8 @@ begin
   if Rebuild then
     Command := 'build';
   SyntaxOnly := Command = 'check';
+  DebugOptions.Hits := 1;
+  DebugOptions.Timeout := 60;
   if Command = 'ide' then
     IdeCommand;
   if Command = 'mcp' then
@@ -10480,6 +10608,12 @@ begin
     ApiCommand;
   if Command = 'add' then
     AddCommand;
+  if (Command = 'remove') or (Command = 'rename') then
+    ChangeCommand(Command);
+  if Command = 'info' then
+    InfoCommand;
+  if Command = 'completion' then
+    CompletionCommand;
   if Command = 'agents' then
     AgentsCommand;
   if Command = 'clean' then
@@ -10503,6 +10637,28 @@ begin
     begin
       CoverageMode := True;
       DebugBuild := True;
+    end
+    else if (Command = 'debug') and Arg.StartsWith('--break=') then
+      DebugOptions.Breaks := DebugOptions.Breaks + [Copy(Arg, Length('--break=') + 1, MaxInt)]
+    else if (Command = 'debug') and Arg.StartsWith('--eval=') then
+      DebugOptions.Evals := DebugOptions.Evals + [Copy(Arg, Length('--eval=') + 1, MaxInt)]
+    else if (Command = 'debug') and Arg.StartsWith('--hits=') then
+    begin
+      DebugOptions.Hits := StrToIntDef(Copy(Arg, Length('--hits=') + 1, MaxInt), 0);
+      if DebugOptions.Hits < 1 then
+      begin
+        WriteLn('--hits: how many breakpoint stops, 1 or more');
+        Halt(2);
+      end;
+    end
+    else if (Command = 'debug') and Arg.StartsWith('--timeout=') then
+    begin
+      DebugOptions.Timeout := StrToIntDef(Copy(Arg, Length('--timeout=') + 1, MaxInt), -1);
+      if DebugOptions.Timeout < 0 then
+      begin
+        WriteLn('--timeout: a number of seconds (0: no limit)');
+        Halt(2);
+      end;
     end
     else if Arg.StartsWith('--timeout=') then
     begin
@@ -10588,6 +10744,9 @@ begin
       ProjectDir := ExtractFilePath(ExpandFileName(Arg))
     else ProjectDir := Arg;
   end;
+  { the debugger needs the line information of a debug build }
+  if Command = 'debug' then
+    DebugBuild := True;
   if ProjectDir = '' then ProjectDir := GetCurrentDir;
   ProjectDir := IncludeTrailingPathDelimiter(ExpandFileName(ProjectDir));
   PlatformDir := IncludeTrailingPathDelimiter(ExpandFileName(ExtractFileDir(ParamStr(0)) + '\..'));
@@ -10947,6 +11106,17 @@ begin
         else
           RunTool(OutputExe, ProgramArguments, OutDir, ToolOutput);
       end;
+    if Ok and (ErrorCount = 0) and (Command = 'debug') then
+    begin
+      if IsServiceProject or not SameText(ExtractFileExt(OutputExe), '.exe') then
+        raise Exception.Create('lumi debug runs a program: not a service, a library or a package');
+      DebugOptions.Debugger := RuntimeDir + 'lumidbg.exe';
+      DebugOptions.Program_ := OutputExe;
+      DebugOptions.Arguments := ProgramArguments;
+      DebugOutput := DebugProgram(DebugOptions);
+      if not JsonOut then
+        WriteLn(DebugText(DebugOutput));
+    end;
     if Ok and (ErrorCount = 0) and (Command = 'package') then
     begin
       MakePackageManual;

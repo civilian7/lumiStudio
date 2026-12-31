@@ -201,6 +201,8 @@ procedure Emit(AObject: TJSONObject);
 begin
   EmitLock.Enter;
   try
+    { Output is each thread's own: the code page the main thread set is not the other threads' }
+    SetTextCodePage(Output, CP_UTF8);
     WriteLn(AObject.ToJSON);
     Flush(Output);
   finally
@@ -209,16 +211,80 @@ begin
   end;
 end;
 
+{ True when AText[0..ACount - 1] is UTF-8; ACut: how many bytes at the end are the beginning of a character }
+function IsUtf8(const AText: RawByteString; out ACut: Integer): Boolean;
+begin
+  ACut := 0;
+  var I := 1;
+  while I <= Length(AText) do
+  begin
+    var Lead := Byte(AText[I]);
+    var Size := if Lead < $80 then 1 else if (Lead >= $C2) and (Lead <= $DF) then 2
+      else if (Lead >= $E0) and (Lead <= $EF) then 3 else if (Lead >= $F0) and (Lead <= $F4) then 4 else 0;
+    if Size = 0 then
+      Exit(False);
+    for var J := 1 to Size - 1 do
+    begin
+      if I + J > Length(AText) then
+      begin
+        ACut := Length(AText) - I + 1;
+        Exit(True);
+      end;
+      if Byte(AText[I + J]) and $C0 <> $80 then
+        Exit(False);
+    end;
+    Inc(I, Size);
+  end;
+  Result := True;
+end;
+
+{ A program's output as text: UTF-8 when it is that, else the code page of its console (a console program writes in
+  it: 949 on a Korean Windows). AHeld: a character cut at the end of a read, for the next one }
+function DecodeOutput(const ABytes: RawByteString; out AHeld: RawByteString): UnicodeString;
+begin
+  AHeld := '';
+  Result := '';
+  var Cut: Integer;
+  var CodePage: Cardinal := CP_UTF8;
+  if not IsUtf8(ABytes, Cut) then
+  begin
+    CodePage := GetOEMCP;
+    var I := 1;
+    while I <= Length(ABytes) do
+      if not IsDBCSLeadByteEx(CodePage, Byte(ABytes[I])) then
+        Inc(I)
+      else if I < Length(ABytes) then
+        Inc(I, 2)
+      else
+      begin
+        Cut := 1;
+        Break;
+      end;
+  end;
+  var Whole := Length(ABytes) - Cut;
+  AHeld := Copy(ABytes, Whole + 1, Cut);
+  if Whole = 0 then
+    Exit;
+  SetLength(Result, MultiByteToWideChar(CodePage, 0, PAnsiChar(ABytes), Whole, nil, 0));
+  MultiByteToWideChar(CodePage, 0, PAnsiChar(ABytes), Whole, PWideChar(Result), Length(Result));
+end;
+
 procedure TOutputReader.Execute;
 begin
   var Buffer: array[0..4095] of AnsiChar;
   var Read: Cardinal := 0;
+  var Held: RawByteString := '';
   while ReadFile(Pipe, Buffer[0], SizeOf(Buffer), Read, nil) and (Read > 0) do
   begin
-    var Text: AnsiString;
-    SetString(Text, PAnsiChar(@Buffer[0]), Read);
-    Emit(JsonObjectOf(['event', 'output', 'text', UTF8Decode(Text)]));
+    var Chunk: RawByteString;
+    SetString(Chunk, PAnsiChar(@Buffer[0]), Read);
+    var Text := DecodeOutput(Held + Chunk, Held);
+    if Text <> '' then
+      Emit(JsonObjectOf(['event', 'output', 'text', Text]));
   end;
+  { what the program ended in the middle of }
+  if Held <> '' then
+    Emit(JsonObjectOf(['event', 'output', 'text', '?']));
 end;
 
 { ACode: Windows' error (740 the program needs elevation, 5 access denied - the IDE asks to start elevated) }
@@ -2838,14 +2904,14 @@ begin
               var Text: UnicodeString;
               SetLength(Text, Size);
               ReadProcessMemory(Process, Info.lpDebugStringData, @Text[1], Size * 2, Done);
-              Emit(JsonObjectOf(['event', 'output', 'text', string(Text).TrimRight([#0])]));
+              Emit(JsonObjectOf(['event', 'output', 'text', string(Text).TrimRight([#0]), 'debugString', True]));
             end
             else
             begin
               var Text: AnsiString;
               SetLength(Text, Size);
               ReadProcessMemory(Process, Info.lpDebugStringData, @Text[1], Size, Done);
-              Emit(JsonObjectOf(['event', 'output', 'text', string(Text).TrimRight([#0])]));
+              Emit(JsonObjectOf(['event', 'output', 'text', string(Text).TrimRight([#0]), 'debugString', True]));
             end;
           end;
         end;
