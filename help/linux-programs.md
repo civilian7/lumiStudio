@@ -18,7 +18,7 @@ lumi build OrderServer --target=linux64
 
 ## 플랫폼 라이브러리
 
-Linux용 라이브러리는 처음에 한 번 빌드합니다. 1분 남짓 걸리고, 플랫폼 소스가 바뀌었을 때만 다시 빌드하면 됩니다.
+설치한 lumiStudio에는 Linux용 라이브러리가 들어 있어 따로 할 일이 없습니다. 저장소의 소스로 lumi를 빌드해 쓸 때만 직접 빌드합니다.
 
 ```text
 lumi lib --target=linux64

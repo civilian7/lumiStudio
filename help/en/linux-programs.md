@@ -18,7 +18,7 @@ lumi build OrderServer --target=linux64
 
 ## The platform's library
 
-The library for Linux is built once, in a little over a minute, and again only when the platform's sources changed.
+An installed lumiStudio has the library for Linux; there is nothing to do. It is built only by those who build lumi from its repository:
 
 ```text
 lumi lib --target=linux64
