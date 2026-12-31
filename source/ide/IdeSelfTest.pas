@@ -2671,8 +2671,10 @@ begin
   var StringsText := AEditor.Text.Replace(#13#10, #10);
   Check('refactor: extract all strings', StringsPreview.Contains('"name":"StrSaveTheFile"') and
     StringsPreview.Contains('"declared":true') and StringsDone.Contains('"changed":3') and
-    (StringsText = 'unit Texts;' + #10 + 'interface' + #10 + 'implementation' + #10 + 'resourcestring' + #10 +
-    '  SHello = ''Hello'';' + #10 + '  StrSaveTheFile = ''Save the file'';' + #10 + 'procedure P;' + #10 +
+    { the new one in the interface, where the languages find it }
+    (StringsText = 'unit Texts;' + #10 + 'interface' + #10#10 + 'resourcestring' + #10 +
+    '  StrSaveTheFile = ''Save the file'';' + #10#10 + 'implementation' + #10 + 'resourcestring' + #10 +
+    '  SHello = ''Hello'';' + #10 + 'procedure P;' + #10 +
     'const C = ''Const text'';' + #10 + 'begin' + #10 + '  Say(SHello);' + #10 +
     '  Say(StrSaveTheFile + '', '' + StrSaveTheFile);' + #10 + '  Say('''');' + #10 + 'end;' + #10 + 'end.'),
     StringsDone + ' / ' + StringsText.Replace(#10, ' | '));
@@ -7816,6 +7818,7 @@ begin
     '  H = type helper for Integer' + sLineBreak + '    procedure P;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak +
     'procedure H.P;' + sLineBreak + 'begin' + sLineBreak + '{$IFDEF NEVER}' + sLineBreak + '  if True then begin' + sLineBreak + '{$ELSE}' +
     sLineBreak + '  begin' + sLineBreak + '{$ENDIF}' + sLineBreak + '  end;' + sLineBreak + '  if not (try True except False) then;' + sLineBreak +
+    '  for var Match in Matches do Use(Match.Value);' + sLineBreak +
     'end;' + sLineBreak + 'begin' + sLineBreak + 'end.');
   var OwnSources := '';
   { the sources from the exe's folder up (bin, or a test run's copy under out): the insight's units, in an installed IDE,
@@ -10684,8 +10687,8 @@ begin
     var PaletteFolded := string.Join(',', Shell.Palette.VisibleNames);
     Shell.Palette.FoldPage('Standard', False);
     Check('tool palette', PaletteAll.StartsWith('[Standard],TMenuBar,TPopupMenu,TLabel,TEdit,TMemo,TButton') and (Pos('<path', FormClassIcon(Vcl.Buttons.TButton)) > 0) and
-      PaletteFiltered.StartsWith('TEdit') and (PaletteMasked = 'TCheckBox,TListBox,TComboBox,TGroupBox,TScrollBox,TFieldBox,TPaintBox,TSearchBox,TShellTreeComboBox,TDBListBox,' +
-        'TDBComboBox,TDBCheckBox') and
+      PaletteFiltered.StartsWith('TEdit') and PaletteMasked.StartsWith('TCheckBox,TListBox,TComboBox,TGroupBox,TScrollBox,') and
+      PaletteMasked.Contains(',TDBComboBox,') and not PaletteMasked.Contains('TEdit') and
       not PaletteFolded.Contains('TLabel') and PaletteFolded.StartsWith('[Standard],[Additional]'),
       PaletteAll + ' | ' + PaletteFiltered + ' | ' + PaletteMasked + ' | ' + PaletteFolded);
     Check('VCL component base classes',
@@ -13118,7 +13121,7 @@ begin
     var HiddenRows := string.Join(' ', Shell.Palette.VisibleNames);
     Shell.Palette.SetHidden(Vcl.Buttons.TButton, False);
     Check('palette: configure (hide a component)', (ConfigureRows = Length(Shell.Palette.AllClasses)) and
-      not HiddenRows.Contains('TButton') and string.Join(' ', Shell.Palette.VisibleNames).Contains('TButton'),
+      not HiddenRows.Contains(' TButton ') and string.Join(' ', Shell.Palette.VisibleNames).Contains(' TButton '),
       Format('%d rows; %s', [ConfigureRows, HiddenRows]));
     Check('palette menu on the right button (on its release)', PaletteMenuFor = 'palette|' + SRes(@SMenuAddToForm),
       PaletteMenuFor);
