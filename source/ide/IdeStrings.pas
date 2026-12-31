@@ -1309,6 +1309,9 @@ resourcestring
   SFormatImport = '가져오기(&I)...';
   SFormatExport = '내보내기(&E)...';
   SPanelTerminal = '터미널';
+  SPanelProgramRun = '실행';
+  SRunPanelEnded = '종료 코드 %d';
+  SRunPanelStopped = 'Ctrl+C로 끝남';
   SPanelAssistant = 'AI 도우미';
   SSendToAssistant = 'AI 도우미로 보내기';
   SAssistantCommand = '명령:';
@@ -1460,7 +1463,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1423] of TResStringItem = (
+  IdeStringItems: array[0..1426] of TResStringItem = (
     (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
     (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
@@ -2750,6 +2753,9 @@ const
     (Res: @SFormatImport; Name: 'SFormatImport'),
     (Res: @SFormatExport; Name: 'SFormatExport'),
     (Res: @SPanelTerminal; Name: 'SPanelTerminal'),
+    (Res: @SPanelProgramRun; Name: 'SPanelProgramRun'),
+    (Res: @SRunPanelEnded; Name: 'SRunPanelEnded'),
+    (Res: @SRunPanelStopped; Name: 'SRunPanelStopped'),
     (Res: @SPanelAssistant; Name: 'SPanelAssistant'),
     (Res: @SSendToAssistant; Name: 'SSendToAssistant'),
     (Res: @SAssistantCommand; Name: 'SAssistantCommand'),

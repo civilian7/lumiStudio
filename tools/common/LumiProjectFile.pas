@@ -45,7 +45,33 @@ function IsProgramFileName(const AFileName: string): Boolean;
 { a package's source: .fpk (Delphi's .dpk too) }
 function IsPackageFileName(const AFileName: string): Boolean;
 
+{ a project file's text (UTF-8). One another program is writing at this moment - Git, an editor - is waited for, a second
+  at most; then EFOpenError }
+function ReadProjectText(const AFileName: string): string;
+
 implementation
+
+{$REGION 'uses'}
+uses
+  System.IOUtils;
+{$ENDREGION}
+
+function ReadProjectText(const AFileName: string): string;
+begin
+  Result := '';
+  var Until_ := GetTickCount64 + 1000;
+  while True do
+    try
+      Exit(TFile.ReadAllText(AFileName, TEncoding.UTF8));
+    except
+      on EFOpenError do
+      begin
+        if not FileExists(AFileName) or (GetTickCount64 > Until_) then
+          raise;
+        Sleep(20);
+      end;
+    end;
+end;
 
 function ProjectFilesIn(const AFolder: string): TArray<string>;
 begin

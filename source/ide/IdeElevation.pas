@@ -63,6 +63,9 @@ type
     FCommands, FEvents: THandle;
     FPending: RawByteString;
     FReading: Boolean;
+  protected
+    { the debugger's process, started with the file that names the pipes }
+    function StartTool(const ASettingsFile: string): THandle; virtual;
   public
     { AEnvironment: NAME=VALUE over the IDE's own variables }
     constructor Create(const AExe: string; const AArguments, AEnvironment: TArray<string>; const AFolder: string);
@@ -72,6 +75,22 @@ type
     procedure Write(const AText: string); override;
     function ReadLine(out ALine: string; ATimeoutMs: Cardinal = 0): Boolean; override;
     procedure Stop; override;
+  end;
+
+  { starts AExe in a terminal; its process (the link's to close) }
+  TTerminalStart = reference to function(const AExe: string; const AArguments: TArray<string>): THandle;
+
+  { lumidbg in a terminal of the IDE, which the program it debugs has too: the same pipes as the elevated one's }
+  TTerminalLink = class(TElevatedLink)
+  private
+    FStart: TTerminalStart;
+  protected
+    function StartTool(const ASettingsFile: string): THandle; override;
+  public
+    constructor Create(const AExe: string; const AArguments, AEnvironment: TArray<string>; const AFolder: string;
+      const AStart: TTerminalStart);
+    { lumidbg stays until the program ends: the terminal goes with it }
+    procedure LeaveProgram; override;
   end;
 
   { Windows' answer for a program that needs elevation (ERROR_ELEVATION_REQUIRED) }
@@ -374,6 +393,13 @@ begin
     DisconnectNamedPipe(FEvents);
 end;
 
+function TElevatedLink.StartTool(const ASettingsFile: string): THandle;
+begin
+  { a console program: no window of its own }
+  var ProcessId: Cardinal;
+  Result := StartElevated(FExe, ['--elevated', ASettingsFile] + FArguments, FFolder, ProcessId, True);
+end;
+
 procedure TElevatedLink.Start;
 begin
   var Base := Format('\\.\pipe\lumidbg-%d-%d', [GetCurrentProcessId, GetTickCount64]);
@@ -395,10 +421,8 @@ begin
   finally
     Settings.Free;
   end;
-  var ProcessId: Cardinal;
   try
-    { a console program: no window of its own }
-    FProcess := StartElevated(FExe, ['--elevated', SettingsFile] + FArguments, FFolder, ProcessId, True);
+    FProcess := StartTool(SettingsFile);
   except
     DeleteFileW(PWideChar(UnicodeString(SettingsFile)));
     raise;
@@ -473,6 +497,27 @@ begin
     SetString(Chunk, PAnsiChar(@Buffer[0]), Done);
     FPending := FPending + Chunk;
   until False;
+end;
+
+{ TTerminalLink }
+
+constructor TTerminalLink.Create(const AExe: string; const AArguments, AEnvironment: TArray<string>; const AFolder: string;
+  const AStart: TTerminalStart);
+begin
+  inherited Create(AExe, AArguments, AEnvironment, AFolder);
+  FStart := AStart;
+end;
+
+function TTerminalLink.StartTool(const ASettingsFile: string): THandle;
+begin
+  Result := FStart(FExe, ['--terminal', ASettingsFile] + FArguments);
+end;
+
+procedure TTerminalLink.LeaveProgram;
+begin
+  if FProcess <> 0 then
+    CloseHandle(FProcess);
+  FProcess := 0;
 end;
 
 initialization

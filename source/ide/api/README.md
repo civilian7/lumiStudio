@@ -982,6 +982,7 @@ Arguments: `name: type`, `?` when optional.
 | `view.newEditWindow` | New Edit Window |  |  |
 | `view.objectInspector` | Object Inspector |  |  |
 | `view.parameterNames` | Parameter Name Hints |  |  |
+| `view.programRun` | Run |  |  |
 | `view.projects` | Projects |  |  |
 | `view.stickyScroll` | Sticky Scroll |  |  |
 | `view.structure` | Structure |  |  |

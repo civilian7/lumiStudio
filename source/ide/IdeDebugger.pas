@@ -77,6 +77,8 @@ type
     ProgramId: Cardinal;
     { this session's program runs in WSL: its process ids are Linux' own }
     IsLinuxSession: Boolean;
+    { the program debugged is in the Run panel: its output there, no output events }
+    IsInTerminal: Boolean;
     LastExitCode: Integer;
     { run.capture reads the stops: nobody is asked about an exception }
     IsQuiet: Boolean;
@@ -131,7 +133,8 @@ type
     { the debugger (lumidbg) with these arguments - run <exe> or attach <id> - its events read }
     { StartDebugger's link to lumidbg in WSL (bin\linux64\lumidbg) for a program for Linux; False: told in the log }
     function StartLinuxDebugger(const AArguments: TArray<string>; const AProgram: string): Boolean;
-    procedure StartDebugger(const AArguments: TArray<string>; const AProgram: string; AElevated: Boolean = False);
+    procedure StartDebugger(const AArguments: TArray<string>; const AProgram: string; AElevated: Boolean = False;
+      AInTerminal: Boolean = False);
     { Delphi's: a debug session in the Debug Desktop (View > Desktops > Set Debug Desktop) when one is set, the
       layout before it put back when the session ends }
     procedure EnterDebugDesktop;
@@ -247,7 +250,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.UITypes, System.Math, System.RegularExpressions, Win32.System.Threading, Vcl.Events, Vcl.Memo, Vcl.Edit, Vcl.Samples.Spin, Vcl.Labels, Vcl.CheckControls, System.Lang,
+  Vcl.Terminal, Vcl.Commands, System.UITypes, System.Math, System.RegularExpressions, Win32.System.Threading, Vcl.Events, Vcl.Memo, Vcl.Edit, Vcl.Samples.Spin, Vcl.Labels, Vcl.CheckControls, System.Lang,
   Vcl.InputDialog, Vcl.Buttons, IdeShell, LumiProjectFile, IdeStrings, IdeMenus, IdeToolPaths, LumiTarget, LumiWsl;
 {$ENDREGION}
 
@@ -444,7 +447,9 @@ begin
     Exit;
   PendingRunTo := AStopAt;
   try
-    StartDebugger(['run', Target] + Shell.Runner.RunArguments, Target);
+    { started from outside (an agent, another program): its output comes as events, nobody types }
+    StartDebugger(['run', Target] + Shell.Runner.RunArguments, Target, False,
+      not InOutsideCommand and not IsQuiet and Shell.Runner.UsesTerminal(Target));
   except
     on E: EWsl do
       Shell.Log(SRes(@SRunWslFailed, [E.Message]), okError);
@@ -485,7 +490,16 @@ begin
     var Options := TProcOptions.Create;
     Options.TimeoutMs := 0;
     Options.Encoding := peUtf8;
-    Debugger := TProcessLink.Create(WslExe, Shell.Runner.LinuxArguments(Tool, Arguments, Folder, Variables), Options);
+    if IsInTerminal then
+    begin
+      { the debugger in the terminal, and a second one that carries its commands and events (LinuxRelay) }
+      var Meeting := Format('/tmp/lumidbg-%d-%d/link', [GetCurrentProcessId, GetTickCount64]);
+      Debugger := TProcessLink.Create(WslExe, Shell.Runner.LinuxArguments(Tool, ['--relay', Meeting], Folder, nil), Options);
+      CloseHandle(Shell.Runner.StartInTerminal(WslExe,
+        Shell.Runner.LinuxArguments(Tool, ['--terminal', Meeting] + Arguments, Folder, Variables), GetCurrentDir));
+    end
+    else
+      Debugger := TProcessLink.Create(WslExe, Shell.Runner.LinuxArguments(Tool, Arguments, Folder, Variables), Options);
     Result := True;
   except
     on E: EWsl do
@@ -493,10 +507,17 @@ begin
       Shell.Log(SRes(@SRunWslFailed, [E.Message]), okError);
       Result := False;
     end;
+    on E: ETerminalError do
+    begin
+      FreeAndNil(Debugger);
+      Shell.Log(E.Message, okError);
+      Result := False;
+    end;
   end;
 end;
 
-procedure TIdeDebugger.StartDebugger(const AArguments: TArray<string>; const AProgram: string; AElevated: Boolean);
+procedure TIdeDebugger.StartDebugger(const AArguments: TArray<string>; const AProgram: string; AElevated,
+  AInTerminal: Boolean);
 begin
   { the session before, and what it still had to tell }
   FreeDebugger;
@@ -511,6 +532,7 @@ begin
   ApplyDebuggerEnvironment;
   var Lumi := LumiExePath;
   { attached to a program of Windows: whatever the project is built for }
+  IsInTerminal := AInTerminal and not AElevated;
   IsLinuxSession := Shell.Runner.IsForLinux and (AArguments[0] <> 'attach');
   if IsLinuxSession then
   begin
@@ -529,7 +551,13 @@ begin
       Options.Env := Shell.Runner.RunEnvironment + ['LUMIDBG_FOLDER=' + Shell.Runner.RunFolder];
     { the program's log to the IDE (TLogRelay) }
     Options.Env := Options.Env + Shell.ProgramLog.RelayEnvironment;
-    if AElevated then
+    if IsInTerminal then
+      Debugger := TTerminalLink.Create(ExtractFilePath(Lumi) + 'lumidbg.exe', AArguments, Options.Env, GetCurrentDir,
+        function(const AExe: string; const AToolArguments: TArray<string>): THandle
+        begin
+          Result := Shell.Runner.StartInTerminal(AExe, AToolArguments, GetCurrentDir);
+        end)
+    else if AElevated then
     begin
       { the elevated start does not inherit the IDE's environment: its variables go with it }
       Debugger := TElevatedLink.Create(ExtractFilePath(Lumi) + 'lumidbg.exe', AArguments, Options.Env, GetCurrentDir);
@@ -1114,6 +1142,8 @@ begin
       if Event.B['detached'] and Assigned(Debugger) then
         Debugger.LeaveProgram;
       SessionOver(Event);
+      if IsInTerminal and not Event.B['detached'] then
+        Shell.Runner.TerminalEnded(LastExitCode);
       { let go of (Detach): it runs on, it has not ended }
       if Event.B['detached'] then
         Shell.Log(SRes(@SDebugDetached, [ExtractFileName(LastDebugProgram)]))

@@ -303,7 +303,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try

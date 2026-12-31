@@ -57,6 +57,8 @@ wsl --install
 
 In the IDE the menus and shortcuts are those for Windows programs: breakpoints, steps, the call stack, local variables, watches and the profiler. A service project runs in `lumiserver` for Linux.
 
+The program runs in the `Run` panel at the bottom of the IDE: its output is there, you type its input there, and Ctrl+C ends it. The output stays after the program has ended, with its exit code on the tab. A console program for Windows runs in the same panel.
+
 On the command line it is `lumi run`. The arguments after `--` go to the program.
 
 ```text

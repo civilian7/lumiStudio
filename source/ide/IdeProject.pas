@@ -533,7 +533,7 @@ begin
   var ProjectFile := ProjectFileFor(Shell.FFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -941,7 +941,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -1129,7 +1129,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -1243,7 +1243,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -1296,7 +1296,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -1447,7 +1447,7 @@ begin
   end;
 
   var ProjectFile := ProjectFileFor(AFolder);
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -1480,7 +1480,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Root := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Root := ParseJsonObject(ReadProjectText(ProjectFile));
   if Root = nil then
     Exit;
   try
@@ -1563,7 +1563,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Root := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Root := ParseJsonObject(ReadProjectText(ProjectFile));
   if Root = nil then
     Exit;
   try
@@ -1593,7 +1593,7 @@ begin
   if not FileExists(ProjectFile) then
     Exit;
   EnsureConfigurations(AFolder);
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -1628,7 +1628,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Root := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Root := ParseJsonObject(ReadProjectText(ProjectFile));
   if Root = nil then
     Exit;
   try
@@ -1643,7 +1643,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Root := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Root := ParseJsonObject(ReadProjectText(ProjectFile));
   if Root = nil then
     Exit;
   try
@@ -2091,7 +2091,7 @@ begin
   var ProjectFile := ProjectFileFor(Shell.FFolder);
   if FileExists(ProjectFile) then
   begin
-    var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+    var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
     if Assigned(Doc) then
     try
       if (Doc.Types['package'] = jdtObject) and (Doc.O['package'].Types['loads'] = jdtArray) then
@@ -2554,7 +2554,7 @@ begin
   if (Shell.FFolder = '') or not FileExists(ProjectFile) then
     Exit;
   { a damaged one: no main file }
-  var Project := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Project := ParseJsonObject(ReadProjectText(ProjectFile));
   if Project = nil then
     Exit('');
   try

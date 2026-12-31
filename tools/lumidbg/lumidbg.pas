@@ -7,6 +7,9 @@
                                       one JSON object a line
     lumidbg --elevated <file> run|attach ...   started with administrator rights by the IDE: its pipes, folder and
                                       environment in the file (TakeElevatedStart)
+    lumidbg --terminal <file or socket> run ...   started in a terminal of the IDE, which the program has: no output
+                                      events. Windows: the file of --elevated; Linux: the socket of
+    lumidbg --relay <socket>          its commands and events on pipes (LinuxRelay)
     lumidbg attach <process id>       a running program (Run | Attach to Process): the same commands and
                                       events (no output: its stdout is its own); {"cmd":"detach"} leaves it running
 
@@ -33,7 +36,7 @@
 {$ENDIF}
 
 uses
-  {$IFDEF MSWINDOWS}Windows,{$ELSE}LinuxTarget, DwarfFrames, ElfFile,{$ENDIF} SysUtils, Classes, Math, SyncObjs,
+  {$IFDEF MSWINDOWS}Windows,{$ELSE}BaseUnix, LinuxTarget, LinuxRelay, DwarfFrames, ElfFile,{$ENDIF} SysUtils, Classes, Math, SyncObjs,
   Generics.Collections, System.Json, DwarfLines, DwarfInfo, DebugExpr;
 
 {$IFDEF MSWINDOWS}
@@ -75,6 +78,11 @@ var
     (read directly: Input keeps reading its own handle) }
   ArgShift: Integer;
   CommandPipe: THandle;
+  { lumidbg --terminal <file or socket> run ...: the debugger runs in a terminal of the IDE and the program has that
+    terminal, its commands and events have their own way }
+  InTerminal: Boolean;
+  { let go (Detach) }
+  IsDetached: Boolean;
 
 function Arg(AIndex: Integer): string;
 begin
@@ -96,12 +104,13 @@ end;
 { Started with administrator rights by the IDE (UAC: ShellExecuteEx, no pipes of its own, not the IDE's environment):
   the file's first line names the IDE's pipes (<name>-in its commands, <name>-out the events), the second the working
   folder, the others the IDE's environment (NAME=VALUE). Input and Output are the pipes from then on. The file is
-  deleted. False: no such start or the pipes are not there }
+  deleted. False: the pipes are not there. The same for one started in a terminal of the IDE (--terminal <file>) }
 function TakeElevatedStart: Boolean;
 begin
   Result := True;
-  if (ParamCount < 2) or (ParamStr(1) <> '--elevated') then
+  if (ParamCount < 2) or (ParamStr(1) <> '--elevated') and (ParamStr(1) <> '--terminal') then
     Exit;
+  InTerminal := ParamStr(1) = '--terminal';
   ArgShift := 2;
   var Settings := TStringList.Create;
   try
@@ -132,6 +141,33 @@ begin
   finally
     Settings.Free;
   end;
+end;
+
+{ Ctrl+C in the terminal is the program's, which gets it too: the debugger goes on. (A handler, not the "ignore" flag:
+  the program would inherit that) }
+function PassOverControl(AKind: DWORD): BOOL; stdcall;
+begin
+  Result := (AKind = CTRL_C_EVENT) or (AKind = CTRL_BREAK_EVENT);
+end;
+{$ELSE}
+{ Started in a terminal of the IDE: the socket of the relay is its input and output. False: the relay is not there }
+function TakeTerminalStart: Boolean;
+begin
+  Result := True;
+  if (ParamCount < 2) or (ParamStr(1) <> '--terminal') then
+    Exit;
+  InTerminal := True;
+  ArgShift := 2;
+  var Link := ConnectToRelay(ParamStr(2));
+  if Link < 0 then
+    Exit(False);
+  CommandPipe := THandle(Link);
+  TextRec(Output).Handle := THandle(Link);
+  LinuxTarget.KeepsTerminal := True;
+  { the terminal's Ctrl+C and Ctrl+\ are the program's; an IDE that is gone is no reason to die before the program }
+  FpSignal(SIGINT, SignalHandler(SIG_IGN));
+  FpSignal(SIGQUIT, SignalHandler(SIG_IGN));
+  FpSignal(SIGPIPE, SignalHandler(SIG_IGN));
 end;
 {$ENDIF}
 
@@ -2787,6 +2823,7 @@ begin
       DebugActiveProcessStop(ProcessId);
       DetachChildren;
       Emit(JsonObjectOf(['event', 'exited', 'code', 0, 'detached', True]));
+      IsDetached := True;
       Finished := True;
     end
     else if Name = 'stop' then
@@ -3317,7 +3354,9 @@ begin
             var Notice := (Code = $406D1388) or (Code = $40010006) or (Code = $4001000A) or (Code = $E06D7363) or
               { COM's and RPC's own (RPC_E_.., RPC_S_..), raised and handled inside them: UI Automation's
                 $8001010D whenever a screen reader or another client looks at the program }
-              (Code and $FFFF0000 = $80010000) or (Code >= 1700) and (Code <= 1935);
+              (Code and $FFFF0000 = $80010000) or (Code >= 1700) and (Code <= 1935) or
+              { Ctrl+C, Ctrl+Break in the console: its handler's, or its end }
+              (Code = $40010005) or (Code = $40010008);
             { a thread's name (THREADNAME_INFO: $1000, the name's address, the thread (-1: this one)): told, handled }
             var Record_ := Event.Exception.ExceptionRecord;
             if (Code = $406D1388) and (Record_.NumberParameters >= 3) and (Record_.ExceptionInformation[0] = $1000) then
@@ -3385,6 +3424,27 @@ begin
   end;
 end;
 
+{ let go in a terminal: the terminal ends with the debugger, so it stays until the program has ended }
+procedure StayForProgram;
+begin
+  if not (InTerminal and IsDetached) then
+    Exit;
+  Flush(Output);
+  {$IFDEF LINUX}
+  FpClose(cint(CommandPipe));
+  var Status: cint := 0;
+  while (FpWaitPid(TPid(ProcessId), Status, 0) < 0) and (fpgeterrno = ESysEINTR) do
+    ;
+  {$ELSE}
+  CloseHandle(TextRec(Output).Handle);
+  var Left := OpenProcess(SYNCHRONIZE, False, ProcessId);
+  if Left = 0 then
+    Exit;
+  WaitForSingleObject(Left, INFINITE);
+  CloseHandle(Left);
+  {$ENDIF}
+end;
+
 procedure RunProgram(AFirst: Integer = 2);
 begin
   var Exe := LocalFile(Arg(AFirst));
@@ -3414,16 +3474,20 @@ begin
   Security.nLength := SizeOf(Security);
   Security.lpSecurityDescriptor := nil;
   Security.bInheritHandle := True;
-  var PipeRead, PipeWrite: THandle;
-  CreatePipe(PipeRead, PipeWrite, @Security, 0);
-  SetHandleInformation(PipeRead, HANDLE_FLAG_INHERIT, 0);
+  var PipeRead: THandle := 0;
+  var PipeWrite: THandle := 0;
   var StartInfo: TStartupInfoW;
   FillChar(StartInfo, SizeOf(StartInfo), 0);
   StartInfo.cb := SizeOf(StartInfo);
-  StartInfo.dwFlags := STARTF_USESTDHANDLES;
-  StartInfo.hStdInput := 0;
-  StartInfo.hStdOutput := PipeWrite;
-  StartInfo.hStdError := PipeWrite;
+  if not InTerminal then
+  begin
+    CreatePipe(PipeRead, PipeWrite, @Security, 0);
+    SetHandleInformation(PipeRead, HANDLE_FLAG_INHERIT, 0);
+    StartInfo.dwFlags := STARTF_USESTDHANDLES;
+    StartInfo.hStdInput := 0;
+    StartInfo.hStdOutput := PipeWrite;
+    StartInfo.hStdError := PipeWrite;
+  end;
   { the program inherits its own pipe, not the debugger's: let go of, it would hold them open and the IDE would wait
     for the debugger's end }
   SetHandleInformation(GetStdHandle(STD_INPUT_HANDLE), HANDLE_FLAG_INHERIT, 0);
@@ -3438,7 +3502,8 @@ begin
   if Folder = '' then
     Folder := ExtractFilePath(Exe);
   SetEnvironmentVariableW('LUMIDBG_FOLDER', nil);
-  if not CreateProcessW(PWideChar(UnicodeString(Exe)), PWideChar(WideLine), nil, nil, True, (if FollowChildren then DEBUG_PROCESS else DEBUG_ONLY_THIS_PROCESS) or CREATE_NO_WINDOW,
+  if not CreateProcessW(PWideChar(UnicodeString(Exe)), PWideChar(WideLine), nil, nil, not InTerminal,
+    (if FollowChildren then DEBUG_PROCESS else DEBUG_ONLY_THIS_PROCESS) or (if InTerminal then 0 else CREATE_NO_WINDOW),
     nil, PWideChar(UnicodeString(Folder)), StartInfo, ProcessInfo) then
   begin
     var StartError := GetLastError;
@@ -3449,8 +3514,10 @@ begin
   ProcessId := ProcessInfo.dwProcessId;
   CloseHandle(ProcessInfo.hThread);
   CloseHandle(ProcessInfo.hProcess);
-  CloseHandle(PipeWrite);
+  if PipeWrite <> 0 then
+    CloseHandle(PipeWrite);
   {$ENDIF}
+  { in a terminal its output is there: the reader ends at once }
   var OutputReader := TOutputReader.Create(True);
   OutputReader.Pipe := PipeRead;
   { measuring: its output read to the end before the coverage (the thread waited for) }
@@ -3468,6 +3535,7 @@ begin
     OutputReader.WaitFor;
     OutputReader.Free;
   end;
+  StayForProgram;
 end;
 
 procedure AttachProgram;
@@ -3642,9 +3710,21 @@ begin
     ExitCode := 3;
     Exit;
   end;
+  if InTerminal then
+    SetConsoleCtrlHandler(@PassOverControl, True);
   { the debugged program uses the packages and native libraries of bin (this tool's folder) }
   SetEnvironmentVariableW('PATH', PWideChar(UnicodeString(ExtractFilePath(ParamStr(0)) + ';' + GetEnvironmentVariable('PATH'))));
   {$ELSE}
+  if (ParamCount = 2) and (ParamStr(1) = '--relay') then
+  begin
+    ExitCode := RunRelay(ParamStr(2));
+    Exit;
+  end;
+  if not TakeTerminalStart then
+  begin
+    ExitCode := 3;
+    Exit;
+  end;
   SetTextCodePage(Input, CP_UTF8);
   LinuxTarget.WrittenBytes := @BytesWritten;
   ModulePaths := TDictionary<UInt64, string>.Create;

@@ -7,7 +7,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils, System.Classes, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.TreeView,
-  Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
+  Vcl.Terminal, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
   IdeTypes, IdeElevation;
 {$ENDREGION}
 
@@ -25,6 +25,8 @@ type
     { started with administrator rights (UAC; not the IDE's environment, so no program log);
       EElevationCancelled when the user says no }
     constructor CreateElevated(const AProgram: string; const AArguments: TArray<string>; const AFolder: string);
+    { of a process started already; AProcess is this object's to close }
+    constructor CreateAt(AProcess: THandle);
     destructor Destroy; override;
     function Running: Boolean;
     function ExitCode: Integer;
@@ -43,8 +45,24 @@ type
     Running: TStartedProgram;
     LastRunExitCode: Integer;
     MinimizedForRun: Boolean;
+    { the Run panel: a console program and one for Linux run here, their output and exit code stay until the next one;
+      owned by the main window }
+    Terminal: TTerminal;
+    { the program Run started is in the Run panel }
+    IsInTerminal: Boolean;
+    { what the panel's tab says after its name: the last program's end; '' while one runs }
+    TerminalNote: string;
     constructor Create(AShell: Vcl.WinForms.TWinForm);
     procedure RunProgram;
+    { AProgram has a console: it runs in the Run panel }
+    function UsesTerminal(const AProgram: string): Boolean;
+    { AProgram started in the Run panel, which comes forward with the focus; its process, the caller's to close;
+      ETerminalError when it does not start }
+    function StartInTerminal(const AProgram: string; const AArguments: TArray<string>; const AFolder: string;
+      const AEnvironment: TArray<string> = nil): THandle;
+    { the program of the Run panel ended: its exit code on the tab }
+    procedure TerminalEnded(ACode: Integer);
+    procedure ShowTerminalTitle;
     { Run > Attach to Process: the programs this user runs (but the IDE), the one chosen under the debugger }
     function RunningPrograms: TArray<TRunningProgram>;
     { Run > Parameters: the program's command line, kept in .lumiproj ("runParameters") }
@@ -189,6 +207,13 @@ begin
   FProcess := StartElevated(AProgram, AArguments, AFolder, FProcessId);
 end;
 
+constructor TStartedProgram.CreateAt(AProcess: THandle);
+begin
+  inherited Create;
+  FProcess := AProcess;
+  FProcessId := GetProcessId(AProcess);
+end;
+
 destructor TStartedProgram.Destroy;
 begin
   if FProcess <> 0 then
@@ -217,6 +242,53 @@ constructor TIdeRun.Create(AShell: Vcl.WinForms.TWinForm);
 begin
   inherited Create;
   ShellForm := AShell;
+  Terminal := TTerminal.Create(Shell);
+end;
+
+function TIdeRun.UsesTerminal(const AProgram: string): Boolean;
+begin
+  Result := IsForLinux or IsConsoleProgram(AProgram);
+end;
+
+function TIdeRun.StartInTerminal(const AProgram: string; const AArguments: TArray<string>; const AFolder: string;
+  const AEnvironment: TArray<string>): THandle;
+begin
+  TerminalNote := '';
+  ShowTerminalTitle;
+  Shell.ShowBottomPanel('programRun');
+  { the program before: ended, or let go by its debugger }
+  Terminal.Stop(0);
+  Terminal.ShellPath := AProgram;
+  Terminal.ShellArgs := Copy(BuildCmdLine('x', AArguments), 3, MaxInt);
+  Terminal.WorkingDir := ExcludeTrailingPathDelimiter(AFolder);
+  Terminal.Environment.Clear;
+  for var Pair in AEnvironment do
+    Terminal.Environment.Add(Pair);
+  { an IDE started where Ctrl+C is ignored (in a process group of its own) would hand that on to the program }
+  SetConsoleCtrlHandler(nil, False);
+  Terminal.Start;
+  { (one that ended already is still there: the terminal holds it) }
+  Result := OpenProcess(SYNCHRONIZE or PROCESS_QUERY_LIMITED_INFORMATION or PROCESS_TERMINATE, False, Terminal.ChildPid);
+  if Result = 0 then
+    RaiseLastOSError;
+  if Terminal.CanFocus then
+    Terminal.SetFocus;
+end;
+
+procedure TIdeRun.TerminalEnded(ACode: Integer);
+begin
+  { Windows' STATUS_CONTROL_C_EXIT; Linux' 128 + SIGINT, as lumidbg tells it (wsl.exe alone gives a plain 2, which may be
+    the program's own exit code) }
+  var IsStopped := if IsForLinux then ACode = 130 else Cardinal(ACode) = $C000013A;
+  TerminalNote := if IsStopped then SRes(@SRunPanelStopped) else SRes(@SRunPanelEnded, [ACode]);
+  ShowTerminalTitle;
+end;
+
+procedure TIdeRun.ShowTerminalTitle;
+begin
+  for var Panel in Shell.Panels do
+    if Panel.PanelId = 'programRun' then
+      Panel.Title := SRes(@SPanelProgramRun) + (if TerminalNote = '' then '' else ' - ' + TerminalNote);
 end;
 
 { Project > Metrics, as RAD Studio's QA Metrics: a unit (its lines, routines, complexity, average maintainability), its
@@ -334,7 +406,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if (AFolder = '') or not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -357,7 +429,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if (AFolder = '') or not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -417,7 +489,7 @@ begin
   var ProjectFile := ProjectFileFor(Shell.FFolder);
   if (Shell.FFolder = '') or not FileExists(ProjectFile) or (ReadRunSettings(Shell.FFolder).Host <> '') then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -593,12 +665,26 @@ begin
   if not CanStart(Target) then
     Exit;
   Shell.StartLeakReport(Target);
+  IsInTerminal := UsesTerminal(Target);
   try
     try
       if IsForLinux then
         { neither the program log nor the leak report: a pipe and a file of Windows }
-        Running := TStartedProgram.Create(WslExe, LinuxArguments(Target, RunArguments, RunFolder, RunEnvironment),
-          ExtractFilePath(Shell.LastOutput))
+        Running := TStartedProgram.CreateAt(StartInTerminal(WslExe,
+          LinuxArguments(Target, RunArguments, RunFolder, RunEnvironment), ExtractFilePath(Shell.LastOutput)))
+      else if IsInTerminal then
+        try
+          Running := TStartedProgram.CreateAt(StartInTerminal(Target, RunArguments, RunFolder,
+            RunEnvironment + Shell.ProgramLog.RelayEnvironment));
+        except
+          { one that needs administrator rights among them: the plain start says so }
+          on ETerminalError do
+          begin
+            IsInTerminal := False;
+            Running := TStartedProgram.Create(Target, RunArguments, RunFolder,
+              RunEnvironment + Shell.ProgramLog.RelayEnvironment);
+          end;
+        end
       else
         Running := TStartedProgram.Create(Target, RunArguments, RunFolder,
           RunEnvironment + Shell.ProgramLog.RelayEnvironment);
@@ -606,6 +692,11 @@ begin
       on E: EWsl do
       begin
         Shell.Log(SRes(@SRunWslFailed, [E.Message]), okError);
+        Exit;
+      end;
+      on E: ETerminalError do
+      begin
+        Shell.Log(E.Message, okError);
         Exit;
       end;
       on EElevationRequired do
@@ -672,6 +763,8 @@ begin
     Shell.Log(SRes(@SLogRunEnded, [ExtractFileName(Shell.LastOutput), LastRunExitCode]),
       if LastRunExitCode = 0 then okInfo else okError);
     EmitEvent('run.ended', ['program', Shell.LastOutput, 'exitCode', LastRunExitCode]);
+    if IsInTerminal then
+      TerminalEnded(LastRunExitCode);
     FreeAndNil(Running);
     ProgramEnded;
     Shell.ShowLeaks;

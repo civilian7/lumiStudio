@@ -97,6 +97,8 @@ type
 var
   { the breakpoints written into the program now: taken out of a child it forks }
   WrittenBytes: function: TArray<TWrittenByte>;
+  { StartProgram's program has the debugger's own input and output (a terminal); the pipe is empty then }
+  KeepsTerminal: Boolean;
 
 { Starts AProgram stopped before its first instruction, its stdout and stderr one pipe (APipe, read it to its end), its
   stdin empty; the variables LUMIDBG_... are not passed on. The answer is 0, or the system's error }
@@ -1158,9 +1160,19 @@ begin
     { until the debugger has it }
     FpClose(Go[1]);
     ReadInto(Go[0], @Letter, 1);
-    FpDup2(Nothing_, 0);
-    FpDup2(Output_[1], 1);
-    FpDup2(Output_[1], 2);
+    if KeepsTerminal then
+    begin
+      { the debugger passes them over; ignored signals would stay so in the program }
+      FpSignal(SIGINT, SignalHandler(SIG_DFL));
+      FpSignal(SIGQUIT, SignalHandler(SIG_DFL));
+      FpSignal(SIGPIPE, SignalHandler(SIG_DFL));
+    end
+    else
+    begin
+      FpDup2(Nothing_, 0);
+      FpDup2(Output_[1], 1);
+      FpDup2(Output_[1], 2);
+    end;
     var Error: cint := 0;
     if (Folder <> '') and (FpChdir(PAnsiChar(Folder)) <> 0) then
       Error := fpgeterrno;

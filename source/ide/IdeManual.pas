@@ -110,7 +110,7 @@ begin
   var Folder := Shell.FFolder;
   if (Folder = '') or not HasProjectFile(Folder) then
     raise EManualError.Create('no project is open');
-  var Project := autofree ParseJsonObject(TFile.ReadAllText(ProjectFileOf(Folder), TEncoding.UTF8));
+  var Project := autofree ParseJsonObject(ReadProjectText(ProjectFileOf(Folder)));
   if Project = nil then
     raise EManualError.Create(ProjectFileOf(Folder) + ' is not a JSON object');
   AOptions := ManualOptionsOf(Project, ProjectNameOf(Folder));

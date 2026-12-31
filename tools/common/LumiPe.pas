@@ -20,10 +20,15 @@ type
     and the stack reserved for the main thread, in bytes }
   TPeSizes = record
     Code, Data, Debug, Stack: Int64;
+    { IMAGE_SUBSYSTEM_...: 2 windows, 3 a console }
+    Subsystem: Integer;
   end;
 
 { AFileName's sizes, its headers only read; False when it is not a 64-bit PE file or cannot be read }
 function ReadPeSizes(const AFileName: string; out ASizes: TPeSizes): Boolean;
+{ AFileName is a Windows program with a console (its subsystem); False for one with windows of its own, and when it is
+  not a 64-bit PE file or cannot be read }
+function IsConsoleProgram(const AFileName: string): Boolean;
 { by-name imports (ordinal imports are left out) }
 function ReadImports(const AFileName: string): TPeImports;
 { the modules it imports, each once: ordinal imports' too; ADelayed the ones it loads at the first call (the delay
@@ -143,6 +148,7 @@ begin
   ASizes.Code := Image.U32(Optional + 4);
   ASizes.Data := Int64(Image.U32(Optional + 8)) + Image.U32(Optional + 12);
   ASizes.Stack := Image.U64(Optional + 72);
+  ASizes.Subsystem := Image.U16(Optional + 68);
   for var Index := 0 to Image.U16(Header + 6) - 1 do
   begin
     var Entry := Optional + Image.U16(Header + 20) + Index * 40;
@@ -152,6 +158,12 @@ begin
       ASizes.Debug := ASizes.Debug + Image.U32(Entry + 16);
   end;
   Result := True;
+end;
+
+function IsConsoleProgram(const AFileName: string): Boolean;
+begin
+  var Sizes: TPeSizes;
+  Result := ReadPeSizes(AFileName, Sizes) and (Sizes.Subsystem = 3);
 end;
 
 function ReadImportModules(const AFileName: string; out ADelayed: TStringArray): TStringArray;

@@ -2151,6 +2151,7 @@ begin
     end);
   NewPanel('errors', MessageArea.Errors, BottomDock);
   NewPanel('terminal', Terminal, BottomDock);
+  NewPanel('programRun', Runner.Terminal, BottomDock);
   Assistant := TIdeAssistant.Create(Self);
   Assistant.RegisterCommands;
   NewPanel('assistant', Assistant.Terminal, BottomDock);
@@ -2601,6 +2602,7 @@ begin
   BottomDock.Docking.AddFirstPanel('output');
   BottomDock.Docking.DockPanel('output', daCenter, 'errors');
   BottomDock.Docking.DockPanel('output', daCenter, 'terminal');
+  BottomDock.Docking.DockPanel('output', daCenter, 'programRun');
   BottomDock.Docking.DockPanel('output', daCenter, 'assistant');
   BottomDock.Docking.DockPanel('output', daCenter, 'search');
   BottomDock.Docking.DockPanel('output', daCenter, 'refactorings');
@@ -4248,6 +4250,7 @@ begin
     else if Panel.PanelId = 'heapSnapshots' then Panel.Title := SRes(@SPanelHeapSnapshots)
     else if Panel.PanelId = 'dependencies' then Panel.Title := PlainCaption(SRes(@SCmdViewUnitDependencies))
     else if Panel.PanelId = 'terminal' then Panel.Title := SRes(@SPanelTerminal)
+    else if Panel.PanelId = 'programRun' then Runner.ShowTerminalTitle
     else if Panel.PanelId = 'assistant' then Panel.Title := SRes(@SPanelAssistant)
     else if Panel.PanelId = 'structure' then Panel.Title := SRes(@SPanelStructure)
     else if Panel.PanelId = 'palette' then Panel.Title := SRes(@SPanelPalette);
@@ -5506,6 +5509,7 @@ begin
     end);
 
   { the keyboard goes to the agent: left in the editor, what is typed to the agent went into the source }
+  Router.Route('view.programRun', procedure begin ViewPanel('programRun'); end);
   Router.Route('view.assistant', procedure begin if Assistant.Start then ViewPanel('assistant'); end);
   Router.Route('view.reviewChanges', procedure begin Review.Show; end);
 
@@ -7771,7 +7775,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -11466,7 +11470,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -12420,6 +12424,13 @@ begin
       APopup.AddItem(SRes(@SMenuPaste), procedure(ASender: TObject) begin Terminal.EditPaste; end);
       APopup.AddSeparator;
       APopup.AddItem(SRes(@SMenuClearList), procedure(ASender: TObject) begin Terminal.ClearHistory; end);
+    end);
+  SetPanelMenu('programRun', procedure(APopup: TPopupMenu)
+    begin
+      APopup.AddItem(SRes(@SMenuCopyItem), procedure(ASender: TObject) begin Runner.Terminal.EditCopy; end);
+      APopup.AddItem(SRes(@SMenuPaste), procedure(ASender: TObject) begin Runner.Terminal.EditPaste; end);
+      APopup.AddSeparator;
+      APopup.AddItem(SRes(@SMenuClearList), procedure(ASender: TObject) begin Runner.Terminal.ClearHistory; end);
     end);
   SetPanelMenu('assistant', procedure(APopup: TPopupMenu)
     begin
@@ -16754,7 +16765,7 @@ begin
   var ProjectFile := ProjectFileFor(PackageDir);
   if not SameText(UnitDir, PackageDir) and FileExists(ProjectFile) then
   begin
-    var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+    var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
     if Assigned(Doc) then
       try
         var Relative := ExcludeTrailingPathDelimiter(ExtractRelativePath(PackageDir, UnitDir));
